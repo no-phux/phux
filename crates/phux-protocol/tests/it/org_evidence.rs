@@ -1,18 +1,10 @@
 //! Additive diagnostic/persistence fields and exact-key resource filtering.
-use bytes::BytesMut;
+use crate::common::assert_round_trip as roundtrip;
 use phux_protocol::{
     api::{LaunchDiagnostic, LaunchStage},
     ids::*,
     wire::frame::*,
 };
-
-fn roundtrip(frame: &FrameKind) {
-    let mut bytes = BytesMut::new();
-    frame.encode(&mut bytes);
-    let (decoded, rest) = FrameKind::decode(&bytes).unwrap();
-    assert!(rest.is_empty());
-    assert_eq!(&decoded, frame);
-}
 
 #[test]
 fn durable_resource_filter_roundtrips_in_existing_organization_command() {

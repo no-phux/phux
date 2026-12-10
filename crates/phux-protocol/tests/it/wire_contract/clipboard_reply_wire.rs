@@ -1,13 +1,14 @@
 //! `CLIPBOARD_REPLY`: a client's answer to a pane's OSC 52 clipboard read.
 
-use bytes::BytesMut;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::paste::ClipboardData;
 use phux_protocol::wire::DecodeError;
 use phux_protocol::wire::frame::{FrameKind, MAX_CLIPBOARD_TEXT, TYPE_CLIPBOARD_REPLY};
 
-use crate::common::{framed_tlv, local_id_bytes as local_terminal, tlv_field};
+use crate::common::{
+    assert_round_trip, decode_err, framed_tlv, local_id_bytes as local_terminal, tlv_field,
+};
 
 const fn reply(text: String) -> FrameKind {
     FrameKind::ClipboardReply {
@@ -15,12 +16,6 @@ const fn reply(text: String) -> FrameKind {
         selection: b'c',
         text: ClipboardData(text),
     }
-}
-
-fn round_trip(frame: &FrameKind) -> Result<FrameKind, DecodeError> {
-    let mut encoded = BytesMut::new();
-    frame.encode(&mut encoded);
-    FrameKind::decode(&encoded).map(|(decoded, _)| decoded)
 }
 
 #[test]
@@ -36,7 +31,7 @@ fn client_originated_type_byte_behind_its_own_feature_bit() {
 fn text_round_trips_up_to_the_cap_and_debug_hides_it() {
     for text in ["", "secret \u{1F511}", &"x".repeat(MAX_CLIPBOARD_TEXT)] {
         let frame = reply(text.to_owned());
-        assert_eq!(round_trip(&frame).unwrap(), frame);
+        assert_round_trip(&frame);
     }
     assert!(!format!("{:?}", reply("hunter2".to_owned())).contains("hunter2"));
 }
@@ -44,7 +39,7 @@ fn text_round_trips_up_to_the_cap_and_debug_hides_it() {
 #[test]
 fn oversized_or_non_utf8_text_and_missing_fields_are_refused() {
     assert_eq!(
-        round_trip(&reply("x".repeat(MAX_CLIPBOARD_TEXT + 1))).unwrap_err(),
+        decode_err(&reply("x".repeat(MAX_CLIPBOARD_TEXT + 1))),
         DecodeError::LengthOverflow
     );
     let mut fields = Vec::new();

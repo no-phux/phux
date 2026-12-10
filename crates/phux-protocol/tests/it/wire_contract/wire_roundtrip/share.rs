@@ -1,53 +1,28 @@
 //! `SHARE` request bytes round-trip.
 
-use super::{BytesMut, Command, FrameKind};
+use super::{Command, FrameKind, assert_round_trip};
 use phux_protocol::share::ShareRequest;
 
 #[test]
-fn share_ls_round_trips() {
-    let frame = FrameKind::Command {
-        request_id: 3,
-        command: Command::Share {
-            name: "notes".to_owned(),
-            request: ShareRequest::Ls {
+fn share_requests_round_trip() {
+    for (request_id, request) in [
+        (
+            3,
+            ShareRequest::Ls {
                 prefix: "dir".to_owned(),
             },
-        },
-    };
-    let mut buf = BytesMut::new();
-    frame.encode(&mut buf);
-    let (decoded, rest) = FrameKind::decode(&buf).expect("decode");
-    assert!(rest.is_empty());
-    assert_eq!(decoded, frame);
-}
-
-#[test]
-fn share_changes_round_trips() {
-    let frame = FrameKind::Command {
-        request_id: 4,
-        command: Command::Share {
-            name: "notes".to_owned(),
-            request: ShareRequest::Changes {
+        ),
+        (
+            4,
+            ShareRequest::Changes {
                 after: 3,
                 wait_secs: 60,
                 limit: 20,
             },
-        },
-    };
-    let mut buf = BytesMut::new();
-    frame.encode(&mut buf);
-    let (decoded, rest) = FrameKind::decode(&buf).expect("decode");
-    assert!(rest.is_empty());
-    assert_eq!(decoded, frame);
-}
-
-#[test]
-fn share_upload_chunk_round_trips() {
-    let frame = FrameKind::Command {
-        request_id: 5,
-        command: Command::Share {
-            name: "notes".to_owned(),
-            request: ShareRequest::Write {
+        ),
+        (
+            5,
+            ShareRequest::Write {
                 path: "note".to_owned(),
                 if_absent: false,
                 idempotency_key: Some("retry".to_owned()),
@@ -57,11 +32,14 @@ fn share_upload_chunk_round_trips() {
                 data: b"end".to_vec(),
                 end: true,
             },
-        },
-    };
-    let mut buf = BytesMut::new();
-    frame.encode(&mut buf);
-    let (decoded, rest) = FrameKind::decode(&buf).expect("decode");
-    assert!(rest.is_empty());
-    assert_eq!(decoded, frame);
+        ),
+    ] {
+        assert_round_trip(&FrameKind::Command {
+            request_id,
+            command: Command::Share {
+                name: "notes".to_owned(),
+                request,
+            },
+        });
+    }
 }

@@ -1,6 +1,6 @@
 //! `HOLD_CLOSE` and `REOPEN_CLOSED` round-trip.
 
-use super::{BytesMut, Command, FrameKind, ResourceId};
+use super::{Command, FrameKind, ResourceId, assert_round_trip};
 
 #[test]
 fn hold_and_reopen_round_trip() {
@@ -19,14 +19,9 @@ fn hold_and_reopen_round_trip() {
         Command::ReopenClosed { ids },
         Command::ReopenClosed { ids: Vec::new() },
     ] {
-        let frame = FrameKind::Command {
+        assert_round_trip(&FrameKind::Command {
             request_id: 4,
             command,
-        };
-        let mut buf = BytesMut::new();
-        frame.encode(&mut buf);
-        let (decoded, rest) = FrameKind::decode(&buf).expect("decode");
-        assert!(rest.is_empty());
-        assert_eq!(decoded, frame);
+        });
     }
 }

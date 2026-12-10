@@ -1,20 +1,12 @@
 //! `AGENT_SESSION_ENDPOINT` requests and answers round-trip, tolerate a
 //! newer server, and never print their credential.
 
-use super::{BytesMut, Command, FrameKind};
+use super::{Command, FrameKind, assert_round_trip};
 use phux_protocol::agent_endpoint::{
     EndpointAnswer, EndpointAuth, EndpointRefusalCode, EndpointSecret, ProviderEndpoint,
 };
 use phux_protocol::ids::{ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
-
-fn round_trip(frame: &FrameKind) -> FrameKind {
-    let mut buf = BytesMut::new();
-    frame.encode(&mut buf);
-    let (decoded, rest) = FrameKind::decode(&buf).expect("decode");
-    assert!(rest.is_empty());
-    decoded
-}
 
 const fn reply(value: CommandValue) -> FrameKind {
     FrameKind::CommandResult {
@@ -36,7 +28,7 @@ fn requests_round_trip_for_local_and_satellite_sessions() {
             request_id: 2,
             command: Command::AgentSessionEndpoint { agent_session_id },
         };
-        assert_eq!(round_trip(&frame), frame);
+        assert_round_trip(&frame);
     }
 }
 
@@ -74,9 +66,8 @@ fn every_answer_round_trips_and_prints_redacted() {
     }
     for answer in answers {
         let frame = reply(CommandValue::AgentEndpoint(Box::new(answer)));
-        let decoded = round_trip(&frame);
-        assert_eq!(decoded, frame);
-        let printed = format!("{decoded:?}");
+        assert_round_trip(&frame);
+        let printed = format!("{frame:?}");
         assert!(!printed.contains("s3cret"), "{printed}");
     }
 }

@@ -2,7 +2,10 @@
 //! the accepted bounds run over the wire-schema sample corpus
 //! (`src/wire/decode/wire_schema/roundtrip_tests.rs`).
 
-use super::{BytesMut, Command, CommandResult, CommandValue, DecodeError, FrameKind};
+use super::{
+    BytesMut, Command, CommandResult, CommandValue, DecodeError, FrameKind, assert_round_trip,
+    common,
+};
 use phux_protocol::forward::{
     ForwardChunk, ForwardDirection, ForwardListener, ForwardOp, ForwardSpec,
     MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_ADDR_BYTES, MAX_FORWARD_CHUNK_BYTES,
@@ -16,15 +19,6 @@ const fn agent_request(id: u64, message: Vec<u8>) -> FrameKind {
         event: AgentEvent::SshAgentRequest { id, message },
         stamp: None,
     }
-}
-
-fn decoded(frame: &FrameKind) -> Result<FrameKind, DecodeError> {
-    let mut encoded = BytesMut::new();
-    frame.encode(&mut encoded);
-    FrameKind::decode(&encoded).map(|(decoded, tail)| {
-        assert!(tail.is_empty());
-        decoded
-    })
 }
 
 const fn command(op: ForwardOp) -> FrameKind {
@@ -116,7 +110,7 @@ fn forward_decoders_refuse_what_exceeds_the_bounds() {
         ])),
     ] {
         assert_eq!(
-            decoded(&frame).unwrap_err(),
+            common::decode_err(&frame),
             DecodeError::ForwardLimitExceeded
         );
     }
@@ -128,7 +122,7 @@ fn forward_decoders_refuse_what_exceeds_the_bounds() {
 fn an_over_long_agent_request_decodes_as_an_unknown_event() {
     let frame = agent_request(1, vec![13; MAX_AGENT_MESSAGE_BYTES + 1]);
     assert!(matches!(
-        decoded(&frame).unwrap(),
+        common::decode(&common::encode(&frame)).unwrap(),
         FrameKind::Event {
             event: AgentEvent::Unknown { tag: 0x21, .. },
             ..
@@ -202,7 +196,7 @@ fn a_truncated_forward_event_decodes_as_an_unknown_event() {
             event: AgentEvent::Unknown { tag, body },
             stamp: None,
         };
-        assert_eq!(decoded(&frame).unwrap(), frame, "tag {tag:#x}");
+        assert_round_trip(&frame);
     }
 }
 

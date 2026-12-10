@@ -1,17 +1,9 @@
 //! `CLIPBOARD_*` commands and the `clipboard` event round-trip, and a
 //! refusal reason from a newer client reads as `Unavailable`.
 
-use super::{AgentEvent, BytesMut, Command, FrameKind, ResourceId};
+use super::{AgentEvent, BytesMut, Command, FrameKind, ResourceId, assert_round_trip};
 use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::clipboard::{ClipboardOp, ClipboardRefusal};
-
-fn round_trip(frame: &FrameKind) -> FrameKind {
-    let mut buf = BytesMut::new();
-    frame.encode(&mut buf);
-    let (decoded, rest) = FrameKind::decode(&buf).expect("decode");
-    assert!(rest.is_empty());
-    decoded
-}
 
 const fn command(op: ClipboardOp) -> FrameKind {
     FrameKind::Command {
@@ -37,7 +29,7 @@ fn every_op_and_both_events_round_trip() {
     ops.extend(ClipboardRefusal::ALL.map(|reason| ClipboardOp::Refuse { reason }));
     for op in ops {
         let frame = command(op);
-        assert_eq!(round_trip(&frame), frame);
+        assert_round_trip(&frame);
     }
     for text in [None, Some(String::new()), Some("x".to_owned())] {
         let frame = FrameKind::Event {
@@ -45,7 +37,7 @@ fn every_op_and_both_events_round_trip() {
             event: AgentEvent::Clipboard { text },
             stamp: None,
         };
-        assert_eq!(round_trip(&frame), frame);
+        assert_round_trip(&frame);
     }
 }
 
@@ -76,9 +68,6 @@ fn the_hello_offer_round_trips() {
             protocol_patch: 0,
             client_caps: ClientCapabilities::new().with_clipboard(offered),
         };
-        let FrameKind::Hello { client_caps, .. } = round_trip(&frame) else {
-            panic!("not a hello");
-        };
-        assert_eq!(client_caps.clipboard, offered);
+        assert_round_trip(&frame);
     }
 }
