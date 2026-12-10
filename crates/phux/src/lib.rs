@@ -234,11 +234,17 @@ fn init_tracing(cli: &Cli) -> Option<phux_server::telemetry::WorkerGuard> {
         return None;
     }
 
-    init_noninteractive_tracing()
+    let log_level = match &cli.command {
+        Some(Command::Server(args)) => args.effective_log_level(),
+        _ => None,
+    };
+    init_noninteractive_tracing(log_level)
 }
 
-fn init_noninteractive_tracing() -> Option<phux_server::telemetry::WorkerGuard> {
-    match phux_server::telemetry::init() {
+fn init_noninteractive_tracing(
+    log_level: Option<tracing::level_filters::LevelFilter>,
+) -> Option<phux_server::telemetry::WorkerGuard> {
+    match phux_server::telemetry::init_with_level(log_level) {
         Ok(guard) => guard,
         Err(err) => {
             if !json_output_requested() {
@@ -313,7 +319,7 @@ fn run_cli() -> ExitCode {
         output::bytes(answer.as_bytes());
         return ExitCode::SUCCESS;
     }
-    let cli = match Cli::parse_from_argv(&refs) {
+    let cli = match parse_invocation(&refs) {
         Ok(cli) => cli,
         Err(err) => return report_parse_error(&refs[1..], err),
     };
@@ -410,6 +416,11 @@ fn run_cli() -> ExitCode {
     dispatch(command, socket, &root_rec, root_remote.remote)
 }
 
+fn parse_invocation<'a>(argv: &[&'a OsStr]) -> Result<Cli, usage::Error<'static, 'a>> {
+    Cli::parse_from_argv(argv)
+        .or_else(|error| parse_error::retry_snapshot_scrollback(argv, &error).ok_or(error))
+}
+
 #[cfg(test)]
 pub(crate) fn parse_cli<I, S>(args: I) -> Result<Cli, String>
 where
@@ -418,7 +429,7 @@ where
 {
     let owned: Vec<String> = args.into_iter().map(|s| s.as_ref().to_owned()).collect();
     let words: Vec<&OsStr> = owned.iter().map(|s| OsStr::new(s.as_str())).collect();
-    Cli::parse_from_argv(&words).map_err(|err| format!("{err:?}"))
+    parse_invocation(&words).map_err(|err| format!("{err:?}"))
 }
 
 #[cfg(test)]

@@ -11,6 +11,23 @@ use crate::hermetic;
 /// The server saves two seconds after output settles.
 const BUDGET: Duration = Duration::from_secs(30);
 
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn snapshot_reads_a_piped_spawn_selector_after_the_scrollback_flag() {
+    let server = common::ServerGuard::builder("scrollback-selector")
+        .seed_command("exec sleep 60")
+        .start();
+    let stdout = server.success(&["spawn", "--", "/bin/sleep", "60"]);
+    let selector = stdout.strip_suffix('\n').expect("spawn writes one line");
+    let pane: u32 = selector
+        .strip_prefix('@')
+        .expect("spawn writes a selector")
+        .parse()
+        .expect("spawn stdout contains only the selector");
+    let screen = server.json(&["snapshot", "--scrollback", selector, "--json"]);
+    assert_eq!(screen["pane"], pane);
+}
+
 fn start(dir: &Path) -> hermetic::Server {
     let socket = dir.join("s.sock");
     let server = hermetic::start_server(

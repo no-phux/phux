@@ -39,6 +39,7 @@ mod remote_target_e2e;
 mod retain_on_exit_e2e;
 mod reverse_enrollment_e2e;
 mod scrollback_e2e;
+mod server_log_level_e2e;
 mod shared_home_e2e;
 mod slot_tabs_e2e;
 mod ssh_bootstrap_e2e;

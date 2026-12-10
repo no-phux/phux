@@ -1,10 +1,34 @@
 //! Parse-failure reporting: the misplaced-flag hint and the key-material
 //! guard and redaction.
 
+use std::ffi::OsStr;
 use std::process::ExitCode;
 
 use crate::help::{bare_required_flags, help_style, render_help_page};
 use crate::{Cli, commands, json_output_requested, output};
+
+/// Optional values consume the next word before the parser converts it to a
+/// count. Retry a detached selector with the bare scrollback value made
+/// explicit, leaving successful parses of `--scrollback N` alone.
+pub(crate) fn retry_snapshot_scrollback(
+    argv: &[&OsStr],
+    error: &usage::Error<'_, '_>,
+) -> Option<Cli> {
+    let usage::Error::InvalidValue(invalid) = error else {
+        return None;
+    };
+    let digits = invalid.value.strip_prefix('+').unwrap_or(&invalid.value);
+    if invalid.name != "scrollback" || digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+
+    let at = argv
+        .windows(2)
+        .position(|words| words[0] == "--scrollback" && words[1] == invalid.value.as_str())?;
+    let mut retry = argv.to_vec();
+    retry[at] = OsStr::new("--scrollback=0");
+    Cli::parse_from_argv(&retry).ok()
+}
 
 fn flag_exists_on_any_verb(cmd: &usage::Command<'_>, long: &str) -> bool {
     cmd.flags.iter().any(|flag| flag.longs.contains(&long))

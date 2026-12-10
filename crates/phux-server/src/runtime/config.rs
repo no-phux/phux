@@ -96,6 +96,8 @@ pub struct ServerConfig {
     /// (`--exit-after-idle`, ADR-0063). `None` keeps the tmux contract: live
     /// until the last pane is reaped.
     pub exit_after_idle: Option<Duration>,
+    /// Log level applied by the CLI entry point and carried through re-exec.
+    pub log_level: Option<tracing::level_filters::LevelFilter>,
     /// The `PHUX_*` process configuration (listener addresses, TLS pair,
     /// credential store, workload mode). Only the `phux server` entry point
     /// fills it from the environment ([`ServerEnv::from_process`]); the
@@ -142,6 +144,8 @@ pub struct RuntimeFlags {
     /// `--exit-after-idle`, rounded up to whole seconds (never 0), so a
     /// resumed server is never more eager to exit than its predecessor.
     pub exit_after_idle: Option<Duration>,
+    /// `--log-level`, carried through an in-place upgrade.
+    pub log_level: Option<tracing::level_filters::LevelFilter>,
     /// Installed executable the next upgrade pins
     /// (`PHUX_UPGRADE_SOURCE_EXE`). `Some` only on `--resume`: the variable
     /// leaks into panes and must not steer an unrelated cold start.
@@ -186,6 +190,7 @@ impl ServerConfig {
             tailnet_owner: false,
             hook_catalog: crate::hooks::HookCatalog::default(),
             exit_after_idle: None,
+            log_level: None,
             env: ServerEnv::default(),
             org_store: crate::OrgStoreLocation::Memory,
             work_store: None,

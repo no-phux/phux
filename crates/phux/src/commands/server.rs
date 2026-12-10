@@ -163,6 +163,7 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
 /// Run `phux server` as parsed. `--ensure` returned before tracing, in
 /// `crate::run`; `server permissions` needs no server.
 pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) -> ExitCode {
+    let log_level = args.effective_log_level();
     if let Some(crate::commands::ServerAction::Permissions { json, open }) = args.action {
         return run_permissions(socket, json.json, open);
     }
@@ -171,6 +172,7 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         // --ensure returns from run before tracing and this dispatch.
         ensure: _,
         json: _,
+        log_level: _,
         session,
         listen,
         quic,
@@ -199,6 +201,7 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         webtransport,
         connect,
         hub,
+        log_level,
         exit_after_idle.map(crate::commands::duration::DurationArg::secs_ceil),
         autosave.as_deref(),
         daemonize,

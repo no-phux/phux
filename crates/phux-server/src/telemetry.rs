@@ -206,6 +206,16 @@ pub fn state_dir() -> PathBuf {
 ///
 /// A subscriber is already installed, or the log file cannot be opened.
 pub fn init() -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + Sync>> {
+    init_with_level(None)
+}
+
+/// Install the same subscriber as [`init`], using a supplied level in place of `RUST_LOG`.
+///
+/// # Errors
+/// A subscriber is already installed, or the log file cannot be opened.
+pub fn init_with_level(
+    level: Option<tracing::level_filters::LevelFilter>,
+) -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + Sync>> {
     let format = LogFormat::from_env();
 
     // Always-on stderr layer, ANSI only for an operator. An
@@ -224,7 +234,10 @@ pub fn init() -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + 
     };
 
     tracing_subscriber::registry()
-        .with(env_filter(STDERR_FILTER))
+        .with(level.map_or_else(
+            || env_filter(STDERR_FILTER),
+            |level| EnvFilter::new(level.to_string()),
+        ))
         .with(stderr_layer)
         .with(file_layer)
         .try_init()?;

@@ -19,6 +19,7 @@ fn resume_args_reconstruct_the_served_surface() {
         connect: Some("relay.example:4433".to_owned()),
         hub: true,
         exit_after_idle: Some(Duration::from_secs(90)),
+        log_level: None,
         upgrade_source_exe: None,
         autosave: Some(PathBuf::from("/home/u/.local/state/phux/workspace.json")),
     };

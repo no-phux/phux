@@ -383,6 +383,9 @@ impl UpgradePlan {
             return std::io::Error::new(std::io::ErrorKind::InvalidData, error);
         }
         let mut command = Command::new(&exe);
+        if let Some(level) = self.flags.log_level {
+            command.env(phux_resource::handoff_env::LOG_LEVEL_ENV, level.to_string());
+        }
         command
             .env(UPGRADE_SOURCE_EXE, &self.executable.source_path)
             .env(UPGRADE_SNAPSHOT_DIR, self.executable.dir.path())

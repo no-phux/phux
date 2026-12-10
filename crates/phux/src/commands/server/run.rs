@@ -262,6 +262,7 @@ pub(crate) fn run_server(
     webtransport: Option<std::net::SocketAddr>,
     connect: Option<String>,
     hub: bool,
+    log_level: Option<tracing::level_filters::LevelFilter>,
     exit_after_idle: Option<u64>,
     autosave: Option<&Path>,
     daemonize: bool,
@@ -322,6 +323,7 @@ pub(crate) fn run_server(
     );
     machine_policy::apply_env(&policy, &mut cfg.env);
     cfg.policy_mode = config.policy.mode;
+    cfg.log_level = log_level;
     cfg.tailnet_owner = config.policy.tailnet_owner;
     cfg.restore = config.restore.clone();
     cfg.forward = config.forward.clone();

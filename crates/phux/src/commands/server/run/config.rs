@@ -89,6 +89,7 @@ pub(in crate::commands::server) fn build_server_config(
         hook_catalog,
         // Ephemeral lifetime; absent by default.
         exit_after_idle: exit_after_idle.map(Duration::from_secs),
+        log_level: None,
         // The one place the `PHUX_*` process configuration is read.
         env: phux_server::ServerEnv::from_process(),
         // The durable organization store under the instance's state

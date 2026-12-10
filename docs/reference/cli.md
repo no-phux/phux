@@ -7422,6 +7422,10 @@ Flags:
                                   starts one, within 10 seconds. Exits 0 only
                                   after a successful socket connection.
       --json                      Print JSON instead of text (`phux help json`).
+      --log-level <LEVEL>         Set the minimum server log level, overriding
+                                  `RUST_LOG`.
+                                  [possible values: off, error, warn, info,
+                                  debug, trace]
       --session <SESSION>         Name of the pre-seeded session. Matches what
                                   `phux attach <name>` will request.
                                   (default: default)
@@ -7468,6 +7472,8 @@ Global flags:
 
 Examples:
     $ phux server
+
+    $ phux server --log-level debug
 
     $ phux server --ensure
 
@@ -8397,8 +8403,9 @@ Arguments:
 
 Flags:
       --json            Print JSON instead of text (`phux help json`).
-      --scrollback [N]  Include scrollback history above the viewport: all of
-                        it, or the most-recent N rows.
+      --scrollback [N]  Include all retained history above the viewport. Use
+                        `--scrollback=N` for the most recent N rows. Put a
+                        numeric session name before the flag.
       --cells           Populate the JSON `cells` array with per-cell styles and
                         the prompt and command marks a shell reports (sparse).
                         No effect on the boxed view.
@@ -8434,6 +8441,10 @@ Global flags:
 
 Examples:
     $ phux snapshot work
+
+    $ phux snapshot --scrollback @7
+
+    $ phux snapshot --scrollback=40 work
 
     $ phux snapshot @7 --tail 40
 

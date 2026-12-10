@@ -14,6 +14,7 @@ use usage::{Args, Subcommands};
 #[derive(Debug, Args)]
 #[usage(
     example = "phux server",
+    example = "phux server --log-level debug",
     example = "phux server --ensure",
     example = "phux server --quic 0.0.0.0:8788",
     after_help = "See also: `phux service` keeps a server running across logout and reboot."
@@ -44,6 +45,15 @@ pub(crate) struct ServerArgs {
     /// object. Requires `--ensure`.
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
+
+    /// Set the minimum server log level, overriding `RUST_LOG`.
+    #[usage(
+        long,
+        value_name = "LEVEL",
+        choices("off", "error", "warn", "info", "debug", "trace"),
+        conflicts("--ensure")
+    )]
+    pub(crate) log_level: Option<tracing::level_filters::LevelFilter>,
 
     /// Name of the pre-seeded session. Matches what
     /// `phux attach <name>` will request.
@@ -126,6 +136,19 @@ pub(crate) struct ServerArgs {
     /// descriptor. Set by the upgrade re-exec; never passed by hand.
     #[usage(long, hide, conflicts("--ensure"))]
     pub(crate) resume: Option<std::os::fd::RawFd>,
+}
+
+impl ServerArgs {
+    pub(crate) fn effective_log_level(&self) -> Option<tracing::level_filters::LevelFilter> {
+        if let Some(level) = self.log_level {
+            return Some(level);
+        }
+        self.resume?;
+        std::env::var(phux_resource::handoff_env::LOG_LEVEL_ENV)
+            .ok()?
+            .parse()
+            .ok()
+    }
 }
 
 /// `phux server <action>`: questions for the running server.

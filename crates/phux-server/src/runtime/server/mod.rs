@@ -328,6 +328,7 @@ impl ServerRuntime {
             hub: self.hub,
             connect: self.connect_override.clone(),
             exit_after_idle: self.cfg.exit_after_idle,
+            log_level: self.cfg.log_level,
             upgrade_source_exe: self.inherited_upgrade.source_exe.clone(),
             autosave: self
                 .autosave

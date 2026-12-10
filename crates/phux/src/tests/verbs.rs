@@ -131,6 +131,49 @@ fn spawn_and_launch_placement_flags_validate() {
 }
 
 #[test]
+fn snapshot_scrollback_keeps_numeric_counts_and_accepts_a_following_target() {
+    for (line, want_target, want_rows) in [
+        ("phux snapshot --scrollback @2", Some("@2"), Some(0)),
+        ("phux snapshot --scrollback work", Some("work"), Some(0)),
+        ("phux snapshot --scrollback 20 @2", Some("@2"), Some(20)),
+        ("phux snapshot --scrollback=20 @2", Some("@2"), Some(20)),
+        ("phux snapshot @2 --scrollback", Some("@2"), Some(0)),
+        ("phux snapshot --scrollback 20", None, Some(20)),
+        ("phux snapshot @2", Some("@2"), None),
+    ] {
+        let cli = parse(line).expect(line);
+        let Some(Command::Snapshot(crate::commands::SnapshotArgs {
+            session,
+            scrollback,
+            ..
+        })) = cli.command
+        else {
+            panic!("expected snapshot for {line}");
+        };
+        assert_eq!(
+            (session.as_deref(), scrollback),
+            (want_target, want_rows),
+            "{line}"
+        );
+    }
+    assert_parses(&[
+        ("phux snapshot --scrollback=oops", false),
+        ("phux snapshot --scrollback 4294967296", false),
+        ("phux snapshot --scrollback @2 @3", false),
+    ]);
+}
+
+#[test]
+fn server_log_level_has_explicit_choices_and_is_for_foreground_startup() {
+    assert_parses(&[
+        ("phux server --log-level debug", true),
+        ("phux server --log-level off", true),
+        ("phux server --log-level verbose", false),
+        ("phux server --ensure --log-level debug", false),
+    ]);
+}
+
+#[test]
 fn spatial_ratio_validates_at_parse_time() {
     for verb in ["insert-pane", "mv"] {
         for bad in ["1.5", "0", "1", "-0.2", "NaN", "bogus"] {

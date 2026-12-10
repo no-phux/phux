@@ -17,6 +17,8 @@ use usage::Args;
 #[derive(Debug, Args)]
 #[usage(
     example = "phux snapshot work",
+    example = "phux snapshot --scrollback @7",
+    example = "phux snapshot --scrollback=40 work",
     example = "phux snapshot @7 --tail 40",
     example = "phux snapshot --json work:1.0"
 )]
@@ -28,8 +30,8 @@ pub(crate) struct SnapshotArgs {
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
 
-    /// Include scrollback history above the viewport: all of it, or the
-    /// most-recent N rows.
+    /// Include all retained history above the viewport. Use `--scrollback=N`
+    /// for the most recent N rows. Put a numeric session name before the flag.
     #[usage(long, value_name = "N", num_args = 0..=1, default_missing = "0")]
     pub(crate) scrollback: Option<u32>,
 

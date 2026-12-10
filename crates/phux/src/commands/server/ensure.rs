@@ -138,7 +138,7 @@ async fn watch(socket_path: PathBuf, seed: bool) -> io::Result<super::EnsureDisp
         .spawn(move || {
             HELPERS.set(Some(helpers));
             let result = {
-                let _log_guard = crate::init_noninteractive_tracing();
+                let _log_guard = crate::init_noninteractive_tracing(None);
                 super::ensure_accepting(&socket_path, seed)
             };
             HELPERS.set(None);

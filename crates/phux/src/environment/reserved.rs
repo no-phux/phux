@@ -140,6 +140,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_PROBE_UPGRADE_BLOB",
             "PHUX_RECOVERY_TEST_SOCKET",
             "PHUX_SERVICE_MANAGED",
+            phux_resource::handoff_env::LOG_LEVEL_ENV,
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
         ],
