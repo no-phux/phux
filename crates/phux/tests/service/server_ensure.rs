@@ -361,7 +361,7 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("exited before accepting"), "{stderr}");
+    assert!(stderr.contains("the server didn't start: "), "{stderr}");
     assert!(stderr.contains("failed to bind"), "{stderr}");
     assert!(stderr.contains("server.log"), "{stderr}");
     // Well under the 2s deadline the old poll always ran out.
@@ -401,7 +401,10 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
     let auto_start = document["error"]["auto_start_error"]
         .as_str()
         .unwrap_or_else(|| panic!("no auto_start_error: {document}"));
-    assert!(auto_start.contains("exited before accepting"), "{document}");
+    assert!(
+        auto_start.contains("the server didn't start: "),
+        "{document}"
+    );
     assert!(auto_start.contains("failed to bind"), "{document}");
     assert!(
         document["remedy"]
@@ -410,6 +413,25 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
         "{document}"
     );
     assert!(!socket.exists());
+}
+
+#[test]
+fn a_bad_config_value_is_one_plain_sentence() {
+    let fixture = Fixture::new();
+    std::fs::write(
+        fixture.dir.path().join("phux/config.toml"),
+        "[chrome]\ndim-unfocused = \"yes\"\n",
+    )
+    .expect("config");
+    let output = bounded_output(fixture.command().args(["server", "--ensure"]));
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("chrome.dim-unfocused: must be true or false, not \"yes\""),
+        "{stderr}"
+    );
+    assert!(stderr.contains("phux config check"), "{stderr}");
+    assert!(!stderr.contains("ERROR phux::"), "{stderr}");
 }
 
 #[test]

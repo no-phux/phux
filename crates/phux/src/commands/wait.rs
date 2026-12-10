@@ -80,6 +80,7 @@ pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
         ("--idle", args.idle.is_some()),
     ];
     let condition = condition_for(&mut args);
+    let subject = args.session.unwrap_or("the pane").to_owned();
     let timeout = args.timeout.map(Duration::from_secs);
     let socket_path = args.socket.unwrap_or_else(default_socket_path);
     block_on(async move {
@@ -116,6 +117,7 @@ pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
                         screen: phux_core::screen::ScreenState::default(),
                         polls: 0,
                     },
+                    &missed(&subject, &condition),
                     json,
                 );
             }
@@ -139,8 +141,25 @@ pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        report_result(&result, json)
+        report_result(&result, &missed(&subject, &condition), json)
     })
+}
+
+/// What a wait that timed out never saw, in the caller's own terms.
+pub(crate) fn missed(subject: &str, condition: &Condition) -> String {
+    match condition {
+        Condition::Contains(text) => {
+            format!("{subject} never showed {}", crate::output::quoted(text))
+        }
+        Condition::Matches(pattern) => format!(
+            "{subject} never matched {}",
+            crate::output::quoted(pattern.as_str())
+        ),
+        Condition::Idle(dwell) => format!(
+            "{subject} was never idle for {}",
+            crate::commands::duration::human(u64::try_from(dwell.as_millis()).unwrap_or(u64::MAX))
+        ),
+    }
 }
 
 /// Resolve the target and how `wait` reaches it ([`phux_client::read`]),
@@ -182,7 +201,7 @@ async fn probe_output_marks(
     }
 }
 
-fn report_result(result: &phux_client::wait::WaitResult, json: bool) -> ExitCode {
+fn report_result(result: &phux_client::wait::WaitResult, missed: &str, json: bool) -> ExitCode {
     use phux_client::wait::WaitOutcome;
 
     if json && let Ok(s) = serde_json::to_string_pretty(&result.screen) {
@@ -194,7 +213,7 @@ fn report_result(result: &phux_client::wait::WaitResult, json: bool) -> ExitCode
         // budget ran out is the evidence a caller needs next.
         WaitOutcome::TimedOut => json_err::Refusal::new(
             json_err::codes::TIMED_OUT,
-            format!("wait timed out after {} polls", result.polls),
+            format!("wait timed out: {missed}"),
             "raise `--timeout`, or read the pane with `phux snapshot` to see why the \
                  condition never held",
             crate::exit_codes::EXIT_WAIT_TIMEOUT,

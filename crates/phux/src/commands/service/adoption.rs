@@ -103,8 +103,14 @@ pub(crate) fn armed_adoption_unit(socket_path: &Path) -> Option<PathBuf> {
 
 /// Does `body` describe a unit whose server would bind `socket_path`?
 pub(super) fn unit_supervises(manager: Manager, body: &str, socket_path: &Path) -> bool {
-    unit_socket_override(manager, body).unwrap_or_else(phux_config::socket::default_socket_path)
-        == socket_path
+    phux_config::socket::same_socket(&unit_socket(manager, body), socket_path)
+}
+
+/// The socket `body`'s server binds. A unit that pins none binds the
+/// profile's own path: the init system passes it no `PHUX_SOCKET`, so this
+/// process's must not stand in for it.
+pub(super) fn unit_socket(manager: Manager, body: &str) -> PathBuf {
+    unit_socket_override(manager, body).unwrap_or_else(phux_config::socket::profile_socket_path)
 }
 
 /// Whether a pending-adoption record is spent: its unit vanished, or the init

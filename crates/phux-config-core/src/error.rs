@@ -85,9 +85,58 @@ impl ConfigError {
         Self::Parse {
             path: path.to_path_buf(),
             position: span.map(|range| byte_offset_to_line_col(input, range.start)),
-            message: message.into(),
+            message: plain_message(&message.into()),
         }
     }
+}
+
+/// serde's type and range refusals in the words a config author uses:
+/// `must be true or false, not "yes"` for `invalid type: string "yes",
+/// expected a boolean`. Every other message passes through.
+#[must_use]
+pub fn plain_message(message: &str) -> String {
+    let (ranged, rest) = if let Some(rest) = message.strip_prefix("invalid type: ") {
+        (false, rest)
+    } else if let Some(rest) = message.strip_prefix("invalid value: ") {
+        (true, rest)
+    } else {
+        return message.to_owned();
+    };
+    let Some((got, expected)) = rest.rsplit_once(", expected ") else {
+        return message.to_owned();
+    };
+    let (expected, tail) = expected.split_once('\n').unwrap_or((expected, ""));
+    let got = match got {
+        "sequence" => "a list",
+        "map" => "a table",
+        _ => ["string ", "integer ", "boolean ", "floating point "]
+            .iter()
+            .find_map(|kind| got.strip_prefix(kind))
+            .unwrap_or(got)
+            .trim_matches('`'),
+    };
+    let max = match expected {
+        "u8" => Some(u64::from(u8::MAX)),
+        "u16" => Some(u64::from(u16::MAX)),
+        "u32" => Some(u64::from(u32::MAX)),
+        "u64" | "usize" => Some(u64::MAX),
+        _ => None,
+    };
+    let expected = match (expected, max) {
+        // TOML integers stop at i64, so a 64-bit key only refuses negatives.
+        (_, Some(u64::MAX)) if ranged => "0 or more".to_owned(),
+        (_, Some(max)) if ranged => format!("a whole number from 0 to {max}"),
+        (_, Some(_)) | ("i8" | "i16" | "i32" | "i64" | "isize", _) => "a whole number".to_owned(),
+        ("f32" | "f64", _) => "a number".to_owned(),
+        ("a boolean", _) => "true or false".to_owned(),
+        ("a string", _) => "text in quotes".to_owned(),
+        ("a sequence", _) => "a list".to_owned(),
+        ("a map", _) => "a table".to_owned(),
+        (other, _) if other.starts_with("struct ") => "a table".to_owned(),
+        (other, _) => other.to_owned(),
+    };
+    let newline = if tail.is_empty() { "" } else { "\n" };
+    format!("must be {expected}, not {got}{newline}{tail}")
 }
 
 /// `path: line:col: message`, or `path: message` without a position.
@@ -110,7 +159,40 @@ pub fn byte_offset_to_line_col(input: &str, offset: usize) -> (usize, usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::byte_offset_to_line_col;
+    use super::{byte_offset_to_line_col, plain_message};
+
+    #[test]
+    fn type_and_range_refusals_read_as_expectations() {
+        for (serde, plain) in [
+            (
+                "invalid type: string \"yes\", expected a boolean",
+                "must be true or false, not \"yes\"",
+            ),
+            (
+                "invalid type: string \"lots\", expected u32",
+                "must be a whole number, not \"lots\"",
+            ),
+            (
+                "invalid value: integer `-1`, expected u16",
+                "must be a whole number from 0 to 65535, not -1",
+            ),
+            (
+                "invalid value: integer `-1`, expected u64",
+                "must be 0 or more, not -1",
+            ),
+            (
+                "invalid type: integer `3`, expected a string",
+                "must be text in quotes, not 3",
+            ),
+            (
+                "invalid type: sequence, expected struct Chrome",
+                "must be a table, not a list",
+            ),
+            ("unknown field `x`", "unknown field `x`"),
+        ] {
+            assert_eq!(plain_message(serde), plain);
+        }
+    }
 
     #[test]
     fn byte_offsets_map_to_one_indexed_code_point_positions() {

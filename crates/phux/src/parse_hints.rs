@@ -17,6 +17,14 @@ const SHORT_NAME_CHARS: usize = 2;
 /// The marker usage-rs opens each suggestion line with.
 const TIP: &str = "tip: ";
 
+/// Verbs people bring from other multiplexers that phux spells as a flag:
+/// the word, and the hint that replaces the near-miss list.
+const ELSEWHERE: [(&str, &str); 1] = [(
+    "split",
+    "to split a pane, run `phux spawn --target PANE --split vertical` \
+     (side by side) or `--split horizontal` (stacked)",
+)];
+
 /// Rewrite the rendered failure's tip lines as phux hints: subcommand
 /// suggestions recomputed from the command tree, every other candidate
 /// list best match first, and `tip:` spelled `hint:`.
@@ -33,7 +41,13 @@ pub(crate) fn rewrite_tips(rendered: &str, err: &usage::Error<'_, '_>, words: &[
         let newline = if line.ends_with('\n') { "\n" } else { "" };
         let tip = tip.trim_end_matches('\n');
         let rewritten = match (similar_list(tip), &subcommands) {
-            (Some((noun, _)), Some(near)) if noun == "subcommand" => similar_line(noun, near),
+            (Some((noun, _)), Some(near)) if noun == "subcommand" => ELSEWHERE
+                .iter()
+                .find(|(word, _)| near.first() == Some(word))
+                .map_or_else(
+                    || similar_line(noun, near),
+                    |(_, hint)| Some((*hint).to_owned()),
+                ),
             (Some((noun, mut near)), _) => {
                 near.reverse();
                 similar_line(noun, &near)
@@ -91,11 +105,16 @@ fn unrecognized_subcommand(
     }
     let at = words.iter().position(|word| *word == typed)?;
     let parent = command_at(&words[..at]);
+    let elsewhere = ELSEWHERE
+        .iter()
+        .filter(|_| std::ptr::eq(parent, Cli::spec().root))
+        .map(|(word, _)| *word);
     let names: Vec<&'static str> = parent
         .subcommands
         .iter()
         .filter(|sub| !sub.hide)
         .map(|sub| sub.cmd.name)
+        .chain(elsewhere)
         .collect();
     Some(nearest(&typed, &names))
 }
@@ -255,6 +274,14 @@ mod tests {
             hint.contains("exist") && hint.contains(": 'kill'"),
             "{hint}"
         );
+        for typed in ["split", "splt"] {
+            let split = render(&[typed]);
+            assert!(
+                split.contains("phux spawn --target PANE --split"),
+                "{split}"
+            );
+            assert!(!split.contains("'slot'"), "{split}");
+        }
     }
 
     #[test]

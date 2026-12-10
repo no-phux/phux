@@ -29,7 +29,7 @@ pub(crate) use adoption::{
 };
 use adoption::{
     Subject, SupervisionState, adoption_marker_path, clear_adoption_pending, mark_adoption_pending,
-    probe_unit, supervision_state, unit_is_running, unit_supervises,
+    probe_unit, supervision_state, unit_is_running, unit_socket, unit_supervises,
 };
 pub(crate) use linger::probe_linger;
 pub(crate) use live_unit::{PORT_TAKEN, listeners_on_resume};
@@ -585,10 +585,7 @@ pub(crate) fn run_reconcile(print: bool) -> ExitCode {
             outln!("  policy  restart on failure only, one start per {RESTART_THROTTLE_SECS}s");
             outln!("  panes   untouched — nothing was stopped");
             outln!();
-            let live = socket::probe(
-                &unit_socket_override(manager, &body)
-                    .unwrap_or_else(phux_config::socket::default_socket_path),
-            ) == SocketState::Live;
+            let live = socket::probe(&unit_socket(manager, &body)) == SocketState::Live;
             report_policy_reach(manager, &unit_path, live, true);
             ExitCode::SUCCESS
         }
@@ -722,11 +719,7 @@ pub(crate) fn reconcile_after_update(print: bool) {
         outln!("  unit    {}", unit_path.display());
         outln!();
     }
-    let live = print
-        && socket::probe(
-            &unit_socket_override(manager, &original)
-                .unwrap_or_else(phux_config::socket::default_socket_path),
-        ) == SocketState::Live;
+    let live = print && socket::probe(&unit_socket(manager, &original)) == SocketState::Live;
     report_policy_reach(manager, &unit_path, live, print);
 }
 

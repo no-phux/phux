@@ -99,6 +99,8 @@ impl std::str::FromStr for EnvAssignment {
 /// request (`docs/scripting.md#reading-a-screen`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum SnapshotFormat {
+    /// The screen's text, as without `--format`.
+    Text,
     /// HTML with inline styles.
     Html,
     /// VT escape sequences (colors, styles, hyperlinks).
@@ -110,6 +112,7 @@ impl SnapshotFormat {
     #[must_use]
     pub(crate) const fn wire_byte(self) -> u8 {
         match self {
+            Self::Text => phux_client::snapshot::SCREEN_FORMAT_NONE,
             Self::Html => phux_client::snapshot::SCREEN_FORMAT_HTML,
             Self::Vt => phux_client::snapshot::SCREEN_FORMAT_VT,
         }
