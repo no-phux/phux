@@ -261,7 +261,32 @@ fn retry_fails() -> Recording {
         // fast runner never moves when it comes back.
         rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
     });
-    polled(&mut s, 1.5, &mut never_blank);
+    // DIAGNOSTIC (not for merge): keep a trace, panic with it only if the
+    // banner still moves in the last half second.
+    let began = std::time::Instant::now();
+    let mut trace = Vec::new();
+    let frames = crate::num::sat_usize((1.5 / s.run.dt).round());
+    for frame in 0..frames {
+        s.run.rt.update(|d, tx| {
+            let clock = d.app_clock();
+            d.poll(clock, tx);
+        });
+        s.step();
+        never_blank(&s.run.rt);
+        let d = &s.run.rt.state;
+        trace.push(format!(
+            "f{frame} real={:.3}s clock={:.3} banner={:?} pose={:?} held={}",
+            began.elapsed().as_secs_f64(),
+            d.app_clock(),
+            d.banner(),
+            s.run.rt.presented("reconnect-feedback"),
+            d.link.stage.held.is_some(),
+        ));
+    }
+    let tail: Vec<_> = trace.iter().rev().take(70).collect();
+    let poses: std::collections::BTreeSet<_> =
+        tail.iter().map(|l| l.split(" pose=").nth(1).unwrap_or("").to_owned()).collect();
+    assert!(poses.len() <= 1, "DIAG retry-fails banner moved:\n{}", trace.join("\n"));
     let d = &s.run.rt.state;
     assert!(d.link.stage.held.is_some(), "the picture stays through it");
     assert!(
