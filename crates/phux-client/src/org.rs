@@ -17,7 +17,9 @@
 
 use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExt2};
 use phux_protocol::ids::OperationId;
-use phux_protocol::wire::frame::{Command, Committed, ErrorCode, Refusal};
+use phux_protocol::wire::frame::{
+    Command, CommandResult, CommandValue, Committed, ErrorCode, Refusal,
+};
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
@@ -242,6 +244,32 @@ pub async fn accept(
     match request(conn, request_id, command).await?.0 {
         OrgOutcome::Accepted | OrgOutcome::Committed(_) => Ok(()),
         other => Err(outcome_error(other)),
+    }
+}
+
+/// Send one read-only `command` gated on `feature` and parse its JSON answer.
+/// `unexpected` is the [`OrgError::Unexpected`] text for another reply shape.
+///
+/// # Errors
+///
+/// [`OrgError::Unsupported`] with nothing sent when `feature` is absent, the
+/// transport, a refusal, or a non-JSON answer.
+pub(crate) async fn request_json(
+    conn: &mut Connection,
+    feature: ServerFeatureExt,
+    command: Command,
+    unexpected: &str,
+) -> Result<serde_json::Value, OrgError> {
+    if !conn.server_features_ext().contains(feature) {
+        return Err(OrgError::Unsupported);
+    }
+    let reply = conn.request(1, command).await.map_err(OrgError::Attach)?;
+    match reply.into_parts().0 {
+        CommandResult::OkWith(CommandValue::Json(text)) => {
+            serde_json::from_str(&text).map_err(|error| OrgError::Unexpected(error.to_string()))
+        }
+        CommandResult::Error { code, message } => Err(OrgError::Server { code, message }),
+        _ => Err(OrgError::Unexpected(unexpected.to_owned())),
     }
 }
 

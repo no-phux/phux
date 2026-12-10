@@ -290,18 +290,6 @@ impl ScriptSpec {
         self
     }
 
-    /// A `METADATA_VALUE` for some *other* pipelined request, pushed ahead
-    /// of the next correlated reply — the metadata-path twin of
-    /// [`Self::foreign_ack`].
-    #[must_use]
-    pub fn foreign_metadata_value(mut self, request_id: u32) -> Self {
-        self.pre_ack.push(FrameKind::MetadataValue {
-            request_id,
-            value: None,
-        });
-        self
-    }
-
     /// Seed the stored value for one (scope, key), as if a prior writer had
     /// set it. Prefer this over [`Self::metadata`] when the client also
     /// writes the key.

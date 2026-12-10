@@ -56,26 +56,11 @@ pub async fn fetch(socket: &std::path::Path) -> Result<serde_json::Value, crate:
 
 /// [`fetch`] over an open connection, local or remote.
 pub async fn fetch_on(conn: &mut Connection) -> Result<serde_json::Value, crate::org::OrgError> {
-    use crate::org::OrgError;
-    use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
-
-    if !conn
-        .server_features_ext()
-        .contains(ServerFeatureExt::HostChecklist)
-    {
-        return Err(OrgError::Unsupported);
-    }
-    let reply = conn
-        .request(1, Command::HostChecklist)
-        .await
-        .map_err(OrgError::Attach)?;
-    match reply.into_parts().0 {
-        CommandResult::OkWith(CommandValue::Json(text)) => {
-            serde_json::from_str(&text).map_err(|error| OrgError::Unexpected(error.to_string()))
-        }
-        CommandResult::Error { code, message } => Err(OrgError::Server { code, message }),
-        _ => Err(OrgError::Unexpected(
-            "HOST_CHECKLIST answered without JSON".into(),
-        )),
-    }
+    crate::org::request_json(
+        conn,
+        ServerFeatureExt::HostChecklist,
+        phux_protocol::wire::frame::Command::HostChecklist,
+        "HOST_CHECKLIST answered without JSON",
+    )
+    .await
 }

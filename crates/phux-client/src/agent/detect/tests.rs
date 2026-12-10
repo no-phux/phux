@@ -185,39 +185,11 @@ fn captured_agent_titles_are_identity_evidence_not_state_declarations() {
     }
 }
 
-/// Every shipped detector kind keeps its own CLI identity, JSON kind, the
-/// record's label, and the live title.
-#[test]
-fn shipped_detector_kinds_have_first_class_cli_identities() {
-    for (slug, json_kind) in [
-        ("codex", "codex"),
-        ("claude", "claude"),
-        ("opencode", "open_code"),
-        ("pi", "pi"),
-        ("omp", "omp"),
-        ("grok", "grok"),
-        ("amp", "amp"),
-        ("cursor-agent", "cursor_agent"),
-        ("gemini", "gemini"),
-        ("goose", "goose"),
-        ("aider", "aider"),
-    ] {
-        let mut evidence = PaneEvidence::for_test("@6", Some("live program title"), &[]);
-        evidence.record = Some(record("worker", slug, AgentMetaState::Working));
-        let report = infer_agent_state(&evidence, &[]);
-        assert_eq!(report.agent.kind.as_str(), json_kind, "{slug}");
-        assert_eq!(report.state, AgentMetaState::Working);
-        let json = serde_json::to_value(&report).expect("serialize report");
-        assert_eq!(json["agent"]["kind"], json_kind, "{slug}");
-        assert_eq!(json["agent"]["id"], slug);
-        assert_eq!(json["agent"]["label"], "worker");
-        assert_eq!(json["title"], "live program title");
-    }
-}
-
 /// The JSON spellings of every reported identity, pinned as data: what
 /// `agent.kind` reads for each record kind, a plugin, and a kind with no
-/// first-class family (fx ships a manifest but reports `declared`).
+/// first-class family (fx ships a manifest but reports `declared`). Every
+/// shipped detector kind also keeps its own CLI identity, the record's
+/// label, and the live title.
 #[test]
 fn json_agent_kind_vocabulary_is_pinned() {
     let plugin = PluginAgent {
@@ -242,11 +214,18 @@ fn json_agent_kind_vocabulary_is_pinned() {
         ("herdr", "plugin"),
         ("something-else", "declared"),
     ] {
-        let mut evidence = PaneEvidence::for_test("@6", None, &[]);
+        let mut evidence = PaneEvidence::for_test("@6", Some("live program title"), &[]);
         evidence.record = Some(record("worker", slug, AgentMetaState::Working));
         let report = infer_agent_state(&evidence, std::slice::from_ref(&plugin));
+        assert_eq!(report.state, AgentMetaState::Working);
         let json = serde_json::to_value(&report).expect("serialize report");
         assert_eq!(json["agent"]["kind"], json_kind, "{slug}");
+        assert_eq!(json["agent"]["label"], "worker");
+        assert_eq!(json["title"], "live program title");
+        if !matches!(json_kind, "declared" | "plugin") {
+            assert_eq!(report.agent.kind.as_str(), json_kind, "{slug}");
+            assert_eq!(json["agent"]["id"], slug);
+        }
     }
     // Without a record: screen words outrank title words, codex outranks
     // claude, and the guessed label is the agent's display name.

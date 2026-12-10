@@ -2,7 +2,7 @@
 //! on-demand mirrors (`docs/resource-kinds.md#standing-mirrors`).
 
 use phux_protocol::caps::ServerFeatureExt;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, MirrorOp};
+use phux_protocol::wire::frame::{Command, MirrorOp};
 
 use crate::attach::connection::Connection;
 use crate::org::OrgError;
@@ -34,18 +34,11 @@ pub async fn provide(
 }
 
 async fn send(conn: &mut Connection, command: Command) -> Result<serde_json::Value, OrgError> {
-    if !conn
-        .server_features_ext()
-        .contains(ServerFeatureExt::Mirrors)
-    {
-        return Err(OrgError::Unsupported);
-    }
-    let reply = conn.request(1, command).await.map_err(OrgError::Attach)?;
-    match reply.into_parts().0 {
-        CommandResult::OkWith(CommandValue::Json(text)) => {
-            serde_json::from_str(&text).map_err(|error| OrgError::Unexpected(error.to_string()))
-        }
-        CommandResult::Error { code, message } => Err(OrgError::Server { code, message }),
-        _ => Err(OrgError::Unexpected("MIRROR answered without JSON".into())),
-    }
+    crate::org::request_json(
+        conn,
+        ServerFeatureExt::Mirrors,
+        command,
+        "MIRROR answered without JSON",
+    )
+    .await
 }

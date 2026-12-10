@@ -7,9 +7,7 @@ use crate::{
 use phux_protocol::{
     api,
     caps::ServerFeatureExt,
-    wire::frame::{
-        ActivationInfo, Command, CommandResult, CommandValue, Committed, ExecState, Outcome,
-    },
+    wire::frame::{ActivationInfo, Command, Committed, ExecState, Outcome},
 };
 use std::path::Path;
 
@@ -256,25 +254,13 @@ pub async fn operation_on(
 /// # Errors
 /// Unsupported server, transport/refusal, or malformed description. Nothing is mutated.
 pub async fn describe(conn: &mut Connection) -> Result<serde_json::Value, OrgError> {
-    if !conn
-        .server_features_ext()
-        .contains(ServerFeatureExt::ApiDescription)
-    {
-        return Err(OrgError::Unsupported);
-    }
-    let reply = conn
-        .request(1, Command::DescribeApi)
-        .await
-        .map_err(OrgError::Attach)?;
-    match reply.into_parts().0 {
-        CommandResult::OkWith(CommandValue::Json(text)) => {
-            serde_json::from_str(&text).map_err(|error| OrgError::Unexpected(error.to_string()))
-        }
-        CommandResult::Error { code, message } => Err(OrgError::Server { code, message }),
-        _ => Err(OrgError::Unexpected(
-            "DESCRIBE_API returned a non-description".into(),
-        )),
-    }
+    crate::org::request_json(
+        conn,
+        ServerFeatureExt::ApiDescription,
+        Command::DescribeApi,
+        "DESCRIBE_API returned a non-description",
+    )
+    .await
 }
 
 /// Read the server's description over a fresh connection.

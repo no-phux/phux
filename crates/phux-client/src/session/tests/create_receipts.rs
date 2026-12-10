@@ -2,11 +2,9 @@ use super::*;
 use phux_protocol::ids::{ActivationId, ResourceKey, Revision, ServerInstance, SessionKey};
 use phux_protocol::wire::frame::{CommandResult, CommandValue, Committed, LiveTarget};
 
-#[tokio::test]
-async fn committed_create_without_live_target_retains_exact_receipt_instead_of_not_registered() {
-    let operation = IdempotencyKey::new([0x21; 16]).unwrap();
-    let session = SessionKey::new([0x22; 16]).unwrap();
-    let receipt = Committed::new(operation, Revision::new(1)).with_session(Some(session));
+/// Create a session whose mutation the server commits with `receipt`; the
+/// outcome must retain that exact receipt. Returns the frames the client sent.
+async fn create_committed(operation: IdempotencyKey, receipt: &Committed) -> Vec<FrameKind> {
     let spec = ScriptSpec::new().mutation_reply(CommandResult::OkWith(CommandValue::Committed(
         Box::new(receipt.clone()),
     )));
@@ -18,9 +16,17 @@ async fn committed_create_without_live_target_retains_exact_receipt_instead_of_n
     let outcome = create_session(&mut conn, &request, &mut Vec::new())
         .await
         .unwrap();
-    assert!(matches!(outcome, CreateOutcome::Committed { receipt: actual } if *actual == receipt));
+    assert!(matches!(outcome, CreateOutcome::Committed { receipt: actual } if *actual == *receipt));
     drop(conn);
-    let frames = server.await.unwrap();
+    server.await.unwrap()
+}
+
+#[tokio::test]
+async fn committed_create_without_live_target_retains_exact_receipt_instead_of_not_registered() {
+    let operation = IdempotencyKey::new([0x21; 16]).unwrap();
+    let session = SessionKey::new([0x22; 16]).unwrap();
+    let receipt = Committed::new(operation, Revision::new(1)).with_session(Some(session));
+    let frames = create_committed(operation, &receipt).await;
     assert_eq!(
         frames
             .iter()
@@ -53,20 +59,7 @@ async fn failed_post_commit_inspection_retains_admission_and_does_not_mutate_arr
         }));
     // Bare GET_ORGANIZATION gets an unreadable-for-that-read Ok reply; the
     // mutation receipt above already proves admission and cannot be forgotten.
-    let spec = ScriptSpec::new().mutation_reply(CommandResult::OkWith(CommandValue::Committed(
-        Box::new(receipt.clone()),
-    )));
-    let (socket, _dir, server) = scripted(spec);
-    let mut conn = Connection::connect(&socket).await.unwrap();
-    let env = BTreeMap::new();
-    let mut request = work_request(&env);
-    request.idempotency_key = Some(operation);
-    let outcome = create_session(&mut conn, &request, &mut Vec::new())
-        .await
-        .unwrap();
-    assert!(matches!(outcome, CreateOutcome::Committed { receipt: actual } if *actual == receipt));
-    drop(conn);
-    let frames = server.await.unwrap();
+    let frames = create_committed(operation, &receipt).await;
     let mutations: Vec<_> = frames
         .iter()
         .filter_map(|frame| match frame {
