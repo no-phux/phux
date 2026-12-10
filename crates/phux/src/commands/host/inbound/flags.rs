@@ -72,7 +72,8 @@ mod tests {
         .unwrap()
     }
 
-    fn rejoin(link: UplinkLink) -> phux_config::UplinkLink {
+    /// The legacy table re-joined with `link`.
+    fn refill(link: UplinkLink) -> toml_edit::DocumentMut {
         let mut doc = legacy_table();
         let table = doc["uplink"][0].as_table_mut().unwrap();
         super::super::fill_uplink(
@@ -88,7 +89,11 @@ mod tests {
                 link,
             },
         );
-        let text = doc.to_string();
+        doc
+    }
+
+    fn rejoin(link: UplinkLink) -> phux_config::UplinkLink {
+        let text = refill(link).to_string();
         assert!(
             !text.contains("mail-only"),
             "the legacy key must not survive a re-join: {text}"
@@ -106,21 +111,8 @@ mod tests {
 
     #[test]
     fn a_mail_only_rejoin_writes_the_old_key_and_both_forms_load() {
-        let mut doc = legacy_table();
-        let table = doc["uplink"][0].as_table_mut().unwrap();
-        super::super::fill_uplink(
-            table,
-            &phux_config::UplinkConfigEntry {
-                name: "sandbox".to_owned(),
-                hub: "hub.example:8788".to_owned(),
-                server_name: None,
-                ca_fingerprint: "sha256:ab".to_owned(),
-                client_cert: PathBuf::from("/s/u.pem"),
-                client_key: PathBuf::from("/s/u.key"),
-                enabled: true,
-                link: UplinkLink::MailOnly,
-            },
-        );
+        let doc = refill(UplinkLink::MailOnly);
+        let table = doc["uplink"][0].as_table().unwrap();
         assert!(
             table.get("mail-only").is_some(),
             "this release writes the v0.114 key"

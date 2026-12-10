@@ -20,22 +20,31 @@ fn frame_like(type_byte: u8, payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
-#[tokio::test]
-async fn bridge_splices_frame_shaped_bytes_both_ways_unmodified() {
+/// A UDS listener in a fresh directory and a `phux stdio-bridge` dialing it,
+/// all three pipes captured.
+fn bridge() -> (
+    tempfile::TempDir,
+    tokio::net::UnixListener,
+    tokio::process::Child,
+) {
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("phux.sock");
     let listener = tokio::net::UnixListener::bind(&socket).expect("bind uds");
+    let child = tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
+        .args(["stdio-bridge", "--socket"])
+        .arg(&socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn bridge");
+    (dir, listener, child)
+}
 
-    let mut child =
-        tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
-            .args(["stdio-bridge", "--socket"])
-            .arg(&socket)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .expect("spawn bridge");
+#[tokio::test]
+async fn bridge_splices_frame_shaped_bytes_both_ways_unmodified() {
+    let (_dir, listener, mut child) = bridge();
     let mut child_stdin = child.stdin.take().expect("stdin");
     let mut child_stdout = child.stdout.take().expect("stdout");
 
@@ -74,20 +83,7 @@ async fn bridge_splices_frame_shaped_bytes_both_ways_unmodified() {
 
 #[tokio::test]
 async fn bridge_exits_cleanly_when_the_remote_peer_hangs_up_stdin() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).expect("bind uds");
-
-    let mut child =
-        tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
-            .args(["stdio-bridge", "--socket"])
-            .arg(&socket)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .expect("spawn bridge");
+    let (_dir, listener, mut child) = bridge();
     let child_stdin = child.stdin.take().expect("stdin");
 
     let (_server_side, _) = listener.accept().await.expect("bridge connects");
@@ -131,19 +127,7 @@ async fn bridge_fails_fast_with_a_diagnostic_when_the_socket_is_missing() {
 
 #[tokio::test]
 async fn bridge_exits_when_its_real_stdout_pipe_stays_backpressured() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).expect("bind uds");
-    let mut child =
-        tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
-            .args(["stdio-bridge", "--socket"])
-            .arg(&socket)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .expect("spawn bridge");
+    let (_dir, listener, mut child) = bridge();
     // Keep both native pipe handles open: neither stdin EOF nor a broken
     // stdout pipe may substitute for the bridge's buffered-write deadline.
     let _stdin = child.stdin.take().expect("stdin");

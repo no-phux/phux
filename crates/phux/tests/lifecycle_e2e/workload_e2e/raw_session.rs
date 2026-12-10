@@ -7,8 +7,6 @@ struct RawSession {
 
 impl RawSession {
     fn open(entry: &toml::Value, port: u16) -> Self {
-        use phux_protocol::wire::frame::FrameKind;
-
         let token = std::fs::read_to_string(entry_path(entry, "token-file")).expect("token");
         let dial = phux_dial::quic::QuicDial {
             addr: std::net::SocketAddr::from(([127, 0, 0, 1], port)),
@@ -24,25 +22,7 @@ impl RawSession {
             }),
             inner: None,
         };
-        let runtime = crate::common::runtime();
-        let mut connection = runtime
-            .block_on(phux_dial::quic::dial(&dial))
-            .expect("the TLS handshake completes on the client side");
-        let hello = FrameKind::Hello {
-            client_name: "enrollment-e2e".to_owned(),
-            protocol_major: phux_protocol::PROTOCOL_VERSION.major,
-            protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
-            protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
-            client_caps: phux_protocol::caps::ClientCapabilities::default(),
-        };
-        let mut encoded = bytes::BytesMut::new();
-        hello.encode(&mut encoded);
-        // A refused connection may already be closing; the reads say so.
-        let _ = runtime.block_on(connection.2.write_all(&encoded));
-        Self {
-            runtime,
-            connection,
-        }
+        Self::dial_with_hello(&dial)
     }
 
     fn next_frame(&mut self) -> Option<phux_protocol::wire::frame::FrameKind> {
@@ -87,8 +67,6 @@ impl RawSession {
     /// A loopback dial that presents `cert`/`key` and no bearer. A loopback
     /// paired listener admits the certificate alone.
     fn open_cert(port: u16, cert: &Path, key: &Path) -> Self {
-        use phux_protocol::wire::frame::FrameKind;
-
         let dial = phux_dial::quic::QuicDial {
             addr: std::net::SocketAddr::from(([127, 0, 0, 1], port)),
             alternates: Vec::new(),
@@ -101,12 +79,21 @@ impl RawSession {
             }),
             inner: None,
         };
+        Self::dial_with_hello(&dial)
+    }
+
+    /// Dial `dial` and send HELLO. A refused connection may already be
+    /// closing, so the write is not checked; the following reads and the
+    /// close reason establish the refusal.
+    fn dial_with_hello(dial: &phux_dial::quic::QuicDial) -> Self {
+        use phux_protocol::wire::frame::FrameKind;
+
         let runtime = crate::common::runtime();
         let mut connection = runtime
-            .block_on(phux_dial::quic::dial(&dial))
+            .block_on(phux_dial::quic::dial(dial))
             .expect("the TLS handshake completes on the client side");
         let hello = FrameKind::Hello {
-            client_name: "observe-host-e2e".to_owned(),
+            client_name: "workload-e2e".to_owned(),
             protocol_major: phux_protocol::PROTOCOL_VERSION.major,
             protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
             protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
@@ -114,8 +101,6 @@ impl RawSession {
         };
         let mut encoded = bytes::BytesMut::new();
         hello.encode(&mut encoded);
-        // As in `open`, a refused connection may close before HELLO writes;
-        // the following reads and close reason establish the refusal.
         let _ = runtime.block_on(connection.2.write_all(&encoded));
         Self {
             runtime,

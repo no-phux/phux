@@ -331,43 +331,28 @@ mod tests {
         assert!(!binding.asked);
     }
 
-    #[test]
-    fn asked_pane_elevates_stateless_record_to_blocked() {
-        let rows = vec![manifest_row("codex", PluginAgentState::Idle)];
-        let feed = feed_with(
-            vec![(
-                pane(2),
-                record("codex", Some("codex"), AgentMetaState::Unknown),
-            )],
-            vec![pane(2)],
-        );
-
-        let merged = merge_agents(&rows, Some(&feed));
-
-        assert_eq!(merged[0].state, "blocked");
-        assert_eq!(merged[0].attention, "high");
-        let binding = merged[0].runtime.as_ref().expect("runtime binding");
-        assert!(binding.asked);
-    }
-
+    /// An ask elevates a stateless record to blocked, high attention.
     /// ADR-0040: the record outranks the ask sentinel — a declared state
     /// survives an active ask, though the ask itself is still reported.
     #[test]
-    fn declared_record_state_outranks_ask_sentinel() {
-        let rows = vec![manifest_row("codex", PluginAgentState::Idle)];
-        let feed = feed_with(
-            vec![(
-                pane(2),
-                record("codex", Some("codex"), AgentMetaState::Working),
-            )],
-            vec![pane(2)],
-        );
+    fn an_asked_pane_is_blocked_unless_its_record_declares_a_state() {
+        for (state, merged_state, attention) in [
+            (AgentMetaState::Unknown, "blocked", "high"),
+            (AgentMetaState::Working, "working", "normal"),
+        ] {
+            let rows = vec![manifest_row("codex", PluginAgentState::Idle)];
+            let feed = feed_with(
+                vec![(pane(2), record("codex", Some("codex"), state))],
+                vec![pane(2)],
+            );
 
-        let merged = merge_agents(&rows, Some(&feed));
+            let merged = merge_agents(&rows, Some(&feed));
 
-        assert_eq!(merged[0].state, "working");
-        let binding = merged[0].runtime.as_ref().expect("runtime binding");
-        assert!(binding.asked, "the pending ask must stay visible");
+            assert_eq!(merged[0].state, merged_state);
+            assert_eq!(merged[0].attention, attention);
+            let binding = merged[0].runtime.as_ref().expect("runtime binding");
+            assert!(binding.asked, "the pending ask must stay visible");
+        }
     }
 
     /// Fallback: no matching runtime record (wrong slug, or no feed at

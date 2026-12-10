@@ -63,7 +63,7 @@ fn cp_copies_hub_to_satellite_and_satellite_to_hub() {
     std::fs::write(&from_hub, &hub_bytes).unwrap();
     std::fs::write(&from_box, b"from-box").unwrap();
 
-    let (hub, box_host) = linked("cp-copy", dir.path(), &hub_root, &box_root);
+    let (hub, box_host) = linked("cp-copy", dir.path(), &hub_root, ("box", &box_root), &[]);
     let host = whoami_host(&hub);
 
     let to_box = copy_json(&hub, &[from_hub.to_str().unwrap(), "box:", "--json"]);
@@ -99,29 +99,15 @@ fn cp_resumes_from_the_last_acknowledged_offset() {
     let source = dir.path().join("resume.bin");
     let bytes = vec![0x5a; phux_protocol::wire::frame::MAX_FILE_UPLOAD_CHUNK + 32];
     std::fs::write(&source, &bytes).unwrap();
-    let server = ServerGuard::builder("cp-resume")
-        .env("PHUX_UPLOAD_DIR", &root)
-        .seed_command("/bin/sleep 600")
-        .start();
-    let host = whoami_host(&server);
-    let trace = dir.path().join("trace");
-    let mut cmd = server.cmd(&[
-        "cp",
-        "--json",
-        source.to_str().unwrap(),
-        &format!("{host}:"),
-    ]);
-    cmd.env("PHUX_TEST_CP_FAIL_AFTER_ACKS", "1");
-    cmd.env("PHUX_TEST_CP_TRACE", &trace);
-    let out = common::Out::of(&mut cmd);
-    assert!(out.success(), "stderr={}", out.stderr);
-    let doc: Value = serde_json::from_str(&out.stdout).unwrap();
-    assert_eq!(doc["sha256"], sha256_hex(&bytes));
-    assert_eq!(
-        std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap(),
-        bytes
+    let server = upload_server("cp-resume", &root, &[]);
+    let (doc, trace) = traced_cp(
+        &server,
+        &source,
+        &dir.path().join("trace"),
+        "PHUX_TEST_CP_FAIL_AFTER_ACKS",
     );
-    let trace = std::fs::read_to_string(&trace).unwrap();
+    assert_eq!(doc["sha256"], sha256_hex(&bytes));
+    assert_eq!(read_dst(&doc), bytes);
     let resume = trace
         .lines()
         .find_map(|line| line.strip_prefix("resume "))
@@ -142,28 +128,9 @@ fn cp_retries_an_exhausted_upload_chunk_and_leaves_no_partial() {
     let root = dir.path().join("uploads");
     let source = dir.path().join("once.bin");
     std::fs::write(&source, b"retry-me").unwrap();
-    let server = ServerGuard::builder("cp-exhaust-once")
-        .env("PHUX_UPLOAD_DIR", &root)
-        .env("PHUX_TEST_PUT_EXHAUST", "1")
-        .seed_command("/bin/sleep 600")
-        .start();
-    let host = whoami_host(&server);
-    let trace = dir.path().join("once-trace");
-    let mut cmd = server.cmd(&[
-        "cp",
-        "--json",
-        source.to_str().unwrap(),
-        &format!("{host}:"),
-    ]);
-    cmd.env("PHUX_TEST_CP_TRACE", &trace);
-    let out = common::Out::of(&mut cmd);
-    assert!(out.success(), "stderr={}", out.stderr);
-    let doc: Value = serde_json::from_str(&out.stdout).unwrap();
-    assert_eq!(
-        std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap(),
-        b"retry-me"
-    );
-    let trace = std::fs::read_to_string(&trace).unwrap();
+    let server = upload_server("cp-exhaust-once", &root, &[("PHUX_TEST_PUT_EXHAUST", "1")]);
+    let (doc, trace) = traced_cp(&server, &source, &dir.path().join("once-trace"), "");
+    assert_eq!(read_dst(&doc), b"retry-me");
     assert!(
         trace.lines().any(|line| line == "backoff"),
         "a busy chunk was not retried: {trace}"
@@ -175,11 +142,11 @@ fn cp_retries_an_exhausted_upload_chunk_and_leaves_no_partial() {
     assert_no_parts(&root);
 
     let blocked = dir.path().join("blocked-uploads");
-    let server = ServerGuard::builder("cp-exhaust-always")
-        .env("PHUX_UPLOAD_DIR", &blocked)
-        .env("PHUX_TEST_PUT_EXHAUST", "always")
-        .seed_command("/bin/sleep 600")
-        .start();
+    let server = upload_server(
+        "cp-exhaust-always",
+        &blocked,
+        &[("PHUX_TEST_PUT_EXHAUST", "always")],
+    );
     let host = whoami_host(&server);
     let started = Instant::now();
     let (code, stdout, stderr) = server.run(&[
@@ -209,11 +176,7 @@ fn cp_retries_an_exhausted_upload_chunk_and_leaves_no_partial() {
     assert_no_parts(&blocked);
 
     let tight = dir.path().join("quota-uploads");
-    let server = ServerGuard::builder("cp-quota")
-        .env("PHUX_UPLOAD_DIR", &tight)
-        .env("PHUX_UPLOAD_MAX_BYTES", "1")
-        .seed_command("/bin/sleep 600")
-        .start();
+    let server = upload_server("cp-quota", &tight, &[("PHUX_UPLOAD_MAX_BYTES", "1")]);
     let host = whoami_host(&server);
     let started = Instant::now();
     let (code, stdout, stderr) = server.run(&[
@@ -239,28 +202,10 @@ fn cp_resumes_when_the_upload_acknowledgement_is_lost() {
     let root = dir.path().join("uploads");
     let source = dir.path().join("lost.bin");
     std::fs::write(&source, b"lost-ack").unwrap();
-    let server = ServerGuard::builder("cp-lost-ack")
-        .env("PHUX_UPLOAD_DIR", &root)
-        .seed_command("/bin/sleep 600")
-        .start();
-    let host = whoami_host(&server);
-    let trace = dir.path().join("trace");
-    let mut cmd = server.cmd(&[
-        "cp",
-        "--json",
-        source.to_str().unwrap(),
-        &format!("{host}:"),
-    ]);
-    cmd.env("PHUX_TEST_CP_LOSE_ACK", "1");
-    cmd.env("PHUX_TEST_CP_TRACE", &trace);
-    let out = common::Out::of(&mut cmd);
-    assert!(out.success(), "stderr={}", out.stderr);
-    let doc: Value = serde_json::from_str(&out.stdout).unwrap();
-    assert_eq!(
-        std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap(),
-        b"lost-ack"
-    );
-    let trace = std::fs::read_to_string(&trace).unwrap();
+    let server = upload_server("cp-lost-ack", &root, &[]);
+    let lose_ack = "PHUX_TEST_CP_LOSE_ACK";
+    let (doc, trace) = traced_cp(&server, &source, &dir.path().join("trace"), lose_ack);
+    assert_eq!(read_dst(&doc), b"lost-ack");
     assert!(
         trace.lines().any(|line| line == "resume 0"),
         "lost ack was not resent: {trace}"
@@ -270,18 +215,8 @@ fn cp_resumes_when_the_upload_acknowledgement_is_lost() {
     let big = vec![0x3c; phux_protocol::wire::frame::MAX_FILE_UPLOAD_CHUNK + 64];
     let wide = dir.path().join("wide.bin");
     std::fs::write(&wide, &big).unwrap();
-    let trace = dir.path().join("wide-trace");
-    let mut cmd = server.cmd(&["cp", "--json", wide.to_str().unwrap(), &format!("{host}:")]);
-    cmd.env("PHUX_TEST_CP_LOSE_ACK", "1");
-    cmd.env("PHUX_TEST_CP_TRACE", &trace);
-    let out = common::Out::of(&mut cmd);
-    assert!(out.success(), "stderr={}", out.stderr);
-    let doc: Value = serde_json::from_str(&out.stdout).unwrap();
-    assert_eq!(
-        std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap(),
-        big
-    );
-    let trace = std::fs::read_to_string(&trace).unwrap();
+    let (doc, trace) = traced_cp(&server, &wide, &dir.path().join("wide-trace"), lose_ack);
+    assert_eq!(read_dst(&doc), big);
     assert!(
         trace.lines().any(|line| line == "resume 0"),
         "a lost first chunk was not resent: {trace}"
@@ -294,10 +229,7 @@ fn cp_resumes_when_the_upload_acknowledgement_is_lost() {
 fn cp_refuses_oversize_fifo_directory_and_a_host_with_no_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("uploads");
-    let server = ServerGuard::builder("cp-refuse")
-        .env("PHUX_UPLOAD_DIR", &root)
-        .seed_command("/bin/sleep 600")
-        .start();
+    let server = upload_server("cp-refuse", &root, &[]);
     let host = whoami_host(&server);
     let dest = format!("{host}:");
 
@@ -368,30 +300,13 @@ fn cp_surfaces_unsupported_satellite_route_verbatim() {
     let leaf_root = dir.path().join("leaf-uploads");
     let source = dir.path().join("source.bin");
     std::fs::write(&source, b"unread").unwrap();
-    let leaf = ServerGuard::builder("cp-old-leaf")
-        .env_clear()
-        .env("PHUX_UPLOAD_DIR", &leaf_root)
-        .env("PHUX_TEST_OMIT_FILE_DOWNLOAD", "1")
-        .seed_command("/bin/sleep 600")
-        .start();
-    let fake_ssh = fake_ssh(dir.path(), &[("leaf", &leaf.socket)]);
-    let config = dir.path().join("hub-config");
-    std::fs::create_dir_all(config.join("phux")).unwrap();
-    std::fs::write(
-        config.join("phux/config.toml"),
-        "[[satellites]]\nname = \"leaf\"\nendpoint = \"ssh://leaf\"\n",
-    )
-    .unwrap();
-    let hub = ServerGuard::builder("cp-old-hub")
-        .env_clear()
-        .env("XDG_CONFIG_HOME", &config)
-        .env("PHUX_SSH", &fake_ssh)
-        .env("PHUX_UPLOAD_DIR", &hub_root)
-        .seed_command("/bin/sleep 600")
-        .start_with(|cmd| {
-            cmd.arg("--hub");
-        });
-    wait_for_satellite(&hub, "leaf");
+    let (hub, _leaf) = linked(
+        "cp-old",
+        dir.path(),
+        &hub_root,
+        ("leaf", &leaf_root),
+        &[("PHUX_TEST_OMIT_FILE_DOWNLOAD", "1")],
+    );
     let host = whoami_host(&hub);
     let (code, stdout, stderr) = hub.run(&[
         "cp",
@@ -409,6 +324,39 @@ fn copy_json(server: &ServerGuard, args: &[&str]) -> Value {
     let mut full = vec!["cp"];
     full.extend_from_slice(args);
     serde_json::from_str(&server.success(&full)).unwrap()
+}
+
+/// A private server uploading into `root`, with `env` as well.
+fn upload_server(prefix: &str, root: &Path, env: &[(&str, &str)]) -> ServerGuard {
+    ServerGuard::builder(prefix)
+        .env("PHUX_UPLOAD_DIR", root)
+        .envs(env.iter().copied())
+        .seed_command("/bin/sleep 600")
+        .start()
+}
+
+/// `phux cp --json SOURCE HOST:` to the server's own host with its trace at
+/// `trace` and the test fault `fault` (none when empty) set to 1; the
+/// receipt and the trace it wrote.
+fn traced_cp(server: &ServerGuard, source: &Path, trace: &Path, fault: &str) -> (Value, String) {
+    let host = whoami_host(server);
+    let mut cmd = server.cmd(&[
+        "cp",
+        "--json",
+        source.to_str().unwrap(),
+        &format!("{host}:"),
+    ]);
+    cmd.env("PHUX_TEST_CP_TRACE", trace);
+    if !fault.is_empty() {
+        cmd.env(fault, "1");
+    }
+    let doc = common::Out::of(&mut cmd).json();
+    (doc, std::fs::read_to_string(trace).unwrap())
+}
+
+/// The bytes a cp receipt says it published.
+fn read_dst(doc: &Value) -> Vec<u8> {
+    std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap()
 }
 
 fn whoami_host(server: &ServerGuard) -> String {
@@ -432,23 +380,27 @@ fn sha256_hex(bytes: &[u8]) -> String {
     phux_client::copy::sha256_hex(&Sha256::digest(bytes).into())
 }
 
+/// A hub linked over a fake ssh to one satellite `name` uploading into
+/// `root`, the satellite started with `satellite_env` as well.
 fn linked(
     prefix: &str,
     dir: &Path,
     hub_root: &Path,
-    box_root: &Path,
+    (name, root): (&str, &Path),
+    satellite_env: &[(&str, &str)],
 ) -> (ServerGuard, ServerGuard) {
-    let box_host = ServerGuard::builder(&format!("{prefix}-box"))
+    let satellite = ServerGuard::builder(&format!("{prefix}-{name}"))
         .env_clear()
-        .env("PHUX_UPLOAD_DIR", box_root)
+        .env("PHUX_UPLOAD_DIR", root)
+        .envs(satellite_env.iter().copied())
         .seed_command("/bin/sleep 600")
         .start();
-    let fake_ssh = fake_ssh(dir, &[("box", &box_host.socket)]);
+    let fake_ssh = fake_ssh(dir, &[(name, &satellite.socket)]);
     let config = dir.join("hub-config");
     std::fs::create_dir_all(config.join("phux")).unwrap();
     std::fs::write(
         config.join("phux/config.toml"),
-        "[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\n",
+        format!("[[satellites]]\nname = \"{name}\"\nendpoint = \"ssh://{name}\"\n"),
     )
     .unwrap();
     let hub = ServerGuard::builder(&format!("{prefix}-hub"))
@@ -460,8 +412,8 @@ fn linked(
         .start_with(|cmd| {
             cmd.arg("--hub");
         });
-    wait_for_satellite(&hub, "box");
-    (hub, box_host)
+    wait_for_satellite(&hub, name);
+    (hub, satellite)
 }
 
 fn wait_for_satellite(hub: &ServerGuard, name: &str) {

@@ -105,31 +105,33 @@ fn marks_only_session_active_window_as_active() {
     assert!(archive.sessions[0].windows[1].active);
 }
 
-#[test]
-fn saves_the_focused_panes_host_directory_and_project() {
+/// Session `api` with one window whose one focused pane is `pane` in `cwd`.
+fn one_pane_session(pane: ResourceId, cwd: &str) -> SessionSnapshot {
     let session = SessionInfo::new(SessionId::new(1), "api")
         .with_active_window(Some(WindowId::new(2)))
         .with_window_count(1);
-    let pane_id = ResourceId::satellite("edge", 4);
     let window = WindowInfo::new(WindowId::new(2), SessionId::new(1), "main")
-        .with_active_resource(Some(pane_id.clone()));
-    let pane =
-        ResourceInfo::new(pane_id, WindowId::new(2), 80, 24).with_cwd(Some("/src/api".to_owned()));
-    let snapshot = SessionSnapshot::new(
-        SessionId::new(1),
-        WindowId::new(2),
-        ResourceId::satellite("edge", 4),
-    )
-    .with_sessions(vec![session])
-    .with_windows(vec![window])
-    .with_resources(vec![pane]);
-    let mut projects = HashMap::new();
-    projects.insert("api".to_owned(), "phux".to_owned());
+        .with_active_resource(Some(pane.clone()));
+    let focused = pane.clone();
+    let pane = ResourceInfo::new(pane, WindowId::new(2), 80, 24).with_cwd(Some(cwd.to_owned()));
+    SessionSnapshot::new(SessionId::new(1), WindowId::new(2), focused)
+        .with_sessions(vec![session])
+        .with_windows(vec![window])
+        .with_resources(vec![pane])
+}
 
+/// A stored per-session value for session `api`.
+fn api_named(value: &str) -> HashMap<String, String> {
+    HashMap::from([("api".to_owned(), value.to_owned())])
+}
+
+#[test]
+fn saves_the_focused_panes_host_directory_and_project() {
+    let snapshot = one_pane_session(ResourceId::satellite("edge", 4), "/src/api");
     let (archive, warnings) = export_with(
         &snapshot,
         &Inputs {
-            projects,
+            projects: api_named("phux"),
             ..Inputs::default()
         },
     );
@@ -141,28 +143,12 @@ fn saves_the_focused_panes_host_directory_and_project() {
 
 #[test]
 fn a_stored_host_fills_a_local_pane() {
-    let session = SessionInfo::new(SessionId::new(1), "api")
-        .with_active_window(Some(WindowId::new(2)))
-        .with_window_count(1);
-    let pane_id = ResourceId::local(4);
-    let window = WindowInfo::new(WindowId::new(2), SessionId::new(1), "main")
-        .with_active_resource(Some(pane_id.clone()));
-    let pane =
-        ResourceInfo::new(pane_id, WindowId::new(2), 80, 24).with_cwd(Some("/src/api".to_owned()));
-    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(2), ResourceId::local(4))
-        .with_sessions(vec![session])
-        .with_windows(vec![window])
-        .with_resources(vec![pane]);
-    let mut hosts = HashMap::new();
-    hosts.insert("api".to_owned(), "edge".to_owned());
-    let mut projects = HashMap::new();
-    projects.insert("api".to_owned(), "phux".to_owned());
-
+    let snapshot = one_pane_session(ResourceId::local(4), "/src/api");
     let (archive, warnings) = export_with(
         &snapshot,
         &Inputs {
-            projects,
-            hosts,
+            projects: api_named("phux"),
+            hosts: api_named("edge"),
             ..Inputs::default()
         },
     );
@@ -174,25 +160,11 @@ fn a_stored_host_fills_a_local_pane() {
 
 #[test]
 fn a_stored_directory_wins_over_the_process_cwd() {
-    let session = SessionInfo::new(SessionId::new(1), "api")
-        .with_active_window(Some(WindowId::new(2)))
-        .with_window_count(1);
-    let pane_id = ResourceId::local(4);
-    let window = WindowInfo::new(WindowId::new(2), SessionId::new(1), "main")
-        .with_active_resource(Some(pane_id.clone()));
-    let pane = ResourceInfo::new(pane_id, WindowId::new(2), 80, 24)
-        .with_cwd(Some("/tmp/server".to_owned()));
-    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(2), ResourceId::local(4))
-        .with_sessions(vec![session])
-        .with_windows(vec![window])
-        .with_resources(vec![pane]);
-    let mut directories = HashMap::new();
-    directories.insert("api".to_owned(), "/src/api".to_owned());
-
+    let snapshot = one_pane_session(ResourceId::local(4), "/tmp/server");
     let (archive, warnings) = export_with(
         &snapshot,
         &Inputs {
-            directories,
+            directories: api_named("/src/api"),
             ..Inputs::default()
         },
     );

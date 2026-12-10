@@ -64,33 +64,25 @@ mod tests {
         assert!(!unknown.contains("`kill "), "{unknown}");
     }
 
+    /// An accepted handover is the only in-place line; a compatible
+    /// refusal keeps continuing on the running version.
     #[test]
-    fn an_accepted_handover_is_the_only_in_place_line() {
-        let text = skew_handover_lines(
-            "0.14.0",
-            "0.15.0",
-            &Ok(UpgradeAck::Upgrading),
-            Path::new("/tmp/s.sock"),
-            None,
-        )
-        .join("\n");
-        assert!(text.contains("upgrading it in place"), "{text}");
-        assert!(!text.contains("continuing on"), "{text}");
-        assert!(!text.contains("pkill"), "{text}");
-    }
-
-    #[test]
-    fn a_compatible_refusal_keeps_continuing_on() {
-        let text = skew_handover_lines(
-            "0.14.0",
-            "0.15.0",
-            &Ok(UpgradeAck::Refused("agent sessions are open".to_owned())),
-            Path::new("/tmp/s.sock"),
-            None,
-        )
-        .join("\n");
-        assert!(text.contains("continuing on 0.14.0"), "{text}");
-        assert!(!text.contains("upgrading it in place"), "{text}");
-        assert!(!text.contains("pkill"), "{text}");
+    fn only_an_accepted_handover_upgrades_in_place() {
+        let refused = UpgradeAck::Refused("agent sessions are open".to_owned());
+        for (ack, says, never) in [
+            (
+                UpgradeAck::Upgrading,
+                "upgrading it in place",
+                "continuing on",
+            ),
+            (refused, "continuing on 0.14.0", "upgrading it in place"),
+        ] {
+            let text =
+                skew_handover_lines("0.14.0", "0.15.0", &Ok(ack), Path::new("/tmp/s.sock"), None)
+                    .join("\n");
+            assert!(text.contains(says), "{text}");
+            assert!(!text.contains(never), "{text}");
+            assert!(!text.contains("pkill"), "{text}");
+        }
     }
 }

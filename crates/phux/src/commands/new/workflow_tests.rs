@@ -319,9 +319,18 @@ async fn interactive_new_collision_unknown_and_lost_receipts_never_ensure_or_ret
     }
 }
 
+/// A collision, an unknown receipt, a lost reply, a legacy server, or a
+/// committed create with no live target is never a headless success, and a
+/// committed launch intent never authorizes another create.
 #[tokio::test]
 async fn headless_new_does_not_turn_collision_or_unknown_receipt_into_success() {
-    for reply in [Reply::Collision, Reply::Unknown, Reply::Lost, Reply::Legacy] {
+    for reply in [
+        Reply::Collision,
+        Reply::Unknown,
+        Reply::Lost,
+        Reply::Legacy,
+        Reply::Created,
+    ] {
         let fixture = Fixture::start(reply);
         let result = super::create::create_seeded_session(
             &fixture.target(),
@@ -339,6 +348,9 @@ async fn headless_new_does_not_turn_collision_or_unknown_receipt_into_success() 
         assert_eq!(result.unwrap_err(), ExitCode::FAILURE);
         let commands = fixture.finish().await;
         assert_eq!(commands.len(), usize::from(!matches!(reply, Reply::Legacy)));
+        if matches!(reply, Reply::Created) {
+            assert!(matches!(&commands[0], Command::SessionCreate { .. }));
+        }
     }
 }
 
@@ -383,30 +395,4 @@ fn committed_no_live_creation_preserves_applied_recovery_and_exact_identities() 
     );
     assert!(error.message.contains(&session.to_string()));
     assert!(error.message.contains(&resource.to_string()));
-}
-
-#[tokio::test]
-async fn headless_committed_without_live_target_is_not_success_or_unavailable() {
-    let fixture = Fixture::start(Reply::Created);
-    let result = super::create::create_seeded_session(
-        &fixture.target(),
-        "work",
-        None,
-        None,
-        BTreeMap::new(),
-        None,
-        true,
-        None,
-        SessionLifetime::Persistent,
-        &[],
-    )
-    .await;
-    assert_eq!(result.unwrap_err(), ExitCode::FAILURE);
-    let commands = fixture.finish().await;
-    assert_eq!(
-        commands.len(),
-        1,
-        "a committed launch intent cannot authorize another create"
-    );
-    assert!(matches!(&commands[0], Command::SessionCreate { .. }));
 }
