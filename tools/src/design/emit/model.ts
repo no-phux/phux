@@ -346,10 +346,6 @@ export function lowerCamel(k: string): string {
   const parts = k.split("_").filter(Boolean);
   return parts.map((p, i) => (i === 0 ? p : p[0]!.toUpperCase() + p.slice(1))).join("");
 }
-export const upperCamel = (k: string) => {
-  const c = lowerCamel(k);
-  return c[0]!.toUpperCase() + c.slice(1);
-};
 
 /** Number literal that always reads as floating point. */
 export function float(n: number): string {
