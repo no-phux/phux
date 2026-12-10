@@ -391,11 +391,19 @@ pub(crate) fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
 fn scored(item: &Item, query: &str) -> Option<(i32, Vec<usize>)> {
     let fields = Fields {
         title: &item.title,
-        aliases: &[],
+        aliases: aliases(&item.target),
         detail: Some(&item.detail),
     };
     phux_design::palette::score(&Query::parse(query), &fields)
         .map(|hit| (hit.score, hit.title_positions))
+}
+
+/// Other words an action answers to.
+const fn aliases(target: &Target) -> &'static [&'static str] {
+    match target {
+        Target::Action(Shortcut::ReopenClosedTab) => &["reopen closed tab pane session"],
+        _ => &[],
+    }
 }
 
 /// The items matching `query`, best first. An empty query keeps list order.

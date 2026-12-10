@@ -214,6 +214,12 @@ fn a_hardware_keyboard_keeps_the_key_bar_down_and_the_rows_go_to_the_grid() {
         "{} after {with_bar}",
         stage(&rt)
     );
+    // The system's own keyboard up anyway (a simulator typing with the
+    // Mac's keys): its keys have no esc or arrows, so the bar stays.
+    crate::mobile::keyboard(&mut rt, 300.0, 300.0);
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-accessory").is_some());
+    crate::mobile::keyboard(&mut rt, 0.0, 0.0);
     crate::mobile::set_hardware_keyboard(&mut rt, false);
     settle_ticks(&mut rt);
     assert!(rt.find("phone-accessory").is_some());

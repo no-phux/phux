@@ -114,8 +114,8 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             format!("Nothing is running on {machine} yet."),
         ),
         Standing::NoTerminals => (
-            "No panes",
-            "This session is empty. Open a pane in it.".to_owned(),
+            "No tabs",
+            "This session is empty. Open a tab in it.".to_owned(),
         ),
         Standing::Ended(1) => (
             "phux restarted",
@@ -254,7 +254,7 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
         }
         Standing::NoSessions => Act::new("New session", "placeholder-session", Desk::new_session),
         Standing::OpeningStalled => refresh_streams(),
-        Standing::NoTerminals => Act::new("New pane", "placeholder-terminal", Desk::new_terminal),
+        Standing::NoTerminals => Act::new("New tab", "placeholder-terminal", Desk::new_tab),
         Standing::Ended(_) => Act::new("Restore", "placeholder-restore", Desk::restore_session),
         Standing::Incompatible(_) if updates => {
             Act::new("Check for updates", "placeholder-update", |d| {

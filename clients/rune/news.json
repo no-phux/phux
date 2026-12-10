@@ -1,6 +1,16 @@
 [
   {
     "date": "2026-12-09",
+    "title": "Undo closing panes, tabs and sessions",
+    "body": "Reopen what you just closed with Undo Close. The setting covers panes, tabs and whole sessions."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Clearer key sign-in guidance",
+    "body": "When a jump host or computer needs interactive key sign-in, pairing now explains what needs attention and points to phux pair."
+  },
+  {
+    "date": "2026-12-09",
     "title": "Keep terminal controls above the on-screen keyboard",
     "body": "An attached hardware keyboard no longer hides terminal controls when the iPhone's on-screen keyboard is visible. Hardware-only typing still leaves those rows to the terminal."
   },

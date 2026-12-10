@@ -187,10 +187,13 @@ fn accessory_visible(desk: &Desk, phone: &Phone) -> bool {
     match desk.native {
         // It rides a lowering keyboard out rather than leaving it bare.
         Some(_) if phone.ride.lowering() => true,
-        // Hardware-only typing gives these rows back to the terminal. An
-        // attached keyboard can coexist with a visible software keyboard,
-        // which still needs its terminal controls and composer toggle.
-        Some(ref native) if native.hardware_keyboard && phone.ride.inset() <= 0.0 => false,
+        // Preserve main's distinction between iOS's short hardware-keyboard
+        // shortcuts strip and a full software keyboard needing our controls.
+        Some(ref native)
+            if native.hardware_keyboard && phone.ride.inset() < form::on_screen_keyboard() =>
+        {
+            false
+        }
         Some(_) if crate::desk::native_input::editing(desk) => {
             crate::desk::native_input::field_focused(desk)
         }
