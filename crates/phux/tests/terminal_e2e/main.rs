@@ -21,6 +21,7 @@ mod attach_roles_e2e;
 mod clipboard_e2e;
 mod cursor_color_e2e;
 mod fleet_sidebar_e2e;
+mod ghostty_theme_e2e;
 mod native_e2e;
 mod notice_expiry_e2e;
 mod open_url_e2e;
