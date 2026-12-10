@@ -448,15 +448,15 @@ mod tests {
     }
 
     #[test]
-    fn default_profile_paths_are_unsuffixed() {
-        assert_eq!(suffixed("phux", DEFAULT_PROFILE), "phux");
-        assert_eq!(suffixed("phux-phall", DEFAULT_PROFILE), "phux-phall");
-    }
-
-    #[test]
-    fn non_default_profile_paths_carry_the_suffix() {
-        assert_eq!(suffixed("phux", DEV_PROFILE), "phux-dev");
-        assert_eq!(suffixed("phux-phall", "wt7"), "phux-phall-wt7");
+    fn only_non_default_profile_paths_carry_the_suffix() {
+        for (base, profile, path) in [
+            ("phux", DEFAULT_PROFILE, "phux"),
+            ("phux-phall", DEFAULT_PROFILE, "phux-phall"),
+            ("phux", DEV_PROFILE, "phux-dev"),
+            ("phux-phall", "wt7", "phux-phall-wt7"),
+        ] {
+            assert_eq!(suffixed(base, profile), path);
+        }
     }
 
     #[test]
@@ -492,31 +492,22 @@ mod tests {
     }
 
     #[test]
-    fn cargo_target_layouts_are_recognised_as_dev() {
-        assert!(exe_is_under_cargo_target(Path::new(
-            "/home/u/src/phux/target/release/phux"
-        )));
-        assert!(exe_is_under_cargo_target(Path::new(
-            "/home/u/src/phux/target/aarch64-apple-darwin/release/phux"
-        )));
-        assert!(exe_is_under_cargo_target(Path::new(
-            "/w/.claude/worktrees/x/target/debug/phux"
-        )));
-    }
-
-    #[test]
-    fn installed_layouts_are_not_dev() {
-        assert!(!exe_is_under_cargo_target(Path::new(
-            "/opt/homebrew/bin/phux"
-        )));
-        assert!(!exe_is_under_cargo_target(Path::new("/usr/local/bin/phux")));
-        assert!(!exe_is_under_cargo_target(Path::new(
-            "/home/u/.cargo/bin/phux"
-        )));
-        // A trailing `target` with nothing after it is a binary *named*
-        // target, not a build directory.
-        assert!(!exe_is_under_cargo_target(Path::new(
-            "/usr/local/bin/target"
-        )));
+    fn only_cargo_target_layouts_are_dev() {
+        for (exe, dev) in [
+            ("/home/u/src/phux/target/release/phux", true),
+            (
+                "/home/u/src/phux/target/aarch64-apple-darwin/release/phux",
+                true,
+            ),
+            ("/w/.claude/worktrees/x/target/debug/phux", true),
+            ("/opt/homebrew/bin/phux", false),
+            ("/usr/local/bin/phux", false),
+            ("/home/u/.cargo/bin/phux", false),
+            // A trailing `target` with nothing after it is a binary *named*
+            // target, not a build directory.
+            ("/usr/local/bin/target", false),
+        ] {
+            assert_eq!(exe_is_under_cargo_target(Path::new(exe)), dev, "{exe}");
+        }
     }
 }

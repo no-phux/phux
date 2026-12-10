@@ -386,18 +386,14 @@ mod tests {
 
     #[test]
     fn only_the_login_runtime_layout_matches() {
-        assert!(is_login_runtime_socket(Path::new(
-            "/run/user/501/phux/phux.sock"
-        )));
-        assert!(!is_login_runtime_socket(Path::new(
-            "/run/user/501/phux-dev/phux.sock"
-        )));
-        assert!(!is_login_runtime_socket(Path::new(
-            "/run/user/x/phux/phux.sock"
-        )));
-        assert!(!is_login_runtime_socket(Path::new(
-            "/tmp/run/user/501/phux/phux.sock"
-        )));
+        for (path, login) in [
+            ("/run/user/501/phux/phux.sock", true),
+            ("/run/user/501/phux-dev/phux.sock", false),
+            ("/run/user/x/phux/phux.sock", false),
+            ("/tmp/run/user/501/phux/phux.sock", false),
+        ] {
+            assert_eq!(is_login_runtime_socket(Path::new(path)), login, "{path}");
+        }
     }
 
     #[test]

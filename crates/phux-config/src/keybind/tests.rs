@@ -2,8 +2,14 @@
 
 use super::*;
 
-fn ck(s: &str) -> KeyChord {
+pub(super) fn ck(s: &str) -> KeyChord {
     parse_chord(s).expect("parses")
+}
+
+/// The config `user` layered over the shipped defaults.
+pub(super) fn layered(user: &str) -> crate::Config {
+    crate::parse_with_defaults(user, std::path::Path::new("config.toml"))
+        .expect("layered config parses")
 }
 
 fn cfg_from(toml: &str) -> crate::Config {

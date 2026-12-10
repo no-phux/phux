@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use phux_config::{ConfigProvenance, KeyOrigin, LayerSource, merged_config_with_provenance};
+use phux_config_core::layer::child_path;
 use tempfile::TempDir;
 
 use crate::common;
@@ -149,25 +150,6 @@ right-append = ["session-name"]
     let right = origin(&provenance, "status.right");
     assert_eq!(right.elements.as_deref(), Some(&[1, 1, 2][..]));
     assert_eq!(right.layer, 2);
-}
-
-/// Mirror the library's path grammar: bare segments join with `.`,
-/// anything else is double-quoted with `\` / `"` escaped.
-fn child_path(prefix: &str, key: &str) -> String {
-    let is_bare = !key.is_empty()
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    let segment = if is_bare {
-        key.to_owned()
-    } else {
-        format!("\"{}\"", key.replace('\\', "\\\\").replace('"', "\\\""))
-    };
-    if prefix.is_empty() {
-        segment
-    } else {
-        format!("{prefix}.{segment}")
-    }
 }
 
 /// Assert every leaf under `table` carries an in-range provenance

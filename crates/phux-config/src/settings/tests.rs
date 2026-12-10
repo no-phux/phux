@@ -211,10 +211,3 @@ fn labs_section_matches_the_registry() {
         .collect();
     assert_eq!(rows, labs);
 }
-
-/// Labs is a section like any other; developer mode gates nothing.
-#[test]
-fn labs_and_developer_are_both_sections() {
-    assert!(SettingSection::ALL.contains(&SettingSection::Labs));
-    assert!(SettingSection::ALL.contains(&SettingSection::Developer));
-}

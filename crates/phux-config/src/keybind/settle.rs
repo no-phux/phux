@@ -225,25 +225,18 @@ fn action_name(value: &toml::Value) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Feed, ResolvedAction, Resolver, parse_chord};
+    use super::super::tests::{ck, layered};
+    use super::super::{Feed, ResolvedAction, Resolver};
 
     fn resolves(resolver: &mut Resolver, chords: &[&str]) -> Option<ResolvedAction> {
         let (last, init) = chords.split_last()?;
         for chord in init {
-            assert_eq!(
-                resolver.feed(parse_chord(chord).expect("parses")),
-                Feed::Partial
-            );
+            assert_eq!(resolver.feed(ck(chord)), Feed::Partial);
         }
-        match resolver.feed(parse_chord(last).expect("parses")) {
+        match resolver.feed(ck(last)) {
             Feed::Resolved(action) => Some(action),
             _ => None,
         }
-    }
-
-    fn layered(user: &str) -> crate::Config {
-        crate::parse_with_defaults(user, std::path::Path::new("config.toml"))
-            .expect("layered config parses")
     }
 
     #[test]

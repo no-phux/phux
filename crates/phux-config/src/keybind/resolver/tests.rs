@@ -1,18 +1,9 @@
 //! Key modes: the resolver's mode state machine, its diagnostics, and how
 //! the layers settle mode tables.
 
-use super::super::{KeybindError, parse_chord};
+use super::super::KeybindError;
+use super::super::tests::{ck, layered};
 use super::{EXIT_MODE_ACTION, Feed, Resolver};
-
-fn ck(s: &str) -> super::KeyChord {
-    parse_chord(s).expect("parses")
-}
-
-/// The config `user` layered over the shipped defaults.
-fn layered(user: &str) -> crate::Config {
-    crate::parse_with_defaults(user, std::path::Path::new("config.toml"))
-        .expect("layered config parses")
-}
 
 fn resolver(user: &str) -> Resolver {
     let (resolver, diagnostics) = Resolver::new_lenient(&layered(user).keybindings);
