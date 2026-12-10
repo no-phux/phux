@@ -1,55 +1,79 @@
 //! Unread native capture/activation replies own actual engine retains.
 
-use crate::actor::{NativeBootstrapRequest, NativePublicationRequest, TerminalActor};
-use futures_util::FutureExt;
+use super::retire_cancelled;
+use crate::actor::{
+    NativeBootstrapReply, NativeBootstrapRequest, NativePublicationReply, NativePublicationRequest,
+    TerminalActor,
+};
+use crate::native_state::{NativeStateError, OpaqueHistoryCursor};
 use phux_protocol::ids::{BootstrapId, StreamId};
 use tokio::sync::oneshot;
 
-fn request(
-    actor: &mut TerminalActor,
+type BootstrapReply = Result<NativeBootstrapReply, NativeStateError>;
+
+/// A full-budget bootstrap of terminal 1 for `owner` on `stream`.
+fn bootstrap(
+    owner: u64,
+    stream: u64,
     generation: u64,
-) -> oneshot::Receiver<
-    Result<crate::actor::NativeBootstrapReply, crate::native_state::NativeStateError>,
-> {
-    let (reply, response) = oneshot::channel();
-    actor.handle_native_bootstrap(NativeBootstrapRequest::full_budget(
-        1,
+    reply: oneshot::Sender<BootstrapReply>,
+) -> NativeBootstrapRequest {
+    NativeBootstrapRequest::full_budget(
+        owner,
         phux_protocol::ids::ResourceId::local(1),
-        StreamId::new(7).unwrap(),
+        StreamId::new(stream).unwrap(),
         BootstrapId::new(generation).unwrap(),
         phux_protocol::caps::BootstrapLimits::default(),
         reply,
-    ));
+    )
+}
+
+/// Step queued captures until none is pending, within a bounded fixture.
+fn drain_captures(actor: &mut TerminalActor) {
     for _ in 0..64 {
         if !actor.native_bootstrap_pending() {
-            return response;
+            return;
         }
         actor.cooperative_native_step();
     }
     panic!("native capture exceeded its bounded cooperative fixture");
 }
 
-async fn retire_cancelled(actor: &mut TerminalActor) {
-    let mut state = actor.arm_run_loop().await;
-    let deadline = tokio::time::sleep(std::time::Duration::from_secs(3600));
-    tokio::pin!(deadline);
-    assert!(
-        actor
-            .drive_run_loop(&mut state, deadline.as_mut())
-            .now_or_never()
-            .is_none()
-    );
+fn request(actor: &mut TerminalActor, generation: u64) -> oneshot::Receiver<BootstrapReply> {
+    let (reply, response) = oneshot::channel();
+    actor.handle_native_bootstrap(bootstrap(1, 7, generation, reply));
+    drain_captures(actor);
+    response
 }
 
-fn assert_released(actor: &TerminalActor, cursor: &crate::native_state::OpaqueHistoryCursor) {
-    assert!(
-        !actor
-            .terminal
-            .borrow_mut()
-            .native_manager()
-            .unwrap()
-            .has_generation(cursor)
-    );
+/// Owner 1's activation of `capture` as bootstrap `generation` on stream 7.
+fn publication(
+    generation: u64,
+    capture: &NativeBootstrapReply,
+    reply: oneshot::Sender<Result<NativePublicationReply, NativeStateError>>,
+) -> NativePublicationRequest {
+    NativePublicationRequest {
+        owner: 1,
+        terminal_id: phux_protocol::ids::ResourceId::local(1),
+        stream_id: StreamId::new(7).unwrap(),
+        bootstrap_id: BootstrapId::new(generation).unwrap(),
+        cursor: capture.capture.cursor,
+        cancellation: capture.capture.cancellation(),
+        reply,
+    }
+}
+
+fn engine_holds(actor: &TerminalActor, cursor: &OpaqueHistoryCursor) -> bool {
+    actor
+        .terminal
+        .borrow_mut()
+        .native_manager()
+        .unwrap()
+        .has_generation(cursor)
+}
+
+fn assert_released(actor: &TerminalActor, cursor: &OpaqueHistoryCursor) {
+    assert!(!engine_holds(actor, cursor));
     assert!(actor.publication.native_cursor_owners.is_empty());
     assert!(actor.publication.native_publications.is_empty());
 }
@@ -65,14 +89,7 @@ async fn dropping_an_unread_successful_capture_releases_the_engine_without_a_det
         .next()
         .unwrap()
         .cursor;
-    assert!(
-        actor
-            .terminal
-            .borrow_mut()
-            .native_manager()
-            .unwrap()
-            .has_generation(&cursor)
-    );
+    assert!(engine_holds(&actor, &cursor));
     drop(response);
     retire_cancelled(&mut actor).await;
     assert_released(&actor, &cursor);
@@ -88,15 +105,7 @@ async fn dropping_an_unread_activation_success_releases_history_and_publication(
     let capture = request(&mut actor, 1).try_recv().unwrap().unwrap();
     let cursor = capture.capture.cursor;
     let (reply, response) = oneshot::channel();
-    actor.handle_native_publication(NativePublicationRequest {
-        owner: 1,
-        terminal_id: phux_protocol::ids::ResourceId::local(1),
-        stream_id: StreamId::new(7).unwrap(),
-        bootstrap_id: BootstrapId::new(1).unwrap(),
-        cursor,
-        cancellation: capture.capture.cancellation(),
-        reply,
-    });
+    actor.handle_native_publication(publication(1, &capture, reply));
     // Both replies succeeded. Their receivers disappearing is still withdrawal,
     // not a published subscription and not authority to retire any replacement.
     drop(capture);
@@ -122,15 +131,7 @@ async fn an_old_reply_drop_cannot_withdraw_a_same_cursor_replacement() {
     assert_eq!(binding.bootstrap_id, BootstrapId::new(2).unwrap());
     assert!(!binding.cancellation.is_cancelled());
     let (reply, mut response) = oneshot::channel();
-    actor.handle_native_publication(NativePublicationRequest {
-        owner: 1,
-        terminal_id: phux_protocol::ids::ResourceId::local(1),
-        stream_id: StreamId::new(7).unwrap(),
-        bootstrap_id: BootstrapId::new(2).unwrap(),
-        cursor: replacement.capture.cursor,
-        cancellation: replacement.capture.cancellation(),
-        reply,
-    });
+    actor.handle_native_publication(publication(2, &replacement, reply));
     let published = response.try_recv().unwrap().unwrap();
     let cursor = replacement.capture.cursor;
     drop(replacement);
@@ -145,48 +146,22 @@ async fn capture_capacity_refuses_before_queueing_and_recovers_after_reply_cance
     let mut responses = Vec::new();
     for owner in 1..=8 {
         let (reply, response) = oneshot::channel();
-        actor.handle_native_bootstrap(NativeBootstrapRequest::full_budget(
-            owner,
-            phux_protocol::ids::ResourceId::local(1),
-            StreamId::new(owner).unwrap(),
-            BootstrapId::new(1).unwrap(),
-            phux_protocol::caps::BootstrapLimits::default(),
-            reply,
-        ));
+        actor.handle_native_bootstrap(bootstrap(owner, owner, 1, reply));
         responses.push(response);
     }
     let (reply, mut refused) = oneshot::channel();
-    actor.handle_native_bootstrap(NativeBootstrapRequest::full_budget(
-        9,
-        phux_protocol::ids::ResourceId::local(1),
-        StreamId::new(9).unwrap(),
-        BootstrapId::new(1).unwrap(),
-        phux_protocol::caps::BootstrapLimits::default(),
-        reply,
-    ));
+    actor.handle_native_bootstrap(bootstrap(9, 9, 1, reply));
     assert!(matches!(
         refused.try_recv(),
-        Ok(Err(crate::native_state::NativeStateError::LimitExceeded))
+        Ok(Err(NativeStateError::LimitExceeded))
     ));
-    for _ in 0..64 {
-        if !actor.native_bootstrap_pending() {
-            break;
-        }
-        actor.cooperative_native_step();
-    }
+    drain_captures(&mut actor);
     let captures: Vec<_> = responses
         .iter_mut()
         .map(|response| response.try_recv().unwrap().unwrap())
         .collect();
     let cursor = captures[0].capture.cursor;
-    assert!(
-        actor
-            .terminal
-            .borrow_mut()
-            .native_manager()
-            .unwrap()
-            .has_generation(&cursor)
-    );
+    assert!(engine_holds(&actor, &cursor));
     drop(captures);
     retire_cancelled(&mut actor).await;
     assert_released(&actor, &cursor);
@@ -200,37 +175,14 @@ async fn cancelled_queued_activation_cannot_withdraw_its_published_successor() {
     let cursor = capture.capture.cursor;
     let (old_reply, old_response) = oneshot::channel();
     // Both requests captured the same lifetime before either entered the actor.
-    let queued = NativePublicationRequest {
-        owner: 1,
-        terminal_id: phux_protocol::ids::ResourceId::local(1),
-        stream_id: StreamId::new(7).unwrap(),
-        bootstrap_id: BootstrapId::new(1).unwrap(),
-        cursor,
-        cancellation: capture.capture.cancellation(),
-        reply: old_reply,
-    };
+    let queued = publication(1, &capture, old_reply);
     let (reply, mut response) = oneshot::channel();
-    actor.handle_native_publication(NativePublicationRequest {
-        owner: 1,
-        terminal_id: phux_protocol::ids::ResourceId::local(1),
-        stream_id: StreamId::new(7).unwrap(),
-        bootstrap_id: BootstrapId::new(1).unwrap(),
-        cursor,
-        cancellation: capture.capture.cancellation(),
-        reply,
-    });
+    actor.handle_native_publication(publication(1, &capture, reply));
     let publication = response.try_recv().unwrap().unwrap();
     drop(old_response);
     actor.handle_native_publication(queued);
     retire_cancelled(&mut actor).await;
-    assert!(
-        actor
-            .terminal
-            .borrow_mut()
-            .native_manager()
-            .unwrap()
-            .has_generation(&cursor)
-    );
+    assert!(engine_holds(&actor, &cursor));
     assert!(
         !actor
             .publication

@@ -133,6 +133,26 @@ pub(super) fn native_bootstrap(
     )
 }
 
+/// A fresh, unpublished history binding of terminal 1, bootstrap 1 on
+/// `stream_id`, holding `cursor`.
+pub(super) fn cursor_owner(
+    cursor: crate::native_state::OpaqueHistoryCursor,
+    stream_id: phux_protocol::ids::StreamId,
+) -> NativeCursorOwner {
+    NativeCursorOwner {
+        cancellation: tokio_util::sync::CancellationToken::new(),
+        history_released: false,
+        superseded: false,
+        cursor,
+        record_index: 0,
+        touched: tokio::time::Instant::now(),
+        next_page_seq: 1,
+        terminal_id: phux_protocol::ids::ResourceId::local(1),
+        stream_id,
+        bootstrap_id: phux_protocol::ids::BootstrapId::new(1).expect("bootstrap id"),
+    }
+}
+
 /// The widest bootstrap bounds a client may negotiate.
 pub(super) fn wide_bootstrap_limits() -> phux_protocol::caps::BootstrapLimits {
     phux_protocol::caps::BootstrapLimits::new(

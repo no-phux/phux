@@ -175,39 +175,30 @@ fn the_startup_grace_suppresses_publication() {
     assert_eq!(published(&out), DetectedState::Blocked);
 }
 
-/// With the scan skipped, the detector holds and says nothing.
+/// A freshly identified pane scans even with a clean grid; once it has
+/// derived a state, a clean grid is not rescanned and a skipped scan holds
+/// that state silently.
 #[test]
-fn a_skipped_scan_holds_the_last_state_and_is_quiet() {
-    let mut h = Harness::new().past_grace();
-    assert_eq!(published(&h.tick("WORKING")), DetectedState::Working);
-    assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
-    assert_eq!(h.state(), Some(DetectedState::Working));
-}
-
-/// A static `blocked` prompt with a clean grid is not rescanned.
-#[test]
-fn a_blocked_pane_with_a_clean_grid_does_not_rescan() {
-    let mut h = Harness::new().past_grace();
-    assert_eq!(published(&h.tick("BLOCKED")), DetectedState::Blocked);
-    assert!(
-        !h.detector.wants_screen(false),
-        "a clean grid cannot yield a different derivation, blocked or not",
-    );
-    // ... and the held state is still correct, and still silent.
-    assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
-    assert_eq!(h.state(), Some(DetectedState::Blocked), "badge held");
-    // The instant bytes arrive, it looks again.
-    assert!(h.detector.wants_screen(true));
-}
-
-/// A freshly identified pane scans even with a clean grid.
-#[test]
-fn a_freshly_identified_pane_scans_even_with_a_clean_grid() {
-    let h = Harness::new().past_grace();
-    assert!(
-        h.detector.wants_screen(false),
-        "nothing derived yet: the detector has no state to hold",
-    );
+fn a_derived_state_with_a_clean_grid_does_not_rescan() {
+    for (screen, state) in [
+        ("WORKING", DetectedState::Working),
+        ("BLOCKED", DetectedState::Blocked),
+    ] {
+        let mut h = Harness::new().past_grace();
+        assert!(
+            h.detector.wants_screen(false),
+            "nothing derived yet: the detector has no state to hold",
+        );
+        assert_eq!(published(&h.tick(screen)), state);
+        assert!(
+            !h.detector.wants_screen(false),
+            "{screen}: a clean grid cannot yield a different derivation",
+        );
+        assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
+        assert_eq!(h.state(), Some(state), "badge held");
+        // The instant bytes arrive, it looks again.
+        assert!(h.detector.wants_screen(true));
+    }
 }
 
 /// An unidentified pane does not scan, ticks slowly, and never publishes

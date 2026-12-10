@@ -92,8 +92,8 @@ async fn idle_subscribed_actor(
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn native_cursor_expiry_runs_through_the_armed_loop_timer() {
-    use crate::actor::{NATIVE_HISTORY_TTL, NativeCursorKey, NativeCursorOwner};
-    use phux_protocol::ids::{BootstrapId, ResourceId, StreamId};
+    use crate::actor::{NATIVE_HISTORY_TTL, NativeCursorKey};
+    use phux_protocol::ids::StreamId;
     use phux_protocol::wire::frame::HistoryTombstoneReason;
 
     let bundle = TerminalActor::new(20, 5).expect("actor");
@@ -101,18 +101,7 @@ async fn native_cursor_expiry_runs_through_the_armed_loop_timer() {
     let stream_id = StreamId::new(1).expect("stream");
     actor.publication.native_cursor_owners.insert(
         NativeCursorKey::new(7, stream_id),
-        NativeCursorOwner {
-            cancellation: tokio_util::sync::CancellationToken::new(),
-            history_released: false,
-            superseded: false,
-            cursor: [0; 32],
-            record_index: 0,
-            touched: tokio::time::Instant::now(),
-            next_page_seq: 1,
-            terminal_id: ResourceId::local(1),
-            stream_id,
-            bootstrap_id: BootstrapId::new(1).expect("bootstrap"),
-        },
+        crate::actor::test_support::cursor_owner([0; 32], stream_id),
     );
     assert!(actor.state_tick_armed(), "a cursor alone arms the timer");
     let mut controls = actor.core.output_tx.subscribe();

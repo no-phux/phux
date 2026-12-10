@@ -70,18 +70,7 @@ fn resize_tombstone_is_ordered_after_every_queued_live_sequence() {
     let cursor: crate::native_state::OpaqueHistoryCursor = [1; crate::native_state::TOKEN_LEN];
     actor.publication.native_cursor_owners.insert(
         NativeCursorKey::new(7, stream_id),
-        NativeCursorOwner {
-            cancellation: tokio_util::sync::CancellationToken::new(),
-            history_released: false,
-            superseded: false,
-            cursor,
-            record_index: 0,
-            touched: tokio::time::Instant::now(),
-            next_page_seq: 1,
-            terminal_id: terminal_id.clone(),
-            stream_id,
-            bootstrap_id,
-        },
+        crate::actor::test_support::cursor_owner(cursor, stream_id),
     );
 
     actor.core.seq = 5;
@@ -125,18 +114,7 @@ async fn an_attach_time_reflow_owes_a_resync_to_the_native_pumps_it_tombstoned()
     let stream_id = phux_protocol::ids::StreamId::new(3).expect("stream id");
     actor.publication.native_cursor_owners.insert(
         NativeCursorKey::new(7, stream_id),
-        NativeCursorOwner {
-            cancellation: tokio_util::sync::CancellationToken::new(),
-            history_released: false,
-            superseded: false,
-            cursor: [1; crate::native_state::TOKEN_LEN],
-            record_index: 0,
-            touched: tokio::time::Instant::now(),
-            next_page_seq: 1,
-            terminal_id: phux_protocol::ids::ResourceId::local(1),
-            stream_id,
-            bootstrap_id: phux_protocol::ids::BootstrapId::new(1).expect("bootstrap id"),
-        },
+        crate::actor::test_support::cursor_owner([1; crate::native_state::TOKEN_LEN], stream_id),
     );
     let attach_time_reflow = |cols, rows| ResizeRequest {
         cols,
@@ -179,18 +157,7 @@ async fn a_cursor_invalidated_by_resize_is_tombstoned_never_faulted() {
     let bootstrap_id = phux_protocol::ids::BootstrapId::new(1).expect("bootstrap id");
     let cursor: crate::native_state::OpaqueHistoryCursor = [1; crate::native_state::TOKEN_LEN];
     let wire_cursor = Bytes::copy_from_slice(&cursor);
-    let binding = || NativeCursorOwner {
-        cancellation: tokio_util::sync::CancellationToken::new(),
-        history_released: false,
-        superseded: false,
-        cursor,
-        record_index: 0,
-        touched: tokio::time::Instant::now(),
-        next_page_seq: 1,
-        terminal_id: terminal_id.clone(),
-        stream_id,
-        bootstrap_id,
-    };
+    let binding = || crate::actor::test_support::cursor_owner(cursor, stream_id);
     let (outbound, _outbound_rx) = dummy_outbound();
 
     let request = async |actor: &mut TerminalActor, bootstrap_id| {

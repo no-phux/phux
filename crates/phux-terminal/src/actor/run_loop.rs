@@ -54,6 +54,22 @@ mod tests_native_reply_lifetime;
 mod tests_process_lifetime;
 
 #[cfg(test)]
+/// Arm the run loop and poll one turn of it, which must not finish: the
+/// turn retires whatever cancellation already fired.
+async fn retire_cancelled(actor: &mut TerminalActor) {
+    use futures_util::FutureExt as _;
+    let mut state = actor.arm_run_loop().await;
+    let deadline = tokio::time::sleep(std::time::Duration::from_secs(3600));
+    tokio::pin!(deadline);
+    assert!(
+        actor
+            .drive_run_loop(&mut state, deadline.as_mut())
+            .now_or_never()
+            .is_none()
+    );
+}
+
+#[cfg(test)]
 impl TerminalActor {
     pub(in crate::actor) async fn ingest_pty_for_test(&mut self, chunk: Bytes) {
         self.service_pty_event(Some(PtyEvent::Bytes {

@@ -136,15 +136,7 @@ async fn old_withdrawal_and_late_request_cannot_remove_the_replacement() {
         old.reply.now_or_never(),
         Some(Ok(Err(ConsumerAttachError::Cancelled)))
     ));
-    let mut state = actor.arm_run_loop().await;
-    let deadline = tokio::time::sleep(std::time::Duration::from_secs(3600));
-    tokio::pin!(deadline);
-    assert!(
-        actor
-            .drive_run_loop(&mut state, deadline.as_mut())
-            .now_or_never()
-            .is_none()
-    );
+    super::retire_cancelled(&mut actor).await;
     let current = actor.consumer_state(ClientId(1)).unwrap();
     assert_eq!(current.sync.bootstrap_id, BootstrapId::new(2).unwrap());
     assert!(!current.cancellation.is_cancelled());
@@ -186,15 +178,7 @@ async fn cancelled_installed_registration_cannot_retire_its_replacement() {
     actor.handle_consumer_attach(new.request);
     assert!(new.reply.now_or_never().unwrap().unwrap().is_ok());
     drop(old.guard);
-    let mut state = actor.arm_run_loop().await;
-    let deadline = tokio::time::sleep(std::time::Duration::from_secs(3600));
-    tokio::pin!(deadline);
-    assert!(
-        actor
-            .drive_run_loop(&mut state, deadline.as_mut())
-            .now_or_never()
-            .is_none()
-    );
+    super::retire_cancelled(&mut actor).await;
     let current = actor.consumer_state(ClientId(1)).unwrap();
     assert_eq!(current.sync.bootstrap_id, BootstrapId::new(2).unwrap());
     assert!(!current.cancellation.is_cancelled());

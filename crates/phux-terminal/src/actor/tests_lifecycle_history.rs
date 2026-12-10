@@ -156,16 +156,11 @@ async fn releasing_an_owner_answers_pending_history_and_promotes_the_backlog() {
             actor.publication.native_cursor_owners.insert(
                 NativeCursorKey::new(7, phux_protocol::ids::StreamId::new(1).expect("stream")),
                 NativeCursorOwner {
-                    cancellation: tokio_util::sync::CancellationToken::new(),
-                    history_released: false,
-                    superseded: false,
-                    cursor: [0; 32],
-                    record_index: 0,
                     touched: tokio::time::Instant::now() - NATIVE_HISTORY_TTL,
-                    next_page_seq: 1,
-                    terminal_id: phux_protocol::ids::ResourceId::local(1),
-                    stream_id: phux_protocol::ids::StreamId::new(1).expect("stream"),
-                    bootstrap_id: phux_protocol::ids::BootstrapId::new(1).expect("bootstrap"),
+                    ..crate::actor::test_support::cursor_owner(
+                        [0; 32],
+                        phux_protocol::ids::StreamId::new(1).expect("stream"),
+                    )
                 },
             );
             let mut controls = actor.core.output_tx.subscribe();
