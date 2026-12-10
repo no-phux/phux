@@ -344,3 +344,34 @@ fn rename_buttons_show_keycaps_not_parenthesised_keys() {
     assert!(rt.find("rename-field").is_some());
     assert!(rt.find("rename-caption").is_none());
 }
+
+/// Rename Tab from the palette takes typing at once, as the chord and a
+/// double click do: the keyboard lands in the field, not the sheet's
+/// buttons, and Return saves what was typed (#2798).
+#[test]
+fn rename_from_the_palette_takes_typing() {
+    use rune::Key;
+    let mut rt = laid_out(3, 1, (1100.0, 720.0));
+    rt.on_key = Some(Desk::key);
+    rt.update(|d, _| d.toggle_palette());
+    rt.frame(10.0);
+    rt.key(crate::keys::plain(Key::Text("rename tab".into())));
+    rt.frame(11.0);
+    let first = rt.state.palette_hits()[0].item.target.clone();
+    assert_eq!(
+        first,
+        crate::palette::Target::Action(crate::keys::Shortcut::RenameTab)
+    );
+    rt.key(crate::keys::plain(Key::Enter));
+    for frame in 12..16 {
+        rt.frame(f64::from(frame));
+    }
+    assert!(
+        rt.state.connection.tabs.renaming.is_some(),
+        "the sheet is up"
+    );
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some("rename-field")));
+    rt.key(crate::keys::plain(Key::Text("logs".into())));
+    rt.frame(16.0);
+    assert_eq!(rt.state.connection.tabs.rename_field.text, "logs");
+}
