@@ -192,6 +192,42 @@ fn window_markers_for_attention_and_retained_exit() {
     }
 }
 
+/// A tab with a pane nobody saw carries the strongest mark after its
+/// label: the bold check for a finish and the bell dot in the needs-you
+/// tone, a faint dot for output. The look that clears it takes it off.
+#[test]
+fn a_tab_shows_its_unseen_mark_until_seen() {
+    let theme = Theme::default();
+    for (unseen, text, color, bold) in [
+        (PaneUnseen::Finished, "shell ✓", theme.agent_done, true),
+        (PaneUnseen::Bell, "shell •", theme.attention, false),
+        (PaneUnseen::Output, "shell ·", theme.dim, false),
+    ] {
+        let mut p = SidebarPainter::new(theme);
+        p.set_roster(vec![active_roster()]);
+        let marked = WindowInfo {
+            unseen: Some(unseen),
+            ..win("shell", false)
+        };
+        p.set_windows(vec![win("editor", true), marked]);
+        let rect = r(0, 0, 20, 14);
+        let buf = p.compose_buffer(rect, SidebarRule::Trailing, &[]);
+        let y = (0..rect.h)
+            .find(|y| row_text(&buf, rect, *y).contains("shell"))
+            .expect("the shell row");
+        let row = row_text(&buf, rect, y);
+        assert!(row.contains(text), "{unseen:?}: {row:?}");
+        let x = row.chars().position(|c| text.ends_with(c));
+        let cell = &buf[(u16::try_from(x.expect("the mark")).expect("x"), y)];
+        assert_eq!(cell.fg, color, "{unseen:?}");
+        assert_eq!(cell.modifier.contains(Modifier::BOLD), bold, "{unseen:?}");
+
+        assert!(p.set_windows(vec![win("editor", true), win("shell", false)]));
+        let plain = strip_ansi(&paint_to_string(&mut p, rect));
+        assert!(!plain.contains(text), "seen clears it: {plain:?}");
+    }
+}
+
 /// An identical window list reports no change (the agent-event chrome
 /// path gates its repaint on this).
 #[test]

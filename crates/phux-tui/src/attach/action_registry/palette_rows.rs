@@ -49,7 +49,7 @@ pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
     "Jump to the next pane waiting for an answer",
     "" },
     row! { "next-unseen", run::next_unseen, Pane, "Next unseen pane", [],
-    "Jump to the next waiting pane, then to what nobody has seen, oldest first",
+    "Jump to the next waiting pane, then to what nobody has seen, finishes and bells first",
     "" },
     row! { "return-from-attention", run::return_from_attention, Pane, "Back where you were", [],
     "Return to where attention navigation started",

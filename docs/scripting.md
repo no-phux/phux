@@ -186,11 +186,12 @@ phux seen @7             # or a session, group or #tag
 
 A look clears the mark on every client. Rune and the terminal UI report the
 panes in front of you, and a pane in some client's view collects no mark.
-In the terminal UI, <kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits the
-panes waiting on you, then the marked ones, oldest first. Marks survive `phux
-upgrade`, not a server restart. They are the `phux.unseen/v1` pane metadata;
-a program that shows panes reports with `phux.in-view/v1` (`true` or `false`)
-after attaching.
+The terminal UI draws the mark on its sidebar's tab and agent rows, and
+<kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits the panes waiting on you,
+then those that finished or rang, then those that printed, oldest first within
+each. Marks survive `phux upgrade`, not a server restart. They are the
+`phux.unseen/v1` pane metadata; a program that shows panes reports with
+`phux.in-view/v1` (`true` or `false`) after attaching.
 
 **Destructive verbs ask.** `kill`, `rm`, `detach`, `approve` and
 `signal interrupt|terminate|kill` ask on a terminal; without one they exit 2

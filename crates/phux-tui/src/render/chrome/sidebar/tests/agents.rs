@@ -192,3 +192,39 @@ fn the_roster_renders_host_pairs_with_counts() {
     assert!(sat.contains("prod-3"), "satellite name: {sat:?}");
     assert!(!sat.contains('?'), "no unknown-count noise: {sat:?}");
 }
+
+/// An agent row carries its pane's unseen mark after the locator until the
+/// pane is seen; a finish its badge already shows is not said twice.
+#[test]
+fn an_agent_row_shows_its_unseen_mark_until_seen() {
+    let rect = r(0, 0, 36, 14);
+    let row = |entry: AgentEntry| {
+        let mut p = SidebarPainter::new(Theme::default());
+        p.set_windows(vec![win("phux", true)]);
+        p.set_agents(vec![entry]);
+        row_text(&p.compose_buffer(rect, SidebarRule::Trailing, &[]), rect, 2)
+    };
+    let working = agent(0, "edit", "claude", AgentMetaState::Working);
+    for (unseen, text) in [
+        (PaneUnseen::Finished, "edit ✓"),
+        (PaneUnseen::Bell, "edit •"),
+        (PaneUnseen::Output, "edit ·"),
+    ] {
+        let marked = row(AgentEntry {
+            unseen: Some(unseen),
+            ..working.clone()
+        });
+        assert!(marked.contains(text), "{unseen:?}: {marked:?}");
+    }
+    let seen = row(working);
+    assert!(
+        seen.contains("edit ") && !seen.contains(['✓', '•', '·']),
+        "{seen:?}"
+    );
+
+    let done = row(AgentEntry {
+        unseen: Some(PaneUnseen::Finished),
+        ..agent(0, "edit", "claude", AgentMetaState::Done)
+    });
+    assert_eq!(done.matches('✓').count(), 1, "{done:?}");
+}
