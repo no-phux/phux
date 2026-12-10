@@ -235,6 +235,15 @@ fn dup_fd(fd: BorrowedFd<'_>, path: &str) -> Result<OwnedFd, Error> {
         .map_err(|error| Error::io(path, error))
 }
 
+/// A libc call's `0`-or-`-1` return as a result, with `errno` on failure.
+pub(super) fn os_result(rc: libc::c_int) -> io::Result<()> {
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 pub(super) fn c_name(name: &str, path: &str) -> Result<CString, Error> {
     CString::new(name).map_err(|_| Error::invalid(path, "contains NUL"))
 }

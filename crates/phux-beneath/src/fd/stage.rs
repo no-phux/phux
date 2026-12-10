@@ -6,11 +6,11 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 
 use phux_protocol::share::path::RelPath;
 
-use super::fstat;
 use super::write::{
     Written, create_exclusive, existing, fsync_dir, nlink, parent_of, publish, refuse_destination,
     temp_name, unlink_at, written_from,
 };
+use super::{fstat, os_result};
 use crate::error::Error;
 
 /// A temporary file in the destination's parent directory, not yet renamed.
@@ -179,10 +179,5 @@ fn truncate_to(fd: &OwnedFd, len: u64) -> io::Result<()> {
         ));
     };
     // SAFETY: `fd` is the staged temporary file this process owns.
-    let rc = unsafe { libc::ftruncate(fd.as_raw_fd(), len) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    os_result(unsafe { libc::ftruncate(fd.as_raw_fd(), len) })
 }

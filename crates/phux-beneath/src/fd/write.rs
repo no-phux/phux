@@ -9,7 +9,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::sweep::{self, with_share_io};
-use super::{DIR_FLAGS, c_name, fstat, lstat_at, openat};
+use super::{DIR_FLAGS, c_name, fstat, lstat_at, openat, os_result};
 use phux_protocol::share::path::RelPath;
 
 use crate::error::Error;
@@ -221,11 +221,7 @@ pub fn rename_at(
             to_c.as_ptr(),
         )
     };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(Error::io(path, io::Error::last_os_error()))
-    }
+    os_result(rc).map_err(|error| Error::io(path, error))
 }
 
 /// Remove the name `name` from `dir`. A symlink is removed, not followed.
@@ -238,11 +234,7 @@ pub fn unlink_name(dir: BorrowedFd<'_>, name: &str) -> Result<(), Error> {
     // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
     // The flag is zero, so a symlink is removed and not followed.
     let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(Error::io(name, io::Error::last_os_error()))
-    }
+    os_result(rc).map_err(|error| Error::io(name, error))
 }
 
 fn ensure_dir(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
@@ -320,11 +312,7 @@ pub(super) fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Resu
 fn copy_mode(fd: &OwnedFd, mode: libc::mode_t, path: &str) -> Result<(), Error> {
     // SAFETY: `fd` is an open file this process owns.
     let rc = unsafe { libc::fchmod(fd.as_raw_fd(), mode) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(Error::io(path, io::Error::last_os_error()))
-    }
+    os_result(rc).map_err(|error| Error::io(path, error))
 }
 
 const fn mode_bits(stat: &libc::stat) -> libc::mode_t {
@@ -356,16 +344,7 @@ pub(super) fn publish(
     let rc = if if_absent {
         rename_exclusive(parent, &from, &to)
     } else {
-        // SAFETY: both names are NUL-terminated and `parent` is an open
-        // directory. Both paths are in that directory.
-        unsafe {
-            libc::renameat(
-                parent.as_raw_fd(),
-                from.as_ptr(),
-                parent.as_raw_fd(),
-                to.as_ptr(),
-            )
-        }
+        rename_within(parent, &from, &to)
     };
     if rc == 0 {
         return Ok(());
@@ -375,6 +354,20 @@ pub(super) fn publish(
         return Err(Error::exists(path));
     }
     Err(Error::io(path, error))
+}
+
+/// `renameat` from one name in `parent` to another, replacing `to`.
+fn rename_within(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_int {
+    // SAFETY: both names are NUL-terminated and `parent` is an open
+    // directory. Both paths are in that directory.
+    unsafe {
+        libc::renameat(
+            parent.as_raw_fd(),
+            from.as_ptr(),
+            parent.as_raw_fd(),
+            to.as_ptr(),
+        )
+    }
 }
 
 /// Linux: `renameat2(RENAME_NOREPLACE)`. macOS: `renameatx_np(RENAME_EXCL)`.
@@ -409,15 +402,7 @@ fn rename_exclusive(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_i
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         // No exclusive rename on this Unix. The share lock is the guarantee.
-        // SAFETY: names are NUL-terminated and `parent` is an open directory.
-        unsafe {
-            libc::renameat(
-                parent.as_raw_fd(),
-                from.as_ptr(),
-                parent.as_raw_fd(),
-                to.as_ptr(),
-            )
-        }
+        rename_within(parent, from, to)
     }
 }
 
@@ -428,11 +413,7 @@ pub(super) fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
     }
     // SAFETY: `dir` is an open directory descriptor.
     let rc = unsafe { libc::fsync(dir.as_raw_fd()) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(Error::io(path, io::Error::last_os_error()))
-    }
+    os_result(rc).map_err(|error| Error::io(path, error))
 }
 
 pub(super) fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
@@ -440,12 +421,7 @@ pub(super) fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in name"));
     };
     // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
-    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    os_result(unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) })
 }
 
 pub(super) fn temp_name() -> String {

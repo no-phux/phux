@@ -9,11 +9,12 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::sync::{LazyLock, Mutex};
 
 use phux_protocol::share::path::{component_key, is_temp_component};
 
+use super::write::unlink_at;
 use super::{DIR_FLAGS, c_name, fstat, lstat_at, openat};
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -270,17 +271,4 @@ fn read_dir(dir: &OwnedFd) -> io::Result<Vec<(String, bool, bool)>> {
     // SAFETY: `stream` is live and closed exactly once.
     unsafe { libc::closedir(stream) };
     Ok(found)
-}
-
-fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
-    let Ok(c_name) = std::ffi::CString::new(name) else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in name"));
-    };
-    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
-    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
 }
