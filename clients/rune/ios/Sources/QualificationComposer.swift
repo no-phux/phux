@@ -13,7 +13,16 @@ extension QualificationProbe {
         case .edit:
             try editComposer(input, bridge: bridge, report: report)
         case .receipt:
-            guard input.context?.text.isEmpty == true else { return false }
+            if let reason = ComposerDeliveryEvidence.failure(report["composer_delivery"]) {
+                // Report existence releases the collector: retain cause facts
+                // first, then refresh the latched terminal state afterwards.
+                recordProbe(report, input: input, afterAction: false)
+                failure("Native composer receipt failed (\(reason.rawValue)).")
+                recordProbe(report, input: input, afterAction: false)
+                return false
+            }
+            guard ComposerDeliveryEvidence.didClear(report["composer_delivery"]),
+                  input.context?.text.isEmpty == true else { return false }
             return try bridge.report(marker: composerMarker)["marker_seen"] as? Bool == true
         }
         return false

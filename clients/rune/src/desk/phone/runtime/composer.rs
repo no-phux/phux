@@ -140,7 +140,7 @@ fn staged_submission(hardware: bool) {
         .sending
         .as_ref()
         .unwrap()
-        .0;
+        .id;
     let batches: Vec<_> = client
         .take_outbound()
         .into_iter()
@@ -171,7 +171,9 @@ fn staged_submission(hardware: bool) {
     assert_eq!(paste.trust, PasteTrust::Untrusted);
     assert_eq!(paste.data, "printf 'hello 🦊'".as_bytes());
     assert_eq!(enter.key, phux_protocol::input::key::PhysicalKey::Enter);
-    rt.update(|d, _| assert!(d.composer_delivered(id, DeliveryOutcome::Refused, "test refusal")));
+    rt.update(|d, _| {
+        assert!(d.composer_delivered(id, DeliveryOutcome::Refused, None, "test refusal"));
+    });
     settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "printf 'hello 🦊'");
     tap(&mut rt, "phone-native-done", 0.5);
@@ -309,7 +311,7 @@ fn pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt() {
         .sending
         .as_ref()
         .unwrap()
-        .0;
+        .id;
     let _ = client.take_outbound();
     write(&mut bridge, &mut rt, "A newer draft");
     assert!(rt.find("phone-compose-progress").is_some());
@@ -321,7 +323,7 @@ fn pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt() {
         } | FrameKind::InputKey { .. }
             | FrameKind::InputPaste { .. }
     )));
-    rt.update(|d, _| assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, "")));
+    rt.update(|d, _| assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, None, "")));
     settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "A newer draft");
     assert!(rt.find("phone-compose-progress").is_none());

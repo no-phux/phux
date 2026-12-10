@@ -68,7 +68,7 @@ fn composer_states(shot: &mut Shot<'_>, rt: &mut Runtime<Desk>) {
     let delivery = sending(rt, &owner);
     shot.take(rt, "sending");
     rt.update(|d, _| {
-        assert!(d.composer_delivered(delivery, DeliveryOutcome::Unknown, ""));
+        assert!(d.composer_delivered(delivery, DeliveryOutcome::Unknown, None, ""));
     });
     settle_ticks(rt);
     shot.take(rt, "unknown");
@@ -81,7 +81,7 @@ fn composer_states(shot: &mut Shot<'_>, rt: &mut Runtime<Desk>) {
     press_host_button(rt, "phone-compose-send");
     let delivery = sending(rt, &owner);
     rt.update(|d, _| {
-        assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, ""));
+        assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, None, ""));
     });
     settle_ticks(rt);
     assert!(bridge.snapshot(rt).text.is_empty());
@@ -114,7 +114,7 @@ fn sending(rt: &Runtime<Desk>, owner: &crate::desk::phone::composer::Owner) -> u
         .sending
         .as_ref()
         .unwrap()
-        .0
+        .id
 }
 
 /// Where and how a composer frame is painted.

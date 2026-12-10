@@ -4,6 +4,10 @@ import CoreFoundation
 /// Forensic delivery facts only. Unknown schemas never copy arbitrary data into
 /// the probe file; absent evidence is explicit and never a successful receipt.
 enum ComposerDeliveryEvidence {
+    enum Failure: String {
+        case refused, unknown, invalid
+    }
+
     static func snapshot(_ value: Any?) -> Any {
         guard let value, !(value is NSNull) else { return NSNull() }
         guard let object = value as? [String: Any],
@@ -28,19 +32,53 @@ enum ComposerDeliveryEvidence {
         return CFGetTypeID(number) == CFBooleanGetTypeID()
     }
 
+    private static func validCode(_ value: Any) -> Bool {
+        if value is NSNull { return true }
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return false }
+        return UInt16(number.stringValue) != nil
+    }
+
+    /// A completed adverse receipt cannot become successful by waiting longer.
+    /// Pending/absent evidence still waits; invalid evidence never copies payloads.
+    static func failure(_ value: Any?) -> Failure? {
+        guard let object = snapshot(value) as? [String: Any] else { return nil }
+        if object["invalid"] as? Bool == true { return .invalid }
+        guard object["pending_id"] is NSNull,
+              let result = object["last_result"] as? [String: Any],
+              let outcome = result["outcome"] as? String else { return nil }
+        switch outcome {
+        case "refused": return .refused
+        case "unknown": return .unknown
+        default: return nil
+        }
+    }
+
+    static func didClear(_ value: Any?) -> Bool {
+        guard let object = snapshot(value) as? [String: Any],
+              object["pending_id"] is NSNull,
+              let result = object["last_result"] as? [String: Any] else { return false }
+        return result["cleared"] as? Bool == true
+    }
+
     private static func validResult(_ value: Any) -> Bool {
         if value is NSNull { return true }
-        guard let result = value as? [String: Any],
-              Set(result.keys) == ["delivery_id", "outcome", "same_text", "composing", "cleared"],
-              let id = result["delivery_id"], validID(id),
-              let outcome = result["outcome"] as? String,
-              ["delivered", "refused", "unknown"].contains(outcome) else { return false }
-        guard ["same_text", "composing", "cleared"].allSatisfy({ validBool(result[$0]) }) else {
-            return false
-        }
-        let tookClearBranch = outcome == "delivered"
+        guard let result = value as? [String: Any], validFields(result) else { return false }
+        let tookClearBranch = result["outcome"] as? String == "delivered"
             && result["same_text"] as? Bool == true && result["composing"] as? Bool == false
         return result["cleared"] as? Bool == tookClearBranch
+    }
+
+    private static func validFields(_ result: [String: Any]) -> Bool {
+        guard Set(result.keys) == ["delivery_id", "outcome", "same_text", "composing", "cleared",
+                                   "code", "ready_before_submit"],
+              let id = result["delivery_id"], validID(id),
+              let code = result["code"], validCode(code),
+              let outcome = result["outcome"] as? String,
+              ["delivered", "refused", "unknown"].contains(outcome) else { return false }
+        return ["same_text", "composing", "cleared", "ready_before_submit"].allSatisfy({
+            validBool(result[$0])
+        })
     }
 }
 

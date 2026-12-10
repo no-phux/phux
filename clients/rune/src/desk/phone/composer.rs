@@ -26,9 +26,18 @@ impl Owner {
 #[derive(Clone, Debug)]
 pub(crate) struct Draft {
     pub edit: TextEdit,
-    pub sending: Option<(u64, String)>,
+    pub sending: Option<Submission>,
     /// One payload-free settlement, retained until the next actual submission.
     pub delivery: Option<DeliveryObservation>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Submission {
+    pub id: u64,
+    pub text: String,
+    /// Observed immediately before the actual call, not at control queueing.
+    /// Engine state can change independently; this does not prove origin.
+    pub ready_before_submit: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -37,6 +46,8 @@ pub(crate) struct DeliveryObservation {
     pub outcome: DeliveryOutcome,
     pub same_text: bool,
     pub composing: bool,
+    pub code: Option<u16>,
+    pub ready_before_submit: bool,
 }
 
 impl Draft {
@@ -177,7 +188,7 @@ impl Desk {
             return;
         }
         let text = draft.edit.text.clone();
-        let Some(delivery) = self.enqueue_composer(owner, &text, confirmed) else {
+        let Some((id, ready_before_submit)) = self.enqueue_composer(owner, &text, confirmed) else {
             self.say(
                 NoticeKind::Error,
                 "Connection changed. Your draft was kept.",
@@ -189,12 +200,16 @@ impl Desk {
             .as_mut()
             .and_then(|p| p.composer.draft_mut(owner))
         {
-            draft.sending = Some((delivery, text));
+            draft.sending = Some(Submission {
+                id,
+                text,
+                ready_before_submit,
+            });
             draft.delivery = None;
         }
     }
 
-    fn enqueue_composer(&self, owner: &Owner, text: &str, confirmed: bool) -> Option<u64> {
+    fn enqueue_composer(&self, owner: &Owner, text: &str, confirmed: bool) -> Option<(u64, bool)> {
         let client = self.connection.client.as_ref()?;
         let epoch = self.connection.view_epoch;
         let delivery = client.with_control(|control| {
@@ -203,12 +218,13 @@ impl Desk {
             {
                 return None;
             }
-            let delivery = if confirmed && control.input_ready(&owner.terminal) {
+            let ready_before_submit = control.input_ready(&owner.terminal);
+            let delivery = if confirmed && ready_before_submit {
                 control.apply_line(&owner.terminal, text)
             } else {
                 control.apply_composed_line(&owner.terminal, text)
             };
-            Some(delivery)
+            Some((delivery, ready_before_submit))
         })?;
         client.wake();
         client.nudge();
@@ -219,6 +235,7 @@ impl Desk {
         &mut self,
         delivery: u64,
         outcome: DeliveryOutcome,
+        code: Option<u16>,
         message: &str,
     ) -> bool {
         let namespace = self.connection.namespace();
@@ -228,21 +245,23 @@ impl Desk {
                     && draft
                         .sending
                         .as_ref()
-                        .is_some_and(|(id, _)| *id == delivery)
+                        .is_some_and(|submission| submission.id == delivery)
             })
         }) else {
             return false;
         };
-        let Some((_, sent)) = draft.sending.take() else {
+        let Some(submission) = draft.sending.take() else {
             return false;
         };
-        let same_text = draft.edit.text == sent;
+        let same_text = draft.edit.text == submission.text;
         let composing = draft.edit.is_composing();
         draft.delivery = Some(DeliveryObservation {
             id: delivery,
             outcome,
             same_text,
             composing,
+            code,
+            ready_before_submit: submission.ready_before_submit,
         });
         match outcome {
             DeliveryOutcome::Delivered => {

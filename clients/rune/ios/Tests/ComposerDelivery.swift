@@ -23,6 +23,7 @@ precondition(snapshot("PRIVATE").isEqual(invalid))
 let result: [String: Any] = [
     "delivery_id": UInt64(7), "outcome": "delivered",
     "same_text": true, "composing": false, "cleared": true,
+    "code": NSNull(), "ready_before_submit": true,
 ]
 func observed(_ result: Any) -> NSDictionary {
     snapshot(["pending_id": NSNull(), "last_result": result])
@@ -40,10 +41,21 @@ for key in result.keys {
     missing.removeValue(forKey: key)
     precondition(observed(missing).isEqual(invalid))
 }
-for key in ["same_text", "composing", "cleared"] {
+for key in ["same_text", "composing", "cleared", "ready_before_submit"] {
     for value: Any in [0, 1, "true", NSNull()] {
         precondition(observed(result.merging([key: value]) { _, new in new }).isEqual(invalid))
     }
+}
+for value: Any in [true, false, -1, 65536, 1.5, "7", [], ["secret": "PRIVATE"]] {
+    precondition(observed(result.merging(["code": value]) { _, new in new }).isEqual(invalid))
+}
+for value: Any in [NSNull(), 0, 1, 60000, 65535] {
+    let changed = result.merging(["code": value]) { _, new in new }
+    precondition(!observed(changed).isEqual(invalid))
+    let object: [String: Any] = ["pending_id": NSNull(), "last_result": changed]
+    let encoded = try JSONSerialization.data(withJSONObject: object)
+    let decoded = try JSONSerialization.jsonObject(with: encoded)
+    precondition(snapshot(decoded).isEqual(to: object))
 }
 for value: Any in [NSNull(), true, 0, -1, "7", 1.5] {
     precondition(observed(result.merging(["delivery_id": value]) { _, new in new }).isEqual(invalid))
@@ -67,9 +79,48 @@ precondition(settled.isEqual(["composer_delivery": observed(result)] as NSDictio
 for changes: [String: Any] in [
     ["delivery_id": UInt64(8)], ["outcome": "unknown", "cleared": false],
     ["same_text": false, "cleared": false], ["composing": true, "cleared": false],
+    ["code": 7], ["ready_before_submit": false],
 ] {
     let changed: NSDictionary = [
         "composer_delivery": observed(result.merging(changes) { _, new in new }),
     ]
     precondition(!settled.isEqual(changed))
+}
+
+// Run the shipped receipt classifier and terminal latch. An adverse Send is
+// never resent or revived by later recovery, including a retained draft.
+precondition(ComposerDeliveryEvidence.failure(nil) == nil)
+precondition(ComposerDeliveryEvidence.failure(empty) == nil)
+precondition(ComposerDeliveryEvidence.failure(["pending_id": 7, "last_result": NSNull()]) == nil)
+precondition(ComposerDeliveryEvidence.failure(["private": "PRIVATE"]) == .invalid)
+precondition(!ComposerDeliveryEvidence.didClear(nil))
+precondition(!ComposerDeliveryEvidence.didClear(empty))
+precondition(!ComposerDeliveryEvidence.didClear(["private": "PRIVATE"]))
+precondition(!ComposerDeliveryEvidence.didClear(["pending_id": 7, "last_result": result]))
+precondition(ComposerDeliveryEvidence.didClear(["pending_id": NSNull(), "last_result": result]))
+for protected: [String: Any] in [
+    ["same_text": false, "cleared": false],
+    ["composing": true, "cleared": false],
+] {
+    precondition(!ComposerDeliveryEvidence.didClear([
+        "pending_id": NSNull(), "last_result": result.merging(protected) { _, new in new },
+    ]))
+}
+for outcome in ["refused", "unknown"] {
+    let adverse = result.merging(["outcome": outcome, "cleared": false]) { _, new in new }
+    let receipt: [String: Any] = ["pending_id": NSNull(), "last_result": adverse]
+    let reason = ComposerDeliveryEvidence.failure(receipt)
+    precondition(reason?.rawValue == outcome)
+    precondition(!ComposerDeliveryEvidence.didClear(receipt))
+    var progress = QualificationProgress()
+    precondition(progress.claimInput(when: true))
+    precondition(progress.claimFailure())
+    precondition(!progress.claimFailure())
+    var wroteSuccess = false
+    progress.publish { wroteSuccess = true; return true }
+    precondition(!wroteSuccess && progress.finished)
+    precondition(!progress.claimInput(when: true))
+    precondition(ComposerDeliveryEvidence.failure([
+        "pending_id": NSNull(), "last_result": result,
+    ]) == nil) // Later good state cannot clear the independent failure latch.
 }
