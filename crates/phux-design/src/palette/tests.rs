@@ -1,33 +1,44 @@
 use super::*;
 
+/// A row that only has a title.
+fn titled(title: &str) -> Fields<'_> {
+    Fields {
+        title,
+        ..Fields::default()
+    }
+}
+
+/// A row with a title and other fields, unboosted.
+fn row<'a>(title: &'a str, aliases: &'a [&'a str], detail: Option<&'a str>) -> (Fields<'a>, i32) {
+    let fields = Fields {
+        title,
+        aliases,
+        detail,
+    };
+    (fields, 0)
+}
+
+/// The indices of `rows` in the order `rank` puts them.
+fn order<'a>(query: &str, rows: impl IntoIterator<Item = (Fields<'a>, i32)>) -> Vec<usize> {
+    rank(&Query::parse(query), rows)
+        .into_iter()
+        .map(|(i, _)| i)
+        .collect()
+}
+
 fn titles<'a>(query: &str, rows: &[&'a str]) -> Vec<&'a str> {
-    let q = Query::parse(query);
-    rank(
-        &q,
-        rows.iter().map(|title| {
-            (
-                Fields {
-                    title,
-                    ..Fields::default()
-                },
-                0,
-            )
-        }),
-    )
-    .into_iter()
-    .map(|(i, _)| rows[i])
-    .collect()
+    order(query, rows.iter().map(|title| (titled(title), 0)))
+        .into_iter()
+        .map(|i| rows[i])
+        .collect()
+}
+
+fn matches(query: &str, title: &str) -> bool {
+    score(&Query::parse(query), &titled(title)).is_some()
 }
 
 fn lit(query: &str, title: &str) -> String {
-    let hit = score(
-        &Query::parse(query),
-        &Fields {
-            title,
-            ..Fields::default()
-        },
-    )
-    .expect("matches");
+    let hit = score(&Query::parse(query), &titled(title)).expect("matches");
     title
         .chars()
         .enumerate()
@@ -101,41 +112,14 @@ fn shorter_titles_win_ties() {
 
 #[test]
 fn aliases_answer_without_lighting_the_title() {
-    let q = Query::parse("quit");
-    let hit = score(
-        &q,
-        &Fields {
-            title: "Detach",
-            aliases: &["exit", "quit", "leave"],
-            detail: None,
-        },
-    )
-    .expect("an alias answers");
+    let (detach, _) = row("Detach", &["exit", "quit", "leave"], None);
+    let hit = score(&Query::parse("quit"), &detach).expect("an alias answers");
     assert!(hit.title_positions.is_empty());
-    let rows = [
-        (
-            Fields {
-                title: "Detach",
-                aliases: &["quit"],
-                detail: None,
-            },
-            0,
-        ),
-        (
-            Fields {
-                title: "Quiet mode",
-                aliases: &[],
-                detail: None,
-            },
-            0,
-        ),
-    ];
-    let order: Vec<usize> = rank(&Query::parse("quit"), rows)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect();
     assert_eq!(
-        order,
+        order(
+            "quit",
+            [row("Detach", &["quit"], None), row("Quiet mode", &[], None)]
+        ),
         [0, 1],
         "a whole alias outranks a fragment ('quit' inside 'quiet')"
     );
@@ -144,130 +128,44 @@ fn aliases_answer_without_lighting_the_title() {
 #[test]
 fn a_title_match_outranks_an_alias_match() {
     let rows = [
-        (
-            Fields {
-                title: "Kill pane",
-                aliases: &["close"],
-                detail: None,
-            },
-            0,
-        ),
-        (
-            Fields {
-                title: "Close tab",
-                aliases: &[],
-                detail: None,
-            },
-            0,
-        ),
+        row("Kill pane", &["close"], None),
+        row("Close tab", &[], None),
     ];
-    let order: Vec<usize> = rank(&Query::parse("close"), rows)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(order, [1, 0]);
+    assert_eq!(order("close", rows), [1, 0]);
 }
 
 #[test]
 fn detail_matches_rank_below_title_matches() {
     let rows = [
-        (
-            Fields {
-                title: "api",
-                aliases: &[],
-                detail: Some("~/work/deploy"),
-            },
-            0,
-        ),
-        (
-            Fields {
-                title: "deploy",
-                aliases: &[],
-                detail: None,
-            },
-            0,
-        ),
+        row("api", &[], Some("~/work/deploy")),
+        row("deploy", &[], None),
     ];
-    let order: Vec<usize> = rank(&Query::parse("deploy"), rows)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(order, [1, 0]);
+    assert_eq!(order("deploy", rows), [1, 0]);
 }
 
 #[test]
 fn smart_case_upper_case_is_exact() {
-    assert!(
-        score(
-            &Query::parse("Tab"),
-            &Fields {
-                title: "new tab",
-                ..Fields::default()
-            }
-        )
-        .is_none()
-    );
-    assert!(
-        score(
-            &Query::parse("tab"),
-            &Fields {
-                title: "New Tab",
-                ..Fields::default()
-            }
-        )
-        .is_some()
-    );
+    assert!(!matches("Tab", "new tab"));
+    assert!(matches("tab", "New Tab"));
 }
 
 #[test]
 fn a_boost_reorders_close_matches_but_not_a_far_better_one() {
-    let rows = |boost| {
-        [
-            (
-                Fields {
-                    title: "Split right",
-                    ..Fields::default()
-                },
-                0,
-            ),
-            (
-                Fields {
-                    title: "Split below",
-                    ..Fields::default()
-                },
-                boost,
-            ),
-        ]
-    };
-    let order = |boost| -> Vec<usize> {
-        rank(&Query::parse("split"), rows(boost))
-            .into_iter()
-            .map(|(i, _)| i)
-            .collect()
-    };
-    assert_eq!(order(0), [0, 1]);
-    assert_eq!(order(40), [1, 0], "a recent row leads among equals");
-    let exact = [
-        (
-            Fields {
-                title: "Split",
-                ..Fields::default()
-            },
-            0,
-        ),
-        (
-            Fields {
-                title: "Split below",
-                ..Fields::default()
-            },
-            40,
-        ),
-    ];
-    let order: Vec<usize> = rank(&Query::parse("split"), exact)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(order, [0, 1], "recency never beats the exact title");
+    let boosted = |first, second, boost| [(titled(first), 0), (titled(second), boost)];
+    assert_eq!(
+        order("split", boosted("Split right", "Split below", 0)),
+        [0, 1]
+    );
+    assert_eq!(
+        order("split", boosted("Split right", "Split below", 40)),
+        [1, 0],
+        "a recent row leads among equals"
+    );
+    assert_eq!(
+        order("split", boosted("Split", "Split below", 40)),
+        [0, 1],
+        "recency never beats the exact title"
+    );
 }
 
 #[test]
@@ -292,26 +190,7 @@ fn groups_follow_their_best_row() {
 
 #[test]
 fn unicode_and_long_titles_do_not_panic() {
-    let long = "é".repeat(400);
-    assert!(
-        score(
-            &Query::parse("éé"),
-            &Fields {
-                title: &long,
-                ..Fields::default()
-            }
-        )
-        .is_some()
-    );
-    assert!(
-        score(
-            &Query::parse("日本"),
-            &Fields {
-                title: "日本語 tab",
-                ..Fields::default()
-            }
-        )
-        .is_some()
-    );
+    assert!(matches("éé", &"é".repeat(400)));
+    assert!(matches("日本", "日本語 tab"));
     assert!(score(&Query::parse("x"), &Fields::default()).is_none());
 }
