@@ -286,30 +286,23 @@ fn completion(body: &Value, answer: &Answer) -> Value {
 }
 
 fn stream_sse(stream: &mut TcpStream, model: &str, answer: &Answer) {
-    let _ = stream.write_all(
-        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
-          Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
-    );
-    let chunks: Vec<Value> = match answer {
-        Answer::Echo(prompt) => vec![json!({
+    let delta = match answer {
+        Answer::Echo(prompt) => json!({
             "role": "assistant", "content": format!("{OPENCODE_MARKER} {prompt}"),
-        })],
-        Answer::Question => vec![json!({
+        }),
+        Answer::Question => json!({
             "role": "assistant", "tool_calls": [question_call()],
-        })],
-        Answer::Answered => vec![json!({"role": "assistant", "content": QUESTION_REPLY})],
-        Answer::Hold => vec![json!({
+        }),
+        Answer::Answered => json!({"role": "assistant", "content": QUESTION_REPLY}),
+        Answer::Hold => json!({
             "role": "assistant",
             "content": "SYNTHETIC-STUB-STREAMING-HOLD: waiting for Stop",
-        })],
+        }),
     };
-    for delta in chunks {
-        let chunk = json!({
-            "id": "chatcmpl-rune-ios", "object": "chat.completion.chunk", "created": 0,
-            "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": null}],
-        });
-        let _ = write!(stream, "data: {chunk}\n\n");
-    }
+    let chunk = json!({
+        "id": "chatcmpl-rune-ios", "object": "chat.completion.chunk", "created": 0,
+        "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": null}],
+    });
     let finish = if *answer == Answer::Question {
         "tool_calls"
     } else {
@@ -320,7 +313,15 @@ fn stream_sse(stream: &mut TcpStream, model: &str, answer: &Answer) {
         "model": model, "choices": [{"index": 0, "delta": {}, "finish_reason": finish}],
         "usage": {"prompt_tokens": 8, "completion_tokens": 12, "total_tokens": 20},
     });
-    let _ = write!(stream, "data: {done}\n\ndata: [DONE]\n\n");
+    // This reply is finite (unlike `hold`): its final SSE event and HTTP
+    // length, not the timing or shape of TCP teardown, delimit the body.
+    let body = format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n");
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
+         Cache-Control: no-cache\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
 }
 
 fn respond_json(stream: &mut TcpStream, value: &Value) {
@@ -386,8 +387,10 @@ mod tests {
             body.len()
         );
         stream.write_all(request.as_bytes()).unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
+        let (version, status, reply) = read_http(&stream).unwrap();
+        assert_eq!((version.as_str(), status.as_str()), ("HTTP/1.1", "200"));
+        let reply = String::from_utf8(reply).unwrap();
+        assert!(reply.ends_with("data: [DONE]\n\n"), "{reply}");
         reply
     }
 
