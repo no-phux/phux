@@ -223,6 +223,27 @@ threads-required = 'num-cpus'
 filter = 'binary_id(phux-server::perf)'
 threads-required = 'num-test-threads'
 
+# QUARANTINE (tracked in the fleet ci-status "Quarantined" list): two retries
+# for one test, the only retry in this file. Remove it once local verifies
+# have stayed green without it.
+#
+# `upgrade_restarts_the_sidecar_without_leaking_a_socket_fd` failed four
+# local land verifies in a row on Dec 8-9 (bases 43365cf0d, 9b2412426,
+# a09c84fab), each at ~13s with:
+#
+#   upgrade should ack: phux: error: upgrade: waiting for the phux server
+#   at /tmp/phux-stup-<pid>-0.sock to answer timed out after 10s
+#
+# It has passed every verify since (7 runs, 2-6s) and 50/50 stress
+# iterations on 825611665, 30 of them beside a 100-iteration phux-tui
+# stress run. The server logs from the failing runs are gone, so the cause
+# is not known. A retry passes a load-starved upgrade and reports it as
+# FLAKY, so it stays visible. A hang that comes back fails all three tries,
+# so this cannot hide a real regression.
+[[profile.default.overrides]]
+filter = 'package(phux) & binary(=lifecycle_e2e) & test(=plugin_startup_e2e::upgrade_restarts_the_sidecar_without_leaking_a_socket_fd)'
+retries = 2
+
 # The `ci` profile differs from `default` in one setting: its phux-server and
 # phux-terminal integration tests run 2 at a time on the 4-vCPU hosted runners, not 4.
 # nextest consults the selected profile's overrides first and falls back to
