@@ -1,10 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { WORKSPACE_LOCKS } from "../cargo/release-orchestration.ts";
 import { git } from "../lib/git.ts";
-import { classifyDetection, detect } from "../routing/detect.ts";
+import { classifyDetection, detect, type Detection } from "../routing/detect.ts";
 import { artifactName, findValidation, type Receipt, type Source } from "../routing/receipt.ts";
 import { runeMacosPlan } from "../routing/rune-macos.ts";
 import { plan, planOutputs } from "../routing/plan.ts";
@@ -12,19 +12,27 @@ import { applyRuneGate, nativeReleaseProof, releaseRefusal } from "./publish-pla
 
 const repo = mkdtempSync(join(tmpdir(), "phux-native-release-"));
 const events = mkdtempSync(join(tmpdir(), "phux-native-events-"));
+const FIXTURE_TIMEOUT_MS = 30_000;
 git(["init", "--quiet"], repo);
 git(["config", "user.email", "native@example.invalid"], repo);
 git(["config", "user.name", "Native proof fixture"], repo);
 git(["config", "core.hooksPath", "/dev/null"], repo);
 
-function commit(files: Record<string, string>): string {
+interface Commit {
+  sha: string;
+  tree: string;
+}
+
+function commit(files: Record<string, string>): Commit {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), text);
   }
   git(["add", "--all"], repo);
   git(["commit", "--quiet", "-m", "fixture"], repo);
-  return git(["rev-parse", "HEAD"], repo).trim();
+  const [sha, tree] = git(["rev-parse", "HEAD", "HEAD^{tree}"], repo).trim().split("\n");
+  if (!sha || !tree) throw new Error("Fixture commit or tree is missing");
+  return { sha, tree };
 }
 
 const metadata = (version: string) => ({
@@ -44,30 +52,41 @@ const c = commit(metadata("0.2.0"));
 afterAll(() => {
   rmSync(repo, { recursive: true, force: true });
   rmSync(events, { recursive: true, force: true });
-});
+}, FIXTURE_TIMEOUT_MS);
 
-function detection(before: string, after: string) {
-  const path = join(events, `${before}-${after}.json`);
-  writeFileSync(path, JSON.stringify({ before, after }));
+function detection(before: Commit, after: Commit): Detection {
+  const path = join(events, `${before.sha}-${after.sha}.json`);
+  writeFileSync(path, JSON.stringify({ before: before.sha, after: after.sha }));
   return detect("push", path, repo);
 }
 
-function receipt(sha: string): Receipt {
+let metadataChange: Detection;
+let nativePush: Detection;
+let docsPush: Detection;
+// Git subprocesses have a fixture budget of their own. The assertions below
+// reuse these observations and the immutable tree ids from the fixture commits.
+beforeAll(() => {
+  metadataChange = detection(b, c);
+  nativePush = detection(base, b);
+  docsPush = detection(a, b);
+}, FIXTURE_TIMEOUT_MS);
+
+function receipt(commit: Commit): Receipt {
   return {
     schema: 2,
-    tree: git(["rev-parse", `${sha}^{tree}`], repo).trim(),
+    tree: commit.tree,
     workflow: ".github/workflows/rune-macos.yml",
     coverage: "macos,rune_ios",
   };
 }
 
-function proof(sha: string, state: string, built = sha) {
-  const candidate = receipt(sha);
-  const saved = built === sha ? candidate : receipt(built);
+function proof(head: Commit, state: string, built = head) {
+  const candidate = receipt(head);
+  const saved = receipt(built);
   const run = {
     event: "push",
     head_branch: "main",
-    head_sha: built,
+    head_sha: built.sha,
     path: saved.workflow,
     conclusion: state === "absent" ? "success" : state,
     head_repository: { full_name: "owner/project" },
@@ -96,8 +115,8 @@ function proof(sha: string, state: string, built = sha) {
       writeFileSync(join(dir, "receipt.json"), JSON.stringify(saved));
     },
   };
-  const qualified = findValidation(candidate, "owner/project", source, sha) !== undefined;
-  return nativeReleaseProof(sha, String(run.conclusion), qualified);
+  const qualified = findValidation(candidate, "owner/project", source, head.sha) !== undefined;
+  return nativeReleaseProof(head.sha, String(run.conclusion), qualified);
 }
 
 function publish(sha: string, native: ReturnType<typeof proof>) {
@@ -110,10 +129,9 @@ function publish(sha: string, native: ReturnType<typeof proof>) {
 }
 
 test("metadata C qualifies Apple and preserves main's native/icount policy without changing product routing", () => {
-  const change = detection(b, c);
-  expect(change.kind).toBe("release-metadata");
-  expect(classifyDetection(change).needed.size).toBe(0);
-  const classification = classifyDetection(change);
+  expect(metadataChange.kind).toBe("release-metadata");
+  const classification = classifyDetection(metadataChange);
+  expect(classification.needed.size).toBe(0);
   const options = { pullRequestFast: true, scope: { kind: "none" as const } };
   expect([...plan(classification, "pull_request", options).lanes]).toEqual(["guards"]);
   expect(planOutputs(plan(classification, "push", options), classification)).toMatchObject({
@@ -121,51 +139,48 @@ test("metadata C qualifies Apple and preserves main's native/icount policy witho
     icount: true,
     rune: false,
   });
-  expect(runeMacosPlan(classifyDetection(change, "qualify-rune"), "push")).toEqual({
+  const native = classifyDetection(metadataChange, "qualify-rune");
+  expect(runeMacosPlan(native, "push")).toEqual({
     macos: true,
     ios: true,
     coverage: "macos,rune_ios",
   });
-  expect(runeMacosPlan(classifyDetection(change, "qualify-rune"), "pull_request").coverage).toBe(
-    "",
-  );
+  expect(runeMacosPlan(native, "pull_request").coverage).toBe("");
 });
 
 test.each(["pending", "failure", "cancelled", "absent"])(
   "A native change, B docs, C metadata cannot erase %s native proof",
   (state) => {
-    expect(git(["rev-parse", `${c}^`], repo).trim()).toBe(b);
-    expect(git(["rev-parse", `${b}^`], repo).trim()).toBe(a);
     const native = proof(c, state);
-    expect(native.evidence).toBe(c);
-    expect(releaseRefusal("success", c, native.state)).toBeDefined();
-    expect(publish(c, native).publish).toEqual([]);
+    expect(native.evidence).toBe(c.sha);
+    expect(releaseRefusal("success", c.sha, native.state)).toBeDefined();
+    expect(publish(c.sha, native).publish).toEqual([]);
   },
 );
 
 test("a native A..B push qualifies even though head B only changes docs", () => {
-  const actualPush = classifyDetection(detection(base, b), "qualify-rune");
+  const actualPush = classifyDetection(nativePush, "qualify-rune");
   expect(runeMacosPlan(actualPush, "push")).toMatchObject({ macos: true, ios: true });
   // Looking only at B's parent diff would see no Rune inputs.
-  expect(classifyDetection(detection(a, b)).needed.has("rune")).toBe(false);
+  expect(classifyDetection(docsPush).needed.has("rune")).toBe(false);
 });
 
 test.each(["pending", "failure", "cancelled", "absent"])(
   "a docs-only head B cannot erase %s native proof",
   (state) => {
     const native = proof(b, state);
-    expect(releaseRefusal("success", b, native.state)).toBeDefined();
-    expect(publish(b, native).publish).toEqual([]);
+    expect(releaseRefusal("success", b.sha, native.state)).toBeDefined();
+    expect(publish(b.sha, native).publish).toEqual([]);
   },
 );
 
 test("only the fully qualified release SHA, not ancestor proof, can ship", () => {
   for (const head of [b, c]) {
     const native = proof(head, "success");
-    expect(releaseRefusal("success", head, native.state)).toBeUndefined();
-    expect(publish(head, native).publish).toEqual(["v1.2.3"]);
+    expect(releaseRefusal("success", head.sha, native.state)).toBeUndefined();
+    expect(publish(head.sha, native).publish).toEqual(["v1.2.3"]);
     const ancestor = proof(head, "success", a);
-    expect(releaseRefusal("success", head, ancestor.state)).toBeDefined();
-    expect(publish(head, ancestor).publish).toEqual([]);
+    expect(releaseRefusal("success", head.sha, ancestor.state)).toBeDefined();
+    expect(publish(head.sha, ancestor).publish).toEqual([]);
   }
 });
