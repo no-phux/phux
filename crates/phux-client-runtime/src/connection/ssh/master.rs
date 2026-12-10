@@ -84,26 +84,54 @@ pub fn pre_auth_retry_delay(retry: u32) -> Option<Duration> {
 /// Take the lock dials to `destination` from every phux process on this
 /// machine share, so the first logs in and the rest ride its master instead
 /// of each asking for a password or a touch. A `flock`, held until the
-/// returned file drops; `None` when it cannot be taken, and the login goes
+/// returned lock drops; `None` when it cannot be taken, and the login goes
 /// ahead unlocked. Polled rather than blocked on, so a dial cancelled
 /// behind someone else's prompt leaves no thread waiting.
-async fn login_lock(dir: &Path, destination: &str) -> Option<std::fs::File> {
+#[cfg(unix)]
+async fn login_lock(dir: &Path, destination: &str) -> Option<LoginLock> {
+    use std::os::unix::fs::MetadataExt as _;
     // ponytail: other characters fold to `_`, so two destinations may share
-    // a lock and take turns needlessly, and each destination leaves an empty
-    // file in the private control directory under `/tmp`; both harmless.
+    // a lock and take turns needlessly; harmless.
     let name: String = destination
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    let file = std::fs::File::create(dir.join(format!("{name}.login"))).ok()?;
+    let path = dir.join(format!("{name}.login"));
     loop {
-        match file.try_lock() {
-            Ok(()) => return Some(file),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+        let file = std::fs::File::create(&path).ok()?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(std::fs::TryLockError::Error(_)) => return None,
             }
-            Err(std::fs::TryLockError::Error(_)) => return None,
         }
+        // The holder before us removes the file as it lets go: a lock on
+        // that file guards nothing, so take the one at the path now.
+        let held = file.metadata().ok()?;
+        if std::fs::metadata(&path)
+            .is_ok_and(|now| (now.dev(), now.ino()) == (held.dev(), held.ino()))
+        {
+            return Some(LoginLock { path, _file: file });
+        }
+    }
+}
+
+/// A held [`login_lock`]. Dropping it removes the file before letting go,
+/// so no lock file outlives the login it guarded.
+#[cfg(unix)]
+struct LoginLock {
+    path: std::path::PathBuf,
+    _file: std::fs::File,
+}
+
+#[cfg(unix)]
+impl Drop for LoginLock {
+    fn drop(&mut self) {
+        // Still locked here: the file closes, and unlocks, after this.
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 
@@ -124,6 +152,7 @@ pub(in super::super) async fn ensure(
     let Some(dir) = phux_config_core::instance::ssh_control_dir(true) else {
         return Ok(());
     };
+    #[cfg(unix)]
     let _one_at_a_time = login_lock(&dir, destination).await;
     if alive(&dir, destination).await {
         return Ok(());
@@ -308,6 +337,9 @@ mod tests {
         drop(first);
         let second = tokio::time::timeout(Duration::from_secs(5), second).await;
         assert!(second.is_ok_and(|lock| lock.is_some()), "then it goes");
+        drop(other);
+        let left = std::fs::read_dir(dir.path()).expect("dir").count();
+        assert_eq!(left, 0, "every lock file goes with its login");
     }
 
     #[test]

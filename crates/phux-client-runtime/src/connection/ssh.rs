@@ -9,6 +9,8 @@ use super::io::{Explain, Io};
 mod diagnose;
 mod host_key;
 mod master;
+#[cfg(test)]
+mod sign_in_tests;
 
 pub use diagnose::failure_hint;
 pub(super) use host_key::HOST_KEY_REFUSED;
@@ -127,20 +129,20 @@ pub fn master_options(dir: &Path) -> Vec<String> {
 /// client's own executable knows to answer one prompt and exit.
 pub const ASKPASS_ENV: &str = "PHUX_ASKPASS";
 
-/// Before each attempt on an ssh target with an askpass program, sign in
-/// through it ([`master::ensure`]). `Some` ends the session: a refusal, or
-/// the consumer closing it meanwhile.
+/// Before each attempt on an ssh target, sign in ([`master::ensure`]),
+/// through its askpass program if it has one. Outside the dial's deadline,
+/// so a key that waits for a touch or an approval is not cut off and asked
+/// again. `Some` ends the session: a refusal, or the consumer closing it
+/// meanwhile.
 pub(super) async fn sign_in(
     target: &super::Target,
     close: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Option<super::ConnectionEnd> {
-    let (super::Transport::Ssh { destination, .. }, Some(askpass)) =
-        (&target.transport, &target.ssh_askpass)
-    else {
+    let super::Transport::Ssh { destination, .. } = &target.transport else {
         return None;
     };
     tokio::select! {
-        signed_in = master::ensure(destination, Some(askpass)) => {
+        signed_in = master::ensure(destination, target.ssh_askpass.as_deref()) => {
             signed_in.err().map(super::ConnectionEnd::Refused)
         }
         _ = close.wait_for(|closed| *closed) => Some(super::ConnectionEnd::Closed),
@@ -150,6 +152,10 @@ pub(super) async fn sign_in(
 /// The ssh program: `$PHUX_SSH` when set, otherwise `ssh`.
 #[must_use]
 pub fn program() -> std::ffi::OsString {
+    #[cfg(test)]
+    if let Some(fake) = sign_in_tests::FAKE_SSH.with_borrow(Clone::clone) {
+        return fake;
+    }
     std::env::var_os("PHUX_SSH").unwrap_or_else(|| "ssh".into())
 }
 
