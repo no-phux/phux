@@ -104,12 +104,15 @@ impl std::fmt::Debug for Compose {
     }
 }
 
-/// The pane in front, its session and its write lane, while it holds an
-/// endpoint. A phone follows a timeline read-only: it has no lane there.
-fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
-    if desk.phone.is_some() {
-        return None;
+impl Compose {
+    pub(super) fn sending(&self, session: &str) -> bool {
+        matches!(self.outgoing.get(session), Some(Outgoing::Sending { .. }))
     }
+}
+
+/// The pane in front, its session and its write lane, while it holds an
+/// endpoint.
+fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
     let oc = &desk.features.opencode;
     let id = oc.front.as_ref()?;
     let session = oc.active.clone()?;
@@ -117,11 +120,8 @@ fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
 }
 
 /// Whether pane `id` may write: it is the one in front, and the phux
-/// server handed it its session's endpoint. A phone never writes one.
+/// server handed it its session's endpoint.
 pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
-    if desk.phone.is_some() {
-        return false;
-    }
     let oc = &desk.features.opencode;
     oc.front.as_ref() == Some(id) && oc.live.writer(id).is_some()
 }
@@ -154,6 +154,10 @@ fn acp(desk: &Desk, id: &ResourceId) -> Option<(ResourceId, bool, bool)> {
 /// twice or by two different routes.
 pub(super) fn acp_holds(desk: &Desk, id: &ResourceId) -> bool {
     acp(desk, id).is_some_and(|(_, asking, turn)| asking || turn)
+}
+
+pub(super) fn acp_question_open(desk: &Desk, id: &ResourceId) -> bool {
+    acp(desk, id).is_some_and(|(_, asking, _)| asking)
 }
 
 /// phux's own question for this pane's session, drawn where the dock

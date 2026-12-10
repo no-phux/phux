@@ -264,6 +264,9 @@ pub(in crate::features::opencode) fn close_stray(desk: &mut Desk, writes: bool) 
 /// `again`, when the last read came incomplete. True when the pickers'
 /// lists changed.
 fn read_for_front(desk: &mut Desk, again: bool) -> bool {
+    if desk.phone.is_some() {
+        return false;
+    }
     let Some(front) = super::writable_front(desk).cloned() else {
         return false;
     };

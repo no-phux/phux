@@ -114,18 +114,29 @@ fn phone_opencode_visual_review_frames() {
     session_info(&mut rt, &said);
     transcript(&mut rt, &said);
     assert!(
-        texts(&rt).contains("Can another Rune app render an OpenCode session"),
-        "the fixture transcript is drawn"
-    );
-    assert!(
         rt.find("opencode-phone-header").is_some(),
-        "the sticky read-only header is drawn"
+        "the sticky session header is drawn"
     );
     snap_at(
         &mut rt,
         "timeline-live-dark-393x852-2x",
         PHONE,
         "the phone following the fixture transcript through the test's live lanes, not a remote service",
+    );
+    assert!(
+        rt.scroll_to_top(),
+        "the session’s older turns are reachable"
+    );
+    settle(&mut rt);
+    assert!(
+        texts(&rt).contains("Can another Rune app render an OpenCode session"),
+        "the first prompt is visible after scrolling"
+    );
+    snap_at(
+        &mut rt,
+        "timeline-history-dark-393x852-2x",
+        PHONE,
+        "the older turns after scrolling up from the composer and latest response",
     );
 
     let (rect, _) = rt
@@ -175,7 +186,7 @@ fn phone_opencode_visual_review_frames() {
             &mut rt,
             &format!("timeline-live-{tag}"),
             size,
-            "the live fixture timeline read-only at this phone size and type scale",
+            "the live fixture timeline and composer at this phone size and type scale",
         );
     }
 

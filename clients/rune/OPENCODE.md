@@ -11,10 +11,11 @@ session's endpoint, it also has OpenCode's composer and its permission and
 question docks; otherwise it is read-only. With the lab off, or in a build
 without the feature, nothing changes.
 
-The rest of this page describes the desktop lab. In a desktop feature build,
-the `--phone` preview also lists the conversation in Sessions and draws it
-read-only. **Open terminal** returns to the original pane. The phone preview
-does not send prompts, stop a turn or answer requests.
+The rest of this page describes the feature build. In the phone form, open a
+conversation from Sessions. **Open terminal** returns to the original pane.
+When the view is authorized to write, **Send** and **Stop** go to OpenCode,
+not the terminal. Return adds a line on phone. A permission or question
+gets the composer’s place until it is answered.
 
 See
 [Native OpenCode sessions](./OPENCODE_NATIVE.md) for the desktop and iOS

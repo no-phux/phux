@@ -41,6 +41,9 @@ impl ComposerHost for Desk {
         let Some((session, _)) = lane(self) else {
             return;
         };
+        if self.phone.is_some() && self.features.opencode.compose.sending(&session) {
+            return;
+        }
         let busy = self.is_session_live(&session);
         let id = opencode_kit::client::message_id();
         let sent = text.clone();
@@ -112,6 +115,9 @@ impl ComposerHost for Desk {
 
     /// `+`, then the agent, model and effort the next prompt runs with.
     fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
+        if self.phone.is_some() {
+            return Vec::new();
+        }
         let mut items = vec![attach_button::<Self>(p)];
         items.extend(session_view::pickers::view::triggers(self, p));
         items.push(spacer().key("room").min_w(0.0));
@@ -222,7 +228,19 @@ impl ComposerHost for Desk {
             tx.blur();
             return true;
         }
+        if self.phone.is_some() && ev.key == Key::Enter {
+            let edit = self.composer_edit_mut();
+            if !edit.is_composing() {
+                edit.insert("\n");
+                self.composer_on_change(tx);
+            }
+            return true;
+        }
         false
+    }
+
+    fn composer_docked_actions(&self) -> bool {
+        self.phone.is_some()
     }
 
     fn composer_face(&self, p: &Pal) -> Option<Vec<El>> {
@@ -248,6 +266,10 @@ impl ComposerHost for Desk {
 }
 
 impl DockHost for Desk {
+    fn dock_refocus(&self) -> bool {
+        self.phone.is_none()
+    }
+
     fn dock(&self) -> &dock::Dock {
         &self.features.opencode.compose.dock
     }

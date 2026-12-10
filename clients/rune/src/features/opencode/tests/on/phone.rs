@@ -1,10 +1,9 @@
 //! The OpenCode timeline on the desktop-hosted phone (`--phone`): listed on
-//! Sessions, opened read-only, following its real connection, and never
-//! given a writer.
+//! Sessions, following its real connection and writing only while its
+//! authorized endpoint is open, never through the terminal.
 //!
 //! The peer is a desktop window, not the native iOS host: `native` stays
-//! `None` here and the phone form is Rune's. That distinction is what the
-//! feature gate reads (`view::drawn`).
+//! `None` in preview tests and is installed explicitly in host tests.
 //!
 //! The visual frames are the same fixture on a build before and after the
 //! phone follows a timeline: with no OpenCode row, they are the unchanged
@@ -212,7 +211,10 @@ fn a_phone_opens_the_timeline_from_its_sessions_row() {
     assert!(desk.is_document(&agent()));
     assert!(!compose::writable(desk, &agent()));
     assert!(!crate::features::opencode::owns_keys(desk));
-    assert!(rt.find("prompt").is_none(), "no composer on a phone");
+    assert!(
+        rt.find("prompt").is_none(),
+        "no composer before authorization"
+    );
     assert!(
         !texts(&rt).contains("Opening phux"),
         "a drawn timeline is a picture, not a wait: {}",
@@ -225,7 +227,7 @@ fn a_phone_opens_the_timeline_from_its_sessions_row() {
 }
 
 #[test]
-fn a_phone_follows_the_real_connection_read_only() {
+fn a_phone_follows_the_live_connection_without_a_terminal_view() {
     let (replica, mut rt) = phone_window(true);
     assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
@@ -244,18 +246,27 @@ fn a_phone_follows_the_real_connection_read_only() {
         "OpenCode's own info names the session"
     );
     assert!(
+        rt.scroll_to_top(),
+        "the phone can scroll through the conversation"
+    );
+    settle(&mut rt);
+    assert!(
         texts(&rt).contains("Can another Rune app render an OpenCode session"),
         "the transcript came through the live connection: {}",
         texts(&rt)
     );
     assert!(
-        texts(&rt).contains("Read-only"),
-        "the live pane says it is read-only: {}",
+        texts(&rt).contains("Live"),
+        "the pane says it is live: {}",
         texts(&rt)
     );
     assert!(
         rt.find("opencode-phone-header").is_some(),
-        "the phone's sticky read-only header is drawn"
+        "the phone's sticky header is drawn"
+    );
+    assert!(
+        rt.find("prompt").is_some(),
+        "an authorized phone can compose"
     );
 
     // Typing and pasting on the phone belong to no terminal view.
@@ -273,15 +284,13 @@ fn a_phone_follows_the_real_connection_read_only() {
 }
 
 #[test]
-fn a_phone_has_no_writer_even_with_the_endpoint() {
-    let (_replica, mut rt, writes, _said) = phone_timeline();
-    // Force the activation a desktop pane would have: the shared write
-    // interface must still refuse it.
-    rt.update(|d, _| d.features.opencode.front = Some(agent()));
+fn a_phone_without_an_endpoint_cannot_write_or_open_a_dock() {
+    let (_replica, mut rt) = phone_window(true);
+    assert!(open_from_sessions(&mut rt));
     assert!(!compose::writable(&rt.state, &agent()));
     assert!(
-        rt.state.features.opencode.live.writer(&agent()).is_some(),
-        "the connection holds a lane; the phone must not expose it"
+        rt.state.features.opencode.live.writer(&agent()).is_none(),
+        "the endpoint has not granted a lane"
     );
 
     rt.update(|d, tx| {
@@ -308,13 +317,10 @@ fn a_phone_has_no_writer_even_with_the_endpoint() {
     });
     assert!(
         rt.state.dock_pending(NATIVE).is_empty(),
-        "a phone exposes no dock requests"
+        "no endpoint means no writable dock"
     );
     rt.update(|d, tx| d.focus_composer(tx));
-    assert!(
-        !rt.state.composer_edit().focused,
-        "a phone focuses no draft"
-    );
+    assert!(!rt.state.composer_edit().focused);
     let note = Attachment {
         mime: "text/plain".to_owned(),
         name: "phone.txt".to_owned(),
@@ -324,12 +330,100 @@ fn a_phone_has_no_writer_even_with_the_endpoint() {
     assert!(!rt.state.composer_paste_attachment(note));
     settle(&mut rt);
 
-    assert!(
-        writes.try_iter().next().is_none(),
-        "no prompt, Stop, permission or attachment reached the connection"
-    );
     assert!(rt.state.features.opencode.compose.outgoing.is_empty());
     assert!(rt.state.composer_attachments().is_empty());
+}
+
+#[test]
+fn phone_return_adds_a_line_and_explicit_send_only_reaches_opencode() {
+    let (replica, mut rt, writes, _said) = phone_timeline();
+    let prompt = rt
+        .find("prompt")
+        .expect("a connected phone has the composer");
+    tap(&mut rt, prompt);
+    rt.paste("read this");
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_edit().text, "read this\n");
+    assert!(writes.try_recv().is_err(), "Return must not send");
+    let (rect, _) = rt.presented("opencode-phone-send").expect("Send");
+    assert!(rect[2] >= 44.0 && rect[3] >= 44.0);
+    let send = rt.find("opencode-phone-send").expect("Send");
+    tap(&mut rt, send);
+    let Write::Send { session, prompt } = writes.try_recv().expect("one prompt") else {
+        panic!("Send must publish a prompt");
+    };
+    assert_eq!(session, NATIVE);
+    assert_eq!(prompt.text, "read this");
+    assert!(writes.try_recv().is_err());
+    crate::test_support::no_terminal_input(&rt.state);
+    assert!(replica.client.take_outbound().is_empty());
+}
+
+#[test]
+fn phone_stop_interrupts_the_active_opencode_conversation() {
+    let (replica, mut rt, writes, said) = phone_timeline();
+    let transcript = session_view::fixture::transcript(1_700_000_000_000, true);
+    said.send(Incoming::Messages {
+        session: NATIVE.to_owned(),
+        messages: transcript.messages,
+    })
+    .unwrap();
+    settle(&mut rt);
+    let (rect, _) = rt.presented("opencode-phone-stop").expect("Stop");
+    assert!(rect[2] >= 44.0 && rect[3] >= 44.0);
+    let stop = rt.find("opencode-phone-stop").expect("Stop");
+    tap(&mut rt, stop);
+    assert!(matches!(writes.try_recv(), Ok(Write::Interrupt(id)) if id == NATIVE));
+    assert!(writes.try_recv().is_err());
+    crate::test_support::no_terminal_input(&rt.state);
+    assert!(replica.client.take_outbound().is_empty());
+}
+
+#[test]
+fn phone_permission_requires_a_deliberate_press_without_terminal_input() {
+    let (replica, mut rt, writes, said) = phone_timeline();
+    said.send(Incoming::Event {
+        ty: "permission.asked".to_owned(),
+        data: serde_json::json!({
+            "id": "per_phone_read",
+            "sessionID": NATIVE,
+            "action": "read",
+            "resources": ["notes.txt"],
+            "message": "Read notes.txt"
+        }),
+    })
+    .unwrap();
+    settle(&mut rt);
+    assert!(
+        rt.find("prompt").is_none(),
+        "the request takes the composer’s place"
+    );
+    assert!(
+        rt.find("opencode-phone-send").is_none(),
+        "the request owns the dock"
+    );
+    for key in [Key::Enter, Key::Text(" ".into())] {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+    }
+    settle(&mut rt);
+    assert!(writes.try_recv().is_err(), "ordinary keys did not approve");
+    let approve = rt.find("perm-once").expect("OpenCode's Allow once control");
+    tap(&mut rt, approve);
+    assert!(matches!(
+        writes.try_recv(),
+        Ok(Write::Permission { session, request, decision })
+            if session == NATIVE && request == "per_phone_read" && decision == "once"
+    ));
+    assert!(writes.try_recv().is_err());
+    crate::test_support::no_terminal_input(&rt.state);
+    assert!(replica.client.take_outbound().is_empty());
 }
 
 #[test]
@@ -423,15 +517,12 @@ fn a_phone_never_asks_a_hidden_layout_sibling() {
 }
 
 #[test]
-fn lab_off_and_native_ios_keep_the_phone_list_empty() {
-    for (lab, native) in [(false, false), (true, true)] {
+fn the_lab_controls_both_phone_hosts() {
+    for (lab, native) in [(false, false), (false, true), (true, true)] {
         let (_replica, rt) = phone_window_on(endpoint_server(), lab, native, &[]);
         let desk = &rt.state;
-        assert!(
-            !desk.addressable().iter().any(|r| r.id == agent()),
-            "lab {lab}, native {native}: not a place to go"
-        );
-        assert!(!crate::features::opencode::shows(desk, &agent()));
-        assert!(!desk.is_document(&agent()));
+        assert_eq!(desk.addressable().iter().any(|r| r.id == agent()), lab);
+        assert_eq!(crate::features::opencode::shows(desk, &agent()), lab);
+        assert_eq!(desk.is_document(&agent()), lab);
     }
 }

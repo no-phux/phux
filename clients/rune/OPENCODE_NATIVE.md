@@ -39,14 +39,16 @@ the existing path.
 
 ## Milestones in order
 
-1. **Open and follow an existing session.** From Sessions, open an eligible
+1. **Internal checkpoint: open and follow an existing session.** From
+   Sessions, open an eligible
    OpenCode resource and see the same transcript and connection state as
    desktop. Start under the existing lab. Keep opening the original shell
    possible; give missing, refused, stale and unsupported sessions a clear
    next action. The phone preview must not expose an editor or permit writes
    until native input ownership has a tested implementation. Prove the iOS
    framework feature and its dependency graph in native CI, and prove a paired
-   simulator can follow a live turn before calling the slice native.
+   simulator can follow a live turn. Do not ship read-only as the phone
+   experience; carry the checkpoint into the writable flow below.
 2. **Continue the turn.** Give the focused phone session the upstream
    composer, explicit Send and Stop, and the correct request dock. Bind
    native input to the current writable resource and invalidate old tokens
@@ -55,8 +57,9 @@ the existing path.
    terminal bytes. Keep ACP's existing Inbox the single answer route when it
    owns a request. Test UIKit editing and compose at small widths with both
    keyboard types; attachments and pickers follow once that basic loop works.
-3. **Make it a normal Phux resource.** Launch or resume from Phux using a
-   real host/project selection and existing launch/attach contracts where
+3. **Make it a normal Phux resource.** Launch or resume from desktop’s command
+   palette and the phone’s Sessions page, without a shell command. Use
+   a real host/project selection and existing launch/attach contracts where
    they apply. Continue the same turn across desktop and phone, keep agents
    visible beside terminal work, and make “needs attention” lead to the
    right resource. Require restart/reconnect and mixed pane regressions

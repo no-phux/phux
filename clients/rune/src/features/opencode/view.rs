@@ -28,11 +28,10 @@ use crate::ui::{Size, button, delay, empty_state};
 mod phone;
 
 /// OpenCode's id for the session the resource `id` is, when this window
-/// draws it as a timeline: the lab is on, no native host draws it, and `id`
-/// is an OpenCode agent session that names its native session. A phone on
-/// this computer follows it too, read-only; iOS does not yet.
+/// draws it as a timeline: the lab is on and `id` is an OpenCode agent
+/// session that names its native session.
 fn drawn<'a>(desk: &'a Desk, id: &ResourceId) -> Option<&'a str> {
-    if desk.native.is_some() || !desk.labs.enabled(OPENCODE_TIMELINE) {
+    if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }
     let topology = desk.connection.topology.as_ref()?;
@@ -108,17 +107,12 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     }
     let active = panes.first().map(|(_, native)| native.clone());
     // The keyboard's pane, when it draws a timeline: the one that writes.
-    // A phone follows it read-only, so no pane there writes.
-    let front = if desk.phone.is_some() {
-        None
-    } else {
-        panes.first().map(|(id, _)| id.clone()).filter(|id| {
-            desk.connection
-                .shown
-                .as_ref()
-                .is_some_and(|s| &s.resource == id)
-        })
-    };
+    let front = panes.first().map(|(id, _)| id.clone()).filter(|id| {
+        desk.connection
+            .shown
+            .as_ref()
+            .is_some_and(|s| &s.resource == id)
+    });
     let oc = &mut desk.features.opencode;
     changed |= oc.active != active || oc.front != front;
     oc.active = active;
