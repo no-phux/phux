@@ -331,6 +331,7 @@ fn spawn(
     start: bool,
 ) -> Result<Rc<Proc>, String> {
     let argv = argv_list(argv).map_err(|e| crate::runtime::lua_message(&e))?;
+    state.caps.check_exec(&argv[0]).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]);
     let opts =

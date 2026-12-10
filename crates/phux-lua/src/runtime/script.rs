@@ -18,14 +18,14 @@ impl Runtime {
     #[must_use]
     pub fn run_script_file(&self, path: &Path) -> ScriptEnd {
         self.add_search_dir(path.parent());
-        let chunk = self.lua.load(path.to_path_buf());
+        let chunk = self.chunk(self.lua.load(path.to_path_buf()));
         self.run_script(chunk)
     }
 
     /// Runs script text, as `rex do -e` does.
     #[must_use]
     pub fn run_script_str(&self, name: &str, code: &str) -> ScriptEnd {
-        let chunk = self.lua.load(code).set_name(format!("={name}"));
+        let chunk = self.chunk(self.lua.load(code).set_name(format!("={name}")));
         self.run_script(chunk)
     }
 

@@ -112,9 +112,15 @@ fn invoke(lua: &Lua, state: &State, name: &str, args: &LuaValue) -> mlua::Result
         run_action(lua, state, name, args, &scope)
     } else if state.kind == Kind::Script {
         state
-            .host
-            .invoke(name, args, &scope)
+            .caps
+            .check_call(name, &args)
             .map_err(|e| RunError::Lua(e.to_string()))
+            .and_then(|()| {
+                state
+                    .host
+                    .invoke(name, args, &scope)
+                    .map_err(|e| RunError::Lua(e.to_string()))
+            })
     } else {
         Err(RunError::UnknownAction(name.to_owned()))
     };
@@ -135,6 +141,10 @@ fn queue(state: &State, name: &LuaValue, args: &LuaValue) -> mlua::Result<()> {
     let name = name.to_string_lossy();
     let args = args_json(args)
         .map_err(|e| mlua::Error::runtime(format!("rex.client.queue: args: {e}")))?;
+    state
+        .caps
+        .check_call(&name, &args)
+        .map_err(|e| mlua::Error::runtime(format!("rex.client.queue: {e}")))?;
     if state.kind == Kind::Script {
         let scope = state.scope();
         return state

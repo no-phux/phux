@@ -20,6 +20,7 @@
 
 mod api;
 pub mod args;
+pub mod caps;
 pub mod client;
 mod exec;
 pub mod host;
@@ -28,9 +29,11 @@ pub mod keys;
 #[cfg(feature = "phux")]
 mod phux;
 mod runtime;
+mod sandbox;
 pub mod shim;
 pub mod worker;
 
+pub use caps::{Capabilities, Denied, Grant};
 pub use host::{
     Answer, ApiError, Args, EventSink, Host, HostEvent, Level, Listen, Origin, PickItem, Prompt,
     PromptText, Scope,

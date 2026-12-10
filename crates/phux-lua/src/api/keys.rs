@@ -80,13 +80,18 @@ fn bind(
         }
     };
     let target = match target {
-        LuaValue::String(name) => Target::Action {
-            name: name.to_string_lossy(),
-            args: match args {
+        LuaValue::String(name) => {
+            let name = name.to_string_lossy();
+            let args = match args {
                 LuaValue::Nil => None,
                 other => Some(crate::json::to_json(other).map_err(mlua::Error::external)?),
-            },
-        },
+            };
+            if let Err(e) = check_action(state, &name, args.as_ref()) {
+                error(state, source, format!("rex.bind {key:?}: {e}"));
+                return Ok(());
+            }
+            Target::Action { name, args }
+        }
         LuaValue::Function(f) => {
             if spec.mode.is_some() {
                 return Err(mlua::Error::runtime(format!(
@@ -110,6 +115,18 @@ fn bind(
         id,
     });
     Ok(())
+}
+
+/// Whether the Lua's capabilities let a key run the client action `name`.
+fn check_action(
+    state: &State,
+    name: &str,
+    args: Option<&serde_json::Value>,
+) -> Result<(), crate::caps::Denied> {
+    match args {
+        Some(serde_json::Value::Object(map)) => state.caps.check_call(name, map),
+        _ => state.caps.check_call(name, &crate::host::Args::new()),
+    }
 }
 
 fn same_target(lua: &Lua, binding: &Binding, target: &LuaValue) -> bool {

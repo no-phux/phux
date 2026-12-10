@@ -24,6 +24,7 @@ phux = ["dep:base64", "dep:phux-client", "dep:phux-config", "dep:phux-protocol",
 # Rex runs gopher-lua, a Lua 5.1. PUC Lua 5.1, vendored, keeps setfenv,
 # unpack, loadstring and module, which Rex plugins call.
 mlua = { version = "0.12", features = ["lua51", "vendored"] }
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 # `PhuxHost`: Rex's server methods over the phux client library. Without

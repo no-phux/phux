@@ -93,6 +93,8 @@ impl Runtime {
             Listen::Sessions(options.session_id.iter().cloned().collect())
         };
         let meter = budget::Meter::new(options.budget);
+        let base = std::env::current_dir().unwrap_or_default();
+        let caps = Rc::new(options.capabilities.clone().resolved(&base));
         let state = Rc::new(State {
             kind,
             loading: Cell::new(false),
@@ -120,11 +122,13 @@ impl Runtime {
             options,
             deadline: Cell::new(None),
             meter,
+            caps,
         });
         crate::api::install(&lua, &state)?;
         if let Some(dir) = &state.options.rex_bin {
             point_getenv(&lua, dir)?;
         }
+        crate::sandbox::install(&lua, &state.caps)?;
         state.meter.install(&lua, state.options.load_budget)?;
         Ok(Self { lua, state })
     }
@@ -143,7 +147,7 @@ impl Runtime {
     /// The Lua error that stopped the file, with its location.
     pub fn load_file(&self, path: &Path) -> Result<(), RunError> {
         self.add_search_dir(path.parent());
-        let chunk = self.lua.load(path.to_path_buf());
+        let chunk = self.chunk(self.lua.load(path.to_path_buf()));
         self.load_chunk(chunk)
     }
 
@@ -153,8 +157,17 @@ impl Runtime {
     ///
     /// The Lua error that stopped it.
     pub fn load_str(&self, name: &str, code: &str) -> Result<(), RunError> {
-        let chunk = self.lua.load(code).set_name(format!("@{name}"));
+        let chunk = self.chunk(self.lua.load(code).set_name(format!("@{name}")));
         self.load_chunk(chunk)
+    }
+
+    /// Holds a file the host loads to text, unless the Lua may load native
+    /// code anyway.
+    pub(crate) fn chunk<'a>(&self, chunk: mlua::chunk::Chunk<'a>) -> mlua::chunk::Chunk<'a> {
+        if self.state.caps.is_all() {
+            return chunk;
+        }
+        chunk.set_mode(mlua::chunk::ChunkMode::Text)
     }
 
     fn load_chunk(&self, chunk: mlua::chunk::Chunk<'_>) -> Result<(), RunError> {

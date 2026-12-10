@@ -34,6 +34,9 @@ pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result
     rex.set(
         "server",
         lua.create_function(move |lua, label: String| {
+            st.caps
+                .check_network(&format!("rex.server({label:?})"))
+                .map_err(|e| mlua::Error::runtime(e.to_string()))?;
             let host = st.host.server(&label).ok_or_else(|| {
                 mlua::Error::runtime(format!("rex.server: unknown server {label:?}"))
             })?;
@@ -140,6 +143,9 @@ fn call(
         || method.starts_with("block.");
     if takes_session {
         fill(state, &mut args, how);
+    }
+    if let Err(e) = state.caps.check_call(method, &args) {
+        return fail(lua, &e.to_string());
     }
     let result = host.call(method, args.clone());
     if result.is_ok() && state.kind == Kind::Script {

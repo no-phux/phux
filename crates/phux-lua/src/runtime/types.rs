@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use mlua::{Lua, RegistryKey};
 use serde_json::Value;
 
+use crate::caps::Capabilities;
 use crate::exec::Children;
 use crate::host::{Args, EventSink, Host, HostEvent, Level, Listen, Origin, Scope};
 use crate::keys::KeySpec;
@@ -52,6 +53,9 @@ pub struct Options {
     pub rex_bin: Option<PathBuf>,
     /// Limits on instructions and memory; none by default, as in Rex.
     pub budget: Budget,
+    /// What the Lua may reach outside its state; everything by default, as
+    /// in Rex. A host loading a plugin passes the plugin's own.
+    pub capabilities: Capabilities,
 }
 
 impl Options {
@@ -242,6 +246,8 @@ pub(crate) struct State {
     pub(crate) deadline: Cell<Option<Instant>>,
     /// Counts the work running now against [`Options::budget`].
     pub(crate) meter: Rc<Meter>,
+    /// [`Options::capabilities`], resolved.
+    pub(crate) caps: Rc<Capabilities>,
 }
 
 impl std::fmt::Debug for State {

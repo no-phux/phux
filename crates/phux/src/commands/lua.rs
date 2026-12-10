@@ -476,6 +476,7 @@ fn run_script(
         load_budget: None,
         rex_bin: phux_lua::shim::install(),
         budget: phux_lua::Budget::default(),
+        capabilities: phux_lua::Capabilities::ALL,
     };
     let runtime = Runtime::new(Kind::Script, Rc::clone(host) as Rc<dyn Host>, options)
         .map_err(|e| e.to_string())?;
