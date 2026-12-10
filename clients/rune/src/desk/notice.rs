@@ -221,6 +221,32 @@ impl Desk {
         self.toast_effects(effects, Some(tx));
     }
 
+    /// Hold a phone notice for a contact without claiming its scroll or tap.
+    pub(crate) fn press_toast(&mut self, tx: &mut Tx) {
+        // This native event can land between frames, after the last poll.
+        self.clock = self.clock.max(tx.clock());
+        let effects = self
+            .toasts
+            .stack
+            .step(ToastEvent::Pressed { now: self.clock });
+        self.toast_effects(effects, Some(tx));
+    }
+
+    /// Touch has no hover after lift or cancellation. Resume the remaining
+    /// time unless the reader explicitly pinned the notice open.
+    pub(crate) fn release_toast(&mut self, tx: &mut Tx) {
+        self.clock = self.clock.max(tx.clock());
+        let now = self.clock;
+        let input = if self.toasts.pinned {
+            ToastInput::PointerOver
+        } else {
+            ToastInput::PointerLeft
+        };
+        self.toast_input(input, tx);
+        let effects = self.toasts.stack.step(ToastEvent::Released { now });
+        self.toast_effects(effects, Some(tx));
+    }
+
     /// A click on a toast: pins the stack open, or lets a pinned one go.
     /// A press handler has no `Tx`, so a wake has the next poll set the
     /// timers that letting go resumes.
@@ -470,9 +496,9 @@ impl Desk {
             }
         }
         self.notice = self.toasts.front().map(|e| e.options.clone());
-        // A pin holds the stack open only while it is open: one toast
-        // left collapses it, and the next arrives collapsed.
-        if !self.toasts.expanded() {
+        // Dismissing the last notice while a finger holds it leaves the
+        // stack Held until lift; the pin must not carry to the next notice.
+        if self.toasts.is_empty() || !self.toasts.expanded() {
             self.toasts.pinned = false;
         }
         closed
