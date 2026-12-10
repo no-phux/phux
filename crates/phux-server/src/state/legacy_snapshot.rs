@@ -159,6 +159,11 @@ impl ServerState {
                 continue;
             };
             let wire = self.idspace.intern_resource(pid);
+            let title = self
+                .registry()
+                .record(pid)
+                .and_then(|record| record.name.clone())
+                .or(terminal.title);
             let cwd = Some(terminal.cwd.to_string_lossy().into_owned()).filter(|s| !s.is_empty());
             let exit = self.retained().exit(pid);
             let lifecycle = if exit.is_some() {
@@ -179,7 +184,7 @@ impl ServerState {
                 .collect();
             rows.push(
                 ResourceInfo::new(wire, window, terminal.dims.0, terminal.dims.1)
-                    .with_title(terminal.title)
+                    .with_title(title)
                     .with_program_title(terminal.program_title)
                     .with_cwd(cwd)
                     .with_lifecycle(lifecycle)

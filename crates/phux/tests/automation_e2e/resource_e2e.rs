@@ -14,6 +14,51 @@ use serde_json::Value;
 const DEADLINE: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(50);
 
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn renamed_pane_is_addressable_and_reports_its_title() {
+    let server = Server::start();
+    let first = server.spawn(
+        &[],
+        &["/bin/sh", "-c", "printf label-first; exec sleep 600"],
+    );
+    server.0.success(&["rename", &first, "os-probe"]);
+    let show = server.0.json(&["resource", "show", &first, "--json"]);
+    assert_eq!(show["title"], "os-probe", "{show}");
+    for target in ["os-probe", "work:os-probe"] {
+        common::await_value(
+            "output from the labeled pane",
+            DEADLINE,
+            || server.0.success(&["snapshot", target]),
+            |screen| screen.contains("label-first"),
+        );
+    }
+
+    let second = server
+        .0
+        .json(&["new", "-s", "other", "--json", "--", "/bin/sleep", "600"]);
+    let second = format!("@{}", second["terminal_id"]);
+    server.0.success(&["rename", &second, "os-probe"]);
+    let (code, stdout, stderr) = server.0.run(&["snapshot", "os-probe", "--json"]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    let error: Value = serde_json::from_str(&stderr).expect("JSON error");
+    assert_eq!(error["error"]["code"], "ambiguous_target", "{error}");
+    assert!(error["error"]["message"].as_str().unwrap().contains(&first));
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&second)
+    );
+    assert!(
+        server
+            .0
+            .success(&["snapshot", "work:os-probe"])
+            .contains("label-first")
+    );
+}
+
 struct Server(common::ServerGuard);
 
 impl Server {

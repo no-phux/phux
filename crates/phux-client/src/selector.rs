@@ -9,9 +9,9 @@
 //! |-------------|-----------------------------------------------------|
 //! | `.`         | the focused session (snapshot's `focused_session`)  |
 //! | `=`         | unsupported for headless clients (no focus history) |
-//! | `name`      | a session by name                                   |
+//! | `name`      | a session by name, or a unique pane label           |
 //! | `name:N`    | group `N` (0-based) of session `name`'s arrangement |
-//! | `name:tag`  | the group named `tag` in session `name`             |
+//! | `name:tag`  | a group name or unique pane label in session `name` |
 //! | `name:N.M`  | leaf `M` (depth-first, 0-based) of group `N`        |
 //! | `@N`        | an opaque local Terminal id (`ResourceId::local(N)`) |
 //! | `host/@N`   | an opaque satellite Terminal id owned by `host`      |
@@ -45,6 +45,7 @@ pub use agent::{
     AgentIndex, AgentResolveError, AgentTarget, agent_address, is_withdrawn_agent_record,
     resolve_agent, resolve_agent_for_input,
 };
+pub(crate) use resolve::resolve_label;
 pub use resolve::{
     Arrangements, ResolveContext, Resolved, TagIndex, ambiguous_tag, format_terminal_id,
     pick_target_pane, resolve, resolve_in, resolve_with_tags, whole_session_name,

@@ -398,26 +398,26 @@ fn resolve_agent_in(
 ///
 /// # Errors
 ///
-/// [`AgentResolveError`] for a `%name` that does not resolve to one agent.
+/// [`AgentResolveError`] if an agent name or pane label fails to resolve uniquely.
 pub async fn resolve_targets(
     socket: &Path,
     selector: &Selector,
     snapshot: &SessionSnapshot,
 ) -> Result<Vec<ResourceId>, AgentResolveError> {
-    match selector {
-        Selector::Agent(name) => Ok(vec![
-            resolve_agent_target(socket, name, snapshot, false)
-                .await?
-                .terminal,
-        ]),
+    let matches = match selector {
+        Selector::Agent(name) => {
+            let target = resolve_agent_target(socket, name, snapshot, false).await?;
+            return Ok(vec![target.terminal]);
+        }
         Selector::Tag(_) | Selector::Group(..) | Selector::Pane(..) | Selector::Key(_) => {
             match Connection::connect(socket).await {
-                Ok(mut conn) => Ok(resolve_with_reads(&mut conn, selector, snapshot).await),
-                Err(_) => Ok(selector::resolve(selector, snapshot)),
+                Ok(mut conn) => resolve_with_reads(&mut conn, selector, snapshot).await,
+                Err(_) => selector::resolve(selector, snapshot),
             }
         }
-        _ => Ok(selector::resolve(selector, snapshot)),
-    }
+        _ => selector::resolve(selector, snapshot),
+    };
+    with_label_fallback(selector, snapshot, matches)
 }
 
 /// Resolve a form that needs reads beyond the snapshot, doing those reads
@@ -486,22 +486,34 @@ pub async fn fetch_arrangement(
 ///
 /// # Errors
 ///
-/// [`AgentResolveError`] for a `%name` that does not resolve to one agent.
+/// [`AgentResolveError`] if an agent name or pane label fails to resolve uniquely.
 pub async fn resolve_targets_on(
     conn: &mut Connection,
     selector: &Selector,
     snapshot: &SessionSnapshot,
 ) -> Result<Vec<ResourceId>, AgentResolveError> {
-    match selector {
-        Selector::Agent(name) => Ok(vec![
-            resolve_agent_on(conn, name, snapshot, false)
-                .await?
-                .terminal,
-        ]),
-        Selector::Tag(_) | Selector::Group(..) | Selector::Pane(..) | Selector::Key(_) => {
-            Ok(resolve_with_reads(conn, selector, snapshot).await)
+    let matches = match selector {
+        Selector::Agent(name) => {
+            let target = resolve_agent_on(conn, name, snapshot, false).await?;
+            return Ok(vec![target.terminal]);
         }
-        _ => Ok(selector::resolve(selector, snapshot)),
+        Selector::Tag(_) | Selector::Group(..) | Selector::Pane(..) | Selector::Key(_) => {
+            resolve_with_reads(conn, selector, snapshot).await
+        }
+        _ => selector::resolve(selector, snapshot),
+    };
+    with_label_fallback(selector, snapshot, matches)
+}
+
+fn with_label_fallback(
+    selector: &Selector,
+    snapshot: &SessionSnapshot,
+    matches: Vec<ResourceId>,
+) -> Result<Vec<ResourceId>, AgentResolveError> {
+    if matches.is_empty() {
+        selector::resolve_label(selector, snapshot)
+    } else {
+        Ok(matches)
     }
 }
 
