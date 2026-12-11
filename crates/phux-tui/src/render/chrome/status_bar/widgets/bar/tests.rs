@@ -299,6 +299,21 @@ fn a_narrow_tab_bar_drops_whole_tabs_and_marks_the_hidden_ones() {
     assert_eq!(row_to_string(&bar.render(&ctx, 3)), "2:\u{2026}");
 }
 
+/// A crowded tab bar drops the unseen marks before it hides a tab.
+#[test]
+fn a_narrow_tab_bar_drops_unseen_marks_before_tabs() {
+    use phux_protocol::wire::frame::PaneUnseen;
+    let beta = crate::render::chrome::status_bar::widgets::WindowInfo {
+        unseen: Some(PaneUnseen::Bell),
+        ..win("beta", false)
+    };
+    let windows = [win("alpha", true), beta];
+    let ctx = WidgetContext::new(UNIX_EPOCH, "", "C-a", &windows);
+    let bar = bar(vec![Widget::Bare("windows".into())], vec![], vec![]);
+    assert_eq!(row_to_string(&bar.render(&ctx, 16)), "0:alpha 1:beta •");
+    assert_eq!(row_to_string(&bar.render(&ctx, 15)), "0:alpha 1:beta ");
+}
+
 #[test]
 fn unknown_widget_kind_propagates_error() {
     let cfg = StatusCfg {

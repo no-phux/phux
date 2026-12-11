@@ -20,8 +20,11 @@ pub const SPEC: WidgetKindSpec = WidgetKindSpec {
               marks the rest as the sidebar does: ` ●` for a window waiting \
               on a human answer (unless its badge already says so), ` ×N` \
               for a retained pane that failed and ` –` for one that exited \
-              cleanly (` *`, ` xN` and ` -` in the ASCII column), and every \
-              tab is a click target committing `select-tab` \
+              cleanly (` *`, ` xN` and ` -` in the ASCII column). A tab \
+              whose pane nobody has seen carries its unseen mark after the \
+              name: ` ✓` finished, ` •` bell, a faint ` ·` output (` +`, \
+              ` !`, ` .`), dropped before any tab when the bar runs out of \
+              room. Every tab is a click target committing `select-tab` \
               for its index (the shown tab's goes back to the last one) \
               — in any slot, top or bottom bar. Overflow \
               arrows select the nearest hidden window; long active labels \

@@ -11,6 +11,7 @@ pub mod status_bar;
 mod gallery_tests;
 
 use phux_design::{Agent, State, Tone, ToneInput, tone_of};
+use phux_protocol::wire::frame::PaneUnseen;
 use ratatui::style::Color;
 
 use crate::render::theme::{Glyphs, Theme};
@@ -139,6 +140,36 @@ pub(crate) fn agent_badge(
     seen: bool,
 ) -> AgentBadge {
     pane_badge(theme, &input(state, attention, seen))
+}
+
+/// A pane's unseen mark (`docs/scripting.md#unseen-marks`) as the sidebar
+/// and tab bar draw it: its glyph, theme slot, and whether it is bold. `✓`
+/// finished, bold in the done tone, and `•` bell in the needs-you tone are
+/// stronger than a faint `·` output. `None` when seen, or for a finish the
+/// row's `shown` glyph already says.
+pub(crate) fn unseen_mark(
+    glyphs: Glyphs,
+    unseen: PaneUnseen,
+    shown: &str,
+) -> Option<(&'static str, &'static str, bool)> {
+    let ascii = glyphs == Glyphs::Ascii;
+    match unseen {
+        PaneUnseen::Seen => None,
+        PaneUnseen::Finished => {
+            let done = column(glyphs, State::Done);
+            (shown != done).then_some((done, "agent_done", State::Done.mark().bold))
+        }
+        // A bell asks for you, as an ask does: the needs-you tone.
+        PaneUnseen::Bell => {
+            let bell = phux_design::tokens::STATUS
+                .iter()
+                .find(|m| m.state == "bell");
+            let text = bell.map_or("!", |m| if ascii { m.ascii } else { m.glyph });
+            Some((text, "attention", false))
+        }
+        // It printed, nothing more: a faint dot.
+        PaneUnseen::Output => Some((if ascii { "." } else { "·" }, "dim", false)),
+    }
 }
 
 /// The mark and its count for the status bar, where there is no room for

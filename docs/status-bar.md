@@ -69,7 +69,8 @@ the rest of the attach; <kbd>C-a</kbd> <kbd>a</kbd> steps the filter, which
 is remembered across attaches. Plugins can add fixed sections between the
 two panels. A tab or agent row whose pane nobody has seen carries its
 [unseen mark](./scripting.md#unseen-marks) after the name: `✓` it finished,
-`•` it rang its bell, a faint `·` it printed.
+`•` it rang its bell, a faint `·` it printed. The status bar's tabs carry
+the same marks, so they show with the sidebar hidden.
 
 Hidden, the sidebar folds to a three-column rail: how many agents need you
 (click for the agents list), one dot per session colored like its Sessions
