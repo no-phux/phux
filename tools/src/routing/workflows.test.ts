@@ -81,6 +81,7 @@ test("plan declares every output the planner writes, and jobs read only those", 
     "receipt",
     "receipt_name",
     "release_qualify",
+    "release_metadata",
   ];
   const declared = Object.keys(table(job(CI, "plan")["outputs"]));
   const read = [...workflowText("ci.yml").matchAll(/needs\.plan\.outputs\.(\w+)/g)].map(

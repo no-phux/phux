@@ -23,7 +23,15 @@ import {
   type PathScope,
   type Plan,
 } from "./plan.ts";
-import { alreadyValidated, artifactName, type Receipt } from "./receipt.ts";
+import {
+  alreadyValidated,
+  alreadyValidatedContent,
+  artifactName,
+  contentArtifactName,
+  type ContentReceipt,
+  type Receipt,
+} from "./receipt.ts";
+import { runeContentHash } from "./content-hash.ts";
 import { reusedMacos, runeMacosPlan } from "./rune-macos.ts";
 
 const print = (result: Classification) => console.log(formatOutputs(toOutputs(result)));
@@ -158,7 +166,11 @@ export const commands: Record<string, Command> = {
       // full qualification. A merge group is main's tree before it lands:
       // main policy.
       const release = event === "pull_request" && releaseHead(eventPath, repository);
-      const c = classifyDetection(detection, release ? "qualify-rune" : "skip");
+      const releaseMetadata = release && detection.kind === "release-metadata";
+      // Metadata-only release PRs skip Linux Rune rebuilds (matching main push)
+      // while still invoking queue-apple so Apple qualification is either reused
+      // by verified content hash or run when main is unqualified.
+      const c = classifyDetection(detection, "skip");
       const scope = pathScope(detection);
       const p = plan(c, triggerFor(event), {
         scope,
@@ -177,6 +189,7 @@ export const commands: Record<string, Command> = {
       writeOutputs({
         ...outputs,
         release_qualify: release,
+        release_metadata: releaseMetadata,
         validated,
         receipt: JSON.stringify(receipt),
         receipt_name: artifactName(receipt),
@@ -189,7 +202,8 @@ export const commands: Record<string, Command> = {
     run() {
       const event = process.env["GITHUB_EVENT_NAME"] ?? "";
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
-      const c = classifyEvent(event, process.env["GITHUB_EVENT_PATH"], "qualify-rune");
+      const detection = detect(event, process.env["GITHUB_EVENT_PATH"]);
+      const c = classifyDetection(detection, "qualify-rune");
       // Only ci's required release-PR child qualifies a PR; the standalone PR
       // check stays cheap. The caller supplies the one policy decision.
       const pullRequest = event === "pull_request" && process.env["PHUX_RUNE_QUALIFY"] !== "true";
@@ -201,10 +215,32 @@ export const commands: Record<string, Command> = {
         workflow: RUNE_MACOS,
         coverage: planned.coverage,
       };
-      const validated = validatedPush(event, repository, receipt);
+      const classifier = new Classifier();
+      const contentHash =
+        planned.coverage !== "" ? runeContentHash("HEAD", ROOT, classifier) : undefined;
+      const contentReceipt: ContentReceipt | undefined =
+        contentHash !== undefined
+          ? {
+              schema: 2,
+              content_hash: contentHash,
+              workflow: RUNE_MACOS,
+              coverage: planned.coverage,
+            }
+          : undefined;
+      const treeValidated = validatedPush(event, repository, receipt);
+      const contentValidated =
+        !treeValidated &&
+        detection.kind === "release-metadata" &&
+        contentReceipt !== undefined &&
+        repository !== "" &&
+        (event === "push" || (event === "pull_request" && !pullRequest)) &&
+        alreadyValidatedContent(contentReceipt, repository, (sha) =>
+          runeContentHash(sha, ROOT, classifier),
+        );
+      const validated = treeValidated || contentValidated;
       const run = validated ? reusedMacos(planned) : planned;
       console.error(
-        `${validated ? "Tree already validated; " : ""}rune-macos: ${run.macos ? "macos" : "skip"}${run.ios ? " ios" : ""}`,
+        `${treeValidated ? "Tree already validated; " : contentValidated ? "Metadata-only commit reuses qualified Rune content; " : ""}rune-macos: ${run.macos ? "macos" : "skip"}${run.ios ? " ios" : ""}`,
       );
       writeOutputs({
         macos: run.macos,
@@ -212,6 +248,9 @@ export const commands: Record<string, Command> = {
         coverage: planned.coverage,
         receipt: JSON.stringify(receipt),
         receipt_name: artifactName(receipt),
+        content_receipt: contentReceipt !== undefined ? JSON.stringify(contentReceipt) : "",
+        content_receipt_name:
+          contentReceipt !== undefined ? contentArtifactName(contentReceipt) : "",
       });
       return 0;
     },

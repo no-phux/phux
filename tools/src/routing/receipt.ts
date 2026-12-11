@@ -22,6 +22,18 @@ export interface Receipt extends Table {
   readonly coverage: string;
 }
 
+/**
+ * Content-addressed receipt for metadata-only qualification reuse.
+ * Bound to a canonical Rune source-content hash rather than a raw git tree SHA;
+ * uploaded only by runs that actually executed the native build legs.
+ */
+export interface ContentReceipt extends Table {
+  readonly schema: number;
+  readonly content_hash: string;
+  readonly workflow: string;
+  readonly coverage: string;
+}
+
 /** GitHub as the lookup reads it; tests stand in a fake. */
 export interface Source {
   json(path: string): unknown;
@@ -40,6 +52,10 @@ function ghSource(repository: string): Source {
 
 export function artifactName(receipt: Receipt): string {
   return `validation-${parse(receipt.workflow).name}-${receipt.tree}`;
+}
+
+export function contentArtifactName(receipt: ContentReceipt): string {
+  return `validation-content-${parse(receipt.workflow).name}-${receipt.content_hash}`;
 }
 
 function childMatchesTree(
@@ -170,6 +186,98 @@ export function alreadyValidated(receipt: Receipt, repository: string): boolean 
     return run !== undefined;
   } catch (error) {
     console.error(`Validation receipt unavailable; running checks: ${describe(error)}`);
+    return false;
+  }
+}
+
+function trustedContentRun(
+  run: Table,
+  repository: string,
+  expected: ContentReceipt,
+  hashOf: (sha: string) => string | undefined,
+): boolean {
+  if (
+    run["conclusion"] !== "success" ||
+    typeof run["head_sha"] !== "string" ||
+    table(run["head_repository"])["full_name"] !== repository ||
+    table(run["repository"])["full_name"] !== repository
+  )
+    return false;
+  const headSha = run["head_sha"];
+  if (run["event"] === "push") {
+    return (
+      run["head_branch"] === "main" &&
+      run["path"] === expected.workflow &&
+      hashOf(headSha) === expected.content_hash
+    );
+  }
+  if (
+    expected.workflow !== ".github/workflows/rune-macos.yml" ||
+    !["merge_group", "pull_request"].includes(String(run["event"])) ||
+    run["path"] !== ".github/workflows/ci.yml"
+  )
+    return false;
+  if (hashOf(headSha) !== expected.content_hash) return false;
+  return list(run["referenced_workflows"])
+    .map(table)
+    .some((child) => {
+      if (!(str(child["path"]) ?? "").startsWith(`${repository}/${expected.workflow}@`))
+        return false;
+      const childSha = str(child["sha"]);
+      if (childSha === undefined) return false;
+      if (childSha === headSha) return true;
+      return run["event"] === "pull_request" && hashOf(childSha) === expected.content_hash;
+    });
+}
+
+function matchesContent(
+  artifact: Table,
+  expected: ContentReceipt,
+  repository: string,
+  hashOf: (sha: string) => string | undefined,
+  source: Source,
+): boolean {
+  const size = artifact["size_in_bytes"] ?? 0;
+  const runId = table(artifact["workflow_run"])["id"];
+  if (artifact["expired"] || typeof size !== "number" || size > 65536) return false;
+  if (typeof runId !== "number") return false;
+  const run = table(source.json(`repos/${repository}/actions/runs/${runId}`));
+  if (!trustedContentRun(run, repository, expected, hashOf)) return false;
+  return deepEqual(downloadReceipt(source, String(runId), contentArtifactName(expected)), expected);
+}
+
+/**
+ * Find a verified run whose source content hash equals `expected.content_hash`
+ * (recomputed locally from git via `hashOf`, never trusted from artifact JSON).
+ */
+export function findContentValidation(
+  expected: ContentReceipt,
+  repository: string,
+  hashOf: (sha: string) => string | undefined,
+  source = ghSource(repository),
+): number | undefined {
+  const path = `repos/${repository}/actions/artifacts?name=${contentArtifactName(expected)}&per_page=100`;
+  const artifacts = list(table(source.json(path))["artifacts"]).map(table);
+  const found = artifacts.find((artifact) =>
+    matchesContent(artifact, expected, repository, hashOf, source),
+  );
+  return found === undefined ? undefined : Number(table(found["workflow_run"])["id"]);
+}
+
+/** Whether an earlier verified run already qualified this exact Rune source content. */
+export function alreadyValidatedContent(
+  receipt: ContentReceipt,
+  repository: string,
+  hashOf: (sha: string) => string | undefined,
+): boolean {
+  try {
+    const run = findContentValidation(receipt, repository, hashOf);
+    if (run !== undefined) {
+      console.error(`Identical Rune content already validated by workflow run ${run}`);
+    }
+    return run !== undefined;
+  } catch (error) {
+    console.error(`Content validation receipt unavailable; running checks: ${describe(error)}`);
     return false;
   }
 }

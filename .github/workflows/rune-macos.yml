@@ -60,6 +60,8 @@ jobs:
       coverage: ${{ steps.plan.outputs.coverage }}
       receipt: ${{ steps.plan.outputs.receipt }}
       receipt_name: ${{ steps.plan.outputs.receipt_name }}
+      content_receipt: ${{ steps.plan.outputs.content_receipt }}
+      content_receipt_name: ${{ steps.plan.outputs.content_receipt_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +111,21 @@ jobs:
         with:
           name: ${{ needs.plan.outputs.receipt_name }}
           path: ${{ runner.temp }}/receipt/receipt.json
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+      - name: write the content validation receipt
+        if: (github.event_name == 'merge_group' || github.event_name == 'push' || inputs.qualify) && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
+        env:
+          CONTENT_RECEIPT: ${{ needs.plan.outputs.content_receipt }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/content-receipt"
+          printf '%s\n' "$CONTENT_RECEIPT" > "$RUNNER_TEMP/content-receipt/receipt.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: (github.event_name == 'merge_group' || github.event_name == 'push' || inputs.qualify) && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
+        with:
+          name: ${{ needs.plan.outputs.content_receipt_name }}
+          path: ${{ runner.temp }}/content-receipt/receipt.json
           overwrite: true
           retention-days: 7
           if-no-files-found: error
