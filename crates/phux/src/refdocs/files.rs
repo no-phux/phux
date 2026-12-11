@@ -59,12 +59,7 @@ pub(crate) fn page() -> Page {
          `XDG_CONFIG_HOME` to isolate configuration for a test or an \
          alternate environment. `phux config path` prints the resolved \
          path.\n\n\
-         Beside `config.toml`, `ops.env` holds the ideas-capture \
-         credentials `phux idea` reads: `PHUX_IDEAS_KEY_ID` (the key id) \
-         and `PHUX_IDEAS_KEY` (64 hex characters, the 32-byte HMAC \
-         secret). The secret is never printed. The file is not \
-         `config.toml` and is never committed.\n\n\
-         Beside it, `known-authorities` holds the certificate authority \
+         The `known-authorities` file holds the certificate authority \
          each paired server's leaf was issued by, one line per server \
          keyed by the `[[remote]]` entry's `cert-fingerprint`. \
         Pairing writes it (`phux host add`, `--code`); a \
@@ -103,7 +98,6 @@ pub(crate) fn page() -> Page {
          ├── relay-cert.pem, relay-key.pem, relay-tokens  # `phux relay`\n\
          ├── reports/            # local bug-report bundles (TUI C-a B, phux report)\n\
          ├── chats/              # private explicit conversation records and native identity files\n\
-         ├── ideas/              # phux idea spool, one file per unsent capture\n\
          ├── service-wrapper.sh  # `phux service install --restore` wrapper\n\
          └── workspace.json      # `--restore` archive, kept current by `--autosave`\n\
          ```\n\n\
@@ -214,10 +208,6 @@ pub(crate) fn page() -> Page {
            listener trusts them beside the workload CA and re-reads them \
            when they change. It sits beside the workload registry and \
            moves with `PHUX_WORKLOAD_KEYS`.\n\
-         - `ideas/` is the `phux idea` spool (`ideas/spool/`, one file per \
-           idea that does not yet have a 2xx). The file keeps the \
-           idempotency key. A network failure leaves it; the next \
-           `phux idea` sends those same bytes. A 2xx removes it.\n\
          - `audit/` holds the `phux.audit/v1` log (`audit.jsonl`, rotated \
            at 64 MiB to `audit.jsonl.1`..`.4`), its ed25519 signing key \
            `audit-key` (owner-only, `0600`) and the public half \
@@ -318,11 +308,6 @@ mod tests {
             &phux_config::instance::reports_dir(),
             &format!("{state_leaf}/reports"),
         );
-        ends_with(
-            &crate::commands::idea::ideas_spool_dir(),
-            &format!("{state_leaf}/ideas/spool"),
-        );
-        ends_with(&crate::commands::idea::ops_env_path(), "phux/ops.env");
         // `$PHUX_SOCKET` overrides the whole path, so the shape holds
         // only when the variable is unset (as it is in the test runner;
         // guarded so an operator's environment cannot fail the suite).

@@ -81,7 +81,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
     hidden.sort_unstable();
     assert_eq!(
         hidden,
-        ["bootstrap", "gen-reference-docs", "idea", "stdio-bridge"],
+        ["bootstrap", "gen-reference-docs", "stdio-bridge"],
         "a root command disappeared from the public inventory"
     );
 }

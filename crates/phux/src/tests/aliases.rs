@@ -83,8 +83,6 @@ fn no_unregistered_hidden_cli_surface() {
         // The refdocs generator: machine-only since it
         // shipped.
         "phux gen-reference-docs",
-        // Maintainer-only capture for the phux ops inbox.
-        "phux idea",
         // The SSH remoting shim (`ssh HOST phux stdio-bridge`): machine
         // -invoked by `attach --host`, hidden from humans,
         // not deprecated.

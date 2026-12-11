@@ -81,7 +81,6 @@ pub(crate) mod gen_reference_docs;
 pub(crate) mod git;
 pub(crate) mod git_checkout;
 pub(crate) mod host;
-pub(crate) mod idea;
 pub(crate) mod json_err;
 pub(crate) mod kill;
 pub(crate) mod launch;
@@ -288,8 +287,6 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         // Every verb starts the keeper, which watches this server, and
         // `start` / `add --start` dial it. `--socket` names that server.
         Command::Mission(..) => None,
-        // Capture talks to the ideas endpoint, never the phux server socket.
-        Command::Idea(..) => Some("idea"),
         _ => None,
     }
 }

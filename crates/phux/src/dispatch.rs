@@ -140,7 +140,6 @@ pub(crate) fn dispatch(
         Some(Command::Claim(args)) => commands::coord::claim(args),
         Some(Command::Worktree(args)) => commands::worktree::run(args, socket),
         Some(Command::Project(args)) => commands::project::run_project(&args.action, socket),
-        Some(Command::Idea(args)) => commands::idea::run(args),
         Some(Command::Doctor(args)) => commands::doctor::run(args, socket),
         Some(Command::Logs(args)) => commands::logs::run(args),
         Some(Command::Audit(args)) => commands::audit::run(args),

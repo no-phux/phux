@@ -80,9 +80,8 @@ sha2 = "0.11"
 jiff.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-# Provider-native session ids; `v7` gives `phux idea` a time-ordered
-# idempotency key per capture.
-uuid = { workspace = true, features = ["v7"] }
+# Provider-native session ids.
+uuid.workspace = true
 # `process`: `setsid(2)` detaches an auto-spawned server from the client's
 # terminal. `termios`: `phux play` clears OPOST and ECHO on its own PTY.
 rustix = { version = "1.1", default-features = false, features = ["std", "process", "termios", "fs"] }

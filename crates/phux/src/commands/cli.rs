@@ -400,30 +400,6 @@ pub(crate) enum Command {
     #[usage(help_heading = "Scripting", display_order = 142)]
     Skill(SkillArgs),
 
-    /// Capture an idea
-    ///
-    /// TEXT is written to the local ideas spool first, then signed and posted
-    /// to `https://ingest.phux.sh/ideas/capture`. Success prints the capture
-    /// id. A network failure leaves the idea queued; the next `phux idea`
-    /// sends it with the same idempotency key and a fresh signature.
-    /// `--flush` sends queued ideas and does not capture a new one.
-    ///
-    /// `--private` ensures the body contains the `#private` tag.
-    ///
-    /// `PHUX_IDEAS_KEY_ID` and `PHUX_IDEAS_KEY` are read from
-    /// `$XDG_CONFIG_HOME/phux/ops.env` (`~/.config/phux/ops.env` when
-    /// `XDG_CONFIG_HOME` is unset). `PHUX_IDEAS_KEY_ID` is the key id, for
-    /// example `cli-mbp`. `PHUX_IDEAS_KEY` is 64 hex characters: the 32-byte
-    /// HMAC secret. The secret is never printed.
-    // Maintainer capture into phux ops; hidden from public help.
-    #[usage(
-        hide,
-        example = "phux idea \"ship the spool before the post\"",
-        example = "phux idea --private \"keep this off the triage model\"",
-        example = "phux idea --flush"
-    )]
-    Idea(IdeaArgs),
-
     #[usage(help_heading = "Maintain", display_order = 111)]
     Doctor(DoctorArgs),
 
