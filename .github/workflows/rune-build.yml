@@ -26,6 +26,11 @@ on:
       qualify:
         type: boolean
         default: true
+      # Split fast-path linux-x86_64 into parallel test and lint jobs.
+      # Qualifying runs keep the single job.
+      split:
+        type: boolean
+        default: false
     secrets:
       APPLE_DEVELOPER_ID_P12:
         required: false
@@ -64,11 +69,27 @@ jobs:
         with:
           name: linux-x86_64
           qualify: ${{ inputs.qualify }}
+          phase: ${{ inputs.split && !inputs.qualify && 'test' || 'all' }}
           apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
           apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
           apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+
+  linux-x86_64-lint:
+    name: linux-x86_64-lint
+    if: inputs.split && !inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rune-host
+        with:
+          name: linux-x86_64
+          qualify: false
+          phase: lint
 
 
   linux-aarch64:

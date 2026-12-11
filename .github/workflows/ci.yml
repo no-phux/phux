@@ -406,6 +406,7 @@ jobs:
       hosts: linux
       ios: false
       qualify: ${{ needs.plan.outputs.rune_qualify == 'true' }}
+      split: true
 
   # Apple proof: the queue and release-bot PRs. Main pushes qualify the rest.
   queue-apple:
