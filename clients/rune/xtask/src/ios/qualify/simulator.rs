@@ -10,7 +10,9 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::lane::{Lane, MARKER, Stalled, copy_private, is_uuid, marker_command, text};
+use super::lane::{
+    Lane, MARKER, QUERY_ATTEMPTS, Stalled, copy_private, is_uuid, marker_command, text,
+};
 use super::reports::SESSION;
 
 /// The data-container lookup: tries, of this many seconds each.
@@ -78,8 +80,18 @@ pub(crate) fn simulator_pair(runtimes: &[Runtime], types: &[DeviceType]) -> Resu
 impl Lane {
     /// Create, boot and settle a new simulator. Only its UUID may be deleted.
     pub(crate) fn create_simulator(&mut self) -> Result<()> {
-        let runtimes: Lists = serde_json::from_str(&self.simctl(&["list", "runtimes", "-j"])?)?;
-        let types: Lists = serde_json::from_str(&self.simctl(&["list", "devicetypes", "-j"])?)?;
+        // The first cold CoreSimulator query on a fresh runner can stall past
+        // 30s: reuse the read-only stall contract, at the same per-attempt cap.
+        let runtimes: Lists = serde_json::from_str(&self.simctl_with(
+            &["list", "runtimes", "-j"],
+            30,
+            QUERY_ATTEMPTS,
+        )?)?;
+        let types: Lists = serde_json::from_str(&self.simctl_with(
+            &["list", "devicetypes", "-j"],
+            30,
+            QUERY_ATTEMPTS,
+        )?)?;
         let [runtime, device] = simulator_pair(&runtimes.runtimes, &types.devicetypes)?;
         let suffix = RandomState::new().hash_one(std::process::id()) & 0xffff_ffff_ffff;
         let name = format!("Rune qualification {suffix:012x}");
