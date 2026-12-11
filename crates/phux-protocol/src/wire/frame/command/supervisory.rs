@@ -89,12 +89,13 @@ macro_rules! supervisory_commands {
         /// Include per-cell semantic marks and styles (`cells[]`). Trailing
         /// `bool`; absent decodes as `false`.
         cells: bool,
-        /// Rendering for `ScreenState.rendered`: low 7 bits select
+        /// Rendering for `ScreenState.rendered`: low 6 bits select
         /// ([`GET_SCREEN_FORMAT_SELECTOR_MASK`]; `0` none, `1` HTML, `2` VT,
         /// others refused `UNSUPPORTED`), high bit
-        /// ([`GET_SCREEN_FORMAT_UNWRAP`]) joins soft-wrapped rows. Trailing
-        /// `u8`; absent decodes as `0`. An older peer ignores it, which the
-        /// client detects from an absent `rendered`.
+        /// ([`GET_SCREEN_FORMAT_UNWRAP`]) joins soft-wrapped rows, and
+        /// [`GET_SCREEN_SINCE_AGENT`] keeps only the current agent's rows.
+        /// Trailing `u8`; absent decodes as `0`. An older peer ignores it,
+        /// which the client detects from an absent `rendered`.
         format: u8,
     },
     /// Deliver an input `event` to `terminal_id` without attaching or

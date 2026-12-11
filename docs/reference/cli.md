@@ -8442,6 +8442,10 @@ Flags:
                         rows.
       --unwrap          Join soft-wrapped rows into logical lines. Cannot be
                         combined with `--cells`.
+      --since-agent     Read only what the pane printed after its current agent
+                        registered: all of it, or what `--scrollback` or
+                        `--tail` bounds. Refused when no agent is registered in
+                        the pane.
       --rendered        Emit the client's composited multi-pane view (layout,
                         dividers, status bar) as dense structured cells. Unlike
                         the default read this attaches, without resizing;
@@ -8474,6 +8478,8 @@ Examples:
     $ phux snapshot --scrollback=40 work
 
     $ phux snapshot @7 --tail 40
+
+    $ phux snapshot --since-agent --tail 200 @7
 
     $ phux snapshot --json work:1.0
 ```

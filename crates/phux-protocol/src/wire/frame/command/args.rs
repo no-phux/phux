@@ -76,10 +76,18 @@ pub enum ReportedAgentState {
 }
 }
 
-/// [`Command::GetScreen::format`]'s low 7 bits: which rendering to
-/// produce (D9). `0` none, `1` HTML, `2` VT; `3..=127` are undefined and
+/// [`Command::GetScreen::format`]'s low 6 bits: which rendering to
+/// produce (D9). `0` none, `1` HTML, `2` VT; `3..=63` are undefined and
 /// the decoder refuses them as `UNSUPPORTED`.
-pub const GET_SCREEN_FORMAT_SELECTOR_MASK: u8 = 0x7F;
+pub const GET_SCREEN_FORMAT_SELECTOR_MASK: u8 = 0x3F;
+
+/// [`Command::GetScreen::format`]'s bit 6: only the current agent's rows.
+///
+/// Read only what the pane printed since its current agent registered
+/// (`phux snapshot --since-agent`), with selector `0`. Gated on `features_ext2.SCREEN_SINCE_AGENT`; a server that
+/// predates it refuses the bit as an unknown selector, so it never answers
+/// with the whole screen.
+pub const GET_SCREEN_SINCE_AGENT: u8 = 0x40;
 
 /// [`Command::GetScreen::format`]'s high bit: join soft-wrapped rows.
 /// Ignored when the selector is `0`.

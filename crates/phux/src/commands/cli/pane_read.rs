@@ -20,6 +20,7 @@ use usage::Args;
     example = "phux snapshot --scrollback @7",
     example = "phux snapshot --scrollback=40 work",
     example = "phux snapshot @7 --tail 40",
+    example = "phux snapshot --since-agent --tail 200 @7",
     example = "phux snapshot --json work:1.0"
 )]
 pub(crate) struct SnapshotArgs {
@@ -54,10 +55,16 @@ pub(crate) struct SnapshotArgs {
     #[usage(long, conflicts("--cells"))]
     pub(crate) unwrap: bool,
 
+    #[usage(flatten)]
+    pub(crate) since: SinceAgentOpt,
+
     /// Emit the client's composited multi-pane view (layout, dividers,
     /// status bar) as dense structured cells. Unlike the default read this
     /// attaches, without resizing; `--cols` / `--rows` size the composite.
-    #[usage(long, conflicts("--cells", "--scrollback", "--tail", "--unwrap"))]
+    #[usage(
+        long,
+        conflicts("--cells", "--scrollback", "--tail", "--unwrap", "--since-agent")
+    )]
     pub(crate) rendered: bool,
 
     /// `text` is the default. `html` (inline-styled markup) and `vt`
@@ -68,7 +75,7 @@ pub(crate) struct SnapshotArgs {
         long,
         value_enum,
         value_name = "FMT",
-        conflicts("--cells", "--rendered")
+        conflicts("--cells", "--rendered", "--since-agent")
     )]
     pub(crate) format: Option<SnapshotFormat>,
 
@@ -85,6 +92,16 @@ pub(crate) struct SnapshotArgs {
     /// Composited viewport height for `--rendered`.
     #[usage(long, value_name = "ROWS", default = "24", default_value_t = 24)]
     pub(crate) rows: u16,
+}
+
+/// `phux snapshot --since-agent`.
+#[derive(Debug, Args)]
+pub(crate) struct SinceAgentOpt {
+    /// Read only what the pane printed after its current agent registered:
+    /// all of it, or what `--scrollback` or `--tail` bounds. Refused when no
+    /// agent is registered in the pane.
+    #[usage(long)]
+    pub(crate) since_agent: bool,
 }
 
 /// Block until a pane meets a condition.

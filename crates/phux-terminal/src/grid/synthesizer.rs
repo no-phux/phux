@@ -95,6 +95,10 @@ pub enum SynthesisError {
     /// the resync after the capture repaints whatever this read skipped.
     #[error("canonical terminal is on loan to a snapshot capture")]
     TerminalUnavailable,
+    /// A since-agent `GET_SCREEN` found no record of where the agent
+    /// started.
+    #[error("no record of where the pane's agent started")]
+    NoAgentStart,
     /// A rendered `GET_SCREEN` capture would exceed the per-read budget.
     /// Callers must surface this as `RESOURCE_EXHAUSTED`, not an empty reply.
     #[error("rendered capture would be {required} bytes, over the {budget}-byte budget")]

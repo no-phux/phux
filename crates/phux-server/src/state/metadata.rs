@@ -340,6 +340,21 @@ impl ServerState {
             crate::push::on_agent_record(self, pane, prev.as_deref(), &value);
             self.mark_unseen_finish(pane, prev.as_deref(), &value);
             self.retract_hook_ask_on_record(pane, prev.as_deref(), Some(&value));
+            // The pane remembers where this agent's output starts
+            // (`phux snapshot --since-agent`).
+            if phux_agent_session::agent_record::AgentRecordJson::starts_agent(
+                prev.as_deref(),
+                &value,
+            ) && let Some(handle) = self
+                .idspace
+                .resource_from_wire(pane)
+                .and_then(|id| self.resources().handle(id))
+                && let Some(parent) = handle.companion::<phux_agent_session::parent::AgentParent>()
+            {
+                let _ = parent
+                    .mailbox
+                    .try_send(phux_agent_session::parent::AgentParentRequest::AgentStarted);
+            }
         }
         let delivered = self.broadcast_metadata_change(scope, key, Some(&value), writer);
         let _ = self.metadata.set(scope, key, value);

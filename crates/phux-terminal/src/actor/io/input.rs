@@ -51,9 +51,21 @@ impl TerminalActor {
         let Some(terminal) = canonical.try_terminal() else {
             return Err(crate::grid::SynthesisError::TerminalUnavailable);
         };
+        let since_agent = (format & phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT != 0)
+            .then(|| {
+                self.agent_start
+                    .as_ref()
+                    .and_then(|start| start.since(terminal))
+            })
+            .map(|since| since.ok_or(crate::grid::SynthesisError::NoAgentStart))
+            .transpose()?;
+        let scrollback = since_agent.map_or(scrollback, |since| since.history(scrollback));
         // Exclusive: the projection walks the tick's pooled render state.
         let mut synth = self.synth.borrow_mut();
         let mut screen = synth.screen_state_with_scrollback(terminal, pane, scrollback, cells)?;
+        if let Some(since) = since_agent {
+            since.trim(&mut screen, scrollback);
+        }
         match synth.render_screen(terminal, scrollback, format) {
             Ok(rendered) => screen.rendered = rendered,
             Err(err @ crate::grid::SynthesisError::RenderBudgetExceeded { .. }) => return Err(err),
