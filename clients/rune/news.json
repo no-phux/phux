@@ -1,6 +1,16 @@
 [
   {
     "date": "2026-12-11",
+    "title": "Reconnect sooner when a host recovers",
+    "body": "After a host answers but startup times out, Rune gives recovery one prompt retry instead of continuing the long wait. Repeated failures still back off, and refused connections still need your attention."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Keep native iOS builds compatible with desktop Lua support",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
     "title": "Allow unsafe code once in the Dock module and lower the allow ceiling",
     "body": "In Rune 0.1.92."
   },

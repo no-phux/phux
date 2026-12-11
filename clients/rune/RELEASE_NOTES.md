@@ -1,5 +1,7 @@
-**Phux Rune 0.1.92**: 11 changes since 0.1.91.
+**Phux Rune 0.1.92**: 13 changes since 0.1.91.
 
+- Reconnect sooner when a recovering host completes its handshake
+- Keep native iOS builds compatible with desktop Lua support
 - Allow unsafe code once in the Dock module and lower the allow ceiling
 - Secure keyboard entry at password prompts
 - Setup sheets and alerts follow the app's appearance
