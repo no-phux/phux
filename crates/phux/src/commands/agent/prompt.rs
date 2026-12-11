@@ -19,7 +19,9 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use phux_client::agent_meta::AgentRecord;
-use phux_client::agent_prompt::{PromptError, PromptOutcome, PromptWait, Refusal, prompt_agent};
+use phux_client::agent_prompt::{
+    PromptError, PromptOutcome, PromptQuiet, PromptWait, Refusal, prompt_agent,
+};
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
 use phux_config::socket::default_socket_path;
@@ -53,8 +55,9 @@ pub(super) fn run_agent_prompt(
     socket: Option<PathBuf>,
 ) -> ExitCode {
     let (wait, until, timeout, json) = (flags.wait, &flags.until, flags.timeout, flags.json);
-    // `--until`/`--timeout` without `--wait` would be misread as a completion gate.
-    if !wait && (!until.is_empty() || timeout.is_some()) {
+    // `--until`/`--timeout` without `--wait` would be misread as a completion
+    // gate; `--when-quiet` gives `--timeout` a meaning of its own.
+    if !wait && (!until.is_empty() || (timeout.is_some() && flags.when_quiet.is_none())) {
         return json_err::Refusal::new(
             json_err::codes::INVALID_SELECTOR,
             "--until and --timeout describe a completion gate, which only --wait opens",
@@ -89,6 +92,13 @@ pub(super) fn run_agent_prompt(
         timeout: timeout.map(crate::commands::duration::DurationArg::get),
         poll_interval: POLL_INTERVAL,
     });
+    let quiet = flags.when_quiet.map(|quiet| PromptQuiet {
+        quiet: quiet.get(),
+        timeout: timeout.map_or(
+            phux_client::send_keys::DEFAULT_QUIET_TIMEOUT,
+            crate::commands::duration::DurationArg::get,
+        ),
+    });
     let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());
     let text = text.to_owned();
 
@@ -115,6 +125,7 @@ pub(super) fn run_agent_prompt(
             operation_id,
             &verify,
             wait_spec.as_ref(),
+            quiet.as_ref(),
         )
         .await;
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);

@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
 use phux_client::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
+use phux_client::send_keys::QuietSend;
 use phux_protocol::ids::ResourceId;
 
 use crate::commands::ctx::{self, Ctx};
@@ -17,6 +18,13 @@ pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
 /// side-effect-free `ROUTE_INPUT` route.
 pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, keys, json) = (args.target, args.keys, args.json.json);
+    let quiet = args.when_quiet.map(|quiet| {
+        let timeout = args.timeout.map_or(
+            phux_client::send_keys::DEFAULT_QUIET_TIMEOUT,
+            crate::commands::duration::DurationArg::get,
+        );
+        (quiet.get(), timeout)
+    });
     ctx::run_local(socket, json, |ctx| {
         check_send_keys(&keys).map_err(|err| key_spec_refusal(&err))?;
         let selector = parse_target(Some(&target))?;
@@ -27,17 +35,63 @@ pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) 
             let mut events = 0;
             let mut delivered = 0;
             for pane in &panes {
-                events = phux_client::send_keys::send_counted(ctx.socket(), pane, &keys)
-                    .await
-                    .map_err(|failure| {
-                        let delivered = delivered + failure.delivered;
-                        input_failure(ctx, &target, "send-keys", delivered, &failure.error)
-                    })?;
+                let sent = match quiet {
+                    Some((quiet, timeout)) => {
+                        phux_client::send_keys::send_when_quiet(
+                            ctx.socket(),
+                            pane,
+                            &keys,
+                            quiet,
+                            timeout,
+                        )
+                        .await
+                    }
+                    None => phux_client::send_keys::send_counted(ctx.socket(), pane, &keys)
+                        .await
+                        .map(QuietSend::Sent),
+                };
+                events = match sent.map_err(|failure| {
+                    let delivered = delivered + failure.delivered;
+                    input_failure(ctx, &target, "send-keys", delivered, &failure.error)
+                })? {
+                    QuietSend::Sent(events) => events,
+                    other => return Err(not_quiet(other, pane, delivered)),
+                };
                 delivered += events;
             }
             Ok(report_receipt(json, &panes, events))
         })
     })
+}
+
+/// A `--when-quiet` send that wrote nothing to `pane`: the server cannot
+/// hold it (exit 2), or someone kept typing until the timeout (exit 124).
+/// `delivered` counts what earlier panes of a `#tag` received.
+fn not_quiet(outcome: QuietSend, pane: &ResourceId, delivered: usize) -> Refusal {
+    let pane = phux_client::selector::format_terminal_id(pane);
+    let earlier = if delivered == 0 {
+        String::new()
+    } else {
+        format!(" (earlier panes received {delivered} events)")
+    };
+    if outcome == QuietSend::ServerTooOld {
+        return Refusal::new(
+            crate::commands::json_err::codes::SERVER_TOO_OLD,
+            format!(
+                "the server cannot hold keys until {pane} is quiet; nothing was sent to it{earlier}"
+            ),
+            "upgrade the server, or send without --when-quiet",
+            crate::exit_codes::EXIT_USAGE,
+        );
+    }
+    Refusal::new(
+        crate::commands::json_err::codes::TIMED_OUT,
+        format!(
+            "someone kept typing into {pane} until the timeout; nothing was sent to it{earlier}"
+        ),
+        "re-run later, or with a longer --timeout",
+        crate::exit_codes::EXIT_WAIT_TIMEOUT,
+    )
 }
 
 /// Refuse `keys` before anything is sent: a flag typed after TARGET, or an

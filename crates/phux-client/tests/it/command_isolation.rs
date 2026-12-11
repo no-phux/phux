@@ -167,6 +167,7 @@ async fn send_isolation_probes(connection: &mut Connection, terminal_id: Resourc
                 operation_id: InputOperationId::new([0x12; 16]).unwrap(),
                 terminal_id: terminal_id.clone(),
                 events: vec![paste(b"apply-first\n")],
+                quiet_ms: None,
             },
         ),
         (

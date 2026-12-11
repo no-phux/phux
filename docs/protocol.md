@@ -159,6 +159,11 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
 - Saturation refuses new ids; it never evicts live receipts.
 - OK means the PTY writer flushed, not that the child consumed it.
 - `INPUT_DELIVERY_UNKNOWN` may have written bytes: reconcile, never resubmit.
+- With `features_ext2.QUIET_INPUT`, `APPLY_INPUT.quiet_ms` writes the batch
+  only if no attached client has typed into the pane for that long and no
+  typed line is left unsubmitted; otherwise `PRECONDITION_FAILED`, nothing
+  written, and the same id may be retried. Without the bit, never send it: an
+  older server ignores it and writes at once.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure,
   with no reconnect receipts. Never split one logical command into pastes.
 

@@ -413,9 +413,16 @@ pub(super) fn decode_apply_input_command(
         return Err(DecodeError::ApplyInputLimitExceeded);
     }
     let events = decode_counted(dec, count, decode_input_event)?;
+    // Trailing and optional: an older sender writes no bytes.
+    let quiet_ms = if dec.at_body_end() {
+        None
+    } else {
+        Some(dec.read_u32_be()?)
+    };
     Ok(Command::ApplyInput {
         operation_id,
         terminal_id,
         events,
+        quiet_ms,
     })
 }

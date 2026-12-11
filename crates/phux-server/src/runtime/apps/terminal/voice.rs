@@ -205,6 +205,7 @@ async fn paste_transcript(
                 operation_id,
                 terminal_id.clone(),
                 vec![event],
+                None,
             )
             .await
         }

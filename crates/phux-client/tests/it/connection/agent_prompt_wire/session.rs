@@ -1,4 +1,5 @@
 use super::*;
+use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
 
 #[allow(
     clippy::too_many_lines,
@@ -23,7 +24,13 @@ pub(super) async fn session(stream: UnixStream, script: Script, seen: SeenIds) {
                     protocol_major: PROTOCOL_VERSION.major,
                     protocol_minor: PROTOCOL_VERSION.minor,
                     protocol_patch: PROTOCOL_VERSION.patch,
-                    server_caps: ServerCapabilities::new().with_features(features),
+                    server_caps: ServerCapabilities::new()
+                        .with_features(features)
+                        .with_features_ext2(if script.quiet {
+                            ServerFeatureExt2Set::with(&[ServerFeatureExt2::QuietInput])
+                        } else {
+                            ServerFeatureExt2Set::new()
+                        }),
                     server_id: Vec::new(),
                     selected_profile: Some(selected_profile),
                     bootstrap_limits,
@@ -47,6 +54,7 @@ pub(super) async fn session(stream: UnixStream, script: Script, seen: SeenIds) {
                         operation_id,
                         terminal_id,
                         events,
+                        ..
                     },
             } => {
                 note(

@@ -80,8 +80,9 @@ pub enum ErrorCode {
     /// The append's retained ring or rate budget is exhausted; retry after
     /// backoff.
     Overflow = 211,
-    /// A `KILL_RESOURCE_IF` precondition did not hold; nothing
-    /// was killed.
+    /// A conditional command's precondition did not hold: a
+    /// `KILL_RESOURCE_IF` killed nothing, a quiet-gated `APPLY_INPUT` wrote
+    /// nothing.
     PreconditionFailed = 212,
     /// A hub refused a keyed retry because the owning satellite restarted,
     /// so a replay could run twice (`docs/protocol.md`).

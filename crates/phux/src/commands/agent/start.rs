@@ -945,7 +945,7 @@ async fn apply_input(
             wrote_nothing: true,
         });
     };
-    let (verdict, interleaved) = apply_input_once(conn, terminal, operation_id, events, 110)
+    let (verdict, interleaved) = apply_input_once(conn, terminal, operation_id, events, 110, None)
         .await
         .map_err(|err| SubmitFailure {
             refusal: Refusal::new(
@@ -992,7 +992,7 @@ fn submit_verdict(verdict: ApplyVerdict) -> SubmitFailure {
             ),
             wrote_nothing: true,
         },
-        ApplyVerdict::NotWritten(message) => SubmitFailure {
+        ApplyVerdict::NotWritten(message) | ApplyVerdict::NotQuiet(message) => SubmitFailure {
             refusal: Refusal::new(
                 codes::AGENT_START_FAILED,
                 format!("the launch command was not written: {message}"),

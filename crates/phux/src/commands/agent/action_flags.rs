@@ -114,9 +114,17 @@ pub(crate) struct PromptFlags {
     )]
     pub(crate) until: Vec<String>,
     /// Give up waiting after this long and exit 124. A bare number is
-    /// seconds. The prompt was still delivered. Requires `--wait`.
+    /// seconds. The prompt was still delivered. Requires `--wait` or
+    /// `--when-quiet`; with `--when-quiet` it also caps the hold for a quiet
+    /// pane (default 60s), and running out of that sends nothing.
     #[usage(long, value_name = "DURATION")]
     pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
+    /// Hold the prompt until no attached client has typed into the pane for
+    /// this long and no typed line is left unsubmitted, then send it whole.
+    /// A bare number is seconds. Use it when a person may be typing in the
+    /// pane.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) when_quiet: Option<crate::commands::duration::DurationArg>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,

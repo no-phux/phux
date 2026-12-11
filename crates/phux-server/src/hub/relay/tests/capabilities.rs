@@ -192,6 +192,7 @@ pub(super) fn apply_input_to(terminal_id: ResourceId) -> Command {
         operation_id: phux_protocol::InputOperationId::new([6; 16]).expect("id"),
         terminal_id,
         events: vec![],
+        quiet_ms: None,
     }
 }
 

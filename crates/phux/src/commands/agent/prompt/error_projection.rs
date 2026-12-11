@@ -15,6 +15,7 @@ pub(crate) const fn refusal_code(refusal: &Refusal) -> &'static str {
         Refusal::UnsafePaste(_) => codes::UNSAFE_PASTE,
         Refusal::InvalidBatch(_) => codes::INVALID_INPUT_BATCH,
         Refusal::PermissionDenied(_) => codes::PERMISSION_DENIED,
+        Refusal::QuietUnsupported => codes::SERVER_TOO_OLD,
     }
 }
 
@@ -59,6 +60,14 @@ fn failure_details(
                  attempts over {budget_ms}ms (operation {operation_id}); nothing was written"
             ),
             "re-run once the other acknowledged write to this pane resolves",
+        ),
+        PromptError::NotQuiet { operation_id } => error(
+            codes::TIMED_OUT,
+            format!(
+                "{label}: someone kept typing into the pane until the timeout (operation \
+                 {operation_id}); nothing was written"
+            ),
+            "nothing reached the pane: re-run later, or with a longer --timeout",
         ),
         PromptError::NotFound(message) => error(
             json_err::codes::NO_SUCH_TARGET,
@@ -118,10 +127,10 @@ fn failure_details(
             "delivery is unknown: read the pane before resending, and run `phux doctor`",
         ),
     };
-    let exit = if matches!(err, PromptError::Refused(_)) {
-        crate::exit_codes::EXIT_USAGE
-    } else {
-        crate::exit_codes::EXIT_FAILURE
+    let exit = match err {
+        PromptError::Refused(_) => crate::exit_codes::EXIT_USAGE,
+        PromptError::NotQuiet { .. } => crate::exit_codes::EXIT_WAIT_TIMEOUT,
+        _ => crate::exit_codes::EXIT_FAILURE,
     };
     let Some(fallback) = verb.recovery_operation else {
         return json_err::Refusal::from_error(error, exit);
@@ -185,6 +194,7 @@ fn remedy_for(refusal: &Refusal) -> String {
             "nothing was written; please report this"
         }
         Refusal::PermissionDenied(_) => "this client is not permitted to write to that pane",
+        Refusal::QuietUnsupported => "upgrade the server, or send without --when-quiet",
     };
     remedy.to_owned()
 }

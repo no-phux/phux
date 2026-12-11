@@ -111,6 +111,7 @@ pub(super) fn run_agent_send_keys(
             &verify,
             // No completion gate: that is `agent prompt --wait`'s question.
             None,
+            None,
         )
         .await;
 

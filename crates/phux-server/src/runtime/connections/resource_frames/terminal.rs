@@ -195,6 +195,11 @@ async fn route_client_input(
     credit: Option<phux_terminal_api::actor::InputCredit>,
 ) {
     phux_perf::echo_hop::record("server_recv");
+    // Before delivery, so a quiet-gated `APPLY_INPUT` admitted after this
+    // key is refused rather than written ahead of it.
+    if let Some(line) = typed_line(&input) {
+        state.with_mut(|s| s.note_typing(&terminal_id, client_id, line));
+    }
     if try_inline_key(state, client_id, &terminal_id, &input) {
         return;
     }
@@ -222,4 +227,28 @@ async fn route_client_input(
         return;
     }
     handle_terminal_input(state, client_id, &terminal_id, input, frame_label);
+}
+
+/// Whether `input` is typing and what it does to the pane's input line
+/// ([`crate::state::ServerState::note_typing`]): `None` when it is not
+/// typing at all (focus, mouse, a key release).
+fn typed_line(input: &TerminalInput) -> Option<Option<bool>> {
+    use phux_protocol::input::key::{KeyAction, ModSet, PhysicalKey};
+    match input {
+        TerminalInput::Paste(_) => Some(Some(true)),
+        TerminalInput::Key(key) if key.action != KeyAction::Release => {
+            let chord = key.mods & (ModSet::CTRL | ModSet::ALT | ModSet::SUPER);
+            let submits = matches!(key.key, PhysicalKey::Enter | PhysicalKey::NumpadEnter)
+                && (key.mods & ModSet::SHIFT | chord).is_empty();
+            let abandons = key.key == PhysicalKey::C && chord == ModSet::CTRL;
+            Some(if submits || abandons {
+                Some(false)
+            } else if chord.is_empty() && key.text.is_some() {
+                Some(true)
+            } else {
+                None
+            })
+        }
+        _ => None,
+    }
 }

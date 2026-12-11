@@ -154,6 +154,7 @@ pub(super) fn operation_digest(
             operation_id,
             terminal_id: terminal_id.clone(),
             events,
+            quiet_ms: None,
         },
     };
     let mut encoded = BytesMut::new();

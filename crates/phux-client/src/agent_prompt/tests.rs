@@ -236,6 +236,7 @@ async fn a_satellite_target_is_refused_rather_than_downgraded() {
         op_id(0x22),
         &|_record| None,
         None,
+        None,
     )
     .await;
     match outcome {

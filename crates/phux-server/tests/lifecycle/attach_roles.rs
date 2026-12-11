@@ -172,6 +172,7 @@ fn viewer_input_of_every_kind_is_permission_denied() {
                 operation_id: InputOperationId::new([2; 16]).unwrap(),
                 terminal_id: pane.clone(),
                 events: vec![InputEvent::Focus(FocusEvent::Gained)],
+                quiet_ms: None,
             },
         ];
         for (request_id, cmd) in (30..).zip(refused) {

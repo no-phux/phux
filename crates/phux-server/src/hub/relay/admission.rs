@@ -136,6 +136,25 @@ impl RelaySession {
                 ),
             });
         }
+        // An older satellite would skip `quiet_ms` and write at once.
+        if matches!(
+            command,
+            Command::ApplyInput {
+                quiet_ms: Some(_),
+                ..
+            }
+        ) && !self
+            .satellite_features_ext2
+            .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
+        {
+            return Some(CommandResult::Error {
+                code: ErrorCode::Unsupported,
+                message: format!(
+                    "satellite {} lacks QUIET_INPUT; nothing was forwarded",
+                    self.host
+                ),
+            });
+        }
         self.keyed_capability_rejection(command)
     }
 

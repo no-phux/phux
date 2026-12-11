@@ -937,25 +937,33 @@ Arguments:
   <TEXT>    The prompt text. Single-line: a raw newline is refused.
 
 Flags:
-      --expect-agent <NAME>  Require the pane's declared agent name to be this
-                             one.
-      --expect-kind <KIND>   Require the pane's declared agent kind slug to be
-                             this one.
-      --wait                 After delivering, block until the agent transitions
-                             into a lifecycle state.
-      --until <STATE>        Lifecycle state to wait for; repeat to OR several.
-                             Defaults to `idle`, `blocked`, `done`. Requires
-                             `--wait`.
-                             [possible values: idle, working, blocked, done]
-      --timeout <DURATION>   Give up waiting after this long and exit 124. A
-                             bare number is seconds. The prompt was still
-                             delivered. Requires `--wait`.
-      --json                 Print JSON instead of text (`phux help json`).
-  -h, --help                 Print help
+      --expect-agent <NAME>    Require the pane's declared agent name to be this
+                               one.
+      --expect-kind <KIND>     Require the pane's declared agent kind slug to be
+                               this one.
+      --wait                   After delivering, block until the agent
+                               transitions into a lifecycle state.
+      --until <STATE>          Lifecycle state to wait for; repeat to OR
+                               several. Defaults to `idle`, `blocked`, `done`.
+                               Requires `--wait`.
+                               [possible values: idle, working, blocked, done]
+      --timeout <DURATION>     Give up waiting after this long and exit 124. A
+                               bare number is seconds. The prompt was still
+                               delivered. Requires `--wait` or `--when-quiet`;
+                               with `--when-quiet` it also caps the hold for a
+                               quiet pane (default 60s), and running out of that
+                               sends nothing.
+      --when-quiet <DURATION>  Hold the prompt until no attached client has
+                               typed into the pane for this long and no typed
+                               line is left unsubmitted, then send it whole. A
+                               bare number is seconds. Use it when a person may
+                               be typing in the pane.
+      --json                   Print JSON instead of text (`phux help json`).
+  -h, --help                   Print help
 
 Global flags:
-      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>         Colour: auto (default), always, never
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux agent question-receipt`
@@ -7408,7 +7416,12 @@ with exit 2. Type such text with `phux paste`.
 A failure partway carries `error.recovery` in `--json`: part of the keys reached
 the pane, so read it before sending again.
 
-Usage: phux send-keys [--json] <TARGET> <KEYS>…
+With `--when-quiet`, the server holds the keys until no attached client has
+typed into the pane for that long and no typed line is left unsubmitted, then
+writes them whole. If that does not happen within `--timeout`, nothing is sent
+and it exits 124.
+
+Usage: phux send-keys [FLAGS] <TARGET> <KEYS>…
 
 Arguments:
   <TARGET>  Target selector: session, session:tab, session:tab.pane, @id, or `.`
@@ -7416,17 +7429,26 @@ Arguments:
   <KEYS>…   Keys to send: named keys and/or literal strings, in order.
 
 Flags:
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --when-quiet <DURATION>  Hold the keys until nobody has typed into the
+                               pane for this long and no typed line is pending,
+                               then send them whole. A bare number is seconds.
+                               Use it when a person may be typing in the pane.
+      --timeout <DURATION>     With `--when-quiet`, give up after this long,
+                               send nothing, and exit 124. A bare number is
+                               seconds. Defaults to 60s.
+      --json                   Print JSON instead of text (`phux help json`).
+  -h, --help                   Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 Examples:
     $ phux send-keys demo "echo hi" Enter
 
     $ phux send-keys work:1.0 C-c
+
+    $ phux send-keys --when-quiet 2 --timeout 5m @7 "run the tests" Enter
 ```
 
 ## `phux server`

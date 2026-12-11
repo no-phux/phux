@@ -84,6 +84,7 @@ fn route_to_satellite_covers_every_per_terminal_command() {
             operation_id: phux_protocol::InputOperationId::new([1; 16]).expect("id"),
             terminal_id: sat.clone(),
             events: vec![],
+            quiet_ms: None,
         },
         Command::KillResourceIf {
             terminal_id: sat,

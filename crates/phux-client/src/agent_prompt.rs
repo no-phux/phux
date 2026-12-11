@@ -39,7 +39,7 @@ use crate::watch::subscribe;
 mod outcome;
 mod verdict;
 
-pub use outcome::{PromptError, PromptOutcome, PromptWait};
+pub use outcome::{PromptError, PromptOutcome, PromptQuiet, PromptWait};
 pub use verdict::{ApplyVerdict, Delivery, Refusal, classify};
 
 /// Inline prompt-text ceiling, in bytes.
@@ -61,6 +61,9 @@ const BACKOFF_STEPS: &[Duration] = &[
     Duration::from_millis(2_400),
     Duration::from_millis(2_400),
 ];
+
+/// How often a quiet-gated prompt asks again while someone types.
+const QUIET_POLL: Duration = Duration::from_millis(200);
 
 /// Jitter half-width, in permille of each backoff step: +/-15 %.
 const JITTER_PERMILLE: u64 = 150;
@@ -170,11 +173,13 @@ pub async fn apply_input_once(
     operation_id: InputOperationId,
     events: Vec<InputEvent>,
     request_id: u32,
+    quiet_ms: Option<u32>,
 ) -> Result<(ApplyVerdict, Vec<FrameKind>), AttachError> {
     let command = Command::ApplyInput {
         operation_id,
         terminal_id: terminal.clone(),
         events,
+        quiet_ms,
     };
     let sent = tokio::time::timeout(SUBMIT_DEADLINE, conn.request(request_id, command)).await;
     match sent {
@@ -278,13 +283,14 @@ struct Submitted {
     interleaved: Vec<FrameKind>,
 }
 
-/// Submit the batch under `operation_id`, retried only on
-/// `RESOURCE_EXHAUSTED` and only under that same id.
+/// Submit the batch under `operation_id`, retried on `RESOURCE_EXHAUSTED`
+/// and, with `quiet`, while someone types, always under that same id.
 async fn submit_batch(
     conn: &mut Connection,
     terminal: &ResourceId,
     operation_id: InputOperationId,
     events: Vec<InputEvent>,
+    quiet: Option<&PromptQuiet>,
 ) -> Result<Submitted, AttachError> {
     let schedule = backoff_schedule(&operation_id);
     let budget_ms = schedule
@@ -292,14 +298,33 @@ async fn submit_batch(
         .map(|step| u64::try_from(step.as_millis()).unwrap_or(u64::MAX))
         .sum();
     let started = Instant::now();
+    let quiet_ms = quiet.map(|quiet| u32::try_from(quiet.quiet.as_millis()).unwrap_or(u32::MAX));
     let mut interleaved: Vec<FrameKind> = Vec::new();
-    let (verdict, attempts) = submit_with_backoff(operation_id, &schedule, async |id| {
-        let (verdict, frames) =
-            apply_input_once(&mut *conn, terminal, id, events.clone(), SUBMIT_REQUEST_ID).await?;
-        interleaved.extend(frames);
-        Ok::<_, AttachError>(verdict)
-    })
-    .await?;
+    let mut attempts: u32 = 0;
+    let verdict = loop {
+        let (verdict, tries) = submit_with_backoff(operation_id, &schedule, async |id| {
+            let (verdict, frames) = apply_input_once(
+                &mut *conn,
+                terminal,
+                id,
+                events.clone(),
+                SUBMIT_REQUEST_ID,
+                quiet_ms,
+            )
+            .await?;
+            interleaved.extend(frames);
+            Ok::<_, AttachError>(verdict)
+        })
+        .await?;
+        attempts = tries.saturating_add(attempts);
+        let left = quiet.map_or(Duration::ZERO, |quiet| {
+            quiet.timeout.saturating_sub(started.elapsed())
+        });
+        if !matches!(verdict, ApplyVerdict::NotQuiet(_)) || left.is_zero() {
+            break verdict;
+        }
+        tokio::time::sleep(QUIET_POLL.min(left)).await;
+    };
     let submit_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok(Submitted {
         verdict,
@@ -328,6 +353,9 @@ fn delivery_from_verdict(
         ApplyVerdict::NotWritten(message) => Err(PromptError::NotWritten {
             operation_id: hex.to_owned(),
             message,
+        }),
+        ApplyVerdict::NotQuiet(_) => Err(PromptError::NotQuiet {
+            operation_id: hex.to_owned(),
         }),
         ApplyVerdict::Refused(refusal) => Err(PromptError::Refused(refusal)),
         ApplyVerdict::NotFound(message) => Err(PromptError::NotFound(message)),
@@ -408,6 +436,7 @@ pub async fn deliver_acknowledged(
     events: Vec<InputEvent>,
     verify: &dyn Fn(&AgentRecord) -> Option<String>,
     wait: Option<&PromptWait>,
+    quiet: Option<&PromptQuiet>,
 ) -> Result<PromptOutcome, PromptError> {
     let hex = operation_id_hex(&operation_id);
     if let Some(host) = terminal.host() {
@@ -418,9 +447,16 @@ pub async fn deliver_acknowledged(
     validate_batch(&events).map_err(PromptError::Refused)?;
 
     let mut conn = subscribe(socket, Some(terminal.clone())).await?;
+    if quiet.is_some()
+        && !conn
+            .server_features_ext2()
+            .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
+    {
+        return Err(PromptError::Refused(Refusal::QuietUnsupported));
+    }
     let record = verified_occupant(&mut conn, terminal, verify).await?;
     let pre_submit_state = record.state;
-    let submitted = submit_batch(&mut conn, terminal, operation_id, events).await?;
+    let submitted = submit_batch(&mut conn, terminal, operation_id, events, quiet).await?;
     let delivery = delivery_from_verdict(
         submitted.verdict,
         submitted.attempts,
@@ -495,6 +531,7 @@ pub async fn prompt_agent(
     operation_id: InputOperationId,
     verify: &dyn Fn(&AgentRecord) -> Option<String>,
     wait: Option<&PromptWait>,
+    quiet: Option<&PromptQuiet>,
 ) -> Result<PromptOutcome, PromptError> {
     validate_prompt_text(text).map_err(PromptError::Refused)?;
     deliver_acknowledged(
@@ -504,6 +541,7 @@ pub async fn prompt_agent(
         prompt_events(text),
         verify,
         wait,
+        quiet,
     )
     .await
 }

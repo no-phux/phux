@@ -85,10 +85,18 @@ pub(super) async fn serve(
             operation_id,
             terminal_id,
             events,
+            quiet_ms,
         } => match input_lane {
             Some(lane) => {
-                lane.begin_apply(state, client_id, operation_id, terminal_id, events)
-                    .await
+                lane.begin_apply(
+                    state,
+                    client_id,
+                    operation_id,
+                    terminal_id,
+                    events,
+                    quiet_ms,
+                )
+                .await
             }
             None => CommandResult::error(
                 ErrorCode::InternalError,
