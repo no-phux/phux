@@ -222,14 +222,21 @@ mod tests {
 
     #[test]
     fn a_forced_panic_is_formatted_with_its_place_and_message() {
+        let target = std::thread::current().id();
         let captured = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let sink = captured.clone();
-        let previous = std::panic::take_hook();
+        let previous: std::sync::Arc<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync> =
+            std::sync::Arc::from(std::panic::take_hook());
+        let forward = previous.clone();
         std::panic::set_hook(Box::new(move |info| {
-            *sink.lock().unwrap() = panic_text(Some("worker"), info);
+            if std::thread::current().id() == target {
+                *sink.lock().unwrap() = panic_text(Some("worker"), info);
+            } else {
+                forward(info);
+            }
         }));
         let _ = std::panic::catch_unwind(|| panic!("forced: {}", 7));
-        std::panic::set_hook(previous);
+        std::panic::set_hook(Box::new(move |info| previous(info)));
         let text = captured.lock().unwrap().clone();
         assert!(text.starts_with("panic on worker at "), "{text}");
         assert!(text.contains("diag.rs"), "{text}");

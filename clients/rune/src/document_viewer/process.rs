@@ -96,6 +96,14 @@ struct Capture {
     bytes: Vec<u8>,
 }
 
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // Shut down the socket itself so peer writers see BrokenPipe immediately
+        // even if a concurrent child spawn briefly inherited the fd before CLOEXEC.
+        let _ = self.reader.shutdown(std::net::Shutdown::Both);
+    }
+}
+
 impl Capture {
     fn pair() -> Result<(Self, UnixStream), String> {
         let (reader, writer) = UnixStream::pair().map_err(io_error)?;
@@ -127,8 +135,9 @@ impl Capture {
         }
     }
 
-    fn text(self) -> Result<String, String> {
-        let text = String::from_utf8(self.bytes).map_err(|_| "Viewer output is not UTF-8")?;
+    fn text(mut self) -> Result<String, String> {
+        let text = String::from_utf8(std::mem::take(&mut self.bytes))
+            .map_err(|_| "Viewer output is not UTF-8")?;
         Ok(text
             .chars()
             .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))

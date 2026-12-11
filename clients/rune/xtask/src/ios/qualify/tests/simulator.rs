@@ -294,6 +294,26 @@ fn require_alive_names_only_the_owned_simulators_app() {
 }
 
 #[test]
+fn require_alive_retries_a_stalled_ps_query() {
+    let mut attempts = 0;
+    let process = format!("/Devices/{UDID}/data/Phux Rune.app/Phux Rune");
+    let mut fixture = Fixture::new(move |_| {
+        let process = process.clone();
+        move |_: &[String]| {
+            attempts += 1;
+            if attempts == 1 {
+                Reply::Stall
+            } else {
+                Reply::Out(process.clone())
+            }
+        }
+    });
+    fixture.lane.udid = Some(UDID.to_owned());
+    fixture.lane.require_alive(123).unwrap();
+    assert_eq!(fixture.calls.borrow().len(), 2);
+}
+
+#[test]
 fn container_setup_rejects_empty_relative_and_missing_paths_without_launching() {
     for container in ["", "relative/container", "/nonexistent/container"] {
         let mut fixture = launching(Some(container));

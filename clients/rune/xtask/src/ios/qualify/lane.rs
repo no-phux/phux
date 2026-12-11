@@ -263,10 +263,17 @@ impl Lane {
     /// The app runs as a host process under its own simulator's device
     /// directory. Ask the host, not the simulator, whose launchctl has
     /// stalled past 90s on loaded runners while the app was fine.
+    /// Read-only query: retry a transient stall on a loaded runner.
     pub(crate) fn require_alive(&mut self, pid: u32) -> Result<()> {
         let device = format!("/DEVICES/{}/", self.owned()?.to_uppercase());
         let ps = strings(["/bin/ps", "-o", "comm=", "-p", &pid.to_string()]);
-        let (_, path) = self.quiet(&ps, None, 10)?;
+        let mut attempt = 1;
+        let (_, path) = loop {
+            match self.quiet(&ps, None, 30) {
+                Err(error) if attempt < QUERY_ATTEMPTS && error.is::<Stalled>() => attempt += 1,
+                result => break result?,
+            }
+        };
         let running = path.to_uppercase().contains(&device) && path.contains(".app/");
         ensure!(running, "native app PID {pid} exited");
         if let Some(server) = &mut self.server {
