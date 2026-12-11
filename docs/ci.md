@@ -110,6 +110,10 @@ itself or be cancelled by the cheap check.
 
 ## Runners and caches
 
+On the fast path the Rune Linux host runs as two parallel jobs, `linux-x86_64`
+(tests) and `linux-x86_64-lint` (fmt, clippy, check, cargo-deny), with the same
+commands as `just rune-check`; qualifying runs keep the single job.
+
 Runners are hosted Ubuntu x64 and arm64 and macOS. The test lanes compile once
 (`just test-archive`) and run unit and e2e shards from that nextest archive.
 Pull requests restore caches and never save them. `main` pushes and

@@ -8,6 +8,10 @@ inputs:
     description: Package this host and launch the archive. False keeps the rune-check steps and, on linux-x86_64, cargo-deny.
     required: false
     default: "true"
+  phase:
+    description: all runs every step. lint is fmt, clippy, check and cargo-deny; test is the cargo test steps. ci.yml's fast path runs the two in parallel jobs.
+    required: false
+    default: all
   apple_developer_id_p12:
     description: Developer ID certificate, set on a rune-v tag.
     required: false
@@ -79,6 +83,7 @@ runs:
         echo 'WGPU_BACKEND=vulkan' >> "$GITHUB_ENV"
     # `just rune-check`, without installing just (just/rune.just).
     - name: Check the Rune client
+      if: inputs.phase == 'all'
       shell: bash
       working-directory: clients/rune
       run: |
@@ -90,11 +95,31 @@ runs:
         cargo test --locked --all-features
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
+    # The same commands in the same order as the step above, divided between
+    # two parallel jobs by ci.yml's fast path (rune-build.yml `split`).
+    - name: Check the Rune client (lint half)
+      if: inputs.phase == 'lint'
+      shell: bash
+      working-directory: clients/rune
+      run: |
+        cargo fmt --all --check
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo clippy --locked --all-targets --all-features -- -D warnings
+        cargo check --locked --no-default-features
+        cargo clippy --locked --all-targets --package xtask -- -D warnings
+    - name: Check the Rune client (test half)
+      if: inputs.phase == 'test'
+      shell: bash
+      working-directory: clients/rune
+      run: |
+        cargo test --locked --all-features
+        cargo test --locked --package xtask
+        bun test scripts/notice-texts.test.ts
     # The unchanged optimized motion advisory runs independently in
     # rune-build.yml so a cold compile cannot spend packaging's job budget.
     # `just rune-deny`, on one leg: the verdict doesn't depend on the host.
     - name: Check Rune's lockfile
-      if: inputs.name == 'linux-x86_64'
+      if: startsWith(inputs.name, 'linux-x86_64') && inputs.phase != 'test'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
