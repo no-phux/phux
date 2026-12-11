@@ -298,8 +298,15 @@ pub(crate) fn clients_cell(clients: u16) -> String {
 /// Emit the session list as the stable [`SessionListJson`] contract, built
 /// by [`phux_client::session_list::view_document`] — the one builder the MCP
 /// `phux_ls` tool also returns, so the two surfaces cannot drift.
-pub(super) fn print_sessions_json(view: &StateView, depth: &super::Depth) -> ExitCode {
+pub(super) fn print_sessions_json(
+    view: &StateView,
+    depth: &super::Depth,
+    mut processes: super::Processes,
+) -> ExitCode {
     let mut list = phux_client::session_list::view_document(view);
+    for row in &mut list.resources {
+        row.process = processes.remove(&row.id);
+    }
     let snapshot = view.snapshot();
     if let Some(name) = &depth.session {
         let Some(session) = snapshot.sessions.iter().find(|s| &s.name == name) else {

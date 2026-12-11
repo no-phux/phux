@@ -54,6 +54,9 @@ impl Depth {
 /// `GET_STATE`, layout, and organization reads.
 const AGENT_READ_FIRST_REQUEST_ID: u32 = 0x8000_0000;
 
+/// `--process` answers by canonical selector (see [`read_processes`]).
+type Processes = HashMap<String, Option<phux_core::process::TerminalProcessState>>;
+
 /// `phux ls` — list sessions via `GET_STATE`; never auto-starts a server.
 /// `--json` emits the stable [`SessionListJson`], complete at
 /// every depth. A partial listing from a degraded hub still exits 0,
@@ -97,12 +100,19 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
             )
             .await
         };
+        let processes = if args.process {
+            read_processes(&mut conn, view.snapshot(), depth.session.as_deref()).await?
+        } else {
+            HashMap::new()
+        };
         drop(conn);
-        Ok::<_, phux_client::attach::AttachError>((view, agents, resumes))
+        Ok::<_, phux_client::attach::AttachError>((view, agents, resumes, processes))
     });
     match listing {
-        Ok((view, _, _)) if quiet => print_quiet(&view, depth.session.as_deref()),
-        Ok((view, agents, resumes)) => render_listing(json, depth, view, &agents, &resumes),
+        Ok((view, _, _, _)) if quiet => print_quiet(&view, depth.session.as_deref()),
+        Ok((view, agents, resumes, processes)) => {
+            render_listing(json, depth, view, &agents, &resumes, processes)
+        }
         Err(err) => target.report_unreachable(json, &err, "ls"),
     }
 }
@@ -141,6 +151,36 @@ fn agent_panes(snapshot: &SessionSnapshot, session: Option<&str>) -> Vec<Resourc
                 .collect()
         },
     )
+}
+
+/// `--process`: each listed Terminal's process facet, keyed by its
+/// canonical selector, `None` where the server could not read it.
+async fn read_processes(
+    conn: &mut phux_client::attach::connection::Connection,
+    snapshot: &SessionSnapshot,
+    session: Option<&str>,
+) -> Result<Processes, phux_client::attach::AttachError> {
+    let session = session.and_then(|name| snapshot.sessions.iter().find(|s| s.name == name));
+    let panes: Vec<ResourceId> = session.map_or_else(
+        || {
+            resource::terminals(snapshot)
+                .map(|pane| pane.id.clone())
+                .collect()
+        },
+        |session| {
+            resource::terminals_in(snapshot, session.id)
+                .map(|pane| pane.id.clone())
+                .collect()
+        },
+    );
+    let mut processes = Processes::new();
+    // ponytail: one GET_TERMINAL_STATE round trip per pane (it also builds
+    // the screen); a batched process read would need a wire command.
+    for pane in panes {
+        let process = resource::show::terminal_process(conn, &pane, &mut Vec::new()).await?;
+        processes.insert(phux_client::selector::format_terminal_id(&pane), process);
+    }
+    Ok(processes)
 }
 
 /// The empty listing, in the `phux host ls` mold: say what is missing,

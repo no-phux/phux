@@ -243,6 +243,7 @@ pub fn document(
                 .and_then(|org| org.resource_by_live(&pane.id))
                 .map(|record| record.key.to_string()),
             unseen: None,
+            process: None,
         })
         .collect();
     SessionListJson::new(entries)
