@@ -67,6 +67,7 @@ fn send_one(journal: &mut InputReplayJournal, next: &mut u32) -> (u32, InputOper
                     operation_id,
                     terminal_id: _,
                     events: _,
+                    quiet_ms: _,
                 },
         } => (request_id, operation_id),
         other => panic!("not an APPLY_INPUT: {other:?}"),

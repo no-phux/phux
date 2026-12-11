@@ -26,9 +26,14 @@ use usage::Args;
             `phux paste`.\n\n\
             A failure partway carries `error.recovery` in `--json`: part of the \
             keys reached the pane, so read it before sending again.\n\n\
+            With `--when-quiet`, the server holds the keys until no attached \
+            client has typed into the pane for that long and no typed line is \
+            left unsubmitted, then writes them whole. If that does not happen \
+            within `--timeout`, nothing is sent and it exits 124.\n\n\
 ",
     example = "phux send-keys demo \"echo hi\" Enter",
-    example = "phux send-keys work:1.0 C-c"
+    example = "phux send-keys work:1.0 C-c",
+    example = "phux send-keys --when-quiet 2 --timeout 5m @7 \"run the tests\" Enter"
 )]
 pub(crate) struct SendKeysArgs {
     /// Target selector: session, session:tab, session:tab.pane,
@@ -39,6 +44,17 @@ pub(crate) struct SendKeysArgs {
     /// Keys to send: named keys and/or literal strings, in order.
     #[usage(trailing_var_arg, required)]
     pub(crate) keys: Vec<String>,
+
+    /// Hold the keys until nobody has typed into the pane for this long
+    /// and no typed line is pending, then send them whole. A bare number is
+    /// seconds. Use it when a person may be typing in the pane.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) when_quiet: Option<crate::commands::duration::DurationArg>,
+
+    /// With `--when-quiet`, give up after this long, send nothing, and exit
+    /// 124. A bare number is seconds. Defaults to 60s.
+    #[usage(long, value_name = "DURATION", requires("--when-quiet"))]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

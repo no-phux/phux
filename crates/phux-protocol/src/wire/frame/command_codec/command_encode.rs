@@ -87,11 +87,15 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             operation_id,
             terminal_id,
             events,
+            quiet_ms,
         } => {
             enc.write_u8(COMMAND_TAG_APPLY_INPUT);
             enc.write_raw(operation_id.as_bytes());
             encode_terminal_id(terminal_id, enc);
             encode_u16_list(events, enc, encode_input_event);
+            if let Some(quiet_ms) = quiet_ms {
+                enc.write_u32_be(*quiet_ms);
+            }
         }
         Command::KillResources { ids, operation_id } => {
             enc.write_u8(COMMAND_TAG_KILL_RESOURCES);

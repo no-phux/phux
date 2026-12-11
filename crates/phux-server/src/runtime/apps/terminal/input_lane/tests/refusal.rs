@@ -51,7 +51,14 @@ async fn apply_input_refuses_before_handoff() {
         ];
         for (id, target, events, want) in cases {
             let result = handle
-                .begin_apply(&fx.state, fx.client_a, operation_id(id), target, events)
+                .begin_apply(
+                    &fx.state,
+                    fx.client_a,
+                    operation_id(id),
+                    target,
+                    events,
+                    None,
+                )
                 .await;
             assert_eq!(code(&result), Some(want), "operation {id}");
         }
@@ -90,7 +97,7 @@ async fn apply_input_reports_mailbox_full_without_handoff() {
     let lane = spawn_input_lane(state.clone()).expect("spawn lane");
     let result = lane
         .handle()
-        .begin_apply(&state, client, operation_id(6), wire, vec![ev(b"x")])
+        .begin_apply(&state, client, operation_id(6), wire, vec![ev(b"x")], None)
         .await;
     assert_eq!(code(&result), Some(ErrorCode::ResourceExhausted));
 }
@@ -127,8 +134,14 @@ async fn apply_input_reports_not_written_when_no_writer_can_receive() {
             let lane = spawn_input_lane(state.clone()).expect("spawn lane");
             let result = tokio::time::timeout(
                 LANE_DELIVERY_DEADLINE,
-                lane.handle()
-                    .begin_apply(&state, client, operation_id(8), wire, vec![ev(b"x")]),
+                lane.handle().begin_apply(
+                    &state,
+                    client,
+                    operation_id(8),
+                    wire,
+                    vec![ev(b"x")],
+                    None,
+                ),
             )
             .await
             .expect("must not hang");

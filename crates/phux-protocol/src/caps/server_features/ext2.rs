@@ -36,6 +36,10 @@ pub enum ServerFeatureExt2 {
     /// tab or session keeps running for a grace and can be put back. A
     /// client MUST see the bit first.
     UndoClose = 0x0000_0080,
+    /// The server honors `APPLY_INPUT.quiet_ms`: it writes the batch only
+    /// once no attached client is typing into the pane. A client MUST see
+    /// the bit first: an older server ignores the field and writes at once.
+    QuietInput = 0x0000_0100,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -49,6 +53,7 @@ impl ServerFeatureExt2 {
             Self::AgentSessionEndpoint,
             Self::Clipboard,
             Self::UndoClose,
+            Self::QuietInput,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -62,6 +67,7 @@ impl ServerFeatureExt2 {
             Self::AgentSessionEndpoint => "AGENT_SESSION_ENDPOINT",
             Self::Clipboard => "CLIPBOARD",
             Self::UndoClose => "UNDO_CLOSE",
+            Self::QuietInput => "QUIET_INPUT",
         }
     }
     /// The wire mask, not a bit index.

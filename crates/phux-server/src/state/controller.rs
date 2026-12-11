@@ -10,6 +10,26 @@ use phux_protocol::wire::frame::{
 
 use super::{ClientId, ServerState};
 
+/// What a typed key or paste does to the pane's input line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Line {
+    /// Leaves typed text pending: a character, a paste.
+    Opens,
+    /// Submits or abandons it: Enter, `C-c`.
+    Closes,
+    /// Neither, like an arrow key.
+    Keeps,
+}
+
+/// The last key or paste an attached client typed into a Terminal.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Typing {
+    at: std::time::Instant,
+    by: ClientId,
+    /// Text was typed since the last Enter (or `C-c`): a line is pending.
+    line_open: bool,
+}
+
 impl ServerState {
     /// Remember the platform `client_id`'s `HELLO` reported, if any.
     pub fn set_client_platform(&mut self, client_id: ClientId, platform: Option<ClientPlatform>) {
@@ -55,8 +75,49 @@ impl ServerState {
         );
     }
 
+    /// `client`, attached, typed into `terminal`, doing `line` to its
+    /// input line.
+    pub(crate) fn note_typing(&mut self, terminal: &WireResourceId, client: ClientId, line: Line) {
+        let open = self
+            .clients
+            .typing
+            .get(terminal)
+            .is_some_and(|t| t.line_open);
+        self.clients.typing.insert(
+            terminal.clone(),
+            Typing {
+                at: std::time::Instant::now(),
+                by: client,
+                line_open: match line {
+                    Line::Opens => true,
+                    Line::Closes => false,
+                    Line::Keeps => open,
+                },
+            },
+        );
+    }
+
+    /// Whether no attached client has typed into `terminal` for `quiet` and
+    /// no typed line is pending: the `APPLY_INPUT.quiet_ms` gate.
+    pub(crate) fn input_quiet(
+        &self,
+        terminal: &WireResourceId,
+        quiet: std::time::Duration,
+    ) -> bool {
+        self.clients
+            .typing
+            .get(terminal)
+            .is_none_or(|t| !t.line_open && t.at.elapsed() >= quiet)
+    }
+
     /// Withdraw every record naming `client`, whose connection closed.
     pub(super) fn clear_controller(&mut self, client: ClientId) {
+        // A line left pending stays: its text is still in the pane.
+        // ponytail: one entry per pane with a line left pending outlives the
+        // pane; prune on pane removal if that ever adds up.
+        self.clients
+            .typing
+            .retain(|_, typing| typing.by != client || typing.line_open);
         let mut gone = Vec::new();
         self.clients.controllers.retain(|terminal, holder| {
             let keep = *holder != client;

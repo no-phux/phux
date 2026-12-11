@@ -16,7 +16,7 @@
 //! pre-write transition cannot satisfy it (ADR-0076 point 6).
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_client_core::input_replay::operation_id_hex;
 use phux_protocol::ids::{InputOperationId, ResourceId};
@@ -37,9 +37,11 @@ use crate::attach::input::StdinParser;
 use crate::watch::subscribe;
 
 mod outcome;
+mod submit;
 mod verdict;
 
-pub use outcome::{PromptError, PromptOutcome, PromptWait};
+pub use outcome::{PromptError, PromptOutcome, PromptQuiet, PromptWait};
+use submit::submit_batch;
 pub use verdict::{ApplyVerdict, Delivery, Refusal, classify};
 
 /// Inline prompt-text ceiling, in bytes.
@@ -171,10 +173,23 @@ pub async fn apply_input_once(
     events: Vec<InputEvent>,
     request_id: u32,
 ) -> Result<(ApplyVerdict, Vec<FrameKind>), AttachError> {
+    apply_input_gated(conn, terminal, operation_id, events, request_id, None).await
+}
+
+/// [`apply_input_once`] with `APPLY_INPUT.quiet_ms`.
+async fn apply_input_gated(
+    conn: &mut Connection,
+    terminal: &ResourceId,
+    operation_id: InputOperationId,
+    events: Vec<InputEvent>,
+    request_id: u32,
+    quiet_ms: Option<u32>,
+) -> Result<(ApplyVerdict, Vec<FrameKind>), AttachError> {
     let command = Command::ApplyInput {
         operation_id,
         terminal_id: terminal.clone(),
         events,
+        quiet_ms,
     };
     let sent = tokio::time::timeout(SUBMIT_DEADLINE, conn.request(request_id, command)).await;
     match sent {
@@ -261,53 +276,6 @@ async fn verified_occupant(
         return Err(PromptError::Refused(Refusal::AgentMismatch(mismatch)));
     }
     Ok(record)
-}
-
-/// What one `APPLY_INPUT` submit produced, with everything the report needs
-/// from it.
-struct Submitted {
-    /// The verdict the last attempt read.
-    verdict: ApplyVerdict,
-    /// How many attempts the batch took.
-    attempts: u32,
-    /// The retry budget the schedule allowed, in milliseconds.
-    budget_ms: u64,
-    /// Wall time the whole submit took, in milliseconds.
-    submit_ms: u64,
-    /// Frames the server pushed ahead of the result.
-    interleaved: Vec<FrameKind>,
-}
-
-/// Submit the batch under `operation_id`, retried only on
-/// `RESOURCE_EXHAUSTED` and only under that same id.
-async fn submit_batch(
-    conn: &mut Connection,
-    terminal: &ResourceId,
-    operation_id: InputOperationId,
-    events: Vec<InputEvent>,
-) -> Result<Submitted, AttachError> {
-    let schedule = backoff_schedule(&operation_id);
-    let budget_ms = schedule
-        .iter()
-        .map(|step| u64::try_from(step.as_millis()).unwrap_or(u64::MAX))
-        .sum();
-    let started = Instant::now();
-    let mut interleaved: Vec<FrameKind> = Vec::new();
-    let (verdict, attempts) = submit_with_backoff(operation_id, &schedule, async |id| {
-        let (verdict, frames) =
-            apply_input_once(&mut *conn, terminal, id, events.clone(), SUBMIT_REQUEST_ID).await?;
-        interleaved.extend(frames);
-        Ok::<_, AttachError>(verdict)
-    })
-    .await?;
-    let submit_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok(Submitted {
-        verdict,
-        attempts,
-        budget_ms,
-        submit_ms,
-        interleaved,
-    })
 }
 
 /// Read the submit's verdict as a delivery, or as the failure it reports.
@@ -408,6 +376,7 @@ pub async fn deliver_acknowledged(
     events: Vec<InputEvent>,
     verify: &dyn Fn(&AgentRecord) -> Option<String>,
     wait: Option<&PromptWait>,
+    quiet: Option<&PromptQuiet>,
 ) -> Result<PromptOutcome, PromptError> {
     let hex = operation_id_hex(&operation_id);
     if let Some(host) = terminal.host() {
@@ -418,9 +387,16 @@ pub async fn deliver_acknowledged(
     validate_batch(&events).map_err(PromptError::Refused)?;
 
     let mut conn = subscribe(socket, Some(terminal.clone())).await?;
+    if quiet.is_some()
+        && !conn
+            .server_features_ext2()
+            .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
+    {
+        return Err(PromptError::Refused(Refusal::QuietUnsupported));
+    }
     let record = verified_occupant(&mut conn, terminal, verify).await?;
     let pre_submit_state = record.state;
-    let submitted = submit_batch(&mut conn, terminal, operation_id, events).await?;
+    let submitted = submit_batch(&mut conn, terminal, operation_id, events, quiet).await?;
     let delivery = delivery_from_verdict(
         submitted.verdict,
         submitted.attempts,
@@ -495,6 +471,7 @@ pub async fn prompt_agent(
     operation_id: InputOperationId,
     verify: &dyn Fn(&AgentRecord) -> Option<String>,
     wait: Option<&PromptWait>,
+    quiet: Option<&PromptQuiet>,
 ) -> Result<PromptOutcome, PromptError> {
     validate_prompt_text(text).map_err(PromptError::Refused)?;
     deliver_acknowledged(
@@ -504,6 +481,7 @@ pub async fn prompt_agent(
         prompt_events(text),
         verify,
         wait,
+        quiet,
     )
     .await
 }

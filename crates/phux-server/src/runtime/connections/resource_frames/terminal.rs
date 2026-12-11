@@ -10,7 +10,7 @@ use crate::runtime::commands::terminal::{
     handle_frame_ack, handle_terminal_input, handle_terminal_resize,
 };
 use crate::runtime::connections::dispatch::{ConnectionEnding, FrameFlow, direction_invalid};
-use crate::state::{ClientId, SharedState};
+use crate::state::{ClientId, Line, SharedState};
 use phux_terminal_api::TerminalInput;
 
 /// Serve one `INPUT_*`, `RESIZE_TERMINAL`, `FRAME_ACK` or `HISTORY_REQUEST`
@@ -195,6 +195,11 @@ async fn route_client_input(
     credit: Option<phux_terminal_api::actor::InputCredit>,
 ) {
     phux_perf::echo_hop::record("server_recv");
+    // Before delivery, so a quiet-gated `APPLY_INPUT` admitted after this
+    // key is refused rather than written ahead of it.
+    if let Some(line) = typed_line(&input) {
+        state.with_mut(|s| s.note_typing(&terminal_id, client_id, line));
+    }
     if try_inline_key(state, client_id, &terminal_id, &input) {
         return;
     }
@@ -222,4 +227,27 @@ async fn route_client_input(
         return;
     }
     handle_terminal_input(state, client_id, &terminal_id, input, frame_label);
+}
+
+/// What `input` does to the pane's input line, or `None` when it is not
+/// typing at all (focus, mouse, a key release).
+fn typed_line(input: &TerminalInput) -> Option<Line> {
+    use phux_protocol::input::key::{KeyAction, ModSet, PhysicalKey};
+    match input {
+        TerminalInput::Paste(_) => Some(Line::Opens),
+        TerminalInput::Key(key) if key.action != KeyAction::Release => {
+            let chord = key.mods & (ModSet::CTRL | ModSet::ALT | ModSet::SUPER);
+            let submits = matches!(key.key, PhysicalKey::Enter | PhysicalKey::NumpadEnter)
+                && (key.mods & ModSet::SHIFT | chord).is_empty();
+            let abandons = key.key == PhysicalKey::C && chord == ModSet::CTRL;
+            Some(if submits || abandons {
+                Line::Closes
+            } else if chord.is_empty() && key.text.is_some() {
+                Line::Opens
+            } else {
+                Line::Keeps
+            })
+        }
+        _ => None,
+    }
 }

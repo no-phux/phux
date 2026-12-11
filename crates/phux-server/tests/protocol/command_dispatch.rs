@@ -291,6 +291,7 @@ fn apply_input_acks_after_real_pty_write_and_flush() {
                         trust: PasteTrust::Trusted,
                         data: b"hello-ack\n".to_vec(),
                     })],
+                    quiet_ms: None,
                 },
             },
         )

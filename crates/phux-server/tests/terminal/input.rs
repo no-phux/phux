@@ -62,6 +62,7 @@ fn apply_key(operation: u8, terminal_id: ResourceId, c: char, k: PhysicalKey) ->
         operation_id: InputOperationId::new([operation; 16]).expect("non-zero id"),
         terminal_id,
         events: vec![InputEvent::Key(ascii_key(c, k))],
+        quiet_ms: None,
     }
 }
 
@@ -304,6 +305,7 @@ fn input_to_a_stalled_pane_waits_and_arrives_whole() {
 }
 
 mod later;
+mod quiet;
 
 /// `CLIPBOARD_REPLY` reaches the pane's program as one OSC 52 answer with
 /// the text in base64 (`docs/program-sequences.md#clipboard-osc-52`).

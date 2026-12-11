@@ -1,0 +1,93 @@
+//! `--when-quiet`: a send held while someone types into the pane.
+
+use super::*;
+use phux_client::agent_prompt::PromptQuiet;
+use phux_client::send_keys::{QuietSend, send_when_quiet};
+
+const QUIET: PromptQuiet = PromptQuiet {
+    quiet: Duration::from_secs(2),
+    timeout: Duration::from_millis(500),
+};
+
+async fn quiet_prompt(socket: &Path, fill: u8) -> Result<PromptOutcome, PromptError> {
+    prompt_agent(
+        socket,
+        &ResourceId::local(7),
+        "ship it",
+        op_id(fill),
+        &always_ok,
+        None,
+        Some(&QUIET),
+    )
+    .await
+}
+
+/// Someone types and then stops: the prompt is resent under the same id
+/// until the server writes it.
+#[tokio::test]
+async fn a_quiet_prompt_lands_once_typing_stops() {
+    let script = Script::new(Some(record("idle"))).quiet().apply(vec![
+        refused(ErrorCode::PreconditionFailed),
+        refused(ErrorCode::PreconditionFailed),
+        CommandResult::Ok,
+    ]);
+    let (_server, socket, seen) = serve(script);
+    let outcome = quiet_prompt(&socket, 0x51).await.expect("typing stopped");
+    assert_eq!(outcome.delivery, Delivery::Acked);
+    let ids = seen.lock().expect("ids").clone();
+    assert_eq!(ids.len(), 3);
+    assert!(ids.iter().all(|id| *id == op_id(0x51)));
+}
+
+/// Typing that never stops: the timeout ends it, and every attempt was
+/// refused, so nothing was written.
+#[tokio::test]
+async fn a_quiet_prompt_times_out_while_typing_continues() {
+    let script = Script::new(Some(record("idle")))
+        .quiet()
+        .apply(vec![refused(ErrorCode::PreconditionFailed)]);
+    let (_server, socket, seen) = serve(script);
+    let err = quiet_prompt(&socket, 0x52).await.expect_err("never quiet");
+    assert!(
+        matches!(err, PromptError::Refused(Refusal::NotQuiet(_))),
+        "{err:?}"
+    );
+    assert!(seen.lock().expect("ids").len() > 1, "it asked again");
+
+    let sent = send_when_quiet(
+        &socket,
+        &ResourceId::local(7),
+        &["ship it".to_owned(), "Enter".to_owned()],
+        QUIET.quiet,
+        QUIET.timeout,
+    )
+    .await
+    .expect("refused, not failed");
+    assert_eq!(sent, QuietSend::TimedOut);
+}
+
+/// A server that would ignore `quiet_ms` and write at once is never sent
+/// the batch.
+#[tokio::test]
+async fn a_quiet_send_refuses_a_server_without_quiet_input() {
+    let (_server, socket, seen) = serve(Script::new(Some(record("idle"))));
+    let err = quiet_prompt(&socket, 0x53).await.expect_err("old server");
+    assert!(
+        matches!(err, PromptError::Refused(Refusal::QuietUnsupported)),
+        "{err:?}"
+    );
+    let sent = send_when_quiet(
+        &socket,
+        &ResourceId::local(7),
+        &["ship it".to_owned()],
+        QUIET.quiet,
+        QUIET.timeout,
+    )
+    .await
+    .expect("refused, not failed");
+    assert_eq!(sent, QuietSend::ServerTooOld);
+    assert!(
+        seen.lock().expect("ids").is_empty(),
+        "nothing was submitted"
+    );
+}

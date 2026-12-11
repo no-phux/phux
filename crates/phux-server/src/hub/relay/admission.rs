@@ -136,7 +136,31 @@ impl RelaySession {
                 ),
             });
         }
-        self.keyed_capability_rejection(command)
+        self.quiet_rejection(command)
+            .or_else(|| self.keyed_capability_rejection(command))
+    }
+
+    /// A quiet-gated `APPLY_INPUT` reaches only a satellite with
+    /// `QUIET_INPUT`: an older one would skip `quiet_ms` and write at once.
+    fn quiet_rejection(&self, command: &Command) -> Option<CommandResult> {
+        let gated = matches!(
+            command,
+            Command::ApplyInput {
+                quiet_ms: Some(_),
+                ..
+            }
+        );
+        (gated
+            && !self
+                .satellite_features_ext2
+                .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput))
+        .then(|| CommandResult::Error {
+            code: ErrorCode::Unsupported,
+            message: format!(
+                "satellite {} lacks QUIET_INPUT; nothing was forwarded",
+                self.host
+            ),
+        })
     }
 
     /// A keyed operation reaches only a satellite that dedupes it

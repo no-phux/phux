@@ -161,11 +161,11 @@ async fn send_isolation_probes(stream: &mut UnixStream, terminal_id: ResourceId)
         stream,
         &FrameKind::Command {
             request_id: 12,
-            command: Command::ApplyInput {
-                operation_id: InputOperationId::new([0x12; 16]).unwrap(),
-                terminal_id: terminal_id.clone(),
-                events: vec![paste(b"apply-first\n")],
-            },
+            command: phux_server_testkit::apply_input(
+                InputOperationId::new([0x12; 16]).unwrap(),
+                terminal_id.clone(),
+                vec![paste(b"apply-first\n")],
+            ),
         },
     )
     .await;

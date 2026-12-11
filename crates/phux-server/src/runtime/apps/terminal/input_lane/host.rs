@@ -53,9 +53,15 @@ impl ConnectionLane {
                 operation_id,
                 terminal_id,
                 events,
-            } => Ok(self
-                .lane
-                .begin_apply(state, client_id, operation_id, terminal_id, events)),
+                quiet_ms,
+            } => Ok(self.lane.begin_apply(
+                state,
+                client_id,
+                operation_id,
+                terminal_id,
+                events,
+                quiet_ms,
+            )),
             Command::RouteInput { terminal_id, event } => {
                 // Same FIFO and the same wait as `INPUT_*` (ADR-0144).
                 let credit = self

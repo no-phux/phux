@@ -55,6 +55,7 @@ async fn apply_input_on_the_input_lane_is_guarded() {
                     operation_id: InputOperationId::new([4; 16]).unwrap(),
                     terminal_id,
                     events: vec![InputEvent::Focus(FocusEvent::Gained)],
+                    quiet_ms: None,
                 },
             )
         };

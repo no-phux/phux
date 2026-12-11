@@ -64,6 +64,7 @@ pub use client::{AttachError, AttachedClient, ClientId};
 use client_table::ClientTable;
 pub(crate) use conditional_kill::KillIfRefusal;
 pub(crate) use config::StateConfig;
+pub(crate) use controller::Line;
 pub(crate) use delegations::UnrestoredDelegation;
 pub use events::EventFilter;
 pub(crate) use events::{PumpStep, SatelliteScopeChange};

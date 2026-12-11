@@ -104,6 +104,12 @@ the first operation may still land. Acknowledged input is admitted per pane:
 prompt different panes in parallel, but serialize prompts to one pane. Use
 `phux agent --help` and `phux help agent <verb>` for current lifecycle and agent-session arguments.
 
+When a person may be typing in the pane, add `--when-quiet 2` (to `agent
+prompt` or `send-keys`): the server holds the text and its Enter until nobody
+has typed for two seconds and no typed line is left unsubmitted, so you never
+land in the middle of their message. `--timeout` caps the hold; running out
+sends nothing and exits 124.
+
 ## Coordinating with other agents
 
 Talk to another agent with mail, not by typing into its pane. `mail send`

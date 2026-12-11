@@ -100,6 +100,7 @@ fn paired_repair_takes_effect_only_after_reconnect_on_the_same_certificate() {
             trust: PasteTrust::Trusted,
             data: b"phone input\n".to_vec(),
         })],
+        quiet_ms: None,
     };
     for (request_id, command, expected) in [
         (

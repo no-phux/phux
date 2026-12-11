@@ -177,6 +177,7 @@ impl Fixture {
             operation_id(id),
             self.pane.wire.clone(),
             events,
+            None,
         )
     }
 

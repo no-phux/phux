@@ -114,12 +114,25 @@ impl InputLaneHandle {
         operation_id: InputOperationId,
         terminal_id: phux_protocol::ids::ResourceId,
         events: Vec<InputEvent>,
+        quiet_ms: Option<u32>,
     ) -> InputReceipt {
         // A satellite target is the hub's to forward (`handle_command` routes
         // it before the lane). One that reaches the lane anyway is
         // refused before admission, so the refusal binds no id.
         if terminal_id.local_id().is_none() {
             return ready_receipt(unsupported_satellite_route());
+        }
+        // Checked and enqueued with no await between, on the one runtime
+        // thread every `INPUT_*` is noted on: a key noted later queues
+        // behind this batch. Refused before admission, binding no id.
+        if let Some(quiet_ms) = quiet_ms {
+            let quiet = std::time::Duration::from_millis(u64::from(quiet_ms));
+            if !state.with(|s| s.input_quiet(&terminal_id, quiet)) {
+                return ready_receipt(CommandResult::error(
+                    ErrorCode::PreconditionFailed,
+                    "someone is typing into this pane; nothing was written",
+                ));
+            }
         }
         let (digest, events) = operation_digest(operation_id, &terminal_id, events);
         match self

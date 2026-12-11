@@ -19,6 +19,15 @@ pub struct PromptWait {
     pub poll_interval: Duration,
 }
 
+/// `--when-quiet`: hold the prompt until nobody is typing into the pane.
+#[derive(Debug, Clone, Copy)]
+pub struct PromptQuiet {
+    /// How long no attached client may have typed (`APPLY_INPUT.quiet_ms`).
+    pub quiet: Duration,
+    /// Give up after this long, with nothing written.
+    pub timeout: Duration,
+}
+
 /// Everything one acknowledged submit produced.
 #[derive(Debug, Clone)]
 pub struct PromptOutcome {

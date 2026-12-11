@@ -75,6 +75,13 @@ pub enum Refusal {
     InvalidBatch(String),
     /// The server forbade the operation for this peer.
     PermissionDenied(String),
+    /// `--when-quiet` against a server without `QUIET_INPUT`, which would
+    /// write at once.
+    QuietUnsupported,
+    /// Someone is typing into the pane, and the batch asked for a quiet one
+    /// (`APPLY_INPUT.quiet_ms`). Unlike the rest, it can succeed unchanged
+    /// later: only a quiet-gated batch earns it, and its sender asks again.
+    NotQuiet(String),
 }
 
 impl std::fmt::Display for Refusal {
@@ -120,6 +127,10 @@ impl std::fmt::Display for Refusal {
             }
             Self::InvalidBatch(message) => write!(f, "the server rejected the batch: {message}"),
             Self::PermissionDenied(message) => write!(f, "permission denied: {message}"),
+            Self::QuietUnsupported => {
+                f.write_str("this server cannot hold input until the pane is quiet")
+            }
+            Self::NotQuiet(_) => f.write_str("someone kept typing into the pane until the timeout"),
         }
     }
 }
@@ -163,6 +174,7 @@ pub fn classify(result: &CommandResult) -> ApplyVerdict {
     match code {
         ErrorCode::ResourceExhausted => ApplyVerdict::Busy(message),
         ErrorCode::InputNotWritten => ApplyVerdict::NotWritten(message),
+        ErrorCode::PreconditionFailed => ApplyVerdict::Refused(Refusal::NotQuiet(message)),
         ErrorCode::InputLeaseHeld => ApplyVerdict::Refused(Refusal::InputLeaseHeld(message)),
         ErrorCode::CanonicalLimitExceeded => {
             ApplyVerdict::Refused(Refusal::CanonicalLimitExceeded(message))

@@ -74,6 +74,8 @@ struct Script {
     post_result: Vec<Option<Vec<u8>>>,
     /// Ordered client frames, when a test wants the submit's neighbors.
     trace: Option<WireTrace>,
+    /// Whether `HELLO_OK` advertises `QUIET_INPUT`.
+    quiet: bool,
 }
 
 impl Script {
@@ -83,7 +85,13 @@ impl Script {
             apply: vec![CommandResult::Ok],
             post_result: Vec::new(),
             trace: None,
+            quiet: false,
         }
+    }
+
+    const fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
     }
 
     fn apply(mut self, results: Vec<CommandResult>) -> Self {
@@ -162,6 +170,7 @@ fn serve(script: Script) -> (Server, PathBuf, SeenIds) {
     (Server { _dir: dir, accept }, socket, seen)
 }
 
+mod quiet;
 mod session;
 use session::session;
 
@@ -200,6 +209,7 @@ async fn prompt(
         op_id(fill),
         &always_ok,
         wait,
+        None,
     )
     .await
 }
@@ -313,6 +323,7 @@ async fn pre_submit_refusals_write_nothing() {
         op_id(0x46),
         &|found| Some(format!("'{}', not 'builder'", found.name)),
         None,
+        None,
     )
     .await;
     assert!(
@@ -325,6 +336,7 @@ async fn pre_submit_refusals_write_nothing() {
         &"x".repeat(MAX_PROMPT_BYTES + 1),
         op_id(0x48),
         &always_ok,
+        None,
         None,
     )
     .await;
@@ -422,6 +434,7 @@ async fn a_send_keys_resource_exhausted_retry_reuses_the_same_operation_id() {
         op_id(0x4d),
         events,
         &always_ok,
+        None,
         None,
     )
     .await

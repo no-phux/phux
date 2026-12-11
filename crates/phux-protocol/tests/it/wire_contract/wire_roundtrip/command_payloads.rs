@@ -24,6 +24,7 @@ fn command_apply_input_round_trips_and_rejects_malformed_payloads() {
                     data: b"hello".to_vec(),
                 }),
             ],
+            quiet_ms: None,
         },
     };
     let mut encoded = BytesMut::new();
@@ -96,12 +97,38 @@ fn command_apply_input_round_trips_and_rejects_malformed_payloads() {
                 trust: PasteTrust::Trusted,
                 data: vec![b'x'; MAX_APPLY_INPUT_COMMAND_BODY],
             })],
+            quiet_ms: None,
         },
     };
     assert_eq!(
         crate::common::decode_err(&oversized),
         DecodeError::ApplyInputLimitExceeded
     );
+}
+
+/// `quiet_ms` is a trailing `u32` written only when set, so a batch without
+/// it keeps the older encoding byte for byte.
+#[test]
+fn command_apply_input_quiet_ms_is_a_trailing_u32() {
+    let apply = |quiet_ms| FrameKind::Command {
+        request_id: 9,
+        command: Command::ApplyInput {
+            operation_id: InputOperationId::new([0x5b; 16]).unwrap(),
+            terminal_id: ResourceId::local(5),
+            events: vec![InputEvent::Focus(FocusEvent::Gained)],
+            quiet_ms,
+        },
+    };
+    let encode = |frame: &FrameKind| {
+        let mut encoded = BytesMut::new();
+        frame.encode(&mut encoded);
+        encoded.to_vec()
+    };
+    let gated = apply(Some(2_000));
+    assert_round_trip(&gated);
+    let (plain, gated) = (encode(&apply(None)), encode(&gated));
+    assert_eq!(gated.len(), plain.len() + 4);
+    assert_eq!(&gated[gated.len() - 4..], &2_000_u32.to_be_bytes());
 }
 
 #[test]

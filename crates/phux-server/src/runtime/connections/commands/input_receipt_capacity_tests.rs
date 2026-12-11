@@ -58,6 +58,7 @@ async fn receipt_refusal_precedes_operation_cache_admission() {
                 operation_id,
                 terminal_id: WireResourceId::local(1),
                 events: vec![paste(b"original")],
+                quiet_ms: None,
             },
             std::time::Instant::now(),
         )
@@ -82,6 +83,7 @@ async fn receipt_refusal_precedes_operation_cache_admission() {
                 operation_id,
                 WireResourceId::local(2),
                 vec![paste(b"replacement")],
+                None,
             )
             .await;
         assert_eq!(
@@ -116,6 +118,7 @@ async fn aborted_blocked_receipt_releases_completion_capacity() {
             InputOperationId::new([0x45; 16]).unwrap(),
             WireResourceId::local(1),
             vec![],
+            None,
         );
         let mut receipts = JoinSet::new();
         spawn_input_receipt(

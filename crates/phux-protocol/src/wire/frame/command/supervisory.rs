@@ -114,6 +114,12 @@ macro_rules! supervisory_commands {
         terminal_id: ResourceId,
         /// Ordered structured input events.
         events: Vec<InputEvent>,
+        /// Write only if no attached client has typed into the Terminal for
+        /// this many milliseconds and no typed line is left unsubmitted, else
+        /// refuse `PRECONDITION_FAILED` with nothing written. Trailing `u32`,
+        /// absent when `None`; gated on `features_ext2.QUIET_INPUT`, since an
+        /// older server ignores it and writes at once.
+        quiet_ms: Option<u32>,
     },
     /// Terminate every Terminal in `ids` in one acquisition of the server's
     /// state lock, so no command observes a half-killed group.

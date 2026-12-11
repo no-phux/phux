@@ -284,6 +284,7 @@ mod tests {
             operation_id: phux_protocol::InputOperationId::new([3; 16]).expect("non-zero"),
             terminal_id: phux_protocol::ids::ResourceId::local(8),
             events: Vec::new(),
+            quiet_ms: None,
         };
         for command in [&signal, &batch, &apply] {
             let key = fenced_key(command).expect("keyed");
@@ -343,6 +344,7 @@ mod tests {
             operation_id: op,
             terminal_id: phux_protocol::ids::ResourceId::local(1),
             events: Vec::new(),
+            quiet_ms: None,
         };
         let kill = Command::KillResource {
             terminal_id: phux_protocol::ids::ResourceId::local(1),

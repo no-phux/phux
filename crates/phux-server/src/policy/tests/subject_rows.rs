@@ -314,6 +314,7 @@ fn rows(world: &mut World) -> Vec<Row> {
                 operation_id: InputOperationId::new([2; 16]).unwrap(),
                 terminal_id: t.clone(),
                 events: vec![focus],
+                quiet_ms: None,
             }),
             "input",
         ),

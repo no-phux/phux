@@ -190,6 +190,7 @@ async fn assert_inert(h: &mut Harness, pane: &ResourceId, info: &ResourceInfo) {
             operation_id: InputOperationId::new([7; 16]).unwrap(),
             terminal_id: pane.clone(),
             events: vec![key()],
+            quiet_ms: None,
         })
         .await;
     assert_command_error(&applied, ErrorCode::InputNotWritten);

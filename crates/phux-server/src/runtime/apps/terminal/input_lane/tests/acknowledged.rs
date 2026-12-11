@@ -20,6 +20,7 @@ async fn owned_receipts_admit_other_input_before_first_completion() {
             operation_id(25),
             other.wire.clone(),
             vec![ev(b"other")],
+            None,
         );
         complete(
             next_write(&mut other.writer_rx).await,
@@ -120,6 +121,7 @@ async fn acknowledged_queue_full_rejects_without_leaking_reservation() {
             operation_id(17),
             terminal.clone(),
             vec![ev(b"ack")],
+            None,
         )
         .await;
     assert_eq!(code(&result), Some(ErrorCode::ResourceExhausted));

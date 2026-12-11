@@ -121,6 +121,7 @@ impl InputReplayJournal {
                     operation_id: op.operation_id,
                     terminal_id: op.terminal_id.clone(),
                     events: op.events.clone(),
+                    quiet_ms: None,
                 },
             });
             ctx.in_flight.insert(

@@ -279,6 +279,7 @@ mod tests {
                 operation_id: mint_input_operation_id(),
                 terminal_id: ResourceId::local(u32::MAX),
                 events,
+                quiet_ms: None,
             },
         })
     }
@@ -362,6 +363,7 @@ mod tests {
                     operation_id: mint_input_operation_id(),
                     terminal_id: satellite.clone(),
                     events,
+                    quiet_ms: None,
                 },
             });
             assert!(command_body_len(&frame) <= MAX_APPLY_INPUT_COMMAND_BODY);

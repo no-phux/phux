@@ -85,6 +85,21 @@ pub const fn route_input(terminal_id: ResourceId, event: InputEvent) -> Command 
     Command::RouteInput { terminal_id, event }
 }
 
+/// An `APPLY_INPUT` of `events` with no quiet gate.
+#[must_use]
+pub const fn apply_input(
+    operation_id: phux_protocol::ids::InputOperationId,
+    terminal_id: ResourceId,
+    events: Vec<InputEvent>,
+) -> Command {
+    Command::ApplyInput {
+        operation_id,
+        terminal_id,
+        events,
+        quiet_ms: None,
+    }
+}
+
 /// `KILL_RESOURCES` of `ids` with no operation id.
 #[must_use]
 pub const fn kill_all(ids: Vec<ResourceId>) -> Command {

@@ -144,7 +144,7 @@ async fn route_keys_counted(
     // ROUTE_INPUT, which another client can interleave; chunk it if that bites.
     if acknowledged
         && phux_client_core::input_replay::validate_apply_input_batch(&events).is_ok()
-        && let Some(applied) = apply_whole(conn, pane, events.clone()).await
+        && let Some(applied) = apply_whole(conn, pane, events.clone(), None).await
     {
         return applied.map(|()| total).map_err(|error| SendFailure {
             delivered: if matches!(error, Applied::Unknown(_)) {
@@ -167,10 +167,101 @@ async fn route_keys_counted(
     Ok(total)
 }
 
+/// How long `--when-quiet` holds input when no `--timeout` is given.
+pub const DEFAULT_QUIET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How often a [`send_when_quiet`] asks again while someone types.
+const QUIET_POLL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// How a [`send_when_quiet`] ended without failing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuietSend {
+    /// Written whole; this many input events.
+    Sent(usize),
+    /// Someone kept typing until the timeout; nothing was written.
+    TimedOut,
+    /// The server lacks `QUIET_INPUT`; nothing was sent.
+    ServerTooOld,
+}
+
+/// [`send_counted`], held until nobody is typing into `pane`.
+///
+/// One `APPLY_INPUT` the server writes only once no attached client has
+/// typed into `pane` for `quiet` and no typed line is pending, asked again
+/// until `timeout`. Never falls back to `ROUTE_INPUT`:
+/// a satellite without `QUIET_INPUT`, or a batch over the `APPLY_INPUT`
+/// caps, is refused with nothing sent.
+///
+/// # Errors
+///
+/// A [`SendFailure`]; `delivered` is the batch's size only when its delivery
+/// is unknown.
+pub async fn send_when_quiet(
+    socket: &Path,
+    pane: &ResourceId,
+    keys: &[String],
+    quiet: std::time::Duration,
+    timeout: std::time::Duration,
+) -> Result<QuietSend, SendFailure> {
+    let refused = |message: &str| SendFailure {
+        delivered: 0,
+        error: AttachError::Refused(message.to_owned()),
+    };
+    let mut conn = Connection::connect(socket)
+        .await
+        .map_err(|error| SendFailure {
+            delivered: 0,
+            error,
+        })?;
+    if !conn
+        .server_features_ext2()
+        .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
+    {
+        return Ok(QuietSend::ServerTooOld);
+    }
+    let events = events_for(keys);
+    let total = events.len();
+    if phux_client_core::input_replay::validate_apply_input_batch(&events).is_err() {
+        return Err(refused(
+            "too much input for one quiet-gated send; nothing was sent",
+        ));
+    }
+    let quiet_ms = u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX);
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        match apply_whole(&mut conn, pane, events.clone(), Some(quiet_ms)).await {
+            Some(Ok(())) => return Ok(QuietSend::Sent(total)),
+            Some(Err(Applied::NotQuiet)) => {}
+            Some(Err(error)) => {
+                return Err(SendFailure {
+                    delivered: if matches!(error, Applied::Unknown(_)) {
+                        total
+                    } else {
+                        0
+                    },
+                    error: error.into_attach(),
+                });
+            }
+            None => {
+                return Err(refused(
+                    "the pane's server cannot take this send; nothing was sent",
+                ));
+            }
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Ok(QuietSend::TimedOut);
+        }
+        tokio::time::sleep(QUIET_POLL.min(deadline - now)).await;
+    }
+}
+
 /// Why one whole-batch `APPLY_INPUT` failed.
 enum Applied {
     /// Nothing was written.
     NotWritten(AttachError),
+    /// Nothing was written: someone is typing into the pane.
+    NotQuiet,
     /// Some, all, or none of the batch may have reached the pane.
     Unknown(String),
 }
@@ -179,6 +270,7 @@ impl Applied {
     fn into_attach(self) -> AttachError {
         match self {
             Self::NotWritten(error) => error,
+            Self::NotQuiet => AttachError::Refused("someone is typing into the pane".to_owned()),
             Self::Unknown(message) => AttachError::Refused(message),
         }
     }
@@ -191,6 +283,7 @@ async fn apply_whole(
     conn: &mut Connection,
     pane: &ResourceId,
     events: Vec<InputEvent>,
+    quiet_ms: Option<u32>,
 ) -> Option<Result<(), Applied>> {
     let operation_id = InputOperationId::new(uuid::Uuid::new_v4().into_bytes())?;
     let mut delays = backoff_schedule(&operation_id).into_iter();
@@ -199,6 +292,7 @@ async fn apply_whole(
             operation_id,
             terminal_id: pane.clone(),
             events: events.clone(),
+            quiet_ms,
         };
         // Id 1 may have been a preceding GET_STATE on this connection; a
         // retry follows a completed round trip, so id 2 is free again.
@@ -225,6 +319,7 @@ async fn apply_whole(
             });
         };
         match classify(&result) {
+            ApplyVerdict::Refused(Refusal::NotQuiet(_)) => return Some(Err(Applied::NotQuiet)),
             ApplyVerdict::Busy(_) => {
                 if let Some(delay) = delays.next() {
                     tokio::time::sleep(delay).await;

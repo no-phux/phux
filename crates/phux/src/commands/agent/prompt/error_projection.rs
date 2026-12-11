@@ -15,6 +15,8 @@ pub(crate) const fn refusal_code(refusal: &Refusal) -> &'static str {
         Refusal::UnsafePaste(_) => codes::UNSAFE_PASTE,
         Refusal::InvalidBatch(_) => codes::INVALID_INPUT_BATCH,
         Refusal::PermissionDenied(_) => codes::PERMISSION_DENIED,
+        Refusal::QuietUnsupported => codes::SERVER_TOO_OLD,
+        Refusal::NotQuiet(_) => codes::TIMED_OUT,
     }
 }
 
@@ -118,10 +120,10 @@ fn failure_details(
             "delivery is unknown: read the pane before resending, and run `phux doctor`",
         ),
     };
-    let exit = if matches!(err, PromptError::Refused(_)) {
-        crate::exit_codes::EXIT_USAGE
-    } else {
-        crate::exit_codes::EXIT_FAILURE
+    let exit = match err {
+        PromptError::Refused(Refusal::NotQuiet(_)) => crate::exit_codes::EXIT_WAIT_TIMEOUT,
+        PromptError::Refused(_) => crate::exit_codes::EXIT_USAGE,
+        _ => crate::exit_codes::EXIT_FAILURE,
     };
     let Some(fallback) = verb.recovery_operation else {
         return json_err::Refusal::from_error(error, exit);
@@ -185,6 +187,8 @@ fn remedy_for(refusal: &Refusal) -> String {
             "nothing was written; please report this"
         }
         Refusal::PermissionDenied(_) => "this client is not permitted to write to that pane",
+        Refusal::QuietUnsupported => "upgrade the server, or send without --when-quiet",
+        Refusal::NotQuiet(_) => "nothing reached the pane: re-run once nobody is typing in it",
     };
     remedy.to_owned()
 }

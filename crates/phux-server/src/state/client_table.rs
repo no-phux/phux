@@ -78,6 +78,9 @@ pub(crate) struct ClientTable {
     /// The connection that last typed into each Terminal, as published
     /// under `phux.controller/v1`. Cleared by `forget_connection`.
     pub(super) controllers: HashMap<WireResourceId, ClientId>,
+    /// When an attached client last typed into each Terminal, for
+    /// `APPLY_INPUT.quiet_ms`. Cleared with [`Self::controllers`].
+    pub(super) typing: HashMap<WireResourceId, super::controller::Typing>,
     /// Terminals each connection subscribed as `VIEWER` (ADR-0127), by wire
     /// id. Cleared by `forget_connection`, a `PRIMARY` attach, or reaping.
     pub(super) viewers: HashMap<ClientId, HashSet<WireResourceId>>,
@@ -112,6 +115,7 @@ impl ClientTable {
             client_names: HashMap::new(),
             client_platforms: HashMap::new(),
             controllers: HashMap::new(),
+            typing: HashMap::new(),
             viewers: HashMap::new(),
             next_subscription_epoch: 0,
         }
