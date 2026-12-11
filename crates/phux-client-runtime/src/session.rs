@@ -112,8 +112,10 @@ impl Session {
     ///
     /// Transport failures, or a dial that outlasts its bound
     /// ([`SessionError::Unreachable`]).
-    pub async fn dial(dial: &Dial) -> Result<Self, SessionError> {
-        Self::dial_within(dial, DIAL_TIMEOUT).await
+    // Not an `async fn`: one more layer over an iroh dial's future takes
+    // its callers' `Send` checks past the compiler's recursion limit.
+    pub fn dial(dial: &Dial) -> impl Future<Output = Result<Self, SessionError>> + '_ {
+        Self::dial_within(dial, DIAL_TIMEOUT)
     }
 
     /// [`Self::dial`] bounded by `bound`.
