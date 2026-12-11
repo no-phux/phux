@@ -332,11 +332,8 @@ pub(crate) enum AgentAction {
         #[usage(flatten)]
         flags: UsageFlags,
     },
-    /// Show each pane's agent work: tasks finished and time spent working
-    ///
-    /// Prints the `phux.agent-stats/v1` document. `--publish` records the
-    /// hook event in the environment, then writes that Global key; the
-    /// agent-stats plugin runs it from its hooks.
+    /// Compatibility entry point for the agent-stats plugin.
+    #[usage(hide)]
     Stats {
         /// Record the hook event and write the key.
         #[usage(long)]

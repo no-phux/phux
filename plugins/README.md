@@ -12,8 +12,8 @@ the server. The [starter distro](../distros/starter/README.md) enables this set:
 [nvim](./nvim/README.md) is first-party too, but the starter does not enable it:
 one Neovim behind many panes, with `:split` opening a real pane. Install it
 with `phux plugin install no-phux/phux/plugins/nvim`. Nor does it enable
-[agent-stats](./agent-stats/README.md): tasks finished and time worked per
-agent, published for every client. Or [agent-panes](./agent-panes/README.md):
+[agent-stats](./agent-stats/README.md), an opt-in built-in for tasks finished
+and time worked per agent. Or [agent-panes](./agent-panes/README.md):
 a sidecar beside each coding agent and a crab pond of every agent in the
 session.
 

@@ -10,9 +10,22 @@ use std::time::Duration;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::hermetic::{phux, prepare_dirs, start_server};
+use crate::hermetic::{json_doc, phux_with, prepare_dirs, start_server};
 
 const DEADLINE: Duration = Duration::from_secs(30);
+const ID: &str = "com.phux.agent-stats";
+
+fn phux(dir: &Path, args: &[&str]) -> std::process::Output {
+    phux_with(
+        dir,
+        args,
+        b"",
+        &[
+            ("XDG_DATA_HOME", dir.join("data").to_str().unwrap()),
+            ("PHUX_BIN", crate::runner::phux_bin()),
+        ],
+    )
+}
 
 fn stored(socket: &Path) -> Option<Value> {
     let runtime = crate::common::runtime();
@@ -34,59 +47,75 @@ fn until<T>(what: &str, ready: impl FnMut() -> Option<T>) -> T {
     common::until(DEADLINE, ready).unwrap_or_else(|| panic!("never: {what}"))
 }
 
-#[test]
-#[ignore = "spawns a real server; runs in the e2e lane"]
-fn plugin_hooks_count_work_and_prune_exited_panes() {
-    let dir = TempDir::new().expect("tempdir");
-    prepare_dirs(dir.path());
-    let manifest = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("the test runner sets CARGO_MANIFEST_DIR"),
-    )
-    .join("../../plugins/agent-stats/phux-plugin.toml")
-    .canonicalize()
-    .unwrap();
+fn set_builtin(dir: &Path, enabled: bool) {
     std::fs::write(
-        dir.path().join("config/phux/config.toml"),
-        format!(
-            "plugins = [{{ manifest = {:?} }}]\n",
-            manifest.display().to_string()
-        ),
+        dir.join("config/phux/config.toml"),
+        format!("[builtin-plugins]\nagent-stats = {enabled}\n"),
     )
     .unwrap();
-    let socket = dir.path().join("s.sock");
-    let sock = socket.to_str().expect("utf-8 path");
-    let _server = start_server(dir.path(), &[], &[("PHUX_BIN", crate::runner::phux_bin())]);
+}
+
+fn start(dir: &Path) -> crate::hermetic::Server {
+    start_server(
+        dir,
+        &[],
+        &[
+            ("PHUX_BIN", crate::runner::phux_bin()),
+            ("XDG_DATA_HOME", dir.join("data").to_str().unwrap()),
+        ],
+    )
+}
+
+fn create_pane(dir: &Path, sock: &str) -> String {
     let created: Value = until("a pane", || {
         let out = phux(
-            dir.path(),
+            dir,
             &[
-                "--socket", sock, "new", "--json", "-s", "a", "--", "/bin/sh", "-c", "sleep 6",
+                "--socket", sock, "new", "--json", "-s", "a", "--", "/bin/sh", "-c", "sleep 60",
             ],
         );
         out.status
             .success()
             .then(|| serde_json::from_slice(&out.stdout).unwrap())
     });
-    let id = created["terminal_id"]
+    created["terminal_id"]
         .as_u64()
         .expect("terminal id")
-        .to_string();
+        .to_string()
+}
+
+fn set_state(dir: &Path, sock: &str, pane: &str, state: &str) {
+    let out = phux(
+        dir,
+        &[
+            "--socket", sock, "agent", "set", "--name", "fox", "--kind", "claude", "--state",
+            state, pane,
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+#[ignore = "spawns a real server; runs in the e2e lane"]
+fn plugin_hooks_count_work_and_prune_exited_panes() {
+    let dir = TempDir::new().expect("tempdir");
+    prepare_dirs(dir.path());
+    set_builtin(dir.path(), true);
+    let _server = start(dir.path());
+    let socket = dir.path().join("s.sock");
+    let sock = socket.to_str().expect("utf-8 path");
+    let id = create_pane(dir.path(), sock);
     let pane = format!("@{id}");
-    for state in ["working", "done"] {
-        let out = phux(
-            dir.path(),
-            &[
-                "--socket", sock, "agent", "set", "--name", "fox", "--kind", "claude", "--state",
-                state, &pane,
-            ],
-        );
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        std::thread::sleep(Duration::from_millis(1100));
-    }
+    set_state(dir.path(), sock, &pane, "working");
+    until("the plugin recording work", || {
+        stored(&socket).filter(|doc| doc["agents"].get(&id).is_some())
+    });
+    std::thread::sleep(Duration::from_millis(1100));
+    set_state(dir.path(), sock, &pane, "done");
     let doc = until("the finished task", || {
         stored(&socket).filter(|doc| doc["agents"][&id]["turns"] == 1)
     });
@@ -99,7 +128,61 @@ fn plugin_hooks_count_work_and_prune_exited_panes() {
     assert!(agent["working_s"].as_i64().unwrap() >= 1, "{doc}");
     assert!(agent["first_seen_ms"].as_i64().unwrap() <= agent["updated_ms"].as_i64().unwrap());
 
+    let legacy = phux(dir.path(), &["--socket", sock, "agent", "stats"]);
+    assert!(
+        legacy.status.success(),
+        "{}",
+        String::from_utf8_lossy(&legacy.stderr)
+    );
+    assert_eq!(json_doc(&legacy), doc);
+    let killed = phux(dir.path(), &["--socket", sock, "kill", "--yes", &pane]);
+    assert!(
+        killed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&killed.stderr)
+    );
+
     until("the exited pane is forgotten", || {
         stored(&socket).filter(|doc| doc["agents"].get(&id).is_none())
     });
+}
+
+#[test]
+#[ignore = "spawns real servers; runs in the e2e lane"]
+fn switching_off_bundled_agent_stats_removes_the_collector() {
+    let dir = TempDir::new().expect("tempdir");
+    prepare_dirs(dir.path());
+    let toggled = phux(dir.path(), &["plugin", "enable", "agent-stats"]);
+    assert!(
+        toggled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&toggled.stderr)
+    );
+    let listed = phux(dir.path(), &["plugin", "list", "--json"]);
+    assert_eq!(json_doc(&listed)["plugins"][0]["id"], ID);
+    let show = phux(dir.path(), &["config", "run", ID, "show"]);
+    assert!(
+        show.status.success(),
+        "{}",
+        String::from_utf8_lossy(&show.stderr)
+    );
+    assert_eq!(json_doc(&show), serde_json::json!({"agents": {}, "v": 1}));
+
+    set_builtin(dir.path(), false);
+    let _server = start(dir.path());
+    let socket = dir.path().join("s.sock");
+    let sock = socket.to_str().unwrap();
+    let id = create_pane(dir.path(), sock);
+    let pane = format!("@{id}");
+    set_state(dir.path(), sock, &pane, "working");
+    set_state(dir.path(), sock, &pane, "done");
+
+    let listed = phux(dir.path(), &["plugin", "list", "--json"]);
+    assert_eq!(json_doc(&listed)["plugins"], serde_json::json!([]));
+    assert!(
+        !phux(dir.path(), &["config", "run", ID, "show"])
+            .status
+            .success()
+    );
+    assert!(stored(&socket).is_none());
 }

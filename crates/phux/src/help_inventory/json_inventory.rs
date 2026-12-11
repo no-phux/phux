@@ -47,7 +47,6 @@ const ALWAYS_JSON: &[&str] = &[
     "phux agent question-receipt",
     "phux agent questions",
     "phux agent respond-question",
-    "phux agent stats",
     "phux api call",
     "phux api describe",
     "phux api list",

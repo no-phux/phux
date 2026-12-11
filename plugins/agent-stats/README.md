@@ -2,36 +2,34 @@
 
 Publishes how much work each pane's agent has done as the
 `phux.agent-stats/v1` Global metadata key, so every client (the phone, the
-desktop, a script) can size an agent by what it has finished. It reads only
-phux's own agent states: no files, no network.
+desktop, a script) can use an agent's task count and time worked. It reads
+phux's own agent states and stores tallies locally.
 
-- `record-agent-state` runs `phux agent stats --publish` on every
-  `agent-state-changed` hook and counts the change.
-- `prune-on-exit` runs it on `pane-exit` and forgets that pane.
+- `record-agent-state` counts `agent-state-changed` events.
+- `prune-on-exit` forgets a pane when it exits.
 - `publish-on-attach` runs it on `client-attached` and republishes.
-- `show` (palette: `plugin: Show agent stats`) prints the document.
+- `show` prints the default local socket's document from the palette or through
+  `phux config run com.phux.agent-stats show`.
 
-Each run updates a small state file under the profile's state directory
-(`agent-stats/`, one file per server socket) under an exclusive lock, then
-writes the key while still holding it, so concurrent hooks never lose a
-count or publish an older document over a newer one.
+Each run updates one file per server socket in `PHUX_PLUGIN_STATE` and
+writes the key while still holding the lock, so concurrent hooks cannot
+overwrite a newer document. Existing tallies are read from the profile's
+old `agent-stats/` directory until the plugin saves its first update.
 
 ## Turning it on
 
-Add the manifest to your `config.toml`, from a phux source checkout:
+The plugin ships with phux. To start collecting, add this to `config.toml`:
 
 ```toml
-plugins = [
-  { manifest = "/path/to/phux/plugins/agent-stats/phux-plugin.toml" },
-]
+[builtin-plugins]
+agent-stats = true
 ```
 
-Or install it: `phux plugin install no-phux/phux/plugins/agent-stats`. The
-server reads plugin hooks at start, so it takes effect at its next start or
-upgrade. Set `PHUX_BIN` to run a phux other than the one on `PATH`; without
-it, a server whose `PATH` lacks phux (one started by launchd or systemd) falls
-back to `~/.local/bin`, `~/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and
-`/opt/phux/bin`.
+Set `agent-stats = false` to stop collecting from the bundled plugin, or
+use `phux plugin enable agent-stats` and `phux plugin disable agent-stats`
+to update the setting. If you already list a copy under `[[plugins]]`, that
+entry takes precedence. Existing scripts and installed hooks can still use
+the `agent stats` subcommand and its `--publish` flag.
 
 ## Contract
 

@@ -1,7 +1,7 @@
 id = "com.phux.agent-stats"
 name = "phux Agent Stats"
-version = "0.1.0"
-min_phux_version = "0.125.1"
+version = "0.2.0"
+min_phux_version = "0.178.0"
 description = "Publishes how much work each pane's agent has done (tasks finished, time spent working) as the phux.agent-stats/v1 Global metadata key every client can read."
 platforms = ["linux", "macos"]
 
@@ -22,3 +22,9 @@ id = "publish-on-attach"
 title = "Publish agent stats when a client attaches"
 on = "client-attached"
 command = ["sh", "scripts/publish.sh"]
+
+[[actions]]
+id = "show"
+title = "Show agent stats"
+contexts = ["workspace"]
+command = ["sh", "-c", 'exec sh "$PHUX_PLUGIN_ROOT/scripts/publish.sh" show']

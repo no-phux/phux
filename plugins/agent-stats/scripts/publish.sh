@@ -1,6 +1,6 @@
-# shellcheck shell=sh
-# Record the hook event in the environment ($PHUX_EVENT and its keys) and
-# write phux.agent-stats/v1 on the server that fired the hook ($PHUX_SOCKET).
+#!/bin/sh
+# Hooks publish on the server that fired them. The show action only reads
+# the state file for the local profile's default socket.
 set -eu
 
 phux_bin=${PHUX_BIN:-}
@@ -12,7 +12,11 @@ if [ -z "$phux_bin" ]; then
     done
 fi
 phux_bin=${phux_bin:-phux}
-if [ -n "${PHUX_SOCKET:-}" ]; then
-    exec "$phux_bin" --socket "$PHUX_SOCKET" agent stats --publish
+if [ "${1:-}" = show ]; then
+    unset PHUX_SOCKET
+    exec "$phux_bin" agent-stats-worker
 fi
-exec "$phux_bin" agent stats --publish
+if [ -n "${PHUX_SOCKET:-}" ]; then
+    exec "$phux_bin" --socket "$PHUX_SOCKET" agent-stats-worker --publish
+fi
+exec "$phux_bin" agent-stats-worker --publish

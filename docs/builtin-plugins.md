@@ -21,6 +21,7 @@ phux plugin disable continuum    # writes continuum = false (the plugin id works
 
 | Name | Default | Plugin |
 | --- | --- | --- |
+| `agent-stats` | off | [agent-stats](../plugins/agent-stats/README.md) |
 | `agent-tools` | off | [agent-tools](../plugins/agent-tools/README.md) |
 | `continuum` | off | [continuum](../plugins/continuum/README.md) |
 | `usage` | off | [usage](../plugins/usage/README.md) |

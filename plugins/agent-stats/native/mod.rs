@@ -1,15 +1,11 @@
-//! `phux agent stats`: how much work each pane's agent has done (tasks
-//! finished, time spent working), and with `--publish` the
-//! `phux.agent-stats/v1` Global metadata key the agent-stats plugin keeps
-//! current from its hooks. Every hook run is a fresh process, so the running
-//! tallies live in a state file under the profile's state directory, one per
-//! server socket, rewritten under an exclusive lock.
+//! Native worker for the agent-stats plugin. Each hook is a fresh process.
+//! Tallies live in the plugin's state directory, one file per server socket,
+//! rewritten under an exclusive lock.
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use phux_client::attach::AttachError;
 use phux_client::global_metadata::{self, WriteError};
@@ -20,7 +16,8 @@ use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::server_target::ServerTarget;
 
 /// The Global key the document is published under.
-pub(crate) const STATS_KEY: &str = "phux.agent-stats/v1";
+const STATS_KEY: &str = "phux.agent-stats/v1";
+const PLUGIN_ID: &str = "com.phux.agent-stats";
 /// Keep at most this many agents, the most recently updated.
 const MAX_AGENTS: usize = 128;
 /// The largest document written; the server floor for a value is 4 KiB but
@@ -218,13 +215,8 @@ impl Store {
     /// Lock `dir` and read the state for `socket`. Waits for another run:
     /// each holds the lock for milliseconds, and the server kills a stuck
     /// one after 30 seconds, which releases it.
-    fn open(dir: &Path, socket: &Path) -> std::io::Result<(Self, State)> {
-        std::fs::create_dir_all(dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        }
+    fn open(dir: &Path, socket: &Path) -> std::io::Result<Self> {
+        phux_plugin::paths::create_state_dir(dir)?;
         let lock = File::options()
             .create(true)
             .truncate(false)
@@ -236,12 +228,25 @@ impl Store {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect();
-        let path = dir.join(format!("{name}.json"));
-        let state = std::fs::read(&path)
+        Ok(Self {
+            path: dir.join(format!("{name}.json")),
+            _lock: lock,
+        })
+    }
+
+    fn load(&self, legacy_dir: &Path) -> State {
+        std::fs::read(&self.path)
+            .or_else(|err| {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    // Older releases saved the same format in the profile directory.
+                    std::fs::read(legacy_dir.join(self.path.file_name().unwrap_or_default()))
+                } else {
+                    Err(err)
+                }
+            })
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Ok((Self { path, _lock: lock }, state))
+            .unwrap_or_default()
     }
 
     /// Replace the state file atomically.
@@ -255,19 +260,22 @@ impl Store {
     }
 }
 
-/// `phux agent stats [--publish]`.
-///
 /// Prints the document for this server. `--publish` first records the hook
 /// event in the environment, then writes the key, all under the state lock
 /// so an older document never overwrites a newer one. A server without the
 /// key is a fresh start (terminal ids restart with the server), so the
 /// tallies reset.
-pub(crate) fn run_stats(publish: bool, socket: Option<PathBuf>) -> ExitCode {
-    let now_ms = now_ms();
+pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
+    let now_ms = crate::commands::unix_time_ms();
     let event = Event::from_env(|name| std::env::var(name).ok());
     let socket = socket.unwrap_or_else(default_socket_path);
-    let dir = phux_config::instance::state_dir().join("agent-stats");
-    let (store, mut state) = match Store::open(&dir, &socket) {
+    let dir = std::env::var_os("PHUX_PLUGIN_STATE")
+        .filter(|_| std::env::var("PHUX_PLUGIN_ID").as_deref() == Ok(PLUGIN_ID))
+        .map_or_else(
+            || phux_plugin::paths::default_plugin_state_dir(PLUGIN_ID),
+            PathBuf::from,
+        );
+    let store = match Store::open(&dir, &socket) {
         Ok(opened) => opened,
         Err(err) => {
             let err = CliError::new(
@@ -278,6 +286,8 @@ pub(crate) fn run_stats(publish: bool, socket: Option<PathBuf>) -> ExitCode {
             return json_err::emit(false, &err, 1);
         }
     };
+    let legacy_dir = phux_config::instance::state_dir().join("agent-stats");
+    let mut state = store.load(&legacy_dir);
     if !publish {
         outln!(
             "{}",
@@ -317,14 +327,6 @@ pub(crate) fn run_stats(publish: bool, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
-pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
-}
-
 /// Whether the server already holds the key.
 async fn read_published(target: &ServerTarget) -> Result<bool, AttachError> {
     let mut conn = target.connect().await?;
@@ -338,4 +340,4 @@ async fn write(target: &ServerTarget, value: Vec<u8>) -> Result<(), WriteError> 
 }
 
 #[cfg(test)]
-mod tests;
+mod test_agent_stats;

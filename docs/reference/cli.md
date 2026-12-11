@@ -149,8 +149,6 @@ Commands:
   show              Show inferred state for one pane
   start             Start an agent inside an existing shell pane, and return
                     when it is ready for input
-  stats             Show each pane's agent work: tasks finished and time spent
-                    working
   surface           Read, follow, and mirror a pane's pixel surface
   tree              Read, follow, and mirror a pane's accessibility tree
   uninstall-claude  Remove the claude-in-phux shim and shell activation
@@ -1237,26 +1235,6 @@ Flags:
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>        Colour: auto (default), always, never
-```
-
-## `phux agent stats`
-
-```text
-Show each pane's agent work: tasks finished and time spent working
-
-Prints the `phux.agent-stats/v1` document. `--publish` records the hook event in
-the environment, then writes that Global key; the agent-stats plugin runs it
-from its hooks.
-
-Usage: phux agent stats [--publish]
-
-Flags:
-      --publish        Record the hook event and write the key.
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent surface`

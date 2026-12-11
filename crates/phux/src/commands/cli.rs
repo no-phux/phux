@@ -49,6 +49,13 @@ use usage::Subcommands;
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum Command {
+    /// Run the bundled agent-stats plugin's native worker.
+    #[usage(hide)]
+    AgentStatsWorker {
+        #[usage(long)]
+        publish: bool,
+    },
+
     #[usage(help_heading = "Scripting", display_order = 147, surface = "extended")]
     RuntimeInfo(RuntimeInfoArgs),
     #[usage(alias = "a")]

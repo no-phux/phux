@@ -43,7 +43,7 @@ pub(crate) fn run_usage(
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    let now_ms = super::agent_stats::now_ms();
+    let now_ms = super::unix_time_ms();
     let dir = phux_config::instance::state_dir().join("usage");
     let opened = if publish {
         phux_usage::Store::try_open(&dir)

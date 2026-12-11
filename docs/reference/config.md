@@ -570,6 +570,7 @@ exclusive = true
 # ignored at load. A built-in whose plugin a `[[plugins]]` entry already
 # lists is not loaded twice; that entry wins.
 [builtin-plugins]
+agent-stats = false
 agent-tools = false
 continuum = false
 usage = false

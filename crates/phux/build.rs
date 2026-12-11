@@ -13,8 +13,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// Repo-relative directories compiled into the binary for `phux config distro`.
-const BUNDLED_UNITS: [&str; 4] = [
+const BUNDLED_UNITS: &[&str] = &[
     "distros/starter",
+    "plugins/agent-stats",
     "plugins/agent-tools",
     "plugins/continuum",
     "plugins/usage",

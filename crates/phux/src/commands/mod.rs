@@ -47,6 +47,7 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
 }
 
 pub(crate) mod agent;
+#[path = "../../../../plugins/agent-stats/native/mod.rs"]
 pub(crate) mod agent_stats;
 pub(crate) mod approvals;
 pub(crate) mod archive;
@@ -162,6 +163,14 @@ pub(crate) mod worktree;
 /// provide one. Keeping both halves on a single constant means
 /// "`phux` with no arguments after a fresh boot" Just Works.
 pub(crate) const DEFAULT_SESSION_NAME: &str = "default";
+
+pub(crate) fn unix_time_ms() -> i64 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+        .unwrap_or(0)
+}
 
 /// The verb's display name when the resolved (sub)command never dials a
 /// server socket, or `None` when it consumes the root `--socket` global.

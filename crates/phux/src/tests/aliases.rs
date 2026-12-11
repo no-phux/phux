@@ -77,8 +77,7 @@ fn completions_still_carry_socket() {
 fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
-    /// Internal machine and maintainer commands. None has a replacement
-    /// spelling to migrate to.
+    /// Internal machine, maintainer, and compatibility commands.
     const INTERNAL: &[&str] = &[
         // The refdocs generator: machine-only since it
         // shipped.
@@ -110,6 +109,9 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent hook-transcript",
         // Server-bootstrapped durable ACP guardian, never a human verb.
         "phux agent host",
+        // The bundled agent-stats hooks and previously installed copies.
+        "phux agent-stats-worker",
+        "phux agent stats",
         // The Claude Code `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
     ];

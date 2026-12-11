@@ -210,7 +210,8 @@ fn concurrent_runs_never_lose_a_task() {
         .map(|i| {
             let dir = dir.path().to_owned();
             std::thread::spawn(move || {
-                let (store, mut state) = Store::open(&dir, socket).unwrap();
+                let store = Store::open(&dir, socket).unwrap();
+                let mut state = store.load(&dir);
                 state.apply(state_event("1", Some("working"), "done"), i);
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 store.save(&state).unwrap();
@@ -220,7 +221,27 @@ fn concurrent_runs_never_lose_a_task() {
     for thread in threads {
         thread.join().unwrap();
     }
-    let (_store, state) = Store::open(dir.path(), socket).unwrap();
+    let store = Store::open(dir.path(), socket).unwrap();
+    let state = store.load(dir.path());
     assert_eq!(state.agents["1"].turns, 16, "every run saw the last save");
     assert!(dir.path().join("_tmp_phux_test_sock.json").is_file());
+}
+
+#[test]
+fn reads_existing_tallies_until_the_plugin_has_saved_its_own_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = dir.path().join("agent-stats");
+    let socket = Path::new("/tmp/phux.sock");
+    {
+        let store = Store::open(&legacy, socket).unwrap();
+        let mut state = State::default();
+        state.apply(state_event("1", Some("working"), "done"), 1);
+        store.save(&state).unwrap();
+    }
+    let store = Store::open(&dir.path().join("plugin-state"), socket).unwrap();
+    let mut state = store.load(&legacy);
+    assert_eq!(state.agents["1"].turns, 1);
+    state.apply(state_event("1", Some("working"), "done"), 2);
+    store.save(&state).unwrap();
+    assert_eq!(store.load(&legacy).agents["1"].turns, 2);
 }
