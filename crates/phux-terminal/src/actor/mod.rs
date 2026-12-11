@@ -38,6 +38,7 @@ use phux_resource::{ResourceCore, ResourceHandle, ResourceKind};
 /// Depth of the supervisory control mailbox.
 const CONTROL_MAILBOX: usize = 64;
 
+mod agent_start;
 mod ask_marker;
 mod canonical;
 mod construct;
@@ -231,6 +232,8 @@ pub struct TerminalActor {
     /// Grid-mutation flag for the detector's slower tick; distinct from
     /// `terminal_dirty_since_tick`, which `tick_emit` clears far more often.
     agent_dirty_since_detect: bool,
+    /// Where the current agent's output starts (`phux snapshot --since-agent`).
+    agent_start: Option<agent_start::AgentStart>,
     /// Last `phux-ask` title marker, an edge filter so a stable title does
     /// not report per chunk. Changes go out as
     /// [`AgentDetectEvent::AskSentinel`]; [`phux_agent_session::asked`] ranks them.

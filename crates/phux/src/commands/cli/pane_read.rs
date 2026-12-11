@@ -20,7 +20,12 @@ use usage::Args;
     example = "phux snapshot --scrollback @7",
     example = "phux snapshot --scrollback=40 work",
     example = "phux snapshot @7 --tail 40",
+    example = "phux snapshot --since-agent --tail 200 @7",
     example = "phux snapshot --json work:1.0"
+)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent CLI switch"
 )]
 pub(crate) struct SnapshotArgs {
     /// Target selector. Omit for the most-recently-focused session.
@@ -53,6 +58,12 @@ pub(crate) struct SnapshotArgs {
     /// `--cells`.
     #[usage(long, conflicts("--cells"))]
     pub(crate) unwrap: bool,
+
+    /// Read only what the pane printed after its current agent registered:
+    /// all of it, or what `--scrollback` or `--tail` bounds. Refused when no
+    /// agent is registered in the pane.
+    #[usage(long, conflicts("--rendered", "--format"))]
+    pub(crate) since_agent: bool,
 
     /// Emit the client's composited multi-pane view (layout, dividers,
     /// status bar) as dense structured cells. Unlike the default read this

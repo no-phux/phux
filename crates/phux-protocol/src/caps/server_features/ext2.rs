@@ -36,6 +36,10 @@ pub enum ServerFeatureExt2 {
     /// tab or session keeps running for a grace and can be put back. A
     /// client MUST see the bit first.
     UndoClose = 0x0000_0080,
+    /// The server answers `GET_SCREEN` with `GET_SCREEN_SINCE_AGENT`: only
+    /// what a pane printed after its current agent registered. A client
+    /// MUST see the bit first.
+    ScreenSinceAgent = 0x0000_0100,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -49,6 +53,7 @@ impl ServerFeatureExt2 {
             Self::AgentSessionEndpoint,
             Self::Clipboard,
             Self::UndoClose,
+            Self::ScreenSinceAgent,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -62,6 +67,7 @@ impl ServerFeatureExt2 {
             Self::AgentSessionEndpoint => "AGENT_SESSION_ENDPOINT",
             Self::Clipboard => "CLIPBOARD",
             Self::UndoClose => "UNDO_CLOSE",
+            Self::ScreenSinceAgent => "SCREEN_SINCE_AGENT",
         }
     }
     /// The wire mask, not a bit index.

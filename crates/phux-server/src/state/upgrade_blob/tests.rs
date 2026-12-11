@@ -340,7 +340,7 @@ async fn get_screen_title(state: &ServerState) -> Option<String> {
         .expect("send screen request");
     match rx.await.expect("screen reply") {
         ScreenReply::Projection(screen) => screen.title,
-        other @ ScreenReply::TooLarge { .. } => {
+        other @ (ScreenReply::TooLarge { .. } | ScreenReply::NoAgentStart) => {
             panic!("unexpected screen reply: {other:?}")
         }
     }

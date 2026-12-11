@@ -23,6 +23,9 @@ pub enum AgentParentRequest {
     /// detector's edge filter so it republishes once. No-op without a
     /// detector.
     RecordInvalidated,
+    /// An agent just started here: its output begins at the cursor
+    /// (`phux snapshot --since-agent`). No reply.
+    AgentStarted,
     /// Bind the producer channel of an `AgentSession` child just spawned
     /// here. No reply.
     BindSession {

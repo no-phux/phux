@@ -69,6 +69,12 @@ impl TerminalActor {
                 }
                 self.publish_program_status();
             }
+            AgentParentRequest::AgentStarted => {
+                let canonical = self.terminal.borrow();
+                self.agent_start = canonical
+                    .try_terminal()
+                    .and_then(crate::actor::agent_start::AgentStart::mark);
+            }
             AgentParentRequest::ReportStreamState { state, reply } => {
                 self.report_stream_state(state, reply);
             }
