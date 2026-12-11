@@ -86,8 +86,8 @@ pub struct WindowInfo {
     pub exited: Option<String>,
     /// Pre-resolved agent badge of the focused pane, painted before the name.
     pub badge: Option<WindowBadge>,
-    /// The strongest unseen mark among its panes (sidebar only); `None`
-    /// when every pane has been seen.
+    /// The strongest unseen mark among its panes; `None` when every pane
+    /// has been seen.
     pub unseen: Option<phux_protocol::wire::frame::PaneUnseen>,
     /// The ladder column the chrome draws in, so the tab's exit marker
     /// matches the sidebar's.

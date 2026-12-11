@@ -8,7 +8,7 @@ use phux_design::State;
 use phux_protocol::wire::frame::PaneUnseen;
 use ratatui::style::Color;
 
-use crate::render::chrome::{mark, state_color};
+use crate::render::chrome::{mark, state_color, unseen_mark};
 use crate::render::{clip_text, display_width};
 
 use super::compose::justify;
@@ -127,39 +127,15 @@ impl SidebarPainter {
         Some((format!(" {}{code}", mark(&self.theme, state)), style))
     }
 
-    /// A pane's unseen mark (`docs/scripting.md#unseen-marks`) as a row
-    /// suffix, strongest first: ` ✓` finished and ` •` bell in their tones,
-    /// ` ·` output faint. `None` with no mark, or a finish the row's `glyph`
-    /// already shows.
+    /// A pane's unseen mark as a row suffix (` ✓`, ` •`, ` ·`), through
+    /// the chrome's [`unseen_mark`]; `None` with no mark, or a finish the
+    /// row's `glyph` already shows.
     fn unseen_suffix(&self, unseen: Option<PaneUnseen>, glyph: &str) -> Option<(String, Style)> {
-        let ascii = self.theme.term.glyphs == crate::render::theme::Glyphs::Ascii;
-        let (text, style) = match unseen? {
-            PaneUnseen::Seen => return None,
-            PaneUnseen::Finished => {
-                let done = mark(&self.theme, State::Done);
-                if glyph == done {
-                    return None;
-                }
-                let mut style = Style::default().fg(state_color(&self.theme, State::Done));
-                if State::Done.mark().bold {
-                    style = style.add_modifier(Modifier::BOLD);
-                }
-                (done, style)
-            }
-            // A bell asks for you, as an ask does: the needs-you tone.
-            PaneUnseen::Bell => {
-                let bell = phux_design::tokens::STATUS
-                    .iter()
-                    .find(|m| m.state == "bell");
-                let text = bell.map_or("!", |m| if ascii { m.ascii } else { m.glyph });
-                (text, Style::default().fg(self.theme.attention))
-            }
-            // It printed, nothing more: a faint dot.
-            PaneUnseen::Output => (
-                if ascii { "." } else { "·" },
-                Style::default().fg(self.theme.dim),
-            ),
-        };
+        let (text, slot, bold) = unseen_mark(self.theme.term.glyphs, unseen?, glyph)?;
+        let mut style = Style::default().fg(self.theme.slot(slot).unwrap_or_default());
+        if bold {
+            style = style.add_modifier(Modifier::BOLD);
+        }
         Some((format!(" {text}"), style))
     }
 

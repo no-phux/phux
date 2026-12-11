@@ -370,4 +370,57 @@ fn the_error_line_rides_the_error_slot() {
     assert_eq!(buf[(0, 0)].fg, theme.surface);
 }
 
+/// A tab with a pane nobody saw carries the sidebar's mark one cell after
+/// its name, in the sidebar's ink: the bold check for a finish, the bell in
+/// the needs-you tone, a faint dot for output (`+ ! .` in ASCII). Seen, the
+/// tab paints as it did before.
+#[test]
+fn a_tab_shows_its_unseen_mark_until_seen() {
+    use crate::render::chrome::status_bar::widgets::WindowBadge;
+    use crate::render::theme::Glyphs::{Ascii, Unicode};
+    use phux_protocol::wire::frame::PaneUnseen;
+    let theme = Theme::default();
+    let mut p = windows_bar();
+    p.set_theme(&theme);
+    p.set_windows(wins(&[("bash", true), ("vim", false)]));
+    let plain = compose_main(&p);
+    let (done, bell, dim) = (theme.agent_done, theme.attention, theme.dim);
+    let rows = [
+        (PaneUnseen::Finished, Unicode, "✓", done, true),
+        (PaneUnseen::Bell, Unicode, "•", bell, false),
+        (PaneUnseen::Output, Unicode, "·", dim, false),
+        (PaneUnseen::Finished, Ascii, "+", done, true),
+        (PaneUnseen::Bell, Ascii, "!", bell, false),
+        (PaneUnseen::Output, Ascii, ".", dim, false),
+    ];
+    for (unseen, glyphs, glyph, fg, bold) in rows {
+        let mut marked = wins(&[("bash", true), ("vim", false)]);
+        marked[1].unseen = Some(unseen);
+        marked[1].glyphs = glyphs;
+        assert!(p.set_windows(marked));
+        let buf = compose_main(&p);
+        let row: String = (0..14).map(|x| buf[(x, 0)].symbol()).collect();
+        assert_eq!(row, format!("0:bash 1:vim {glyph}"), "{unseen:?}");
+        assert_eq!(buf[(13, 0)].fg, fg, "{unseen:?}");
+        assert_eq!(buf[(13, 0)].modifier.contains(Modifier::BOLD), bold);
+        paint(&mut p, BarInset::NONE, 40, 10, "main");
+        assert_eq!(p.window_hit_at(13), Some(1), "the mark selects its tab");
+
+        assert!(p.set_windows(wins(&[("bash", true), ("vim", false)])));
+        assert_eq!(compose_main(&p), plain, "seen clears {unseen:?}");
+    }
+
+    // A finish the tab's badge already shows is not said twice.
+    let mut done = wins(&[("bash", true), ("vim", false)]);
+    done[1].unseen = Some(PaneUnseen::Finished);
+    done[1].badge = Some(WindowBadge {
+        glyph: "✓".to_owned(),
+        style: CellStyle::default(),
+    });
+    p.set_windows(done);
+    let buf = compose_main(&p);
+    let row: String = (0..16).map(|x| buf[(x, 0)].symbol()).collect();
+    assert_eq!(row.trim_end(), "0:bash 1:✓ vim");
+}
+
 mod chips;
