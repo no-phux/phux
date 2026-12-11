@@ -1,4 +1,4 @@
-//! Retry scheduling: the widening ladder and its one HELLO_OK recovery.
+//! Retry scheduling: the widening ladder and its one `HELLO_OK` recovery.
 
 use super::*;
 #[test]
