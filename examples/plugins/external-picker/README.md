@@ -72,7 +72,7 @@ phux plugin disable com.phux.example.external-picker
 python3 examples/plugins/qualify.py
 ```
 
-See [plugins](../../../docs/plugins.md#portable-action-dialogue) for exact restore,
+See [plugins](../../../docs/plugin-dialogue.md) for exact restore,
 health/activation distinctions and supported surface availability. A valid install
 is not proof that a particular client supports the effects. Plugins run as your
 user, **not in a sandbox**; this example deliberately uses only captured effects.

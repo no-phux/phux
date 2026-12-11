@@ -18,4 +18,4 @@ phux plugin log --startup journal     # listening, #1 session created ...
 When the script exits with an error, or its process dies, the server starts
 it again after a delay that grows with each failure. A script that calls
 `rex.stop(0)` stays stopped.
-[Lua event scripts](../../../docs/plugins.md#lua-event-scripts) has the details.
+[Lua event scripts](../../../docs/lua.md#plugin-event-scripts) has the details.

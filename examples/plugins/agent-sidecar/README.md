@@ -84,7 +84,7 @@ phux plugin disable com.phux.example.agent-sidecar
 Disable retires contributions, invocations and supervised processes, not preferences.
 A retained heartbeat file alone is not health. Config intent, installed files,
 observed activation and process liveness remain separate facts. Exact lock restore
-and health availability are described in [plugins](../../../docs/plugins.md#portable-action-dialogue);
+and health availability are described in [plugins](../../../docs/plugin-dialogue.md);
 never substitute update/latest for restore.
 
 ## Qualification
