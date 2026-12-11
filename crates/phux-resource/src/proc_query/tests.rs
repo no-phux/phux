@@ -107,7 +107,7 @@ fn process_env_of_self_matches_std() {
 }
 
 /// A child's own environment is read, not this process's. Linux only:
-/// macOS hides the environment of platform binaries like `/bin/sleep`
+/// macOS hides the environment of platform binaries like `/bin/sh`
 /// (it answers an empty list), which a third-party program is not.
 #[cfg(target_os = "linux")]
 #[test]
@@ -117,8 +117,12 @@ fn process_env_reads_the_childs_environment() {
 
     // Wait for `execve` to finish before reading `/proc/<pid>/environ`,
     // otherwise a fast parent can observe the post-fork, pre-exec snapshot.
+    // After `ready` the shell blocks reading its stdin instead of exec'ing
+    // again: a second `execve` (`exec sleep`, or dash's implicit tail exec)
+    // leaves a window where `environ` reads back empty.
     let mut child = std::process::Command::new("/bin/sh")
-        .args(["-c", "echo ready; exec /bin/sleep 30"])
+        .args(["-c", "echo ready; read _"])
+        .stdin(Stdio::piped())
         .env_clear()
         .env("HOME", "/nonexistent/home")
         .env("XDG_STATE_HOME", "/nonexistent/state")
