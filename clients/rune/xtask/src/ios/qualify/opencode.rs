@@ -22,6 +22,7 @@ use super::lane::{Env, Lane, wait_until};
 
 mod bootstrap;
 mod events;
+pub(crate) mod failure;
 mod model;
 mod proof;
 mod readiness;
@@ -80,6 +81,36 @@ impl Fixture {
             .calls
             .lock()
             .map_or_else(|_| Vec::new(), |calls| calls.clone())
+    }
+
+    /// The completed calls, or the fact that the log cannot be trusted.
+    pub(crate) fn calls_checked(&self) -> Result<Vec<Call>, ()> {
+        self.stub
+            .calls
+            .lock()
+            .map(|calls| calls.clone())
+            .map_err(|_| ())
+    }
+
+    /// The call count only, for failure evidence (never a false zero).
+    pub(crate) fn call_count(&self) -> failure::ModelCalls {
+        failure::ModelCalls::read(Some(&self.stub.calls))
+    }
+
+    /// A fixture for counts only: no service child and no stub listener.
+    #[cfg(test)]
+    pub(crate) fn for_call_count(calls: std::sync::Arc<std::sync::Mutex<Vec<Call>>>) -> Self {
+        Self {
+            env: Env::new(),
+            service_url: String::new(),
+            service_pid: 0,
+            agent: String::new(),
+            native: String::new(),
+            terminal: String::new(),
+            service_json: PathBuf::new(),
+            service: Service { child: None },
+            stub: model::Stub::for_calls(calls),
+        }
     }
 
     /// Stop the exact foreground child this lane started, once.

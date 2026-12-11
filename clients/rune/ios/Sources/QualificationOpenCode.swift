@@ -35,6 +35,9 @@ final class QualificationOpenCode {
     private var sawQuestionReply = false
     private var firstSend: (frames: Int, time: Int64)?
     private var recordedFirstSendWarning = false
+    /// The host wall-clock millisecond this stage was recorded at, kept so a
+    /// later warning write never drops the stage's own entry time.
+    private var stageEnteredUnixMs: Int64 = 0
 
     init(agent: String, prompt: String, question: String,
          write: @escaping ([String: Any], String) throws -> Void) {
@@ -186,7 +189,10 @@ final class QualificationOpenCode {
     }
 
     private func record(_ stage: Step) {
-        var data: [String: Any] = ["schema": 1, "stage": stage.rawValue, "frames": frames]
+        let entered = Self.wallMilliseconds()
+        stageEnteredUnixMs = entered
+        var data: [String: Any] = ["schema": 1, "stage": stage.rawValue,
+                                   "frames": frames, "stage_entered_unix_ms": entered]
         if let firstSend { data["first_send_unix_ms"] = firstSend.time }
         try? write(data, "rune-opencode-stage.json")
     }
@@ -207,6 +213,7 @@ final class QualificationOpenCode {
         }
         recordedFirstSendWarning = true
         try? write(["schema": 1, "stage": Step.reply.rawValue, "frames": firstSend.frames,
+                    "stage_entered_unix_ms": stageEnteredUnixMs,
                     "first_send_unix_ms": firstSend.time, "first_send_warning": warning,
                     "warning_unix_ms": Self.wallMilliseconds()], "rune-opencode-stage.json")
     }

@@ -120,8 +120,15 @@ server, loopback model and simulator are owned by that run and cleaned up
 independently.
 
 The journey also sends a deterministic long-stream prompt and uses the real
-Stop control; the loopback stub must record an interrupted stream. Not yet
-proved: permission replies, attachments, lifecycle/resume, and
+Stop control; the loopback stub must record an interrupted stream. A failed
+journey may also write `opencode-failure-chronology.json`, explicit
+`UNVALIDATED` evidence never used as a pass/fail input: it records the strict
+90s receipt wait (`receipt_wait`), the app's signed first-send budget, and one
+snapshot of the last app stage and loopback call count before and after the
+failure screenshot. That makes late post-timeout progress visible instead of
+letting it read as a cause; it never changes the guards or the budget.
+`rune-opencode-stage.json` carries `stage_entered_unix_ms` for the same reason.
+Not yet proved: permission replies, attachments, lifecycle/resume, and
 installed-device behaviour. Those remain separate writer and qualification
 slices; native CI must pass before any iOS OpenCode support is called
 working.
