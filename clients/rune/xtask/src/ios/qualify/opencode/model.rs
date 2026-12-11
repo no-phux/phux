@@ -166,7 +166,10 @@ fn question_call() -> Value {
 }
 
 fn handle(mut stream: TcpStream, calls: &Arc<Mutex<Vec<Call>>>) {
+    // On BSD/macOS, accepted streams inherit `O_NONBLOCK` from the non-blocking listener.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let Ok((method, path, body)) = read_http(&stream) else {
         return;
     };
