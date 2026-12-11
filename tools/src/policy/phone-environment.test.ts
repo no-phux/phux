@@ -194,3 +194,56 @@ for (const installed of [false, true]) {
     expect(env["RUNE_PHONE_CONFIG"]).toEndWith("/private.json");
   });
 }
+
+test("newest_green intersects green ci.yml and rune-macos.yml push runs", () => {
+  const env = environment(
+    false,
+    `
+git() { echo "https://github.com/no-phux/phux.git"; }
+gh() {
+    if [[ "$*" == *"ci.yml"* ]]; then
+        printf '[{"headSha":"tip-pending-mac","conclusion":"success"},{"headSha":"tip-failed-mac","conclusion":"success"},{"headSha":"qualified-sha","conclusion":"success"}]'
+    else
+        printf '[{"headSha":"tip-pending-mac","conclusion":null},{"headSha":"tip-failed-mac","conclusion":"failure"},{"headSha":"qualified-sha","conclusion":"success"}]'
+    fi
+}
+printf "NEWEST=%s\\n" "$(newest_green)"
+`,
+  );
+  expect(env["NEWEST"]).toBe("qualified-sha");
+});
+
+test("watch fast-exits without git fetch when newest qualified sha is already delivered", () => {
+  const env = environment(
+    false,
+    `
+home="$HOME/state"
+mkdir -p "$home"
+echo "already-delivered" >"$home/delivered"
+green_candidates() { echo "already-delivered"; }
+git() { echo "FETCHED=yes"; return 0; }
+deliver() { echo "DELIVERED=yes"; }
+watch
+echo "DONE=yes"
+`,
+  );
+  expect(env["FETCHED"]).toBeUndefined();
+  expect(env["DELIVERED"]).toBeUndefined();
+  expect(env["DONE"]).toBe("yes");
+});
+
+test("watch skips cheap unqualified tip and delivers the newest qualified candidate", () => {
+  const env = environment(
+    false,
+    `
+home="$HOME/state"
+mkdir -p "$home"
+green_candidates() { printf 'docs-only-tip\\nqualified-sha\\n'; }
+git() { return 0; }
+qualify_source() { [[ "$rev" == "qualified-sha" ]]; }
+deliver() { printf "DELIVERED=%s\\n" "$1"; }
+watch
+`,
+  );
+  expect(env["DELIVERED"]).toBe("qualified-sha");
+});

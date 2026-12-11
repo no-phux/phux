@@ -69,12 +69,25 @@ load_config() {
     mkdir -p "$site"
 }
 
-# The newest main commit whose ci workflow passed on push.
-newest_green() {
-    local slug
+# Main push commits whose ci.yml AND rune-macos.yml both passed (newest first).
+green_candidates() {
+    local slug ci_json mac_json
     slug="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
-    gh run list -R "$slug" --workflow ci.yml --branch main --event push -L 40 \
-        --json headSha,conclusion --jq '[.[] | select(.conclusion == "success")][0].headSha // empty'
+    ci_json="$(gh run list -R "$slug" --workflow ci.yml --branch main --event push -L 40 \
+        --json headSha,conclusion)"
+    mac_json="$(gh run list -R "$slug" --workflow rune-macos.yml --branch main --event push -L 40 \
+        --json headSha,conclusion)"
+    jq -rn --argjson ci "$ci_json" --argjson mac "$mac_json" '
+        ($mac | map(select(.conclusion == "success") | .headSha) | unique) as $ok_mac
+        | $ci | map(select(.conclusion == "success") | .headSha)
+        | reduce .[] as $s ([]; if (index($s) == null) and ($ok_mac | index($s) != null) then . + [$s] else . end)
+        | .[]
+    '
+}
+
+# The newest main commit whose ci and rune-macos workflows both passed on push.
+newest_green() {
+    green_candidates | head -n 1
 }
 
 # "VERSION BUILD" installed on the phone; empty when it cannot be reached.
@@ -211,19 +224,33 @@ deliver() {
 }
 
 watch() {
-    local green last built
-    git fetch -q origin main
-    green="$(newest_green)" || die "cannot read main's ci runs"
-    [[ -n "$green" ]] || { log "no green main in the last 40 runs"; return 0; }
+    local candidates first last built sha
     last="$(cat "$home/delivered" 2>/dev/null || true)"
-    # Only forward: a manual --rev may already have delivered past green.
-    if [[ -z "$last" ]] || ! git merge-base --is-ancestor "$green" "$last"; then
-        if [[ -z "$last" ]] || ! git merge-base --is-ancestor "$last" "$green" ||
-            ! git diff --quiet "$last" "$green" -- "${sources[@]}"; then
-            deliver "$green"
-            return 0
-        fi
-        echo "$green" >"$home/delivered"
+    candidates="$(green_candidates)" || die "cannot read main's ci/rune-macos runs"
+    first="$(printf '%s\n' "$candidates" | head -n 1)"
+    if [[ -z "$first" ]]; then
+        log "no commit with green ci and rune-macos in the last 40 runs"
+    elif [[ "$first" != "$last" ]]; then
+        git fetch -q origin main
+        while IFS= read -r sha; do
+            [[ -n "$sha" ]] || continue
+            # Only forward: a manual --rev may already have delivered past sha.
+            if [[ -n "$last" ]] && git merge-base --is-ancestor "$sha" "$last" 2>/dev/null; then
+                break
+            fi
+            if [[ -n "$last" ]] && git merge-base --is-ancestor "$last" "$sha" 2>/dev/null &&
+                git diff --quiet "$last" "$sha" -- "${sources[@]}"; then
+                # No app source changes since last; record tip if it is the newest.
+                [[ "$sha" == "$first" ]] && echo "$sha" >"$home/delivered"
+                break
+            fi
+            # Skip cheap docs-only runs that lack full native receipt; keep
+            # walking to the newest commit that passes strict ci-green.
+            if (rev="$sha" short="${sha:0:12}" qualify_source) >/dev/null 2>&1; then
+                deliver "$sha"
+                return 0
+            fi
+        done <<< "$candidates"
     fi
     # Nothing new to build: install the last build once the phone is back.
     built="$(cat "$home/built" 2>/dev/null || true)"
@@ -269,7 +296,7 @@ EOF
 
 # The page's server is the repository's serve-ota, built in the warm worktree.
 install_watch() {
-    local minutes="${1:-15}" ota="$home/src/clients/rune/target/debug/xtask"
+    local minutes="${1:-2}" ota="$home/src/clients/rune/target/debug/xtask"
     [[ "$minutes" =~ ^[0-9]+$ ]] || die "MINUTES must be a number"
     load_config
     mkdir -p "$home/bin"
