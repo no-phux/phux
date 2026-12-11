@@ -21,7 +21,7 @@ fn quiet_line(operation: u8, pane: &ResourceId, text: &str) -> Command {
     }
 }
 
-fn not_quiet(result: &CommandResult) -> bool {
+const fn not_quiet(result: &CommandResult) -> bool {
     matches!(
         result,
         CommandResult::Error {

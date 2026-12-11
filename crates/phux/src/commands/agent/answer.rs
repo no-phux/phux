@@ -251,7 +251,7 @@ fn refusal_for_verdict(verdict: ApplyVerdict, label: &str) -> Refusal {
             "nothing was typed; back off and run the same command again",
             crate::exit_codes::EXIT_FAILURE,
         ),
-        ApplyVerdict::NotWritten(message) | ApplyVerdict::NotQuiet(message) => Refusal::new(
+        ApplyVerdict::NotWritten(message) => Refusal::new(
             codes::ANSWER_REFUSED,
             format!("{label}: nothing was typed ({message})"),
             "nothing reached the pane, so re-running this command is safe",

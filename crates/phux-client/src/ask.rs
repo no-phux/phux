@@ -205,15 +205,8 @@ pub async fn deliver_answer(
     request_id: u32,
     text: &str,
 ) -> Result<ApplyVerdict, AttachError> {
-    let (verdict, interleaved) = apply_input_once(
-        conn,
-        pane,
-        operation_id,
-        answer_events(text),
-        request_id,
-        None,
-    )
-    .await?;
+    let (verdict, interleaved) =
+        apply_input_once(conn, pane, operation_id, answer_events(text), request_id).await?;
     // Unsubscribed: anything interleaved would be a server bug.
     debug_assert!(
         interleaved.is_empty(),

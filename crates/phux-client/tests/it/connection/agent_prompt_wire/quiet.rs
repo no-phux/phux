@@ -48,7 +48,10 @@ async fn a_quiet_prompt_times_out_while_typing_continues() {
         .apply(vec![refused(ErrorCode::PreconditionFailed)]);
     let (_server, socket, seen) = serve(script);
     let err = quiet_prompt(&socket, 0x52).await.expect_err("never quiet");
-    assert!(matches!(err, PromptError::NotQuiet { .. }), "{err:?}");
+    assert!(
+        matches!(err, PromptError::Refused(Refusal::NotQuiet(_))),
+        "{err:?}"
+    );
     assert!(seen.lock().expect("ids").len() > 1, "it asked again");
 
     let sent = send_when_quiet(

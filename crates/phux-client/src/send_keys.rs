@@ -184,9 +184,11 @@ pub enum QuietSend {
     ServerTooOld,
 }
 
-/// [`send_counted`] as one `APPLY_INPUT` the server writes only once no
-/// attached client has typed into `pane` for `quiet` and no typed line is
-/// pending, asking again until `timeout`. Never falls back to `ROUTE_INPUT`:
+/// [`send_counted`], held until nobody is typing into `pane`.
+///
+/// One `APPLY_INPUT` the server writes only once no attached client has
+/// typed into `pane` for `quiet` and no typed line is pending, asked again
+/// until `timeout`. Never falls back to `ROUTE_INPUT`:
 /// a satellite without `QUIET_INPUT`, or a batch over the `APPLY_INPUT`
 /// caps, is refused with nothing sent.
 ///
@@ -317,7 +319,7 @@ async fn apply_whole(
             });
         };
         match classify(&result) {
-            ApplyVerdict::NotQuiet(_) => return Some(Err(Applied::NotQuiet)),
+            ApplyVerdict::Refused(Refusal::NotQuiet(_)) => return Some(Err(Applied::NotQuiet)),
             ApplyVerdict::Busy(_) => {
                 if let Some(delay) = delays.next() {
                     tokio::time::sleep(delay).await;

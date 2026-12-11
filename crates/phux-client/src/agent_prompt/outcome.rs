@@ -88,13 +88,6 @@ pub enum PromptError {
         /// The server's diagnostic.
         message: String,
     },
-    /// Someone kept typing into the pane until the `--when-quiet` timeout;
-    /// nothing was written. Exit 124.
-    #[error("someone kept typing into the pane; nothing was written (operation {operation_id})")]
-    NotQuiet {
-        /// The operation id, in hex.
-        operation_id: String,
-    },
     /// The Terminal is gone. Exit 1.
     #[error("terminal not found: {0}")]
     NotFound(String),
@@ -147,9 +140,7 @@ impl PromptError {
                 EffectCertainty::Unknown,
                 NextAction::Reconcile,
             ),
-            Self::LaneBusy { operation_id, .. }
-            | Self::NotWritten { operation_id, .. }
-            | Self::NotQuiet { operation_id } => (
+            Self::LaneBusy { operation_id, .. } | Self::NotWritten { operation_id, .. } => (
                 Some(operation_id.clone()),
                 EffectCertainty::NotApplied,
                 NextAction::RetryNewOperation,

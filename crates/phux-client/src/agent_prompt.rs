@@ -16,7 +16,7 @@
 //! pre-write transition cannot satisfy it (ADR-0076 point 6).
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_client_core::input_replay::operation_id_hex;
 use phux_protocol::ids::{InputOperationId, ResourceId};
@@ -37,9 +37,11 @@ use crate::attach::input::StdinParser;
 use crate::watch::subscribe;
 
 mod outcome;
+mod submit;
 mod verdict;
 
 pub use outcome::{PromptError, PromptOutcome, PromptQuiet, PromptWait};
+use submit::submit_batch;
 pub use verdict::{ApplyVerdict, Delivery, Refusal, classify};
 
 /// Inline prompt-text ceiling, in bytes.
@@ -61,9 +63,6 @@ const BACKOFF_STEPS: &[Duration] = &[
     Duration::from_millis(2_400),
     Duration::from_millis(2_400),
 ];
-
-/// How often a quiet-gated prompt asks again while someone types.
-const QUIET_POLL: Duration = Duration::from_millis(200);
 
 /// Jitter half-width, in permille of each backoff step: +/-15 %.
 const JITTER_PERMILLE: u64 = 150;
@@ -173,6 +172,17 @@ pub async fn apply_input_once(
     operation_id: InputOperationId,
     events: Vec<InputEvent>,
     request_id: u32,
+) -> Result<(ApplyVerdict, Vec<FrameKind>), AttachError> {
+    apply_input_gated(conn, terminal, operation_id, events, request_id, None).await
+}
+
+/// [`apply_input_once`] with `APPLY_INPUT.quiet_ms`.
+async fn apply_input_gated(
+    conn: &mut Connection,
+    terminal: &ResourceId,
+    operation_id: InputOperationId,
+    events: Vec<InputEvent>,
+    request_id: u32,
     quiet_ms: Option<u32>,
 ) -> Result<(ApplyVerdict, Vec<FrameKind>), AttachError> {
     let command = Command::ApplyInput {
@@ -268,73 +278,6 @@ async fn verified_occupant(
     Ok(record)
 }
 
-/// What one `APPLY_INPUT` submit produced, with everything the report needs
-/// from it.
-struct Submitted {
-    /// The verdict the last attempt read.
-    verdict: ApplyVerdict,
-    /// How many attempts the batch took.
-    attempts: u32,
-    /// The retry budget the schedule allowed, in milliseconds.
-    budget_ms: u64,
-    /// Wall time the whole submit took, in milliseconds.
-    submit_ms: u64,
-    /// Frames the server pushed ahead of the result.
-    interleaved: Vec<FrameKind>,
-}
-
-/// Submit the batch under `operation_id`, retried on `RESOURCE_EXHAUSTED`
-/// and, with `quiet`, while someone types, always under that same id.
-async fn submit_batch(
-    conn: &mut Connection,
-    terminal: &ResourceId,
-    operation_id: InputOperationId,
-    events: Vec<InputEvent>,
-    quiet: Option<&PromptQuiet>,
-) -> Result<Submitted, AttachError> {
-    let schedule = backoff_schedule(&operation_id);
-    let budget_ms = schedule
-        .iter()
-        .map(|step| u64::try_from(step.as_millis()).unwrap_or(u64::MAX))
-        .sum();
-    let started = Instant::now();
-    let quiet_ms = quiet.map(|quiet| u32::try_from(quiet.quiet.as_millis()).unwrap_or(u32::MAX));
-    let mut interleaved: Vec<FrameKind> = Vec::new();
-    let mut attempts: u32 = 0;
-    let verdict = loop {
-        let (verdict, tries) = submit_with_backoff(operation_id, &schedule, async |id| {
-            let (verdict, frames) = apply_input_once(
-                &mut *conn,
-                terminal,
-                id,
-                events.clone(),
-                SUBMIT_REQUEST_ID,
-                quiet_ms,
-            )
-            .await?;
-            interleaved.extend(frames);
-            Ok::<_, AttachError>(verdict)
-        })
-        .await?;
-        attempts = tries.saturating_add(attempts);
-        let left = quiet.map_or(Duration::ZERO, |quiet| {
-            quiet.timeout.saturating_sub(started.elapsed())
-        });
-        if !matches!(verdict, ApplyVerdict::NotQuiet(_)) || left.is_zero() {
-            break verdict;
-        }
-        tokio::time::sleep(QUIET_POLL.min(left)).await;
-    };
-    let submit_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok(Submitted {
-        verdict,
-        attempts,
-        budget_ms,
-        submit_ms,
-        interleaved,
-    })
-}
-
 /// Read the submit's verdict as a delivery, or as the failure it reports.
 fn delivery_from_verdict(
     verdict: ApplyVerdict,
@@ -353,9 +296,6 @@ fn delivery_from_verdict(
         ApplyVerdict::NotWritten(message) => Err(PromptError::NotWritten {
             operation_id: hex.to_owned(),
             message,
-        }),
-        ApplyVerdict::NotQuiet(_) => Err(PromptError::NotQuiet {
-            operation_id: hex.to_owned(),
         }),
         ApplyVerdict::Refused(refusal) => Err(PromptError::Refused(refusal)),
         ApplyVerdict::NotFound(message) => Err(PromptError::NotFound(message)),

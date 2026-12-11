@@ -78,6 +78,10 @@ pub enum Refusal {
     /// `--when-quiet` against a server without `QUIET_INPUT`, which would
     /// write at once.
     QuietUnsupported,
+    /// Someone is typing into the pane, and the batch asked for a quiet one
+    /// (`APPLY_INPUT.quiet_ms`). Unlike the rest, it can succeed unchanged
+    /// later: only a quiet-gated batch earns it, and its sender asks again.
+    NotQuiet(String),
 }
 
 impl std::fmt::Display for Refusal {
@@ -126,6 +130,7 @@ impl std::fmt::Display for Refusal {
             Self::QuietUnsupported => {
                 f.write_str("this server cannot hold input until the pane is quiet")
             }
+            Self::NotQuiet(_) => f.write_str("someone kept typing into the pane until the timeout"),
         }
     }
 }
@@ -141,9 +146,6 @@ pub enum ApplyVerdict {
     /// Nothing was written for another proven reason (no PTY, writer queue
     /// full or closed). Not auto-retried, but safe to resubmit.
     NotWritten(String),
-    /// Nothing was written: the batch asked for a quiet pane
-    /// (`APPLY_INPUT.quiet_ms`) and someone is typing. Safe to resubmit.
-    NotQuiet(String),
     /// Nothing was written and the identical batch cannot succeed.
     Refused(Refusal),
     /// The Terminal is gone or was never here.
@@ -172,7 +174,7 @@ pub fn classify(result: &CommandResult) -> ApplyVerdict {
     match code {
         ErrorCode::ResourceExhausted => ApplyVerdict::Busy(message),
         ErrorCode::InputNotWritten => ApplyVerdict::NotWritten(message),
-        ErrorCode::PreconditionFailed => ApplyVerdict::NotQuiet(message),
+        ErrorCode::PreconditionFailed => ApplyVerdict::Refused(Refusal::NotQuiet(message)),
         ErrorCode::InputLeaseHeld => ApplyVerdict::Refused(Refusal::InputLeaseHeld(message)),
         ErrorCode::CanonicalLimitExceeded => {
             ApplyVerdict::Refused(Refusal::CanonicalLimitExceeded(message))

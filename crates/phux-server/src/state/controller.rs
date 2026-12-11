@@ -10,6 +10,17 @@ use phux_protocol::wire::frame::{
 
 use super::{ClientId, ServerState};
 
+/// What a typed key or paste does to the pane's input line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Line {
+    /// Leaves typed text pending: a character, a paste.
+    Opens,
+    /// Submits or abandons it: Enter, `C-c`.
+    Closes,
+    /// Neither, like an arrow key.
+    Keeps,
+}
+
 /// The last key or paste an attached client typed into a Terminal.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Typing {
@@ -64,15 +75,9 @@ impl ServerState {
         );
     }
 
-    /// `client`, attached, typed into `terminal`. `line` is whether the
-    /// input leaves typed text pending (`Some(true)`), submits or abandons it
-    /// (`Some(false)`), or neither, like an arrow key (`None`).
-    pub(crate) fn note_typing(
-        &mut self,
-        terminal: &WireResourceId,
-        client: ClientId,
-        line: Option<bool>,
-    ) {
+    /// `client`, attached, typed into `terminal`, doing `line` to its
+    /// input line.
+    pub(crate) fn note_typing(&mut self, terminal: &WireResourceId, client: ClientId, line: Line) {
         let open = self
             .clients
             .typing
@@ -83,7 +88,11 @@ impl ServerState {
             Typing {
                 at: std::time::Instant::now(),
                 by: client,
-                line_open: line.unwrap_or(open),
+                line_open: match line {
+                    Line::Opens => true,
+                    Line::Closes => false,
+                    Line::Keeps => open,
+                },
             },
         );
     }
