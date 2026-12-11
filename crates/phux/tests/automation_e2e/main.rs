@@ -21,6 +21,7 @@ mod child_pane_e2e;
 mod controller_client_e2e;
 mod examples_e2e;
 mod kind_dispatch_e2e;
+mod ls_process_e2e;
 mod plugin_agent_bench_e2e;
 mod resource_e2e;
 mod run_wait_e2e;

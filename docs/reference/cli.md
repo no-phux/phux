@@ -4508,6 +4508,10 @@ Flags:
   -a, --all            List this machine and every registered host (`phux host
                        ls`), grouped by machine. A host that does not answer is
                        listed as unreachable.
+      --process        Add each terminal's `process` to `--json`: the foreground
+                       process group's id, start time and name, as `phux
+                       resource show` reports them. Reads every pane's state, so
+                       it costs one request per pane.
   -h, --help           Print help
 
 Global flags:

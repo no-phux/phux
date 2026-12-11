@@ -234,10 +234,11 @@ pub(super) fn render_listing(
     view: StateView,
     agents: &HashMap<ResourceId, AgentRecord>,
     resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
+    processes: super::Processes,
 ) -> ExitCode {
     if json {
         // Not stderr: a `--json` consumer's channel is the document.
-        return print_sessions_json(&view, depth);
+        return print_sessions_json(&view, depth, processes);
     }
     let organization = view.organization().cloned();
     let (snapshot, degradation) = view.into_parts();

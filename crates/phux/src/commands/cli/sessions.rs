@@ -19,6 +19,10 @@ use usage::Args;
     example = "phux ls -q",
     after_help = "See also: `phux status` reports on the server itself."
 )]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent CLI flag per bool, as the verb declares them"
+)]
 pub(crate) struct LsArgs {
     /// List this session's panes.
     #[usage(conflicts("--all"))]
@@ -44,6 +48,12 @@ pub(crate) struct LsArgs {
     /// unreachable.
     #[usage(short = 'a', long, conflicts("--remote"))]
     pub(crate) all: bool,
+
+    /// Add each terminal's `process` to `--json`: the foreground process
+    /// group's id, start time and name, as `phux resource show` reports
+    /// them. Reads every pane's state, so it costs one request per pane.
+    #[usage(long, requires("--json"), conflicts("--all"))]
+    pub(crate) process: bool,
 }
 
 /// Create a session and attach to it

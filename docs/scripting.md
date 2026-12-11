@@ -170,6 +170,17 @@ phux rm --yes @7         # forget a pane whose process ended
 includes its `panes` array. `phux ls -l --json` includes that array for
 every local session.
 
+`phux ls --json --process` adds each terminal's `process`, the object
+`phux resource show --json` reports: the foreground process group's
+`pgid`, `start_ms` and `name`, so one call matches every pane to the
+process table. An exited pane's `process` has `exit` set and a `null`
+`foreground`; `process: null` means the server could not read it. It reads
+each pane's state, so it costs one request per pane.
+
+```sh
+phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "\(.id) \(.process.foreground.pgid) \(.process.foreground.start_ms)"'
+```
+
 ### Child panes
 
 A pane spawned from inside another pane is its child: `phux spawn` records

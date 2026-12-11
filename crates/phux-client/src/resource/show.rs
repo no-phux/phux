@@ -171,7 +171,13 @@ fn session_name(snapshot: &SessionSnapshot, info: &ResourceInfo) -> Option<Strin
         .map(|s| s.name.clone())
 }
 
-async fn terminal_process(
+/// Read the Terminal `resource`'s process facet (`GET_TERMINAL_STATE`'s
+/// `process`); `None` when the server could not answer.
+///
+/// # Errors
+///
+/// A transport failure.
+pub async fn terminal_process(
     conn: &mut Connection,
     resource: &ResourceId,
     notices: &mut Vec<String>,
