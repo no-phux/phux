@@ -18,7 +18,9 @@ The rest of this page describes the timeline. In the phone form, open a
 conversation from Sessions. **Open terminal** returns to the original pane.
 When the view is authorized to write, **Send** and **Stop** go to OpenCode,
 not the terminal. On phone, Return adds a line, and **Done** lowers the
-keyboard without sending. A permission or question takes the composer’s
+keyboard without sending. Finish choosing marked text before sending.
+**Stopping…** means the interruption is awaiting a reply.
+A permission or question takes the composer’s
 place until it is answered; **Allow once** and **Allow always** are separate.
 
 See
@@ -48,7 +50,9 @@ just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 Open **Sessions** on phone or the sidebar on desktop. When Phux knows
 an OpenCode conversation, choose **Enable OpenCode**. If the current
 terminal has one conversation, it opens directly. Otherwise choose the
-conversation by name from the list. You can return to the terminal at any time.
+conversation by name from the list. On phone, search for `OpenCode` plus
+part of the title to narrow the list, even if you renamed the conversation.
+You can return to the terminal at any time.
 
 The timeline stays off until you enable it. Turning it off explicitly in
 **Settings → Labs → OpenCode timeline** also hides the shortcut. Turn it

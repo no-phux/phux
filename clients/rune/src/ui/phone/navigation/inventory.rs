@@ -21,6 +21,9 @@ use crate::ui::tokens::Paint;
 
 /// Every query word may match a different inventory field; never screen text.
 pub(super) fn matches(query: &str, fields: &[&str]) -> bool {
+    if query.trim().is_empty() {
+        return true;
+    }
     let haystack = fields.join(" ").to_lowercase();
     query
         .split_whitespace()
@@ -42,6 +45,11 @@ fn resource_matches(desk: &Desk, resource: &Addressable, query: &str) -> bool {
         &[
             &resource.session,
             &resource.label,
+            if resource.agent.is_some() {
+                resource.mirror
+            } else {
+                ""
+            },
             cwd,
             agent,
             desk.machines.label(),
@@ -349,7 +357,7 @@ impl Layout<'_, '_> {
             }
         };
         let rows: Vec<El> = (panes.into_iter())
-            .filter(|r| resource_matches(desk, r, query))
+            .filter(|r| !self.searching || resource_matches(desk, r, query))
             .map(|r| resource_row(desk, r, place, p))
             .collect();
         if satellite {

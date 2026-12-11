@@ -34,7 +34,7 @@ impl ComposerHost for Desk {
     }
 
     fn composer_send(&mut self, _tx: &mut Tx) {
-        if !session_view::composer::ready(self) {
+        if !ready_to_send(self) {
             return;
         }
         let text = self.composer_edit().text.trim().to_owned();
@@ -177,12 +177,13 @@ impl ComposerHost for Desk {
         let compose = &self.features.opencode.compose;
         let (words, color) = match (compose.outgoing.get(session), compose.note.get(session)) {
             (_, Some(note)) => (note.clone(), p.danger),
+            (Some(Outgoing::Failed { why }), None) => (why.clone(), p.danger),
+            (_, None) if compose.stopping(session) => ("Stopping…".to_owned(), p.muted),
             (Some(Outgoing::Sending { .. }), None) => ("Sending…".to_owned(), p.muted),
             (Some(Outgoing::Queued { .. }), None) => (
                 "Queued: it goes in when the current turn ends.".to_owned(),
                 p.muted,
             ),
-            (Some(Outgoing::Failed { why }), None) => (why.clone(), p.danger),
             (None, None) if compose.unconfirmed(session) => (UNCONFIRMED.to_owned(), p.danger),
             (None, None) => {
                 return self.phone.as_ref().map(|_| {
@@ -204,6 +205,7 @@ impl ComposerHost for Desk {
                 .child(
                     text(words)
                         .key("opencode-compose-words")
+                        .role("status")
                         .font(session_view::style::UI)
                         .color(color)
                         .grow(1.0)
@@ -215,17 +217,14 @@ impl ComposerHost for Desk {
 
     fn composer_on_change(&mut self, _tx: &mut Tx) {
         // A new draft replaces what the failed one said.
-        let Some(session) = self.features.opencode.active.clone() else {
+        let Some(session) = self.features.opencode.active.as_ref() else {
             return;
         };
         let compose = &mut self.features.opencode.compose;
-        if matches!(
-            compose.outgoing.get(&session),
-            Some(Outgoing::Failed { .. })
-        ) {
-            compose.outgoing.remove(&session);
+        if matches!(compose.outgoing.get(session), Some(Outgoing::Failed { .. })) {
+            compose.outgoing.remove(session);
         }
-        compose.note.remove(&session);
+        compose.note.remove(session);
     }
 
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -280,12 +279,18 @@ impl ComposerHost for Desk {
     }
 }
 
+/// Marked text is still being chosen. Sending now would publish only
+/// the committed portion of the draft and discard the composition.
+fn ready_to_send(desk: &Desk) -> bool {
+    !desk.composer_edit().is_composing() && composer::ready(desk)
+}
+
 fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
     let Some(session) = desk.active_session_id() else {
         return Vec::new();
     };
     let compose = &desk.features.opencode.compose;
-    let can_send = composer::ready(desk) && !compose.sending(session);
+    let can_send = ready_to_send(desk) && !compose.sending(session);
     let send = phone_action(
         p,
         "opencode-phone-send",

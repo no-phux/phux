@@ -26,6 +26,7 @@ use crate::desk::phone::Soft;
 use crate::features::opencode::compose;
 use crate::test_support::PHONE;
 
+mod discovery;
 mod permissions;
 mod scenes;
 
@@ -187,35 +188,6 @@ fn transcript(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
     })
     .expect("the fixture transcript");
     settle(rt);
-}
-
-#[test]
-fn first_use_opens_the_current_conversation_and_respects_opt_out() {
-    for native in [false, true] {
-        let (_replica, mut rt) = phone_window_on(endpoint_server(), false, native, &[]);
-        sessions(&mut rt);
-        let at = rt.find("opencode-entry").expect("first-use action");
-        tap(&mut rt, at);
-        assert_eq!(rt.state.shown_resource(), Some(&agent()));
-        assert!(rt.state.phone_page().is_none());
-        let lab = phux_config_core::labs::lab(OPENCODE_TIMELINE).expect("registered lab");
-        rt.update(|d, _| d.toggle_lab(lab));
-        sessions(&mut rt);
-        assert!(rt.find("opencode-entry").is_none());
-        assert!(agent_row(&rt).is_none());
-    }
-}
-
-#[test]
-fn enabling_with_two_conversations_leaves_the_choice_in_sessions() {
-    let more = [(ResourceId::local(73), "opencode", "other")];
-    let (replica, mut rt) = phone_window_on(endpoint_server(), false, true, &more);
-    sessions(&mut rt);
-    let at = rt.find("opencode-entry").expect("first-use action");
-    tap(&mut rt, at);
-    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
-    assert!(agent_row(&rt).is_some());
-    assert!(rt.find("opencode-entry").is_none());
 }
 
 #[test]
@@ -396,6 +368,33 @@ fn phone_return_adds_a_line_and_explicit_send_only_reaches_opencode() {
 }
 
 #[test]
+fn send_waits_for_the_keyboard_to_commit_marked_text() {
+    let (_replica, mut rt, writes, _said) = phone_timeline();
+    let prompt = rt.find("prompt").expect("composer");
+    tap(&mut rt, prompt);
+    rt.paste("Review ");
+    rt.ime(rune::Ime::Preedit("かな".into(), None, Vec::new()));
+    settle(&mut rt);
+    assert!(
+        rt.state.composer_edit().is_composing(),
+        "marked before press"
+    );
+    assert!(writes.try_recv().is_err(), "nothing sent before press");
+    let send = rt.find("opencode-phone-send").expect("Send");
+    tap(&mut rt, send);
+    assert!(writes.try_recv().is_err());
+    assert!(rt.state.composer_edit().is_composing());
+    rt.ime(rune::Ime::Commit("仮名".into()));
+    settle(&mut rt);
+    let send = rt.find("opencode-phone-send").expect("Send");
+    tap(&mut rt, send);
+    let Write::Send { prompt, .. } = writes.try_recv().expect("one full prompt") else {
+        panic!("expected Send");
+    };
+    assert_eq!(prompt.text, "Review 仮名");
+}
+
+#[test]
 fn phone_stop_interrupts_even_right_after_send() {
     let (replica, mut rt, writes, said) = phone_timeline();
     rt.update(|d, _| *d.composer_edit_mut() = TextEdit::new("Start this turn"));
@@ -424,6 +423,7 @@ fn phone_stop_interrupts_even_right_after_send() {
     rt.frame(0.0);
     assert!(matches!(writes.try_recv(), Ok(Write::Interrupt(id)) if id == NATIVE));
     tap(&mut rt, stop);
+    assert!(texts(&rt).contains("Stopping…"));
     assert!(writes.try_recv().is_err(), "Stop waits for its receipt");
     crate::test_support::no_terminal_input(&rt.state);
     assert!(replica.client.take_outbound().is_empty());
