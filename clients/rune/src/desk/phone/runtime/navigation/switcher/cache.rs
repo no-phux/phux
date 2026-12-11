@@ -169,7 +169,7 @@ fn leaving_a_session_keeps_its_last_frame() {
 /// the session it previews, finds it again by key and reads it again, and
 /// says the sessions changed only once that session is gone.
 #[test]
-fn a_reconnect_keeps_the_previewed_session_and_only_its_loss_dead_ends() {
+fn a_reconnect_keeps_the_preview_or_offers_the_list_when_the_session_is_gone() {
     let (client, mut rt, read) = opened_and_stepped();
     assert!(answer_read(&mut rt, &client, read, &["api ready"]));
     let name = rt.state.switcher_selection().unwrap().0.name.clone();
@@ -190,7 +190,7 @@ fn a_reconnect_keeps_the_previewed_session_and_only_its_loss_dead_ends() {
     tap(&mut rt, "phone-switcher-prev", 0.9);
     assert_eq!(previewed(&rt), 0);
     tap(&mut rt, "phone-switcher-next", 1.2);
-    // The session itself goes: only now is it a dead end.
+    // The session itself goes: offer a direct way back to the list.
     rt.update(|d, _| {
         let topology = d.connection.topology.as_mut().unwrap();
         topology.sessions.retain(|s| s.name != name);
@@ -199,6 +199,8 @@ fn a_reconnect_keeps_the_previewed_session_and_only_its_loss_dead_ends() {
     settle_ticks(&mut rt);
     assert!(rt.state.switcher_selection().is_none());
     assert!(rt.find("phone-switcher-card").is_none());
+    tap(&mut rt, "phone-switcher-browse", 1.5);
+    assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
 }
 
 /// A session left keeps its live frame, which holds a typed space as one;

@@ -39,7 +39,7 @@ pub(in crate::ui) fn title(words: impl Into<String>, p: &Tokens) -> El {
         .font(title_type(p))
         .color(p.roles.text.text.paint())
         .role("heading")
-        .wrap()
+        .wrap_anywhere()
         .min_w(0.0)
 }
 

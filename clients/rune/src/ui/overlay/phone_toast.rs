@@ -10,7 +10,7 @@ use crate::desk::{Desk, Notice, NoticeKind};
 use crate::host_color::dot;
 use crate::mobile::Control;
 use crate::ui::phone::{close_button as glass_close, glass_capsule, native_glass};
-use crate::ui::tokens::{Paint, Tier, Tokens};
+use crate::ui::tokens::{Paint, Tier, Tokens, Voice};
 use crate::ui::{badge, pressable};
 
 /// Whether the notice is the system's Liquid Glass: on the native host
@@ -106,6 +106,30 @@ pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     )
 }
 
+/// A short message centres beside Dismiss; a long one keeps Dismiss at
+/// the top of the scroller, within reach on the first screen.
+fn words(notice: &Notice, t: &Tokens) -> El {
+    // At accessibility sizes the caption also scales. Its shorter lines
+    // leave the offer in view beside the drawn keyboard on compact phones.
+    let font = if t.large_text() {
+        t.phone.caption
+    } else {
+        t.phone.label
+    };
+    col()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(t.space.touch_min)
+        .center()
+        .child(
+            notice_text(notice, t)
+                .font(font)
+                .color(t.roles.text.text.paint())
+                .w_full()
+                .wrap_anywhere(),
+        )
+}
+
 fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let s = &t.space;
     let notice = &entry.options;
@@ -126,17 +150,18 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .w_full()
         .items_start()
         .gap(s.s2)
-        .children(
-            named_machine(desk, &notice.text)
-                .map(|host| dot(host, s.s2, ground).key("toast-machine").mt(s.s2)),
-        )
+        .children(named_machine(desk, &notice.text).map(|host| {
+            dot(host, s.s2, ground)
+                .key("toast-machine")
+                .mt((s.touch_min - s.s2) / 2.0)
+        }))
         .children((notice.kind == NoticeKind::Error).then(|| {
             badge::mark(t, State::Failed, t.icon.size.sm)
                 .key("toast-error")
-                .mt(s.s3)
+                .mt((s.touch_min - t.icon.size.sm) / 2.0)
                 .a11y_hidden()
         }))
-        .child(notice_text(notice, t).grow(1.0).min_w(0.0).wrap_anywhere())
+        .child(words(notice, t))
         .child(close);
     // Scroll the whole reading surface: at AX5 an offer can itself be
     // several lines tall. No fixed footer may squeeze its text or leave
@@ -147,7 +172,6 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .min_h(0.0)
         .shrink()
         .padding(s.s2)
-        .gap(s.s2)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -169,19 +193,24 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
                 .label(label)
                 .focusable(true)
                 .w_full()
+                .mt(s.s2)
                 .min_h(s.touch_min)
                 .px(s.s2)
                 .py(s.s1)
                 .radius(t.radius.sm)
+                .continuous_corners()
+                .center()
                 .fill(t.roles.layer.raised.paint())
+                .border(s.hairline, t.roles.border.control.paint())
                 .on_press(move |d: &mut Desk| d.take_offer_of(id))
                 .child(
                     text(label)
-                        .font(t.ty.caption)
-                        .color(t.roles.text.text.paint())
+                        .font(t.phone.label.semibold())
+                        .color(t.roles.accent.accent_text.paint())
+                        .align(rune::Align::Center)
                         .w_full()
                         .min_w(0.0)
-                        .wrap(),
+                        .wrap_anywhere(),
                 ),
         )
         // Scroll padding alone does not provide content past the last
@@ -192,7 +221,7 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let card = toast_column(t)
         .min_h(0.0)
         .shrink()
-        .radius(t.radius.md)
+        .radius(t.radius.lg)
         .continuous_corners()
         .fill(ground)
         .border(s.hairline, edge.paint())
@@ -200,12 +229,11 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     t.elevate(card, Tier::Floating)
 }
 
-/// A notice's own column, glass or card: its width, and its rise from the
-/// top of the stage.
+/// Glass and card share a width and a short entrance from the top.
 fn toast_column(t: &Tokens) -> El {
     col()
         .key("toast")
         .w_full()
         .max_w(EXTENTS.toast_w)
-        .transition(crate::ui::motion::rise(rune::Edge::Top, t.motion.pop, t))
+        .transition(crate::ui::motion::phone_toast(t))
 }

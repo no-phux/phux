@@ -3,8 +3,8 @@
 //! The card is the session's terminal in miniature, drawn by the grid's own
 //! renderer: the live grid for the session on screen, else its last picture
 //! (`desk/phone/previews.rs`), which a fresh read replaces in place with a
-//! crossfade only when it changed. A session never seen shows an empty
-//! card of the terminal's ground; only a read slower than a glance earns a
+//! crossfade only when it changed. A session never seen shows a quiet
+//! raised card; only a read slower than a glance earns a
 //! dim caption, which fades in. The card and its caption are one page,
 //! keyed by session, that a finger or an arrow brings in from the side its
 //! session lies on, while the one it replaces fades where it is.
@@ -21,6 +21,11 @@ use crate::ui::phone::{
 };
 use crate::ui::{Cover, motion};
 
+fn browse(desk: &mut Desk) {
+    desk.close_phone_navigation();
+    desk.open_phone_sessions();
+}
+
 pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
     let s = &p.space;
     let r = &p.roles;
@@ -33,10 +38,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
         &icons::SIDEBAR,
         p,
     )
-    .on_press(|d: &mut Desk| {
-        d.close_phone_navigation();
-        d.open_phone_sessions();
-    });
+    .on_press(browse);
     let close = close_button(desk, "phone-switcher-close", "Close switcher", p)
         .on_press(Desk::close_phone_navigation);
     let header = sheet::header(sheet::title("Switch session", p), [all, close], p);
@@ -54,12 +56,23 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
                     .child(card(desk, session, p)),
             ))
             .child(pager(desk, session, index, count, p)),
-        None => col().grow(1.0).center().child(
-            text("Sessions changed. Open All sessions to browse again.")
-                .font(p.phone.body)
-                .wrap()
-                .color(r.text.dim.paint()),
-        ),
+        None => col()
+            .w_full()
+            .grow(1.0)
+            .center()
+            .gap(s.s3)
+            .child(
+                text("Session no longer available")
+                    .font(p.phone.body)
+                    .role("status")
+                    .align(rune::Align::Center)
+                    .wrap_anywhere()
+                    .color(r.text.text.paint()),
+            )
+            .child(
+                super::button("phone-switcher-browse", "All sessions", p, |d, _| browse(d))
+                    .fill(r.layer.raised.paint()),
+            ),
     };
     col()
         .key("phone-session-switcher")
@@ -88,7 +101,9 @@ fn card(desk: &Desk, session: &SessionDescriptor, p: &Look) -> El {
         Picture::Shown { preview, .. } => {
             phux_client_runtime::draw::default_colors(&preview.frame, &ink.theme()).1
         }
-        Picture::Waiting | Picture::Missing => crate::ui::phone::terminal_ground(desk),
+        // The terminal may be light inside a dark page or vice versa.
+        // Pair placeholder ink with the page's own raised surface.
+        Picture::Waiting | Picture::Missing => r.layer.raised.paint(),
     };
     let content = match picture {
         Picture::Shown { preview, live } => {
@@ -102,17 +117,12 @@ fn card(desk: &Desk, session: &SessionDescriptor, p: &Look) -> El {
         }
         // Nothing until a read is slower than a glance, then a dim word
         // fading in where the terminal's words will be.
-        Picture::Waiting => text("Loading preview…")
+        Picture::Waiting => preview_status("Loading preview…", p)
             .key("phone-switcher-loading")
-            .font(p.phone.mono)
-            .color(r.text.dim.paint())
             .transition(motion::fade(p))
             .enter_delay(LOADING_DELAY),
         Picture::Missing => motion::turn(
-            text("No terminal preview")
-                .key("phone-switcher-missing")
-                .font(p.phone.mono)
-                .color(r.text.dim.paint()),
+            preview_status("No preview. Tap to open.", p).key("phone-switcher-missing"),
             p,
         ),
     };
@@ -173,6 +183,17 @@ fn card(desk: &Desk, session: &SessionDescriptor, p: &Look) -> El {
         .child(card)
         .child(caption);
     motion::turn(page_el, p)
+}
+
+fn preview_status(message: &'static str, p: &Look) -> El {
+    col().w_full().grow(1.0).center().child(
+        text(message)
+            .role("status")
+            .font(p.phone.label)
+            .align(rune::Align::Center)
+            .wrap_anywhere()
+            .color(p.roles.text.dim.paint()),
+    )
 }
 
 /// The card's room for the picture: the column less the page's margins,

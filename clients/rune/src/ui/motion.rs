@@ -110,18 +110,6 @@ pub(crate) fn slide(edge: Edge, springs: SpringPair, t: &Tokens) -> Transition {
     gate(t, Transition::move_edge(edge).springs(springs))
 }
 
-/// Slides in from `edge` on `springs` and fades out where it is on their
-/// exit: a toast, a drawer.
-pub(crate) fn rise(edge: Edge, springs: SpringPair, t: &Tokens) -> Transition {
-    gate(
-        t,
-        Transition::asymmetric(
-            Transition::move_edge(edge).springs(springs),
-            Transition::opacity().springs(springs),
-        ),
-    )
-}
-
 /// Grows in from the enter scale on the list spring and fades out on its
 /// exit: a pane card arriving among its siblings.
 pub(crate) fn grow(t: &Tokens) -> Transition {
@@ -305,11 +293,21 @@ pub(crate) fn slide_fade(edge: Edge, springs: SpringPair, t: &Tokens) -> Transit
 /// early in the pop's exit ([`solid_soon`]), so two toasts' words never
 /// read over each other and nothing sinks back the way it came.
 pub(crate) fn toast(t: &Tokens) -> Transition {
+    toast_from(Transition::move_edge(Edge::Bottom), t)
+}
+
+/// A long phone notice can fill the entire stage. Bring it down by just
+/// its inset so it never sweeps across the terminal like a new page.
+pub(crate) fn phone_toast(t: &Tokens) -> Transition {
+    toast_from(Transition::offset(0.0, -t.space.s3), t)
+}
+
+fn toast_from(entrance: Transition, t: &Tokens) -> Transition {
     gate(
         t,
         solid_soon(
             Transition::asymmetric(
-                Transition::move_edge(Edge::Bottom).combined(Transition::opacity()),
+                entrance.combined(Transition::opacity()),
                 Transition::opacity(),
             )
             .springs(t.motion.pop),
@@ -435,7 +433,7 @@ mod tests {
             ("fade", fade(t)),
             ("fade_on", fade_on(m.drawer, t)),
             ("slide", slide(Edge::Bottom, m.drawer, t)),
-            ("rise", rise(Edge::Top, m.pop, t)),
+            ("phone_toast", phone_toast(t)),
             ("grow", grow(t)),
             ("tuck", tuck(t)),
             ("pane", pane(t)),

@@ -10,10 +10,15 @@ use crate::ui::tokens::Paint;
 pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
     if desk.connection.topology.is_none() {
         return match desk.standing() {
-            Standing::Starting
-            | Standing::Installing
-            | Standing::Connecting(_)
-            | Standing::Opening => loading(desk, p),
+            Standing::Starting => loading("Starting phux…".to_owned(), p),
+            Standing::Installing => loading("Installing phux…".to_owned(), p),
+            Standing::Connecting(_) => {
+                loading(format!("Connecting to {}…", desk.machines.label()), p)
+            }
+            Standing::Opening => loading(
+                format!("Loading sessions from {}…", desk.machines.label()),
+                p,
+            ),
             _ => unavailable(p),
         };
     }
@@ -121,7 +126,7 @@ fn no_matches(p: &Look) -> El {
 /// rows that replace it so nothing moves when they do. The placeholders
 /// hold still: a connection that never answers must not keep the phone
 /// drawing.
-fn loading(desk: &Desk, p: &Look) -> El {
+fn loading(message: String, p: &Look) -> El {
     let s = &p.space;
     let section = |rows: usize| {
         col()
@@ -134,13 +139,13 @@ fn loading(desk: &Desk, p: &Look) -> El {
         .key("phone-session-loading")
         .w_full()
         .gap(grid::block_gap(p))
-        .label("Loading sessions")
         .child(
-            text(format!("Reaching {}…", desk.machines.label()))
-                .font(p.phone.caption)
+            text(message)
+                .role("status")
+                .font(p.phone.label)
                 .color(p.roles.text.dim.paint())
                 .px(grid::inset(p))
-                .a11y_hidden(),
+                .wrap_anywhere(),
         )
         .child(section(2).a11y_hidden())
         .child(section(1).a11y_hidden())

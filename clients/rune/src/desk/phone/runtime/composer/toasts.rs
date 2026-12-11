@@ -61,6 +61,31 @@ fn no_terminal_input(client: &Client) {
 }
 
 #[test]
+fn a_tall_phone_notice_moves_only_within_the_stage_inset() {
+    use crate::test_support::drive::{run_frames, settle};
+
+    for reduced in [false, true] {
+        let (_client, mut rt) = arrange((320.0, 568.0), false, true);
+        rt.set_system_reduced_motion(reduced);
+        settle(&mut rt);
+        rt.update(|d, _| d.say(NoticeKind::Error, WARNING));
+        run_frames(&mut rt, 1);
+        let first = rt.presented("toast").unwrap().0;
+        settle(&mut rt);
+        let rest = rt.presented("toast").unwrap().0;
+        let travel = rest[1] - first[1];
+        if reduced {
+            assert_eq!(first, rest);
+        } else {
+            assert!(
+                travel > 0.0 && travel <= phux_design::tokens::SPACE.s3,
+                "{travel}"
+            );
+        }
+    }
+}
+
+#[test]
 fn phone_toasts_keep_long_messages_and_complete_actions_inside_the_stage() {
     for size in [
         (320.0, 340.0),
