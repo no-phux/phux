@@ -68,6 +68,10 @@ a command because its response was lost.
 
 - Input changes a real PTY that a human may share. Never infer permission to
   type, move focus, interrupt work, or destroy a pane.
+- A pane's screen and history can hold a secret printed before you looked.
+  Read the least you need, never repeat a credential you see, and prefer the
+  answer an agent reports to you over its scrollback. `snapshot --since-agent`
+  reads only what a pane printed after its agent started.
 - Before `kill`, `rm`, or a destructive signal, resolve and show the exact
   target, snapshot it, explain the loss, obtain affirmative confirmation, run
   it with `--yes` (with no terminal to ask, phux refuses and exits 2), then
@@ -96,7 +100,7 @@ true now; completion requires an observed transition (`agent wait` or
 ```sh
 phux agent prompt --expect-agent reviewer @7 "review the diff" \
   --wait --until idle --until blocked --timeout 900 --json
-phux snapshot --json --tail 200 --unwrap @7
+phux snapshot --json --since-agent --tail 200 --unwrap @7
 ```
 
 `delivery: "unknown"` is terminal: inspect the pane and do not resend because

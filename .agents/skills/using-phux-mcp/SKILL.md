@@ -25,7 +25,10 @@ MCP's `phux_ls`, or native `retain_seconds` with MCP's `retain_secs`.
 1. Discover sessions with `phux_ls` and use an exact `resource_id`, such as
    `@7`, for writes. `target` selectors remain supported, but may resolve
    differently later. Spawn/new results also expose `resource_id`.
-2. Read with `phux_snapshot` or an agent level read before acting.
+2. Read with `phux_snapshot` or an agent level read before acting. A pane
+   can hold a secret printed before you looked: read the least you need,
+   never repeat a credential you see, and prefer the answer an agent reports
+   to you over its scrollback.
 3. Act with `phux_run` for one command, paste plus `phux_send_keys` for
    multiline interactive input, or `phux_agent_prompt` for an agent turn.
 4. Observe with a finite timeout using `phux_wait`, `phux_watch`,

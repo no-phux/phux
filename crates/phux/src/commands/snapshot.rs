@@ -28,6 +28,8 @@ pub(crate) struct ReadOpts {
     pub tail: Option<u32>,
     /// Join soft-wrapped rows into logical lines.
     pub unwrap: bool,
+    /// Only what the pane printed after its current agent registered.
+    pub since_agent: bool,
     /// Render through the server's libghostty-vt Formatter instead of the
     /// lines/cells JSON (`--format html|vt`, D9).
     pub format: Option<SnapshotFormat>,
@@ -72,7 +74,9 @@ pub(crate) fn run_snapshot(
         Err(code) => return code,
     };
 
-    let request_scrollback = history_request(read);
+    let since_agent = read.since_agent;
+    // Since the agent started means all of it unless a window bounds it.
+    let request_scrollback = history_request(read).or_else(|| since_agent.then_some(0));
     let cells = read.cells;
     let unwrap = read.unwrap;
     let tail = read.tail;
@@ -84,15 +88,21 @@ pub(crate) fn run_snapshot(
             ControlFlow::Break(code) => return code,
         };
 
+        if since_agent && let Some(code) = refuse_old_server(&socket_path, json).await {
+            return code;
+        }
         // `scrollback` maps onto the wire request; `format` asks the server to
         // render through libghostty's Formatter, `--unwrap` on its high bit.
-        let format_byte = format.map_or(0, |f| {
+        let mut format_byte = format.map_or(0, |f| {
             let mut byte = f.wire_byte();
             if unwrap {
                 byte |= phux_client::snapshot::SCREEN_FORMAT_UNWRAP;
             }
             byte
         });
+        if since_agent {
+            format_byte |= phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT;
+        }
         let screen = match phux_client::snapshot::get_screen_scrollback_format(
             &socket_path,
             terminal_id,
@@ -111,6 +121,16 @@ pub(crate) fn run_snapshot(
                     json_err::codes::FORMAT_UNSUPPORTED,
                     message,
                     "retry without --format, or upgrade the phux server",
+                    2,
+                )
+                .emit(json);
+            }
+            Err(AttachError::Refused(message)) if since_agent => {
+                return json_err::Refusal::new(
+                    json_err::codes::NO_AGENT_RECORD,
+                    message,
+                    "read the pane without --since-agent only if what it printed before \
+                     the agent is safe to see",
                     2,
                 )
                 .emit(json);
@@ -135,6 +155,36 @@ pub(crate) fn run_snapshot(
             ExitCode::SUCCESS
         }
     })
+}
+
+/// Refuse `--since-agent` against a server that cannot cut the screen at the
+/// agent's start; `None` when it can.
+async fn refuse_old_server(socket_path: &std::path::Path, json: bool) -> Option<ExitCode> {
+    use phux_protocol::caps::ServerFeatureExt2;
+    match phux_client::attach::connection::Connection::connect(socket_path).await {
+        Ok(conn)
+            if conn
+                .server_features_ext2()
+                .contains(ServerFeatureExt2::ScreenSinceAgent) =>
+        {
+            None
+        }
+        Ok(_) => Some(
+            json_err::Refusal::new(
+                json_err::codes::SERVER_TOO_OLD,
+                "this server can't tell what a pane printed since its agent started",
+                "upgrade the phux server",
+                2,
+            )
+            .emit(json),
+        ),
+        Err(err) => Some(json_err::report_no_server(
+            json,
+            &err,
+            socket_path,
+            "snapshot",
+        )),
+    }
 }
 
 /// The server-side rendering asked for; `--format text` is the plain read.
@@ -165,6 +215,7 @@ async fn terminal_or_document(
         ("--tail", read.tail.is_some()),
         ("--unwrap", read.unwrap),
         ("--format", rendered_format(read).is_some()),
+        ("--since-agent", read.since_agent),
     ];
     if let Err(err) = phux_client::read::terminal_only(&resolved, route, &terminal_flags) {
         return ControlFlow::Break(read_kind::terminal_only(json, &err));
@@ -361,6 +412,7 @@ pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) 
         cells,
         tail,
         unwrap,
+        since_agent,
         rendered,
         format,
         out,
@@ -375,6 +427,7 @@ pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) 
             cells,
             tail,
             unwrap,
+            since_agent,
             format,
             out,
         },
@@ -445,6 +498,7 @@ mod tests {
             cells: false,
             tail,
             unwrap: false,
+            since_agent: false,
             format: None,
             out: None,
         };

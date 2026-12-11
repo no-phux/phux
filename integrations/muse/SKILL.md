@@ -60,7 +60,9 @@ If a checked-in guide differs from the installed binary, consult
 2. Choose an exact `@N` (or federated `host/@N`). Never use focused `.` or
    focus-history `=`; names and tags can address sets. Never type into your
    own `PHUX_TERMINAL_ID` or another agent's pane.
-3. Read with `phux snapshot --json @N` before acting.
+3. Read with `phux snapshot --json @N` before acting; `--since-agent` reads
+   only what an agent's pane printed after it started. Never repeat a
+   credential you see on screen.
 4. Run with `phux run --json --timeout 20 @N 'COMMAND'`; use `send-keys`
    for interactive keys and `paste` for multiline text. Paste does not
    submit. Put flags before the target.

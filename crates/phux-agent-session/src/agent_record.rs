@@ -43,6 +43,23 @@ impl AgentRecordJson {
     pub fn encode(&self) -> Vec<u8> {
         serde_json::to_vec(self).unwrap_or_default()
     }
+
+    /// Whether storing `after` over `before` means an agent just started in
+    /// the pane: none was declared, the last one was withdrawn (`unknown`),
+    /// or another kind took over. State changes of a running agent are not.
+    #[must_use]
+    pub fn starts_agent(before: Option<&[u8]>, after: &[u8]) -> bool {
+        let Some(after) = Self::decode(after) else {
+            return false;
+        };
+        match before.and_then(Self::decode) {
+            None => true,
+            Some(before) => {
+                (matches!(before.state.as_str(), "" | "unknown") && after.state != before.state)
+                    || before.kind != after.kind
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -56,6 +73,23 @@ mod tests {
         let bytes = br#"{"name":"claude","kind":"claude","state":"idle","session":"fleet-1"}"#;
         let record = AgentRecordJson::decode(bytes).expect("decodes");
         assert_eq!(record.encode(), bytes.to_vec());
+    }
+
+    /// `phux snapshot --since-agent` reads from the latest start: a first
+    /// record, a return after withdrawal, or a new kind restart the window;
+    /// a running agent changing state does not.
+    #[test]
+    fn starts_agent_marks_only_a_new_occupant() {
+        let working = br#"{"name":"claude","kind":"claude","state":"working"}"#;
+        let idle = br#"{"name":"claude","kind":"claude","state":"idle"}"#;
+        let withdrawn = br#"{"name":"claude","kind":"claude","state":"unknown"}"#;
+        let codex = br#"{"name":"codex","kind":"codex","state":"idle"}"#;
+        assert!(AgentRecordJson::starts_agent(None, working));
+        assert!(AgentRecordJson::starts_agent(Some(withdrawn), working));
+        assert!(AgentRecordJson::starts_agent(Some(idle), codex));
+        assert!(!AgentRecordJson::starts_agent(Some(idle), working));
+        assert!(!AgentRecordJson::starts_agent(Some(working), withdrawn));
+        assert!(!AgentRecordJson::starts_agent(None, b"busy"));
     }
 
     #[test]

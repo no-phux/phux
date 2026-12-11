@@ -64,6 +64,11 @@ pub(crate) async fn handle_get_screen(
             format!("unknown GET_SCREEN format: {format}"),
         );
     }
+    if format & phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT != 0
+        && let Some(refusal) = refuse_since_agent(state, terminal_id, selector)
+    {
+        return refusal;
+    }
     match request_screen(
         state,
         terminal_id,
@@ -79,6 +84,36 @@ pub(crate) async fn handle_get_screen(
     }
 }
 
+/// Refuse a since-agent read that has no agent to start from, or that asks
+/// for a rendering, which would carry the whole screen.
+fn refuse_since_agent(
+    state: &SharedState,
+    terminal_id: &phux_protocol::ids::ResourceId,
+    selector: u8,
+) -> Option<CommandResult> {
+    use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
+    if selector != 0 {
+        return Some(CommandResult::error(
+            ErrorCode::InvalidCommand,
+            "a since-agent read is text only; it cannot be rendered",
+        ));
+    }
+    let record = state.with(|s| {
+        s.metadata()
+            .get(&Scope::Resource(terminal_id.clone()), RESOURCE_AGENT_KEY)
+    });
+    record
+        .as_deref()
+        .and_then(phux_agent_session::agent_record::AgentRecordJson::decode)
+        .is_none()
+        .then(|| {
+            CommandResult::error(
+                ErrorCode::NotFound,
+                "no agent is registered in this pane, so there is no output since one started",
+            )
+        })
+}
+
 /// Turn a [`ScreenReply`] into the `GET_SCREEN` `CommandResult`.
 fn screen_reply_result(reply: ScreenReply) -> CommandResult {
     match reply {
@@ -92,6 +127,11 @@ fn screen_reply_result(reply: ScreenReply) -> CommandResult {
                  {budget_bytes}-byte budget; retry with a narrower --tail/--scrollback"
             ),
         },
+        ScreenReply::NoAgentStart => CommandResult::error(
+            ErrorCode::Unavailable,
+            "this server did not see the pane's agent start (it may have restarted since), \
+             so it cannot tell the agent's output from what came before",
+        ),
         ScreenReply::Projection(screen) => serde_json::to_string(&screen).map_or_else(
             |err| {
                 CommandResult::error(
