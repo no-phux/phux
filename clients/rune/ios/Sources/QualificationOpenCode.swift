@@ -33,6 +33,8 @@ final class QualificationOpenCode {
     private var selected = false
     private var submitPresses = 0
     private var sawQuestionReply = false
+    private var firstSend: (frames: Int, time: Int64)?
+    private var recordedFirstSendWarning = false
 
     init(agent: String, prompt: String, question: String,
          write: @escaping ([String: Any], String) throws -> Void) {
@@ -65,17 +67,24 @@ final class QualificationOpenCode {
             }
             enter(.prompt)
         case .prompt:
-            guard element(surface, "opencode-phone-send") != nil,
+            // Opening the authorized pane can draw its composer before
+            // the service's event stream has finished connecting. Start
+            // this journey from the actual live conversation, not its shell.
+            guard seesReply(surface, "Live"),
+                  element(surface, "opencode-phone-send") != nil,
                   try focusPrompt(surface, input) else { return }
             input.insertText(prompt)
             enter(.send)
         case .send:
-            guard draftReady(input, prompt), press(surface, "opencode-phone-send") else { return }
+            guard seesReply(surface, "Live"), draftReady(input, prompt),
+                  press(surface, "opencode-phone-send") else { return }
+            firstSend = (frames, Self.wallMilliseconds())
             enter(.reply)
         case .reply:
             if !sawReply {
-                guard element(surface, "opencode-phone-header") != nil,
+                guard seesAction(surface, "opencode-open-terminal", "Open terminal"),
                       seesReply(surface, QualificationEvidence.openCodeMarker + prompt) else {
+                    recordFirstSendWarning(surface)
                     return
                 }
                 sawReply = true
@@ -139,7 +148,7 @@ final class QualificationOpenCode {
         case .stopWait:
             // Stop can appear optimistically before the model has even
             // received this turn. Wait for its actual visible first chunk.
-            guard seesReply(surface, Self.streamMarker),
+            guard let firstSend, seesReply(surface, Self.streamMarker),
                   press(surface, "opencode-phone-stop") else { return }
             let receipt: [String: Any] = [
                 "schema": 1,
@@ -149,6 +158,7 @@ final class QualificationOpenCode {
                 "input_kind": "field",
                 "field_label": Self.fieldLabel,
                 "send": "opencode-phone-send",
+                "first_send_unix_ms": firstSend.time,
                 "stop": "opencode-phone-stop",
                 "stop_prompt": Self.stopPrompt,
                 "question_prompt": questionPrompt,
@@ -176,8 +186,33 @@ final class QualificationOpenCode {
     }
 
     private func record(_ stage: Step) {
-        try? write(["schema": 1, "stage": stage.rawValue, "frames": frames],
-                   "rune-opencode-stage.json")
+        var data: [String: Any] = ["schema": 1, "stage": stage.rawValue, "frames": frames]
+        if let firstSend { data["first_send_unix_ms"] = firstSend.time }
+        try? write(data, "rune-opencode-stage.json")
+    }
+
+    /// Capture a diagnostic transition once, not the potentially private
+    /// text. A late delivery may still satisfy the original strict journey.
+    private func recordFirstSendWarning(_ surface: RuneView) {
+        guard !recordedFirstSendWarning, let firstSend,
+              let label = element(surface, "opencode-compose-words")?.item?.label
+        else { return }
+        let warning: String
+        if label.hasPrefix("Delivery unconfirmed") {
+            warning = "unconfirmed"
+        } else if label.hasPrefix("Not sent:") {
+            warning = "refused"
+        } else {
+            return
+        }
+        recordedFirstSendWarning = true
+        try? write(["schema": 1, "stage": Step.reply.rawValue, "frames": firstSend.frames,
+                    "first_send_unix_ms": firstSend.time, "first_send_warning": warning,
+                    "warning_unix_ms": Self.wallMilliseconds()], "rune-opencode-stage.json")
+    }
+
+    private static func wallMilliseconds() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
     }
 
     private func focusPrompt(_ surface: RuneView, _ input: RuneInput) throws -> Bool {
@@ -222,6 +257,17 @@ final class QualificationOpenCode {
         _ = surface.reader.current()
         return surface.reader.reading.items.contains {
             $0.whole && $0.role == "label" && $0.label == text
+        }
+    }
+
+    /// A projected action a reader can take now. The phone's sticky header is
+    /// an unnamed group the reader flattens rather than a stop, so the real
+    /// Open terminal button inside it is the visible proof the timeline is
+    /// front and fully drawn.
+    private func seesAction(_ surface: RuneView, _ key: String, _ label: String) -> Bool {
+        _ = surface.reader.current()
+        return surface.reader.reading.items.contains {
+            $0.key == key && $0.role == "button" && $0.label == label && $0.whole
         }
     }
 }

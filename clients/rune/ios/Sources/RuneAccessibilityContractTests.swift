@@ -40,6 +40,24 @@ enum RuneAccessibilityContractTests {
      {"role":"status","states":["live-polite"],"name":"Copied","bounds":[0,0,1,1]}]}
     """#
 
+    /// The OpenCode phone timeline at e8576a9d2: the sticky header is an
+    /// unnamed group with only scroll-into-view, so the reader flattens it;
+    /// the fully visible Open terminal action inside it is the real stop,
+    /// next to the loopback model's exact reply.
+    static let phoneOpenCode = #"""
+    {"role":"window","name":"phux","bounds":[0,0,393,852],"children":[
+     {"role":"region","key":"opencode-@3","name":"OpenCode timeline","bounds":[0,86,393,766],"children":[
+      {"role":"group","key":"opencode-phone-header","actions":["scroll-into-view"],"bounds":[0,86,393,48],"children":[
+       {"role":"label","name":"Isolated Writable Live Session","actions":["scroll-into-view"],"bounds":[16,94,256.2,16]},
+       {"role":"label","name":"Live","actions":["scroll-into-view"],"bounds":[16,110,256.2,16]},
+       {"role":"button","key":"opencode-open-terminal","name":"Open terminal","actions":["click","focus","scroll-into-view"],"bounds":[280.2,88,96.8,44]}]},
+      {"role":"group","key":"timeline-area","bounds":[0,134,393,718],"children":[
+       {"role":"region","key":"scroll-ses_embed_demo","name":"scrollable content","states":["clips"],"actions":["focus","scroll-up","scroll-down","set-scroll-offset"],"bounds":[0,134,393,718],"children":[
+        {"role":"label","key":"text-msg_sv_5","name":"SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210","actions":["scroll-into-view"],"bounds":[16,200,361,20]},
+        {"role":"label","key":"text-msg_sv_6","name":"SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210?","actions":["scroll-into-view"],"bounds":[16,230,361,20]},
+        {"role":"label","key":"text-msg_sv_7","name":"SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210","actions":["scroll-into-view"],"bounds":[16,900,361,20]}]}]}]}]}
+    """#
+
     static func tree(_ text: String = recorded) throws -> [String: Any] {
         guard let tree = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
             throw Failure(description: "Recorded tree is not an object")
@@ -51,6 +69,7 @@ enum RuneAccessibilityContractTests {
         try elements()
         try actions()
         try changes()
+        try phone()
         return ["reader-elements", "reader-actions"]
     }
 
@@ -134,6 +153,26 @@ enum RuneAccessibilityContractTests {
         try require(reader.elements.first as AnyObject? === kept, "An element was not reused by id")
         moved.items.removeLast()
         try require(reader.apply(moved) == .layout, "A gone stop is not a layout change")
+    }
+
+    /// The phone header's unnamed group is not a stop; the visible Open
+    /// terminal action and the exact reply are. An off-screen copy of the
+    /// reply and a near-miss label do not satisfy the journey's checks.
+    private static func phone() throws {
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let reading = RuneAccessibility.read(try tree(phoneOpenCode), natives: [], bounds: host.bounds)
+        try require(!reading.items.contains { $0.key == "opencode-phone-header" },
+                    "The unnamed phone header became a structural stop")
+        let action = reading.items.first { $0.key == "opencode-open-terminal" }
+        try require(action?.role == "button" && action?.label == "Open terminal" && action?.whole == true,
+                    "The visible Open terminal action is not a whole projected stop")
+        let reply = "SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210"
+        let exact = reading.items.filter { $0.whole && $0.role == "label" && $0.label == reply }
+        try require(exact.count == 1, "The exact reply is \(exact.count) whole visible labels, not one")
+        try require(reading.items.contains { $0.label == reply + "?" },
+                    "The near-miss reply was not read as its own label")
+        try require(!reading.items.contains { !$0.whole && $0.label == reply },
+                    "An off-screen reply became a stop")
     }
 }
 

@@ -140,7 +140,7 @@ fn run_ended(ty: &str) -> bool {
 /// Which panes a connection's news stops.
 pub(super) enum Stop {
     /// Every pane on the connection to this URL.
-    Conn(String),
+    Conn,
     /// The panes showing this OpenCode session.
     Session(String),
 }
@@ -151,7 +151,7 @@ impl Conn {
     /// have changed in the gap), and one that is down asks the phux server
     /// again after a while. A refused password or an unknown session is
     /// what to stop.
-    pub(super) fn hear(&mut self, url: &str, m: &Incoming, now: Instant) -> Option<(Stop, Why)> {
+    pub(super) fn hear(&mut self, m: &Incoming, now: Instant) -> Option<(Stop, Why)> {
         match m {
             Incoming::Opened | Incoming::Reconnected => {
                 self.stream = Stream::Live;
@@ -185,7 +185,7 @@ impl Conn {
                 None
             }
             Incoming::Failed(error) => match error.status()? {
-                401 | 403 => Some((Stop::Conn(url.to_owned()), Why::Rejected)),
+                401 | 403 => Some((Stop::Conn, Why::Rejected)),
                 // Only a read says the session is gone: a write's 404 is an
                 // answer to a request already settled (`compose`).
                 404 if error.method == "GET" => self

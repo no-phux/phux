@@ -18,6 +18,9 @@ use crate::ios::qualify::reports::OPENCODE_MARKER;
 /// The stable call id the question tool call carries.
 pub(super) const QUESTION_CALL: &str = "call_rune_question";
 
+/// How long one accepted connection may stall before the stub drops it.
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// A loopback OpenAI-compatible SSE model: deterministic echo, no keys,
 /// no outbound network and no production state.
 pub(super) struct Stub {
@@ -107,17 +110,21 @@ fn prompt(body: &Value) -> String {
 /// The answer the question tool already returned for this turn, if any.
 fn answered(body: &Value) -> Option<String> {
     let messages = body["messages"].as_array()?;
-    messages.iter().rev().find_map(|message| {
-        if message["role"].as_str() != Some("tool")
-            || message["tool_call_id"].as_str() != Some(QUESTION_CALL)
-        {
-            return None;
-        }
-        let content = message["content"].as_str()?;
-        content
-            .contains(QUESTION_OPTION)
-            .then(|| QUESTION_OPTION.to_owned())
-    })
+    messages
+        .iter()
+        .rev()
+        .take_while(|message| message["role"].as_str() != Some("user"))
+        .find_map(|message| {
+            if message["role"].as_str() != Some("tool")
+                || message["tool_call_id"].as_str() != Some(QUESTION_CALL)
+            {
+                return None;
+            }
+            let content = message["content"].as_str()?;
+            content
+                .contains(QUESTION_OPTION)
+                .then(|| QUESTION_OPTION.to_owned())
+        })
 }
 
 /// Whether the request advertises the built-in question tool.
@@ -166,10 +173,16 @@ fn question_call() -> Value {
 }
 
 fn handle(mut stream: TcpStream, calls: &Arc<Mutex<Vec<Call>>>) {
-    // On BSD/macOS, accepted streams inherit `O_NONBLOCK` from the non-blocking listener.
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    // The listener polls with `accept`, so it is nonblocking. Darwin accepted
+    // sockets inherit that flag; a request can arrive just after the accept,
+    // and then the first read returns WouldBlock and the stub drops the
+    // connection with the request still unread (the client sees a reset).
+    // Block, then bound both directions of the IO.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let Ok((method, path, body)) = read_http(&stream) else {
         return;
     };
@@ -367,35 +380,9 @@ fn read_http(stream: &TcpStream) -> std::io::Result<(String, String, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpStream;
-    use std::time::Duration;
-
     use super::*;
 
-    fn post(stub: &Stub, body: &Value) -> String {
-        let address = stub
-            .base_url
-            .strip_prefix("http://")
-            .and_then(|url| url.strip_suffix("/v1"))
-            .unwrap();
-        let mut stream = TcpStream::connect(address).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let body = body.to_string();
-        let request = format!(
-            "POST /v1/chat/completions HTTP/1.1\r\nHost: {address}\r\n\
-             Content-Type: application/json\r\nContent-Length: {}\r\n\
-             Connection: close\r\n\r\n{body}",
-            body.len()
-        );
-        stream.write_all(request.as_bytes()).unwrap();
-        let (version, status, reply) = read_http(&stream).unwrap();
-        assert_eq!((version.as_str(), status.as_str()), ("HTTP/1.1", "200"));
-        let reply = String::from_utf8(reply).unwrap();
-        assert!(reply.ends_with("data: [DONE]\n\n"), "{reply}");
-        reply
-    }
+    mod http;
 
     fn request(prompt: &str, tools: bool) -> Value {
         json!({
@@ -432,6 +419,16 @@ mod tests {
             }),
         ]);
         assert_eq!(answer(&answered), Answer::Answered);
+
+        answered["messages"].as_array_mut().unwrap().extend([
+            json!({"role": "assistant", "content": QUESTION_REPLY}),
+            json!({"role": "user", "content": STOP_PROMPT}),
+        ]);
+        assert_eq!(
+            answer(&answered),
+            Answer::Hold,
+            "Stop must reach the held stream with an answered question in session history"
+        );
     }
 
     #[test]
@@ -450,38 +447,6 @@ mod tests {
             answer(&request("RUNE-IOS-OPENCODE-20261210", true)),
             Answer::Echo("RUNE-IOS-OPENCODE-20261210".to_owned())
         );
-    }
-
-    #[test]
-    fn the_stub_streams_the_question_call_then_the_answered_turn() {
-        let stub = Stub::start().unwrap();
-        let asked = post(&stub, &request(QUESTION_PROMPT, true));
-        assert!(asked.contains("\"tool_calls\""), "{asked}");
-        assert!(asked.contains(QUESTION_CALL), "{asked}");
-        assert!(
-            asked.contains("\"finish_reason\":\"tool_calls\""),
-            "{asked}"
-        );
-        assert!(asked.contains("[DONE]"), "{asked}");
-        assert!(!asked.contains(QUESTION_REPLY), "{asked}");
-
-        let mut continued = request(QUESTION_PROMPT, true);
-        continued["messages"].as_array_mut().unwrap().extend([
-            json!({"role": "assistant", "content": null, "tool_calls": [question_call()]}),
-            json!({
-                "role": "tool", "tool_call_id": QUESTION_CALL,
-                "content": format!("User has answered your questions: \"{QUESTION_TEXT}\"=\"{QUESTION_OPTION}\"."),
-            }),
-        ]);
-        let answered = post(&stub, &continued);
-        assert!(answered.contains(QUESTION_REPLY), "{answered}");
-        assert!(!answered.contains(QUESTION_CALL), "{answered}");
-
-        let calls = stub.calls.lock().unwrap();
-        assert_eq!(calls.len(), 2, "{calls:?}");
-        assert!(calls[0].question && calls[0].answer.is_none(), "{calls:?}");
-        assert_eq!(calls[1].answer.as_deref(), Some(QUESTION_OPTION));
-        assert_eq!(calls[1].reply, QUESTION_REPLY);
     }
 
     #[test]

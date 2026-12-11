@@ -231,30 +231,40 @@ fn shipping_graph_links_opencode_and_ci_asserts_both_native_notices() {
         );
     }
     let assertions = workflow
-        .lines()
-        .skip_while(|line| !line.contains("Assert native OpenCode bridge link and notices"))
+        .split("- name: Assert native OpenCode bridge link and notices")
         .skip(1)
-        .take_while(|line| !line.trim_start().starts_with("- name:"))
-        .collect::<Vec<_>>()
-        .join("\n");
+        .map(|block| block.split("\n      - ").next().unwrap_or(block).to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        assertions.len(),
+        2,
+        "the simulator and device bundles each assert their notices: {assertions:?}"
+    );
+    for block in &assertions {
+        let apps = ["ios-simulator", "ios-device"]
+            .iter()
+            .filter(|candidate| block.contains(&format!("$RUNNER_TEMP/{candidate}/Phux Rune.app")))
+            .count();
+        assert_eq!(apps, 1, "each notices step names one bundle: {block}");
+    }
     for app in ["ios-simulator", "ios-device"] {
         let app_path = format!("$RUNNER_TEMP/{app}/Phux Rune.app");
+        let block = assertions
+            .iter()
+            .find(|block| block.contains(app_path.as_str()))
+            .unwrap_or_else(|| panic!("the {app} bundle's notices are asserted"));
+        for crate_name in ["session-view", "opencode-kit"] {
+            let grep = format!("grep -Fq '{crate_name}'");
+            assert!(
+                block.contains(grep.as_str()) && block.contains("THIRD-PARTY-NOTICES.txt"),
+                "the {app} {crate_name} notice is asserted: {block}"
+            );
+        }
         assert!(
-            assertions.contains(app_path.as_str()),
-            "the {app} bundle's notices are asserted: {assertions}"
+            !block.contains("build.json"),
+            "the {app} notices prove the link, not build.json.features: {block}"
         );
     }
-    for crate_name in ["session-view", "opencode-kit"] {
-        let grep = format!("grep -Fq '{crate_name}'");
-        assert!(
-            assertions.contains(grep.as_str()) && assertions.contains("THIRD-PARTY-NOTICES.txt"),
-            "the {crate_name} notice is asserted: {assertions}"
-        );
-    }
-    assert!(
-        !assertions.contains("build.json"),
-        "the notices prove the link, not build.json.features: {assertions}"
-    );
 }
 
 #[test]

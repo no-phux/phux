@@ -148,7 +148,10 @@ fn qualify_opencode(
     let mut lane = Lane::new(app, phux, out, scratch.path(), transport);
     lane.bundle_id = bundle_id;
     lane.opencode_bin = Some(opencode.to_path_buf());
-    supervise(&mut lane, Lane::opencode_pipeline)
+    supervise(&mut lane, |lane| {
+        lane.opencode_pipeline()
+            .inspect_err(|_| lane.retain_model_failure())
+    })
 }
 
 /// Run `body`, then always tear down what the lane owns. The first failure

@@ -51,8 +51,12 @@ fn apple_tool(call: &Call) -> Option<String> {
 fn native_evidence_is_not_matched_by_desktop_release_artifact_glob() {
     let workflow = paths::repo().join(".github/workflows/rune-build.yml");
     let workflow = fs::read_to_string(workflow).unwrap();
-    assert!(workflow.contains("name: qualification-ios-native"));
-    assert!(!"qualification-ios-native".starts_with("rune-"));
+    // The unsigned device bundle is a required sibling; both evidences stay
+    // outside the signed release/feed `rune-*` set.
+    for name in ["qualification-ios-native", "qualification-ios-device"] {
+        assert!(workflow.contains(&format!("name: {name}")));
+        assert!(!name.starts_with("rune-"));
+    }
     assert!(workflow.contains("Test native tailnet trust, SSH and cancellation"));
     assert!(workflow.contains("--sdk macosx swift test"));
     assert!(workflow.contains("--force-resolved-versions"));

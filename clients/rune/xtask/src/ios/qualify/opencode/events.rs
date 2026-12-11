@@ -3,7 +3,7 @@
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -13,9 +13,15 @@ use serde_json::Value;
 /// Most events kept from the service's stream; the journey needs a handful.
 const FRAME_LIMIT: usize = 4096;
 
+#[derive(Default)]
+struct State {
+    frames: Vec<Value>,
+    done: bool,
+}
+
 /// The service's `/api/event` stream, read from before the app launches.
 pub(super) struct Capture {
-    frames: Arc<Mutex<Vec<Value>>>,
+    state: Arc<(Mutex<State>, Condvar)>,
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
 }
@@ -27,18 +33,48 @@ impl Capture {
             .context("the OpenCode service is not loopback HTTP")?
             .to_owned();
         let auth = basic(password);
-        let frames = Arc::new(Mutex::new(Vec::new()));
+        let state = Arc::new((Mutex::new(State::default()), Condvar::new()));
         let stop = Arc::new(AtomicBool::new(false));
-        let kept_frames = Arc::clone(&frames);
+        let kept_state = Arc::clone(&state);
         let kept_stop = Arc::clone(&stop);
         let join = thread::Builder::new()
             .name("opencode-events".to_owned())
-            .spawn(move || read_events(&address, &auth, &kept_frames, &kept_stop))?;
+            .spawn(move || {
+                read_events(&address, &auth, &kept_state, &kept_stop);
+                if let Ok(mut guard) = kept_state.0.lock() {
+                    guard.done = true;
+                }
+                kept_state.1.notify_all();
+            })?;
         Ok(Self {
-            frames,
+            state,
             stop,
             join: Some(join),
         })
+    }
+
+    /// Wait until an already-captured or arriving frame matches `predicate`,
+    /// returning `None` if the stream ends or `timeout` elapses first.
+    pub(super) fn wait_for(
+        &self,
+        timeout: Duration,
+        mut predicate: impl FnMut(&Value) -> bool,
+    ) -> Option<Value> {
+        let deadline = Instant::now() + timeout;
+        let mut guard = self.state.0.lock().ok()?;
+        loop {
+            if let Some(found) = guard.frames.iter().find(|frame| predicate(frame)) {
+                return Some(found.clone());
+            }
+            if guard.done {
+                return None;
+            }
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|duration| !duration.is_zero())?;
+            let (next, _) = self.state.1.wait_timeout(guard, remaining).ok()?;
+            guard = next;
+        }
     }
 
     pub(super) fn finish(mut self) -> Vec<Value> {
@@ -46,9 +82,10 @@ impl Capture {
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
-        self.frames
+        self.state
+            .0
             .lock()
-            .map_or_else(|_| Vec::new(), |frames| frames.clone())
+            .map_or_else(|_| Vec::new(), |guard| guard.frames.clone())
     }
 }
 
@@ -86,7 +123,7 @@ fn basic(password: &str) -> String {
 }
 
 /// Read the service's SSE stream, dechunk it, and keep the JSON frames.
-fn read_events(address: &str, auth: &str, frames: &Mutex<Vec<Value>>, stop: &AtomicBool) {
+fn read_events(address: &str, auth: &str, state: &(Mutex<State>, Condvar), stop: &AtomicBool) {
     let Ok(mut stream) = TcpStream::connect(address) else {
         return;
     };
@@ -122,10 +159,11 @@ fn read_events(address: &str, auth: &str, frames: &Mutex<Vec<Value>>, stop: &Ato
             text.push_str(&String::from_utf8_lossy(&bytes));
             data.drain(..2);
             if let Some(frame) = frame(&text)
-                && let Ok(mut frames) = frames.lock()
-                && frames.len() < FRAME_LIMIT
+                && let Ok(mut guard) = state.0.lock()
+                && guard.frames.len() < FRAME_LIMIT
             {
-                frames.push(frame);
+                guard.frames.push(frame);
+                state.1.notify_all();
             }
             text.clear();
         }
@@ -249,6 +287,57 @@ mod tests {
         assert_eq!(frames.len(), 2, "{frames:?}");
         assert_eq!(frames[0]["type"], "form.created");
         assert_eq!(frames[1]["type"], "form.replied");
+    }
+
+    #[test]
+    fn wait_for_wakes_on_a_matching_frame_and_returns_none_on_eof() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            let first = "data: {\"type\":\"server.connected\",\"data\":{}}\n\n";
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                 Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{first}\r\n",
+                first.len()
+            )
+            .unwrap();
+            stream.flush().unwrap();
+            thread::sleep(Duration::from_millis(60));
+            let second = "data: {\"type\":\"plugin.updated\",\"location\":{\"directory\":\"/tmp/work\"},\"created\":1234}\n\n";
+            write!(stream, "{:x}\r\n{second}\r\n0\r\n\r\n", second.len()).unwrap();
+            stream.flush().unwrap();
+        });
+        let capture = Capture::start(&format!("http://127.0.0.1:{port}"), "pw").unwrap();
+        assert!(
+            capture
+                .wait_for(Duration::from_secs(2), |ev| {
+                    ev["type"].as_str() == Some("server.connected")
+                })
+                .is_some()
+        );
+        let plugin = capture
+            .wait_for(Duration::from_secs(2), |ev| {
+                ev["type"].as_str() == Some("plugin.updated")
+                    && ev["location"]["directory"].as_str() == Some("/tmp/work")
+            })
+            .unwrap();
+        assert_eq!(plugin["created"].as_u64(), Some(1234));
+        // Once the stream closes, waiting for a missing event returns immediately.
+        let started = Instant::now();
+        assert!(
+            capture
+                .wait_for(Duration::from_secs(5), |ev| {
+                    ev["type"].as_str() == Some("never.arrives")
+                })
+                .is_none()
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _ = capture.finish();
+        server.join().unwrap();
     }
 
     #[test]

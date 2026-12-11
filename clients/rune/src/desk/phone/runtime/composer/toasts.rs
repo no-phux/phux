@@ -2,6 +2,8 @@ use super::*;
 use crate::desk::NoticeKind;
 use crate::test_support::drive::within;
 
+mod touch_lifetime;
+
 const WARNING: &str = "Draft kept. Check the pane before sending again. \
     Read the complete result before repeating a command; an uncertain reply \
     does not prove that the command failed. End of notice.";
@@ -146,9 +148,9 @@ fn phone_toast_touch_scroll_and_cancellation_preserve_draft_and_pause_the_timer(
         words[1] + 8.0,
         words[1] + words[3] - 8.0,
     );
-    rt.touch(1, TouchPhase::Started, x, bottom, 3.0);
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Started, x, bottom, 3.0);
     assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
-    rt.touch(1, TouchPhase::Moved, x, top, 3.1);
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Moved, x, top, 3.1);
     settle_ticks(&mut rt);
     let text = rt
         .elements()
@@ -162,7 +164,9 @@ fn phone_toast_touch_scroll_and_cancellation_preserve_draft_and_pause_the_timer(
         rt.state.toasts().front().is_some(),
         "a held notice cannot expire"
     );
-    rt.touch(1, TouchPhase::Cancelled, x, top, 3.2);
+    crate::mobile::touch(&mut rt, 2, TouchPhase::Cancelled, x, top, 3.15);
+    assert!(rt.state.toasts().next_due().is_none(), "wrong finger");
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Cancelled, x, top, 3.2);
     settle_ticks(&mut rt);
     assert!(
         rt.state.toasts().next_due().is_some(),
@@ -207,9 +211,9 @@ fn phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue() {
     settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).kind, "field", "before dismiss");
     let (x, y) = rt.find("toast-close").unwrap();
-    rt.touch(1, TouchPhase::Started, x, y, 3.0);
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Started, x, y, 3.0);
     settle_ticks(&mut rt);
-    rt.touch(1, TouchPhase::Ended, x, y, 3.05);
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Ended, x, y, 3.05);
     settle_ticks(&mut rt);
     assert_eq!(
         rt.state.toasts().front().unwrap().options.text,
@@ -300,10 +304,10 @@ fn phone_toast_empty_region_does_not_capture_the_terminal_below_a_short_notice()
     let stage = element(&rt, "phone-stage").rect;
     let (x, y) = (stage[0] + stage[2] / 2.0, card[1] + card[3] + 30.0);
     assert!(y < stage[1] + stage[3]);
-    rt.touch(1, TouchPhase::Started, x, y, 3.0);
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Started, x, y, 3.0);
     settle_ticks(&mut rt);
     assert!(rt.state.phone.as_ref().unwrap().touch.is_some());
-    rt.touch(1, TouchPhase::Cancelled, x, y, 3.1);
+    crate::mobile::touch(&mut rt, 1, TouchPhase::Cancelled, x, y, 3.1);
 }
 
 #[test]

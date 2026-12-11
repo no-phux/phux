@@ -1,8 +1,9 @@
 // macOS runner budget and the cancel-in-progress guards for release runs.
 // Split from workflows.test.ts so that file stays under the token ratchet.
 import { expect, test } from "bun:test";
+import { runInNewContext } from "node:vm";
 import { list, str, strings, table, type Table } from "../lib/value.ts";
-import { jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
+import { job, jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
@@ -10,9 +11,11 @@ const MACOS_BUDGET = [
   "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-device on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | workflow_dispatch, workflow_run ci",
@@ -20,9 +23,11 @@ const MACOS_BUDGET = [
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push tags rune-v*",
+  "rune-client.yml build → rune-build.yml ios-device on macos-26 | push tags rune-v*",
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -31,6 +36,35 @@ test("macOS jobs stay on the budget", () => {
   const extra = found.filter((line) => !MACOS_BUDGET.includes(line));
   expect(extra.map((line) => `add a budget entry for ${line}`)).toEqual([]);
   expect(found).toEqual([...MACOS_BUDGET].toSorted());
+});
+
+test("selecting iOS adds both required Apple legs, exactly one beyond the old pool", () => {
+  const build = workflow("rune-build.yml");
+  // Every Apple runner the five-slot pool sees for a macOS iOS call.
+  const selected = (ios: boolean): string[] =>
+    Object.entries(jobs(build))
+      .filter(([id, lane]) => {
+        if (appleLegs(id, lane).length === 0) return false;
+        const gate = str(lane["if"]);
+        return (
+          gate === undefined ||
+          runInNewContext(gate, { inputs: { ios, hosts: "macos", qualify: true } }) === true
+        );
+      })
+      .map(([id]) => id)
+      .toSorted();
+  expect(selected(false)).toEqual(["macos", "macos-motion"]);
+  // ios-native was already selected; ios-device is the one extra runner.
+  expect(selected(true)).toEqual(["ios-device", "ios-native", "macos", "macos-motion"]);
+  for (const id of ["ios-native", "ios-device"]) {
+    const lane = job(build, id);
+    expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
+    expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
+    expect([id, str(lane["if"])]).toEqual([
+      id,
+      "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
+    ]);
+  }
 });
 
 test("tag, release, and workflow_run runs are not cancelled", () => {

@@ -45,6 +45,10 @@ fn seed_compose_state(rt: &mut Runtime<Desk>, draft: &str) {
             NATIVE.to_owned(),
             Outgoing::Sending {
                 id: "msg_1".to_owned(),
+                lane: super::super::super::live::ReceiptLane {
+                    pane: agent(),
+                    generation: 1,
+                },
                 text: "in flight".to_owned(),
                 files: Vec::new(),
                 busy: false,

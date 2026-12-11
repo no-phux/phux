@@ -32,6 +32,7 @@ use session_view::composer::ComposerState;
 use session_view::dock::{self, DockHost, permission};
 use session_view::pickers::PickerHost as _;
 
+use super::live::ReceiptLane;
 use crate::desk::Desk;
 
 pub(super) mod attach;
@@ -46,6 +47,7 @@ pub(super) enum Outgoing {
     /// the composer if OpenCode turns it away.
     Sending {
         id: String,
+        lane: ReceiptLane,
         text: String,
         files: Vec<Attachment>,
         busy: bool,
@@ -77,9 +79,9 @@ pub(super) struct Compose {
     /// session-view's dock: the question's place and the permission queue.
     pub(super) dock: dock::Dock,
     /// Requests whose answer is on its way; their buttons are off.
-    replying: HashSet<String>,
+    replying: HashMap<String, ReceiptLane>,
     /// Sessions a Stop went to, until OpenCode says how it went.
-    stopping: HashSet<String>,
+    stopping: HashMap<String, ReceiptLane>,
     /// The dock face last drawn, so a new one takes the keyboard.
     shown: Option<String>,
     /// Why an answer, a Stop or a file didn't go, by session.
@@ -103,7 +105,7 @@ pub(super) struct Compose {
 /// What a pane says about a prompt whose delivery the lost connection never
 /// confirmed.
 pub(super) const UNCONFIRMED: &str =
-    "Delivery unconfirmed: the connection closed. Check the timeline before sending again.";
+    "Delivery unconfirmed. Check the timeline before sending again.";
 
 impl std::fmt::Debug for Compose {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -196,11 +198,19 @@ impl Compose {
 
 /// The pane in front, its session and its write lane, while it holds an
 /// endpoint.
-fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
+fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>, ReceiptLane)> {
     let oc = &desk.features.opencode;
     let id = writable_front(desk)?;
     let session = oc.active.clone()?;
-    Some((session, oc.live.writer(id)?))
+    let (writer, generation) = oc.live.writer(id)?;
+    Some((
+        session,
+        writer,
+        ReceiptLane {
+            pane: id.clone(),
+            generation,
+        },
+    ))
 }
 
 /// Whether pane `id` may write: it is the one in front on a qualified,

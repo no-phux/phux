@@ -244,3 +244,82 @@ fn a_stream_down_a_while_asks_the_server_again() {
     assert_eq!(live.due(now + FIRST).len(), 1);
     assert_eq!(live.seen(&agent(1)), Some(Seen::Looking));
 }
+
+#[test]
+fn an_endpoint_recheck_keeps_the_receipt_lane_but_cannot_admit_writes() {
+    use opencode_kit::wire_error::{WireError, WireKind};
+
+    let mut live = Live::default();
+    let now = Instant::now();
+    let id = agent(1);
+    let url = "http://127.0.0.1:9";
+    let native = "ses_1";
+    let shown = [(id.clone(), native.to_owned())];
+    live.show(&shown, now);
+    let (_, said) = live.plug(&id, url);
+    let generation = live.conn_generation(&id);
+    said.send(Incoming::StreamDown(WireError::new(
+        "GET",
+        "/api/event",
+        WireKind::TimedOut,
+    )))
+    .unwrap();
+    live.drain(now);
+    let due = now + FIRST * 2;
+    assert_eq!(live.due(due).len(), 1);
+    live.show(&shown, due);
+    assert!(live.writer(&id).is_none(), "no writes until reauthorized");
+    said.send(Incoming::PromptAccepted {
+        session: native.to_owned(),
+        id: "msg_earlier".to_owned(),
+    })
+    .expect("the in-flight write still has somewhere to report");
+    assert!(matches!(
+        live.drain(due).as_slice(),
+        [(Incoming::PromptAccepted { id, .. }, _, _)] if id == "msg_earlier"
+    ));
+    live.connect(
+        &id,
+        Target {
+            url: url.to_owned(),
+            secret: None,
+            remote: false,
+        },
+        None,
+    );
+    assert_eq!(live.conn_generation(&id), generation);
+    assert!(live.writer(&id).is_some());
+}
+
+#[test]
+fn a_recheck_cannot_revive_an_endpoint_after_authentication_is_rejected() {
+    use opencode_kit::wire_error::{WireError, WireKind};
+
+    let mut live = Live::default();
+    let id = agent(1);
+    let now = Instant::now();
+    live.show(&[(id.clone(), "ses_1".into())], now);
+    let (_, said) = live.plug(&id, "http://127.0.0.1:9");
+    let conn = live.conns.values_mut().next().unwrap();
+    conn.recheck = Some(now);
+    let (_, ask) = live.due(now).pop().unwrap();
+    let answer = live.answerer(id.clone(), ask);
+    said.send(Incoming::Failed(WireError::new(
+        "GET",
+        "/api/session/ses_1",
+        WireKind::Status {
+            status: 401,
+            tag: None,
+            message: None,
+        },
+    )))
+    .unwrap();
+    live.drain(now);
+    answer(Err(EndpointError::Unsupported));
+    assert!(
+        live.answers().is_empty(),
+        "a receipt from before the refusal is stale"
+    );
+    assert_eq!(live.seen(&id), Some(Seen::Stopped(&Why::Rejected)));
+    assert!(!live.holds_credential());
+}

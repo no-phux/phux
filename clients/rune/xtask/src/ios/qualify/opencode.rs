@@ -24,6 +24,7 @@ mod bootstrap;
 mod events;
 mod model;
 mod proof;
+mod readiness;
 
 pub(crate) use bootstrap::{environment, version};
 

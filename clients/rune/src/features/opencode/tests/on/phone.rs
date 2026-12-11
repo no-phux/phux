@@ -367,19 +367,32 @@ fn phone_return_adds_a_line_and_explicit_send_only_reaches_opencode() {
 }
 
 #[test]
-fn phone_stop_interrupts_the_active_opencode_conversation() {
+fn phone_stop_interrupts_even_right_after_send() {
     let (replica, mut rt, writes, said) = phone_timeline();
+    rt.update(|d, _| *d.composer_edit_mut() = TextEdit::new("Start this turn"));
+    settle(&mut rt);
+    let send = rt.find("opencode-phone-send").expect("Send");
+    rt.pointer_down(send.0, send.1);
+    rt.pointer_up(send.0, send.1);
+    rt.frame(0.0);
+    assert!(matches!(writes.try_recv(), Ok(Write::Send { .. })));
+    let sent_at = rt.state.features.opencode.clock;
+
     let transcript = session_view::fixture::transcript(1_700_000_000_000, true);
     said.send(Incoming::Messages {
         session: NATIVE.to_owned(),
         messages: transcript.messages,
     })
     .unwrap();
-    settle(&mut rt);
+    crate::test_support::drive::poll_at(&mut rt, sent_at + 0.1);
+    rt.settle_all();
+    rt.frame(0.0);
     let (rect, _) = rt.presented("opencode-phone-stop").expect("Stop");
     assert!(rect[2] >= 44.0 && rect[3] >= 44.0);
     let stop = rt.find("opencode-phone-stop").expect("Stop");
-    tap(&mut rt, stop);
+    rt.pointer_down(stop.0, stop.1);
+    rt.pointer_up(stop.0, stop.1);
+    rt.frame(0.0);
     assert!(matches!(writes.try_recv(), Ok(Write::Interrupt(id)) if id == NATIVE));
     tap(&mut rt, stop);
     assert!(writes.try_recv().is_err(), "Stop waits for its receipt");

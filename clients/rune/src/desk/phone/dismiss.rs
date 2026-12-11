@@ -247,6 +247,7 @@ pub(crate) fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, 
     if !admit(rt, id, phase) {
         return;
     }
+    ownership::observe_notice(rt, phase, x, y);
     let at = [x, y];
     let claimed = match phase {
         TouchPhase::Started => {

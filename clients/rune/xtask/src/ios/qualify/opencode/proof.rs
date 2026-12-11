@@ -33,6 +33,23 @@ impl Lane {
         self.create_simulator()?;
         let capture = Capture::start(&url, &password)?;
         let pid = self.launch_opencode(configuration, &agent, PROMPT, QUESTION_PROMPT)?;
+        let receipt = self.wait_for_opencode_receipt(pid);
+        let events = capture.finish();
+        // Save the independently captured service events even if the app
+        // never writes a receipt. Keep the app failure as the primary error.
+        let event_log = fs::write(
+            self.out.join("opencode-events.json"),
+            serde_json::to_string_pretty(&events)? + "\n",
+        );
+        let receipt = receipt?;
+        event_log?;
+        validate_opencode(&receipt, &agent, PROMPT)?;
+        self.screenshot("ios-opencode.png")?;
+        self.require_alive(pid)?;
+        Ok((receipt, events))
+    }
+
+    fn wait_for_opencode_receipt(&mut self, pid: u32) -> Result<Value> {
         let documents = self
             .documents
             .clone()
@@ -54,15 +71,7 @@ impl Lane {
             let stage = self.retain_opencode_stage(&documents);
             bail!("native OpenCode journey failed: {message}{stage}");
         }
-        validate_opencode(&receipt, &agent, PROMPT)?;
-        let events = capture.finish();
-        fs::write(
-            self.out.join("opencode-events.json"),
-            serde_json::to_string_pretty(&events)? + "\n",
-        )?;
-        self.screenshot("ios-opencode.png")?;
-        self.require_alive(pid)?;
-        Ok((receipt, events))
+        Ok(receipt)
     }
 
     /// A sanitized last stage the app wrote, for a timeout's diagnosis only.
@@ -77,7 +86,10 @@ impl Lane {
         };
         let name = value["stage"].as_str().unwrap_or("unknown");
         let frames = value["frames"].as_u64().unwrap_or(0);
-        format!("; last app stage {name} after {frames} frames")
+        let first_send = value["first_send_unix_ms"]
+            .as_u64()
+            .map_or_else(String::new, |ts| format!("; first_send_unix_ms={ts}"));
+        format!("; last app stage {name} after {frames} frames{first_send}")
     }
 
     /// The independent journey pipeline. The terminal lane is untouched; the
@@ -87,8 +99,10 @@ impl Lane {
         let configuration = self.start_server()?;
         self.create_opencode_session()?;
         self.bind_parent_sink()?;
+        let readiness = self.stage_opencode_readiness()?;
         let before = self.parent_input()?;
         let (receipt, events) = self.run_opencode_app(&configuration)?;
+        let readiness = super::readiness::readiness_evidence(&readiness, &receipt, &events)?;
         let after = self.parent_input()?;
         ensure!(after == before, "the app wrote bytes to the parent PTY");
         for marker in [PROMPT, QUESTION_PROMPT, STOP_PROMPT] {
@@ -108,6 +122,7 @@ impl Lane {
             "agent": fixture.agent, "native_id": fixture.native,
             "opencode_version": super::VERSION, "service_url": fixture.service_url,
             "service_pid": fixture.service_pid,
+            "readiness": readiness,
             "prompt": PROMPT, "question_prompt": QUESTION_PROMPT,
             "question_reply": QUESTION_REPLY, "stop_prompt": STOP_PROMPT,
             "receipt": receipt, "stub_calls": calls, "question": form,
@@ -122,6 +137,15 @@ impl Lane {
             serde_json::to_string_pretty(&evidence)? + "\n",
         )?;
         Ok(())
+    }
+
+    /// The model is owned by the qualifier and receives only fixture text.
+    /// Even without an app receipt, keep what reached it for diagnosis.
+    pub(in crate::ios::qualify) fn retain_model_failure(&self) {
+        let Ok(fixture) = self.fixture() else { return };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&fixture.calls()) {
+            let _ = fs::write(self.out.join("opencode-model-failure.json"), bytes);
+        }
     }
 
     /// The parent pane's raw stdin log, read without touching the pane.

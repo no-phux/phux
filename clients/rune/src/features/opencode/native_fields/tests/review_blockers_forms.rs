@@ -199,6 +199,7 @@ fn blocker6_reopened_form_generation_invalidates_old_handles() {
                 ty: "form.created".into(),
                 data: form_json.clone(),
             },
+            0,
             |_| false,
         );
     });
@@ -215,6 +216,7 @@ fn blocker6_reopened_form_generation_invalidates_old_handles() {
                 ty: "form.replied".into(),
                 data: json!({ "id": "frm_reopen" }),
             },
+            0,
             |_| false,
         );
         d.features.opencode.compose.hear(
@@ -222,6 +224,7 @@ fn blocker6_reopened_form_generation_invalidates_old_handles() {
                 ty: "form.created".into(),
                 data: form_json,
             },
+            0,
             |_| false,
         );
     });

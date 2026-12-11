@@ -110,7 +110,7 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     let oc = &mut desk.features.opencode;
     changed |= oc.live.show(&panes, now);
     if panes.is_empty() && oc.active.is_none() && oc.sessions.is_empty() {
-        return changed;
+        return changed | oc.compose.recover_lost_receipts(&oc.live);
     }
     let active = panes.first().map(|(_, native)| native.clone());
     // The keyboard's pane, when it draws a timeline: the one that writes.
@@ -126,30 +126,39 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     oc.front = front;
     oc.clock = clock;
     oc.now_ms = wall_ms();
-    if desk.opencode_source_qualified() {
-        ask(desk, client.as_ref(), now);
-    }
+    // A fresh endpoint answer can replace a connection. Apply any write
+    // receipts it has already supplied before dropping its inbox.
+    changed |= drain(&mut desk.features.opencode, now);
+    changed |= ask(desk, client.as_ref(), now);
     changed |= settle(desk, now);
+    changed |= compose::sync(desk, tx);
     let oc = &mut desk.features.opencode;
-    for (heard, on) in oc.live.drain(now) {
-        changed |= fold(oc, heard, &on);
-    }
+    changed |= oc.compose.recover_lost_receipts(&oc.live);
     if let Some(wait) = oc.live.next(now) {
         tx.wake_after(wait.max(LEAST_WAKE));
     }
-    changed |= compose::sync(desk, tx);
     changed | session_view::poll(desk, clock, tx)
+}
+
+fn drain(oc: &mut OpenCode, now: Instant) -> bool {
+    let mut changed = false;
+    for (heard, on, generation) in oc.live.drain(now) {
+        changed |= fold(oc, heard, &on, generation);
+    }
+    changed
 }
 
 /// Send each ask that is due to the phux server; each answer comes back
 /// on a worker and wakes the window. Nothing is sent to a server that
 /// doesn't advertise the request or whose source is not qualified.
-fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) {
+fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) -> bool {
     if !desk.opencode_source_qualified() {
-        return;
+        return false;
     }
     let oc = &mut desk.features.opencode;
-    for (id, number) in oc.live.due(now) {
+    let asks = oc.live.due(now);
+    let changed = !asks.is_empty();
+    for (id, number) in asks {
         let Some(client) = client else {
             oc.live.stop(&id, Why::NotConnected, now);
             continue;
@@ -177,6 +186,7 @@ fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) {
             oc.live.stop(&id, Why::NotConnected, now);
         }
     }
+    changed
 }
 
 /// Connect to each answer that came in, or stop its pane with why not.
@@ -225,10 +235,10 @@ fn target(desk: &mut Desk, result: Result<EndpointAnswer, EndpointError>) -> Res
     })
 }
 
-fn fold(oc: &mut OpenCode, heard: Incoming, on: &HashSet<String>) -> bool {
+fn fold(oc: &mut OpenCode, heard: Incoming, on: &HashSet<String>, generation: u64) -> bool {
     let sessions = &oc.sessions;
     let busy = |id: &str| sessions.get(id).is_some_and(|s| s.transcript.busy());
-    let wrote = oc.compose.hear(&heard, busy);
+    let wrote = oc.compose.hear(&heard, generation, busy);
     wrote
         | match heard {
             Incoming::Messages { session, messages } => {

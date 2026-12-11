@@ -408,6 +408,12 @@ impl Desk {
         );
     }
 
+    /// Pause or resume native timers at the lifecycle event, not the last frame.
+    pub(crate) fn native_focus_changed(&mut self, focused: bool, tx: &Tx) {
+        self.clock = self.clock.max(tx.clock());
+        self.focus_changed(focused);
+    }
+
     pub fn focus_changed(&mut self, focused: bool) {
         self.place_focus_changed(focused);
         self.focused = focused;

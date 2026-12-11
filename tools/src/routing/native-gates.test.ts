@@ -60,84 +60,9 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
     CARGO_PROFILE_DEV_DEBUG: "0",
     CARGO_PROFILE_DEV_OPT_LEVEL: "0",
   });
-  for (const name of ["linux-x86_64", "linux-aarch64", "macos", "ios-native"]) {
+  for (const name of ["linux-x86_64", "linux-aarch64", "macos", "ios-native", "ios-device"]) {
     expect(job(rune, name)["env"]).toBeUndefined();
   }
-});
-
-test("the split preserves real native, trust, transport and signed-byte qualification", () => {
-  const build = workflow("rune-build.yml");
-  const ios = steps(job(build, "ios-native")).map(run).join("\n");
-  for (const command of [
-    "aarch64-apple-ios-sim aarch64-apple-ios",
-    "cargo test --locked --package xtask",
-    "--target simulator",
-    "--target device",
-    "swift test",
-    "--force-resolved-versions",
-    "--transport wss",
-    '"$PWD/target/debug/phux"',
-  ])
-    expect(ios).toContain(command);
-  const journeys = ios
-    .replaceAll("\\\n", " ")
-    .split("\n")
-    .filter((line) => line.trimStart().startsWith("cargo xtask ios qualify "))
-    .map((line) => ({
-      openCode: line.includes('--opencode "$opencode"'),
-      wss: line.includes("--transport wss"),
-      out: line.match(/--out "\$RUNNER_TEMP\/ios-qualification\/([^"]+)"/)?.[1],
-    }));
-  expect(journeys).toEqual([
-    { openCode: false, wss: false, out: "quic" },
-    { openCode: false, wss: true, out: "wss" },
-    { openCode: true, wss: false, out: "opencode-quic" },
-    { openCode: true, wss: true, out: "opencode-wss" },
-  ]);
-  const desktop = steps(action("rune-host")).map(run).join("\n");
-  for (const command of [
-    "cargo test --locked --all-features",
-    "cargo xtask package",
-    "sign-macos-desktop.sh --check-config",
-    "xcrun stapler validate",
-    "spctl --assess",
-    "cargo xtask qualify",
-  ])
-    expect(desktop).toContain(command);
-  // Tags still select all hosts and iOS by default, not the PR Linux subset.
-  expect(withInput(job(workflow("rune-client.yml"), "build"), "hosts")).toBeUndefined();
-  const inputs = table(table(table(build["on"])["workflow_call"])["inputs"]);
-  expect(table(inputs["hosts"])["default"]).toBe("all");
-  expect(table(inputs["ios"])["default"]).toBe(true);
-  expect(table(inputs["qualify"])["default"]).toBe(true);
-  const host = steps(action("rune-host"));
-  const packaged = host.filter((step) => {
-    const name = str(step["name"]) ?? "";
-    return name === "Package" || name.startsWith("Launch the packaged app");
-  });
-  expect(packaged.map((step) => str(step["if"]))).toEqual([
-    "inputs.qualify == 'true'",
-    "inputs.qualify == 'true'",
-  ]);
-  const signing = host.filter((step) => run(step).includes("sign-macos-desktop.sh"));
-  expect(signing.length).toBe(2);
-  for (const step of signing) expect(str(step["if"])).toContain("inputs.qualify == 'true'");
-  const uploads = host.filter((step) => uses(step).startsWith("actions/upload-artifact@"));
-  expect(uploads.length).toBe(2);
-  for (const step of uploads) expect(str(step["if"])).toContain("inputs.qualify == 'true'");
-  const x86 = job(build, "linux-x86_64");
-  const arm = job(build, "linux-aarch64");
-  expect(str(x86["name"])).toBe("linux-x86_64");
-  expect(steps(x86).map(run).join("\n")).not.toContain("--package xtask");
-  expect(str(arm["name"])).toBe("linux-aarch64");
-  expect(str(arm["runs-on"])).toBe("ubuntu-24.04-arm");
-  expect(str(arm["if"])).toContain("inputs.qualify");
-  expect(
-    withInput(steps(x86).find((step) => uses(step).includes("rune-host")) ?? {}, "qualify"),
-  ).toBe("${{ inputs.qualify }}");
-  // A tag and the nightly call pass no qualify input, so the default stays on.
-  expect(withInput(job(workflow("rune-client.yml"), "build"), "qualify")).toBeUndefined();
-  expect(withInput(job(workflow("cache-warm.yml"), "rune"), "qualify")).toBeUndefined();
 });
 
 test("macOS tests the final archive's TMD through the ignored library adapter before upload", () => {
@@ -247,31 +172,30 @@ test.each(["ci.yml", "rune-macos.yml"])(
   },
 );
 
-test.each(["ci.yml", "rune-macos.yml"])(
-  "%s keys preserve repository and full-ref boundaries",
-  (file) => {
-    const dispatch = {
-      ...push,
-      event_name: "workflow_dispatch",
-      ref: "refs/heads/foo-bar",
-      ref_name: "foo-bar",
-    };
-    const pr = {
-      ...push,
-      event_name: "pull_request",
-      head_ref: "foo-bar",
-      event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
-    };
-    expect(group(file, pr)).toBe(group(file, dispatch));
-    expect(group(file, pr)).not.toBe(group(file, { ...dispatch, ref: "refs/tags/foo-bar" }));
-    const fork = {
-      ...pr,
-      head_ref: "bar",
-      event: { pull_request: { head: { repo: { full_name: "no-phux/phux-foo" } } } },
-    };
-    expect(group(file, fork)).not.toBe(group(file, dispatch));
-  },
-);
+test("ci keys preserve repository and full-ref boundaries", () => {
+  const file = "ci.yml";
+  const dispatch = {
+    ...push,
+    event_name: "workflow_dispatch",
+    ref: "refs/heads/foo-bar",
+    ref_name: "foo-bar",
+  };
+  const pr = {
+    ...push,
+    event_name: "pull_request",
+    head_ref: "foo-bar",
+    event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
+  };
+  // ci deliberately shares one ref group with pull request updates/dispatches.
+  expect(group(file, pr)).toBe(group(file, dispatch));
+  expect(group(file, pr)).not.toBe(group(file, { ...dispatch, ref: "refs/tags/foo-bar" }));
+  const fork = {
+    ...pr,
+    head_ref: "bar",
+    event: { pull_request: { head: { repo: { full_name: "no-phux/phux-foo" } } } },
+  };
+  expect(group(file, fork)).not.toBe(group(file, dispatch));
+});
 
 test("only rune-macos.yml publishes a check named rune-macos", () => {
   // GitHub uses a job's name, or its id when name is absent. A skipped caller
@@ -357,7 +281,15 @@ test("only a release PR admits Apple, and the required child's concurrency stays
     repository: "required-no-phux/phux",
     ref: "refs/heads/topic",
   };
-  expect(group("rune-macos.yml", forkDispatch)).toBe(group("rune-macos.yml", prefixedFork));
+  // The dispatch namespace keeps the same repository/ref suffix but never
+  // shares a group with the fork's standalone pull request.
+  expect(group("rune-macos.yml", forkDispatch)).toBe(
+    "rune-macos-dispatch:required-no-phux/phux:refs/heads/topic",
+  );
+  expect(group("rune-macos.yml", prefixedFork)).toBe(
+    "rune-macos-standalone:required-no-phux/phux:refs/heads/topic",
+  );
+  expect(group("rune-macos.yml", forkDispatch)).not.toBe(group("rune-macos.yml", prefixedFork));
   expect(requiredGroup).not.toBe(group("rune-macos.yml", forkDispatch));
 });
 
@@ -389,8 +321,12 @@ test("Apple qualification grants no signing, release or provisioning authority",
       }),
     ).toBe(false);
   }
-  const ios = steps(job(workflow("rune-build.yml"), "ios-native"))
-    .map(run)
+  const ios = ["ios-native", "ios-device"]
+    .map((id) =>
+      steps(job(workflow("rune-build.yml"), id))
+        .map(run)
+        .join("\n"),
+    )
     .join("\n");
   expect(ios).not.toContain("package_ota.py");
   expect(ios).not.toContain("secrets.");

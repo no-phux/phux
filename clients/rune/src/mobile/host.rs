@@ -13,7 +13,7 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
         let now = std::time::SystemTime::now();
         let native = state.native.as_mut();
         let away = native.and_then(|native| native.set_active(active, now));
-        state.focus_changed(active);
+        state.native_focus_changed(active, tx);
         if active {
             state.resume_link(away);
         } else {
