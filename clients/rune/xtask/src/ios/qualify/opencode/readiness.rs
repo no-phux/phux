@@ -97,31 +97,27 @@ impl Lane {
     }
 }
 
-/// Combine pre-launch readiness proof with optional app receipt timestamps
-/// (`first_send_unix_ms`, when present) and post-launch events.
+/// Prove the app's first Send followed readiness and retain post-launch events.
 pub(super) fn readiness_evidence(
     readiness: &Readiness,
     receipt: &Value,
     app_events: &[Value],
 ) -> Result<Value> {
-    let first_send = receipt.get("first_send_unix_ms").and_then(Value::as_u64);
-    let mut ready_to_first_send_ms = None;
-    let mut plugin_updated_to_first_send_ms = None;
-    if let Some(first_send_ms) = first_send {
-        ensure!(
-            readiness.ready_unix_ms <= first_send_ms,
-            "readiness completed at {} after first_send_unix_ms {first_send_ms}",
-            readiness.ready_unix_ms
-        );
-        ready_to_first_send_ms = Some(first_send_ms - readiness.ready_unix_ms);
-        if let Some(plugin_ms) = readiness.plugin_updated_unix_ms {
-            ensure!(
-                plugin_ms <= first_send_ms,
-                "plugin.updated at {plugin_ms} landed after first_send_unix_ms {first_send_ms}"
-            );
-            plugin_updated_to_first_send_ms = Some(first_send_ms - plugin_ms);
-        }
-    }
+    let first_send = receipt["first_send_unix_ms"]
+        .as_u64()
+        .filter(|ms| *ms > 0)
+        .context("native OpenCode receipt has no valid first_send_unix_ms")?;
+    let ready_to_first_send_ms = first_send
+        .checked_sub(readiness.ready_unix_ms)
+        .context("first Send preceded OpenCode readiness")?;
+    let plugin_updated_to_first_send_ms = readiness
+        .plugin_updated_unix_ms
+        .map(|ms| {
+            first_send
+                .checked_sub(ms)
+                .context("first Send preceded OpenCode plugin activation")
+        })
+        .transpose()?;
     let post_launch_plugin_updated_count = app_events
         .iter()
         .filter(|event| is_location_event(event, "plugin.updated", &readiness.directory))
@@ -517,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn first_send_ordering_is_optional_and_verified_when_present() {
+    fn first_send_requires_a_valid_timestamp_after_readiness() {
         let readiness = Readiness {
             directory: "/tmp/work".into(),
             provider: PROVIDER.into(),
@@ -532,8 +528,20 @@ mod tests {
             ready_unix_ms: 1_050,
             elapsed_ms: 150,
         };
-        let without = readiness_evidence(&readiness, &json!({}), &[]).unwrap();
-        assert!(without["first_send_unix_ms"].is_null());
+        for bad in [
+            json!({}),
+            json!({"first_send_unix_ms": null}),
+            json!({"first_send_unix_ms": "2500"}),
+            json!({"first_send_unix_ms": -1}),
+            json!({"first_send_unix_ms": 0}),
+        ] {
+            assert!(
+                readiness_evidence(&readiness, &bad, &[])
+                    .unwrap_err()
+                    .to_string()
+                    .contains("no valid first_send_unix_ms")
+            );
+        }
 
         let ordered =
             readiness_evidence(&readiness, &json!({"first_send_unix_ms": 2_500}), &[]).unwrap();
