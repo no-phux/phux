@@ -21,3 +21,4 @@ crates/phux-design/tokens/src/themes.json linguist-vendored=true
 crates/phux-design/tokens/src/phux.tokens.schema.json linguist-vendored=true
 
 crates/phux-mcp/tests/golden/catalog.json linguist-generated=true
+crates/phux/lua/rex.d.lua linguist-generated=true
