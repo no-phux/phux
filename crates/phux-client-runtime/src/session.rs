@@ -16,8 +16,8 @@ use phux_protocol::wire::frame::{ErrorCode, FrameKind, RolePolicy};
 #[cfg(unix)]
 use tokio::net::UnixStream;
 
-use crate::connection::establish;
 use crate::connection::io::Io;
+use crate::connection::{establish, sign_in};
 use crate::dial::DIAL_TIMEOUT;
 pub use crate::dial::Dial;
 pub use crate::handshake::NegotiatedBootstrap;
@@ -105,15 +105,25 @@ impl Session {
 
     /// The transport half of [`Self::connect`]: dial `dial` within
     /// [`DIAL_TIMEOUT`], unnegotiated, so a caller can bound [`Self::negotiate`]
-    /// on its own without changing how a dial failure is classified.
+    /// on its own without changing how a dial failure is classified. An ssh
+    /// sign-in, a person's time, comes before the bound.
     ///
     /// # Errors
     ///
     /// Transport failures, or a dial that outlasts its bound
     /// ([`SessionError::Unreachable`]).
     pub async fn dial(dial: &Dial) -> Result<Self, SessionError> {
+        Self::dial_within(dial, DIAL_TIMEOUT).await
+    }
+
+    /// [`Self::dial`] bounded by `bound`.
+    pub(crate) async fn dial_within(
+        dial: &Dial,
+        bound: std::time::Duration,
+    ) -> Result<Self, SessionError> {
         refuse_production_socket(dial)?;
-        let link = tokio::time::timeout(DIAL_TIMEOUT, establish(dial))
+        sign_in(dial).await?;
+        let link = tokio::time::timeout(bound, establish(dial))
             .await
             .map_err(|_| dial_timed_out())??;
         Ok(Self::over(link))

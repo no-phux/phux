@@ -71,6 +71,23 @@ impl DialFailure {
     }
 }
 
+/// Sign in for `dial` ahead of its deadline, as the driver does before each
+/// attempt: a key that waits for a touch or an approval is not cut off. Only
+/// an ssh lane has a sign-in.
+pub(crate) async fn sign_in(dial: &Dial) -> Result<(), DialFailure> {
+    let Dial::Ssh {
+        destination,
+        askpass,
+        ..
+    } = dial
+    else {
+        return Ok(());
+    };
+    super::ssh::sign_in_once(destination, askpass.as_deref())
+        .await
+        .map_err(DialFailure::Ssh)
+}
+
 /// Establish the link `dial` plans. Unbounded in time: callers wrap it in
 /// their own dial timeout.
 pub(crate) async fn establish(dial: &Dial) -> Result<Io, DialFailure> {

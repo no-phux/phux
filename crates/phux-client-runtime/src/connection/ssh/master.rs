@@ -170,6 +170,16 @@ pub(in super::super) async fn ensure(
     }
 }
 
+/// [`ensure`] for a dial, not a driver; a refusal is `PermissionDenied`.
+pub(in super::super) async fn sign_in_once(
+    destination: &str,
+    askpass: Option<&Path>,
+) -> std::io::Result<()> {
+    ensure(destination, askpass)
+        .await
+        .map_err(|refused| std::io::Error::new(std::io::ErrorKind::PermissionDenied, refused))
+}
+
 async fn alive(dir: &Path, destination: &str) -> bool {
     tokio::process::Command::new(program())
         .args(["-o", &format!("ControlPath={}/%C", dir.display())])
