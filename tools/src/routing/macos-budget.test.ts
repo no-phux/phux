@@ -22,8 +22,6 @@ const MACOS_BUDGET = [
   "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
-  "rune-client.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push tags rune-v*",
-  "rune-client.yml build → rune-build.yml ios-device on macos-26 | push tags rune-v*",
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
@@ -135,7 +133,7 @@ function macJobs(): MacBudget[] {
     for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
       const called = calledWorkflow(uses(lane));
       if (called !== undefined) {
-        for (const leg of directApple(called, new Set(), calledHosts(lane))) {
+        for (const leg of directApple(called, new Set(), calledHosts(lane), calledIos(lane))) {
           scheduled.push(budgetEntry(file, id, leg, poolTriggers(lane, triggers)));
         }
         continue;
@@ -197,6 +195,10 @@ function calledHosts(lane: Table): "all" | "linux" | "macos" {
   return "all";
 }
 
+function calledIos(lane: Table): boolean {
+  return table(lane["with"])["ios"] !== false;
+}
+
 /** A caller that refuses pull_request does not put that event in the pool. */
 function poolTriggers(lane: Table, triggers: string[]): string[] {
   const gate = str(lane["if"]) ?? "";
@@ -216,15 +218,17 @@ function directApple(
   file: string,
   seen: Set<string>,
   hosts: "all" | "linux" | "macos" = "all",
+  ios = true,
 ): Array<AppleLeg & { definedIn: string }> {
   // linux calls of rune-build.yml do not take an Apple runner.
   if (hosts === "linux" || seen.has(file)) return [];
   seen.add(file);
   const legs: Array<AppleLeg & { definedIn: string }> = [];
   for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
+    if (!ios && (str(lane["if"]) ?? "").includes("inputs.ios")) continue;
     const called = calledWorkflow(uses(lane));
     if (called !== undefined) {
-      legs.push(...directApple(called, seen, calledHosts(lane)));
+      legs.push(...directApple(called, seen, calledHosts(lane), ios && calledIos(lane)));
       continue;
     }
     for (const leg of appleLegs(id, lane)) legs.push({ ...leg, definedIn: file });

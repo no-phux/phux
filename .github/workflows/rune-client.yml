@@ -48,6 +48,10 @@ jobs:
   build:
     needs: preflight
     uses: ./.github/workflows/rune-build.yml
+    with:
+      # preflight already verified exact-SHA full Apple qualification (`ci-green`),
+      # and this release publishes only desktop `rune-*` archives.
+      ios: false
     secrets:
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}

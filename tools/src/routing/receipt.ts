@@ -42,7 +42,13 @@ export function artifactName(receipt: Receipt): string {
   return `validation-${parse(receipt.workflow).name}-${receipt.tree}`;
 }
 
-function receiptWorkflow(run: Table, repository: string, workflow: string): boolean {
+function childMatchesTree(
+  run: Table,
+  repository: string,
+  workflow: string,
+  expectedTree: string,
+  source: Source,
+): boolean {
   if (run["path"] === workflow) return true;
   // A reusable workflow's run is recorded under its caller. Only ci's
   // queue or release-PR run can attest its required Rune Apple child; all other
@@ -56,11 +62,18 @@ function receiptWorkflow(run: Table, repository: string, workflow: string): bool
     return false;
   return list(run["referenced_workflows"])
     .map(table)
-    .some(
-      (child) =>
-        child["sha"] === run["head_sha"] &&
-        (str(child["path"]) ?? "").startsWith(`${repository}/${workflow}@`),
-    );
+    .some((child) => {
+      if (!(str(child["path"]) ?? "").startsWith(`${repository}/${workflow}@`)) return false;
+      const childSha = str(child["sha"]);
+      if (childSha === undefined) return false;
+      if (childSha === run["head_sha"]) return true;
+      // On pull_request events, GitHub runs reusable workflows from the
+      // synthetic refs/pull/N/merge commit rather than head_sha. Bind that
+      // child commit's immutable tree to expectedTree before trusting it.
+      if (run["event"] !== "pull_request") return false;
+      const childCommit = source.json(`repos/${repository}/git/commits/${childSha}`);
+      return table(table(childCommit)["tree"])["sha"] === expectedTree;
+    });
 }
 
 function trustedEvent(run: Table, pushSha: string | undefined): boolean {
@@ -74,12 +87,14 @@ function trustedRun(
   run: Table,
   repository: string,
   workflow: string,
+  expectedTree: string,
+  source: Source,
   pushSha: string | undefined,
 ): boolean {
   return (
     run["conclusion"] === "success" &&
     trustedEvent(run, pushSha) &&
-    receiptWorkflow(run, repository, workflow) &&
+    childMatchesTree(run, repository, workflow, expectedTree, source) &&
     typeof run["head_sha"] === "string" &&
     table(run["head_repository"])["full_name"] === repository &&
     table(run["repository"])["full_name"] === repository
@@ -117,7 +132,7 @@ function matches(
   if (artifact["expired"] || typeof size !== "number" || size > 65536) return false;
   if (typeof runId !== "number") return false;
   const run = table(source.json(`repos/${repository}/actions/runs/${runId}`));
-  if (!trustedRun(run, repository, expected.workflow, pushSha)) return false;
+  if (!trustedRun(run, repository, expected.workflow, expected.tree, source, pushSha)) return false;
   // Artifact JSON is not provenance. Bind it to the source run's immutable
   // commit through GitHub's Git database, including the workflow implementation
   // in that tree. For PRs this deliberately requires the head tree to equal

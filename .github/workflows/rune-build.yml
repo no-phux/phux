@@ -129,6 +129,12 @@ jobs:
         run: |
           bun tools/main.ts setup-rust core
           bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: clients/rune -> target
+          shared-key: rune-macos-motion
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: "false"
       - name: Motion gate frame budget (advisory)
         continue-on-error: true
         shell: bash

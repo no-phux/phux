@@ -47,13 +47,21 @@ test("the complete optimized advisory runs once, independently, with its origina
     "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     "./.github/actions/setup-bun",
     "",
+    "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0",
     "",
   ]);
   expect(steps(motion)[0]?.["with"]).toEqual({ "persist-credentials": false });
   expect(run(steps(motion)[2] ?? {})).toBe(
     'bun tools/main.ts setup-rust core\nbun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"\n',
   );
-  // No signing secrets, publish/upload operations, or competing cache writer.
+  // Isolated cache key saved only on main: never competes with rune-macos-arm64.
+  expect(steps(motion)[3]?.["with"]).toEqual({
+    workspaces: "clients/rune -> target",
+    "shared-key": "rune-macos-motion",
+    "save-if": "${{ github.ref == 'refs/heads/main' }}",
+    "cache-on-failure": "false",
+  });
+  // No signing secrets or publish/upload operations.
   expect(steps(motion).map(run).join("\n")).not.toMatch(/secrets\.|sign-|upload|publish/);
   expect(JSON.stringify(motion)).not.toContain("secrets.");
 });
