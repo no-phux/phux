@@ -81,14 +81,26 @@ fn process_env_of_self_matches_std() {
 #[cfg(target_os = "linux")]
 #[test]
 fn process_env_reads_the_childs_environment() {
-    let mut child = std::process::Command::new("/bin/sleep")
-        .arg("30")
+    use std::io::BufRead as _;
+    use std::process::Stdio;
+
+    // Wait for `execve` to finish before reading `/proc/<pid>/environ`,
+    // otherwise a fast parent can observe the post-fork, pre-exec snapshot.
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "echo ready; exec /bin/sleep 30"])
         .env_clear()
         .env("HOME", "/nonexistent/home")
         .env("XDG_STATE_HOME", "/nonexistent/state")
         .env("OTHER", "kept-out")
+        .stdout(Stdio::piped())
         .spawn()
-        .expect("spawn sleep");
+        .expect("spawn child");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let mut ready = String::new();
+    std::io::BufReader::new(stdout)
+        .read_line(&mut ready)
+        .expect("read readiness line");
+    assert_eq!(ready.trim(), "ready");
     let pid = i32::try_from(child.id()).expect("pid fits i32");
     let env = super::process_env(pid, &["XDG_STATE_HOME", "HOME", "UNSET"]);
     let _ = child.kill();

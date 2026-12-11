@@ -95,8 +95,14 @@ full grammar (tabs, tags, agents, keys, linked machines); for example:
 | Target     | Means                                   | Example                       |
 | ---------- | --------------------------------------- | ----------------------------- |
 | `name:G.P` | pane `P` of tab `G` (numbers from 0)    | `phux send-keys work:1.0 C-c` |
+| `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests`    |
 | `@N`       | a pane by id                            | `phux run @7 'cargo test'`    |
 | `%name`    | the pane a named agent runs in          | `phux wait %reviewer`         |
+
+Use `phux rename @N LABEL` to label a pane. A unique label works on its
+own, or with a session prefix. Existing session and tab names take
+precedence. If several panes share a label, prefix it with the session name
+or use an explicit pane id.
 
 ## Names, ids, and keys
 

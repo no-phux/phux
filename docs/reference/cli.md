@@ -68,9 +68,10 @@ Maintain:
   logs        Show where the logs live, or tail one
   report      Capture or list local bug reports [aliases: bug]
   config      Inspect, scaffold, and reload the config file
-  update      Update phux, keeping sessions alive
-  upgrade     Hot-swap the running server to the installed binary
+  update      Download and install a phux release
+  upgrade     Switch the running server to the installed binary
   version     Show this client's and the server's versions
+  lua         Run Rex Lua configuration, plugins, and scripts
 
 Scripting:
   api         Discover and call this server's public operations
@@ -8445,9 +8446,11 @@ Examples:
 Create a pane without attaching
 
 With `--target`, the server creates and places the pane atomically beside a
-split leaf; otherwise it joins the most recently active session. The new pane's
-id prints to stdout. `--satellite NAME` on a hub routes the spawn to that linked
-machine and prefixes the id with its host. Does not auto-start a server.
+split leaf. `--session NAME` opens a new tab in that session, even if it is
+empty. Without a placement flag, spawn uses the parent pane's session when
+known, or the most recently active session. The new pane's id prints to stdout.
+`--satellite NAME` on a hub routes the spawn to that linked machine and prefixes
+the id with its host. Does not auto-start a server.
 
 Usage: phux spawn [FLAGS] [COMMAND]…
 
@@ -8460,6 +8463,7 @@ Flags:
                                  (a name from `phux host ls --role satellite`).
       --target <TARGET>          Existing local pane beside which to place the
                                  new pane.
+      --session <NAME>           Open a new tab in this existing local session.
       --split <SPLIT>            Placement axis: `horizontal` stacks the panes,
                                  `vertical` places them side-by-side (requires
                                  `--target`).
@@ -8499,6 +8503,8 @@ Global flags:
 
 Examples:
     $ phux spawn -- htop
+
+    $ phux spawn --session work -- htop
 
     $ phux spawn --target work:1.0 --split vertical -- npm run dev
 
@@ -9076,7 +9082,7 @@ Examples:
 ## `phux update`
 
 ```text
-Update phux, keeping sessions alive
+Download and install a phux release
 
 Updates to the latest stable or next release. Downloads the release archive for
 this platform, verifies its published checksum, replaces the binaries
@@ -9141,13 +9147,12 @@ installed.
 ## `phux upgrade`
 
 ```text
-Hot-swap the running server to the installed binary
+Switch the running server to the installed binary
 
 Asks the server to snapshot every pane, re-exec the on-disk binary, and take its
-running panes back, so every session survives a binary update. Clients briefly
-disconnect and reconnect. Downloads nothing: `phux update` puts a new binary
-there first. A refusal the server marks as a passing race is retried for about
-five seconds.
+running panes back. Clients briefly disconnect and reconnect. Use `phux update`
+to download and install a new release. A refusal the server marks as a passing
+race is retried for about five seconds.
 
 Usage: phux upgrade [--close-agent-sessions] [--json]
 

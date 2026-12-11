@@ -61,8 +61,7 @@ pub struct AgentTarget {
     pub session: Option<ResourceId>,
 }
 
-/// Why a `%name` selector did not resolve to one agent: every variant is a
-/// refusal to guess, with its ADR-0075 exit code from [`Self::exit_code`].
+/// Why an agent name or pane label did not resolve to one target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentResolveError {
     /// No live hub-local pane carries that name (exit 1).
@@ -101,6 +100,13 @@ pub enum AgentResolveError {
         /// Every live session child, in snapshot order.
         candidates: Vec<ResourceId>,
     },
+    /// More than one pane has the requested label (exit 2).
+    AmbiguousLabel {
+        /// The label selector, including its session qualifier when given.
+        name: String,
+        /// Every matching Terminal in snapshot order.
+        candidates: Vec<ResourceId>,
+    },
 }
 
 impl AgentResolveError {
@@ -110,7 +116,10 @@ impl AgentResolveError {
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Unknown { .. } => 1,
-            Self::Ambiguous { .. } | Self::Withdrawn { .. } | Self::AmbiguousSession { .. } => 2,
+            Self::Ambiguous { .. }
+            | Self::Withdrawn { .. }
+            | Self::AmbiguousSession { .. }
+            | Self::AmbiguousLabel { .. } => 2,
             Self::PartialIndex { .. } => 3,
         }
     }
@@ -122,6 +131,7 @@ impl AgentResolveError {
         match self {
             Self::Unknown { .. } => codes::NO_SUCH_TARGET,
             Self::Ambiguous { .. } | Self::AmbiguousSession { .. } => codes::SELECTOR_NOT_SINGLE,
+            Self::AmbiguousLabel { .. } => codes::AMBIGUOUS_TARGET,
             Self::Withdrawn { .. } => codes::AGENT_WITHDRAWN,
             Self::PartialIndex { .. } => codes::PARTIAL_VIEW,
         }
@@ -135,9 +145,9 @@ impl AgentResolveError {
                 "`phux agent list` shows every declared name; set one with `phux agent set \
                  TARGET --name <name>`"
             }
-            Self::Ambiguous { .. } | Self::AmbiguousSession { .. } => {
-                "address one candidate directly by @N"
-            }
+            Self::Ambiguous { .. }
+            | Self::AmbiguousSession { .. }
+            | Self::AmbiguousLabel { .. } => "address one candidate directly by @N",
             Self::Withdrawn { .. } => {
                 "inspect the pane with `phux agent explain`; address it by @N to write anyway"
             }
@@ -145,7 +155,7 @@ impl AgentResolveError {
         }
     }
 
-    /// The name that was typed after `%`.
+    /// The agent name or pane label selector that was typed.
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
@@ -153,7 +163,8 @@ impl AgentResolveError {
             | Self::Ambiguous { name, .. }
             | Self::PartialIndex { name, .. }
             | Self::Withdrawn { name, .. }
-            | Self::AmbiguousSession { name, .. } => name,
+            | Self::AmbiguousSession { name, .. }
+            | Self::AmbiguousLabel { name, .. } => name,
         }
     }
 }
@@ -166,6 +177,12 @@ impl std::fmt::Display for AgentResolveError {
                 f,
                 "agent name '{name}' is ambiguous: {}; address one directly, \
                  or rename with `phux agent set @N --name <name>`",
+                render_candidates(candidates)
+            ),
+            Self::AmbiguousLabel { name, candidates } => write!(
+                f,
+                "pane label '{name}' matches {} panes ({}); name one",
+                candidates.len(),
                 render_candidates(candidates)
             ),
             Self::PartialIndex { name, .. } => write!(

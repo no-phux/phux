@@ -89,6 +89,11 @@ pub(super) fn require_inactive(r: &Resource) -> Result<(), Refusal> {
 /// No revision check: inactivity is the guard.
 pub(super) fn resource_remove(tx: &mut Tx<'_>, key: ResourceKey) -> Result<Out, Refusal> {
     require_inactive(tx.resource(key).ok_or(Refusal::NotFound)?)?;
+    if tx.actor.principal != crate::actor::PrincipalId::System
+        && let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &[key])
+    {
+        return Err(locked_refusal(&tab));
+    }
     tx.remove_resource(key);
     Ok(Out::ok(None))
 }

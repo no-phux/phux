@@ -333,7 +333,7 @@ pub(crate) enum Command {
     #[usage(help_heading = "Maintain", display_order = 121, surface = "extended")]
     Plugin(PluginArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 127, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 127)]
     Lua(LuaArgs),
 
     #[usage(help_heading = "Maintain", display_order = 122, surface = "extended")]

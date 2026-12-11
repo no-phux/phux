@@ -49,6 +49,9 @@ TARGETS
   `=` is reserved: it means the attached view's focus history, which a
   headless caller does not have, so the verbs refuse it and say so.
   Tab and pane numbers count from zero; a tab name works in place of T.
+  A unique pane label set with rename also works as label or session:label.
+  Session and tab names take precedence. If several panes match a label,
+  qualify it by session or address one by @N.
   A key prefix (`phux ls -l` shows keys) needs six or more digits. A
   name that is also a registered host (`phux host ls`) dials that host
   from `phux attach`; pass `--socket` to force the local reading.

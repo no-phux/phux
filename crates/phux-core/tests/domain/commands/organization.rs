@@ -464,3 +464,119 @@ pub(super) fn a_locked_tab_refuses_close_until_unlocked_but_not_a_session_kill()
     h.run(Op::SessionKill { session: s })
         .expect("a session kill overrides locks");
 }
+
+#[test]
+pub(super) fn locked_tab_refuses_owner_resource_remove_but_allows_system_retirement() {
+    let mut h = Harness::new();
+    let s = h.create_session("work", SessionLifetime::Persistent);
+    let reply = h
+        .run(Op::ResourceCreate {
+            session: Some(s),
+            resource: NewResource {
+                kind: ResourceKind::Terminal,
+                name: None,
+                launch: Some(phux_core::LaunchSpec::Terminal(
+                    phux_core::TerminalLaunch::default(),
+                )),
+                on_exit: phux_core::ExitPolicy::Retain,
+                parent: None,
+                launch_mode: LaunchMode::Deferred,
+            },
+            placement: Some(phux_core::CreatePlacement::NewGroup),
+        })
+        .expect("deferred resource in new group")
+        .reply;
+    let phux_core::Reply::Ok { created, .. } = reply else {
+        panic!("expected Reply::Ok");
+    };
+    let r = created.resource.expect("resource key");
+    let ak = h.session(s).arrangement.expect("arrangement");
+    let gid = h.reg.org().arrangement(&ak).expect("kept").groups[0].id;
+    let owner = ArrangementOwner::Session(s);
+    h.run(Op::ArrangementLock {
+        owner,
+        group: gid,
+        locked: true,
+    })
+    .expect("lock");
+
+    assert!(
+        matches!(
+            h.run(Op::ResourceRemove { resource: r }),
+            Err(Refusal::InvalidArgument { .. })
+        ),
+        "owner removal of last inactive pane in a locked tab is refused"
+    );
+
+    // System retirement still succeeds (natural process exit / standing cleanup).
+    h.run_as(&Actor::system(), Op::ResourceRemove { resource: r })
+        .expect("system retirement overrides tab lock");
+}
+
+#[test]
+pub(super) fn noop_resource_move_produces_no_undo_and_does_not_pin_destination_arrangement() {
+    let mut h = Harness::new();
+    let s1 = h.create_session("one", SessionLifetime::Persistent);
+    let s2 = h.create_session("two", SessionLifetime::Persistent);
+    let r1 = h.shell_in(s1);
+    let r2 = h.shell_in(s2);
+    let ak1 = h.session(s1).arrangement.expect("s1 arrangement");
+    let rev1 = h.session(s1).revision;
+    let arr_rev1 = h.reg.org().arrangement(&ak1).expect("arr1").revision;
+
+    // Single no-op move: from == to produces no undo and bumps no revisions.
+    let noop_applied = h
+        .run(Op::ResourceMove {
+            resource: r1,
+            from: s1,
+            from_expected: rev1,
+            to: s1,
+            to_expected: rev1,
+        })
+        .expect("noop move");
+    let receipt = noop_applied
+        .transition
+        .receipt
+        .as_ref()
+        .expect("receipt stored");
+    assert!(receipt.undo.is_none(), "no-op move must not record undo");
+    assert_eq!(h.session(s1).revision, rev1);
+    assert_eq!(
+        h.reg.org().arrangement(&ak1).expect("arr1").revision,
+        arr_rev1
+    );
+
+    // Batch move mixing an already-in-destination resource (r1) with a moved resource (r2):
+    // must not snapshot or pin s1's untouched arrangement in Undo.
+    let rev2 = h.session(s2).revision;
+    let batch_applied = h
+        .run(Op::ResourceMoveMany {
+            resources: vec![r1, r2],
+            sources: vec![
+                SourcePin {
+                    session: s1,
+                    expected: rev1,
+                },
+                SourcePin {
+                    session: s2,
+                    expected: rev2,
+                },
+            ],
+            to: s1,
+            to_expected: rev1,
+        })
+        .expect("batch move");
+    let batch_undo = batch_applied
+        .transition
+        .receipt
+        .as_ref()
+        .and_then(|r| r.undo.as_ref())
+        .expect("batch undo");
+    assert!(
+        !batch_undo
+            .pins
+            .iter()
+            .any(|p| p.record == phux_core::RecordRef::Arrangement(ak1)),
+        "untouched destination arrangement must not be pinned by undo"
+    );
+}

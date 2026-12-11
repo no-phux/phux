@@ -300,18 +300,31 @@ fn move_across_windows(
 }
 
 /// Append each group of `fallback` none of whose panes `workspace` arranges
-/// yet. Leaves `active` alone unless `workspace` had no groups.
+/// yet, along with any slot tabs belonging to those groups. Leaves `active`
+/// alone unless `workspace` had no groups.
 pub fn adopt_unarranged_groups(workspace: &mut ArrangementDoc, fallback: &ArrangementDoc) {
     let was_empty = workspace.groups.is_empty();
     for group in &fallback.groups {
         let Some(tree) = group.state.tree.as_ref() else {
             continue;
         };
-        if leaves(tree)
+        let group_leaves = leaves(tree);
+        let group_slots: Vec<_> = fallback
+            .slots
             .iter()
-            .all(|pane| workspace.group_of(pane).is_none())
-        {
-            workspace.groups.push(group.clone());
+            .filter(|slot| group_leaves.contains(slot.showing()))
+            .collect();
+        let all_unarranged = group_leaves
+            .iter()
+            .chain(group_slots.iter().flat_map(|slot| slot.strip.iter()))
+            .all(|pane| workspace.group_of(pane).is_none());
+        if all_unarranged {
+            let mut adopted = group.clone();
+            if workspace.groups.iter().any(|g| g.id == adopted.id) {
+                adopted.id = super::identity::unused_id(&workspace.groups);
+            }
+            workspace.groups.push(adopted);
+            workspace.slots.extend(group_slots.into_iter().cloned());
         }
     }
     if was_empty {

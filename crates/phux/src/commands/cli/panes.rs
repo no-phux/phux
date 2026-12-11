@@ -6,13 +6,16 @@ use usage::{Args, Subcommands};
 /// Create a pane without attaching
 ///
 /// With `--target`, the server creates and places the pane atomically
-/// beside a split leaf; otherwise it joins the most recently active
-/// session. The new pane's id prints to stdout. `--satellite NAME` on a
+/// beside a split leaf. `--session NAME` opens a new tab in that session,
+/// even if it is empty. Without a placement flag, spawn uses the parent
+/// pane's session when known, or the most recently active session.
+/// The new pane's id prints to stdout. `--satellite NAME` on a
 /// hub routes the spawn to that linked machine and prefixes the id with
 /// its host. Does not auto-start a server.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux spawn -- htop",
+    example = "phux spawn --session work -- htop",
     example = "phux spawn --target work:1.0 --split vertical -- npm run dev",
     example = "phux spawn --json -c /tmp"
 )]
@@ -25,6 +28,14 @@ pub(crate) struct SpawnArgs {
     /// Existing local pane beside which to place the new pane.
     #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets, conflicts("--satellite"))]
     pub(crate) target: Option<String>,
+
+    /// Open a new tab in this existing local session.
+    #[usage(
+        long,
+        value_name = "NAME",
+        conflicts("--target", "--satellite", "--retain")
+    )]
+    pub(crate) session: Option<String>,
 
     /// Placement axis: `horizontal` stacks the panes, `vertical`
     /// places them side-by-side (requires `--target`).

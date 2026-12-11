@@ -162,3 +162,57 @@ fn close_pane_prunes_an_emptied_window_and_keeps_a_survivor() {
         vec![t(3)]
     );
 }
+
+#[test]
+fn close_pane_reports_foreign_target_even_when_one_pane_exists() {
+    let mut ws = ArrangementDoc::single(t(1));
+    let original = ws.clone();
+    assert!(matches!(
+        ws.close_pane(&t(99)),
+        Err(LayoutError::PaneNotInLayout(id)) if id == t(99)
+    ));
+    assert_eq!(ws, original);
+}
+
+#[test]
+fn take_tab_invalid_ratio_leaves_workspace_unchanged() {
+    let mut ws = ArrangementDoc::single(t(1));
+    ws.add_tab(&t(2), &t(1)).unwrap();
+    let original = ws.clone();
+    for bad in [0.0, 1.0, -0.5, f32::NAN] {
+        let err = apply_mutation(
+            &mut ws,
+            &LayoutMutation::SlotOut {
+                pane: t(2),
+                dir: SplitDir::Horizontal,
+                ratio: bad,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            MutationError::Layout(LayoutError::InvalidRatio(_))
+        ));
+        assert_eq!(ws, original, "failed SlotOut({bad}) must not drop tab");
+    }
+}
+
+#[test]
+fn adopt_unarranged_groups_preserves_slot_tabs_and_checks_hidden_overlap() {
+    let mut target = ArrangementDoc::single(t(1));
+    let mut fallback = ArrangementDoc::single(t(2));
+    fallback.add_tab(&t(3), &t(2)).unwrap();
+
+    adopt_unarranged_groups(&mut target, &fallback);
+    assert_eq!(target.groups.len(), 2);
+    assert_eq!(target.slots.len(), 1);
+    assert_eq!(target.slots[0].strip, vec![t(2), t(3)]);
+    assert_eq!(target.group_of(&t(3)), Some(1));
+
+    // A group whose hidden slot tab is already in `target` must not be adopted.
+    let mut overlapping = ArrangementDoc::single(t(4));
+    overlapping.add_tab(&t(3), &t(4)).unwrap();
+    let before = target.clone();
+    adopt_unarranged_groups(&mut target, &overlapping);
+    assert_eq!(target, before);
+}

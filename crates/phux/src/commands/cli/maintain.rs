@@ -20,11 +20,11 @@ pub(crate) struct StatusArgs {
     pub(crate) json: JsonOpt,
 }
 
-/// Update phux to the latest stable or next release, keeping sessions alive.
+/// Download and install a phux release
 #[derive(Debug, Args)]
 #[usage(
-    about = "Update phux, keeping sessions alive",
-    long_about = "Update phux, keeping sessions alive\n\n\
+    about = "Download and install a phux release",
+    long_about = "Download and install a phux release\n\n\
             Updates to the latest stable or next release. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
@@ -70,13 +70,12 @@ pub(crate) struct ChannelArgs {
     pub(crate) json: JsonOpt,
 }
 
-/// Hot-swap the running server to the installed binary
+/// Switch the running server to the installed binary
 ///
 /// Asks the server to snapshot every pane, re-exec the on-disk binary, and
-/// take its running panes back, so every session survives a binary update.
-/// Clients briefly disconnect and reconnect. Downloads nothing: `phux
-/// update` puts a new binary there first. A refusal the server marks as a
-/// passing race is retried for about five seconds.
+/// take its running panes back. Clients briefly disconnect and reconnect.
+/// Use `phux update` to download and install a new release. A refusal the
+/// server marks as a passing race is retried for about five seconds.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux upgrade",

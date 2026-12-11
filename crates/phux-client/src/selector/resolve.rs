@@ -6,7 +6,7 @@ use phux_protocol::wire::info::SessionSnapshot;
 use crate::layout::ArrangementDoc;
 use crate::org::{KeyMatch, OrgInventory};
 
-use super::{GroupRef, Selector};
+use super::{AgentResolveError, GroupRef, Selector};
 #[cfg(doc)]
 use super::{parse, resolve_agent};
 
@@ -15,6 +15,39 @@ use super::{parse, resolve_agent};
 #[must_use]
 pub fn resolve(selector: &Selector, snapshot: &SessionSnapshot) -> Vec<ResourceId> {
     resolve_with_tags(selector, snapshot, &TagIndex::new())
+}
+
+/// Label fallback for selectors that did not name a session or group.
+pub(crate) fn resolve_label(
+    selector: &Selector,
+    snapshot: &SessionSnapshot,
+) -> Result<Vec<ResourceId>, AgentResolveError> {
+    let (label, session) = match selector {
+        Selector::Session(name) if session_id_by_name(snapshot, name).is_none() => (name, None),
+        Selector::Group(name, GroupRef::Tag(label)) => {
+            let Some(session) = session_id_by_name(snapshot, name) else {
+                return Ok(Vec::new());
+            };
+            (label, Some(session))
+        }
+        _ => return Ok(Vec::new()),
+    };
+    let candidates: Vec<_> = crate::resource::terminals(snapshot)
+        .filter(|pane| pane.title.as_ref() == Some(label))
+        .filter(|pane| {
+            session.is_none_or(|session| {
+                crate::resource::session_of(snapshot, &pane.id) == Some(session)
+            })
+        })
+        .map(|pane| pane.id.clone())
+        .collect();
+    if candidates.len() > 1 {
+        return Err(AgentResolveError::AmbiguousLabel {
+            name: selector.to_string(),
+            candidates,
+        });
+    }
+    Ok(candidates)
 }
 
 /// A map from `ResourceId` to its L3 tags (`phux.tags/v1`).
