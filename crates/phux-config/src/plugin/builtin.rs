@@ -133,94 +133,104 @@ fn claimed_ids(entries: &[PluginConfigEntry], config_path: &Path) -> Vec<String>
 mod tests {
     use super::*;
 
-    fn repo() -> PathBuf {
-        PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../..")
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn repo() -> Result<PathBuf, &'static str> {
+        let crate_dir =
+            std::env::var_os("CARGO_MANIFEST_DIR").ok_or("cargo sets CARGO_MANIFEST_DIR")?;
+        Ok(PathBuf::from(crate_dir).join("../.."))
     }
 
-    fn config(user: &str) -> Config {
-        crate::parse_with_defaults(user, Path::new("/nowhere/config.toml")).expect("parses")
+    fn config(user: &str) -> Result<Config, crate::ConfigError> {
+        crate::parse_with_defaults(user, Path::new("/nowhere/config.toml"))
     }
 
     #[test]
-    fn shipped_defaults_list_every_builtin_and_only_builtins() {
-        let cfg = config("");
+    fn shipped_defaults_list_every_builtin_and_only_builtins() -> TestResult {
+        let cfg = config("")?;
         let names: Vec<&str> = cfg.builtin_plugins.keys().map(String::as_str).collect();
         let mut expected = BUILTIN_PLUGINS.to_vec();
         expected.sort_unstable();
         assert_eq!(names, expected);
         for name in BUILTIN_PLUGINS {
             assert!(
-                manifest_in(&repo(), name).is_file(),
+                manifest_in(&repo()?, name).is_file(),
                 "{name} has no plugins/{name}/phux-plugin.toml"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn opt_in_builtins_stay_off_by_default() {
-        let mut cfg = config("");
+    fn opt_in_builtins_stay_off_by_default() -> TestResult {
+        let mut cfg = config("")?;
         assert!(enabled(&cfg).is_empty());
-        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo());
+        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
         assert!(cfg.plugins.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn switched_on_builtin_appends_after_user_entries() {
+    fn switched_on_builtin_appends_after_user_entries() -> TestResult {
         let mut cfg = config(
             "[builtin-plugins]\ncontinuum = true\n\n[[plugins]]\nmanifest = \"/mine/phux-plugin.toml\"\n",
-        );
-        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo());
+        )?;
+        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
         assert_eq!(cfg.plugins.len(), 2);
         assert_eq!(cfg.plugins[0].manifest, Path::new("/mine/phux-plugin.toml"));
-        assert_eq!(cfg.plugins[1].manifest, manifest_in(&repo(), "continuum"));
+        assert_eq!(cfg.plugins[1].manifest, manifest_in(&repo()?, "continuum"));
         assert!(cfg.plugins[1].enabled);
+        Ok(())
     }
 
     #[test]
-    fn switched_off_builtin_adds_nothing() {
-        let mut cfg = config("[builtin-plugins]\ncontinuum = true\nusage = false\n");
+    fn switched_off_builtin_adds_nothing() -> TestResult {
+        let mut cfg = config("[builtin-plugins]\ncontinuum = true\nusage = false\n")?;
         cfg.builtin_plugins.insert("continuum".into(), false);
-        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo());
+        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
         assert!(cfg.plugins.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn unknown_name_is_reported_and_ignored() {
-        let mut cfg = config("[builtin-plugins]\nnot-a-plugin = true\n");
+    fn unknown_name_is_reported_and_ignored() -> TestResult {
+        let mut cfg = config("[builtin-plugins]\nnot-a-plugin = true\n")?;
         assert_eq!(unknown(&cfg).collect::<Vec<_>>(), ["not-a-plugin"]);
         assert!(enabled(&cfg).is_empty());
-        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo());
+        apply_from(&mut cfg, Path::new("/nowhere/config.toml"), &repo()?);
         assert!(cfg.plugins.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn builtin_already_listed_by_id_is_not_added_twice() {
-        let listed = repo().join("plugins/continuum/phux-plugin.toml");
+    fn builtin_already_listed_by_id_is_not_added_twice() -> TestResult {
+        let listed = repo()?.join("plugins/continuum/phux-plugin.toml");
         let mut cfg = config(&format!(
             "[builtin-plugins]\ncontinuum = true\nusage = true\n\n[[plugins]]\nmanifest = {:?}\nenabled = false\n",
             listed.display().to_string()
-        ));
+        ))?;
         // A different copy of the same plugin id, e.g. an older snapshot.
-        let snapshot = tempfile::tempdir().unwrap();
+        let snapshot = tempfile::tempdir()?;
         for name in ["continuum", "usage"] {
             let dir = snapshot.path().join("plugins").join(name);
-            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::create_dir_all(&dir)?;
             std::fs::copy(
-                repo().join("plugins").join(name).join("phux-plugin.toml"),
+                repo()?.join("plugins").join(name).join("phux-plugin.toml"),
                 dir.join("phux-plugin.toml"),
-            )
-            .unwrap();
+            )?;
         }
         apply_from(&mut cfg, Path::new("/nowhere/config.toml"), snapshot.path());
         let manifests: Vec<_> = cfg.plugins.iter().map(|e| e.manifest.clone()).collect();
         assert_eq!(manifests, [listed, manifest_in(snapshot.path(), "usage")]);
+        Ok(())
     }
 
     #[test]
-    fn missing_snapshot_manifest_is_skipped() {
-        let mut cfg = config("[builtin-plugins]\ncontinuum = true\n");
-        let empty = tempfile::tempdir().unwrap();
+    fn missing_snapshot_manifest_is_skipped() -> TestResult {
+        let mut cfg = config("[builtin-plugins]\ncontinuum = true\n")?;
+        let empty = tempfile::tempdir()?;
         apply_from(&mut cfg, Path::new("/nowhere/config.toml"), empty.path());
         assert!(cfg.plugins.is_empty());
+        Ok(())
     }
 }

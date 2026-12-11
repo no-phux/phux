@@ -166,7 +166,7 @@
   },
   "phux": {
     "allow": 65,
-    "unwrap": 959,
+    "unwrap": 955,
     "expect": 784
   }
 }
