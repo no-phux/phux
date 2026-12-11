@@ -150,6 +150,7 @@ pub(crate) trait Feature {
 
     /// The keymap matched a chord bound to the plugin `plugin`'s action
     /// `id`: true when the feature ran it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn bound(&self, _desk: &mut Desk, _plugin: &str, _id: &str) -> bool {
         false
     }
@@ -501,6 +502,7 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
 }
 
 /// A chord the keymap gave to `plugin`'s `id`: true when a feature ran it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn bound(desk: &mut Desk, plugin: &str, id: &str) -> bool {
     ALL.iter().any(|feature| feature.bound(desk, plugin, id))
 }
@@ -556,6 +558,7 @@ pub(crate) struct Features {
     /// The menu bar icon and the picks from its menu.
     pub(crate) status_item: status_item::StatusItem,
     /// `[lua] init`'s worker and what the file declared.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) lua: lua::Lua,
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
