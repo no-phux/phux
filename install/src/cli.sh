@@ -220,7 +220,8 @@ install_man_page() {
 # user directory that shell reads (`phux completion SHELL --install`). No
 # startup file is edited; when zsh needs a line in one, say which, once.
 install_completions() {
-  shell="${SHELL##*/}"
+  shell="${SHELL:-}" # unset in a Dockerfile RUN or a cron job, and this script is set -u
+  shell="${shell##*/}"
   case "$shell" in bash | zsh | fish) ;; *) return 0 ;; esac
   said="$("${install_dir}/phux" completion "$shell" --install 2>&1 >/dev/null)" || return 0
   case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said#*add this}" ;; esac
