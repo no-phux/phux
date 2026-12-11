@@ -230,6 +230,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .w_full()
         .gap(grid::block_gap(p))
         .children(connections)
+        .children(crate::features::session_actions(desk, p).filter(|_| !phone.query.focused))
         // Blurring search inserts Connections before this subtree. Keep its
         // identity so keyboard focus and scroll reveal survive that insertion.
         .child(session_list(desk, p).key("phone-session-inventory"));

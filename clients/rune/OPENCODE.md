@@ -45,9 +45,14 @@ just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 
 ### Opening a timeline
 
-In the shipping build, turn on **Settings → Labs → OpenCode timeline**.
-Choose the separate OpenCode session entry in the sidebar, not its
-terminal. It does not pop open or take over the terminal when a program starts.
+Open **Sessions** on phone or the sidebar on desktop. When Phux knows
+an OpenCode conversation, choose **Enable OpenCode**. If the current
+terminal has one conversation, it opens directly. Otherwise choose the
+conversation by name from the list. You can return to the terminal at any time.
+
+The timeline stays off until you enable it. Turning it off explicitly in
+**Settings → Labs → OpenCode timeline** also hides the shortcut. Turn it
+back on there to restore it.
 
 - **Existing OpenCode TUI:** Run it inside a Phux pane with the
   [`@phux/opencode`](../../integrations/opencode-v2/README.md) terminal

@@ -125,6 +125,11 @@ pub(crate) trait Feature {
     /// A command, by chord or menu pick, while the sheet has the keyboard.
     fn sheet_command(&self, _desk: &mut Desk, _action: Shortcut, _tx: &mut Tx) {}
 
+    /// A shortcut shared by desktop's sidebar and the phone's Sessions list.
+    fn session_action(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
+        None
+    }
+
     /// A section in the sidebar's band between the list and its footer.
     fn sidebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
         None
@@ -459,6 +464,11 @@ pub(crate) fn sheet_command(desk: &mut Desk, action: Shortcut, tx: &mut Tx) {
     if let Some(feature) = sheet_owner(desk) {
         feature.sheet_command(desk, action, tx);
     }
+}
+
+pub(crate) fn session_actions(desk: &Desk, t: &Tokens) -> impl Iterator<Item = El> {
+    ALL.iter()
+        .filter_map(move |feature| feature.session_action(desk, t))
 }
 
 pub(crate) fn sidebar(desk: &Desk, t: &Tokens) -> Vec<El> {

@@ -484,6 +484,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
             desk,
             t,
         )))
+        .children(crate::features::session_actions(desk, t))
         .children(crate::features::sidebar(desk, t))
         .child(
             row()

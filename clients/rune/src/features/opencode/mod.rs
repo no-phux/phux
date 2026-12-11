@@ -40,6 +40,8 @@ pub(crate) fn native_id(agent: &AgentSessionDescriptor) -> Option<&str> {
 #[cfg(feature = "opencode-view")]
 mod compose;
 #[cfg(feature = "opencode-view")]
+mod entry;
+#[cfg(feature = "opencode-view")]
 mod host;
 #[cfg(feature = "opencode-view")]
 mod lifecycle;
@@ -78,6 +80,11 @@ pub(crate) use off::{
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
+    #[cfg(feature = "opencode-view")]
+    fn session_action(&self, desk: &Desk, t: &Tokens) -> Option<El> {
+        entry::action(desk, t)
+    }
+
     fn before_poll(&self, desk: &mut Desk) -> bool {
         before_poll(desk)
     }

@@ -69,7 +69,10 @@ impl Desk {
     /// part of phux reads it.
     pub fn toggle_lab(&mut self, lab: &'static Lab) {
         self.refresh_labs();
-        let on = !self.lab_on(lab);
+        self.set_lab(lab, !self.lab_on(lab));
+    }
+
+    pub(crate) fn set_lab(&mut self, lab: &'static Lab, on: bool) {
         if !self.save_to_file(&format!("labs.{}", lab.id), Some(on)) {
             return;
         }

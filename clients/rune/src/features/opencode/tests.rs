@@ -246,6 +246,19 @@ mod on {
     }
 
     #[test]
+    fn sidebar_enables_and_opens_only_an_identified_conversation() {
+        let (_replica, other) = window("claude", false, true);
+        assert!(other.find("opencode-entry").is_none());
+        let (_replica, mut rt) = window("opencode", false, true);
+        let (x, y) = rt.find("opencode-entry").expect("sidebar shortcut");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert_eq!(rt.state.shown_resource(), Some(&agent()));
+        assert!(rt.find("opencode-entry").is_none());
+    }
+
+    #[test]
     fn the_lab_lists_the_session_and_its_pane_draws_the_timeline() {
         let (_replica, rt) = timeline(true);
         let desk = &rt.state;
