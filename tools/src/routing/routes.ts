@@ -34,15 +34,13 @@ const DOC_INPUTS: Record<string, Surface[]> = {
 
 /** Shipped agent skills are product inputs, not documentation. */
 const PRODUCT_PROSE = [
-  "distros/crew/**",
   ".agents/skills/{using-phux,using-phux-mcp,using-phux-tools}/**",
   "integrations/*/skills/**",
   "integrations/muse/SKILL.md",
 ];
 
 const ROUTES: Record<string, Surface[]> = {
-  // Distro layers and manifests are exercised by native config tests; Crew's
-  // credential-free launcher tests also run in guards.
+  // Distro layers and manifests are exercised by native config tests.
   "distros/**": ["phux"],
   // First-party plugins and runnable CLI examples are native test inputs.
   "plugins/**": ["phux"],

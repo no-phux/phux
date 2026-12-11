@@ -120,7 +120,12 @@ pub fn list_distros_in(dirs: &[PathBuf]) -> Result<Vec<Distro>, DistroError> {
             if found.contains_key(&name) {
                 continue;
             }
-            let path = resolve_distro_in(&name, std::slice::from_ref(dir))?;
+            let path = match resolve_distro_in(&name, std::slice::from_ref(dir)) {
+                Ok(path) => path,
+                // An old marked layer can outlive its entry in the active bundle.
+                Err(DistroError::UnknownName { .. }) => continue,
+                Err(error) => return Err(error),
+            };
             found.insert(name.clone(), Distro { name, path });
         }
     }

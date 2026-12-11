@@ -1,6 +1,5 @@
 //! Configuration layers, distributions, plugins, and schema round trips.
 
-mod crew_distro;
 mod distro;
 mod herdr_distro;
 mod layers;

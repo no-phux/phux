@@ -120,7 +120,7 @@ mod tests {
     fn promoted_but_unselected_snapshot_is_safe_to_reuse_after_interruption() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let files = [("distros/crew/crew.toml", "# built-in\n")];
+        let files = [("distros/starter/starter.toml", "# built-in\n")];
         let old = materialize(root, &files, "one").unwrap();
         let plugins = root.join("plugins");
         let mut staging = StagingGuard::claim(&plugins);

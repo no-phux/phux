@@ -13,7 +13,7 @@ own `config.toml`, so switching never overwrites your settings.
 
 ```sh
 phux config distro list
-phux config distro use crew        # a bundled name, a layer file, or a distro directory
+phux config distro use starter     # a bundled name, a layer file, or a distro directory
 phux config distro current
 phux config distro off             # removes only the managed selection
 phux config reload
@@ -26,14 +26,14 @@ agent conversation keeps the instructions it loaded.
 
 Names are searched in `$PHUX_DISTROS_DIR`, then `$XDG_DATA_HOME/phux/distros`
 (or `~/.local/share/phux/distros`), then a dev binary's source checkout.
-`starter` and `crew` ship inside every release and are written under
-`~/.local/share/phux/` on first use, rewritten when the phux version
-changes. Delete a directory's `.phux-bundled` file to keep your own edits.
+`starter` ships inside every release. Phux puts the bundled files under
+`~/.local/share/phux/` on first use and selects a fresh revision when the
+phux version changes. Existing absolute paths still point to their
+original revision.
 
 | Distro | Adds |
 | --- | --- |
 | `starter` | Workspace autosave and restore, agent launch integrations, plan-usage hooks |
-| `crew` | Starter plus a lead-agent home, skills, a fleet board, and palette entries; `phux launch crew` opens a lead ([guide](../distros/crew/README.md)) |
 | `herdr` | An alias for `starter` kept for old configs; unrelated to the [Herdr](https://herdr.dev) project |
 
 ## Write a distro

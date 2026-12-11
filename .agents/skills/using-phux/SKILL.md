@@ -149,19 +149,6 @@ phux mission show phux/3 --json          # the alias add printed
 phux mission list --json
 ```
 
-The phux assistant is Crew: one lead agent that files and supervises missions
-for the user. `phux config distro current` names it when it is on. Turning
-it on changes the user's config, so ask first:
-
-```sh
-phux config distro use crew
-phux launch crew --json -- --agent claude   # prints the lead's terminal_id
-phux mail send @12 -t login-fix -m "Ship the flaky login fix; PR only."
-```
-
-There is one lead per Crew home, so a second launch exits at once. If a lead
-is already running, ask the user which pane holds it, then mail it there.
-
 When you need the human to decide, ask through phux rather than only in
 your pane. The answer arrives as your next input:
 

@@ -457,7 +457,7 @@ mod tests {
     fn retained_builtin_content_is_verified_against_a_valid_current_owner() {
         let tmp = tempfile::tempdir().unwrap();
         let files = [
-            ("distros/crew/crew.toml", "# built-in\n"),
+            ("distros/starter/starter.toml", "# built-in\n"),
             (
                 "plugins/demo/phux-plugin.toml",
                 "id='example.retained'\nname='Retained'\nversion='0.1.0'\nmin_phux_version='0.0.1'\n",

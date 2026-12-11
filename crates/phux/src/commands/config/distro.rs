@@ -62,20 +62,7 @@ fn select_distro(
         config.parent().ok_or("config has no parent")?,
     )?;
     switch_distro(config, Some(&layer))?;
-    print_selection(config, Some(&layer), json, true)?;
-    warn_missing_python(&layer);
-    Ok(())
-}
-
-/// Crew's lead, board and palette entries run `python3`; say so now rather
-/// than when a pane fails to start.
-fn warn_missing_python(layer: &Path) {
-    let crew = layer
-        .parent()
-        .is_some_and(|dir| dir.join("crew.py").is_file());
-    if crew && phux_plugin::executable_path("python3").is_none() {
-        warn!("Crew needs python3 3.9 or later on PATH; install it before `phux launch crew`");
-    }
+    print_selection(config, Some(&layer), json, true)
 }
 
 fn print_list(dirs: &[std::path::PathBuf], json: bool) -> Result<(), String> {

@@ -38,7 +38,6 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
     bun tools/main.ts file-tokens-check --merge-base origin/main
     bash packaging/test-release-cpu-baselines.sh
     bash examples/agents/tests/program-status-smoke.sh
-    python3 -B -m unittest discover -s distros/crew -p 'test_*.py'
 
 
 # The `lint` lane. Clippy and rustdoc see all features; the compile checks

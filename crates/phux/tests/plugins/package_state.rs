@@ -147,9 +147,9 @@ fn bundled_version_refresh_migrates_state_without_switching_running_absolute_imp
     use std::process::Stdio;
     let home = TestHome::new();
     let root = home.xdg_data.join("phux");
-    let crew = root.join("distros/crew");
-    std::fs::create_dir_all(&crew).unwrap();
-    std::fs::write(crew.join(".phux-bundled"), "old").unwrap();
+    let starter = root.join("distros/starter");
+    std::fs::create_dir_all(&starter).unwrap();
+    std::fs::write(starter.join(".phux-bundled"), "old").unwrap();
     let continuum = root.join("plugins/continuum");
     write_fixture_plugin(&continuum, "com.phux.demo.continuum", "0.1.0", "0.0.1", "");
     std::fs::create_dir(continuum.join("state")).unwrap();
@@ -173,7 +173,7 @@ fn bundled_version_refresh_migrates_state_without_switching_running_absolute_imp
     writeln!(input, "before").unwrap();
     let mut before = String::new();
     output.read_line(&mut before).unwrap();
-    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
+    let (code, _, err) = home.run(&["config", "distro", "use", "starter"]);
     writeln!(input, "after").unwrap();
     let mut after = String::new();
     output.read_line(&mut after).unwrap();
@@ -208,7 +208,7 @@ fn bundled_version_refresh_migrates_state_without_switching_running_absolute_imp
         "unknown"
     );
     std::fs::write(&archive, "evolved external archive").unwrap();
-    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
+    let (code, _, err) = home.run(&["config", "distro", "use", "starter"]);
     assert_eq!(
         code, 0,
         "completed migration must not replay stale legacy source: {err}"

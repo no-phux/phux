@@ -22,10 +22,10 @@ fn the_layer_is_valid_config_and_binds_omarchy_keys() {
 
 #[test]
 fn the_layer_extends_the_distro_it_replaced() {
-    let text = layer_text(Some(Path::new("/d/crew/crew.toml")));
+    let text = layer_text(Some(Path::new("/d/starter/starter.toml")));
     assert_eq!(
         layer_extends(&text),
-        Some(PathBuf::from("/d/crew/crew.toml"))
+        Some(PathBuf::from("/d/starter/starter.toml"))
     );
     assert_eq!(layer_extends(&layer_text(None)), None);
 }

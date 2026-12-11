@@ -10,10 +10,10 @@ fn builtin_list_and_inspect_verify_selector_at_logical_owner_through_symlink_sto
     std::fs::create_dir_all(&physical).unwrap();
     std::fs::create_dir_all(&owner).unwrap();
     std::os::unix::fs::symlink(&physical, home.plugins_dir()).unwrap();
-    let legacy = owner.join("distros/crew");
+    let legacy = owner.join("distros/starter");
     std::fs::create_dir_all(&legacy).unwrap();
     std::fs::write(legacy.join(".phux-bundled"), "old").unwrap();
-    let (code, _, error) = home.run(&["config", "distro", "use", "crew"]);
+    let (code, _, error) = home.run(&["config", "distro", "use", "starter"]);
     assert_eq!(code, 0, "{error}");
     assert!(owner.join(phux_config::distro::BUNDLED_POINTER).is_file());
     assert!(

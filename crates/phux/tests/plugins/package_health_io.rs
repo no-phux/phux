@@ -70,10 +70,10 @@ fn fifo_fences_and_locks_are_unknown_not_hangs_or_install_proof() {
 fn fifo_bundle_selector_does_not_rewrite_old_code_or_claim_installed() {
     let home = TestHome::new();
     let root = home.xdg_data.join("phux");
-    let crew = root.join("distros/crew");
-    std::fs::create_dir_all(&crew).unwrap();
-    std::fs::write(crew.join(".phux-bundled"), "old").unwrap();
-    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
+    let starter = root.join("distros/starter");
+    std::fs::create_dir_all(&starter).unwrap();
+    std::fs::write(starter.join(".phux-bundled"), "old").unwrap();
+    let (code, _, err) = home.run(&["config", "distro", "use", "starter"]);
     assert_eq!(code, 0, "{err}");
     let snapshot = phux_config::distro::bundled_snapshot(&root)
         .unwrap()

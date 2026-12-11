@@ -18,9 +18,10 @@ pub(super) fn ensure(dirs: &[PathBuf]) -> Result<(), String> {
 }
 
 fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<Option<PathBuf>, String> {
-    let ours = root.join("distros/crew").join(MARKER).is_file()
+    let ours = root.join("distros/starter").join(MARKER).is_file()
+        || root.join("distros/crew").join(MARKER).is_file()
         || root.join(phux_config::distro::BUNDLED_POINTER).exists();
-    if !ours && resolve_distro_in("crew", dirs).is_ok() {
+    if !ours && resolve_distro_in("starter", dirs).is_ok() {
         return Ok(None);
     }
     crate::commands::plugin::install::bundled::materialize(root, FILES, version).map(Some)
@@ -79,7 +80,7 @@ mod tests {
         let root = tmp.path().join("phux");
         let dirs = vec![root.join("distros")];
         let old = ensure_in(&root, &dirs, "1.0.0").unwrap().unwrap();
-        let absolute = old.join("distros/crew/lead.md");
+        let absolute = old.join("distros/starter/starter.toml");
         let bytes = std::fs::read(&absolute).unwrap();
         std::fs::write(old.join("unknown-user-data"), "keep").unwrap();
         let new = ensure_in(&root, &dirs, "1.0.1").unwrap().unwrap();
@@ -94,10 +95,12 @@ mod tests {
             new.join("distros/starter/../../plugins/continuum/phux-plugin.toml")
                 .is_file()
         );
-        let selected = resolve_distro_in("crew", &dirs).unwrap();
+        let selected = resolve_distro_in("starter", &dirs).unwrap();
         assert_eq!(
             selected,
-            new.join("distros/crew/crew.toml").canonicalize().unwrap()
+            new.join("distros/starter/starter.toml")
+                .canonicalize()
+                .unwrap()
         );
     }
 
@@ -147,13 +150,36 @@ mod tests {
         let dirs = vec![root.join("distros"), repo().join("distros")];
         assert!(ensure_in(&root, &dirs, "1.0.0").unwrap().is_none());
         assert!(!root.exists());
-        let crew = root.join("distros/crew");
-        std::fs::create_dir_all(&crew).unwrap();
-        std::fs::write(crew.join("crew.toml"), "# mine\n").unwrap();
+        let starter = root.join("distros/starter");
+        std::fs::create_dir_all(&starter).unwrap();
+        std::fs::write(starter.join("starter.toml"), "# mine\n").unwrap();
         assert!(ensure_in(&root, &dirs, "1.0.1").unwrap().is_none());
         assert_eq!(
-            std::fs::read_to_string(crew.join("crew.toml")).unwrap(),
+            std::fs::read_to_string(starter.join("starter.toml")).unwrap(),
             "# mine\n"
+        );
+    }
+
+    #[test]
+    fn legacy_crew_marker_refreshes_bundle_without_relisting_crew() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let legacy = root.join("distros/crew");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join(MARKER), "old").unwrap();
+        let layer = legacy.join("crew.toml");
+        std::fs::write(&layer, "# legacy selection\n").unwrap();
+        let dirs = [root.join("distros"), repo().join("distros")];
+
+        let current = ensure_in(root, &dirs, "1.0.0").unwrap().unwrap();
+        assert!(!current.join("distros/crew").exists());
+        let distros = phux_config::distro::list_distros_in(&dirs).unwrap();
+        assert!(distros.iter().any(|distro| distro.name == "starter"));
+        assert!(distros.iter().all(|distro| distro.name != "crew"));
+        assert!(resolve_distro_in("crew", &dirs).is_err());
+        assert_eq!(
+            resolve_distro_in(layer.to_str().unwrap(), &dirs).unwrap(),
+            layer.canonicalize().unwrap()
         );
     }
 
