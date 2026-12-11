@@ -5,6 +5,7 @@ mod capture;
 mod flow;
 mod lane;
 mod limits;
+mod opencode_failure;
 mod reader;
 mod reports;
 mod scene;
@@ -41,18 +42,29 @@ pub(super) fn ok() -> Reply {
 pub(super) type Calls = Rc<RefCell<Vec<Vec<String>>>>;
 pub(super) type App = dyn FnMut(&[String]) -> Reply;
 
-/// A clock tests drive: `sleep` advances `now`.
-pub(super) struct Manual(pub Rc<Cell<f64>>);
+/// A clock tests drive: `sleep` advances monotonic `now`; `wall` is host UTC
+/// epoch milliseconds, step-able independently of the monotonic deadline.
+pub(super) struct Manual {
+    pub now: Rc<Cell<f64>>,
+    pub wall: Rc<Cell<i64>>,
+}
 
 impl Clock for Manual {
     fn now(&self) -> f64 {
-        self.0.get()
+        self.now.get()
     }
 
     fn sleep(&self, seconds: f64) {
-        self.0.set(self.0.get() + seconds);
+        self.now.set(self.now.get() + seconds);
+    }
+
+    fn wall_unix_ms(&self) -> i64 {
+        self.wall.get()
     }
 }
+
+/// A deterministic host wall clock for evidence timestamps.
+pub(super) const WALL_UNIX_MS: i64 = 1_797_000_000_000;
 
 /// A lane over `root/out` whose commands `respond` answers; every argv is
 /// recorded (`xcrun simctl` dropped).
@@ -70,6 +82,14 @@ impl Fixture {
     where
         F: FnMut(&[String]) -> Reply + 'static,
     {
+        Self::new_with_wall(respond, &Rc::new(Cell::new(WALL_UNIX_MS)))
+    }
+
+    /// As [`Self::new`], with a host wall clock tests can step.
+    pub(super) fn new_with_wall<F>(respond: impl FnOnce(PathBuf) -> F, wall: &Rc<Cell<i64>>) -> Self
+    where
+        F: FnMut(&[String]) -> Reply + 'static,
+    {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         for name in ["out", "scratch", "documents"] {
@@ -79,7 +99,12 @@ impl Fixture {
         let scratch = root.join("scratch");
         let mut lane = Lane::new(&app, &phux, &root.join("out"), &scratch, "quic");
         let (calls, now) = (Calls::default(), Rc::new(Cell::new(0.0)));
-        lane.host = host(respond(root.join("documents")), calls.clone(), now.clone());
+        lane.host = host(
+            respond(root.join("documents")),
+            calls.clone(),
+            now.clone(),
+            wall.clone(),
+        );
         Self {
             lane,
             calls,
@@ -105,7 +130,7 @@ impl Fixture {
         fixture.launch()
     }
 
-    fn launch(mut self) -> Self {
+    pub(super) fn launch(mut self) -> Self {
         self.lane.udid = Some(UDID.to_owned());
         self.lane.documents = Some(self.documents());
         self.lane.diagnostic_prefixes.push("");
@@ -142,8 +167,12 @@ fn host(
     mut respond: impl FnMut(&[String]) -> Reply + 'static,
     calls: Calls,
     now: Rc<Cell<f64>>,
+    wall: Rc<Cell<i64>>,
 ) -> Host {
-    let clock = Box::new(Manual(now.clone()));
+    let clock = Box::new(Manual {
+        now: now.clone(),
+        wall,
+    });
     let exec = move |argv: &[String], _: &_, secs: u64, mut out: fs::File, _| {
         let argv = match argv {
             [xcrun, rest @ ..] if xcrun == "/usr/bin/xcrun" => rest.to_vec(),

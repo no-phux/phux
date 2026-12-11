@@ -1,56 +1,15 @@
-**Phux Rune 0.1.91**: 54 changes since 0.1.90.
+**Phux Rune 0.1.92**: 13 changes since 0.1.91.
 
-- Scroll the phone terminal by trackpad and keep its size under a sheet
-- Name a refused host key instead of a silent server
-- Keep terminal controls above the on-screen keyboard even when a hardware keyboard is attached
-- Follow macOS text size and work in narrower windows
-- Undo closing panes, tabs and sessions
-- Explain when a jump host or computer needs key sign-in and point to phux pair
-- Keep the retry-failure banner settled on slower machines
-- Animate the next-session highlight consistently on Linux
-- Run the switch cells and the sidebar's hover where linux differs
-- Let a switch's refusal build clean where the dock is silent
-- Reconcile the switching pass with main's phone inset and offline dim
-- Make the switching lanes agree with each other
-- Hold return for a pending path search and track every session switch
-- Hold a session's switcher picture still when it reads back unchanged
-- Stand in for every phone switch until its terminal fits
-- Paste where people look and more rows on the phone (#3338)
-- Restore #3301, pin web-page origins, publish the disclosure program (#3343)
-- Free a closed pane's image textures (#3344)
-- Plain words for customer screens, debug items behind developer mode (#3333)
-- Hold every kind of input through a switch and keep it quiet
-- Show palette, tab switch and new tab in one frame (#3340)
-- Hold a host switch's picture until the new host draws, and keep a failed retry calm
-- Draw a server's frame at once on an idle display link (#3336)
-- Keep a diff under its own file's name and start the next at its top
-- Time a wait under reduce motion on the window's clock
-- Name a stopped server apart from an unreachable phone host (#3331)
-- Keep phone session switches from showing the old terminal
-- Stop paying per-byte costs while output streams (#3334)
-- Keep the picture and fade every wait across launch, retry and host switch
-- Make a desktop session switch instant and continuous
-- Ease the phone inbox's rows as items come and go
-- Name the settings that override glass and motion
-- Read the pane menu's selection once, when it opens
-- Never name a pane by its raw id in toasts and pickers
-- Ring a machine's dot when the hub loses it
-- Machine policy from a macOS profile; rune honours it (#3301)
-- Make the palette and session switcher quick glances
-- Say an answer is sending in the button that sent it
-- Look for an opencode server quietly at first
-- Keep a mirror's last picture through a reattach
-- Open a popup on its final pane, not a loading card
-- Answer settings' check now where it was asked
-- Hold the pairing code at its size while a new one is made
-- Say a paused machine is paused, not loading
-- Keep the changes sheet's content while it refreshes
-- Give phone pages one header, casing and list grid
-- Make Animation a picker and cut its copy to one line
-- Show a machine's link health on its sidebar dot
-- Name an undescribed pane by its folder, never its raw id
-- Make checked and disabled controls and rows look their state
-- Grey out pane menu rows that have nothing to act on
-- Show the phone switcher's sessions as their terminals look, at once
-- Pair and dial phones over iroh
-- Stop retrying a sign-in that needs a person (#3318)
+- Reconnect sooner when a recovering host completes its handshake
+- Keep native iOS builds compatible with desktop Lua support
+- Allow unsafe code once in the Dock module and lower the allow ceiling
+- Secure keyboard entry at password prompts
+- Setup sheets and alerts follow the app's appearance
+- Keep a tab's zoom when you leave it and come back
+- Draw a rebound chord in the palette as a key
+- Keep streaming replies visible and phone Stop responsive (#3398)
+- Load init.lua in the desktop app: palette, keys, native pick and input
+- Native Quick Look and file links for bare names and spaces
+- Clear inherited O_NONBLOCK on macOS accept and sync child exec in proc_query test
+- Bring the opencode conversation and composer to the phone form (#3396)
+- Let input wait out a resize's replacement generation

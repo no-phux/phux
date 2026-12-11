@@ -24,11 +24,6 @@ mod tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use state::Lua;
 
-/// The window's Lua state: nothing off Linux and macOS.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-#[derive(Debug, Default)]
-pub(crate) struct Lua;
-
 /// The plugin id the keymap files Lua's keys under.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) const PLUGIN: &str = "lua";

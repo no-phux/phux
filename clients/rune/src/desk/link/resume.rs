@@ -36,6 +36,7 @@ impl Desk {
     /// is tried now.
     pub(crate) fn resume_link(&mut self, away: Option<Duration>) {
         self.link.tries = 0;
+        self.link.hello_recovery_used = false;
         let alive = self
             .connection
             .client

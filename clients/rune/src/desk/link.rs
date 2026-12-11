@@ -72,6 +72,9 @@ pub struct Link {
     pub(super) install_failed: Option<String>,
     /// Automatic attempts since the last good connection.
     tries: u32,
+    /// This outage already spent its one prompt retry for a replacement
+    /// client that answered `HELLO_OK` before its first attach.
+    hello_recovery_used: bool,
     retry_at: Option<Instant>,
     /// Since when the connection has been down.
     down_since: Option<Instant>,
@@ -137,6 +140,7 @@ impl Default for Link {
             installing: false,
             install_failed: None,
             tries: 0,
+            hello_recovery_used: false,
             retry_at: None,
             down_since: None,
             settling_until: 0.0,
@@ -204,6 +208,7 @@ impl Link {
     fn up(&mut self) {
         self.warned = false;
         self.tries = 0;
+        self.hello_recovery_used = false;
         self.retry_at = None;
         self.down_since = None;
         self.last_ensure = None;
@@ -381,6 +386,7 @@ impl Desk {
     /// Retry from the placeholder, the banner or the machine row.
     pub fn reconnect(&mut self) {
         self.link.tries = 0;
+        self.link.hello_recovery_used = false;
         self.link.retry_at = None;
         self.link.incompatible = None;
         self.attempt();

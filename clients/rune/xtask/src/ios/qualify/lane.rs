@@ -38,10 +38,20 @@ impl std::fmt::Display for Stalled {
 
 impl std::error::Error for Stalled {}
 
-/// The lane's monotonic clock, replaceable in tests.
+/// The lane's monotonic clock, replaceable in tests. `wall_unix_ms` is the
+/// host's wall clock for evidence only; no deadline is ever derived from it.
 pub(crate) trait Clock {
     fn now(&self) -> f64;
     fn sleep(&self, seconds: f64);
+
+    /// The host wall clock as UTC epoch milliseconds, for chronology evidence.
+    fn wall_unix_ms(&self) -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|since| i64::try_from(since.as_millis()).ok())
+            .unwrap_or_default()
+    }
 }
 
 impl Clock for Instant {
@@ -84,6 +94,10 @@ pub(crate) struct Lane {
     pub opencode_bin: Option<PathBuf>,
     /// The isolated `OpenCode` service and its loopback model stub.
     pub journey: Option<super::opencode::Fixture>,
+    /// Why and for how long the strict receipt wait ended, once it has.
+    pub opencode_receipt_wait: Option<super::opencode::failure::Wait>,
+    /// The failure chronology captured before the failure screenshot.
+    pub opencode_failure: Option<super::opencode::failure::Chronology>,
     pub env: Env,
     pub sequence: u32,
     pub documents: Option<PathBuf>,

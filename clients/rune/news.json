@@ -1,5 +1,70 @@
 [
   {
+    "date": "2026-12-11",
+    "title": "Reconnect sooner when a host recovers",
+    "body": "After a host answers but startup times out, Rune gives recovery one prompt retry instead of continuing the long wait. Repeated failures still back off, and refused connections still need your attention."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Keep native iOS builds compatible with desktop Lua support",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Allow unsafe code once in the Dock module and lower the allow ceiling",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Secure keyboard entry at password prompts",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Setup sheets and alerts follow the app's appearance",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Keep a tab's zoom when you leave it and come back",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Draw a rebound chord in the palette as a key",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Keep streaming replies visible and phone Stop responsive",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Load init.lua in the desktop app: palette, keys, native pick and input",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Native Quick Look and file links for bare names and spaces",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Clear inherited O_NONBLOCK on macOS accept and sync child exec in proc_query test",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Bring the opencode conversation and composer to the phone form",
+    "body": "In Rune 0.1.92."
+  },
+  {
+    "date": "2026-12-11",
+    "title": "Let input wait out a resize's replacement generation",
+    "body": "In Rune 0.1.92."
+  },
+  {
     "date": "2026-12-10",
     "title": "Trackpad scrolling on the phone",
     "body": "Scroll the terminal with a trackpad, and keep full-screen programs at their size while a sheet covers them."
@@ -342,61 +407,6 @@
   {
     "date": "2026-12-09",
     "title": "Let the padding box move with its pane",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Show the cursor blink the cursor keeps",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "One theme per name and cap the files read",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Say what padding fill does and land it at once",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Open live panes after their stream is cut anew",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Phux clipboard copy and paste through the attached client",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Reach a tailnet computer through an SSH jump host",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Forget the saved sidebar width over what the file holds now",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep sequences and plugin chords safe in settings keyboard",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep Debug text out of layout and dictation toasts",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Rebind shortcuts in settings keyboard",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Let a stretched grid go when its finger is lost",
     "body": "In Rune 0.1.89."
   }
 ]

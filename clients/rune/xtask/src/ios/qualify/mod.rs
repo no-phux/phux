@@ -160,7 +160,9 @@ pub(crate) fn supervise(lane: &mut Lane, body: impl FnOnce(&mut Lane) -> Result<
     let result = body(lane);
     if result.is_err() {
         lane.failure_evidence_requested = true;
+        lane.record_opencode_failure_before_screenshot();
         lane.failure_screenshot();
+        lane.record_opencode_failure_after_screenshot();
     }
     // Shutdown quiesces the writer before capture and simulator deletion.
     let mut teardown = lane.cleanup();

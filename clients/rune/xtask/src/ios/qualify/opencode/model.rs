@@ -59,6 +59,17 @@ impl Stub {
             thread: Some(thread),
         })
     }
+
+    /// A count-only stub: the shared call log, no listener and no thread.
+    #[cfg(test)]
+    pub(super) fn for_calls(calls: Arc<Mutex<Vec<Call>>>) -> Self {
+        Self {
+            base_url: String::new(),
+            calls,
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+        }
+    }
 }
 
 impl Drop for Stub {

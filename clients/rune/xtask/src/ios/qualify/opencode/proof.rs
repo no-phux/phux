@@ -49,29 +49,62 @@ impl Lane {
         Ok((receipt, events))
     }
 
-    fn wait_for_opencode_receipt(&mut self, pid: u32) -> Result<Value> {
+    pub(in crate::ios::qualify) fn wait_for_opencode_receipt(&mut self, pid: u32) -> Result<Value> {
         let documents = self
             .documents
             .clone()
             .context("app container not resolved")?;
         let source = documents.join("rune-opencode.json");
-        let deadline = Instant::now() + Duration::from_secs(90);
+        let started = self.host.clock.now();
+        let started_unix_ms = self.host.clock.wall_unix_ms();
+        let deadline = started + Duration::from_millis(super::failure::BUDGET_MS).as_secs_f64();
         while !source.is_file() {
-            self.require_alive(pid)?;
-            let late = Instant::now() >= deadline;
-            if late {
+            if let Err(error) = self.require_alive(pid) {
+                let outcome = super::failure::Outcome::LivenessCheckFailed;
+                self.finish_opencode_wait(started, started_unix_ms, outcome);
+                return Err(error);
+            }
+            if self.host.clock.now() >= deadline {
                 let stage = self.retain_opencode_stage(&documents);
+                self.finish_opencode_wait(
+                    started,
+                    started_unix_ms,
+                    super::failure::Outcome::Timeout,
+                );
                 bail!("native OpenCode journey wrote no receipt{stage}");
             }
             self.host.clock.sleep(0.5);
         }
+        self.finish_opencode_wait(
+            started,
+            started_unix_ms,
+            super::failure::Outcome::ReceiptReceived,
+        );
         let receipt: Value = serde_json::from_slice(&fs::read(&source)?)?;
         fs::copy(&source, self.out.join("rune-opencode.json"))?;
         if let Some(message) = receipt["error"].as_str() {
             let stage = self.retain_opencode_stage(&documents);
+            self.finish_opencode_wait(started, started_unix_ms, super::failure::Outcome::AppError);
             bail!("native OpenCode journey failed: {message}{stage}");
         }
         Ok(receipt)
+    }
+
+    /// Keep the monotonic elapsed time and the outcome of the one receipt wait.
+    fn finish_opencode_wait(
+        &mut self,
+        started: f64,
+        started_unix_ms: i64,
+        outcome: super::failure::Outcome,
+    ) {
+        let elapsed = self.host.clock.now() - started;
+        let ended_unix_ms = self.host.clock.wall_unix_ms();
+        self.opencode_receipt_wait = Some(super::failure::Wait::new(
+            started_unix_ms,
+            ended_unix_ms,
+            elapsed,
+            outcome,
+        ));
     }
 
     /// A sanitized last stage the app wrote, for a timeout's diagnosis only.
@@ -140,10 +173,14 @@ impl Lane {
     }
 
     /// The model is owned by the qualifier and receives only fixture text.
-    /// Even without an app receipt, keep what reached it for diagnosis.
+    /// Even without an app receipt, keep what reached it for diagnosis. A
+    /// poisoned call log is left absent rather than reported as an empty one.
     pub(in crate::ios::qualify) fn retain_model_failure(&self) {
         let Ok(fixture) = self.fixture() else { return };
-        if let Ok(bytes) = serde_json::to_vec_pretty(&fixture.calls()) {
+        let Ok(calls) = fixture.calls_checked() else {
+            return;
+        };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&calls) {
             let _ = fs::write(self.out.join("opencode-model-failure.json"), bytes);
         }
     }

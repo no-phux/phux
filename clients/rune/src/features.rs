@@ -558,10 +558,7 @@ pub(crate) struct Features {
     /// The menu bar icon and the picks from its menu.
     pub(crate) status_item: status_item::StatusItem,
     /// `[lua] init`'s worker and what the file declared.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "empty off the desktop")
-    )]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) lua: lua::Lua,
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
