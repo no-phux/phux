@@ -11,10 +11,12 @@ const MACOS_BUDGET = [
   "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-qualify on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-device on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-qualify on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
@@ -22,11 +24,10 @@ const MACOS_BUDGET = [
   "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
-  "rune-client.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push tags rune-v*",
-  "rune-client.yml build → rune-build.yml ios-device on macos-26 | push tags rune-v*",
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
 ];
 
@@ -54,9 +55,16 @@ test("selecting iOS adds both required Apple legs, exactly one beyond the old po
       .map(([id]) => id)
       .toSorted();
   expect(selected(false)).toEqual(["macos", "macos-motion"]);
-  // ios-native was already selected; ios-device is the one extra runner.
-  expect(selected(true)).toEqual(["ios-device", "ios-native", "macos", "macos-motion"]);
-  for (const id of ["ios-native", "ios-device"]) {
+  // ios-native builds the simulator bundle; ios-qualify shards its four journeys;
+  // ios-device builds the unsigned device sibling.
+  expect(selected(true)).toEqual([
+    "ios-device",
+    "ios-native",
+    "ios-qualify",
+    "macos",
+    "macos-motion",
+  ]);
+  for (const id of ["ios-native", "ios-qualify", "ios-device"]) {
     const lane = job(build, id);
     expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
     expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
@@ -135,7 +143,7 @@ function macJobs(): MacBudget[] {
     for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
       const called = calledWorkflow(uses(lane));
       if (called !== undefined) {
-        for (const leg of directApple(called, new Set(), calledHosts(lane))) {
+        for (const leg of directApple(called, new Set(), calledHosts(lane), calledIos(lane))) {
           scheduled.push(budgetEntry(file, id, leg, poolTriggers(lane, triggers)));
         }
         continue;
@@ -197,6 +205,10 @@ function calledHosts(lane: Table): "all" | "linux" | "macos" {
   return "all";
 }
 
+function calledIos(lane: Table): boolean {
+  return table(lane["with"])["ios"] !== false;
+}
+
 /** A caller that refuses pull_request does not put that event in the pool. */
 function poolTriggers(lane: Table, triggers: string[]): string[] {
   const gate = str(lane["if"]) ?? "";
@@ -216,15 +228,17 @@ function directApple(
   file: string,
   seen: Set<string>,
   hosts: "all" | "linux" | "macos" = "all",
+  ios = true,
 ): Array<AppleLeg & { definedIn: string }> {
   // linux calls of rune-build.yml do not take an Apple runner.
   if (hosts === "linux" || seen.has(file)) return [];
   seen.add(file);
   const legs: Array<AppleLeg & { definedIn: string }> = [];
   for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
+    if (!ios && (str(lane["if"]) ?? "").includes("inputs.ios")) continue;
     const called = calledWorkflow(uses(lane));
     if (called !== undefined) {
-      legs.push(...directApple(called, seen, calledHosts(lane)));
+      legs.push(...directApple(called, seen, calledHosts(lane), ios && calledIos(lane)));
       continue;
     }
     for (const leg of appleLegs(id, lane)) legs.push({ ...leg, definedIn: file });

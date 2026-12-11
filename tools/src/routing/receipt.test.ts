@@ -94,6 +94,41 @@ test("the required ci queue or release PR caller attests only the exact native c
   expect(find(apple)).toBe(3);
   run["event"] = "pull_request";
   expect(find(apple)).toBe(3);
+  // Real pull_request events record the synthetic refs/pull/N/merge commit as
+  // referenced_workflows[].sha, not head_sha. Accept it iff that merge commit's
+  // immutable tree also matches the expected tree.
+  const mergeSha = "e".repeat(40);
+  const childTree = new Map<string, string>([
+    [String(run["head_sha"]), expected.tree],
+    [mergeSha, expected.tree],
+  ]);
+  const prSource: Source = {
+    json(path) {
+      if (path.endsWith("/runs/3")) return run;
+      const sha = path.split("/git/commits/")[1];
+      if (sha !== undefined) return { tree: { sha: childTree.get(sha) ?? "0".repeat(40) } };
+      return { artifacts: [artifact] };
+    },
+    download: (runId, name, dir) => source.download(runId, name, dir),
+  };
+  run["referenced_workflows"] = [
+    {
+      path: `owner/project/${apple.workflow}@${mergeSha}`,
+      ref: "refs/pull/42/merge",
+      sha: mergeSha,
+    },
+  ];
+  requested = apple;
+  expect(findValidation(apple, "owner/project", prSource)).toBe(3);
+  // A merge_group run never uses a distinct merge commit SHA.
+  run["event"] = "merge_group";
+  expect(findValidation(apple, "owner/project", prSource)).toBeUndefined();
+  // A pull_request whose referenced merge commit has a different tree fails closed.
+  run["event"] = "pull_request";
+  childTree.set(mergeSha, "f".repeat(40));
+  expect(findValidation(apple, "owner/project", prSource)).toBeUndefined();
+  childTree.set(mergeSha, expected.tree);
+  run["referenced_workflows"] = [child];
   // A full release PR receipt is reusable, but never release push evidence.
   expect(find(apple, String(run["head_sha"]))).toBeUndefined();
   files["receipt.json"] = JSON.stringify({ ...apple, coverage: "" });

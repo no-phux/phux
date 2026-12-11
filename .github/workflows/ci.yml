@@ -52,6 +52,7 @@ jobs:
       rune: ${{ steps.plan.outputs.rune }}
       rune_qualify: ${{ steps.plan.outputs.rune_qualify }}
       release_qualify: ${{ steps.plan.outputs.release_qualify }}
+      release_metadata: ${{ steps.plan.outputs.release_metadata }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
       web_engine: ${{ steps.plan.outputs.web_engine }}
       content: ${{ steps.plan.outputs.content }}
@@ -405,6 +406,7 @@ jobs:
       hosts: linux
       ios: false
       qualify: ${{ needs.plan.outputs.rune_qualify == 'true' }}
+      split: true
 
   # Apple proof: the queue and release-bot PRs. Main pushes qualify the rest.
   queue-apple:
@@ -412,7 +414,7 @@ jobs:
     needs: plan
     if: >-
       github.event_name == 'merge_group' ||
-      (github.event_name == 'pull_request' && needs.plan.outputs.release_qualify == 'true' && needs.plan.outputs.rune == 'true')
+      (github.event_name == 'pull_request' && needs.plan.outputs.release_qualify == 'true' && (needs.plan.outputs.rune == 'true' || needs.plan.outputs.release_metadata == 'true'))
     uses: ./.github/workflows/rune-macos.yml
     with:
       qualify: true

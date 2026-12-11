@@ -1,12 +1,13 @@
 // The iOS simulator/device split and rune-macos concurrency namespaces.
 // Split from native-gates.test.ts so both files stay under the token ratchet.
 import { expect, test } from "bun:test";
-import { str, table, type Table } from "../lib/value.ts";
+import { list, str, table, type Table } from "../lib/value.ts";
 import {
   action,
   concurrencyGroup,
   evaluate as evaluateIn,
   job,
+  needs,
   run,
   steps,
   uses,
@@ -44,8 +45,10 @@ const push: Table = {
 test("the split preserves real native, trust, transport and signed-byte qualification", () => {
   const build = workflow("rune-build.yml");
   const simulator = steps(job(build, "ios-native")).map(run).join("\n");
+  const qualifyJob = job(build, "ios-qualify");
+  const qualify = steps(qualifyJob).map(run).join("\n");
   const device = steps(job(build, "ios-device")).map(run).join("\n");
-  const ios = `${simulator}\n${device}`;
+  const ios = `${simulator}\n${qualify}\n${device}`;
   for (const command of [
     "aarch64-apple-ios-sim",
     "aarch64-apple-ios",
@@ -54,28 +57,22 @@ test("the split preserves real native, trust, transport and signed-byte qualific
     "--target device",
     "swift test",
     "--force-resolved-versions",
-    "--transport wss",
-    '"$PWD/target/debug/phux"',
+    "cargo build --locked -p phux",
+    '"$RUNNER_TEMP/ios-qualify-bundle/xtask" ios qualify',
   ])
     expect(ios).toContain(command);
-  const journeys = simulator
-    .replaceAll("\\\n", " ")
-    .split("\n")
-    .filter((line) => line.trimStart().startsWith("cargo xtask ios qualify "))
-    .map((line) => ({
-      openCode: line.includes('--opencode "$opencode"'),
-      wss: line.includes("--transport wss"),
-      out: line.match(/--out "\$RUNNER_TEMP\/ios-qualification\/([^"]+)"/)?.[1],
-    }));
-  expect(journeys).toEqual([
-    { openCode: false, wss: false, out: "quic" },
-    { openCode: false, wss: true, out: "wss" },
-    { openCode: true, wss: false, out: "opencode-quic" },
-    { openCode: true, wss: true, out: "opencode-wss" },
+  expect(needs(qualifyJob)).toEqual(["ios-native"]);
+  expect(table(qualifyJob["strategy"])["fail-fast"]).toBe(false);
+  const matrix = list(table(table(qualifyJob["strategy"])["matrix"])["include"]).map(table);
+  expect(matrix).toEqual([
+    { lane: "quic", transport: "quic", opencode: false },
+    { lane: "wss", transport: "wss", opencode: false },
+    { lane: "opencode-quic", transport: "quic", opencode: true },
+    { lane: "opencode-wss", transport: "wss", opencode: true },
   ]);
   expect(simulator).not.toContain("--target device");
   expect(device).not.toContain("--target simulator");
-  expect(device).not.toContain("cargo xtask ios qualify");
+  expect(device).not.toContain("ios qualify");
   expect(device).not.toContain("swift test");
   const desktop = steps(action("rune-host")).map(run).join("\n");
   for (const command of [
@@ -165,21 +162,33 @@ test("the device bundle is a required sibling with its own cache and forensic ar
     expect(withInput(step, "save-if")).toBe("${{ github.ref == 'refs/heads/main' }}");
     expect(withInput(step, "cache-on-failure")).toBe("false");
   }
-  // The simulator keeps its app and four qualification lanes; the device
-  // uploads only JSON/log forensics under a non-rune name.
-  const upload = (lane: Table) =>
-    steps(lane).find((step) => uses(step).startsWith("actions/upload-artifact@"));
-  const simPath = String(withInput(upload(simulator) ?? {}, "path"));
-  const devicePath = String(withInput(upload(device) ?? {}, "path"));
+  // The simulator keeps its app forensics; the sharded qualify job uploads each
+  // lane's evidence; the device uploads only JSON/log forensics under a non-rune name.
+  const uploadByName = (lane: Table, artifactName: string) =>
+    steps(lane).find(
+      (step) =>
+        uses(step).startsWith("actions/upload-artifact@") &&
+        withInput(step, "name") === artifactName,
+    );
+  const simUpload = uploadByName(simulator, "qualification-ios-native");
+  const deviceUpload = uploadByName(device, "qualification-ios-device");
+  const qualifyUpload = uploadByName(
+    job(build, "ios-qualify"),
+    "qualification-ios-native-${{ matrix.lane }}",
+  );
+  const simPath = String(withInput(simUpload ?? {}, "path"));
+  const devicePath = String(withInput(deviceUpload ?? {}, "path"));
   expect(simPath).toContain("${{ runner.temp }}/ios-simulator/Phux Rune.app");
   expect(simPath).not.toContain("ios-device");
   expect(devicePath).toContain("${{ runner.temp }}/ios-device/*.log");
   expect(devicePath).toContain("${{ runner.temp }}/ios-device/tailnet/*.command.json");
   expect(devicePath).not.toContain(".app");
   expect(devicePath).not.toContain("ios-simulator");
-  expect(withInput(upload(device) ?? {}, "name")).toBe("qualification-ios-device");
-  expect(String(withInput(upload(device) ?? {}, "name")).startsWith("rune-")).toBe(false);
-  expect(upload(device)?.["if"]).toBe("always()");
+  expect(withInput(deviceUpload ?? {}, "name")).toBe("qualification-ios-device");
+  expect(String(withInput(deviceUpload ?? {}, "name")).startsWith("rune-")).toBe(false);
+  expect(deviceUpload?.["if"]).toBe("always()");
+  expect(qualifyUpload?.["if"]).toBe("always()");
+  expect(String(withInput(qualifyUpload ?? {}, "name")).startsWith("rune-")).toBe(false);
 });
 
 test("a rune-macos dispatch is isolated from standalone pull requests", () => {

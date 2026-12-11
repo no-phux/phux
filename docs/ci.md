@@ -57,6 +57,14 @@ validated with the same lanes reuses that receipt
 ([`receipt.ts`](../tools/src/routing/receipt.ts)) and runs only the lanes
 `reused` in `plan.ts` keeps (ffi, native setup, rust icount).
 
+Metadata-only root release bumps (`Cargo.toml` workspace version, matching
+workspace lock entries, changelogs, and skill/integration versions) may also
+reuse a verified `rune-macos` content receipt
+([`content-hash.ts`](../tools/src/routing/content-hash.ts)) when an earlier
+qualified run proved the identical Rune source content. Any missing or failed
+native qualification, code change, lock mismatch, or compiled `news.json` edit
+fails closed and runs full Apple qualification.
+
 ## After the merge
 
 `main` has no merge queue. A pull request merges once `ci` and `commitlint`
@@ -70,11 +78,13 @@ tracked workflow is green again. Fix forward or revert the suspect.
 
 `ci.yml`'s `rune` lane is Linux. `rune-macos.yml` runs macOS and the iOS
 simulator on `main` pushes, nightly, and by dispatch; when iOS is selected the
-unsigned device bundle builds as a required parallel sibling. On a merge group
-and a Rune-affecting release PR, the `ci` aggregate calls `rune-macos.yml` and
-requires it; a skipped, failed or cancelled child fails `ci`. Other pull
-requests get a cheap standalone `rune-macos` check that covers no Apple work.
-The required child has read-only permissions and no signing secrets.
+simulator builds once (`ios-native`) and fans out its four qualification lanes
+(`quic`, `wss`, `opencode-quic`, `opencode-wss`) in parallel (`ios-qualify`),
+alongside the required unsigned device bundle (`ios-device`). On a merge group
+and a Rune-affecting or metadata release PR, the `ci` aggregate calls
+`rune-macos.yml` and requires it; a skipped, failed or cancelled child fails
+`ci`. Other pull requests get a cheap standalone `rune-macos` check that covers
+no Apple work. The required child has read-only permissions and no signing secrets.
 
 What a release needs:
 

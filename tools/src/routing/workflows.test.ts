@@ -81,6 +81,7 @@ test("plan declares every output the planner writes, and jobs read only those", 
     "receipt",
     "receipt_name",
     "release_qualify",
+    "release_metadata",
   ];
   const declared = Object.keys(table(job(CI, "plan")["outputs"]));
   const read = [...workflowText("ci.yml").matchAll(/needs\.plan\.outputs\.(\w+)/g)].map(
@@ -440,8 +441,8 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   const input = table(table(table(table(reusable["on"])["workflow_call"])["inputs"])["ios"]);
   // rune-client.yml calls it for a tag without inputs: the release keeps iOS.
   expect(input).toMatchObject({ type: "boolean", default: true });
-  // Both required Apple legs share the same selection, and neither is advisory.
-  for (const id of ["ios-native", "ios-device"] as const) {
+  // All required Apple iOS legs share the same selection, and none is advisory.
+  for (const id of ["ios-native", "ios-qualify", "ios-device"] as const) {
     expect([id, str(job(reusable, id)["if"])]).toEqual([
       id,
       "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",

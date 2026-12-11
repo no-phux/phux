@@ -147,6 +147,12 @@ export class Classifier {
     };
   }
 
+  /** True when `path` routes to `surface` under the exact same rules as `classify`. */
+  affectsSurface(path: string, surface: Surface): boolean {
+    if (path === "" || isDoc(path)) return false;
+    return this.surfaces(path).includes(surface);
+  }
+
   /** Skip only known crates outside the binding's test dependency closure. */
   private uniffiNeeded(productive: readonly string[]): boolean {
     return productive.some((path) => {

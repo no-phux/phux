@@ -132,8 +132,10 @@ By hand:
 3. `rune-client.yml` refuses a tag that clients cannot read, disagrees with
    `Cargo.toml` or the notes, or fails `ci-green`; a refused tag costs its
    number, unless `ci` or `rune-macos` was still running on the commit:
-   then rerun the job. `rune-build.yml` then packages, signs, notarizes, and launches the
-   final archive against a same-source server (`cargo xtask qualify`).
+   then rerun the job. Because `ci-green` already proved exact-SHA full Apple
+   qualification, `rune-client.yml` builds desktop hosts only (`ios: false`),
+   packages, signs, notarizes, and launches the final archive against a
+   same-source server (`cargo xtask qualify`).
    The feed moves last; rerunning an older tag leaves it alone.
 
 **Floors.** Linux archives need glibc 2.39 (the `ubuntu-24.04` build host).

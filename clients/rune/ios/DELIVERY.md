@@ -6,7 +6,7 @@ iPhone without TestFlight, one command for every step below:
 ```sh
 just phone                      # the newest main whose ci passed
 just phone --rev main           # main as it is now, once fully qualified
-just phone install-watch        # LaunchAgents: the page, and a pass every 15 minutes
+just phone install-watch        # LaunchAgents: the page, and a pass every 2 minutes
 just phone uninstall-watch      # both; the page goes offline
 ```
 
