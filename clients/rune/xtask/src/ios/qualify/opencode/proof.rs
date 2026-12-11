@@ -86,7 +86,10 @@ impl Lane {
         };
         let name = value["stage"].as_str().unwrap_or("unknown");
         let frames = value["frames"].as_u64().unwrap_or(0);
-        format!("; last app stage {name} after {frames} frames")
+        let first_send = value["first_send_unix_ms"]
+            .as_u64()
+            .map_or_else(String::new, |ts| format!("; first_send_unix_ms={ts}"));
+        format!("; last app stage {name} after {frames} frames{first_send}")
     }
 
     /// The independent journey pipeline. The terminal lane is untouched; the
@@ -96,8 +99,10 @@ impl Lane {
         let configuration = self.start_server()?;
         self.create_opencode_session()?;
         self.bind_parent_sink()?;
+        let readiness = self.stage_opencode_readiness()?;
         let before = self.parent_input()?;
         let (receipt, events) = self.run_opencode_app(&configuration)?;
+        let readiness = super::readiness::readiness_evidence(&readiness, &receipt, &events)?;
         let after = self.parent_input()?;
         ensure!(after == before, "the app wrote bytes to the parent PTY");
         for marker in [PROMPT, QUESTION_PROMPT, STOP_PROMPT] {
@@ -117,6 +122,7 @@ impl Lane {
             "agent": fixture.agent, "native_id": fixture.native,
             "opencode_version": super::VERSION, "service_url": fixture.service_url,
             "service_pid": fixture.service_pid,
+            "readiness": readiness,
             "prompt": PROMPT, "question_prompt": QUESTION_PROMPT,
             "question_reply": QUESTION_REPLY, "stop_prompt": STOP_PROMPT,
             "receipt": receipt, "stub_calls": calls, "question": form,

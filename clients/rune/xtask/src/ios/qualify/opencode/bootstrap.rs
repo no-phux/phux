@@ -195,6 +195,15 @@ impl Lane {
             .filter(|id| id.starts_with("ses_"))
             .context("OpenCode created no native session id")?
             .to_owned();
+        let work_text = text(&work);
+        let session_dir = created["data"]["location"]["directory"]
+            .as_str()
+            .filter(|dir| !dir.is_empty())
+            .context("OpenCode created a session with no location directory")?;
+        ensure!(
+            session_dir == work_text,
+            "OpenCode session location {session_dir} does not match work directory {work_text}"
+        );
         run_in(
             self,
             &[
