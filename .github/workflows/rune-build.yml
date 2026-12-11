@@ -147,18 +147,15 @@ jobs:
           grep -v '  phone/' "$out.times" | sort -k 12 || true
           exit $status
 
-  # The simulator bundle and its four qualification lanes. The unsigned
-  # aarch64 device bundle is the parallel `ios-device` sibling below; both are
-  # required whenever iOS is selected, so this job no longer waits for the
-  # serial device compile. Both legs draw on the same five-slot macOS pool.
+  # The simulator bundle, driver tests, bridge checks, and same-source CLI.
+  # The four simulator qualification lanes run in parallel in `ios-qualify`
+  # below, reusing this prebuilt bundle with zero recompilation. The unsigned
+  # aarch64 device bundle is the parallel `ios-device` sibling below; all three
+  # are required whenever iOS is selected.
   ios-native:
     name: ios-native-simulator
     if: inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')
     runs-on: macos-26
-    # A cold macOS + simulator build still has to qualify both transports;
-    # the independent OpenCode journey boots the simulator twice more. Sixty
-    # minutes can expire after QUIC, during the WSS pass. The device bundle no
-    # longer contributes to this job's clock.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,23 +173,10 @@ jobs:
           printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
           chmod +x "$RUNNER_TEMP/zig-no-git"
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
-      # Use the official OpenCode CLI archive, not a mutable installer or a
-      # user's HOME/PATH.
-      - name: Install pinned OpenCode CLI
-        run: |
-          mkdir -p "$RUNNER_TEMP/rune-opencode"
-          cd "$RUNNER_TEMP/rune-opencode"
-          curl -fsSL --retry 3 -o opencode.tgz \
-            https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.5.1.tgz
-          echo '32b62fecc991978581e68d95a3f07826b7d1311d69bdbecca1db926f4b96067819f274b467134a32cad380abff99c644b48c00397ccdaba6a64082e7780b3155  opencode.tgz' \
-            | shasum -a 512 -c -
-          tar -xOf opencode.tgz package/bin/opencode > opencode
-          chmod +x opencode
-          ./opencode --version | grep -Fx 'opencode v2.5.1'
       # Clippy and `cargo xtask ios build` share clients/rune/target, including
-      # libghostty-vt-sys. Qualify's `cargo build -p phux` uses the root
-      # target. cache-on-failure stays off: save-if is fixed when the step
-      # starts and cannot tell whether the build then succeeded.
+      # libghostty-vt-sys. Building `phux` uses the root target.
+      # cache-on-failure stays off: save-if is fixed when the step starts and
+      # cannot tell whether the build then succeeded.
       # Workspace crates stay pruned: cache-workspace-crates stays unset.
       # The device sibling has its own key; this series is the simulator's.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -233,25 +217,23 @@ jobs:
             --manifest-cache local --disable-keychain --disable-netrc --force-resolved-versions \
             --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
             --jobs 8
-      - name: Qualify native rendering and input against the same-source dev server
+      - name: Build the same-source dev server and stage qualification bundle
         run: |
           cargo build --locked -p phux
-          phux="$PWD/target/debug/phux"
-          cd clients/rune
-          cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
-            --phux "$phux" --out "$RUNNER_TEMP/ios-qualification/quic"
-          cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
-            --phux "$phux" --transport wss --out "$RUNNER_TEMP/ios-qualification/wss"
-      - name: Qualify the native OpenCode journey over QUIC and WSS
-        run: |
-          phux="$PWD/target/debug/phux"
-          opencode="$RUNNER_TEMP/rune-opencode/opencode"
-          cd clients/rune
-          cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
-            --phux "$phux" --opencode "$opencode" --out "$RUNNER_TEMP/ios-qualification/opencode-quic"
-          cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
-            --phux "$phux" --transport wss --opencode "$opencode" \
-            --out "$RUNNER_TEMP/ios-qualification/opencode-wss"
+          cargo build --locked --manifest-path clients/rune/Cargo.toml -p xtask
+          bundle="$RUNNER_TEMP/ios-qualify-bundle"
+          mkdir -p "$bundle"
+          ditto -c -k --keepParent "$RUNNER_TEMP/ios-simulator/Phux Rune.app" "$bundle/PhuxRune.app.zip"
+          cp "$PWD/target/debug/phux" "$bundle/phux"
+          cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Short-lived internal bundle for `ios-qualify` shards; never `rune-*`.
+          name: ios-sim-qualify-bundle
+          path: ${{ runner.temp }}/ios-qualify-bundle
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -259,12 +241,85 @@ jobs:
           # must never enter the signed desktop release/feed asset set.
           name: qualification-ios-native
           path: |
-            ${{ runner.temp }}/ios-qualification
             ${{ runner.temp }}/ios-simulator/*.json
             ${{ runner.temp }}/ios-simulator/*.log
             ${{ runner.temp }}/ios-simulator/tailnet/*.log
             ${{ runner.temp }}/ios-simulator/tailnet/*.command.json
             ${{ runner.temp }}/ios-simulator/Phux Rune.app
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Four parallel simulator qualification journeys over the prebuilt bundle
+  # (zero Rust compilation). A transient flake in one shard can be retried
+  # without rebuilding or re-running the other three journeys.
+  ios-qualify:
+    name: ios-qualify (${{ matrix.lane }})
+    needs: ios-native
+    if: inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: quic
+            transport: quic
+            opencode: false
+          - lane: wss
+            transport: wss
+            opencode: false
+          - lane: opencode-quic
+            transport: quic
+            opencode: true
+          - lane: opencode-wss
+            transport: wss
+            opencode: true
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-sim-qualify-bundle
+          path: ${{ runner.temp }}/ios-qualify-bundle
+      - name: Unpack the simulator bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-simulator"
+          ditto -x -k "$RUNNER_TEMP/ios-qualify-bundle/PhuxRune.app.zip" "$RUNNER_TEMP/ios-simulator"
+          chmod +x "$RUNNER_TEMP/ios-qualify-bundle/phux" "$RUNNER_TEMP/ios-qualify-bundle/xtask"
+      # Use the official OpenCode CLI archive, not a mutable installer or a
+      # user's HOME/PATH.
+      - name: Install pinned OpenCode CLI
+        if: matrix.opencode
+        run: |
+          mkdir -p "$RUNNER_TEMP/rune-opencode"
+          cd "$RUNNER_TEMP/rune-opencode"
+          curl -fsSL --retry 3 -o opencode.tgz \
+            https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.5.1.tgz
+          echo '32b62fecc991978581e68d95a3f07826b7d1311d69bdbecca1db926f4b96067819f274b467134a32cad380abff99c644b48c00397ccdaba6a64082e7780b3155  opencode.tgz' \
+            | shasum -a 512 -c -
+          tar -xOf opencode.tgz package/bin/opencode > opencode
+          chmod +x opencode
+          ./opencode --version | grep -Fx 'opencode v2.5.1'
+      - name: Qualify native rendering and input (${{ matrix.lane }})
+        if: ${{ !matrix.opencode }}
+        run: |
+          "$RUNNER_TEMP/ios-qualify-bundle/xtask" ios qualify \
+            --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+            --phux "$RUNNER_TEMP/ios-qualify-bundle/phux" \
+            --transport "${{ matrix.transport }}" \
+            --out "$RUNNER_TEMP/ios-qualification/${{ matrix.lane }}"
+      - name: Qualify the native OpenCode journey (${{ matrix.lane }})
+        if: matrix.opencode
+        run: |
+          "$RUNNER_TEMP/ios-qualify-bundle/xtask" ios qualify \
+            --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+            --phux "$RUNNER_TEMP/ios-qualify-bundle/phux" \
+            --transport "${{ matrix.transport }}" \
+            --opencode "$RUNNER_TEMP/rune-opencode/opencode" \
+            --out "$RUNNER_TEMP/ios-qualification/${{ matrix.lane }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qualification-ios-native-${{ matrix.lane }}
+          path: ${{ runner.temp }}/ios-qualification/${{ matrix.lane }}
           if-no-files-found: warn
           retention-days: 14
 

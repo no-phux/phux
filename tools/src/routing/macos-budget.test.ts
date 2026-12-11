@@ -11,10 +11,12 @@ const MACOS_BUDGET = [
   "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-qualify on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-device on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-qualify on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
@@ -25,6 +27,7 @@ const MACOS_BUDGET = [
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
 ];
 
@@ -52,9 +55,16 @@ test("selecting iOS adds both required Apple legs, exactly one beyond the old po
       .map(([id]) => id)
       .toSorted();
   expect(selected(false)).toEqual(["macos", "macos-motion"]);
-  // ios-native was already selected; ios-device is the one extra runner.
-  expect(selected(true)).toEqual(["ios-device", "ios-native", "macos", "macos-motion"]);
-  for (const id of ["ios-native", "ios-device"]) {
+  // ios-native builds the simulator bundle; ios-qualify shards its four journeys;
+  // ios-device builds the unsigned device sibling.
+  expect(selected(true)).toEqual([
+    "ios-device",
+    "ios-native",
+    "ios-qualify",
+    "macos",
+    "macos-motion",
+  ]);
+  for (const id of ["ios-native", "ios-qualify", "ios-device"]) {
     const lane = job(build, id);
     expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
     expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
