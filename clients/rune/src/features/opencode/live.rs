@@ -40,6 +40,9 @@ mod retire;
 #[cfg(test)]
 mod tests;
 
+/// An event, the sessions subscribed at receipt, and the connection generation.
+type Delivery = (Incoming, Arc<HashSet<String>>, u64);
+
 /// The user name OpenCode's Basic auth takes; `Server::with_password`
 /// sends no other.
 const USERNAME: &str = "opencode";
@@ -253,7 +256,7 @@ impl Live {
         let panes = &self.panes;
         self.conns.retain(|url, conn| {
             let follows = |pane: &Pane| pane.reach.follows(url, conn.generation);
-            conn.sessions.retain(|session| {
+            Arc::make_mut(&mut conn.sessions).retain(|session| {
                 panes
                     .values()
                     .filter(|pane| follows(pane))
@@ -372,7 +375,7 @@ impl Live {
             self.conns.insert(url.clone(), conn);
         }
         if let Some(conn) = self.conns.get_mut(&url)
-            && conn.sessions.insert(native.clone())
+            && Arc::make_mut(&mut conn.sessions).insert(native.clone())
         {
             conn.ask(&native);
         }
@@ -518,7 +521,7 @@ impl Live {
     /// What arrived since the last drain, each with the sessions its
     /// connection follows. A refused password, or a session OpenCode
     /// doesn't have, stops its panes.
-    pub(super) fn drain(&mut self, now: Instant) -> Vec<(Incoming, HashSet<String>, u64)> {
+    pub(super) fn drain(&mut self, now: Instant) -> Vec<Delivery> {
         let mut heard = Vec::new();
         let mut stops = Vec::new();
         for (url, conn) in &mut self.conns {
@@ -526,7 +529,9 @@ impl Live {
                 if let Some((stop, why)) = conn.hear(&m, now) {
                     stops.push((url.clone(), conn.generation, stop, why));
                 }
-                heard.push((m, conn.sessions.clone(), conn.generation));
+                // Keep the routing snapshot through stop_where without copying
+                // every session ID for every streamed text delta.
+                heard.push((m, Arc::clone(&conn.sessions), conn.generation));
             }
         }
         for (url, generation, stop, why) in stops {

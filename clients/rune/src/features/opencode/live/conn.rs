@@ -28,7 +28,7 @@ pub(super) struct Conn {
     pub(super) inbox: Receiver<Incoming>,
     pub(super) stream: Stream,
     /// The sessions whose messages and info were asked for.
-    pub(super) sessions: HashSet<String>,
+    pub(super) sessions: std::sync::Arc<HashSet<String>>,
     /// Sessions looked up because one asked something: a subagent's ask
     /// shows on its parent's pane once its parent is known.
     looked: HashSet<String>,
@@ -222,7 +222,7 @@ pub(super) fn open(
         write,
         inbox,
         stream: Stream::Connecting,
-        sessions,
+        sessions: sessions.into(),
         looked: HashSet::new(),
         recheck: None,
         rechecks: 0,
@@ -250,7 +250,7 @@ pub(super) fn plugged(
         write,
         inbox,
         stream: Stream::Live,
-        sessions,
+        sessions: sessions.into(),
         looked: HashSet::new(),
         recheck: None,
         rechecks: 0,

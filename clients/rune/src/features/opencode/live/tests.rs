@@ -246,6 +246,35 @@ fn a_stream_down_a_while_asks_the_server_again() {
 }
 
 #[test]
+fn a_stream_burst_shares_one_snapshot_that_survives_a_membership_change() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let url = "http://127.0.0.1:9";
+    let shown = [(agent(1), "one".to_owned()), (agent(2), "two".to_owned())];
+    live.show(&shown, now);
+    let (_, said) = live.plug(&agent(1), url);
+    for _ in 0..128 {
+        said.send(Incoming::Opened).expect("live stream");
+    }
+    let burst = live.drain(now);
+    assert_eq!(burst.len(), 128);
+    let snapshot = &burst[0].1;
+    assert!(burst.iter().all(|(_, on, _)| Arc::ptr_eq(on, snapshot)));
+    live.connect(
+        &agent(2),
+        Target {
+            url: url.to_owned(),
+            secret: None,
+            remote: false,
+        },
+        None,
+    );
+    assert_eq!(live.conns[url].sessions.len(), 2);
+    assert_eq!(snapshot.len(), 1);
+    assert!(snapshot.contains("one"));
+}
+
+#[test]
 fn an_endpoint_recheck_keeps_the_receipt_lane_but_cannot_admit_writes() {
     use opencode_kit::wire_error::{WireError, WireKind};
 
