@@ -60,7 +60,7 @@ impl Lane {
         let deadline = started + Duration::from_millis(super::failure::BUDGET_MS).as_secs_f64();
         while !source.is_file() {
             if let Err(error) = self.require_alive(pid) {
-                let outcome = super::failure::Outcome::ProcessExited;
+                let outcome = super::failure::Outcome::LivenessCheckFailed;
                 self.finish_opencode_wait(started, started_unix_ms, outcome);
                 return Err(error);
             }

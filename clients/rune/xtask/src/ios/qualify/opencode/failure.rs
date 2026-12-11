@@ -53,7 +53,8 @@ const WARNINGS: [&str; 2] = ["unconfirmed", "refused"];
 pub(crate) enum Outcome {
     Timeout,
     AppError,
-    ProcessExited,
+    /// The app-liveness query failed; this does not prove the process exited.
+    LivenessCheckFailed,
     ReceiptReceived,
 }
 

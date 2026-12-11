@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use super::super::lane::Lane;
+use super::super::lane::{Lane, Stalled};
 use super::super::opencode::failure::{FILE, Outcome, Wait};
 use super::super::opencode::{Call, Fixture as OpenCode};
 use super::super::supervise;
@@ -101,7 +101,53 @@ fn an_exited_app_is_reported_before_the_late_deadline_check() {
     let chronology = before(&mut fixture);
     assert_eq!(
         chronology["receipt_wait"]["outcome"],
-        json!("process_exited")
+        json!("liveness_check_failed")
+    );
+}
+
+/// A launched lane whose `/bin/ps` liveness query `query` answers.
+fn with_process_query(query: impl FnMut() -> anyhow::Result<bool> + 'static) -> Fixture {
+    let mut fixture = Fixture::launched(answer);
+    let mut query = query;
+    fixture.lane.host.exec = Box::new(move |argv, _, _, _, _| {
+        if argv.first().is_some_and(|arg| arg == "/bin/ps") {
+            return query();
+        }
+        Ok(true)
+    });
+    fixture
+}
+
+#[test]
+fn a_stalled_process_query_keeps_its_error_and_never_claims_an_exit() {
+    let mut fixture =
+        with_process_query(|| Err(Stalled("synthetic process query stall".into()).into()));
+    let result = fixture.lane.wait_for_opencode_receipt(42);
+    assert!(
+        matches!(&result, Err(error) if error.is::<Stalled>()),
+        "{result:?}"
+    );
+    let chronology = before(&mut fixture);
+    let wait = &chronology["receipt_wait"];
+    assert_eq!(wait["outcome"], json!("liveness_check_failed"));
+    assert_ne!(wait["outcome"], json!("process_exited"));
+    assert_eq!(
+        chronology["before_screenshot"]["model_calls"],
+        json!({"status": "unavailable", "count": null})
+    );
+    let text = fs::read_to_string(fixture.out(FILE)).unwrap();
+    assert!(!text.contains("process_exited"), "{text}");
+}
+
+#[test]
+fn a_nonzero_process_query_is_not_confirmed_as_an_exit() {
+    let mut fixture = with_process_query(|| Ok(false));
+    let result = fixture.lane.wait_for_opencode_receipt(42);
+    assert!(result.is_err(), "{result:?}");
+    let chronology = before(&mut fixture);
+    assert_eq!(
+        chronology["receipt_wait"]["outcome"],
+        json!("liveness_check_failed")
     );
 }
 
