@@ -2,12 +2,16 @@
 //! what needs you, and the sounds alerts play. Keep the count until Rune's
 //! `set_taskbar` drops destroyed windows from its summed badge map;
 //! otherwise recreating a host can retain the old count. See phux-bxvht.
+//!
+//! Every macOS path here calls `AppKit`, so the module allows unsafe
+//! code once rather than per function.
+
+#![allow(unsafe_code)]
 
 use crate::alerts::Sound;
 
 /// Show `count` on the Dock icon; zero clears it. Headless runs have no tile.
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 pub(crate) fn badge(count: usize) {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -38,7 +42,6 @@ const INFORMATIONAL: isize = 10;
 /// forward when `critical`, else once. The request to stop it with, or
 /// `None` when nothing bounces (the app is in front, or there's no Dock).
 #[cfg(all(target_os = "macos", not(test)))]
-#[allow(unsafe_code)]
 pub(crate) fn attention(critical: bool) -> Option<isize> {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -59,7 +62,6 @@ pub(crate) fn attention(critical: bool) -> Option<isize> {
 
 /// Stop a bounce [`attention`] started.
 #[cfg(all(target_os = "macos", not(test)))]
-#[allow(unsafe_code)]
 pub(crate) fn stop_attention(request: isize) {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -75,7 +77,6 @@ pub(crate) fn stop_attention(request: isize) {
 /// Play `sound`: the system's alert sound, a system sound by name
 /// (`/System/Library/Sounds`), or a sound file.
 #[cfg(all(target_os = "macos", not(test)))]
-#[allow(unsafe_code)]
 pub(crate) fn play(sound: &Sound) {
     use std::cell::RefCell;
 

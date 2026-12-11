@@ -158,7 +158,7 @@ fn walk_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 /// Ratchet: no new `#[allow(...)]` or `#[ignore...]` attributes in `clients/rune/src/`.
 /// Enforces the upstream-adaptation rule previously stated only in `.opencode/agents/rune-upstream.md`.
 /// Equal-only so removals must lower the ceiling.
-const SRC_ALLOW_CEILING: usize = 37;
+const SRC_ALLOW_CEILING: usize = 36;
 const SRC_IGNORE_CEILING: usize = 3;
 
 #[test]
