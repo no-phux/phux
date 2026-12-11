@@ -6,11 +6,14 @@
 # read-modify-write never races.
 name: next
 
+# Scheduled, not per push: a release build is ~44 minutes, so a busy main
+# queued one behind every green push. The schedule publishes the newest main
+# commit whose push `ci` is green (below); `next-plan` still rebuilds only
+# when inputs moved. Releases are unaffected: release.yml and
+# rune-auto-release.yml keep their own `workflow_run` gates on `ci`.
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
-    branches: [main]
+  schedule:
+    - cron: "17 */4 * * *"
   workflow_dispatch:
     inputs:
       sha:
@@ -28,9 +31,7 @@ concurrency:
 jobs:
   plan:
     name: choose builds
-    if: >-
-      github.event_name == 'workflow_dispatch'
-      || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -45,9 +46,16 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+          INPUT_SHA: ${{ inputs.sha }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          SHA="$INPUT_SHA"
+          if [ -z "$SHA" ]; then
+            # Newest main push whose `ci` passed; never a red or unvalidated tip.
+            SHA="$(gh run list --workflow ci --event push --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
+            [ -n "$SHA" ] || { echo "::notice::no green main push ci to publish"; echo "phux=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          fi
           git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
           bun tools/main.ts next-plan "$SHA"
 

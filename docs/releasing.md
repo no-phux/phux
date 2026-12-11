@@ -50,8 +50,9 @@ with a `phux-release` dispatch.
 
 ## Next
 
-`next.yml` runs after each green `ci` on `main`, one at a time. Each product
-rebuilds only when its inputs changed since the commit `next.json` names.
+`next.yml` runs every four hours and by dispatch, one at a time. It publishes
+the newest `main` commit whose push `ci` is green, and each product rebuilds
+only when its inputs changed since the commit `next.json` names.
 
 ## LTS
 

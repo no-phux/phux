@@ -460,9 +460,9 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
 
 test("post-merge workflows follow ci on main pushes only", () => {
   // A merge group's run is on gh-readonly-queue/main/*, never `main`.
-  for (const name of ["release.yml", "next.yml", "rune-auto-release.yml"]) {
+  for (const name of ["release.yml", "rune-auto-release.yml"]) {
     const trigger = table(table(workflow(name)["on"])["workflow_run"]);
-    expect(trigger["workflows"]).toEqual(name === "next.yml" ? ["ci"] : ["ci", "rune-macos"]);
+    expect(trigger["workflows"]).toEqual(["ci", "rune-macos"]);
     expect(trigger["branches"]).toEqual(["main"]);
     expect(workflowText(name)).toContain("github.event.workflow_run.event == 'push'");
   }
