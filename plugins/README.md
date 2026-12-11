@@ -17,6 +17,10 @@ agent, published for every client. Or [agent-panes](./agent-panes/README.md):
 a sidecar beside each coding agent and a crab pond of every agent in the
 session.
 
+Each plugin in this table is also built into the `phux` binary: switch
+one on with `phux plugin enable NAME` or `[builtin-plugins] NAME = true` in
+`config.toml` ([built-in plugins](../docs/builtin-plugins.md)).
+
 Keep `plugins/` beside `distros/` when copying the bundle. Existing configs
 extending the starter layer pick up its manifest paths automatically. Plugin
 IDs are unchanged, including the historical

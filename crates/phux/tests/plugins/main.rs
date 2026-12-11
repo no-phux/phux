@@ -31,3 +31,5 @@ mod plugin_remove;
 mod plugin_startup;
 mod support;
 mod update_e2e;
+
+mod builtin_plugins;

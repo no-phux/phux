@@ -125,6 +125,10 @@ fn prepare_process(
 /// that fails to load is fatal, because silently dropping hooks and policy
 /// behind a normal banner is worse than refusing to start.
 fn load_config() -> Result<phux_config::Config, ExitCode> {
+    crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
+}
+
+fn load_config_once() -> Result<phux_config::Config, ExitCode> {
     config_loader::load().map_err(|err| {
         let msg = broken_config_message(&config_loader::config_path(), &err);
         crate::output::error_block(msg.lines());

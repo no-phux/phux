@@ -2900,6 +2900,14 @@
   },
   "description": "Top-level config (`docs/config.md`).",
   "properties": {
+    "builtin-plugins": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "default": {},
+      "description": "`[builtin-plugins]`: plugins shipped inside phux, by short name, on\nor off (`plugin::builtin::BUILTIN_PLUGINS`). The loader appends an\nentry to `plugins` for each one switched on.",
+      "type": "object"
+    },
     "chrome": {
       "allOf": [
         {

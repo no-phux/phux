@@ -289,8 +289,10 @@ and include a `phux-plugin.toml` that `phux plugin validate` accepts.
 ## First-party plugins
 
 [`plugins/`](../plugins/README.md) holds the optional first-party plugins;
-the starter [distro](./distros.md) enables some of them. For a minimal
-plugin to copy, see the [theme example](../examples/plugins/theme-pack/README.md).
+the starter [distro](./distros.md) enables some of them.
+
+[Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
+on and off by name under `[builtin-plugins]`.
 
 ## Debugging
 

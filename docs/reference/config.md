@@ -22,6 +22,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[notifications]` | Agent notifications the TUI posts when an agent blocks or finishes: delivery mode (terminal OSC, system, bell, off), the OSC dialect, per-event toggles, focus suppression, and sound. |
 | `[[hooks.<event>]]` | Event hooks: per event name, an array of `when` predicates each paired with an action to run on match. |
 | `[[plugins]]` | Declarative plugin manifests composed into this config; each entry names a `phux-plugin.toml` path and an enabled flag. |
+| `[builtin-plugins]` | First-party plugins compiled into phux, on or off by short name (`phux plugin enable NAME`); a name phux does not ship is a `phux config check` error and loads nothing. |
 | `[[satellites]]` | Federation satellites a hub routes to: name, endpoint, token-file path, certificate pin, the client certificate a paired satellite requires, and an optional `color` like `[[remote]]`'s. |
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
 | `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
@@ -561,6 +562,17 @@ exclusive = true
 #   patterns = ["https://linear.app/*"]   # whole-link globs; or schemes = ["https"]
 #   run_on = "client"      # client | pane-host (a split beside the pane)
 #   command = ["agent-ticket", "{url}"]   # url path line pane host cwd
+
+# Built-in plugins ship inside phux: no download, loaded from the copy phux
+# keeps under its data directory (~/.local/share/phux). Each one is on or
+# off by its short name, and `phux plugin enable|disable NAME` writes the
+# same key. A name phux does not ship is a `phux config check` error and is
+# ignored at load. A built-in whose plugin a `[[plugins]]` entry already
+# lists is not loaded twice; that entry wins.
+[builtin-plugins]
+agent-tools = false
+continuum = false
+usage = false
 
 # Federation satellites are remote phux servers a hub can route to. The registry
 # lands before routing so operators can declare stable names and endpoints.

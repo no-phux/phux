@@ -81,6 +81,13 @@ const SECTIONS: &[Section] = &[
                   enabled flag.",
     },
     Section {
+        key: "builtin-plugins",
+        header: "[builtin-plugins]",
+        summary: "First-party plugins compiled into phux, on or off by \
+                  short name (`phux plugin enable NAME`); a name phux does \
+                  not ship is a `phux config check` error and loads nothing.",
+    },
+    Section {
         key: "satellites",
         header: "[[satellites]]",
         summary: "Federation satellites a hub routes to: name, endpoint, \

@@ -6070,8 +6070,8 @@ Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable` and
 Usage: phux plugin <SUBCOMMAND>
 
 Commands:
-  disable     Disable a configured plugin by id
-  enable      Enable a configured plugin by id
+  disable     Disable a configured plugin by id, or a built-in one by name
+  enable      Enable a configured plugin by id, or a built-in one by name
   inspect     Inspect common configured, package, frontend and server
               observations
   install     Fetch, build, validate, and link a plugin package
@@ -6106,12 +6106,12 @@ Examples:
 ## `phux plugin disable`
 
 ```text
-Disable a configured plugin by id
+Disable a configured plugin by id, or a built-in one by name
 
 Usage: phux plugin disable [--json] <ID>
 
 Arguments:
-  <ID>  Plugin id from its manifest.
+  <ID>  Plugin id from its manifest, or a `[builtin-plugins]` name.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -6125,12 +6125,12 @@ Global flags:
 ## `phux plugin enable`
 
 ```text
-Enable a configured plugin by id
+Enable a configured plugin by id, or a built-in one by name
 
 Usage: phux plugin enable [--json] <ID>
 
 Arguments:
-  <ID>  Plugin id from its manifest.
+  <ID>  Plugin id from its manifest, or a `[builtin-plugins]` name.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).

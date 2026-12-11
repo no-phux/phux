@@ -71,7 +71,7 @@ whose own re-read fails keeps its previous settings and shows a toast.
 | Key bindings, which-key, theme, status bar, `[chrome]`, `[notifications]`, clipboard policy, `[[sessions]]` colours, plugin actions, panes and sidebar sections | On `phux config reload` |
 | `[[satellites]]`, `[[uplink]]` | On `phux config reload`, by the server |
 | `[sidebar]`, `mouse`, `[labs] predictive-echo` | On the next attach |
-| The rest of `[defaults]`, `[[hooks]]`, plugin event hooks, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
+| The rest of `[defaults]`, `[[hooks]]`, plugin event hooks, `[builtin-plugins]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
 
 `phux upgrade` restarts the server in place without closing panes, which is
 how a running server picks up start-time settings. The Settings page shows
@@ -126,6 +126,20 @@ machine's `config.toml` with `extends = ["base"]`. Keep `[[remote]]`,
 `[[connector]]`, `[[uplink]]`, and `[[satellites]]` out of the shared layer:
 `phux host add` and friends write them per machine, pointing at token files
 that exist only there.
+
+## Built-in plugins
+
+Some first-party [plugins](./builtin-plugins.md) ship inside phux
+and are switched by short name:
+
+```toml
+[builtin-plugins]
+continuum = true    # on
+usage = false       # off
+```
+
+`phux plugin enable NAME` and `phux plugin disable NAME` write the same key.
+`phux config check` names a key phux does not ship.
 
 ## Settings page
 

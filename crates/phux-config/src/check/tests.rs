@@ -97,6 +97,12 @@ fn each_mistake_is_located_classified_and_explained() {
             &[&floor],
         ),
         (
+            "[builtin-plugins]\ncontinum = true\n",
+            "builtin-plugins.continum",
+            Fault::UnknownName,
+            &["no built-in plugin called `continum` (did you mean `continuum`?)"],
+        ),
+        (
             "[keybindings.prefix-table]\nq = \"kill-pain\"\n",
             "keybindings.prefix-table.q",
             Fault::UnknownName,

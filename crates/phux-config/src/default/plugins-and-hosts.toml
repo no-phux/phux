@@ -57,6 +57,17 @@
 #   run_on = "client"      # client | pane-host (a split beside the pane)
 #   command = ["agent-ticket", "{url}"]   # url path line pane host cwd
 
+# Built-in plugins ship inside phux: no download, loaded from the copy phux
+# keeps under its data directory (~/.local/share/phux). Each one is on or
+# off by its short name, and `phux plugin enable|disable NAME` writes the
+# same key. A name phux does not ship is a `phux config check` error and is
+# ignored at load. A built-in whose plugin a `[[plugins]]` entry already
+# lists is not loaded twice; that entry wins.
+[builtin-plugins]
+agent-tools = false
+continuum = false
+usage = false
+
 # Federation satellites are remote phux servers a hub can route to. The registry
 # lands before routing so operators can declare stable names and endpoints.
 # The hub authenticates to a satellite as an ordinary remote consumer:

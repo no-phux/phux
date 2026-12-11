@@ -20,6 +20,7 @@ pub(super) fn semantic_pass(
     defaults_findings(&config.defaults, provenance, findings);
     limits_findings(&config.limits, provenance, findings);
     labs_findings(&config.labs, provenance, findings);
+    builtin_plugin_findings(config, provenance, findings);
     keybinding_findings(&config.keybindings, provenance, findings);
     hook_findings(&config.hooks, provenance, findings);
     status_widget_findings(&config.status, provenance, findings);
@@ -220,6 +221,31 @@ fn labs_findings(
             format!(
                 "no lab is called `{id}`{}; it does nothing (phux config labs lists them)",
                 suggest(id, &ids)
+            ),
+        );
+    }
+}
+
+/// A `[builtin-plugins]` name phux does not ship loads nothing: a typo, or
+/// a plugin that was retired. It still loads, so an old file keeps
+/// working; the check names it.
+fn builtin_plugin_findings(
+    config: &Config,
+    provenance: &ConfigProvenance,
+    findings: &mut Vec<Finding>,
+) {
+    let names = crate::plugin::builtin::BUILTIN_PLUGINS;
+    for name in crate::plugin::builtin::unknown(config) {
+        push_semantic(
+            findings,
+            provenance,
+            format!("builtin-plugins.{name}"),
+            Fault::UnknownName,
+            format!(
+                "phux ships no built-in plugin called `{name}`{}; it does nothing \
+                 (built-ins: {})",
+                suggest(name, names),
+                names.join(", ")
             ),
         );
     }

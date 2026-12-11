@@ -1,3 +1,4 @@
+mod builtin;
 pub(super) mod install;
 pub(in crate::commands) use install::{PackageEvidence, observe_packages};
 mod health;
@@ -219,6 +220,9 @@ fn run_set_enabled(id: &str, enabled: bool, json: bool) -> ExitCode {
         Ok(doc) => doc,
         Err(err) => return fail(json, &err),
     };
+    if let Some(name) = builtin::target(&doc, &config_path, id) {
+        return run_set_builtin(doc, &config_path, name, enabled, json);
+    }
     let mut entry = match find_entry(&doc, &config_path, id) {
         Ok(entry) => entry,
         Err(err) => return fail(json, &err),
@@ -240,6 +244,37 @@ fn run_set_enabled(id: &str, enabled: bool, json: bool) -> ExitCode {
         outln!("{} {state}", entry.manifest.id);
         ExitCode::SUCCESS
     }
+}
+
+/// `phux plugin enable|disable` for a built-in: write its
+/// `[builtin-plugins]` key, publish the bundle it loads from, and ring the
+/// reload doorbell.
+fn run_set_builtin(
+    mut doc: phux_config::document::ConfigDocument,
+    config_path: &Path,
+    name: &str,
+    enabled: bool,
+    json: bool,
+) -> ExitCode {
+    if let Err(err) = builtin::set(&mut doc, name, enabled) {
+        return fail(json, &err);
+    }
+    if let Err(err) = doc.commit() {
+        return fail(json, &err);
+    }
+    if enabled && let Err(err) = builtin::publish(config_path) {
+        return fail(json, &err);
+    }
+    signal_startup_reload(json);
+    if json {
+        return crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "builtin": { "name": name, "enabled": enabled },
+        }));
+    }
+    let state = if enabled { "enabled" } else { "disabled" };
+    outln!("built-in plugin {name} {state}");
+    ExitCode::SUCCESS
 }
 
 fn run_validate(manifest_arg: Option<&Path>, json: bool) -> ExitCode {

@@ -14,13 +14,20 @@ pub fn load() -> Result<Config, ConfigError> {
 }
 
 /// Load the config from `path` over the shipped defaults; a missing file is
-/// no overrides.
+/// no overrides. Enabled `[builtin-plugins]` are appended to `plugins`
+/// (`plugin::builtin::apply`).
 ///
 /// # Errors
 ///
 /// [`ConfigError::Io`] for a read failure other than not-found; any
 /// [`parse_with_defaults`] error.
 pub fn load_from(path: &Path) -> Result<Config, ConfigError> {
+    let mut config = parse_from(path)?;
+    crate::plugin::builtin::apply(&mut config, path);
+    Ok(config)
+}
+
+fn parse_from(path: &Path) -> Result<Config, ConfigError> {
     match fs::read_to_string(path) {
         Ok(contents) => parse_with_defaults(&contents, path),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {

@@ -11,8 +11,19 @@ pub(in crate::commands) fn materialize(
     files: &[(&str, &str)],
     version: &str,
 ) -> Result<PathBuf, String> {
+    let _writer = publication::store_writer(&root.join("plugins"))?;
+    materialize_held(root, files, version)
+}
+
+/// [`materialize`] for a caller already holding the store writer fence
+/// (`phux plugin enable` takes it for the whole command; a second `flock`
+/// from the same process would wait on itself).
+pub(in crate::commands) fn materialize_held(
+    root: &Path,
+    files: &[(&str, &str)],
+    version: &str,
+) -> Result<PathBuf, String> {
     let plugins = root.join("plugins");
-    let _writer = publication::store_writer(&plugins)?;
     let previous = phux_config::distro::bundled_snapshot(root).map_err(|err| err.to_string())?;
     migrate_sources(root, previous.as_deref(), files)?;
     let stamp = format!("Immutable built-in phux bundle {version}\n");

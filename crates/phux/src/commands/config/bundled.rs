@@ -6,15 +6,74 @@ use std::path::{Path, PathBuf};
 const MARKER: &str = ".phux-bundled";
 const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/bundled_files.rs"));
 
-fn data_root() -> Option<PathBuf> {
-    phux_config::theme::themes_dir().and_then(|themes| themes.parent().map(Path::to_path_buf))
-}
-
 pub(super) fn ensure(dirs: &[PathBuf]) -> Result<(), String> {
-    let Some(root) = data_root() else {
+    let Some(root) = phux_config::plugin::builtin::data_root() else {
         return Ok(());
     };
     ensure_in(&root, dirs, env!("PHUX_VERSION_LABEL")).map(|_| ())
+}
+
+/// Materialize the bundle when `[builtin-plugins]` switches any plugin on,
+/// so the config loader finds the snapshot those entries point into. Unlike
+/// [`ensure`], a checkout's distros do not stand in for it: built-ins load
+/// only from the immutable snapshot. Returns whether the selected snapshot
+/// changed, so a config loaded before it should be loaded again.
+///
+/// # Errors
+///
+/// The package store refused the publication (a newer lock, I/O).
+pub(crate) fn ensure_builtins(config: &phux_config::Config) -> Result<bool, String> {
+    publish_builtins(config, false)
+}
+
+/// Publish the snapshot switched-on `[builtin-plugins]` load from (a fresh
+/// install or an upgrade), and `reload` the config when it changed. A failed
+/// publication is a warning: the server still starts, without them.
+///
+/// # Errors
+///
+/// Whatever `reload` returns.
+pub(crate) fn with_builtins<E>(
+    config: phux_config::Config,
+    reload: impl FnOnce() -> Result<phux_config::Config, E>,
+) -> Result<phux_config::Config, E> {
+    match ensure_builtins(&config) {
+        Ok(true) => reload(),
+        Ok(false) => Ok(config),
+        Err(err) => {
+            tracing::warn!(error = %err, "built-in plugins: bundled snapshot not published");
+            Ok(config)
+        }
+    }
+}
+
+/// [`ensure_builtins`] for a caller already holding the plugin store's
+/// writer fence (`phux plugin enable`).
+///
+/// # Errors
+///
+/// As [`ensure_builtins`].
+pub(crate) fn ensure_builtins_held(config: &phux_config::Config) -> Result<bool, String> {
+    publish_builtins(config, true)
+}
+
+fn publish_builtins(config: &phux_config::Config, held: bool) -> Result<bool, String> {
+    use crate::commands::plugin::install::bundled::{materialize, materialize_held};
+    if phux_config::plugin::builtin::enabled(config).is_empty() {
+        return Ok(false);
+    }
+    let Some(root) = phux_config::plugin::builtin::data_root() else {
+        return Ok(false);
+    };
+    let before = phux_config::distro::bundled_snapshot(&root).ok().flatten();
+    let version = env!("PHUX_VERSION_LABEL");
+    let after = if held {
+        phux_config::production::refuse_dev_on_production_state(&root.join("plugins"))?;
+        materialize_held(&root, FILES, version)?
+    } else {
+        materialize(&root, FILES, version)?
+    };
+    Ok(before.as_deref() != Some(after.as_path()))
 }
 
 fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<Option<PathBuf>, String> {
@@ -199,6 +258,17 @@ mod tests {
             std::fs::read_to_string(root.join("plugins/plugins.lock")).unwrap(),
             "version = 999\n"
         );
+    }
+
+    #[test]
+    fn every_builtin_plugin_is_bundled() {
+        for name in phux_config::plugin::builtin::BUILTIN_PLUGINS {
+            let manifest = format!("plugins/{name}/phux-plugin.toml");
+            assert!(
+                FILES.iter().any(|(path, _)| *path == manifest),
+                "{manifest} is not in build.rs BUNDLED_UNITS"
+            );
+        }
     }
 
     #[cfg(unix)]

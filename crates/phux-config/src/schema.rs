@@ -37,6 +37,11 @@ pub struct Config {
     pub hooks: BTreeMap<String, Vec<HookEntry>>,
     /// Declarative plugin manifests composed into this config.
     pub plugins: Vec<PluginConfigEntry>,
+    /// `[builtin-plugins]`: plugins shipped inside phux, by short name, on
+    /// or off (`plugin::builtin::BUILTIN_PLUGINS`). The loader appends an
+    /// entry to `plugins` for each one switched on.
+    #[serde(rename = "builtin-plugins")]
+    pub builtin_plugins: BTreeMap<String, bool>,
     /// Hub-and-spoke federation satellites declared for this host.
     pub satellites: Vec<SatelliteConfigEntry>,
     /// Outbound relay links this server supervises.

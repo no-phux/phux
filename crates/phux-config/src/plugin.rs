@@ -1,6 +1,7 @@
 //! Declarative plugin manifest parsing for phux config consumers.
 
 pub mod actions;
+pub mod builtin;
 mod invocation;
 mod lint;
 pub use invocation::{ActionProtocol, Capability};

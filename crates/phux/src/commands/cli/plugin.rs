@@ -171,18 +171,18 @@ pub(crate) enum PluginAction {
         json: bool,
     },
 
-    /// Enable a configured plugin by id
+    /// Enable a configured plugin by id, or a built-in one by name
     Enable {
-        /// Plugin id from its manifest.
+        /// Plugin id from its manifest, or a `[builtin-plugins]` name.
         id: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
 
-    /// Disable a configured plugin by id
+    /// Disable a configured plugin by id, or a built-in one by name
     Disable {
-        /// Plugin id from its manifest.
+        /// Plugin id from its manifest, or a `[builtin-plugins]` name.
         id: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]

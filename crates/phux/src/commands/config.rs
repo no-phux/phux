@@ -1,5 +1,5 @@
 mod actions;
-mod bundled;
+pub(crate) mod bundled;
 mod config_json;
 mod distro;
 pub(crate) mod import_tmux;
