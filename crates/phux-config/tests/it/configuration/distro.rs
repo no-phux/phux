@@ -89,7 +89,7 @@ fn failures_name_the_spec_and_every_checked_path() {
 }
 
 /// The repo checkout's `distros/` is on the default search list: `starter`
-/// resolves there, and `herdr` hits its compatibility stub.
+/// resolves there, and the old `herdr` name resolves to the same layer.
 #[test]
 fn the_repo_checkout_serves_the_bundled_distros() {
     let checkout = std::path::PathBuf::from(
@@ -103,7 +103,7 @@ fn the_repo_checkout_serves_the_bundled_distros() {
         "{starter:?}"
     );
     let herdr = resolve_distro_in("herdr", &dirs).expect("herdr");
-    assert!(herdr.ends_with("distros/herdr/herdr.toml"), "{herdr:?}");
+    assert_eq!(herdr, starter);
     let tmp = TempDir::new().expect("tempdir");
     let config = tmp.path().join("config.toml");
     switch_distro(&config, Some(&starter)).expect("bundled starter switches cleanly");

@@ -26,9 +26,9 @@ then the repo checkout's `distros/` directory. A path (`--distro
 anywhere. `--distro herdr` still resolves. `herdr` is the former name
 of phux's `starter` config layer, kept as an alias so existing configs
 keep loading. It is not [Herdr](https://herdr.dev), a separate project.
-Configs that `extends` `distros/herdr/herdr.toml` keep loading: that
-file remains as a compatibility stub, and the loader rewrites a missing
-herdr path to starter when the starter file is there.
+The loader resolves existing `extends` entries for
+`distros/herdr/herdr.toml` to the sibling starter layer when the old file
+is missing.
 
 ## What you get
 

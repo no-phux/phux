@@ -34,7 +34,9 @@ original revision.
 | Distro | Adds |
 | --- | --- |
 | `starter` | Workspace autosave and restore, agent launch integrations, plan-usage hooks |
-| `herdr` | An alias for `starter` kept for old configs; unrelated to the [Herdr](https://herdr.dev) project |
+
+The former name `herdr` remains an alias for `starter` in CLI selections
+and existing configs.
 
 ## Write a distro
 

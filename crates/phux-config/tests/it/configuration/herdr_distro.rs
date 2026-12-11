@@ -8,14 +8,14 @@ use phux_config::{Action, Config, parse_with_defaults};
 
 const USER: &str = "/nonexistent-config-dir/config.toml";
 
-fn repo_layer(relative: &str) -> PathBuf {
+fn repo_path(relative: &str) -> PathBuf {
     std::path::PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").expect("the test runner sets CARGO_MANIFEST_DIR"),
     )
     .join("../..")
     .join(relative)
     .canonicalize()
-    .expect("layer exists in the repo")
+    .expect("path exists in the repo")
 }
 
 /// Parse `user_body` extending `layer`, from a config directory far from it.
@@ -25,7 +25,7 @@ fn parse_extending(layer: &Path, user_body: &str) -> Config {
 }
 
 fn starter(user_body: &str) -> Config {
-    parse_extending(&repo_layer("distros/starter/starter.toml"), user_body)
+    parse_extending(&repo_path("distros/starter/starter.toml"), user_body)
 }
 
 /// The opinions the layer used to carry are shipped defaults now, and
@@ -54,7 +54,7 @@ fn the_curated_opinions_are_shipped_defaults() {
 }
 
 /// Layer-relative manifests become absolute, normalized, existing paths
-/// that load; the pre-rename herdr stub wires the same set.
+/// that load. Configs extending the retired herdr path use the same set.
 #[test]
 fn plugin_manifests_absolutize_and_load() {
     let manifests: Vec<_> = starter("")
@@ -76,9 +76,11 @@ fn plugin_manifests_absolutize_and_load() {
         phux_config::plugin::load_plugin_manifest(manifest).expect("wired manifest loads");
     }
 
-    let via_stub = parse_extending(&repo_layer("distros/herdr/herdr.toml"), "");
-    let stub_manifests: Vec<_> = via_stub.plugins.into_iter().map(|p| p.manifest).collect();
-    assert_eq!(stub_manifests, manifests);
+    let retired = repo_path("distros").join("herdr/herdr.toml");
+    assert!(!retired.exists());
+    let via_alias = parse_extending(&retired, "");
+    let legacy_manifests: Vec<_> = via_alias.plugins.into_iter().map(|p| p.manifest).collect();
+    assert_eq!(legacy_manifests, manifests);
 }
 
 /// User leaves beat the layer, `-append` composes with its appends, and a
