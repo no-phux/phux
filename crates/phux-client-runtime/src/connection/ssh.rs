@@ -15,6 +15,7 @@ mod sign_in_tests;
 pub use diagnose::failure_hint;
 pub(super) use host_key::HOST_KEY_REFUSED;
 pub use host_key::host_key_remedy;
+pub(super) use master::sign_in_once;
 pub use master::{
     AGENT_REFUSED, needs_person, pre_auth_drop, pre_auth_retry_delay, retry_login, sign_in_refused,
 };
@@ -263,9 +264,7 @@ pub(super) async fn establish(
     let mut command = command(destination, remote_phux, askpass)?;
     // A refused sign-in would only be refused again by the lane, after
     // another prompt or touch; anything else the lane reports.
-    master::ensure(destination, None)
-        .await
-        .map_err(|refused| std::io::Error::new(std::io::ErrorKind::PermissionDenied, refused))?;
+    master::sign_in_once(destination, None).await?;
     let owned = destination.to_owned();
     let diagnostic = diagnose::diagnostic_command(&lane_options(askpass.is_some()), destination);
     Io::child_explained(
