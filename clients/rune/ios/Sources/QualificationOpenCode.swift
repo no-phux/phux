@@ -45,7 +45,7 @@ final class QualificationOpenCode {
         directTexts: [prompt, questionPrompt, Self.stopPrompt,
                       QualificationEvidence.openCodeQuestionReply,
                       QualificationEvidence.openCodeMarker + prompt]) {
-        [unowned self] in try write($0, name: $1)
+        [unowned self] in try write($0, $1)
     }
 
     init(agent: String, prompt: String, question: String,

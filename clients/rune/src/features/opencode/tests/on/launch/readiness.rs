@@ -357,7 +357,7 @@ fn a_deep_target_stays_compact_on_screen_full_in_ax_and_exact_on_the_wire() {
     graph(&replica, DEEP, &[]);
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
-    let full = format!("This Mac · budget · {DEEP}");
+    let full = format!("{} · budget · {DEEP}", crate::machines::LOCAL);
     assert_eq!(status.description.as_deref(), Some(full.as_str()));
     let shown = status.text.as_deref().expect("the status words");
     assert!(shown.contains("/…/work"), "{shown}");
@@ -376,7 +376,7 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
-    let full = format!("This Mac · budget · {DEEP}");
+    let full = format!("{} · budget · {DEEP}", crate::machines::LOCAL);
     assert_eq!(status.description.as_deref(), Some(full.as_str()));
     let shown = status.text.as_deref().expect("the status words");
     assert!(shown.contains("/…/work"), "{shown}");
@@ -427,7 +427,7 @@ fn a_phone_unbroken_leaf_stays_inside_the_sheet() {
     graph(&replica, &cwd, &[]);
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
-    let full = format!("This Mac · budget · {cwd}");
+    let full = format!("{} · budget · {cwd}", crate::machines::LOCAL);
     let status = crate::ui::element(&rt, "opencode-launch-status");
     assert_eq!(status.description.as_deref(), Some(full.as_str()));
     assert!(

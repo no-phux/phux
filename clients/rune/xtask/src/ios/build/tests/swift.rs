@@ -60,6 +60,16 @@ fn members(source: &str, signatures: &[&str]) -> String {
         .join("\n")
 }
 
+/// One shipped declaration line, so its exact parameter labels are compiled.
+fn declaration(source: &str, needle: &str) -> String {
+    source
+        .lines()
+        .find(|line| line.contains(needle))
+        .unwrap_or_else(|| panic!("{needle}"))
+        .trim()
+        .to_owned()
+}
+
 #[test]
 fn pasted_images_obey_the_file_admission_limit() {
     if !darwin() {
@@ -168,6 +178,47 @@ fn failed_drawables_and_unpresented_evidence_never_claim_success() {
     );
     execute(
         &[&cadence, &evidence, &main],
+        Some(&apple_environment().unwrap()),
+        10,
+    );
+}
+
+#[test]
+fn opencode_launch_callback_forwards_receipts_and_errors() {
+    if !darwin() {
+        return;
+    }
+    let journey = read(&sources().join("QualificationOpenCode.swift"));
+    let launch = read(&sources().join("QualificationOpenCodeLaunch.swift"));
+    let journey_contract = format!(
+        "{}\n{}\n{}\n{}\n{}\n{}",
+        declaration(&journey, "private let agent:"),
+        declaration(&journey, "private let prompt:"),
+        declaration(&journey, "private let questionPrompt:"),
+        declaration(&journey, "private let write:"),
+        declaration(&journey, "private static let stopPrompt ="),
+        member(&journey, "init(agent:"),
+    );
+    let launch_contract = format!(
+        "{}\n{}\n{}\n{}\n{}",
+        declaration(&launch, "private let original:"),
+        declaration(&launch, "private let echo:"),
+        declaration(&launch, "private let directTexts:"),
+        declaration(&launch, "private let write:"),
+        member(&launch, "init(original:"),
+    );
+    let callback = member(&journey, "private lazy var launchJourney");
+    let shim = format!(
+        "import Foundation\n\n@MainActor final class QualificationOpenCode {{\n\
+         {journey_contract}\n{callback}\n}}\n\n\
+         @MainActor final class QualificationOpenCodeLaunch {{\n\
+         {launch_contract}\n}}\n\n"
+    );
+    let checks = include_str!("swift/opencode_launch_callback_checks.swift");
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{shim}{checks}"));
+    execute(
+        &[&main, &sources().join("QualificationEvidence.swift")],
         Some(&apple_environment().unwrap()),
         10,
     );
