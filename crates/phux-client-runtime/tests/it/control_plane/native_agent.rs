@@ -279,7 +279,10 @@ fn unsupported_is_refused_and_unreadable_or_newer_codes_are_unknown() {
 fn launch_connected() -> ControlPlane {
     let mut plane = embedded::opened(
         ControlOptions::default(),
-        super::hello_ok_ext(&[ServerFeatureExt::NativeAgentLaunch]),
+        super::hello_ok_ext(&[
+            ServerFeatureExt::NativeAgent,
+            ServerFeatureExt::NativeAgentLaunch,
+        ]),
     );
     let frames: Vec<FrameKind> = plane
         .take_outbound()
@@ -496,7 +499,10 @@ fn lost_catalog_and_launch_receipts_are_unknown_and_never_replay() {
     }
     embedded::reopen(
         &mut plane,
-        super::hello_ok_ext(&[ServerFeatureExt::NativeAgentLaunch]),
+        super::hello_ok_ext(&[
+            ServerFeatureExt::NativeAgent,
+            ServerFeatureExt::NativeAgentLaunch,
+        ]),
     );
     assert!(!plane.take_outbound().iter().any(|bytes| matches!(
         embedded::decode(bytes),
@@ -527,4 +533,57 @@ fn close_retires_native_catalog_and_launch_as_unknown() {
             "a closed connection retires {request_id} without replay"
         );
     }
+}
+
+#[test]
+fn forgetting_exact_native_requests_unblocks_only_those() {
+    let mut plane = launch_connected();
+    let (_, native_id) = submit(&mut plane);
+    let catalog = plane.list_native_integrations().unwrap();
+    let launch = plane
+        .launch_native_integration("opencode", session(), "/work")
+        .unwrap();
+    plane.take_outbound();
+
+    assert!(plane.forget_native_request(catalog));
+    assert!(plane.forget_native_request(launch));
+    assert!(!plane.forget_native_request(catalog), "already forgotten");
+    assert!(
+        !plane.forget_native_request(native_id),
+        "a native intent is never forgotten"
+    );
+    assert!(plane.take_outbound().is_empty(), "forget sends nothing");
+
+    // The same kinds can be asked again, with distinct ids.
+    let again = plane.list_native_integrations().unwrap();
+    assert_ne!(again, catalog);
+    let relaunch = plane
+        .launch_native_integration("opencode", session(), "/work")
+        .unwrap();
+    assert_ne!(relaunch, launch);
+
+    // A late reply for a forgotten request is uncorrelated and cannot settle
+    // the new one.
+    plane
+        .feed(FrameKind::CommandResult {
+            request_id: launch,
+            result: CommandResult::OkWith(CommandValue::Json(
+                serde_json::to_string(&launched()).unwrap(),
+            )),
+        })
+        .unwrap();
+    assert!(matches!(plane.take_events().as_slice(), [Event::Frame(_)]));
+    plane
+        .feed(command_err(
+            relaunch,
+            ErrorCode::PermissionDenied,
+            "no input",
+        ))
+        .unwrap();
+    assert!(
+        matches!(plane.take_events().as_slice(), [Event::CommandResult {
+        request_id: id,
+        result: CommandResult::Error { code: ErrorCode::PermissionDenied, .. },
+    }] if *id == relaunch)
+    );
 }

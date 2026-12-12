@@ -51,6 +51,15 @@ impl Client {
         request
     }
 
+    /// Forget one exact local catalog/launch correlation after the window's
+    /// own budget; nothing is sent or cancelled. See
+    /// [`ControlPlane::forget_native_request`].
+    #[must_use]
+    pub fn forget_native_request(&self, request_id: u32) -> bool {
+        self.inner
+            .with(|control| control.forget_native_request(request_id))
+    }
+
     /// Atomically deliver a line and Enter through the acknowledged path.
     #[must_use]
     pub fn apply_line(&self, terminal_id: &ResourceId, text: &str) -> u64 {

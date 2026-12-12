@@ -126,3 +126,201 @@ fn the_action_looks_held_while_a_launch_runs() {
         "a second press starts nothing"
     );
 }
+
+#[test]
+fn a_foreign_client_with_the_same_request_id_is_ignored() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    let request = start_new(&mut rt, "/work/opencode", true);
+    let before = status(&rt);
+    let other = server();
+    let result = CommandResult::OkWith(CommandValue::Json(
+        serde_json::to_string(&launched()).unwrap(),
+    ));
+    assert!(
+        !crate::features::command_result(&mut rt.state, other.client.as_ref(), request, &result),
+        "a foreign client's receipt is not ours"
+    );
+    assert_eq!(status(&rt), before, "the active launch is untouched");
+
+    // The original client still settles it.
+    answer_launch(&mut rt, request);
+    graph(&replica, "/work/opencode", &[arrived_agent()]);
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
+}
+
+#[test]
+fn a_fast_same_incarnation_reconnect_retires_before_the_window_observes() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    let _ = start_new(&mut rt, "/work/opencode", true);
+    let epoch = client(&rt).with_control(|control| control.connection_epoch());
+    replica.replace_server(1);
+    assert!(
+        client(&rt).with_control(|control| control.connection_epoch()) > epoch,
+        "the runtime reached a newer epoch before the window observed it"
+    );
+    rt.update(|d, _| {
+        crate::features::before_poll(d);
+    });
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode may have started. Check Sessions before trying again.")
+    );
+    assert!(
+        native_requests(&drain(&rt)).is_empty(),
+        "nothing is replayed"
+    );
+}
+
+#[test]
+fn a_machine_switch_or_optout_clears_a_stale_status() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    let (request, _) = native_request(&rt);
+    reply(&rt, request, catalog(false));
+    settle(&mut rt);
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode isn't available on this computer.")
+    );
+
+    rt.update(|d, _| d.machines.current = Some("elsewhere".into()));
+    rt.update(|d, _| {
+        crate::features::before_poll(d);
+    });
+    assert_eq!(rt.state.features.opencode.launch.status, None);
+
+    rt.update(|d, _| {
+        d.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), false);
+    });
+    settle(&mut rt);
+    assert!(rt.find("opencode-new-session").is_none());
+    assert!(rt.find("opencode-launch-status").is_none());
+}
+
+#[test]
+fn a_missing_folder_clears_once_a_folder_is_known() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "", &[]);
+    settle(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    assert_eq!(
+        status(&rt),
+        Some("Open a terminal on this computer first: OpenCode starts in its folder.")
+    );
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    assert_eq!(status(&rt), None, "the resolved target replaces the hint");
+    assert!(rt.find("opencode-launch-status").is_some());
+
+    // Navigating away from the choice clears it even before a target exists.
+    graph(&replica, "", &[]);
+    settle(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    assert_eq!(
+        status(&rt),
+        Some("Open a terminal on this computer first: OpenCode starts in its folder.")
+    );
+    rt.update(|d, _| d.focus_pane(&replica.terminal));
+    rt.update(|d, _| {
+        crate::features::before_poll(d);
+    });
+    assert_eq!(status(&rt), None);
+}
+
+#[test]
+fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
+    let replica = server();
+    let (replica, mut rt) = phone(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    rt.update(|d, _| d.open_phone_sessions());
+    settle(&mut rt);
+    rt.update(|d, _| {
+        d.phone.as_mut().expect("a phone").query.text = "git".to_owned();
+    });
+    settle(&mut rt);
+    assert!(
+        rt.find("opencode-new-session").is_none(),
+        "unrelated search"
+    );
+    assert!(rt.find("opencode-launch-status").is_none());
+
+    rt.update(|d, _| {
+        d.phone.as_mut().expect("a phone").query.text = "opencode".to_owned();
+    });
+    settle(&mut rt);
+    assert!(rt.find("opencode-new-session").is_some());
+    assert!(
+        !texts(&rt).contains("companion enabled"),
+        "the obsolete companion hint does not contradict New"
+    );
+}
+
+#[test]
+fn an_older_server_lists_resume_but_no_new() {
+    let old = Replica::new(120, 40, 1);
+    let (old, mut rt) = desktop(old, None);
+    graph(&old, "/work/opencode", &[arrived_agent()]);
+    settle(&mut rt);
+    let items = crate::features::palette(&rt.state);
+    assert!(items.iter().any(|item| matches!(
+        &item.target,
+        crate::palette::Target::Feature(id) if id.starts_with("opencode:resume:")
+    )));
+    assert!(
+        !items.iter().any(|item| {
+            item.target == crate::palette::Target::Feature("opencode:new".to_owned())
+        })
+    );
+    let resume = format!("opencode:resume:{}", ResourceId::local(AGENT));
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, &resume, tx);
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
+}
+
+#[test]
+fn a_lost_catalog_reply_is_cancelled_not_a_refusal() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    let (request, _) = native_request(&rt);
+    reply(
+        &rt,
+        request,
+        CommandResult::Error {
+            code: ErrorCode::InputDeliveryUnknown,
+            message: "the connection ended".into(),
+        },
+    );
+    settle(&mut rt);
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode didn't start: the window changed connections.")
+    );
+}

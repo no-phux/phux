@@ -57,11 +57,14 @@ fn a_new_incarnation_or_machine_retires_the_pending_launch() {
         rt.update(|d, _| {
             crate::features::before_poll(d);
         });
-        assert_eq!(
-            status(&rt),
-            Some("OpenCode may have started. Check Sessions before trying again."),
-            "change: {change}"
-        );
+        // A machine switch is a new world: its stale status never follows.
+        // The same machine's new epoch keeps the no-replay warning visible.
+        let expected = if change == "machine" {
+            None
+        } else {
+            Some("OpenCode may have started. Check Sessions before trying again.")
+        };
+        assert_eq!(status(&rt), expected, "change: {change}");
         assert!(native_requests(&drain(&rt)).is_empty());
     }
 }
@@ -267,4 +270,105 @@ fn turning_the_timeline_off_during_the_check_starts_nothing() {
         status(&rt),
         Some("OpenCode timeline is off, so nothing started.")
     );
+}
+
+#[test]
+fn a_timed_out_catalog_can_be_asked_again() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    let (first, _) = native_request(&rt);
+    past_deadline(&mut rt);
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode didn't answer the check. Try again.")
+    );
+
+    // The explicit second New must reach the host again on the same client.
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    let (second, native) = native_request(&rt);
+    assert!(matches!(
+        native,
+        phux_protocol::native_agent::NativeRequest::ListIntegrations {}
+    ));
+    assert_ne!(second, first, "a distinct request");
+
+    // A late old catalog reply cannot start the new request.
+    reply(&rt, first, catalog(true));
+    settle(&mut rt);
+    assert!(native_requests(&drain(&rt)).is_empty());
+    reply(&rt, second, catalog(true));
+    settle(&mut rt);
+    let (launch, native) = native_request(&rt);
+    assert!(matches!(
+        native,
+        phux_protocol::native_agent::NativeRequest::LaunchIntegration { .. }
+    ));
+    answer_launch(&mut rt, launch);
+    graph(&replica, "/work/opencode", &[arrived_agent()]);
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
+}
+
+#[test]
+fn an_unknown_launch_can_be_checked_and_retried_without_auto_frames() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    let first = start_new(&mut rt, "/work/opencode", true);
+    past_deadline(&mut rt);
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode may have started. Check Sessions before trying again.")
+    );
+    assert!(
+        native_requests(&drain(&rt)).is_empty(),
+        "no automatic retry or cancel"
+    );
+
+    // Checking Sessions and asking again gets a fresh catalog and launch.
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    let (catalog_request, native) = native_request(&rt);
+    assert!(matches!(
+        native,
+        phux_protocol::native_agent::NativeRequest::ListIntegrations {}
+    ));
+    reply(&rt, catalog_request, catalog(true));
+    settle(&mut rt);
+    let (second, native) = native_request(&rt);
+    assert!(matches!(
+        native,
+        phux_protocol::native_agent::NativeRequest::LaunchIntegration { .. }
+    ));
+    assert_ne!(second, first);
+
+    // The old launch's late success cannot settle the new pending launch.
+    reply(
+        &rt,
+        first,
+        CommandResult::OkWith(CommandValue::Json(
+            serde_json::to_string(&launched()).unwrap(),
+        )),
+    );
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    assert_eq!(status(&rt), Some("Starting OpenCode…"));
+    assert!(native_requests(&drain(&rt)).is_empty());
+
+    answer_launch(&mut rt, second);
+    graph(&replica, "/work/opencode", &[arrived_agent()]);
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
 }

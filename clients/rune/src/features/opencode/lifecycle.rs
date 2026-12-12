@@ -180,10 +180,10 @@ fn prune_offscreen(desk: &mut Desk) -> bool {
 /// disconnected (`client == None`), synchronously on connection replacement,
 /// selection changes, and lab toggles.
 pub(crate) fn before_poll(desk: &mut Desk) -> bool {
-    let mut changed = sync_source(desk);
+    let mut changed = super::launch::retire(desk);
+    changed |= sync_source(desk);
     changed |= retire_undrawn(desk);
     changed |= prune_offscreen(desk);
-    changed |= super::launch::retire(desk);
     changed
 }
 

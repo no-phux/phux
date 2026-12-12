@@ -16,23 +16,24 @@ use std::time::{Duration, Instant};
 
 use phux_client_runtime::Client;
 use phux_client_runtime::control::ControlPlane;
-use phux_client_runtime::control::Status as ConnectionStatus;
 use phux_config_core::labs::{OPENCODE_TIMELINE, lab};
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::native_agent::{NativeIntegrationCatalog, SpawnedNativeAgent};
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
-use rune::{El, Tx, col, text};
-use rune_kit::ButtonVariant;
+use rune::Tx;
 
 use crate::desk::Desk;
-use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Button, Size};
 
+mod action;
 mod palette;
+mod state;
 mod status;
 
+pub(crate) use action::action;
 pub(crate) use palette::{items, palette_run};
+pub(super) use state::Launch;
+use state::{Fence, LaunchTarget, Pending};
 pub(super) use status::Status;
 
 /// The configured integration this window launches. Clients never supply a
@@ -47,119 +48,9 @@ const POLL: Duration = Duration::from_millis(250);
 /// How long a launch may stay unconfirmed before the window stops polling.
 const DEADLINE: Duration = Duration::from_secs(15);
 
-/// What this window keeps of an in-app launch.
-#[derive(Debug, Default)]
-pub(super) struct Launch {
-    pending: Option<Pending>,
-    pub(super) status: Option<Status>,
-    /// One budget for every step of this launch; later steps never extend it.
-    deadline: Option<Instant>,
-}
-
-/// The exact request one step was sent as: a stale answer for any other
-/// client, epoch, incarnation, machine or request is not this window's.
-#[derive(Debug, Clone)]
-struct Fence {
-    client: Weak<Client>,
-    request_id: u32,
-    epoch: u64,
-    server: Option<Vec<u8>>,
-    machine: (u64, Option<String>),
-    /// The person's choice when they asked: auto-open only if they stayed.
-    choice: u64,
-}
-
-#[derive(Debug)]
-enum Pending {
-    /// The host's catalog was asked for; nothing has started yet.
-    Catalog { fence: Fence, target: LaunchTarget },
-    /// A launch was sent; the server has not answered yet.
-    Receipt { fence: Fence, target: LaunchTarget },
-    /// The exact resources were named; wait for the agent to publish.
-    Waiting {
-        fence: Fence,
-        target: LaunchTarget,
-        launched: SpawnedNativeAgent,
-        next: Instant,
-    },
-}
-
-/// The exact place a launch was asked for, held across the wait.
-#[derive(Debug, Clone)]
-struct LaunchTarget {
-    session_id: u32,
-    session: SessionKey,
-    name: String,
-    cwd: String,
-}
-
-impl Fence {
-    fn new(desk: &Desk, client: &Arc<Client>, request_id: u32, choice: u64) -> Self {
-        Self {
-            client: Arc::downgrade(client),
-            request_id,
-            epoch: desk.connection_epoch(),
-            server: desk.live_server_identity(),
-            machine: (desk.machine_generation(), desk.machines.current.clone()),
-            choice,
-        }
-    }
-
-    /// Whether this window is still the same window on the same qualified
-    /// connection that sent the request.
-    fn holds(&self, desk: &Desk) -> bool {
-        let Some(client) = desk.connection.client.as_ref() else {
-            return false;
-        };
-        desk.connection_owns_client(client)
-            && Weak::ptr_eq(&self.client, &Arc::downgrade(client))
-            && desk.connection_epoch() == self.epoch
-            && desk.live_server_identity().as_deref() == self.server.as_deref()
-            && self.machine == (desk.machine_generation(), desk.machines.current.clone())
-            && desk.opencode_source_qualified()
-            && client.status() == ConnectionStatus::Attached
-    }
-}
-
-impl Pending {
-    const fn request_id(&self) -> u32 {
-        match self {
-            Self::Catalog { fence, .. }
-            | Self::Receipt { fence, .. }
-            | Self::Waiting { fence, .. } => fence.request_id,
-        }
-    }
-
-    fn holds(&self, desk: &Desk) -> bool {
-        match self {
-            Self::Catalog { fence, .. }
-            | Self::Receipt { fence, .. }
-            | Self::Waiting { fence, .. } => fence.holds(desk),
-        }
-    }
-
-    /// What a pending step means once it can no longer be answered: a
-    /// catalog read promised nothing, while a sent launch may have started.
-    const fn lost(&self) -> Status {
-        match self {
-            Self::Catalog { .. } => Status::Cancelled,
-            Self::Receipt { .. } | Self::Waiting { .. } => Status::Unknown,
-        }
-    }
-
-    /// A step that outlived the launch's one budget: a catalog read started
-    /// nothing, while a sent launch may have started and is never replayed.
-    const fn timeout(&self) -> Status {
-        match self {
-            Self::Catalog { .. } => Status::NoAnswer,
-            Self::Receipt { .. } | Self::Waiting { .. } => Status::Unknown,
-        }
-    }
-}
-
 /// Whether this connection advertises the host-local launch capability, so
 /// an older server shows no dead control.
-fn launchable(desk: &Desk) -> bool {
+pub(super) fn launchable(desk: &Desk) -> bool {
     !desk.connection_terminal()
         && desk.connection.client.as_ref().is_some_and(|client| {
             client.server().is_some_and(|server| {
@@ -182,8 +73,22 @@ fn target(desk: &Desk) -> Result<LaunchTarget, Status> {
     })
 }
 
+/// Drop the runtime's local correlation for this request after the window
+/// stops waiting, so a later explicit action can ask again. Nothing is sent
+/// or cancelled; a launch that already reached the host is never replayed.
+fn forget(desk: &Desk, fence: &Fence) {
+    let Some(client) = desk.connection.client.as_ref() else {
+        return;
+    };
+    if desk.connection_owns_client(client) && Weak::ptr_eq(&fence.client, &Arc::downgrade(client)) {
+        let _ = client.forget_native_request(fence.request_id);
+    }
+}
+
 const fn set(desk: &mut Desk, status: Option<Status>) {
-    desk.features.opencode.launch.status = status;
+    let launch = &mut desk.features.opencode.launch;
+    launch.status = status;
+    launch.preflight = None;
 }
 
 /// End the current launch with `status` and release its budget, so no later
@@ -192,6 +97,7 @@ const fn finish(desk: &mut Desk, status: Option<Status>) {
     let launch = &mut desk.features.opencode.launch;
     launch.status = status;
     launch.deadline = None;
+    launch.preflight = None;
 }
 
 /// Whether the person has explicitly turned the OpenCode timeline off.
@@ -201,6 +107,7 @@ fn opted_out(desk: &Desk) -> bool {
 
 /// Ask the executing host to start OpenCode in the session on screen.
 pub(super) fn start(desk: &mut Desk) {
+    desk.refresh_labs();
     if lab(OPENCODE_TIMELINE).is_none()
         || opted_out(desk)
         || desk.features.opencode.launch.pending.is_some()
@@ -210,10 +117,14 @@ pub(super) fn start(desk: &mut Desk) {
     let target = match target(desk) {
         Ok(target) => target,
         Err(status) => {
-            set(desk, Some(status));
+            let choice = desk.view_choice();
+            let launch = &mut desk.features.opencode.launch;
+            launch.status = Some(status);
+            launch.preflight = Some(choice);
             return;
         }
     };
+    desk.features.opencode.launch.preflight = None;
     let Some(client) = desk.connection.client.clone() else {
         set(desk, Some(Status::Unavailable));
         return;
@@ -246,17 +157,17 @@ pub(crate) fn command_result(
         .launch
         .pending
         .as_ref()
-        .is_some_and(|pending| pending.request_id() == request_id);
+        .is_some_and(|pending| {
+            pending.request_id() == request_id
+                && pending.owns(client)
+                && desk.connection_owns_client(client)
+        });
     if !ours {
         return false;
     }
     let Some(pending) = desk.features.opencode.launch.pending.take() else {
         return false;
     };
-    if !desk.connection_owns_client(client) {
-        finish(desk, Some(pending.lost()));
-        return true;
-    }
     match pending {
         Pending::Catalog { fence, target } => catalogued(desk, fence, target, result),
         Pending::Receipt { fence, target } => receipt(desk, fence, target, result),
@@ -288,8 +199,23 @@ fn catalogued(desk: &mut Desk, fence: Fence, target: LaunchTarget, result: &Comm
         finish(desk, Some(Status::Disabled));
         return true;
     }
-    if matches!(result, CommandResult::Error { .. }) {
-        finish(desk, Some(Status::Refused));
+    if let CommandResult::Error { code, .. } = result {
+        let unknown = code == &ErrorCode::UNREADABLE_REPLY
+            || matches!(
+                code,
+                ErrorCode::InputDeliveryUnknown
+                    | ErrorCode::IncarnationChanged
+                    | ErrorCode::InternalError
+                    | ErrorCode::Unknown(_)
+            );
+        finish(
+            desk,
+            Some(if unknown {
+                Status::Cancelled
+            } else {
+                Status::Refused
+            }),
+        );
         return true;
     }
     if !available(result) {
@@ -407,10 +333,12 @@ pub(super) fn poll(desk: &mut Desk, now: Instant, tx: &mut Tx) -> bool {
     };
     let deadline = desk.features.opencode.launch.deadline;
     if !pending.holds(desk) {
+        forget(desk, pending.fence());
         finish(desk, Some(pending.lost()));
         return true;
     }
     if deadline.is_none_or(|deadline| now >= deadline) {
+        forget(desk, pending.fence());
         finish(desk, Some(pending.timeout()));
         return true;
     }
@@ -449,6 +377,7 @@ pub(super) fn poll(desk: &mut Desk, now: Instant, tx: &mut Tx) -> bool {
 /// Show the arrived conversation if the person is still where they asked
 /// from, enabling an unset lab on this one explicit action.
 fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &ResourceId) -> bool {
+    desk.refresh_labs();
     let Some(lab) = lab(OPENCODE_TIMELINE) else {
         finish(desk, None);
         return true;
@@ -482,6 +411,7 @@ fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &Resourc
 /// Retire a launch this window can no longer answer for, honestly and
 /// synchronously, before anything reads the graph. True when it changed.
 pub(super) fn retire(desk: &mut Desk) -> bool {
+    let changed = refresh_preflight(desk);
     let held = desk
         .features
         .opencode
@@ -490,77 +420,40 @@ pub(super) fn retire(desk: &mut Desk) -> bool {
         .as_ref()
         .is_some_and(|pending| pending.holds(desk));
     if held {
-        return false;
+        return changed;
     }
-    let launch = &mut desk.features.opencode.launch;
-    let Some(pending) = launch.pending.take() else {
-        return false;
+    let pending = desk.features.opencode.launch.pending.take();
+    let Some(pending) = pending else {
+        return changed;
     };
+    forget(desk, pending.fence());
+    let launch = &mut desk.features.opencode.launch;
     launch.status = Some(pending.lost());
     launch.deadline = None;
+    launch.preflight = None;
     true
 }
 
-/// The New action on Sessions and the sidebar, with its factual status.
-pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
-    let lab = lab(OPENCODE_TIMELINE)?;
-    if desk.lab_choice(lab) == Some(false) || !launchable(desk) {
-        return desk
-            .features
-            .opencode
-            .launch
-            .status
-            .map(|_| status_el(desk, t));
+/// Clear a missing-target status once the window reaches a usable target, or
+/// the person navigates away from the choice that produced it.
+fn refresh_preflight(desk: &mut Desk) -> bool {
+    let launch = &desk.features.opencode.launch;
+    let Some(status) = launch.status else {
+        return false;
+    };
+    let clear = match status {
+        Status::NoSession | Status::NoCwd => launch
+            .preflight
+            .is_some_and(|choice| desk.view_choice() != choice || target(desk).is_ok()),
+        // These named the lab's own toggle; they go when it is turned back on.
+        Status::Disabled | Status::Off => !opted_out(desk),
+        _ => false,
+    };
+    if !clear {
+        return false;
     }
-    let size = Size::SMALL.touch(desk.phone.is_some());
-    let label = if desk.phone.is_some() && t.large_text() {
-        "New OpenCode"
-    } else {
-        "New OpenCode session"
-    };
-    let pending = desk.features.opencode.launch.pending.is_some();
-    let new = Button::new("opencode-new-session", label, ButtonVariant::Outline, size)
-        .disabled(pending)
-        .build(t);
-    // A held button keeps the single-flight guard visible and never runs.
-    let new = if pending {
-        new
-    } else {
-        new.on_press(|desk: &mut Desk| start(desk))
-    };
-    Some(
-        col()
-            .w_full()
-            .gap(t.space.s2)
-            .child(new)
-            .child(status_el(desk, t)),
-    )
-}
-
-/// The action's status line, always present: the resolved target while idle,
-/// else what the launch is actually doing.
-fn status_el(desk: &Desk, t: &Tokens) -> El {
-    let words = desk.features.opencode.launch.status.map_or_else(
-        || {
-            target(desk).map_or_else(
-                |status| status.words().to_owned(),
-                |target| {
-                    format!(
-                        "{} · {} · {}",
-                        desk.machines.label(),
-                        target.name,
-                        target.cwd
-                    )
-                },
-            )
-        },
-        |status| status.words().to_owned(),
-    );
-    text(words)
-        .key("opencode-launch-status")
-        .role("status")
-        .w_full()
-        .font(t.phone.body)
-        .color(t.roles.text.dim.paint())
-        .wrap_anywhere()
+    let launch = &mut desk.features.opencode.launch;
+    launch.status = None;
+    launch.preflight = None;
+    true
 }

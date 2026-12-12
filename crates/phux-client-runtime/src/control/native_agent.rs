@@ -150,6 +150,24 @@ impl ControlPlane {
         Some(request_id)
     }
 
+    /// Forget the runtime's local correlation for one exact native catalog or
+    /// launch request, without sending, cancelling, or replaying anything.
+    ///
+    /// A window that stops waiting at its own budget uses this so a later
+    /// explicit action can ask again; the host operation, if any, is not
+    /// cancelled and its late reply becomes an uncorrelated frame. Native
+    /// intents and every other pending request are never touched.
+    #[must_use]
+    pub fn forget_native_request(&mut self, request_id: u32) -> bool {
+        match self.pending.get(&request_id) {
+            Some(Pending::NativeListIntegrations | Pending::NativeLaunchIntegration) => {
+                self.pending.remove(&request_id);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn native_operation_id(&self) -> Option<u64> {
         loop {
             let bytes = *uuid::Uuid::new_v4().as_bytes();

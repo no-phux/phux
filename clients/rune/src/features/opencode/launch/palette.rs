@@ -17,26 +17,29 @@ pub(crate) fn items(desk: &Desk) -> Vec<Item> {
     let Some(lab) = lab(OPENCODE_TIMELINE) else {
         return Vec::new();
     };
-    if desk.lab_choice(lab) == Some(false) || !launchable(desk) {
+    if desk.lab_choice(lab) == Some(false) {
         return Vec::new();
     }
-    let detail = target(desk).map_or_else(
-        |_| "choose a session and folder first".to_owned(),
-        |target| {
-            format!(
-                "{} · {} · {}",
-                desk.machines.label(),
-                target.name,
-                target.cwd
-            )
-        },
-    );
-    let mut items = vec![Item {
-        title: "New OpenCode session".to_owned(),
-        detail,
-        kind: "opencode",
-        target: Target::Feature(NEW.to_owned()),
-    }];
+    let mut items = Vec::new();
+    if launchable(desk) {
+        let detail = target(desk).map_or_else(
+            |_| "choose a session and folder first".to_owned(),
+            |target| {
+                format!(
+                    "{} · {} · {}",
+                    desk.machines.label(),
+                    target.name,
+                    target.cwd
+                )
+            },
+        );
+        items.push(Item {
+            title: "New OpenCode session".to_owned(),
+            detail,
+            kind: "opencode",
+            target: Target::Feature(NEW.to_owned()),
+        });
+    }
     if desk.lab_choice(lab).is_none()
         && let Some(topology) = desk.connection.topology.as_ref()
     {
@@ -101,6 +104,7 @@ fn listed(topology: &Topology, id: &ResourceId) -> (String, String) {
 
 /// Open a listed OpenCode conversation directly, enabling an unset lab.
 fn resume(desk: &mut Desk, key: &str) {
+    desk.refresh_labs();
     let Some(lab) = lab(OPENCODE_TIMELINE) else {
         return;
     };

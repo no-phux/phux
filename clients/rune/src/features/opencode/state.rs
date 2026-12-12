@@ -109,6 +109,10 @@ impl OpenCode {
         self.active = None;
         self.front = None;
         self.compose.forget_machine();
+        #[cfg(feature = "opencode-view")]
+        {
+            self.launch = super::launch::Launch::default();
+        }
     }
 
     /// `messages` as session `id`'s, merged into what is held.
