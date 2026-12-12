@@ -325,6 +325,7 @@ impl ServerState {
         self.clients.viewers.remove(&client_id);
         self.clients.layers.remove(&client_id);
         self.clear_controller(client_id);
+        self.clear_sized_by(client_id);
         self.clients.client_names.remove(&client_id);
         self.clients.client_platforms.remove(&client_id);
         self.clients.connection_cancellations.remove(&client_id);

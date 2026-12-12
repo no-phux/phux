@@ -106,6 +106,7 @@ pub(crate) fn handle_size_lock(state: &SharedState, client_id: ClientId, value: 
                 && let Some(pane) = s.registry_mut().terminal_mut(terminal_id)
             {
                 pane.dims = dims;
+                s.note_sized_by(terminal_id, Some(client_id));
             }
         }
         refit_client_terminals(s, client_id, None, "SIZE_LOCK");
@@ -139,6 +140,8 @@ fn refit_client_terminals(
             && let Some(pane) = s.registry_mut().terminal_mut(terminal_id)
         {
             pane.dims = (cols, rows);
+            let sizer = s.viewport_sizer(terminal_id, (cols, rows));
+            s.note_sized_by(terminal_id, sizer);
         }
     }
 }

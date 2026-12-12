@@ -295,6 +295,17 @@ pub const RESOURCE_PANE_OCCUPANT_KEY: &str = "phux.pane-occupant/v1";
 /// Clients must not set or delete it.
 pub const RESOURCE_CONTROLLER_KEY: &str = "phux.controller/v1";
 
+/// Server-owned Terminal-scoped record of the view whose size the Terminal
+/// has: the connection whose `RESIZE_TERMINAL` or viewport last set it
+/// (`docs/building.md#who-sized-a-pane`).
+///
+/// Value: UTF-8 JSON `{ "client", "client_name" }` plus `"platform"` when the
+/// sizer reported one, the same words as [`RESOURCE_CONTROLLER_KEY`].
+/// Rewritten only when the sizing view changes and deleted when its
+/// connection closes. A view letterboxing the pane reads it to say who made
+/// it smaller. Clients must not set or delete it.
+pub const RESOURCE_SIZED_BY_KEY: &str = "phux.sized-by/v1";
+
 /// Server-owned Terminal-scoped record of the TCP ports the pane's process
 /// tree listens on (`docs/building.md#which-ports-a-pane-listens-on`).
 ///

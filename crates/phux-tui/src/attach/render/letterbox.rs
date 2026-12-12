@@ -110,6 +110,40 @@ pub(super) fn emit_letterbox_margins(out: &mut impl Write, lb: Letterbox) -> io:
     emit_side_margin_bars(out, lb, content_top, content_bottom)
 }
 
+/// Write `note` dimmed and centred in a margin bar, clipped to it: the
+/// bottom bar's first row, else the top bar's last, else the wider side
+/// bar's first row. No pad writes nothing.
+pub(super) fn emit_letterbox_note(
+    out: &mut impl Write,
+    lb: Letterbox,
+    note: &str,
+) -> io::Result<()> {
+    let (rx, ry) = lb.rect_origin;
+    let content_top = ry.saturating_add(lb.margin_top);
+    let (row, col, width) = if lb.margin_bottom > 0 {
+        (
+            content_top.saturating_add(lb.inner_clip.1),
+            rx,
+            lb.rect_clip.0,
+        )
+    } else if lb.margin_top > 0 {
+        (content_top - 1, rx, lb.rect_clip.0)
+    } else if lb.margin_right >= lb.margin_left && lb.margin_right > 0 {
+        let right = rx
+            .saturating_add(lb.margin_left)
+            .saturating_add(lb.inner_clip.0);
+        (content_top, right, lb.margin_right)
+    } else if lb.margin_left > 0 {
+        (content_top, rx, lb.margin_left)
+    } else {
+        return Ok(());
+    };
+    let text = crate::render::clip_text(note, usize::from(width));
+    let used = u16::try_from(crate::render::display_width(&text)).unwrap_or(width);
+    write_cup(out, row, col.saturating_add(width.saturating_sub(used) / 2))?;
+    write!(out, "\x1b[2m{text}\x1b[0m")
+}
+
 /// Blank `cols` cells starting at column `col` on every row in `[first, end)`.
 fn emit_blank_rows(
     out: &mut impl Write,
@@ -164,4 +198,62 @@ fn write_blank_run(out: &mut impl Write, n: u16) -> io::Result<()> {
         remaining -= chunk;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Centring math: a floor split puts an odd gap's extra cell on the
+    /// bottom/right, offset by the rect origin; a mirror that fills or exceeds
+    /// the rect has no pad and clamps to the rect.
+    #[test]
+    fn letterbox_rect_centers_and_clamps() {
+        let margins = |lb: &Letterbox| {
+            (
+                lb.margin_left,
+                lb.margin_right,
+                lb.margin_top,
+                lb.margin_bottom,
+            )
+        };
+        let lb = letterbox_rect((0, 0), (10, 6), (6, 4));
+        assert_eq!(
+            (lb.inner_origin, lb.inner_clip, margins(&lb)),
+            ((2, 1), (6, 4), (2, 2, 1, 1))
+        );
+        let lb = letterbox_rect((0, 0), (9, 5), (6, 4));
+        assert_eq!((lb.inner_origin, margins(&lb)), ((1, 0), (1, 2, 0, 1)));
+        assert_eq!(letterbox_rect((4, 3), (10, 6), (6, 4)).inner_origin, (6, 4));
+        for mirror in [(8, 4), (20, 10)] {
+            let lb = letterbox_rect((0, 0), (8, 4), mirror);
+            assert_eq!(
+                (lb.inner_origin, lb.inner_clip, margins(&lb)),
+                ((0, 0), (8, 4), (0, 0, 0, 0))
+            );
+        }
+    }
+
+    /// The note sits dimmed and centred in the bottom bar, else in the wider
+    /// side bar clipped to it; an unpadded pane writes none.
+    #[test]
+    fn the_letterbox_note_lands_in_a_margin_bar() {
+        let note = |rect, mirror| {
+            let mut out = Vec::new();
+            let lb = letterbox_rect((0, 0), rect, mirror);
+            assert!(emit_letterbox_note(&mut out, lb, "Sized by a phone").is_ok());
+            String::from_utf8_lossy(&out).into_owned()
+        };
+        assert_eq!(
+            note((20, 4), (4, 2)),
+            "\x1b[4;3H\x1b[2mSized by a phone\x1b[0m",
+            "the bottom bar's first row"
+        );
+        assert_eq!(
+            note((14, 4), (4, 4)),
+            "\x1b[1;10H\x1b[2mSize\u{2026}\x1b[0m",
+            "the right bar, clipped"
+        );
+        assert_eq!(note((4, 2), (4, 2)), "", "no pad");
+    }
 }

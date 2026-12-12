@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use phux_protocol::ids::{ResourceId, SessionId};
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::{FrameKind, RESOURCE_SIZED_BY_KEY, Scope};
 
 use crate::attach::connection::Connection;
 use crate::attach::outcome::AttachError;
@@ -268,6 +268,9 @@ pub(super) async fn sync_agent_meta_subscriptions(
     agent_meta
         .occupant_pending
         .retain(|_, id| pane_ids.contains(id));
+    agent_meta
+        .sized_by_pending
+        .retain(|_, id| pane_ids.contains(id));
     // Same hygiene for the attention ladder's clock: a closed pane must not
     // leave a timestamp behind for a recycled ResourceId to inherit.
     agent_meta.change_at.retain(|id, _| pane_ids.contains(id));
@@ -310,8 +313,23 @@ pub(super) async fn sync_agent_meta_subscriptions(
             key: key.to_owned(),
         })
         .await?;
-        // Notes are edges: only a change after this is news, so no read.
+        // Who sized a local pane, for its letterbox note.
         if id.is_local() {
+            let sized_id = *next_request_id;
+            *next_request_id = next_request_id.wrapping_add(1);
+            agent_meta.sized_by_pending.insert(sized_id, id.clone());
+            conn.send(&FrameKind::GetMetadata {
+                request_id: sized_id,
+                scope: Scope::Resource(id.clone()),
+                key: RESOURCE_SIZED_BY_KEY.to_owned(),
+            })
+            .await?;
+            conn.send(&FrameKind::SubscribeMetadata {
+                scope: Scope::Resource(id.clone()),
+                key: RESOURCE_SIZED_BY_KEY.to_owned(),
+            })
+            .await?;
+            // Notes are edges: only a change after this is news, so no read.
             conn.send(&FrameKind::SubscribeMetadata {
                 scope: Scope::Resource(id.clone()),
                 key: phux_protocol::wire::frame::RESOURCE_NOTE_KEY.to_owned(),

@@ -235,6 +235,23 @@ once that connection closes; through a hub it names the hub. `phux watch`
 emits `controller_changed`. Use it to pick a prompt, never to grant
 anything.
 
+## Who sized a pane
+
+When views of one pane differ in size, the pane takes one view's size and
+the others letterbox or crop it. `phux resource show --json` names that view
+as `sized_by`: the connection whose `RESIZE_TERMINAL` or viewport last set
+the pane's size, with the same `client`, `client_name` and `platform` as
+`controller`:
+
+```json
+{ "client": 9, "client_name": "phux-rune/0.9.0", "platform": "ios" }
+```
+
+It is `null` once that connection closes. A client subscribes to the
+Terminal-scoped `phux.sized-by/v1` key to say who made a pane smaller; the
+terminal UI writes it in the letterbox margin, and Lock view size takes the
+size back.
+
 ## Which ports a pane listens on
 
 `phux resource show --json` carries, as `ports`, the TCP sockets in

@@ -22,6 +22,7 @@ pub(super) fn handle_attached<W: crate::attach::RenderSink>(
     snapshot: &phux_protocol::wire::info::SessionSnapshot,
     initial_client_id: ClientId,
 ) -> Result<FrameOutcome, AttachError> {
+    ctx.agent_meta.own_client = Some(initial_client_id);
     // The focused session's lifetime and members decide what an emptied
     // arrangement does, and an empty session has no pane to focus at all.
     let focused = snapshot

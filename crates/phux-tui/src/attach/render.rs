@@ -189,9 +189,7 @@ pub(super) use sync_output::SyncOutput;
 pub(super) use sync_output::{SYNC_OUTPUT_BEGIN, SYNC_OUTPUT_END};
 mod letterbox;
 mod marks;
-#[cfg(test)]
-use letterbox::Letterbox;
-use letterbox::{emit_letterbox_margins, letterbox_rect};
+use letterbox::{emit_letterbox_margins, emit_letterbox_note, letterbox_rect};
 use marks::{apply_mark, cell_mark};
 
 /// One pane's published replica `Terminal` paired with its generation token.
@@ -245,6 +243,9 @@ pub struct TerminalRenderer<'alloc> {
     scratch: CellScratch,
     /// What this pane last emitted, cell by cell (see [`FrontBuffer`]).
     front: FrontBuffer,
+    /// Written in the letterbox margin while the pane is letterboxed: who
+    /// sized it smaller.
+    letterbox_note: Option<String>,
 }
 
 /// The outer terminal's contents at this pane's cells, as this renderer last
@@ -397,7 +398,15 @@ impl<'alloc> TerminalRenderer<'alloc> {
             marks: CopyMarks::default(),
             scratch: CellScratch::default(),
             front: FrontBuffer::default(),
+            letterbox_note: None,
         })
+    }
+
+    /// Set the letterbox margin's note; true when it changed.
+    pub fn set_letterbox_note(&mut self, note: Option<String>) -> bool {
+        let changed = self.letterbox_note != note;
+        self.letterbox_note = note;
+        changed
     }
 
     /// Forget what this pane last emitted, so its next paint rewrites rows
@@ -595,6 +604,9 @@ impl<'alloc> TerminalRenderer<'alloc> {
         // Blank the margin bars before the centred content paints; skipped
         // with no pad, keeping the clamp path byte-identical.
         emit_letterbox_margins(out, lb)?;
+        if let Some(note) = &self.letterbox_note {
+            emit_letterbox_note(out, lb, note)?;
+        }
         let dirty = self.render_at_inner(walk, out, lb.inner_origin, lb.inner_clip, force_full)?;
         if let Some(sync) = sync {
             sync.end(out)?;
@@ -2013,36 +2025,6 @@ mod tests {
         assert_eq!(cell(2, 3).grapheme, " ");
         let c = cursor.expect("cursor present");
         assert_eq!((c.x, c.y), (3, 2), "pane (row 1, col 2) + origin (1,1)");
-    }
-
-    /// Centring math: a floor split puts an odd gap's extra cell on the
-    /// bottom/right, offset by the rect origin; a mirror that fills or exceeds
-    /// the rect has no pad and clamps to the rect.
-    #[test]
-    fn letterbox_rect_centers_and_clamps() {
-        let margins = |lb: &Letterbox| {
-            (
-                lb.margin_left,
-                lb.margin_right,
-                lb.margin_top,
-                lb.margin_bottom,
-            )
-        };
-        let lb = letterbox_rect((0, 0), (10, 6), (6, 4));
-        assert_eq!(
-            (lb.inner_origin, lb.inner_clip, margins(&lb)),
-            ((2, 1), (6, 4), (2, 2, 1, 1))
-        );
-        let lb = letterbox_rect((0, 0), (9, 5), (6, 4));
-        assert_eq!((lb.inner_origin, margins(&lb)), ((1, 0), (1, 2, 0, 1)));
-        assert_eq!(letterbox_rect((4, 3), (10, 6), (6, 4)).inner_origin, (6, 4));
-        for mirror in [(8, 4), (20, 10)] {
-            let lb = letterbox_rect((0, 0), (8, 4), mirror);
-            assert_eq!(
-                (lb.inner_origin, lb.inner_clip, margins(&lb)),
-                ((0, 0), (8, 4), (0, 0, 0, 0))
-            );
-        }
     }
 
     /// An undersized mirror paints centred with blank margins, and the cached
