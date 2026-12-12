@@ -30,7 +30,6 @@ impl Lane {
         let agent = self.fixture()?.agent.clone();
         let password = service_password(&self.fixture()?.service_json)?;
         let url = self.fixture()?.service_url.clone();
-        self.create_simulator()?;
         let capture = Capture::start(&url, &password)?;
         let pid = self.launch_opencode(configuration, &agent, PROMPT, QUESTION_PROMPT)?;
         let receipt = self.wait_for_opencode_receipt(pid);
@@ -128,6 +127,8 @@ impl Lane {
     /// The independent journey pipeline. The terminal lane is untouched; the
     /// parent pane is an ordinary capture process.
     pub(crate) fn opencode_pipeline(&mut self) -> Result<()> {
+        // Boot before pairing or staging the live service's readiness proof.
+        self.create_simulator()?;
         self.start_opencode()?;
         let configuration = self.start_server()?;
         self.create_opencode_session()?;

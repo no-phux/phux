@@ -185,8 +185,7 @@ impl Lane {
         }
         remove(&background)?;
         copy_private(&documents.join(format!("{stem}.finish")), b"")?;
-        let udid = self.owned()?;
-        self.simctl(&["launch", &udid, "com.apple.springboard"])?;
+        self.show_home()?;
         let status = documents.join(format!("{stem}.status.json"));
         let sealed = "no sealed connection capture receipt before termination";
         self.await_scene_report(&status, pid, sealed)?;

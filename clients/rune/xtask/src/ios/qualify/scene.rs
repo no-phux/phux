@@ -80,6 +80,15 @@ impl Lane {
         Ok(report)
     }
 
+    /// Home is already running and Home twice is still Home. Retry only
+    /// a stalled host command; callers still require fresh app receipts.
+    pub(crate) fn show_home(&mut self) -> Result<()> {
+        let udid = self.owned()?;
+        let home = ["launch", &udid, "com.apple.springboard"];
+        self.simctl_with(&home, 30, QUERY_ATTEMPTS)?;
+        Ok(())
+    }
+
     /// Drive the actual `UIKit` scene to background and foreground on the
     /// owned simulator; an in-app state toggle is not OS lifecycle evidence.
     pub(crate) fn cycle_scene(&mut self, documents: &Path, pid: u32, prefix: &str) -> Result<()> {
@@ -88,10 +97,7 @@ impl Lane {
         let keep = |name: &str, data: &[u8]| fs::write(out.join(prefix.to_owned() + name), data);
         let background = documents.join("rune-background.json");
         remove(&background)?;
-        // Home is already running (cold Settings startup can stall its launch
-        // call), and Home twice is still Home: a stalled call may be retried.
-        let home = ["launch", &udid, "com.apple.springboard"];
-        self.simctl_with(&home, 30, QUERY_ATTEMPTS)?;
+        self.show_home()?;
         let acknowledged = "native scene did not acknowledge OS backgrounding";
         self.await_file(&background, pid, acknowledged)?;
         let background_data = fs::read(&background)?;

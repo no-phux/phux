@@ -190,8 +190,9 @@ pub(crate) fn supervise(lane: &mut Lane, body: impl FnOnce(&mut Lane) -> Result<
 
 impl Lane {
     fn pipeline(&mut self) -> Result<()> {
-        let configuration = self.start_server()?;
+        // Do not age the enrollment ticket through cold boot and settling.
         self.create_simulator()?;
+        let configuration = self.start_server()?;
         let pid = self.launch(&configuration)?;
         let report = self.collect_report(pid, false)?;
         self.qualify_glass(pid)?;

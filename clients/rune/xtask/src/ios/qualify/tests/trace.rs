@@ -403,6 +403,42 @@ fn exclusive_copy_failure_returns_invalid_status_without_raw_details() {
 }
 
 #[test]
+fn finalization_recovers_when_home_stalls_after_the_app_sealed() {
+    let mut stalled = false;
+    let mut fixture = Fixture::cooperative(move |argv, app| {
+        let reply = app(argv);
+        if !stalled
+            && argv
+                .last()
+                .is_some_and(|arg| arg == "com.apple.springboard")
+        {
+            stalled = true;
+            return super::Reply::Stall;
+        }
+        reply
+    });
+    seed(&fixture, "", &trace(true), 11);
+    fs::remove_file(
+        fixture
+            .documents()
+            .join("rune-connection-diagnostics.status.json"),
+    )
+    .unwrap();
+    fixture.lane.cleanup().unwrap();
+    let calls = fixture.simctl();
+    assert_eq!(calls[0], calls[1]);
+    assert_eq!(calls[1][2], "com.apple.springboard");
+    assert_eq!(
+        statuses(&read(&fixture.out("connection-diagnostics.json"))),
+        ["retained"]
+    );
+    assert_eq!(
+        read(&fixture.out("command-001.timing.json"))["succeeded"],
+        false
+    );
+}
+
+#[test]
 fn final_background_handshake_is_once_before_owned_shutdown() {
     let mut fixture = Fixture::cooperative(|argv, app| app(argv));
     fixture.lane.diagnostic_reports.insert("");
