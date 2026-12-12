@@ -319,19 +319,22 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
         let (desk, phone) = (ClientId(11), ClientId(12));
         let session = state.with_mut(|s| {
             let (session, seed) = s.seed_session("work");
+            let tab = s.add_pane_to_session(session)?;
             for (client, viewport) in [(desk, (0, 0)), (phone, (60, 20))] {
                 s.clients_mut()
                     .set_peer_identity(client, crate::runtime::test_support::owner_peer());
                 let (out, _) = tokio::sync::mpsc::channel(8);
-                s.attach_default_caps(client, "work", out).unwrap();
+                assert!(s.attach_default_caps(client, "work", out).is_ok());
                 s.set_client_viewport(client, ViewportInfo::new(viewport.0, viewport.1));
             }
-            let tab = s.add_pane_to_session(session).unwrap();
             s.note_explicit_size(desk, seed, (89, 48), None);
             s.note_explicit_size(desk, tab, (180, 48), None);
             assert!(!s.note_client_activity(desk), "`smallest` refits nothing");
-            ow::session_key(s.registry().session_key(session).unwrap()).unwrap()
+            ow::session_key(s.registry().session_key(session)?)
         });
+        let Some(session) = session else {
+            panic!("a seeded session")
+        };
         let create = Command::ResourceCreate {
             placement: None,
             operation: op(1),
@@ -342,14 +345,11 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
             on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
             launch_mode: LaunchMode::Immediate,
         };
-        let resource = committed(handle(&state, CLIENT, create, &root))
-            .resource
-            .expect("a record");
-        let key = phux_core::ResourceKey::from_bytes(*resource.as_bytes());
+        let resource = committed(handle(&state, CLIENT, create, &root)).resource;
         let dims = state.with(|s| {
-            let id = s.registry().resource_id(&key).unwrap();
-            s.registry().terminal(id).unwrap().dims
+            let key = phux_core::ResourceKey::from_bytes(*resource?.as_bytes());
+            Some(s.registry().terminal(s.registry().resource_id(&key)?)?.dims)
         });
-        assert_eq!(dims, (180, 48), "the desk was used last");
+        assert_eq!(dims, Some((180, 48)), "the desk was used last");
     });
 }
