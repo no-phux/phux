@@ -70,13 +70,15 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
     let mut layout = Layout {
         desk,
         model: &model,
+        activity: activity(desk, &model),
+        current: desk.phone_current_session(),
         all: &all,
         query,
         searching,
         p,
         quiet: Vec::new(),
         quiet_shown: desk.views.fold(QUIET) == Some(false),
-        listed: 0,
+        listed: false,
         tail_at: None,
     };
     let mut pieces = Vec::new();
@@ -132,9 +134,34 @@ fn blocks(pieces: Vec<Piece>, p: &Look) -> Vec<El> {
     out
 }
 
+/// Index by outline session once, including members of split tabs. A tab's
+/// leading state decides visibility; the summary counts individual panes.
+#[derive(Clone, Copy, Default)]
+struct Activity {
+    active: bool,
+    working: usize,
+}
+
+fn activity(desk: &Desk, model: &Model<'_>) -> Vec<Activity> {
+    let mut sessions = vec![Activity::default(); model.sessions.len()];
+    for (leaf, unit) in model.leaves.iter().zip(&model.units) {
+        let Unit::Local(item) = unit else { continue };
+        let session = &mut sessions[leaf.session];
+        session.active |= matches!(leaf.state, State::NeedsYou | State::Working);
+        session.working += item
+            .members()
+            .iter()
+            .filter(|r| state_of(desk.activities.mark(&r.id)) == phux_design::State::Working)
+            .count();
+    }
+    sessions
+}
+
 struct Layout<'a, 'm> {
     desk: &'a Desk,
     model: &'m Model<'a>,
+    activity: Vec<Activity>,
+    current: Option<String>,
     all: &'m [Addressable],
     query: &'m str,
     searching: bool,
@@ -142,9 +169,8 @@ struct Layout<'a, 'm> {
     /// The quiet sessions' names, and their sections while shown.
     quiet: Vec<(String, Option<El>)>,
     quiet_shown: bool,
-    /// Local sessions and other machines' panes listed: with none, the
-    /// list says why.
-    listed: usize,
+    /// Any match, including ungrouped panes and other machines' listings.
+    listed: bool,
     /// Where this machine's sessions end among the top pieces: the Quiet
     /// band and the empty state follow them.
     tail_at: Option<usize>,
@@ -281,14 +307,7 @@ impl Layout<'_, '_> {
         }
     }
 
-    fn local(
-        &mut self,
-        index: usize,
-        descriptor: &phux_client_runtime::control::SessionDescriptor,
-        group: Option<&Group>,
-    ) -> Option<Piece> {
-        let (desk, query) = (self.desk, self.query);
-        let members = members(self.model, index);
+    fn contents(&mut self, group: Option<&Group>) -> Vec<Piece> {
         let mut inner = Vec::new();
         if let Some(merged) = group.and_then(|g| g.merged) {
             inner.extend(
@@ -299,77 +318,85 @@ impl Layout<'_, '_> {
         } else if let Some(group) = group {
             self.nodes(&group.children, Place::Session, false, &mut inner);
         }
-        let named = matches(query, &[&descriptor.name, desk.machines.label()]);
-        if self.searching && !named && inner.is_empty() {
+        inner
+    }
+
+    fn local(
+        &mut self,
+        index: usize,
+        descriptor: &phux_client_runtime::control::SessionDescriptor,
+        group: Option<&Group>,
+    ) -> Option<Piece> {
+        let current = self.current.as_deref() == Some(descriptor.name.as_str());
+        let quiet = !self.searching && !current && !self.activity[index].active;
+        // A collapsed band only needs names. Skip row presentation, controls
+        // and menu closures for every pane behind it.
+        if quiet && !self.quiet_shown {
+            self.listed = true;
+            self.quiet.push((descriptor.name.clone(), None));
             return None;
         }
-        self.listed += 1;
+        let inner = self.contents(group);
+        if inner.is_empty() && !matches(self.query, &[&descriptor.name, self.desk.machines.label()])
+        {
+            return None;
+        }
+        self.listed = true;
+        let panes = self
+            .model
+            .pane_counts
+            .get(&descriptor.id)
+            .copied()
+            .unwrap_or_default();
         let heading = Heading {
             id: descriptor.id,
+            current,
             name: &descriptor.name,
             color: crate::session_color::of(&descriptor.name),
             linked: self.model.sessions[index].linked,
-            panes: members.len(),
-            working: (members.iter())
-                .filter(|r| state_of(desk.activities.mark(&r.id)) == phux_design::State::Working)
-                .count(),
+            panes,
+            working: self.activity[index].working,
             waiting: self
                 .model
                 .counts
                 .get(&descriptor.id)
                 .map_or(0, |c| c.waiting()),
             fold: group
-                .filter(|_| !self.searching && !members.is_empty())
+                .filter(|_| !self.searching && panes > 0)
                 .map(|g| (g.path.clone(), g.folded)),
         };
-        let current = desk.phone_current_session().as_deref() == Some(descriptor.name.as_str());
-        if !self.searching && !current && self.quiet(index) {
-            let section = self
-                .quiet_shown
-                .then(|| session_section(desk, &heading, blocks(inner, self.p), self.p));
-            self.quiet.push((descriptor.name.clone(), section));
+        let section = session_section(self.desk, &heading, blocks(inner, self.p), self.p);
+        if quiet {
+            self.quiet.push((descriptor.name.clone(), Some(section)));
             return None;
         }
-        Some(Piece::Block(session_section(
-            desk,
-            &heading,
-            blocks(inner, self.p),
-            self.p,
-        )))
-    }
-
-    /// Nothing moving and nothing asking: the session can fold away.
-    fn quiet(&self, index: usize) -> bool {
-        (self.model.leaves.iter())
-            .filter(|leaf| leaf.session == index)
-            .all(|leaf| !matches!(leaf.state, State::NeedsYou | State::Working))
+        Some(Piece::Block(section))
     }
 
     /// Row `leaf`'s panes that the search keeps, each its own row: a
     /// phone opens one pane at a time, so a split tab lists each.
     fn rows(&mut self, leaf: usize, place: Place) -> Vec<El> {
         let (desk, query, p) = (self.desk, self.query, self.p);
-        let (panes, satellite): (Vec<&Addressable>, bool) = match &self.model.units[leaf] {
-            Unit::Local(item) => (item.members().to_vec(), false),
+        let remote;
+        let panes = match &self.model.units[leaf] {
+            Unit::Local(item) => item.members(),
             Unit::Satellite(satellite) => {
-                let pane = self.all.iter().filter(|r| &r.id == satellite.id);
-                (pane.collect(), true)
+                remote = self.all.iter().find(|r| &r.id == satellite.id);
+                remote.as_slice()
             }
         };
-        let rows: Vec<El> = (panes.into_iter())
+        let rows: Vec<El> = (panes.iter())
             .filter(|r| !self.searching || resource_matches(desk, r, query))
             .map(|r| resource_row(desk, r, place, p))
             .collect();
-        if satellite {
-            self.listed += rows.len();
-        }
+        self.listed |= !rows.is_empty();
         rows
     }
 
     /// Another machine's session, as its listing knows it: pressed, it
     /// moves the window there, unless that machine's only route is ssh.
     fn glance(
-        &self,
+        &mut self,
         index: usize,
         machine: Option<String>,
         glance: &Glance,
@@ -379,6 +406,7 @@ impl Layout<'_, '_> {
         if !matches(self.query, &[host, &glance.name]) {
             return None;
         }
+        self.listed = true;
         let terminals = phux_design::plural("count.panes", glance.terminals);
         let label = format!("{} · {}", glance.name, terminals.unwrap_or_default());
         let key = element_keys::phone_remote(machine.as_deref(), &glance.name);
@@ -400,7 +428,7 @@ impl Layout<'_, '_> {
         if !self.quiet.is_empty() {
             out.push(Piece::Block(self.quiet_band()));
         }
-        if self.listed == 0 {
+        if !self.listed {
             out.push(Piece::Block(empty_state(self.desk, self.query, self.p)));
         }
         out
@@ -413,17 +441,29 @@ impl Layout<'_, '_> {
         let shown = self.quiet_shown;
         let (names, sections): (Vec<String>, Vec<Option<El>>) =
             std::mem::take(&mut self.quiet).into_iter().unzip();
-        let sessions = phux_design::plural("count.sessions", names.len() as u64);
+        let sessions =
+            phux_design::plural("count.sessions", names.len() as u64).unwrap_or_default();
         let label = format!(
-            "Quiet, {}, {}",
-            sessions.unwrap_or_default(),
+            "Quiet, {sessions}, {}",
             if shown { "shown" } else { "folded" }
         );
         let header = fold_heading(
             "phone-quiet",
             &label,
-            heading_title("Quiet".to_owned(), p),
-            (!shown).then(|| names.join(" · ")),
+            heading_title(format!("Quiet · {sessions}"), p),
+            (!shown).then(|| {
+                let preview = names
+                    .iter()
+                    .take(3)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                if names.len() > 3 {
+                    format!("{preview} …")
+                } else {
+                    preview
+                }
+            }),
             0,
             (QUIET.to_owned(), !shown),
             p,
@@ -435,17 +475,6 @@ impl Layout<'_, '_> {
             .child(header)
             .children(sections.into_iter().flatten())
     }
-}
-
-/// Every pane of `model`'s session `index`, in its rows' order.
-fn members<'m>(model: &'m Model<'_>, index: usize) -> Vec<&'m Addressable> {
-    (model.leaves.iter().zip(&model.units))
-        .filter(|(leaf, _)| leaf.session == index)
-        .flat_map(|(_, unit)| match unit {
-            Unit::Local(item) => item.members().to_vec(),
-            Unit::Satellite(_) => Vec::new(),
-        })
-        .collect()
 }
 
 /// What a machine's heading says under its name: how many sessions its

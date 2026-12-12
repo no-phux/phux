@@ -4,6 +4,31 @@ use super::*;
 use crate::ui::element;
 
 #[test]
+fn large_session_names_get_the_full_measure_above_touch_actions() {
+    let (_, mut rt) = detailed_at((320, 568), 2.0);
+    rt.update(|d, _| {
+        d.set_accessibility(false, text_size(true));
+        d.open_phone_sessions();
+    });
+    settle_ticks(&mut rt);
+    let name = element(&rt, "phone-session-2").rect;
+    assert!(name[2] > 260.0, "{name:?}");
+    let mut edge = 0.0;
+    for key in [
+        "phone-session-add-2",
+        "phone-session-more-2",
+        "phone-session-disclosure-2",
+    ] {
+        let action = element(&rt, key).rect;
+        assert!(action[1] >= name[1] + name[3] - 0.5, "{key}: {action:?}");
+        assert!(action[2] >= 44.0 && action[3] >= 44.0);
+        assert!(action[0] >= edge);
+        edge = action[0] + action[2];
+    }
+    assert!(edge <= 320.0);
+}
+
+#[test]
 fn long_names_and_attention_fit_without_displacing_the_pane_column() {
     for width in [320.0, 393.0, 768.0] {
         let (_, mut rt) = detailed();
@@ -38,6 +63,8 @@ fn long_names_and_attention_fit_without_displacing_the_pane_column() {
         assert!(first.item_selected);
         assert!(!next.item_selected);
         assert!(first.label.unwrap().contains("current pane"));
+        let attention = element(&rt, "phone-needs-you-pane-@2").label.unwrap();
+        assert_eq!(attention, next.label.unwrap(), "announce the session once");
         let header = element(&rt, "phone-session-1").label.unwrap();
         assert!(
             header.contains("3 panes") && header.contains("1 needs you"),

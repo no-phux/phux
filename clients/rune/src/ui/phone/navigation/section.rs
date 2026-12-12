@@ -14,6 +14,7 @@ use crate::ui::{element_keys, icons};
 /// and folds. The counts are the panes', as the sidebar's header counts them.
 pub(super) struct Heading<'a> {
     pub(super) id: u32,
+    pub(super) current: bool,
     pub(super) name: &'a str,
     /// Its `[[sessions]]` colour.
     pub(super) color: Option<u32>,
@@ -52,9 +53,9 @@ pub(super) fn rows(desk: &Desk, resources: &[&Addressable], place: Place, p: &Lo
 
 /// One summary line: where you are, how big it is, what is moving.
 /// Attention has its own mark and count, so it is not repeated here.
-fn summary(heading: &Heading<'_>, current: bool, panes: &str) -> String {
+fn summary(heading: &Heading<'_>, panes: &str) -> String {
     let mut summary = Vec::new();
-    if current {
+    if heading.current {
         summary.push("Current".to_owned());
     }
     summary.push(panes.to_owned());
@@ -68,7 +69,7 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
     let s = &p.space;
     let id = heading.id;
     let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();
-    let current = desk.phone_current_session().as_deref() == Some(heading.name);
+    let current = heading.current;
     let attention =
         phux_design::plural("count.needs_you", heading.waiting as u64).unwrap_or_default();
     let label = format!(
@@ -83,7 +84,11 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
         p.roles.layer.ground.paint(),
         p,
     );
-    let title = heading_title(heading.name.to_owned(), p).key(format!("phone-session-title-{id}"));
+    let mut title =
+        heading_title(heading.name.to_owned(), p).key(format!("phone-session-title-{id}"));
+    if current {
+        title = title.color(p.roles.accent.accent_text.paint());
+    }
     let (name, fold) = (heading.name.to_owned(), heading.fold.clone());
     let press = move |d: &mut Desk, _: &mut rune::Tx| match &fold {
         Some((path, folded)) => d.toggle_fold(path, *folded),
@@ -101,7 +106,7 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
             .items_center()
             .child(title.shrink())
             .children(marks),
-        Some(summary(heading, current, &panes)),
+        Some(summary(heading, &panes)),
         p,
     );
     // The disclosure takes the trailing column every heading's does, with
@@ -121,17 +126,35 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
     } else {
         header
     };
-    row()
+    header_actions(desk, heading, header, disclosure, p)
+}
+
+fn header_actions(desk: &Desk, heading: &Heading<'_>, header: El, disclosure: El, p: &Look) -> El {
+    let id = heading.id;
+    let header_row = row()
         .key(format!("phone-session-header-{id}"))
         .w_full()
         .items_center()
-        .pr(grid::clear_inset(p))
+        .pr(grid::clear_inset(p));
+    let add = desk
+        .settings
+        .session_actions
+        .then(|| new_pane(desk, id, heading.name, p));
+    // At accessibility sizes three adjacent buttons can leave less than
+    // half a phone for the name. Give actions their own trailing line.
+    if p.large_text() {
+        return header_row.flex_wrap().child(header.w_full()).child(
+            row()
+                .w_full()
+                .justify_end()
+                .children(add)
+                .child(more(id, heading.name, p))
+                .child(disclosure),
+        );
+    }
+    header_row
         .child(header.grow(1.0).min_w(0.0))
-        .children(
-            desk.settings
-                .session_actions
-                .then(|| new_pane(desk, id, heading.name, p)),
-        )
+        .children(add)
         .child(more(id, heading.name, p))
         .child(disclosure)
 }
@@ -249,7 +272,7 @@ pub(super) fn heading_title(title: String, p: &Look) -> El {
         .min_w(0.0)
         .a11y_hidden();
     if p.large_text() {
-        title.wrap()
+        title.wrap_anywhere()
     } else {
         title.truncate()
     }

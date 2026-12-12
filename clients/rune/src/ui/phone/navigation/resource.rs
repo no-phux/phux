@@ -48,6 +48,16 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         .as_ref()
         .is_some_and(|s| s.resource == resource.id);
     let detail = resource_detail(desk, resource, mark, presentation.detail, p);
+    let label = [
+        presentation.name.as_str(),
+        &resource.session,
+        &detail,
+        if current { "current pane" } else { "" },
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
     // Satellite and band rows have no session heading above them. Keep their
     // owning session visible even when two have identically named panes.
     let detail = if place != Place::Session || resource.id.host().is_some() {
@@ -62,12 +72,6 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     let (id, session) = (resource.id.clone(), resource.session.clone());
     let held = Held::Pane(id.clone(), session.clone());
     let row_key = element_keys::phone_pane(&resource.id, place == Place::NeedsYou);
-    let label = format!(
-        "{} · {} · {detail}{}",
-        presentation.name,
-        resource.session,
-        if current { " · current pane" } else { "" }
-    );
     let line = p.phone.body.line_px();
     // The check carries selection without another badge or fill.
     let check = current.then(|| {

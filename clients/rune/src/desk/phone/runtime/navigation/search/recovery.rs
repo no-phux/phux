@@ -91,15 +91,8 @@ fn empty_search_recovery_supports_keyboard_and_accessibility_without_creating_a_
             rt.key(crate::keys::plain(Key::Tab));
             settle_ticks(&mut rt);
             assert!(element(&rt, "phone-session-clear").focused);
-            // Blurring the editor reveals Connections before the list.
-            // Traverse the real controls rather than assuming a fixed ordinal.
-            for _ in 0..8 {
-                rt.key(crate::keys::plain(Key::Tab));
-                settle_ticks(&mut rt);
-                if element(&rt, RECOVERY).focused {
-                    break;
-                }
-            }
+            rt.key(crate::keys::plain(Key::Tab));
+            settle_ticks(&mut rt);
             assert!(element(&rt, RECOVERY).focused);
             rt.key(crate::keys::plain(key));
         } else {
@@ -142,9 +135,12 @@ fn empty_search_recovery_cancels_native_composition_and_refuses_an_old_edit() {
 #[test]
 fn empty_search_recovery_reopens_a_blurred_filter_without_opening_a_session() {
     let (client, mut rt) = search((320.0, 340.0), true, "UICTContentSizeCategoryL", false);
+    let before = element(&rt, RECOVERY).rect;
     rt.key(crate::keys::plain(Key::Enter));
     settle_ticks(&mut rt);
     assert!(!rt.state.phone_keyboard_visible());
+    assert_eq!(element(&rt, RECOVERY).rect, before);
+    assert!(element(&rt, "phone-session-connections").rect[1] >= before[1] + before[3]);
     tap(&mut rt, RECOVERY, 0.3);
     recovered(&client, &rt);
     assert!(rt.state.phone_keyboard_visible());

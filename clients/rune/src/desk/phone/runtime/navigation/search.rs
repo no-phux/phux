@@ -4,6 +4,28 @@ use crate::ui::element;
 
 mod recovery;
 
+#[test]
+fn a_flat_view_keeps_the_matching_pane_in_place_when_the_keyboard_closes() {
+    let (client, mut rt) = detailed_at((320, 478), 2.0);
+    rt.set_system_reduced_motion(true);
+    rt.update(|d, _| {
+        d.views.spec.group.clear();
+        d.open_phone_sessions();
+    });
+    settle_ticks(&mut rt);
+    tap(&mut rt, "phone-session-query", 0.1);
+    rt.key(crate::keys::plain(Key::Text("review".into())));
+    settle_ticks(&mut rt);
+    let key = "phone-session-pane-@2";
+    let before = element(&rt, key).rect;
+    assert!(rt.find("phone-session-empty").is_none());
+    rt.key(crate::keys::plain(Key::Enter));
+    settle_ticks(&mut rt);
+    assert_eq!(element(&rt, key).rect, before);
+    assert!(element(&rt, "phone-session-connections").rect[1] >= before[1] + before[3]);
+    no_terminal_input(&client);
+}
+
 fn search(
     size: (f32, f32),
     native: bool,

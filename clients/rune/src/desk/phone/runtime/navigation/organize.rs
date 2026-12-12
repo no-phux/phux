@@ -520,4 +520,11 @@ fn another_machine_is_a_group_of_the_shared_outline() {
     settle_ticks(&mut rt);
     let line = crate::ui::element(&rt, &row);
     assert_eq!(line.label.as_deref(), Some("work · 2 panes"));
+    rt.update(|d, tx| {
+        d.phone.as_mut().unwrap().query.replace_text("mini work");
+        d.phone_search_edited(tx);
+    });
+    settle_ticks(&mut rt);
+    assert!(rt.find(&row).is_some());
+    assert!(rt.find("phone-session-empty").is_none());
 }

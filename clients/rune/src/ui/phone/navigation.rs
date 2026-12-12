@@ -223,19 +223,26 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
     let ink = p.roles.text.text.paint();
     let search = search(phone, p);
-    let connections = (!phone.query.focused).then(|| connections(desk, p));
-    // Connections leads the list and scrolls with it; only the title and
-    // search stay put, as a system list's do.
-    let list = col()
-        .w_full()
-        .gap(grid::block_gap(p))
-        .children(connections)
-        .children(crate::features::session_actions(desk, p).filter(|_| !phone.query.focused))
-        // Blurring search inserts Connections before this subtree. Keep its
-        // identity so keyboard focus and scroll reveal survive that insertion.
-        .child(session_list(desk, p).key("phone-session-inventory"));
+    let query = phone.query.text.trim();
+    let inventory = session_list(desk, p).key("phone-session-inventory");
+    // Done dismisses the keyboard, not the filter. Keep matches (including
+    // Show all) in place, with destinations still reachable below them.
+    let destinations = (!phone.query.focused).then(|| {
+        col()
+            .key("phone-session-destinations")
+            .w_full()
+            .gap(grid::block_gap(p))
+            .child(connections(desk, p))
+            .children(crate::features::session_actions(desk, p))
+    });
+    let list = col().w_full().gap(grid::block_gap(p));
+    let list = if query.is_empty() {
+        list.children(destinations).child(inventory)
+    } else {
+        list.child(inventory).children(destinations)
+    };
     let large_text = p.large_text();
-    let footer = dock::footer(desk, phone.query.text.trim(), ink, large_text, p);
+    let footer = dock::footer(desk, query, ink, large_text, p);
     let margin = grid::margin();
     // The scroller spans the page and its content keeps the margin, so a
     // keyboard ring around a card-wide row is never cut by the viewport.
