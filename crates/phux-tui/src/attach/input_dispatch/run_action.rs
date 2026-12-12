@@ -30,7 +30,9 @@ mod urls;
 pub(in crate::attach) use urls::{copy_mode_key, copy_text, url_picker};
 mod restore;
 pub(in crate::attach) use restore::restore_sessions;
+mod fork;
 mod worktree;
+pub(in crate::attach) use fork::fork_agent;
 
 pub(in crate::attach) use palette::{
     PALETTE_LIVE_KEY, PaletteSources, palette_rows, push_action_finder,

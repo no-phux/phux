@@ -28,7 +28,7 @@ use phux_client::agent_session_record::fetch_record_index;
 
 use crate::commands::{ArchiveAction, cli_runtime, partial, report_no_server};
 
-mod bridge;
+pub(crate) mod bridge;
 pub(crate) mod model;
 mod places;
 mod snapshot;

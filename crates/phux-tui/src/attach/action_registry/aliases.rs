@@ -38,6 +38,7 @@ pub(super) fn aliases(name: &str) -> &'static str {
         "report-bug" => "feedback issue",
         "getting-started" => "help tutorial guide keys",
         "restore-sessions" => "resume reopen",
+        "fork-agent" => "branch copy duplicate clone conversation",
         _ => "",
     }
 }
@@ -136,6 +137,7 @@ mod tests {
             "report-bug",
             "getting-started",
             "restore-sessions",
+            "fork-agent",
         ] {
             assert!(known.contains(name), "{name} is not an action");
             assert!(!aliases(name).is_empty(), "{name} has aliases");

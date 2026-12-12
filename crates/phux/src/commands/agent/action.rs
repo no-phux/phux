@@ -191,6 +191,27 @@ pub(crate) enum AgentAction {
         #[usage(trailing_var_arg, value_name = "ARGS")]
         args: Vec<String>,
     },
+    /// Fork a pane's agent conversation into a new pane beside it
+    ///
+    /// Starts the integration's `fork_args` command with the pane's stored
+    /// provider session id, in the pane's directory, and records the new
+    /// pane as its child. The original keeps running untouched. An agent
+    /// whose template declares no `fork_args`, or a pane with no stored
+    /// session, is refused and no pane is created.
+    Fork {
+        /// Target selector (resolves to one pane).
+        #[usage(complete = crate::commands::completers::targets)]
+        target: String,
+        /// Split the original pane side-by-side (the default).
+        #[usage(long, conflicts("--tab"))]
+        split: bool,
+        /// Open the fork in a new tab of the original's session.
+        #[usage(long)]
+        tab: bool,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
     /// Clear a pane's declared agent identity
     ///
     /// Deletes the agent record, then reads it back. Exits 1

@@ -262,7 +262,7 @@ fn dispatch_spawn_in_session(
         .map_err(|err| report_placement_error(&err, socket, "spawn", session, json))
 }
 
-fn report_placement_error(
+pub(crate) fn report_placement_error(
     err: &PlacedSpawnError,
     socket: &Path,
     verb: &str,

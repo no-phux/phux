@@ -83,6 +83,18 @@ impl ResolvedLaunch {
             .ok_or(SessionResumeError::Unsupported)?
             .fresh_argv(&self.argv, native_id)
     }
+
+    /// This launch argv as a fork of the provider session `native_id`.
+    ///
+    /// # Errors
+    ///
+    /// When forking is unsupported or the identity is invalid.
+    pub fn fork_argv(&self, native_id: &str) -> Result<Vec<String>, SessionResumeError> {
+        self.session_identity
+            .as_ref()
+            .ok_or(SessionResumeError::Unsupported)?
+            .fork_argv(&self.argv, native_id)
+    }
 }
 
 /// One launchable integration surfaced by [`list_launchable`].

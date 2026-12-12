@@ -17,7 +17,7 @@ use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 
 /// The enabled integration that owns resume for one provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ResumeOwner {
+pub(crate) struct ResumeOwner {
     pub(super) plugin_id: String,
     pub(super) integration_id: String,
 }
@@ -30,7 +30,7 @@ struct LiveSession<'a> {
 
 /// Merge each local pane's live `AgentSession` into `recorded` (the
 /// `phux.agent-session/v1` records read from the server).
-pub(super) fn bridge_live_agent_sessions(
+pub(crate) fn bridge_live_agent_sessions(
     snapshot: &SessionSnapshot,
     mut recorded: HashMap<ResourceId, AgentSessionRecord>,
     sdk_owned: &HashMap<ResourceId, phux_protocol::native_agent::SpawnNativeAgent>,
@@ -108,7 +108,7 @@ fn bridged_record(
 /// Resolve `provider` as a detection kind to the enabled integration that
 /// claims it (the `phux agent start --kind` rule), and require that it
 /// declares provider-native resume.
-pub(super) fn resolve_resume_owner(provider: &str) -> Result<ResumeOwner, String> {
+pub(crate) fn resolve_resume_owner(provider: &str) -> Result<ResumeOwner, String> {
     // Only ownership and policy are read; the launch cwd is never used.
     let resolved = phux_plugin::resolve_launch_for_kind(
         &phux_config::loader::config_path(),
