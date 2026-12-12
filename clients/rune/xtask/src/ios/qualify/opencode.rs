@@ -20,12 +20,14 @@ use serde_json::Value;
 
 use super::lane::{Env, Lane, wait_until};
 
+pub(crate) mod binding;
 mod bootstrap;
 mod events;
 pub(crate) mod failure;
 mod model;
 mod proof;
 mod readiness;
+mod reconnect;
 
 pub(crate) use bootstrap::{environment, version};
 

@@ -12,7 +12,7 @@ import UIKit
 final class QualificationOpenCode {
     private enum Step: String {
         case sessions, prompt, send, reply, questionSend, questionAwait, questionPick
-        case questionSubmit, stopSend, stopWait, done
+        case questionSubmit, stopSend, stopWait, launch, done
     }
     private static let fieldLabel = "OpenCode prompt"
     private static let stopPrompt = "HOLD_STREAM_FOR_STOP-RUNE-IOS-20261210"
@@ -38,6 +38,15 @@ final class QualificationOpenCode {
     /// The host wall-clock millisecond this stage was recorded at, kept so a
     /// later warning write never drops the stage's own entry time.
     private var stageEnteredUnixMs: Int64 = 0
+    /// The direct journey's receipt, completed by the in-app launch pass.
+    private var directReceipt: [String: Any]?
+    private lazy var launchJourney = QualificationOpenCodeLaunch(
+        original: agent, echo: QualificationEvidence.openCodeMarker + prompt,
+        directTexts: [prompt, questionPrompt, Self.stopPrompt,
+                      QualificationEvidence.openCodeQuestionReply,
+                      QualificationEvidence.openCodeMarker + prompt]) {
+        [unowned self] in try write($0, name: $1)
+    }
 
     init(agent: String, prompt: String, question: String,
          write: @escaping ([String: Any], String) throws -> Void) {
@@ -175,6 +184,21 @@ final class QualificationOpenCode {
                 "frames": frames,
                 "input": "UIKit insertText into the labelled OpenCode prompt",
             ]
+            directReceipt = receipt
+            enter(.launch)
+        case .launch:
+            guard let direct = directReceipt,
+                  let launch = try launchJourney.observe(surface: surface) else { return }
+            var receipt = direct
+            receipt["launched_rows"] = launch.rows
+            receipt["launch_presses"] = launch.presses
+            receipt["launch_status_seen"] = launch.statusSeen
+            receipt["launch_frames"] = launch.frames
+            receipt["launched_live"] = true
+            receipt["launched_fresh"] = true
+            receipt["resumed_agent"] = agent
+            receipt["resumed_turn"] = QualificationEvidence.openCodeMarker + prompt
+            receipt["mixed_terminal"] = true
             try write(receipt, "rune-opencode.json")
             enter(.done)
         case .done:

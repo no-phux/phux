@@ -30,8 +30,9 @@ const CLOCK_NOTE: &str = "receipt_wait.elapsed_monotonic_ms is host monotonic; u
     while blocking simctl launch has not yet returned or cross-process wall-clock projection \
     differences.";
 
-/// The exact `QualificationOpenCode.Step` names, the only accepted stage text.
-const STAGES: [&str; 11] = [
+/// The exact journey step names, the only accepted stage text: the direct
+/// journey, the in-app launch/resume pass, and the relaunched reconnect pass.
+const STAGES: [&str; 29] = [
     "sessions",
     "prompt",
     "send",
@@ -42,7 +43,25 @@ const STAGES: [&str; 11] = [
     "questionSubmit",
     "stopSend",
     "stopWait",
+    "launch",
+    "launchBack",
+    "launchPress",
+    "launchTimeline",
+    "launchReturn",
+    "launchRows",
+    "resumeOriginal",
+    "resumedTimeline",
+    "mixedTerminal",
+    "mixedTerminalWait",
+    "mixedBack",
+    "mixedRows",
+    "mixedTimeline",
     "done",
+    "resumeSessions",
+    "resumeLaunchedTimeline",
+    "resumeBack",
+    "resumeOriginalTimeline",
+    "resumeDone",
 ];
 /// The only accepted warning text.
 const WARNINGS: [&str; 2] = ["unconfirmed", "refused"];

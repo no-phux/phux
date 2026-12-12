@@ -14,6 +14,9 @@ use super::lane::is_uuid;
 pub(crate) const SESSION: &str = "rune-ios-native";
 pub(crate) const COMPOSER_MARKER: &str = "RUNE_IOS_COMPOSER_OK";
 pub(crate) const OPENCODE_MARKER: &str = "SYNTHETIC-STUB-REPLY-OK:";
+/// Where the retained launch binding came from: the server's own scoped
+/// session listing and exact agent-session record, never a title.
+pub(crate) const BINDING_SOURCE: &str = "server agent_session log + scoped session listing";
 pub(crate) const INPUT_GATE: &str = "rune-input-gate.json";
 #[rustfmt::skip]
 pub(crate) const INPUT_CONTRACTS: [&str; 23] = [
@@ -32,7 +35,7 @@ pub(crate) const DONE: &str = "phone-navigation-close";
 type Node = Map<String, Value>;
 
 /// Each `expected` field present in `value` with exactly that JSON type and value.
-fn require(value: &Value, expected: &Value, context: &str) -> Result<()> {
+pub(crate) fn require(value: &Value, expected: &Value, context: &str) -> Result<()> {
     for (field, wanted) in expected.as_object().into_iter().flatten() {
         let found = value.get(field).unwrap_or(&Value::Null);
         ensure!(found == wanted, "invalid {context} {field}: {found}");
@@ -86,10 +89,41 @@ pub(crate) fn validate_report(report: &Value, transport: &str, resumed: bool) ->
     Ok(())
 }
 
+/// A local wire resource (`@N`), the form both the phone's native tree and
+/// the server's scoped listing spell.
+pub(crate) fn local_resource(value: Option<&Value>) -> Option<&str> {
+    let text = value?.as_str()?;
+    let digits = text.strip_prefix('@')?;
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(text)
+}
+
+/// The two Sessions rows that appeared after the one New press: the app
+/// observed them in its native tree, and the server says which is the agent
+/// and which its guardian terminal.
+pub(crate) fn launched_rows(receipt: &Value) -> Result<[&str; 2]> {
+    let rows = receipt
+        .get("launched_rows")
+        .and_then(Value::as_array)
+        .context("the launch receipt has no new Sessions rows")?;
+    let ids: Option<Vec<&str>> = rows.iter().map(|row| local_resource(Some(row))).collect();
+    let ids = ids.context("a new Sessions row is not a local resource")?;
+    let [first, second] = ids.as_slice() else {
+        bail!("the launch added {} Sessions rows, not two", ids.len());
+    };
+    ensure!(first != second, "the launch added the same row twice");
+    Ok([first, second])
+}
+
 /// The independent native journey: the supplied agent, a field-only prompt,
-/// the real Send control, one native question answer, and the loopback
-/// model's echoed and answered responses.
-pub(crate) fn validate_opencode(receipt: &Value, agent: &str, prompt: &str) -> Result<()> {
+/// the real Send control, one native question answer, the loopback model's
+/// echoed and answered responses, and the in-app launch of a distinct agent
+/// before the original one is resumed.
+pub(crate) fn validate_opencode(
+    receipt: &Value,
+    agent: &str,
+    native: &str,
+    prompt: &str,
+) -> Result<()> {
     let expected = json!({
         "schema": 1, "agent": agent, "prompt": prompt, "input_kind": "field",
         "field_label": "OpenCode prompt", "send": "opencode-phone-send",
@@ -103,9 +137,78 @@ pub(crate) fn validate_opencode(receipt: &Value, agent: &str, prompt: &str) -> R
         "question_submit_label": "Submit",
         "question_submit_presses": 1,
         "question_response": super::opencode::QUESTION_REPLY,
+        "launched_live": true, "launched_fresh": true, "launch_presses": 1,
+        "launch_status_seen": true, "launched_provider": "opencode",
+        "mixed_terminal": true, "resumed_agent": agent,
+        "resumed_turn": format!("{OPENCODE_MARKER} {prompt}"),
     });
     require(receipt, &expected, "OpenCode journey")?;
     frames(receipt).context("OpenCode journey drew no frames")?;
+    let launch_frames = receipt.get("launch_frames").and_then(Value::as_u64);
+    ensure!(
+        launch_frames.is_some_and(|frames| frames >= 1),
+        "OpenCode journey's launch pass drew no frames"
+    );
+    let rows = launched_rows(receipt)?;
+    ensure!(
+        !rows.contains(&agent),
+        "OpenCode journey's new rows include the pre-created agent"
+    );
+    let launched = local_resource(receipt.get("launched_agent"))
+        .context("OpenCode journey has no local launched agent")?;
+    ensure!(
+        launched != agent && rows.contains(&launched),
+        "OpenCode journey's launched agent is not one of its new rows"
+    );
+    let parent = local_resource(receipt.get("launched_parent"))
+        .context("OpenCode journey has no local launched parent")?;
+    ensure!(
+        rows.contains(&parent) && parent != launched,
+        "OpenCode journey's launched parent is not the other new row"
+    );
+    let native_id = receipt
+        .get("launched_native_id")
+        .and_then(Value::as_str)
+        .filter(|id| id.starts_with("ses_") && id.len() > "ses_".len())
+        .context("OpenCode journey has no launched OpenCode native id")?;
+    ensure!(
+        native_id != native,
+        "OpenCode journey's launched native id is the pre-created session"
+    );
+    ensure!(
+        local_resource(receipt.get("resumed_agent")) == Some(agent),
+        "OpenCode journey did not resume the pre-created agent"
+    );
+    let binding = receipt
+        .get("binding")
+        .filter(|binding| binding.is_object())
+        .context("OpenCode journey has no server launch binding")?;
+    let source = json!({"source": BINDING_SOURCE, "session": SESSION});
+    require(binding, &source, "OpenCode launch binding")?;
+    let key = binding
+        .get("session_key")
+        .and_then(Value::as_str)
+        .filter(|key| !key.trim().is_empty());
+    ensure!(key.is_some(), "OpenCode launch binding has no SessionKey");
+    Ok(())
+}
+
+/// The relaunched app reconnected from its saved identity, opened the exact
+/// launched agent, then resumed the original agent and found its earlier
+/// distinctive turn.
+pub(crate) fn validate_opencode_resume(
+    receipt: &Value,
+    agent: &str,
+    launched: &str,
+    prompt: &str,
+) -> Result<()> {
+    let expected = json!({
+        "schema": 1, "original": agent, "launched": launched,
+        "relaunched_identity": true, "launched_live": true, "original_live": true,
+        "original_turn": format!("{OPENCODE_MARKER} {prompt}"),
+    });
+    require(receipt, &expected, "OpenCode reconnect")?;
+    frames(receipt).context("OpenCode reconnect drew no frames")?;
     Ok(())
 }
 

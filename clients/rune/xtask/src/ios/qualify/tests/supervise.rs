@@ -272,7 +272,7 @@ fn actual_probe_waits_for_every_previous_control_not_only_back() {
     let head = "    private func recordGlass() throws {";
     let (_, method) = source.split_once(head).unwrap();
     let (method, _) = method
-        .split_once("    private static func readFixture")
+        .split_once("    func observe(bridge: NativeBridge")
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let main = dir.path().join("main.swift");
