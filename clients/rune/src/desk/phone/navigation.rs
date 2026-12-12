@@ -10,6 +10,7 @@ use super::swipe::PICK_HOLD;
 use crate::desk::Pending;
 use crate::desk::native_input::Field;
 
+mod admission;
 pub(crate) mod native;
 mod returns;
 mod reveal;
@@ -152,7 +153,7 @@ impl Desk {
     }
 
     pub(super) fn open_phone_navigation(&mut self, page: Page) {
-        if self.modal().is_some() {
+        if !self.admit_phone_navigation() {
             return;
         }
         self.close_phone_menu();

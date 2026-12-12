@@ -67,7 +67,9 @@ pub(crate) use launch::{
 #[cfg(feature = "opencode-view")]
 pub(crate) use lifecycle::{before_poll, shutdown};
 #[cfg(feature = "opencode-view")]
-pub(crate) use native_fields::NativeField;
+pub(crate) use native_fields::{
+    NativeField, cancel_prompt_composition, prompt_navigation_allowed,
+};
 #[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;
 #[cfg(feature = "opencode-view")]
@@ -77,8 +79,9 @@ pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
-    NativeField, OpenCode, before_poll, command_result, key, launch_action, launch_items,
-    launch_run, listen, overlays, owns_keys, pane, poll, shows, shutdown,
+    NativeField, OpenCode, before_poll, cancel_prompt_composition, command_result, key,
+    launch_action, launch_items, launch_run, listen, overlays, owns_keys, pane, poll,
+    prompt_navigation_allowed, shows, shutdown,
 };
 
 /// The timeline's seams: its pane and overlays, the keyboard while its

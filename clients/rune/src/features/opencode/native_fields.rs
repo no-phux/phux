@@ -295,6 +295,29 @@ pub(super) fn focused(desk: &Desk) -> bool {
     active(desk, &connection).is_some()
 }
 
+/// Whether the phone's top bar may take the screen over this pane: exactly the
+/// writable front's focused prompt holds the keyboard. Higher foreground
+/// owners, a shown dock or picker, ACP takeover, a stale source, and the
+/// custom-answer field (`q-input`) are not the prompt and stay blocked.
+pub(crate) fn prompt_navigation_allowed(desk: &Desk) -> bool {
+    let connection = connection_key(desk);
+    resolve(desk, PROMPT_KEY, &connection).is_some()
+}
+
+/// Cancel the admitted prompt's transient composition before the phone page
+/// takes the screen, so the runtime's focus-loss handover cannot commit it
+/// into the draft. Committed text and focus are left as they are.
+pub(crate) fn cancel_prompt_composition(desk: &mut Desk) {
+    let Some(session) = desk.features.opencode.active.clone() else {
+        return;
+    };
+    let _ = desk
+        .features
+        .opencode
+        .compose
+        .clear_draft_input(&session, false);
+}
+
 /// Whether `focused` is a custom-answer entry control (`q-custom` or
 /// `q-custom-mark`) whose tap enabled `q-input`, so Rune runtime focus should
 /// move onto `q-input`. Abstains when not custom, minimized, busy, or stale.

@@ -39,6 +39,12 @@ pub(crate) const fn owns_keys(_desk: &Desk) -> bool {
     false
 }
 
+pub(crate) const fn prompt_navigation_allowed(_desk: &Desk) -> bool {
+    false
+}
+
+pub(crate) const fn cancel_prompt_composition(_desk: &mut Desk) {}
+
 pub(crate) const fn key(_desk: &mut Desk, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
