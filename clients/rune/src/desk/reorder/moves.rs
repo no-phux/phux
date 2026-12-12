@@ -204,6 +204,14 @@ impl Desk {
         client.with_control(|control| {
             let _ = control.refresh_topology();
         });
+        let moved: Vec<_> = pending
+            .placement
+            .fallback
+            .groups
+            .iter()
+            .flat_map(|group| group.state.tree.iter().flat_map(leaves))
+            .collect();
+        self.forget_zoom(&moved);
         let mut placement = pending.placement;
         placement.since = Instant::now();
         self.connection.reorder.placements.push(placement);
@@ -218,7 +226,7 @@ impl Desk {
         {
             // Keep the selected moved resource visible, but do not steal focus
             // if the person navigated elsewhere while the receipt travelled.
-            self.connection.zoomed = None;
+            self.forget_zoom(std::slice::from_ref(&live));
             self.want_automatic(live);
         }
         true

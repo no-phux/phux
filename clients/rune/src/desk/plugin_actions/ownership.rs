@@ -106,6 +106,7 @@ impl Desk {
             let _ = client.destroy_view(view);
             return;
         }
+        self.forget_zoom(std::slice::from_ref(&pane.resource));
         let showing = self
             .connection
             .shown
@@ -121,7 +122,6 @@ impl Desk {
             {
                 self.connection.wanted = None;
             }
-            self.connection.zoomed = None;
             if self.connection.wanted.is_none()
                 && self.plugin_connection_current(scope)
                 && let Some(name) = scope.target.session_name.as_deref()

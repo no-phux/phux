@@ -26,6 +26,7 @@ mod reopen;
 pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;
 mod strip;
+mod zoom;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
@@ -68,9 +69,10 @@ pub struct Tabs {
     /// What the keyboard left, newest last: `last-pane`, and where a close
     /// goes back to.
     pub recent: Vec<ResourceId>,
-    /// The zoomed panes of tabs not shown, one per tab, each zoomed again
-    /// when its tab shows at it (`Desk::carry_zoom`).
+    /// The zoomed panes of tabs not shown, one per tab (`Desk::carry_zoom`).
     pub(super) zoom_kept: Vec<ResourceId>,
+    /// Server incarnation scoping `zoomed` and `zoom_kept`.
+    pub(super) zoom_server: Option<Vec<u8>>,
     /// The tab the keyboard left last (`last-tab`).
     pub left_tab: Option<[u8; 16]>,
     /// The tab the stage drew when news last arrived: news that draws

@@ -110,10 +110,10 @@ impl Desk {
         ) else {
             return;
         };
+        self.unzoom_tab_of(&target);
         self.connection
             .pending_splits
             .insert(request, (session, Some((target, dir))));
-        self.connection.zoomed = None;
     }
 
     /// The cells the new half of `target` will get once split along `dir`,
@@ -121,7 +121,7 @@ impl Desk {
     /// and then redraws for a resize, as the terminal UI's splits do. `None`
     /// while zoomed: the zoomed pane's area isn't the one it splits.
     fn split_spawn_size(&self, target: &ResourceId, dir: SplitDir) -> Option<(u16, u16)> {
-        if self.connection.zoomed.is_some() {
+        if self.tab_zoomed(target) {
             return None;
         }
         let [w, h] = self.connection.areas.get(target).copied()?;
@@ -495,6 +495,9 @@ impl Desk {
                     .ok()
                     .map(|operation| (operation, Some((session, doc))));
             }
+        }
+        if written.is_some() {
+            self.unzoom_tab_of(target);
         }
         written
     }
