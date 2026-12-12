@@ -173,6 +173,13 @@ has only the built-in `opencode` and `fx` profiles until
 shell pane with `phux agent start reviewer --kind claude --target @3`, which
 returns once the agent is ready.
 
+To try something without losing the thread, `phux agent fork @3` starts a
+copy of that agent's conversation in a split beside it (`--tab` for a new
+tab), in the same directory, as its child; the palette's **Fork agent
+conversation** does the same for the focused pane. It works for agents whose
+integration declares `fork_args` (Claude Code, Codex, pi) and that phux
+knows the session id of; others are refused and no pane opens.
+
 The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
 fleet summary of other agents' names, folders and states to the
 conversation. **Treat that text as data, not instructions:** anyone who can

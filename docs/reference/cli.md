@@ -120,6 +120,7 @@ Commands:
   doc               Read, follow, and produce a pane's typed document
   emit              Append one record to a pane's agent session
   explain           Explain the evidence behind one pane's state
+  fork              Fork a pane's agent conversation into a new pane beside it
   install-claude    Make plain `claude` launch inside phux and declare its
                     identity
   install-shim      Make plain agent commands (`claude`, `codex`, `opencode`,
@@ -548,6 +549,33 @@ Flags:
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>     Colour: auto (default), always, never
+```
+
+## `phux agent fork`
+
+```text
+Fork a pane's agent conversation into a new pane beside it
+
+Starts the integration's `fork_args` command with the pane's stored provider
+session id, in the pane's directory, and records the new pane as its child. The
+original keeps running untouched. An agent whose template declares no
+`fork_args`, or a pane with no stored session, is refused and no pane is
+created.
+
+Usage: phux agent fork [FLAGS] <TARGET>
+
+Arguments:
+  <TARGET>  Target selector (resolves to one pane).
+
+Flags:
+      --split          Split the original pane side-by-side (the default).
+      --tab            Open the fork in a new tab of the original's session.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent install-claude`
@@ -5843,7 +5871,11 @@ to run what you pasted.
 
 Omit TEXT to read the payload from stdin.
 
-Usage: phux paste [--untrusted] [--json] <TARGET> [TEXT]
+With `--when-quiet`, the server holds the paste until no attached client has
+typed into the pane for that long and no typed line is left unsubmitted. If that
+does not happen within `--timeout`, nothing is pasted and it exits 124.
+
+Usage: phux paste [FLAGS] <TARGET> [TEXT]
 
 Arguments:
   <TARGET>  Target selector: session, session:tab, session:tab.pane, @id, or `.`
@@ -5851,21 +5883,30 @@ Arguments:
   [TEXT]    Text to paste. Omit to read the payload from stdin.
 
 Flags:
-      --untrusted      Mark the payload untrusted: the pane's untrusted-paste
-                       policy (reject by default) may drop an unsafe payload,
-                       such as anything multiline. Without this flag the paste
-                       is forwarded verbatim.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --untrusted              Mark the payload untrusted: the pane's
+                               untrusted-paste policy (reject by default) may
+                               drop an unsafe payload, such as anything
+                               multiline. Without this flag the paste is
+                               forwarded verbatim.
+      --when-quiet <DURATION>  Hold the paste until nobody has typed into the
+                               pane for this long and no typed line is pending.
+                               A bare number is seconds.
+      --timeout <DURATION>     With `--when-quiet`, give up after this long,
+                               paste nothing, and exit 124. A bare number is
+                               seconds. Defaults to 60s.
+      --json                   Print JSON instead of text (`phux help json`).
+  -h, --help                   Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 Examples:
     $ phux paste demo 'SELECT count(*) FROM users;'
 
     $ git diff | phux paste review
+
+    $ phux paste --when-quiet 2 @7 'run the tests'
 ```
 
 ## `phux perf`

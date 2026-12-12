@@ -14,6 +14,7 @@ mod common;
 mod runner;
 
 mod acp_e2e;
+mod agent_fork_e2e;
 mod agent_list_e2e;
 mod agent_record_e2e;
 mod agent_session_e2e;

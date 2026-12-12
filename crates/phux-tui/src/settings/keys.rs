@@ -19,7 +19,7 @@ pub(super) fn merged_keybindings(
     }
     let unbound = crate::attach::plugin_catalog::global_unbindings(configured_unbound, lua);
     crate::attach::plugin_catalog::merge_shortcuts(&mut kb, catalog, &unbound);
-    for problem in crate::render::overlay::copy_mode::set_copy_mode_keys(&kb.modes) {
+    for problem in crate::render::overlay::copy_mode::set_copy_mode_keys(&kb) {
         tracing::warn!("{problem}");
     }
     kb

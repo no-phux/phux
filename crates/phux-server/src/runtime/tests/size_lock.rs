@@ -92,3 +92,54 @@ fn a_locked_viewport_wins_until_its_view_leaves() {
     state.with_mut(|s| s.detach(desk));
     assert_eq!(drain(&mut receiver), Some((40, 28)), "the policy resumes");
 }
+
+/// `phux.sized-by/v1` names the view whose size the pane has: the smaller
+/// phone's viewport under `smallest`, then the desktop's explicit resize,
+/// the phone again once the desktop leaves, and nobody once both have.
+#[test]
+fn the_sized_by_record_names_the_view_whose_size_won() {
+    let key = phux_protocol::wire::frame::RESOURCE_SIZED_BY_KEY;
+    let state = SharedState::new();
+    let (_, pane) = state.with_mut(|s| s.seed_session("home"));
+    let _receiver = register_stub(&state, pane);
+    let desk = attach_client(&state, "home");
+    let phone = attach_client(&state, "home");
+    let wire = state.with_mut(|s| {
+        s.set_client_name(phone, "phux-rune/1.0".to_owned());
+        s.set_client_platform(phone, phux_protocol::caps::ClientPlatform::parse("ios"));
+        s.idspace.intern_resource(pane)
+    });
+    let scope = phux_protocol::wire::frame::Scope::Resource(wire.clone());
+    let record = || {
+        state
+            .with(|s| s.metadata().get(&scope, key))
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    };
+    let wire_id = |client: ClientId| crate::runtime::wire_client(client).get();
+    let sizer = || record().map(|record| record["client"].clone());
+    let id = |client: ClientId| Some(wire_id(client).into());
+
+    handle_viewport_resize(&state, desk, &ViewportInfo::new(160, 48));
+    assert_eq!(sizer(), id(desk), "the desk sized it");
+    handle_viewport_resize(&state, phone, &ViewportInfo::new(44, 30));
+    assert_eq!(
+        record(),
+        Some(serde_json::json!({
+            "client": wire_id(phone), "client_name": "phux-rune/1.0", "platform": "ios",
+        })),
+        "smallest: the phone's size won"
+    );
+    handle_viewport_resize(&state, desk, &ViewportInfo::new(150, 40));
+    assert_eq!(sizer(), id(phone), "the desk's vote still loses");
+
+    handle_terminal_resize(&state, desk, &wire, (120, 40), None);
+    assert_eq!(sizer(), id(desk), "the desk took it");
+    state.with_mut(|s| s.forget_connection(desk));
+    assert_eq!(
+        sizer(),
+        id(phone),
+        "the desk left; the phone sizes it again"
+    );
+    state.with_mut(|s| s.forget_connection(phone));
+    assert_eq!(record(), None, "no sizer is left");
+}

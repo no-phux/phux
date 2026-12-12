@@ -207,3 +207,36 @@ fn shipped_templates_resume_the_providers_in_shell_integrations_report() {
         );
     }
 }
+
+/// Only providers whose CLI documents a fork flag declare `fork_args`.
+#[test]
+fn shipped_templates_fork_only_where_the_provider_can() {
+    let dir = repo_root().join("plugins/agent-tools/integrations");
+    let base = vec!["agent".to_owned()];
+    for (file, fork) in [
+        (
+            "claude-code.toml",
+            Some(&["--resume", "abc", "--fork-session"][..]),
+        ),
+        ("codex.toml", Some(&["fork", "abc"][..])),
+        ("pi.toml", Some(&["--fork", "abc"][..])),
+        ("opencode.toml", None),
+        ("gemini-cli.toml", None),
+    ] {
+        let policy = phux_config::integration::load_integration_template(&dir.join(file))
+            .unwrap_or_else(|err| panic!("{file} must load: {err}"))
+            .session_identity
+            .unwrap_or_else(|| panic!("{file} declares session identity"));
+        let expected = fork.map(|args| {
+            std::iter::once("agent")
+                .chain(args.iter().copied())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            policy.fork_argv(&base, "abc").ok(),
+            expected,
+            "{file} fork argv"
+        );
+    }
+}

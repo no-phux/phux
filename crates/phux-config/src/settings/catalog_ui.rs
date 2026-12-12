@@ -59,6 +59,16 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  stepping into the full u64 range.",
         applies: Applies::LiveReload,
     },
+    SettingSpec {
+        key: "keybindings.copy-mode-stay",
+        section: SettingSection::Keybindings,
+        kind: SettingKind::Bool,
+        summary: "Stay in copy mode after y copies",
+        detail: "false (the default) leaves copy mode on every yank, as tmux does. true \
+                 copies, drops the selection, and keeps the cursor where it is for the \
+                 next one. Enter still copies and leaves.",
+        applies: Applies::LiveReload,
+    },
     // -- [status] -----------------------------------------------------------
     SettingSpec {
         key: "status.position",

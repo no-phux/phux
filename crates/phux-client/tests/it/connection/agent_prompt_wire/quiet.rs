@@ -2,7 +2,8 @@
 
 use super::*;
 use phux_client::agent_prompt::PromptQuiet;
-use phux_client::send_keys::{QuietSend, send_when_quiet};
+use phux_client::send_keys::{QuietSend, paste_when_quiet, send_when_quiet};
+use phux_protocol::input::paste::PasteTrust;
 
 const QUIET: PromptQuiet = PromptQuiet {
     quiet: Duration::from_secs(2),
@@ -64,6 +65,41 @@ async fn a_quiet_prompt_times_out_while_typing_continues() {
     .await
     .expect("refused, not failed");
     assert_eq!(sent, QuietSend::TimedOut);
+}
+
+/// `paste --when-quiet` while typing never stops: each ask is the paste as
+/// one event, every one refused, so it times out with nothing written.
+#[tokio::test]
+async fn a_quiet_paste_times_out_while_typing_continues() {
+    let trace: WireTrace = Arc::default();
+    let script = Script::new(Some(record("idle")))
+        .quiet()
+        .apply(vec![refused(ErrorCode::PreconditionFailed)])
+        .traced(Arc::clone(&trace));
+    let (_server, socket, seen) = serve(script);
+    let sent = paste_when_quiet(
+        &socket,
+        &ResourceId::local(7),
+        b"line one\nline two".to_vec(),
+        PasteTrust::Trusted,
+        QUIET.quiet,
+        QUIET.timeout,
+    )
+    .await
+    .expect("refused, not failed");
+    assert_eq!(sent, QuietSend::TimedOut);
+    let applies: Vec<usize> = trace
+        .lock()
+        .expect("trace")
+        .iter()
+        .filter_map(|frame| match frame {
+            Observed::ApplyInput { events, .. } => Some(*events),
+            _ => None,
+        })
+        .collect();
+    assert!(applies.len() > 1, "it asked again: {applies:?}");
+    assert!(applies.iter().all(|events| *events == 1), "{applies:?}");
+    assert_eq!(seen.lock().expect("ids").len(), applies.len());
 }
 
 /// A server that would ignore `quiet_ms` and write at once is never sent

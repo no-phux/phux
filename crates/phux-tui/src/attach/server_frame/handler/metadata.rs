@@ -4,7 +4,7 @@ use phux_client::agent_meta::{
     RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_PANE_OCCUPANT_KEY, parse_pane_occupant,
 };
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, DetachReason, Scope};
+use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, DetachReason, RESOURCE_SIZED_BY_KEY, Scope};
 
 use super::spawned::window_holding_pane;
 use super::{FrameCtx, FrameOutcome, note_agent_change};
@@ -45,6 +45,9 @@ pub(super) fn handle_metadata_value<W: crate::attach::RenderSink>(
     if let Some(terminal) = ctx.agent_meta.occupant_pending.remove(&request_id) {
         return apply_occupant(ctx, &terminal, value);
     }
+    if let Some(terminal) = ctx.agent_meta.sized_by_pending.remove(&request_id) {
+        return apply_sized_by(ctx, &terminal, value);
+    }
     if let Some(terminal) = ctx.agent_meta.pending.remove(&request_id) {
         let changed = ctx.agent_meta.apply(&terminal, value);
         if changed {
@@ -75,8 +78,60 @@ pub(super) fn metadata_error_outcome<W: crate::attach::RenderSink>(
             .occupant_pending
             .remove(&request_id)
             .is_some()
+        || ctx
+            .agent_meta
+            .sized_by_pending
+            .remove(&request_id)
+            .is_some()
         || ctx.agent_meta.pending.remove(&request_id).is_some())
     .then(FrameOutcome::default)
+}
+
+/// A pane's `phux.sized-by/v1` record: while another client sized it, its
+/// letterbox margin says who and how to take the size back.
+fn apply_sized_by<W: crate::attach::RenderSink>(
+    ctx: &mut FrameCtx<'_, W>,
+    terminal: &ResourceId,
+    value: Option<&[u8]>,
+) -> FrameOutcome {
+    let note = value.and_then(|bytes| sized_by_note(bytes, ctx.agent_meta.own_client));
+    let Some(slot) = ctx.panes.get_mut(terminal) else {
+        return FrameOutcome::default();
+    };
+    FrameOutcome {
+        panes_dirty: slot.renderer.set_letterbox_note(note),
+        ..FrameOutcome::default()
+    }
+}
+
+/// "Sized by NAME's phone · Lock view size takes it back"; `None` when the
+/// record names this client or does not parse.
+fn sized_by_note(bytes: &[u8], own: Option<phux_protocol::ids::ClientId>) -> Option<String> {
+    let record: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let client = record["client"].as_u64()?;
+    if own.is_some_and(|own| u64::from(own.get()) == client) {
+        return None;
+    }
+    // `phux-rune/1.2.0` reads as `phux-rune`.
+    let name = record["client_name"]
+        .as_str()
+        .map(|name| name.rsplit_once('/').map_or(name, |(app, _)| app));
+    let device = record["platform"].as_str().map(|word| match word {
+        "ios" | "android" => "phone",
+        "ipados" => "tablet",
+        "macos" => "Mac",
+        "windows" => "PC",
+        "linux" => "Linux machine",
+        "web" => "browser",
+        other => other,
+    });
+    let who = match (name, device) {
+        (Some(name), Some(device)) => format!("{name}'s {device}"),
+        (Some(name), None) => name.to_owned(),
+        (None, Some(device)) => format!("a {device}"),
+        (None, None) => "another client".to_owned(),
+    };
+    Some(format!("Sized by {who} · Lock view size takes it back"))
 }
 
 /// The pane's foreground, program-set icon and background work from its
@@ -131,6 +186,12 @@ pub(super) fn handle_metadata_changed<W: crate::attach::RenderSink>(
             return FrameOutcome::default();
         };
         return apply_occupant(ctx, terminal, value.as_deref());
+    }
+    if key == RESOURCE_SIZED_BY_KEY {
+        let Scope::Resource(terminal) = scope else {
+            return FrameOutcome::default();
+        };
+        return apply_sized_by(ctx, terminal, value.as_deref());
     }
     if !matches!(scope, Scope::Global) {
         return FrameOutcome::default();
@@ -244,5 +305,35 @@ fn note_outcome(scope: &Scope, value: Option<&[u8]>) -> FrameOutcome {
         note: Some(crate::attach::jobs::Toast::lines(note.title, lines)),
         note_alert,
         ..FrameOutcome::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::ids::ClientId;
+
+    use super::sized_by_note;
+
+    #[test]
+    fn the_sized_by_note_names_the_app_and_its_device() {
+        let note = |record: &str| sized_by_note(record.as_bytes(), Some(ClientId::new(3)));
+        assert_eq!(
+            note(r#"{"client":9,"client_name":"phux-rune/1.0","platform":"ios"}"#).as_deref(),
+            Some("Sized by phux-rune's phone · Lock view size takes it back")
+        );
+        assert_eq!(
+            note(r#"{"client":9,"client_name":null,"platform":"macos"}"#).as_deref(),
+            Some("Sized by a Mac · Lock view size takes it back")
+        );
+        assert_eq!(
+            note(r#"{"client":9}"#).as_deref(),
+            Some("Sized by another client · Lock view size takes it back")
+        );
+        assert_eq!(
+            note(r#"{"client":3,"platform":"ios"}"#),
+            None,
+            "this client"
+        );
+        assert_eq!(note("garbage"), None);
     }
 }

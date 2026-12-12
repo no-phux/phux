@@ -63,6 +63,7 @@ pub(crate) fn handle_terminal_resize(
         {
             pane.dims = (cols, rows);
             s.note_explicit_size(client_id, local.id, (cols, rows), cell_px);
+            s.note_sized_by(local.id, Some(client_id));
         }
     });
 }

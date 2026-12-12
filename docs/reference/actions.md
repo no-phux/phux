@@ -71,6 +71,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `tab-picker` | Tab |  | Pick a tab from all sessions (grouped) (also `window-picker`) |
 | `session-picker` | Session |  | Browse sessions and live host availability |
 | `agent-fleet` | phux |  | Every agent, its state, and whether it needs you |
+| `fork-agent` | Pane | `place?` = `split` \| `tab` | Copy the focused agent's conversation into a new pane beside it |
 | `agents-filter` | phux | `scope` (`all`, `session`, `attention`, or `next`), `host` (`all`, `here`, a satellite name, or `next`); both optional | Narrow the sidebar's Agents panel: every agent, this session's, or the ones that need you, on one machine or all of them. Bare, steps to the next scope |
 | `focus-pane` | — | `tab` (tab index; `window` also works), `pane` (pane number in the tab, counted depth-first) | Focus a pane by tab index and pane number |
 | `display-panes` | Pane |  | Number every pane in the tab; press a number to focus that pane |

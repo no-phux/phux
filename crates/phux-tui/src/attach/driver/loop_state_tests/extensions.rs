@@ -339,7 +339,8 @@ async fn assert_screen_contains(control: &mut Connection, id: &ResourceId, text:
                 .unwrap()
                 .into_parts()
                 .0;
-            if format!("{result:?}").contains(text) {
+            // A pane narrower than the line soft-wraps it: match across rows.
+            if format!("{result:?}").replace(r#"\",\""#, "").contains(text) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;

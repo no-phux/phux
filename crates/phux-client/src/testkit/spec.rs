@@ -205,6 +205,14 @@ impl ScriptSpec {
         self
     }
 
+    /// What every `APPLY_INPUT` is answered with: `Error { code:
+    /// PRECONDITION_FAILED, .. }` for a pane someone keeps typing into.
+    #[must_use]
+    pub fn apply_result(mut self, result: CommandResult) -> Self {
+        self.apply_result = Some(result);
+        self
+    }
+
     /// The additive features `HELLO_OK` advertises.
     #[must_use]
     pub const fn server_features(mut self, features: ServerFeatureSet) -> Self {

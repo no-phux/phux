@@ -24,6 +24,12 @@ pub(in crate::attach) struct AgentMetaIndex {
     /// In-flight `GET_METADATA` of `phux.pane-occupant/v1`, whose
     /// foreground lands on the pane's slot.
     pub(in crate::attach) occupant_pending: HashMap<u32, ResourceId>,
+    /// In-flight `GET_METADATA` of `phux.sized-by/v1`, whose note lands on
+    /// the pane's renderer.
+    pub(in crate::attach) sized_by_pending: HashMap<u32, ResourceId>,
+    /// This connection's id from `ATTACHED`: a `phux.sized-by/v1` record
+    /// naming it says nothing.
+    pub(in crate::attach) own_client: Option<phux_protocol::ids::ClientId>,
     /// Terminals with a live `SUBSCRIBE_METADATA` on the agent key.
     pub(in crate::attach) subscribed: std::collections::HashSet<ResourceId>,
     /// Terminal to when its record last changed: the attention ladder's

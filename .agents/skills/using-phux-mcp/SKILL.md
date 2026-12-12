@@ -52,7 +52,10 @@ Always use finite timeout values. A `delivery_unknown` result is terminal:
 inspect the pane and do not resend because the first operation may still land.
 Acknowledged input is admitted per pane: prompt different panes in parallel,
 but serialize prompts to one pane.
-A paste inserts text but does not submit it.
+A paste inserts text but does not submit it. When a person may be typing in
+the pane, pass `when_quiet: 2` to `phux_send_keys` or `phux_paste`: the input
+waits until nobody has typed for two seconds, and a `timed_out` error means
+nothing was sent.
 
 Cancellation or a local tool deadline only ends observation; it does not undo
 input or stop the terminal process. For `phux_resource_wait`, retain the

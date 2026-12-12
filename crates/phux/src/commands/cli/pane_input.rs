@@ -104,9 +104,14 @@ pub(crate) struct UploadArgs {
             typed.\n\n\
             A paste inserts; it does not submit. Follow with \
             `phux send-keys TARGET Enter` to run what you pasted.\n\n\
-            Omit TEXT to read the payload from stdin.",
+            Omit TEXT to read the payload from stdin.\n\n\
+            With `--when-quiet`, the server holds the paste until no attached \
+            client has typed into the pane for that long and no typed line is \
+            left unsubmitted. If that does not happen within `--timeout`, \
+            nothing is pasted and it exits 124.",
     example = "phux paste demo 'SELECT count(*) FROM users;'",
-    example = "git diff | phux paste review"
+    example = "git diff | phux paste review",
+    example = "phux paste --when-quiet 2 @7 'run the tests'"
 )]
 pub(crate) struct PasteArgs {
     /// Target selector: session, session:tab, session:tab.pane,
@@ -122,6 +127,16 @@ pub(crate) struct PasteArgs {
     /// multiline. Without this flag the paste is forwarded verbatim.
     #[usage(long)]
     pub(crate) untrusted: bool,
+
+    /// Hold the paste until nobody has typed into the pane for this long
+    /// and no typed line is pending. A bare number is seconds.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) when_quiet: Option<crate::commands::duration::DurationArg>,
+
+    /// With `--when-quiet`, give up after this long, paste nothing, and exit
+    /// 124. A bare number is seconds. Defaults to 60s.
+    #[usage(long, value_name = "DURATION", requires("--when-quiet"))]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

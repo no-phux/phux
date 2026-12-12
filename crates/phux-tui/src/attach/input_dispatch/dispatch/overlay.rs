@@ -132,10 +132,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         };
         let was_active = self.ctx.overlays.is_active();
         let outcome = self.ctx.overlays.handle_mouse(&routed);
-        // A pointer-driven copy commit repaints: the selection highlight
-        // has to come back off the pane's cells.
-        let copy_commit = matches!(outcome, OverlayOutcome::Copy(_));
-        let ran = self.apply_overlay_outcome(outcome).await? || copy_commit;
+        let ran = self.apply_overlay_outcome(outcome).await?;
         // Clicking a menu away must repaint the cells it covered.
         let dismissed = was_active && !self.ctx.overlays.is_active();
         Ok(ran || dismissed)
@@ -171,7 +168,8 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 {
                     crate::attach::copy::copy_to_host_clipboard(self.out, terminal, req)?;
                 }
-                Ok(false)
+                // Repaint: the selection highlight comes off the pane's cells.
+                Ok(true)
             }
             OverlayOutcome::ScrollViewport(delta) => {
                 let scrolled = scroll_focused_pane_viewport(
@@ -206,11 +204,12 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 if let Some(fid) = self.focused_resource.as_ref()
                     && let Some(terminal) = published_terminal(self.ctx.engine_kernel, fid)
                 {
-                    let cells =
-                        crate::attach::copy::viewport_row_cells(terminal, req.row, req.pane_cols);
-                    let col =
-                        phux_client_core::motion::row_motion_target(&cells, req.col, req.motion);
-                    self.ctx.overlays.apply_copy_motion(col);
+                    let rows: Vec<Vec<u32>> = (0..req.pane_rows)
+                        .map(|row| {
+                            crate::attach::copy::viewport_row_cells(terminal, row, req.pane_cols)
+                        })
+                        .collect();
+                    self.ctx.overlays.apply_copy_motion(req.motion, &rows);
                 }
                 Ok(true)
             }

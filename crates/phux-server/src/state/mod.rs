@@ -50,6 +50,7 @@ mod retained;
 mod roles;
 mod session_table;
 mod sessions;
+mod sized_by;
 mod snapshot;
 pub(crate) mod unseen;
 pub(crate) mod upgrade_blob;

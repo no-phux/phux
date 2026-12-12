@@ -14,6 +14,9 @@ defaults = true
 which-key = true
 which-key-delay-ms = 400
 
+# true keeps copy mode open after y copies, with the selection dropped.
+copy-mode-stay = false
+
 # Keys pressed after the prefix. Set a key to "none" to unbind it.
 # https://docs.phux.sh/reference/keys lists these grouped as the popup
 # shows them.

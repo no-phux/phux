@@ -299,7 +299,7 @@ const fn working_directory_slug(dir: LaunchWorkingDirectory) -> &'static str {
 
 /// One `SPAWN_RESOURCE` for the default group. The file keeps a single
 /// `FrameKind::` so the raw-connection gate's cap stays at one.
-const fn spawn_resource_frame(
+pub(crate) const fn spawn_resource_frame(
     request_id: u32,
     command: Vec<String>,
     cwd: String,

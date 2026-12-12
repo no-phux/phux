@@ -66,6 +66,8 @@ in an ordinary shell reports through its `AgentSession` (`claude` from the
 Claude Code hooks, `pi`, `omp`, `opencode` from their phux extensions). With
 this plugin enabled, `phux archive export` archives that session's native id
 and `phux archive import` resumes it through the template's `resume_args`.
+A template with `fork_args` (Claude Code, Codex, pi) also lets
+`phux agent fork PANE` start a copy of the conversation beside it.
 
 - `link-integration` / `unlink-integration` write under
   `$PHUX_PLUGIN_STATE/integrations`; they never install or run the agent. They default to

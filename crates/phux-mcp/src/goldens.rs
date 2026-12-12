@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use crate::cli_adapter::spawn_record;
 
 mod lifecycle;
+mod quiet;
 mod residue;
 mod selection;
 mod spawn;
@@ -135,6 +136,22 @@ const CASES: &[Case] = &[
         tool: "phux_ls",
         args: || json!({}),
         spec: || ScriptSpec::new().state(ls_state()),
+    },
+    Case {
+        golden: "ls_process",
+        tool: "phux_ls",
+        args: || json!({ "process": true }),
+        spec: || {
+            ScriptSpec::new().state(ls_state()).terminal_state(&json!({
+                "schema_version": 1,
+                "process": {
+                    "child": { "pid": 42, "start_ms": 7 },
+                    "foreground": { "pgid": 43, "start_ms": 8, "name": "sleep" },
+                    "cwd": "/repo",
+                    "prompt": { "state": "unknown", "last_exit_code": null }
+                }
+            }))
+        },
     },
     Case {
         golden: "snapshot_tail_unwrap",

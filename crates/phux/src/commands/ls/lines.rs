@@ -301,12 +301,10 @@ pub(crate) fn clients_cell(clients: u16) -> String {
 pub(super) fn print_sessions_json(
     view: &StateView,
     depth: &super::Depth,
-    mut processes: super::Processes,
+    processes: super::Processes,
 ) -> ExitCode {
     let mut list = phux_client::session_list::view_document(view);
-    for row in &mut list.resources {
-        row.process = processes.remove(&row.id);
-    }
+    phux_client::session_list::with_processes(&mut list, processes);
     let snapshot = view.snapshot();
     if let Some(name) = &depth.session {
         let Some(session) = snapshot.sessions.iter().find(|s| &s.name == name) else {
