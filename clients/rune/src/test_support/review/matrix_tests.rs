@@ -12,7 +12,12 @@ use super::tests::{prefixed, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 20] = [
+    let matrices: [(&str, usize, &str); 21] = [
+        (
+            "navigation/opencode-launch-",
+            7,
+            "opencode_launch_visual_review_frames",
+        ),
         (
             "navigation/native-keyboard-",
             64,
@@ -176,6 +181,11 @@ fn every_exporter_is_a_real_review_test() {
 #[test]
 fn stems_dispatch_to_their_exporters() {
     for (family, stem, exporter) in [
+        (
+            "navigation",
+            "opencode-launch-phone-sessions-keyboard",
+            "opencode_launch_visual_review_frames",
+        ),
         (
             "inbox",
             "phone-acp-input-dark-320x280-1x",

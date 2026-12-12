@@ -5,7 +5,7 @@
 //! This module deliberately uses only the window's own APIs and a fixture
 //! server that advertises the launch capability, so it can be transplanted
 //! to a build without the launcher and show what that build is missing.
-//! Stems are `gallery/opencode-launch-*`; geometries are in the exporter's
+//! Stems are `navigation/opencode-launch-*`; geometries are in the exporter's
 //! names and the review inventory is maintained separately.
 
 use phux_client_runtime::control::ControlPlane;
@@ -104,7 +104,7 @@ fn snap(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
     );
     let pixels = crate::ui::offscreen_as_app(gpu, rt, pixels_size);
     assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-    crate::test_support::snap::frame("gallery", name, rt, pixels_size, &pixels, what);
+    crate::test_support::snap::frame("navigation", name, rt, pixels_size, &pixels, what);
 }
 
 #[test]
