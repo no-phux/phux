@@ -98,9 +98,20 @@ struct Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        // Shut down the socket itself so peer writers see BrokenPipe immediately
-        // even if a concurrent child spawn briefly inherited the fd before CLOEXEC.
-        let _ = self.reader.shutdown(std::net::Shutdown::Both);
+        // Signal the peer before the descriptor closes, so a child's
+        // descendant writer sees BrokenPipe at the sink. Linux's SHUT_RDWR
+        // sets SEND_SHUTDOWN on the peer at once, even while a concurrent
+        // spawn transiently holds a duplicate descriptor (before CLOEXEC).
+        // On Darwin/XNU SHUT_RDWR also ends the reader's read direction,
+        // which can flush the peer's buffered output while a duplicate
+        // reference still exists. Shutting down only the reader's send side
+        // leaves that output and backpressure in place until the last
+        // reference closes, which disconnects the peer with EPIPE.
+        #[cfg(target_vendor = "apple")]
+        let how = std::net::Shutdown::Write;
+        #[cfg(not(target_vendor = "apple"))]
+        let how = std::net::Shutdown::Both;
+        let _ = self.reader.shutdown(how);
     }
 }
 
@@ -182,6 +193,28 @@ pub(super) fn test_run(
 mod tests {
     use super::*;
 
+    /// Fill the writer's kernel socket buffer, non-blocking, so the next
+    /// write can only block or fail. Bounded well under the cap `MAX_OUTPUT`
+    /// guards in the reader.
+    fn fill_socket_buffer(writer: &mut UnixStream) {
+        writer.set_nonblocking(true).unwrap();
+        let chunk = [b'x'; 8192];
+        let mut filled = 0usize;
+        loop {
+            let slice: &[u8] = if filled == 0 { &chunk } else { b"x" };
+            match writer.write(slice) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) => panic!("filling the socket: {error}"),
+            }
+            assert!(filled < 8 * 1024 * 1024, "the socket buffer never filled");
+        }
+        assert!(filled > 0, "the socket buffer filled");
+        writer.set_nonblocking(false).unwrap();
+    }
+
     #[test]
     fn closing_a_full_capture_stops_an_independent_writer() {
         let (mut capture, mut writer) = Capture::pair().unwrap();
@@ -196,6 +229,64 @@ mod tests {
         writer.write_all(b"x").unwrap();
         assert_eq!(capture.drain().unwrap_err(), "Viewer output exceeded 2 MiB");
         assert_eq!(capture.bytes.len(), MAX_OUTPUT);
+        // Fill what the drained reader left room for, then close: the writer
+        // must hear BrokenPipe, never a silent success.
+        writer.set_write_timeout(Some(TIMEOUT)).unwrap();
+        fill_socket_buffer(&mut writer);
+        drop(capture);
+        assert_eq!(
+            writer.write_all(b"x").unwrap_err().kind(),
+            ErrorKind::BrokenPipe
+        );
+    }
+
+    /// A child's transient duplicate of the reader fd must not turn the
+    /// capture's shutdown into a silent discard: the writer sees a full
+    /// buffer until that last reference closes, then `BrokenPipe`.
+    #[test]
+    fn closing_a_capture_with_an_inherited_reader_fd_still_stops_the_writer() {
+        let (capture, mut writer) = Capture::pair().unwrap();
+        let inherited = capture.reader.try_clone().unwrap();
+        writer.set_write_timeout(Some(TIMEOUT)).unwrap();
+        fill_socket_buffer(&mut writer);
+        drop(capture);
+        writer.set_nonblocking(true).unwrap();
+        let still_full = writer.write(b"x").unwrap_err();
+        #[cfg(target_vendor = "apple")]
+        assert_eq!(
+            still_full.kind(),
+            ErrorKind::WouldBlock,
+            "Darwin/XNU shutdown(Write) must keep backpressure, not discard: {still_full}"
+        );
+        #[cfg(not(target_vendor = "apple"))]
+        assert_eq!(
+            still_full.kind(),
+            ErrorKind::BrokenPipe,
+            "shutdown(Both) signals the peer at once: {still_full}"
+        );
+        writer.set_nonblocking(false).unwrap();
+        drop(inherited);
+        assert_eq!(
+            writer.write_all(b"x").unwrap_err().kind(),
+            ErrorKind::BrokenPipe,
+            "the last reader reference closing stops the writer"
+        );
+    }
+
+    /// Negative control: a live capture never reports `BrokenPipe`, only a
+    /// full buffer blocking or timing out; dropping it does.
+    #[test]
+    fn an_undropped_capture_never_reports_broken_pipe() {
+        let (capture, mut writer) = Capture::pair().unwrap();
+        fill_socket_buffer(&mut writer);
+        writer
+            .set_write_timeout(Some(Duration::from_millis(25)))
+            .unwrap();
+        let blocked = writer.write_all(b"x").unwrap_err();
+        assert!(
+            matches!(blocked.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+            "a live capture backpressures: {blocked}"
+        );
         drop(capture);
         assert_eq!(
             writer.write_all(b"x").unwrap_err().kind(),
