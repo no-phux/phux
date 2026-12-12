@@ -21,7 +21,8 @@ use phux_protocol::ids::SessionKey;
 use rune::{El, Key, col, el, row, text};
 
 use super::element_keys;
-use super::state_marks::{Counts, attention_dot, dot_size};
+use super::state_marks::{Counts, dot_size};
+use super::tokens::Voice;
 use super::{Paint, Pressable, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
@@ -212,7 +213,8 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
         .key(session.heading_key())
         .min_w(0.0)
         .h(t.space.row_h)
-        .gap(if inline { t.space.s1 } else { t.space.s2 })
+        .pl(if inline { 0.0 } else { t.space.s1 })
+        .gap(t.space.s1)
         .radius(t.radius.sm)
         .items_center();
     // Marks lead the name inline, so the label starts where the rows'
@@ -223,6 +225,8 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let name_line = text(session.name.to_owned())
         .font(font)
         .color(ink.paint())
+        .min_w(0.0)
+        .shrink()
         .help_when_truncated(session.name.to_owned())
         .a11y_hidden();
     let heading = heading.child(if session.branch {
@@ -235,6 +239,7 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
         text("no panes")
             .font(t.ty.caption)
             .color(t.roles.text.faint.paint())
+            .ml(t.space.s1)
             .a11y_hidden()
     }));
     // Its job is opening the session: the grab shows only while it is
@@ -349,7 +354,11 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
             t,
         ))
         .child(session_heading(session, false, t).grow(1.0))
-        .children(folded.then(|| attention_dot(session.counts, t)).flatten())
+        .children(
+            folded
+                .then(|| heading::session_attention(session.counts, t))
+                .flatten(),
+        )
         .child(session_tools(session, t))
         .children(
             session
@@ -387,8 +396,9 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
         // An empty session's heading already says `no panes`.
         .children((session.indicators && session.pane_count > 0).then(|| {
             text(session.pane_count.to_string())
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
+                .font(t.ty.caption.figures())
+                .color(t.roles.text.faint.paint())
+                .mr(t.space.s1)
                 .label(
                     phux_design::plural("count.panes", session.pane_count as u64)
                         .unwrap_or_default(),

@@ -214,6 +214,10 @@ impl<'a> Row<'a> {
     /// badge already shows routine states, and every state is named in the
     /// row's description.
     fn attention(&self, t: &Tokens) -> Option<El> {
+        self.attention_el(false, t)
+    }
+
+    fn attention_el(&self, truncate: bool, t: &Tokens) -> Option<El> {
         if !self.mark.needs_you() || self.mark == Mark::Done {
             return None;
         }
@@ -224,6 +228,11 @@ impl<'a> Row<'a> {
                 .font(t.ty.caption.medium())
                 .color(f.ink)
                 .a11y_hidden();
+            let word = if truncate {
+                word.min_w(0.0).truncate()
+            } else {
+                word
+            };
             motion::turn(word, t)
         })
     }
@@ -241,34 +250,23 @@ impl<'a> Row<'a> {
         Some(motion::turn(place, t))
     }
 
-    /// Attention's word, ending in `…` if it must, or the place, its
-    /// start elided.
-    fn context(&self, quiet: Color, t: &Tokens) -> Option<El> {
-        let room = t.space.s16 + t.space.s2;
-        (self.attention(t).map(El::truncate)).or_else(|| self.place(quiet, room, t))
-    }
-
-    /// What follows the name on a single's one line. What needs you keeps
-    /// its word whole and the name gives way; else where it is, in the
-    /// title's size and dim ink, takes only the room the name leaves. A
-    /// path elides from its start, keeping its leaf (`…space/phux`), with
-    /// the same `…` the name takes ([`Row::place`]).
-    ///
-    /// The two take turns in one place, one line of the title high, so the
-    /// row holds still as they crossfade.
+    /// What follows the name on a single's one line: what needs you stays
+    /// whole and the name gives way; else where it is, in quiet caption
+    /// type, takes only the room the name leaves. Keeps the row's shape
+    /// when empty so attention crossfades in place without remounting the
+    /// title, while pulling back the empty slot's gap so long names keep
+    /// the row's full width.
     fn inline(&self, t: &Tokens) -> El {
-        let font = Rhythm::List.metrics(t).title;
-        let place = |e: El| motion::turns(e.h(font.line_px()).items_center());
+        let title = Rhythm::List.metrics(t).title;
+        let place = |e: El| motion::turns(e.h(title.line_px()).items_center());
         if let Some(word) = self.attention(t) {
             return place(el().min_w(0.0).child(word));
         }
-        let name = place::name_width(&self.name, font);
-        let gap = t.space.s2;
-        let room = f32::from(self.room) - chrome() - name - gap;
-        // With no place to say, the line keeps its shape, so a word that
-        // needs you later takes turns there instead of moving the name.
+        let font = t.ty.caption;
+        let name = place::name_width(&self.name, title);
+        let room = f32::from(self.room) - chrome() - name - t.space.s2;
         let Some(at) = self.fitted(room, font) else {
-            return place(el().w(0.0).grow(1.0).min_w(0.0));
+            return place(el().w(0.0).min_w(0.0)).ml(-t.space.s2);
         };
         let at = text(at)
             .key(PLACE)
@@ -336,6 +334,22 @@ fn lines(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> Vec<El> {
 /// A merged row's session line: the session's heading, the row's context,
 /// and the session's close.
 fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) -> El {
+    let fits = pane.session_attention_fits(session, t);
+    let context = pane.attention_el(!fits, t).map_or_else(
+        || {
+            let room = pane.session_line_room(session, t);
+            pane.place(quiet, room, t)
+                .map(|words| motion::turns(el().min_w(0.0).shrink().child(words)))
+        },
+        |word| {
+            let holder = if fits {
+                el().min_w(0.0).child(word)
+            } else {
+                el().min_w(0.0).shrink().child(word)
+            };
+            Some(motion::turns(holder))
+        },
+    );
     row()
         .w_full()
         .min_w(0.0)
@@ -353,12 +367,7 @@ fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) 
                         .min_w(t.space.pointer_min)
                         .h(t.space.pointer_min),
                 )
-                .children(
-                    pane.context(quiet, t).map(|words| {
-                        let most = t.space.s16 + t.space.s2;
-                        motion::turns(el().shrink().max_w(most).child(words.max_w(most)))
-                    }),
-                ),
+                .children(context),
         )
         // Merged and expanded sessions expose the same creation and close tools.
         .child(super::session_tools(session, t))

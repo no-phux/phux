@@ -4,9 +4,10 @@
 //! chevron after its counts: shown while folded, under the pointer while
 //! open, saying what it shows or hides.
 
-use rune::{El, TextStyle, row, text};
+use rune::{El, TextStyle, el, row, text};
 
-use super::super::under_pointer;
+use super::super::state_marks::{Counts, attention_count, attention_dot};
+use super::super::{motion, under_pointer};
 use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// Where a heading sits in the sidebar's outline.
@@ -36,7 +37,7 @@ impl Level {
 
     const fn gap(self, t: &Tokens) -> f32 {
         match self {
-            Self::Session => t.space.icon_gap,
+            Self::Session => t.space.s1,
             Self::Host | Self::Project | Self::Group => t.space.s2,
         }
     }
@@ -113,4 +114,19 @@ pub(super) fn disclosure(folded: bool, t: &Tokens) -> El {
 /// while open, under the pointer.
 pub(super) fn folded_or_hovered(e: El, folded: bool) -> El {
     if folded { e } else { under_pointer(e) }
+}
+
+/// A folded session's attention cue: the needs-you shape and count when
+/// work waits on a person (never a bare dot beside the total pane count),
+/// else the quiet dot for unseen failure or completion.
+pub(super) fn session_attention(counts: Counts, t: &Tokens) -> Option<El> {
+    if counts.needs_you > 0 {
+        return Some(
+            el().key("session-attention")
+                .mr(t.space.s1)
+                .child(attention_count(counts.needs_you, &t.ty, t))
+                .transition(motion::fade_on(t.motion.select, t)),
+        );
+    }
+    attention_dot(counts, t)
 }

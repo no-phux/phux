@@ -36,13 +36,8 @@ pub(super) fn fitted(place: &str, room: f32, font: TextStyle, session: &str) -> 
     if leaf == session {
         return None;
     }
-    // Words that are no path (`Read-only mirror`) have nothing to give up
-    // but their end.
-    if forms.len() == 1 {
-        return forms.pop();
-    }
-    // A leaf too long for its room still reads by its end, cut from its
-    // start (the last resort); a room too small for a few letters shows none.
+    // A leaf (or non-path detail) too long for its room still reads by its
+    // end, cut from its start; a room too small for a few letters shows none.
     let least = width(&"m".repeat(LEAST), font);
     let fits = forms.iter().position(|form| width(form, font) <= room);
     match fits {
@@ -126,5 +121,23 @@ mod tests {
         assert_eq!(forms("~/phux"), ["~/phux", "phux"]);
         assert_eq!(forms("/usr/local/bin"), ["/usr/local/bin", "/…/bin", "bin"]);
         assert_eq!(forms("zsh"), ["zsh"]);
+    }
+
+    #[test]
+    fn single_component_details_step_aside_when_room_is_too_narrow() {
+        let font = caption();
+        assert_eq!(
+            fitted("zsh", width("zsh", font), font, "work").as_deref(),
+            Some("zsh")
+        );
+        assert_eq!(
+            fitted("Read-only mirror", width("mm", font), font, "work"),
+            None,
+            "never squeeze a non-path detail into a bare ellipsis"
+        );
+        assert_eq!(
+            fitted("Read-only mirror", width("mmmmmm", font), font, "work").as_deref(),
+            Some("Read-only mirror")
+        );
     }
 }

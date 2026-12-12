@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId;
-use rune::{El, el, text};
+use rune::{El, el, row, text};
 
 use super::super::super::item::Item;
+use super::super::super::state_marks::face;
 use super::super::super::{Paint, Tokens, element_keys};
 use super::super::return_from_sidebar;
 use crate::activity::Mark;
@@ -35,6 +36,33 @@ pub(super) fn member(member: &Member, session: &str, t: &Tokens) -> El {
     } else {
         t.roles.text.dim
     };
+    let needs_you = member.mark.needs_you() && member.mark != Mark::Done;
+    let mark = needs_you.then(|| {
+        let f = face(member.mark, t);
+        rune::icon(f.icon, t.icon.size.xs.min(t.space.s2))
+            .key("sidebar-member-attention")
+            .color(f.ink)
+            .a11y_hidden()
+    });
+    let caption = text(member.caption.clone())
+        // Selection changes ink and puts down an underline, so it
+        // cannot move a neighbour onto another line.
+        .font(t.ty.caption)
+        .color(ink.paint())
+        // A duplicate caption ends with the pane id.
+        .truncate_middle()
+        .min_w(0.0)
+        .shrink();
+    let content = match mark {
+        Some(mark) => row()
+            .max_w(t.space.s16 + t.space.s2 - t.space.s1)
+            .min_w(0.0)
+            .gap(t.space.s0_5)
+            .items_center()
+            .child(mark)
+            .child(caption),
+        None => caption,
+    };
     let base = crate::ui::pressable(element_keys::sidebar_member(&member.id), t)
         .min_w(t.space.pointer_min)
         .min_h(t.space.pointer_min)
@@ -45,15 +73,7 @@ pub(super) fn member(member: &Member, session: &str, t: &Tokens) -> El {
         .focusable(false)
         .label(label)
         .help(format!("Open {}", member.name))
-        .child(
-            text(member.caption.clone())
-                // Selection changes ink and puts down an underline, so it
-                // cannot move a neighbour onto another line.
-                .font(t.ty.caption)
-                .color(ink.paint())
-                // A duplicate caption ends with the pane id.
-                .truncate_middle(),
-        );
+        .child(content);
     // Forced colours can give current and neighbouring captions identical ink.
     // Mark the actual shown member without changing its pitch or hit bounds.
     let base = if member.selected {
