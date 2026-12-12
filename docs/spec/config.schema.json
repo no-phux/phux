@@ -772,6 +772,11 @@
       "additionalProperties": false,
       "description": "`[keybindings]` table: prefix key, prefix-table, global table, and key\nmodes.",
       "properties": {
+        "copy-mode-stay": {
+          "default": false,
+          "description": "Stay in copy mode after `y` copies, dropping the selection.",
+          "type": "boolean"
+        },
         "defaults": {
           "default": true,
           "description": "Keep the shipped bindings. `false` starts from an empty keymap: only\nyour own layers' bindings apply, plus the shipped `command-palette`\nkeys unless you bind the palette yourself.",
@@ -3090,6 +3095,7 @@
         }
       ],
       "default": {
+        "copy-mode-stay": false,
         "defaults": true,
         "global": {},
         "mode-options": {},

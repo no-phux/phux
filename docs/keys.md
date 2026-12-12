@@ -127,7 +127,9 @@ exclusive = true
 
 ### Copy-mode keys
 
-Copy mode's keys are vi's. A mode named `copy-mode` maps your keys onto the
+Copy mode's keys are vi's, including `iw` `aw` `ip` `ap` after `v`, `%`,
+and <kbd>C-y</kbd>/<kbd>C-e</kbd> to scroll a line. `y` copies and leaves;
+set `copy-mode-stay = true` under `[keybindings]` to stay. A mode named `copy-mode` maps your keys onto the
 built-in ones with `copy-mode-key`, and `clear-selection` drops the
 selection:
 

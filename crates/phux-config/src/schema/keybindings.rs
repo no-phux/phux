@@ -38,6 +38,9 @@ pub struct KeybindingsCfg {
     /// Milliseconds after the prefix before the which-key popup shows.
     #[serde(rename = "which-key-delay-ms")]
     pub which_key_delay_ms: u64,
+    /// Stay in copy mode after `y` copies, dropping the selection.
+    #[serde(rename = "copy-mode-stay")]
+    pub copy_mode_stay: bool,
     /// Prefix-table keys a config layer removed with `"none"`, as chord
     /// sequences (any spelling). Recorded when the layers settle, never read
     /// from TOML, so a plugin's manifest `keys` cannot claim a key you
@@ -57,6 +60,7 @@ impl Default for KeybindingsCfg {
             mode_options: BTreeMap::new(),
             which_key: true,
             which_key_delay_ms: 400,
+            copy_mode_stay: false,
             unbound: BTreeSet::new(),
         }
     }

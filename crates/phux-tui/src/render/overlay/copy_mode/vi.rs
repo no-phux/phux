@@ -1,29 +1,55 @@
-//! Vi keys for copy mode, following tmux's `copy-mode-vi`. Word and line-end
-//! motions need the row's text, so the overlay asks with a
-//! [`CopyMotionRequest`] and the dispatcher answers via
-//! [`phux_client_core::motion::row_motion_target`].
+//! Vi keys for copy mode, following tmux's `copy-mode-vi`. Word, line-end,
+//! text-object and bracket motions need the pane's text, so the overlay asks
+//! with a [`CopyMotionRequest`] and the dispatcher hands the visible rows to
+//! [`CopyModeOverlay::apply_copy_motion`], which resolves them with
+//! [`phux_client_core::motion`].
 
 use phux_protocol::input::key::{KeyEvent, ModSet, PhysicalKey};
 
-use phux_client_core::motion::RowMotion;
+use phux_client_core::motion::{
+    RowMotion, matching_bracket, paragraph_object, row_motion_target, word_object,
+};
 
 use super::{CopyModeOverlay, PinnedAnchor};
-use crate::render::overlay::{OverlayCommand, ScreenSelectionPoint, SelectionGrab, SelectionMode};
+use crate::render::overlay::{
+    CopyRequest, OverlayCommand, ScreenSelectionPoint, SelectionGrab, SelectionMode,
+};
 
 /// A scroll far enough to reach either end of any scrollback.
 const FAR: isize = i32::MAX as isize;
 
-/// A [`RowMotion`] the overlay asks the dispatcher to resolve.
+/// A move that depends on the pane's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopyMotion {
+    /// `w b e $ ^`, within the cursor's row.
+    Row(RowMotion),
+    /// `iw`, or `aw` when `true`.
+    Word(bool),
+    /// `ip`, or `ap` when `true`.
+    Paragraph(bool),
+    /// `%`: the bracket matching the first one at or after the cursor.
+    Bracket,
+}
+
+/// Half of a vi command, waiting for the event that completes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pending {
+    /// `i`, or `a` when `true`: the next key names the text object.
+    TextObject(bool),
+    /// `C-y`/`C-e` scrolled: the next viewport report moves the cursor
+    /// with its text.
+    Scroll,
+}
+
+/// A [`CopyMotion`] the overlay asks the dispatcher to resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CopyMotionRequest {
     /// The move to make.
-    pub(crate) motion: RowMotion,
-    /// Pane-local row the cursor is on.
-    pub(crate) row: u16,
-    /// Pane-local column the cursor is on.
-    pub(crate) col: u16,
+    pub(crate) motion: CopyMotion,
     /// The pane's width in cells.
     pub(crate) pane_cols: u16,
+    /// The pane's height in rows.
+    pub(crate) pane_rows: u16,
 }
 
 /// `h j k l` as the arrow keys they stand for; every other key unchanged.
@@ -79,11 +105,28 @@ impl CopyModeOverlay {
     /// The dispatcher's report of the full-screen row now on viewport row 0:
     /// a pinned anchor moves on screen by exactly what the viewport scrolled.
     pub(super) fn viewport_top_changed(&mut self, screen_top: u32) {
-        self.screen_top = Some(screen_top);
+        let moved = self
+            .screen_top
+            .replace(screen_top)
+            .map(|old| i64::from(old) - i64::from(screen_top));
         if let Some(pinned) = self.pinned_anchor.as_mut() {
             let row = i64::from(pinned.screen.row) - i64::from(screen_top);
             pinned.viewport_row =
                 i32::try_from(row).unwrap_or(if row < 0 { i32::MIN } else { i32::MAX });
+        }
+        // `C-y`/`C-e` keep the cursor on its text, as far as the screen allows.
+        if self
+            .pending
+            .take_if(|pending| *pending == Pending::Scroll)
+            .is_some()
+            && let Some(moved) = moved
+        {
+            let row = (i64::from(self.cursor_row) + moved).max(0);
+            self.place_cursor(
+                u16::try_from(row).unwrap_or(u16::MAX),
+                self.cursor_col,
+                false,
+            );
         }
     }
 
@@ -102,13 +145,68 @@ impl CopyModeOverlay {
         self.mode = mode;
     }
 
-    const fn row_motion(&self, motion: RowMotion) -> OverlayCommand {
+    const fn motion(&self, motion: CopyMotion) -> OverlayCommand {
         OverlayCommand::Motion(CopyMotionRequest {
             motion,
-            row: self.cursor_row,
-            col: self.cursor_col,
             pane_cols: self.pane_cols,
+            pane_rows: self.pane_rows,
         })
+    }
+
+    const fn row_motion(&self, motion: RowMotion) -> OverlayCommand {
+        self.motion(CopyMotion::Row(motion))
+    }
+
+    /// Resolve a [`CopyMotion`] against the pane's visible `rows` (one
+    /// codepoint per cell, `0` for an empty cell).
+    // ponytail: paragraphs and `%` see only the rows on screen; read
+    // history here if a paragraph or bracket pair outgrows the viewport.
+    pub(in crate::render::overlay) fn apply_copy_motion(
+        &mut self,
+        motion: CopyMotion,
+        rows: &[Vec<u32>],
+    ) {
+        let (row, col) = (self.cursor_row, self.cursor_col);
+        let cells = rows.get(usize::from(row)).map_or(&[][..], Vec::as_slice);
+        let to_row = |row: usize| u16::try_from(row).unwrap_or(u16::MAX);
+        match motion {
+            CopyMotion::Row(motion) => {
+                self.place_cursor(row, row_motion_target(cells, col, motion), false);
+            }
+            CopyMotion::Word(around) => {
+                let (start, end) = word_object(cells, col, around);
+                self.select_object((row, start), (row, end));
+            }
+            CopyMotion::Paragraph(around) => {
+                let (start, end) = paragraph_object(rows, usize::from(row), around);
+                self.mode = SelectionMode::Line;
+                self.select_object((to_row(start), 0), (to_row(end), col));
+            }
+            CopyMotion::Bracket => {
+                if let Some((to, at)) = matching_bracket(rows, usize::from(row), usize::from(col)) {
+                    self.place_cursor(to_row(to), to_row(at), false);
+                }
+            }
+        }
+    }
+
+    /// Select from `start` to `end`, re-pinning the anchor on its new cell.
+    fn select_object(&mut self, (start_row, start_col): (u16, u16), end: (u16, u16)) {
+        self.anchor_row = start_row;
+        self.anchor_col = start_col;
+        self.pinned_anchor = None;
+        self.pin_anchor();
+        self.place_cursor(end.0, end.1, true);
+    }
+
+    /// `y`/`Y`: copy, then leave copy mode, or with `copy-mode-stay` drop
+    /// the selection and stay.
+    const fn yank(&mut self, req: CopyRequest) -> OverlayCommand {
+        if !self.stay_after_yank {
+            return OverlayCommand::Copy(req);
+        }
+        self.clear_selection();
+        OverlayCommand::CopyAndStay(req)
     }
 
     /// The vi keys that are not plain cursor steps; `None` leaves the key to
@@ -117,8 +215,17 @@ impl CopyModeOverlay {
         let shift = key.mods.contains(ModSet::SHIFT);
         let bottom = self.pane_rows.saturating_sub(1);
         let half = (self.page_scroll_delta() / 2).max(1);
+        // `i` or `a` waiting for its object (`w`, `p`); any other key drops it.
+        let object = match self.pending.take() {
+            Some(Pending::TextObject(around)) => Some(around),
+            _ => None,
+        };
         if key.mods.contains(ModSet::CTRL) {
             return Some(match key.key {
+                PhysicalKey::Y | PhysicalKey::E => {
+                    self.pending = Some(Pending::Scroll);
+                    OverlayCommand::ScrollViewport(if key.key == PhysicalKey::Y { -1 } else { 1 })
+                }
                 PhysicalKey::U => OverlayCommand::ScrollViewport(-half),
                 PhysicalKey::D => OverlayCommand::ScrollViewport(half),
                 PhysicalKey::B => OverlayCommand::ScrollViewport(-self.page_scroll_delta()),
@@ -134,13 +241,28 @@ impl CopyModeOverlay {
         match key.text.as_deref() {
             Some("$") => return Some(self.row_motion(RowMotion::LineEnd)),
             Some("^") => return Some(self.row_motion(RowMotion::FirstNonBlank)),
+            Some("%") => return Some(self.motion(CopyMotion::Bracket)),
             Some("0") => {
                 self.place_cursor(self.cursor_row, 0, false);
                 return Some(OverlayCommand::Stay);
             }
             _ => {}
         }
+        if let Some(around) = object
+            && !shift
+        {
+            match key.key {
+                PhysicalKey::W => return Some(self.motion(CopyMotion::Word(around))),
+                PhysicalKey::P => return Some(self.motion(CopyMotion::Paragraph(around))),
+                _ => {}
+            }
+        }
         Some(match key.key {
+            // `i`, `a` after `v`: the text object the next key names.
+            PhysicalKey::I | PhysicalKey::A if self.selecting && !shift => {
+                self.pending = Some(Pending::TextObject(key.key == PhysicalKey::A));
+                OverlayCommand::Stay
+            }
             PhysicalKey::W => self.row_motion(RowMotion::WordForward),
             PhysicalKey::B => self.row_motion(RowMotion::WordBack),
             PhysicalKey::E => self.row_motion(RowMotion::WordEnd),
@@ -171,10 +293,10 @@ impl CopyModeOverlay {
             // `Y` copies the logical line; `y` the selection, or with none
             // open the word under the cursor.
             PhysicalKey::Y if shift => {
-                OverlayCommand::Copy(self.copy_request_with(SelectionGrab::LineSemantic))
+                self.yank(self.copy_request_with(SelectionGrab::LineSemantic))
             }
-            PhysicalKey::Y if self.has_selection() => OverlayCommand::Copy(self.copy_request()),
-            PhysicalKey::Y => OverlayCommand::Copy(self.copy_request_with(SelectionGrab::Word)),
+            PhysicalKey::Y if self.has_selection() => self.yank(self.copy_request()),
+            PhysicalKey::Y => self.yank(self.copy_request_with(SelectionGrab::Word)),
             PhysicalKey::Q => OverlayCommand::Dismiss,
             _ => return None,
         })
@@ -182,144 +304,4 @@ impl CopyModeOverlay {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::render::overlay::RenderOverlay as _;
-
-    fn press(overlay: &mut CopyModeOverlay, key: PhysicalKey, mods: ModSet) -> OverlayCommand {
-        overlay.handle_key(&crate::test_util::press_mods(key, mods))
-    }
-
-    fn plain(overlay: &mut CopyModeOverlay, key: PhysicalKey) -> OverlayCommand {
-        press(overlay, key, ModSet::empty())
-    }
-
-    #[test]
-    fn hjkl_step_and_v_opens_a_selection_that_moves_extend() {
-        let mut overlay = CopyModeOverlay::new(5, 5, 80, 24);
-        plain(&mut overlay, PhysicalKey::H);
-        plain(&mut overlay, PhysicalKey::K);
-        assert_eq!((overlay.cursor_row, overlay.cursor_col), (4, 4));
-        assert!(!overlay.has_selection(), "a plain step selects nothing");
-
-        plain(&mut overlay, PhysicalKey::V);
-        plain(&mut overlay, PhysicalKey::J);
-        plain(&mut overlay, PhysicalKey::L);
-        assert_eq!((overlay.anchor_row, overlay.anchor_col), (4, 4));
-        assert_eq!((overlay.cursor_row, overlay.cursor_col), (5, 5));
-        // A resolved word motion extends too.
-        overlay.apply_copy_motion(9);
-        assert_eq!((overlay.anchor_col, overlay.cursor_col), (4, 9));
-        let OverlayCommand::Copy(req) = plain(&mut overlay, PhysicalKey::Y) else {
-            panic!("y copies an open selection");
-        };
-        assert_eq!(req.grab, SelectionGrab::Rect);
-        assert_eq!(
-            (req.start_row, req.start_col, req.end_row, req.end_col),
-            (4, 4, 5, 9)
-        );
-
-        // The same key again drops the selection; V and C-v pick the mode.
-        plain(&mut overlay, PhysicalKey::V);
-        assert!(!overlay.has_selection());
-        press(&mut overlay, PhysicalKey::V, ModSet::SHIFT);
-        assert_eq!(overlay.mode, SelectionMode::Line);
-        press(&mut overlay, PhysicalKey::V, ModSet::CTRL);
-        assert_eq!(overlay.mode, SelectionMode::Rect);
-        assert!(overlay.selecting);
-    }
-
-    /// Esc drops a selection where it is (no scroll, cursor kept); only a
-    /// second Esc leaves.
-    #[test]
-    fn escape_clears_a_selection_before_it_leaves() {
-        let mut overlay = CopyModeOverlay::new(5, 5, 80, 24);
-        overlay.set_copy_viewport_top(100);
-        plain(&mut overlay, PhysicalKey::K);
-        press(&mut overlay, PhysicalKey::V, ModSet::SHIFT);
-        plain(&mut overlay, PhysicalKey::K);
-        assert!(overlay.has_selection());
-        assert_eq!(
-            plain(&mut overlay, PhysicalKey::Escape),
-            OverlayCommand::Stay
-        );
-        assert!(!overlay.has_selection());
-        assert_eq!(overlay.mode, SelectionMode::Char);
-        assert_eq!((overlay.cursor_row, overlay.cursor_col), (3, 5));
-        assert_eq!(
-            plain(&mut overlay, PhysicalKey::Escape),
-            OverlayCommand::Dismiss
-        );
-    }
-
-    #[test]
-    fn scroll_and_jump_keys_ask_for_the_right_scroll_or_motion() {
-        let mut overlay = CopyModeOverlay::new(5, 5, 80, 24);
-        let ctrl = |overlay: &mut CopyModeOverlay, key| press(overlay, key, ModSet::CTRL);
-        assert_eq!(
-            ctrl(&mut overlay, PhysicalKey::U),
-            OverlayCommand::ScrollViewport(-11)
-        );
-        assert_eq!(
-            ctrl(&mut overlay, PhysicalKey::D),
-            OverlayCommand::ScrollViewport(11)
-        );
-        assert_eq!(
-            ctrl(&mut overlay, PhysicalKey::B),
-            OverlayCommand::ScrollViewport(-23)
-        );
-        assert_eq!(
-            ctrl(&mut overlay, PhysicalKey::F),
-            OverlayCommand::ScrollViewport(23)
-        );
-        // A control chord never acts as its plain letter.
-        assert_eq!(ctrl(&mut overlay, PhysicalKey::Y), OverlayCommand::Stay);
-
-        assert_eq!(
-            plain(&mut overlay, PhysicalKey::G),
-            OverlayCommand::ScrollViewport(-FAR)
-        );
-        assert_eq!((overlay.cursor_row, overlay.cursor_col), (0, 0));
-        assert_eq!(
-            press(&mut overlay, PhysicalKey::G, ModSet::SHIFT),
-            OverlayCommand::ScrollViewport(FAR)
-        );
-        assert_eq!(overlay.cursor_row, 23);
-        press(&mut overlay, PhysicalKey::M, ModSet::SHIFT);
-        assert_eq!(overlay.cursor_row, 11);
-
-        let OverlayCommand::Motion(req) = plain(&mut overlay, PhysicalKey::W) else {
-            panic!("w asks the dispatcher for the next word");
-        };
-        assert_eq!(
-            (req.motion, req.row, req.col),
-            (RowMotion::WordForward, 11, 0)
-        );
-        assert_eq!(plain(&mut overlay, PhysicalKey::Q), OverlayCommand::Dismiss);
-    }
-
-    /// `v`, then scrolling up two pages: the anchor stays on its terminal
-    /// cell, the highlight runs to the viewport's edge, and the copy request
-    /// names the anchor in full-screen rows.
-    #[test]
-    fn a_selection_keeps_its_anchor_cell_while_the_viewport_scrolls() {
-        let mut overlay = CopyModeOverlay::new(3, 7, 80, 24);
-        overlay.set_copy_viewport_top(100);
-        plain(&mut overlay, PhysicalKey::V);
-        overlay.set_copy_viewport_top(60);
-        plain(&mut overlay, PhysicalKey::K);
-
-        let shown = overlay.copy_selection();
-        assert_eq!((shown.start_row, shown.start_col), (2, 7));
-        assert_eq!((shown.end_row, shown.end_col), (23, 79));
-        let OverlayCommand::Copy(req) = plain(&mut overlay, PhysicalKey::Y) else {
-            panic!("y copies");
-        };
-        assert_eq!(
-            req.mouse_anchor_screen,
-            Some(ScreenSelectionPoint { col: 7, row: 103 })
-        );
-        assert_eq!((req.cursor_row, req.cursor_col), (2, 7));
-    }
-}
+mod tests;

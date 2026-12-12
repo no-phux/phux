@@ -88,6 +88,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `forward.agent` | `false` |
 | `forward.tcp` | `true` |
 | `iroh.enabled` | `false` |
+| `keybindings.copy-mode-stay` | `false` |
 | `keybindings.defaults` | `true` |
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
@@ -329,6 +330,9 @@ defaults = true
 # the prefix.
 which-key = true
 which-key-delay-ms = 400
+
+# true keeps copy mode open after y copies, with the selection dropped.
+copy-mode-stay = false
 
 # Keys pressed after the prefix. Set a key to "none" to unbind it.
 # https://docs.phux.sh/reference/keys lists these grouped as the popup
