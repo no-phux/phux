@@ -5,6 +5,29 @@ use crate::ui::element;
 mod recovery;
 
 #[test]
+fn large_search_shows_the_first_match_without_scrolling_past_session_totals() {
+    let (_, mut rt) = detailed_at((320, 478), 2.0);
+    rt.set_system_reduced_motion(true);
+    rt.update(|d, _| {
+        d.native = Some(crate::mobile::Platform::test());
+        d.set_accessibility(false, text_size(true));
+        d.open_phone_sessions();
+    });
+    settle_ticks(&mut rt);
+    tap(&mut rt, "phone-session-query", 0.1);
+    rt.key(crate::keys::plain(Key::Text("review".into())));
+    settle_ticks(&mut rt);
+    let pane = element(&rt, "phone-session-pane-@2");
+    assert!(pane.visible[3] >= 44.0, "{pane:?}");
+    assert!(
+        element(&rt, "phone-session-1")
+            .label
+            .unwrap()
+            .contains("current session")
+    );
+}
+
+#[test]
 fn a_flat_view_keeps_the_matching_pane_in_place_when_the_keyboard_closes() {
     let (client, mut rt) = detailed_at((320, 478), 2.0);
     rt.set_system_reduced_motion(true);

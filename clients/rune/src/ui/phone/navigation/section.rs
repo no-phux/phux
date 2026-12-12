@@ -15,6 +15,7 @@ use crate::ui::{element_keys, icons};
 pub(super) struct Heading<'a> {
     pub(super) id: u32,
     pub(super) current: bool,
+    pub(super) searching: bool,
     pub(super) name: &'a str,
     /// Its `[[sessions]]` colour.
     pub(super) color: Option<u32>,
@@ -106,12 +107,19 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
             .items_center()
             .child(title.shrink())
             .children(marks),
-        Some(summary(heading, &panes)),
+        // These totals describe the whole session, not the matching rows.
+        // At AX sizes they can push the first match off the screen entirely.
+        (!heading.searching).then(|| summary(heading, &panes)),
         p,
     );
     // The disclosure takes the trailing column every heading's does, with
     // + and ⋯ before it, so the header's own padding ends at them.
-    let header = with_count(heading_frame(header, p).pr(0.0), body, heading.waiting, p);
+    let waiting = if heading.searching {
+        0
+    } else {
+        heading.waiting
+    };
+    let header = with_count(heading_frame(header, p).pr(0.0), body, waiting, p);
     let folded = heading.fold.as_ref().map(|(_, folded)| *folded);
     let header = match folded {
         Some(folded) => header.expanded(!folded),

@@ -351,6 +351,7 @@ impl Layout<'_, '_> {
         let heading = Heading {
             id: descriptor.id,
             current,
+            searching: self.searching,
             name: &descriptor.name,
             color: crate::session_color::of(&descriptor.name),
             linked: self.model.sessions[index].linked,
