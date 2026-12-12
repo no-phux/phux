@@ -175,3 +175,53 @@ pub(super) fn edit_sessions(
         edit(&mut topology.sessions);
     });
 }
+
+/// Publishes a sentinel and restores the empty view when the test leaves,
+/// including on panic.
+#[cfg(target_os = "macos")]
+pub(super) struct ViewGuard;
+
+#[cfg(target_os = "macos")]
+impl ViewGuard {
+    pub(super) fn sentinel() -> Self {
+        super::super::publish(View {
+            sessions: vec![Session {
+                id: "99".to_owned(),
+                name: "sentinel".to_owned(),
+            }],
+            current: Some("sentinel".to_owned()),
+        });
+        Self
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for ViewGuard {
+    fn drop(&mut self) {
+        super::super::publish(View::default());
+    }
+}
+
+/// Unregisters a temporary front-window entry when the test leaves, even on
+/// panic.
+pub(super) struct OtherWindowGuard {
+    desk: Option<Desk>,
+}
+
+impl OtherWindowGuard {
+    pub(super) fn registered() -> Self {
+        let app = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
+        crate::desk::windows::register("other", app.handle());
+        let mut desk = test_support::window();
+        desk.machines.extra = Some("other".to_owned());
+        Self { desk: Some(desk) }
+    }
+}
+
+impl Drop for OtherWindowGuard {
+    fn drop(&mut self) {
+        if let Some(mut desk) = self.desk.take() {
+            desk.window_closed(&mut Tx::default());
+        }
+    }
+}

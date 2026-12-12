@@ -6,63 +6,12 @@ use std::sync::Arc;
 use phux_client_runtime::Runtime;
 use phux_protocol::ids::{ResourceId, SessionKey};
 
-use crate::desk::Desk;
 use crate::test_support::server::{bare_pane, bare_session};
 use crate::test_support::terminal::Replica;
 
 use super::show::{Showing, ShowingState};
 use super::show_fixture::*;
 use super::*;
-
-/// Publishes a sentinel and restores the empty view when the test leaves,
-/// including on panic.
-#[cfg(target_os = "macos")]
-struct ViewGuard;
-
-#[cfg(target_os = "macos")]
-impl ViewGuard {
-    fn sentinel() -> Self {
-        super::super::publish(View {
-            sessions: vec![Session {
-                id: "99".to_owned(),
-                name: "sentinel".to_owned(),
-            }],
-            current: Some("sentinel".to_owned()),
-        });
-        Self
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl Drop for ViewGuard {
-    fn drop(&mut self) {
-        super::super::publish(View::default());
-    }
-}
-
-/// Unregisters a temporary front-window entry when the test leaves, even on
-/// panic.
-struct OtherWindowGuard {
-    desk: Option<Desk>,
-}
-
-impl OtherWindowGuard {
-    fn registered() -> Self {
-        let app = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
-        crate::desk::windows::register("other", app.handle());
-        let mut desk = crate::test_support::window();
-        desk.machines.extra = Some("other".to_owned());
-        Self { desk: Some(desk) }
-    }
-}
-
-impl Drop for OtherWindowGuard {
-    fn drop(&mut self) {
-        if let Some(mut desk) = self.desk.take() {
-            desk.window_closed(&mut Tx::default());
-        }
-    }
-}
 
 #[test]
 fn an_unattached_show_never_touches_a_listed_cold_or_warm_pane() {

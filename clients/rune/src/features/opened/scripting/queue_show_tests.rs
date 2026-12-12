@@ -326,22 +326,19 @@ fn one_patience_budget_counts_the_wait_before_the_sessions_are_known() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_window_that_cannot_speak_keeps_the_published_view() {
+    let _view = ViewGuard::sentinel();
+    let _other = OtherWindowGuard::registered();
     let mut world = World::new(LATE);
-    let sentinel = View {
-        sessions: vec![Session {
-            id: "99".to_owned(),
-            name: "sentinel".to_owned(),
-        }],
-        current: Some("sentinel".to_owned()),
-    };
-    super::super::publish(sentinel);
-    // Another window is in front: this one may not speak for the app.
-    let app = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
-    crate::desk::windows::register("other", app.handle());
     world.rt.update(|desk, _| desk.quick_fixture(true));
     let seen = pending_show(&mut world, "s2");
     assert!(answer_within(&mut world, &seen, LATE + 8));
-    assert_eq!(answers(&seen)[0].0, Ok(None));
+    let heard = answers(&seen);
+    assert_eq!(heard[0].0, Ok(None));
+    assert_eq!(
+        heard[0].1.as_deref(),
+        Some("sentinel"),
+        "the callback itself reads the untouched VIEW"
+    );
     super::super::objects::install();
     let object =
         super::super::objects::get(c"phuxScriptCurrentSession").expect("a current session");
