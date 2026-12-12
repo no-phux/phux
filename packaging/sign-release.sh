@@ -21,8 +21,7 @@ die() {
 [[ $# -gt 0 ]] || die "usage: sign-release.sh <asset>.sha256|<channel>.json..."
 
 if ! command -v minisign >/dev/null 2>&1; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq --no-install-recommends minisign >/dev/null
+  bash "$ROOT/packaging/install-release-tools.sh" minisign >/dev/null
 fi
 
 keys="$(sed -n "s/^RELEASE_KEYS='\(.*\)'$/\1/p" "$ROOT/scripts/install.sh")"
