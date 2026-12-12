@@ -124,7 +124,7 @@ fn pane_vars(
     env
 }
 
-/// The `KEY=VALUE` lines of an `/etc/environment`, as pam_env reads it: `#`
+/// The `KEY=VALUE` lines of an `/etc/environment`, as `pam_env` reads it: `#`
 /// comments, an optional `export `, and one pair of matching quotes around a
 /// value removed. Nothing is expanded.
 fn etc_environment(text: &str) -> impl Iterator<Item = (&str, &str)> {
@@ -170,9 +170,10 @@ mod tests {
     use super::*;
 
     fn vars(env: &[(OsString, OsString)]) -> Vec<(&str, &str)> {
-        env.iter()
-            .map(|(k, v)| (k.to_str().expect("utf-8"), v.to_str().expect("utf-8")))
-            .collect()
+        fn text(s: &OsString) -> &str {
+            s.to_str().unwrap_or("non-utf-8")
+        }
+        env.iter().map(|(k, v)| (text(k), text(v))).collect()
     }
 
     #[test]

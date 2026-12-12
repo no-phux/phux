@@ -338,7 +338,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn confstr_names_the_users_temp_dir() {
-        let dir = std::path::PathBuf::from(super::user_temp_dir().expect("confstr answers"));
+        let dir = std::path::PathBuf::from(super::user_temp_dir().unwrap_or_default());
         assert!(dir.is_dir(), "{}", dir.display());
         assert!(dir.ends_with("T"), "{}", dir.display());
     }
