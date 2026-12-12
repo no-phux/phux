@@ -250,7 +250,7 @@ impl Desk {
     /// Keep what `AppleScript` reads current: the window in front's
     /// sessions. A window behind forgets what it handed over, so it hands
     /// its own over again once it comes to the front.
-    fn sync_script_view(&mut self) {
+    pub(in crate::features::opened) fn sync_script_view(&mut self) {
         if !self.speaks_for_app() {
             return;
         }
