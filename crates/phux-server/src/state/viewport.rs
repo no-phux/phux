@@ -1,4 +1,4 @@
-use phux_core::ids::ResourceId;
+use phux_core::ids::{ResourceId, SessionId};
 
 use super::{ClientId, HEADLESS_TERMINAL_DIMS, ServerState};
 
@@ -68,14 +68,12 @@ impl ServerState {
         }
     }
 
-    /// `client` was just used (typed, clicked, pasted, gained focus). True
-    /// when that makes it the most recently used view under the `active`
-    /// policy, so its panes should take its size; false, and nothing
-    /// changes, for any other policy or a client that already was.
+    /// `client` was just used (typed, clicked, pasted, gained focus), so it
+    /// is the most recently used view under every policy (a spawn takes its
+    /// size, [`Self::spawn_dims`]). True when that changed and the `active`
+    /// policy is on, so its panes should take its size; false for any other
+    /// policy or a client that already was.
     pub(crate) fn note_client_activity(&mut self, client: ClientId) -> bool {
-        if self.config.window_size != phux_config::WindowSize::Active {
-            return false;
-        }
         let newest = self.clients.attached.values().map(|c| c.active_seq).max();
         let Some(c) = self.clients.attached.get_mut(&client) else {
             return false;
@@ -85,7 +83,40 @@ impl ServerState {
         }
         self.lifecycle.viewport_clock += 1;
         c.active_seq = self.lifecycle.viewport_clock;
-        true
+        self.config.window_size == phux_config::WindowSize::Active
+    }
+
+    /// The grid a Terminal spawned into `session` without a size of its own
+    /// (`phux spawn`, a placed create) starts at: the size of the session's
+    /// view used last, else the headless size. A view that sizes its tiles
+    /// (`RESIZE_TERMINAL`) votes no viewport, so the largest tile it gave
+    /// one of the session's panes stands in for its window.
+    // ponytail: a tile view's window is only as large as its largest tile;
+    // a viewport-free window size would need the view to report one.
+    #[must_use]
+    pub(crate) fn spawn_dims(&self, session: SessionId) -> (u16, u16) {
+        let usable = |&(cols, rows): &(u16, u16)| cols > 0 && rows > 0;
+        let area = |&(cols, rows): &(u16, u16)| u32::from(cols) * u32::from(rows);
+        self.clients
+            .attached
+            .values()
+            .filter(|c| c.session == session)
+            .filter_map(|c| {
+                let window = c.viewport.map(|v| (v.cols, v.rows)).filter(usable);
+                let largest_tile = || {
+                    c.explicit_sizes
+                        .iter()
+                        .filter(|(terminal, _)| {
+                            self.registry().session_of(**terminal) == Some(session)
+                        })
+                        .map(|(_, &(dims, _))| dims)
+                        .filter(usable)
+                        .max_by_key(area)
+                };
+                Some((c.active_seq, window.or_else(largest_tile)?))
+            })
+            .max_by_key(|&(seq, _)| seq)
+            .map_or(HEADLESS_TERMINAL_DIMS, |(_, dims)| dims)
     }
 
     /// Claim (`locked`) or release `client`'s size lock. A claim is stamped

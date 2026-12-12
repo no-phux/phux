@@ -29,5 +29,6 @@ mod restore_launched;
 mod retain_on_exit;
 mod server_lifecycle;
 mod since_agent;
+mod spawn_size;
 mod spawn_terminal;
 mod undo_close;

@@ -108,9 +108,10 @@ pub(crate) enum SpawnOwnership {
     Terminal(phux_protocol::ids::ResourceId),
 }
 
-/// Add a PTY pane under `ownership`. `initial_size` (`SPAWN_RESOURCE`) sizes
-/// the grid, PTY, and registry dims in the transaction that creates the pane,
-/// so its first bootstrap is already at the client's geometry. `Ok(None)`
+/// Add a PTY pane under `ownership`. `initial_size` (`SPAWN_RESOURCE`), else
+/// the size of the session's view in use, sizes the grid, PTY, and registry
+/// dims in the transaction that creates the pane, so its first bootstrap is
+/// already at a client's geometry. `Ok(None)`
 /// means the owner's session is gone or refused the new member.
 #[allow(
     clippy::too_many_arguments,
@@ -127,15 +128,16 @@ pub(crate) fn spawn_pane_with_pty_and_colors(
     initial_size: Option<(u16, u16)>,
     attribution: SpawnAttribution,
 ) -> Result<Option<phux_core::ids::ResourceId>, phux_terminal_api::actor::TerminalActorError> {
-    // libghostty has no zero-dimension grid.
-    let dims = initial_size.map_or(DEFAULT_SPAWN_DIMS, |(cols, rows)| {
-        (cols.max(1), rows.max(1))
-    });
-    let Some(terminal) = state.with_mut(|s| {
+    let Some((terminal, dims)) = state.with_mut(|s| {
         let session = match ownership {
             SpawnOwnership::Session(session) => *session,
             SpawnOwnership::Terminal(owner) => s.session_of_terminal_owner(owner)?,
         };
+        // libghostty has no zero-dimension grid.
+        let dims = initial_size.map_or_else(
+            || s.spawn_dims(session),
+            |(cols, rows)| (cols.max(1), rows.max(1)),
+        );
         let on_exit = exit_policy_for(s, true, attribution);
         let actor = spawn_actor(s, attribution);
         let (_, terminal) = s
@@ -154,7 +156,7 @@ pub(crate) fn spawn_pane_with_pty_and_colors(
         }
         let wire = register_pty_command(s, terminal, &mut cmd);
         set_agent_session(s, wire, agent_session);
-        Some(terminal)
+        Some((terminal, dims))
     }) else {
         return Ok(None);
     };

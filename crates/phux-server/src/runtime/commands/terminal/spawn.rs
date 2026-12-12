@@ -24,7 +24,8 @@ fn live_session_probe(
 }
 
 /// The grid a pane is built at when its real geometry arrives later (an
-/// attaching viewport, or a spawn without `SPAWN_RESOURCE.initial_size`).
+/// attaching viewport, or a spawn without `SPAWN_RESOURCE.initial_size` into
+/// a session no view shows).
 pub(crate) const DEFAULT_SPAWN_DIMS: (u16, u16) = crate::state::HEADLESS_TERMINAL_DIMS;
 
 /// Journal a pane's `pane_spawned` in the lock that registers its

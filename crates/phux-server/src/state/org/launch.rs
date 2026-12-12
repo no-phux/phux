@@ -10,7 +10,7 @@ pub(crate) fn execute_terminal(
     spec: &phux_core::TerminalLaunch,
     root_token: &CancellationToken,
 ) -> Result<(), String> {
-    let (scrollback, cmd) = state.with_mut(|s| {
+    let (scrollback, cmd, dims) = state.with_mut(|s| {
         let cmd = s
             .config()
             .attach_create_seeds_pty
@@ -23,7 +23,16 @@ pub(crate) fn execute_terminal(
         );
         terminal::notify_mode::install(s, &wire, spec);
         terminal::parent::install(s, &wire, spec);
-        (s.config().scrollback, cmd)
+        let dims = s
+            .registry()
+            .session_of(resource)
+            .map_or(crate::state::HEADLESS_TERMINAL_DIMS, |session| {
+                s.spawn_dims(session)
+            });
+        if let Some(pane) = s.registry_mut().terminal_mut(resource) {
+            pane.dims = dims;
+        }
+        (s.config().scrollback, cmd, dims)
     });
     let cmd = cmd.map(|mut cmd| {
         state.with_mut(|s| {
@@ -36,7 +45,7 @@ pub(crate) fn execute_terminal(
         resource,
         activation,
         cmd,
-        crate::runtime::commands::terminal::DEFAULT_SPAWN_DIMS,
+        dims,
         scrollback,
         root_token,
         None,
