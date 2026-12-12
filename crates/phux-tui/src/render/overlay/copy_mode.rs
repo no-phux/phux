@@ -25,7 +25,7 @@ pub(in crate::render::overlay) use click::ClickRecord;
 pub(crate) use keys::set_copy_mode_keys;
 use search::SearchState;
 pub(crate) use search::{CopySearchRequest, CopySearchResult, CopySearchView};
-pub(crate) use vi::CopyMotionRequest;
+pub(crate) use vi::{CopyMotion, CopyMotionRequest};
 
 const WHEEL_SCROLL_LINES: isize = 3;
 
@@ -112,6 +112,10 @@ pub(crate) struct CopyModeOverlay {
     /// The full-screen row on viewport row 0, as the dispatcher last
     /// reported it; `None` until it has.
     screen_top: Option<u32>,
+    /// What the next key or viewport report completes.
+    pending: Option<vi::Pending>,
+    /// `copy-mode-stay`: `y` copies without leaving.
+    stay_after_yank: bool,
 }
 
 impl CopyModeOverlay {
@@ -137,6 +141,8 @@ impl CopyModeOverlay {
             click_grab: None,
             selecting: false,
             screen_top: None,
+            pending: None,
+            stay_after_yank: keys::stay_after_yank(),
         }
     }
 
@@ -319,11 +325,6 @@ impl CopyModeOverlay {
 }
 
 impl CopyModeOverlay {
-    /// Adopt the column a [`OverlayCommand::Motion`] resolved to.
-    pub(super) fn apply_copy_motion(&mut self, col: u16) {
-        self.place_cursor(self.cursor_row, col, false);
-    }
-
     /// Learn the full-screen row now on the pane's viewport row 0.
     pub(super) fn set_copy_viewport_top(&mut self, screen_top: u32) {
         self.viewport_top_changed(screen_top);
