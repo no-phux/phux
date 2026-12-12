@@ -56,6 +56,33 @@ fn names(fixture: &Fixture) -> Vec<String> {
 }
 
 #[test]
+fn finalization_recovers_when_home_stalls_after_the_app_sealed() {
+    let mut stalled = false;
+    let mut fixture = Fixture::cooperative(move |argv, app| {
+        let reply = app(argv);
+        if springboard(argv) && !stalled {
+            stalled = true;
+            return Reply::Stall;
+        }
+        reply
+    });
+    let path = fixture
+        .documents()
+        .join("rune-connection-diagnostics.jsonl");
+    fs::write(path, trace(true)).unwrap();
+    fixture.lane.cleanup().unwrap();
+    let calls = fixture.simctl();
+    assert_eq!(calls[0], calls[1]);
+    assert_eq!(calls[1][2], "com.apple.springboard");
+    let receipt = read(&fixture.out("connection-diagnostics.json"));
+    assert_eq!(receipt["files"][0]["status"], "retained");
+    assert_eq!(
+        read(&fixture.out("command-001.timing.json"))["succeeded"],
+        false
+    );
+}
+
+#[test]
 fn report_collection_copies_evidence_and_checks_process_after_dwell() {
     let mut fixture = plain();
     publish(&fixture.documents(), MARKER);
