@@ -146,6 +146,9 @@ impl super::super::SessionLoop {
         if outcome.chrome_dirty {
             self.note_chrome_change(repaint);
         }
+        if outcome.panes_dirty && !self.overlays.is_active() {
+            repaint.raise_panes();
+        }
         if !outcome.notices.is_empty() {
             self.apply_notices(std::mem::take(&mut outcome.notices), repaint);
         }

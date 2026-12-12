@@ -202,7 +202,7 @@ impl ServerState {
         }
     }
 
-    fn terminal_viewport_clients(
+    pub(super) fn terminal_viewport_clients(
         &self,
         terminal: ResourceId,
     ) -> impl Iterator<Item = &super::AttachedClient> {
@@ -283,6 +283,8 @@ impl ServerState {
                 .is_some_and(|engine| engine.resize((cols, rows), cell_px));
             if resized && let Some(pane) = self.registry_mut().terminal_mut(terminal) {
                 pane.dims = (cols, rows);
+                let sizer = self.viewport_sizer(terminal, (cols, rows));
+                self.note_sized_by(terminal, sizer);
             }
         }
     }

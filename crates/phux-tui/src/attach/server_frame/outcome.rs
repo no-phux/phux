@@ -135,6 +135,8 @@ pub(in crate::attach) struct FrameOutcome {
     /// Repaint the chrome though no grid changed: a lease/lifecycle/attention
     /// event, or applied bytes that moved the pane's OSC title.
     pub(in crate::attach) chrome_dirty: bool,
+    /// Redraw the visible panes in place: a letterbox note changed.
+    pub(in crate::attach) panes_dirty: bool,
     /// A `phux.agent/v1` record changed.
     pub(in crate::attach) agent_meta_changed: bool,
     /// The Terminal a local agent record applied to, even when identical, for

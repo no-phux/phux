@@ -31,6 +31,7 @@ use crate::render::chrome::status_bar::NoticeSeverity;
 mod closes;
 mod floating;
 mod history;
+mod metadata;
 mod refused_opens;
 mod splits;
 
@@ -770,25 +771,6 @@ fn shared_window_identity_preserves_focus_on_reorder_and_empty_is_authoritative(
         h.mirror.panes.len(),
         2,
         "presentation removal retains durable replicas"
-    );
-}
-
-/// A `phux.agent/v1` push for a pane outside our workspace is a peer's, even
-/// with a mirror slot; folding it locally would be evicted on the next sweep.
-#[test]
-fn a_foreign_agent_record_push_stays_out_of_the_local_index() {
-    use phux_protocol::wire::frame::RESOURCE_AGENT_KEY;
-    let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1), &tid(77)]);
-    let record = br#"{"name":"claude","kind":"claude","state":"blocked"}"#.to_vec();
-    let outcome = h.send(meta_changed(
-        Scope::Resource(tid(77)),
-        RESOURCE_AGENT_KEY,
-        Some(record),
-    ));
-    assert!(!outcome.agent_meta_changed);
-    assert_eq!(
-        outcome.foreign_agent.as_ref().map(|(id, _)| id.clone()),
-        Some(tid(77))
     );
 }
 

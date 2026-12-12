@@ -48,6 +48,9 @@ pub struct ResourceDetails {
     /// The `phux.controller/v1` record: the connection that last typed into
     /// the Terminal. `None` when none has, or it has since closed.
     pub controller: Option<Value>,
+    /// The `phux.sized-by/v1` record: the connection whose view last sized
+    /// the Terminal. `None` when none has, or it has since closed.
+    pub sized_by: Option<Value>,
     /// The TCP ports the Terminal's process tree listens on
     /// (`phux.ports/v1`); `None` for another kind, or when the server has no
     /// answer (no sample yet, a platform it cannot ask, an older server).
@@ -82,6 +85,7 @@ impl ResourceDetails {
             "agent": self.agent,
             "program_status": self.program_status,
             "controller": self.controller,
+            "sized_by": self.sized_by,
             "ports": self.ports,
             "agent_session": info.agent.as_ref().map(|facet| json!({
                 "provider": facet.provider,
@@ -119,8 +123,10 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
     } else {
         None
     };
-    let (program_status, controller) = if is_terminal {
-        use phux_protocol::wire::frame::{RESOURCE_CONTROLLER_KEY, RESOURCE_PROGRAM_STATUS_KEY};
+    let (program_status, controller, sized_by) = if is_terminal {
+        use phux_protocol::wire::frame::{
+            RESOURCE_CONTROLLER_KEY, RESOURCE_PROGRAM_STATUS_KEY, RESOURCE_SIZED_BY_KEY,
+        };
         (
             read_json(
                 &mut conn,
@@ -138,9 +144,17 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
                 &mut unreachable,
             )
             .await?,
+            read_json(
+                &mut conn,
+                resource,
+                8,
+                RESOURCE_SIZED_BY_KEY,
+                &mut unreachable,
+            )
+            .await?,
         )
     } else {
-        (None, None)
+        (None, None, None)
     };
     let ports = if is_terminal {
         crate::ports::read_ports_on(&mut conn, resource, 7, &mut unreachable).await?
@@ -157,6 +171,7 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
         agent,
         program_status,
         controller,
+        sized_by,
         ports,
         unreachable,
     })
@@ -346,6 +361,9 @@ mod tests {
                 phux_protocol::wire::frame::RESOURCE_CONTROLLER_KEY => {
                     Some(br#"{"client":4,"remote":true}"#.to_vec())
                 }
+                phux_protocol::wire::frame::RESOURCE_SIZED_BY_KEY => {
+                    Some(br#"{"client":5,"platform":"ios"}"#.to_vec())
+                }
                 crate::ports::RESOURCE_PORTS_KEY => Some(
                     br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":43}]}"#
                         .to_vec(),
@@ -372,6 +390,7 @@ mod tests {
         assert_eq!(doc["notify"], "off");
         assert_eq!(doc["agent"]["name"], "reviewer");
         assert_eq!(doc["controller"]["remote"], true);
+        assert_eq!(doc["sized_by"]["platform"], "ios");
         assert_eq!(
             doc["ports"],
             json!([{"port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 43}])

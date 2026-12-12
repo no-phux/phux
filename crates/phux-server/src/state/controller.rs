@@ -38,6 +38,19 @@ impl ServerState {
         }
     }
 
+    /// `{ "client", "client_name" }` plus `"platform"` when `client`'s
+    /// `HELLO` reported one: who a server-owned record names.
+    pub(super) fn client_record(&self, client: ClientId) -> serde_json::Value {
+        let mut record = serde_json::json!({
+            "client": crate::runtime::wire_client(client).get(),
+            "client_name": self.client_name(client),
+        });
+        if let Some(platform) = self.clients.client_platforms.get(&client) {
+            record["platform"] = platform.as_str().into();
+        }
+        record
+    }
+
     /// `client` typed (a key or a paste) into the local `terminal`. Publishes
     /// the record only when the typing connection changed, so the per-key
     /// cost is one map lookup.
@@ -58,15 +71,9 @@ impl ServerState {
             AUTH_ROUTE_LOOPBACK_WEBTRANSPORT,
         ]
         .contains(&route);
-        let mut record = serde_json::json!({
-            "client": crate::runtime::wire_client(client).get(),
-            "client_name": self.client_name(client),
-            "route": route,
-            "remote": !local,
-        });
-        if let Some(platform) = self.clients.client_platforms.get(&client) {
-            record["platform"] = platform.as_str().into();
-        }
+        let mut record = self.client_record(client);
+        record["route"] = route.into();
+        record["remote"] = (!local).into();
         self.clients.controllers.insert(terminal.clone(), client);
         self.metadata_set(
             &Scope::Resource(terminal.clone()),
