@@ -35,6 +35,8 @@ final class QualificationOpenCode {
     private var sawQuestionReply = false
     private var firstSend: (frames: Int, time: Int64)?
     private var recordedFirstSendWarning = false
+    /// The authoritative token this actor's last successful type landed on.
+    private var pendingDraftToken: UInt64?
     /// First-send warning evidence stays sticky: every later stage record,
     /// including the launch pass's, carries it instead of erasing it.
     private var diagnostics = OpenCodeStage()
@@ -95,18 +97,21 @@ final class QualificationOpenCode {
                   try focusPrompt(surface, input) else { return }
             // The first prompt has no earlier words of this journey's, so a
             // populated field is someone else's draft and stops the journey.
-            try OpenCodeDraft.type(prompt, previous: nil, label: Self.fieldLabel,
-                                   into: input, confirmed: { false })
+            // Even this empty field is typed into only on the exact agent.
+            try typeDraft(prompt, previous: nil, input: input) {
+                onOriginalTimeline(surface)
+            }
             enter(.send)
         case .send:
-            guard seesReply(surface, "Live"), draftReady(input, prompt),
+            guard seesReply(surface, "Live"), pendingDraftReady(surface, input, prompt),
                   press(surface, "opencode-phone-send") else { return }
             firstSend = (frames, Self.wallMilliseconds())
             enter(.reply)
         case .reply:
             if !sawReply {
                 guard seesAction(surface, "opencode-open-terminal", "Open terminal"),
-                      seesReply(surface, QualificationEvidence.openCodeMarker + prompt) else {
+                      seesReply(surface, QualificationEvidence.openCodeMarker + prompt),
+                      onOriginalTimeline(surface) else {
                     recordFirstSendWarning(surface)
                     return
                 }
@@ -118,13 +123,12 @@ final class QualificationOpenCode {
             // A delivery Rune could not confirm puts this prompt back in the
             // field. Only the exact words this journey sent, on the exact
             // original timeline, may be cleared for the question.
-            try OpenCodeDraft.type(questionPrompt, previous: prompt, label: Self.fieldLabel,
-                                   into: input, confirmed: {
-                sawReply && QualificationOpenCodeView.timelinePane(surface) == agent
-            })
+            try typeDraft(questionPrompt, previous: prompt, input: input) {
+                sawReply && onOriginalTimeline(surface)
+            }
             enter(.questionSend)
         case .questionSend:
-            guard draftReady(input, questionPrompt),
+            guard pendingDraftReady(surface, input, questionPrompt),
                   press(surface, "opencode-phone-send") else { return }
             enter(.questionAwait)
         case .questionAwait:
@@ -162,19 +166,19 @@ final class QualificationOpenCode {
                 // wake the app.
                 guard element(surface, Self.optionKey) == nil,
                       element(surface, Self.submitKey) == nil,
-                      seesReply(surface, QualificationEvidence.openCodeQuestionReply) else {
+                      seesReply(surface, QualificationEvidence.openCodeQuestionReply),
+                      onOriginalTimeline(surface) else {
                     return
                 }
                 sawQuestionReply = true
             }
             guard try focusPrompt(surface, input) else { return }
-            try OpenCodeDraft.type(Self.stopPrompt, previous: questionPrompt,
-                                   label: Self.fieldLabel, into: input, confirmed: {
-                sawQuestionReply && QualificationOpenCodeView.timelinePane(surface) == agent
-            })
+            try typeDraft(Self.stopPrompt, previous: questionPrompt, input: input) {
+                sawQuestionReply && onOriginalTimeline(surface)
+            }
             enter(.stopSend)
         case .stopSend:
-            guard draftReady(input, Self.stopPrompt),
+            guard pendingDraftReady(surface, input, Self.stopPrompt),
                   press(surface, "opencode-phone-send") else { return }
             enter(.stopWait)
         case .stopWait:
@@ -289,6 +293,29 @@ final class QualificationOpenCode {
     private func draftReady(_ input: RuneInput, _ draft: String) -> Bool {
         input.context?.kind == "field" && input.context?.label == Self.fieldLabel
             && input.context?.text == draft
+    }
+
+    /// The visible timeline is exactly this journey's original agent.
+    private func onOriginalTimeline(_ surface: RuneView) -> Bool {
+        QualificationOpenCodeView.timelinePane(surface) == agent
+    }
+
+    /// Type the next prompt and remember the authoritative token it landed
+    /// on, for this send's exact pending-draft check.
+    private func typeDraft(_ draft: String, previous: String?, input: RuneInput,
+                           ready: () -> Bool) throws {
+        let owner = try OpenCodeDraft.type(draft, previous: previous,
+                                           label: Self.fieldLabel, into: input, ready: ready)
+        pendingDraftToken = owner.token
+    }
+
+    /// The exact draft this actor typed is still the pending prompt, in the
+    /// same token, wanted, not composing, on the original timeline.
+    private func pendingDraftReady(_ surface: RuneView, _ input: RuneInput,
+                                   _ draft: String) -> Bool {
+        guard let token = pendingDraftToken, let owner = input.draftOwner else { return false }
+        return draftReady(input, draft) && owner.token == token && owner.wanted
+            && !owner.composing && onOriginalTimeline(surface)
     }
 
     private func press(_ surface: RuneView, _ key: String) -> Bool {

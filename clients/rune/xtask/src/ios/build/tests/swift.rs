@@ -274,6 +274,26 @@ fn opencode_first_send_warning_survives_later_records() {
 }
 
 #[test]
+fn opencode_actor_binds_each_draft_and_send_to_the_original_timeline() {
+    if !darwin() {
+        return;
+    }
+    let actor = read(&sources().join("QualificationOpenCode.swift"))
+        .replace("import UIKit", "import Foundation");
+    let (head, checks) = (
+        include_str!("swift/opencode_draft_actor_head.swift"),
+        include_str!("swift/opencode_draft_actor_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{head}{actor}{checks}"));
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        20,
+    );
+}
+
+#[test]
 fn opencode_pending_draft_guard_stays_exact() {
     if !darwin() {
         return;

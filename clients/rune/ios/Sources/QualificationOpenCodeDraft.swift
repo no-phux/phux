@@ -21,6 +21,7 @@ enum OpenCodeDraft {
     enum Failure: Error, Equatable {
         case notFocused
         case composing
+        case notReady
         case unexpectedText
         case ownerChanged
         case notCleared
@@ -38,49 +39,63 @@ enum OpenCodeDraft {
     }
 
     /// Type `next` into `label`'s field. `previous` is the prompt this
-    /// journey sent immediately before; `confirmed` proves on the exact
-    /// original resource that its reply arrived.
+    /// journey sent immediately before; `ready` proves, at every mutation,
+    /// that the actor is on the exact original timeline and that the prior
+    /// reply needed to remove its own restored words has arrived.
+    @discardableResult
     static func type(_ next: String, previous: String?, label: String,
-                     into field: Field, confirmed: () -> Bool) throws {
+                     into field: Field, ready: () -> Bool) throws -> Owner {
         guard let start = qualified(field.draftOwner, label) else {
             throw Failure.notFocused
         }
         guard !start.composing else { throw Failure.composing }
+        try bind(field, start, ready)
         let held = field.draftText ?? ""
         guard field.draftOwner == start else { throw Failure.ownerChanged }
         if !held.isEmpty {
-            try clear(held, previous: previous, field: field, start: start,
-                      confirmed: confirmed)
+            try clear(held, previous: previous, field: field, start: start, ready: ready)
         }
-        try insert(next, field: field, start: start)
+        return try insert(next, field: field, start: start, ready: ready)
+    }
+
+    /// Both the actor's stage/resource and the input's owner must hold right
+    /// before every real mutation: reading readiness may itself change them.
+    private static func bind(_ field: Field, _ start: Owner, _ ready: () -> Bool) throws {
+        guard ready() else { throw Failure.notReady }
+        guard field.draftOwner == start else { throw Failure.ownerChanged }
     }
 
     /// Remove only the exact prior prompt, with one selection and one
-    /// deletion, while the same qualified owner holds throughout.
+    /// deletion, while the same qualified owner and original timeline hold
+    /// immediately before each mutation.
     private static func clear(_ held: String, previous: String?, field: Field,
-                              start: Owner, confirmed: () -> Bool) throws {
-        guard let previous, !previous.isEmpty, held == previous, confirmed() else {
+                              start: Owner, ready: () -> Bool) throws {
+        guard let previous, !previous.isEmpty, held == previous else {
             throw Failure.unexpectedText
         }
+        try bind(field, start, ready)
+        guard field.draftText == previous else { throw Failure.unexpectedText }
         field.draftSelectAll()
         guard field.draftOwner == start else { throw Failure.ownerChanged }
+        guard field.draftText == previous else { throw Failure.unexpectedText }
+        try bind(field, start, ready)
         guard field.draftText == previous else { throw Failure.unexpectedText }
         field.draftDeleteBackward()
         guard field.draftOwner == start else { throw Failure.ownerChanged }
         guard (field.draftText ?? "").isEmpty else { throw Failure.notCleared }
-        guard confirmed() else { throw Failure.notFocused }
     }
 
     /// Type into the now-empty field and require the authoritative document
     /// to be exactly the new draft.
-    private static func insert(_ next: String, field: Field, start: Owner) throws {
-        guard field.draftOwner == start, (field.draftText ?? "").isEmpty else {
-            throw Failure.ownerChanged
-        }
+    private static func insert(_ next: String, field: Field, start: Owner,
+                               ready: () -> Bool) throws -> Owner {
+        try bind(field, start, ready)
+        guard (field.draftText ?? "").isEmpty else { throw Failure.ownerChanged }
         field.draftInsert(next)
-        guard field.draftOwner == start, field.draftText == next else {
+        guard let typed = field.draftOwner, typed == start, field.draftText == next else {
             throw Failure.notInserted
         }
+        return typed
     }
 
     private static func qualified(_ owner: Owner?, _ label: String) -> Owner? {
@@ -95,6 +110,7 @@ extension OpenCodeDraft.Failure: LocalizedError {
         switch self {
         case .notFocused: "The OpenCode prompt is not the focused field."
         case .composing: "The OpenCode prompt is composing text or dictating."
+        case .notReady: "The OpenCode timeline is not the original agent ready for this step."
         case .unexpectedText: "The OpenCode prompt holds words this journey did not just send."
         case .ownerChanged: "The OpenCode prompt changed owner during the draft correction."
         case .notCleared: "Clearing the journey's restored prompt left text behind."
