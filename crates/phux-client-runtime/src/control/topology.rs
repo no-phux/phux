@@ -14,6 +14,7 @@ use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 use super::organization::OrganizationReplica;
 use crate::project_identity::{self, SessionProject};
 
+mod index;
 mod listings;
 mod resource;
 pub(super) use listings::{Listings, View};
@@ -196,6 +197,7 @@ impl Topology {
     /// Project a wire snapshot.
     #[must_use]
     pub fn from_snapshot(snapshot: &SessionSnapshot) -> Self {
+        let index = index::sessions(snapshot);
         let sessions = snapshot
             .sessions
             .iter()
@@ -209,14 +211,7 @@ impl Topology {
                 touched: session.touched,
                 lifetime: session.lifetime,
                 revision: None,
-                members: u32::try_from(
-                    snapshot
-                        .resources
-                        .iter()
-                        .filter(|info| session_of(snapshot, info) == Some(session.id))
-                        .count(),
-                )
-                .unwrap_or(u32::MAX),
+                members: index[&session.id].1,
                 arrangement: None,
                 awaiting_organization: false,
                 project: project_identity::of_session(session),
@@ -226,14 +221,11 @@ impl Topology {
         let panes = terminal_resources(snapshot)
             .map(|pane| {
                 let session_id = session_of(snapshot, pane);
-                let session = snapshot
-                    .sessions
-                    .iter()
-                    .find(|session| Some(session.id) == session_id);
+                let session = session_id.and_then(|id| index.get(&id));
                 PaneDescriptor {
                     terminal_id: pane.id.clone(),
                     session_id: session_id.map_or(0, SessionId::get),
-                    session_name: session.map_or_else(String::new, |s| s.name.clone()),
+                    session_name: session.map_or_default(|(name, _)| (*name).to_owned()),
                     cols: pane.cols,
                     rows: pane.rows,
                     // The user-set title, else the program's: a list names a
