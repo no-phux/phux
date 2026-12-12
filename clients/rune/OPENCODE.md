@@ -1,21 +1,12 @@
 # OpenCode timeline
 
-The ordinary Rune desktop and phone graphs link `opencode-view`, which draws
-an existing eligible OpenCode agent session as OpenCode's own timeline, using
-`session-view` from
-[opencode-rune](https://github.com/anomalyco/opencode-rune) (MIT) on the
-window's palette. The `[labs] opencode-timeline` lab is off by default. With
-it on, an `AgentSession` whose provider is
-`opencode` and that names its native session is listed beside its terminal,
-and its pane shows the timeline. When the phux server hands that pane the
-session's endpoint, it also has OpenCode's composer and its permission and
-question docks; otherwise it is read-only. With the lab off, nothing changes.
-This packaging slice sets up existing eligible sessions only: it adds no New
-or Resume entry points, and linking the graph is not proof that the writable
-phone journey works.
+Choose **Enable OpenCode** in the desktop sidebar or in **Sessions** on
+phone to [open an existing conversation](#opening-a-timeline). If you
+don't see it on phone, search Sessions for `OpenCode` to get setup help.
+Rune lists conversations reported by the connected phux server. It doesn't
+start a new agent or browse archived OpenCode sessions.
 
-The rest of this page describes the timeline. In the phone form, open a
-conversation from Sessions. **Open terminal** returns to the original pane.
+On phone, **Open terminal** returns to the original pane.
 When the view is authorized to write, **Send** and **Stop** go to OpenCode,
 not the terminal. On phone, Return adds a line, and **Done** lowers the
 keyboard without sending. Finish choosing marked text before sending.
@@ -27,17 +18,19 @@ See
 [Native OpenCode sessions](./OPENCODE_NATIVE.md) for the desktop and iOS
 integration milestones and what proves each one.
 
-The `opencode-view` Cargo feature (in the shipping graph; lab-gated) links
-`session-view` and `opencode-kit` from opencode-rune at the commit `Cargo.toml`
+The `opencode-view` Cargo feature ships on desktop and phone. It links
+`session-view` and `opencode-kit` from
+[opencode-rune](https://github.com/anomalyco/opencode-rune) (MIT) at the commit `Cargo.toml`
 pins. `Desk` implements session-view's `TimelineHost`
 (`src/features/opencode/host.rs`), and the timeline paints with a `phux` theme
 registered from the window's tokens, again whenever their version moves
 (`theme.rs`). With `[labs] opencode-timeline` on, an `AgentSession` whose
 provider is `opencode` and that has a native id is addressable. Its pane is
 drawn without a terminal view, so nothing typed or pasted reaches a
-terminal from it. With the lab off, every call in
-`features/opencode` answers as before (`off.rs` in a
-`--no-default-features` build).
+terminal from it. The composer and request docks require an authorized
+endpoint; otherwise the view is read-only. With the lab unset, Rune offers
+setup but doesn't open a timeline until you enable it. Builds without
+`opencode-view` use `off.rs` and have neither the shortcut nor the timeline.
 
 ```sh
 (cd clients/rune && env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
@@ -56,9 +49,10 @@ Searching for `OpenCode` alone also shows how to enable the timeline or
 connect the companion if no conversation has been reported yet.
 You can return to the terminal at any time.
 
-The timeline stays off until you enable it. Turning it off explicitly in
-**Settings → Labs → OpenCode timeline** also hides the shortcut. Turn it
-back on there to restore it.
+`[labs] opencode-timeline` defaults to off. Setting it explicitly to `false`
+or turning it off in **Settings → Labs → OpenCode timeline** hides the
+shortcut. Searching for `OpenCode` on phone then points you back to that
+setting rather than changing it.
 
 - **Existing OpenCode TUI:** Run it inside a Phux pane with the
   [`@phux/opencode`](../../integrations/opencode-v2/README.md) terminal
