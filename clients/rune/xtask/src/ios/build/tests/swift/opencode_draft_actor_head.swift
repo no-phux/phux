@@ -91,6 +91,7 @@ final class RuneInput {
     var context: InputContext?
     var markedTextRange: AnyObject?
     var textInputMode: TextInputMode?
+    var refusesInsert = false
     private(set) var calls: [String] = []
     private var selected = false
 
@@ -107,7 +108,7 @@ final class RuneInput {
 
     func insertText(_ value: String) {
         calls.append("insert:\(value)")
-        context?.text = value
+        if !refusesInsert { context?.text = value }
     }
 }
 

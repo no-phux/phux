@@ -133,9 +133,10 @@ try reply.journey.observe(surface: reply.surface, input: reply.input)
 precondition(reply.surface.taps == ["opencode-phone-send"])
 precondition(reply.journey.stepForCheck == "questionAwait")
 
-// The question dock legitimately retires the token. The dock, Submit and the
-// answered reply must all bind to the original timeline, and the stop draft
-// must capture the fresh token that typing actually landed on.
+// The question dock legitimately retires the token and the answered reply is
+// latched on the original timeline; the stop draft must capture the fresh
+// token that typing actually landed on. Dock/Submit identity is pre-existing
+// and is not changed by this recovery contract.
 reply.input.context = InputContext(token: 9, revision: 2, kind: "field",
                                    label: "OpenCode prompt", text: "", wanted: true)
 reply.surface.reader.elements = [actorElement("prompt", role: "text-input"),

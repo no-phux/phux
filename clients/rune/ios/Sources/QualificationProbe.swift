@@ -190,23 +190,8 @@ final class QualificationProbe {
 
     func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
         guard didPresent else { return }
-        if let journey = openCodeResumeJourney {
-            guard let surface else { return }
-            do { try journey.observe(surface: surface) }
-            catch {
-                failure(error.localizedDescription)
-                try? write(["schema": 1, "error": error.localizedDescription],
-                           name: "rune-opencode-resume.json")
-            }
-            return
-        }
-        if let journey = openCodeJourney {
-            guard let surface else { return }
-            do { try journey.observe(surface: surface, input: input) }
-            catch {
-                failure(error.localizedDescription)
-                try? write(["schema": 1, "error": error.localizedDescription], name: "rune-opencode.json")
-            }
+        if openCodeResumeJourney != nil || openCodeJourney != nil {
+            observeOpenCodeJourney(input: input)
             return
         }
         try recordResumedFrame(bridge, input: input)
@@ -244,6 +229,32 @@ final class QualificationProbe {
                 marker: marker, didPresent: didPresent, write: { try self.write($0, name: $1) })
         }
         if progress.finished { recordProbe(report, input: input, afterAction: true) }
+    }
+
+    /// One OpenCode journey frame. A thrown guard is terminal: the failure
+    /// state must stop the next presented frame from typing or sending again.
+    /// The direct and relaunch passes are mutually exclusive and keep their
+    /// own receipts; neither falls through into the terminal proof.
+    private func observeOpenCodeJourney(input: RuneInput) {
+        if let journey = openCodeResumeJourney {
+            guard !progress.finished, let surface else { return }
+            do { try journey.observe(surface: surface) }
+            catch {
+                failure(error.localizedDescription)
+                try? write(["schema": 1, "error": error.localizedDescription],
+                           name: "rune-opencode-resume.json")
+            }
+            return
+        }
+        if let journey = openCodeJourney {
+            guard !progress.finished, let surface else { return }
+            do { try journey.observe(surface: surface, input: input) }
+            catch {
+                failure(error.localizedDescription)
+                try? write(["schema": 1, "error": error.localizedDescription],
+                           name: "rune-opencode.json")
+            }
+        }
     }
 
     private func recordResumedFrame(_ bridge: NativeBridge, input: RuneInput) throws {

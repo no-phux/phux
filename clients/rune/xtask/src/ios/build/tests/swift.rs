@@ -60,6 +60,25 @@ fn members(source: &str, signatures: &[&str]) -> String {
         .join("\n")
 }
 
+/// One shipped top-level declaration, signature through its closing brace.
+fn block(source: &str, signature: &str) -> String {
+    let start = source.find(signature).expect(signature);
+    let mut depth = 0usize;
+    for (offset, ch) in source[start..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return source[start..start + offset + 1].to_owned();
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unterminated {signature}");
+}
+
 /// One shipped declaration line, so its exact parameter labels are compiled.
 fn declaration(source: &str, needle: &str) -> String {
     source
@@ -286,6 +305,43 @@ fn opencode_actor_binds_each_draft_and_send_to_the_original_timeline() {
     );
     let (_dir, root) = temporary();
     let main = main_swift(&root, &format!("{head}{actor}{checks}"));
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        20,
+    );
+}
+
+#[test]
+fn opencode_probe_honors_one_terminal_guard_failure() {
+    if !darwin() {
+        return;
+    }
+    let probe = read(&sources().join("QualificationProbe.swift"));
+    let actor = read(&sources().join("QualificationOpenCode.swift"))
+        .replace("import UIKit", "import Foundation");
+    let progress = block(
+        &read(&sources().join("QualificationEvidence.swift")),
+        "struct QualificationProgress {",
+    );
+    let methods = members(
+        &probe,
+        &[
+            "func failure(_ message: String)",
+            "private func observeOpenCodeJourney(input: RuneInput)",
+        ],
+    );
+    let (head, dispatch, actor_checks, checks) = (
+        include_str!("swift/opencode_draft_actor_head.swift"),
+        include_str!("swift/opencode_draft_dispatch_head.swift"),
+        include_str!("swift/opencode_draft_actor_checks.swift"),
+        include_str!("swift/opencode_draft_dispatch_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(
+        &root,
+        &format!("{head}{actor}{dispatch}{progress}\n{methods}\n}}\n{actor_checks}{checks}"),
+    );
     execute(
         &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
         Some(&apple_environment().unwrap()),
