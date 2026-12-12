@@ -204,10 +204,12 @@ impl Drop for ViewGuard {
 
 /// Unregisters a temporary front-window entry when the test leaves, even on
 /// panic.
+#[cfg(target_os = "macos")]
 pub(super) struct OtherWindowGuard {
     desk: Option<Desk>,
 }
 
+#[cfg(target_os = "macos")]
 impl OtherWindowGuard {
     pub(super) fn registered() -> Self {
         let app = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
@@ -218,6 +220,7 @@ impl OtherWindowGuard {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Drop for OtherWindowGuard {
     fn drop(&mut self) {
         if let Some(mut desk) = self.desk.take() {
