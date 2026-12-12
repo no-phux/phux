@@ -29,7 +29,13 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         || reaching(desk).map(str::to_owned),
         |session| Some(place_detail(desk, session)),
     );
+    // A terminal can arrive before either its title or session. Use the
+    // same two lines as before the first frame, rather than promoting
+    // "Connecting… · computer" to one large, easily clipped title.
     let detail = match (detail, native_machine(desk)) {
+        (detail, Some(machine)) if session.is_none() && title.trim().is_empty() => {
+            return (machine.to_owned(), detail, false);
+        }
         (Some(detail), Some(machine)) => Some(format!("{detail} · {machine}")),
         (detail, _) => detail,
     };

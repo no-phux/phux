@@ -58,3 +58,26 @@ fn with_no_session_the_bar_invents_none() {
     let place = crate::ui::element(&rt, "phone-place");
     assert_eq!(place.label.as_deref(), Some("Connections"));
 }
+
+#[test]
+fn an_untitled_native_terminal_keeps_the_computer_and_progress_on_separate_lines() {
+    let (_client, mut rt) = crate::test_support::input_fixture_showing("❯ ");
+    rt.set_viewport((320.0, 340.0), 2.0);
+    rt.update(|d, tx| {
+        d.phone = Some(crate::desk::phone::Phone::default());
+        d.native = Some(crate::mobile::Platform::test());
+        d.set_accessibility(true, "UICTContentSizeCategoryAccessibilityXXXL");
+        tx.instant();
+    });
+    crate::test_support::drive::settle_ticks(&mut rt);
+    let lines = place_lines(&rt);
+    let machine = rt.state.machines.label();
+    assert!(
+        lines.contains(&format!("phone-place-title-{machine}")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"phone-place-detail-Connecting…".to_owned()),
+        "{lines:?}"
+    );
+}

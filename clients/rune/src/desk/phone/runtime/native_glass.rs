@@ -77,12 +77,12 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
     // its line names the computer; no pill row takes the terminal's.
     assert!(element(&rt, "phone-place").label.is_some());
     let machine = rt.state.machines.label().to_owned();
-    let suffix = format!(" · {machine}");
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.text.as_deref().is_some_and(|t| t.ends_with(&suffix))),
-        "the title's line names {machine}"
+    assert_eq!(
+        element(&rt, &format!("phone-place-title-{machine}"))
+            .text
+            .as_deref(),
+        Some(machine.as_str()),
+        "the untitled terminal names its computer above the connection state"
     );
     assert!(rt.find("phone-connection").is_none());
 }
