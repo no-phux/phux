@@ -305,3 +305,51 @@ fn admitted_relaunch_retains_the_exact_recipe_without_retranslation() {
         });
     });
 }
+
+/// A placed create (`phux spawn --target`) starts at the size of the view
+/// in use, not 80x24 (#2964). A tile-sizing view votes no viewport, so the
+/// largest tile it sized stands in, even against a later attach.
+#[test]
+fn an_immediate_create_takes_the_size_of_the_view_in_use() {
+    use phux_protocol::wire::frame::{LaunchMode, ViewportInfo};
+
+    run(async {
+        let state = crate::runtime::apps::terminal::test_support::terminal_state();
+        let root = CancellationToken::new();
+        let (desk, phone) = (ClientId(11), ClientId(12));
+        let session = state.with_mut(|s| {
+            let (session, seed) = s.seed_session("work");
+            let tab = s.add_pane_to_session(session)?;
+            for (client, viewport) in [(desk, (0, 0)), (phone, (60, 20))] {
+                s.clients_mut()
+                    .set_peer_identity(client, crate::runtime::test_support::owner_peer());
+                let (out, _) = tokio::sync::mpsc::channel(8);
+                assert!(s.attach_default_caps(client, "work", out).is_ok());
+                s.set_client_viewport(client, ViewportInfo::new(viewport.0, viewport.1));
+            }
+            s.note_explicit_size(desk, seed, (89, 48), None);
+            s.note_explicit_size(desk, tab, (180, 48), None);
+            assert!(!s.note_client_activity(desk), "`smallest` refits nothing");
+            ow::session_key(s.registry().session_key(session)?)
+        });
+        let Some(session) = session else {
+            panic!("a seeded session")
+        };
+        let create = Command::ResourceCreate {
+            placement: None,
+            operation: op(1),
+            session,
+            kind: phux_protocol::ids::ResourceKind::Terminal,
+            launch: Some(Box::new(LaunchSpec::new(vec!["sh".to_owned()]))),
+            name: None,
+            on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
+            launch_mode: LaunchMode::Immediate,
+        };
+        let resource = committed(handle(&state, CLIENT, create, &root)).resource;
+        let dims = state.with(|s| {
+            let key = phux_core::ResourceKey::from_bytes(*resource?.as_bytes());
+            Some(s.registry().terminal(s.registry().resource_id(&key)?)?.dims)
+        });
+        assert_eq!(dims, Some((180, 48)), "the desk was used last");
+    });
+}
