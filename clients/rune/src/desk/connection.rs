@@ -16,7 +16,7 @@ use phux_client_runtime::{Client, ViewId};
 use phux_protocol::ids::{ArrangementKey, OperationId, ResourceId, SessionKey};
 
 use super::{
-    Fitted, Painted, Placement, Shown, SplitPath, agent_forward, copy_mode, events, find,
+    Desk, Fitted, Painted, Placement, Shown, SplitPath, agent_forward, copy_mode, events, find,
     local_forward, mouse, palette, popup, quick, reorder, resources, screenshot, splits, tabs,
 };
 
@@ -365,5 +365,27 @@ impl CallbackFence {
                                 == self.server.as_deref()
                     })
             })
+    }
+}
+
+impl Desk {
+    /// Whether `client` is this window's current runtime client. A callback
+    /// that outlived its connection answers only for the client it came from.
+    #[cfg(feature = "opencode-view")]
+    pub(crate) fn connection_owns_client(&self, client: &Client) -> bool {
+        self.connection.owns_client(client)
+    }
+
+    /// The connection epoch that qualified the window's cached topology.
+    #[cfg(feature = "opencode-view")]
+    pub(crate) const fn connection_epoch(&self) -> u64 {
+        self.connection.view_epoch
+    }
+
+    /// The latest explicit view choice: where the person asked the window to
+    /// go, as distinct from what a server later lists there.
+    #[cfg(feature = "opencode-view")]
+    pub(crate) const fn view_choice(&self) -> u64 {
+        self.connection.view_choice
     }
 }

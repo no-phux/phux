@@ -2,8 +2,10 @@
 
 use phux_client_runtime::control::{ControlOptions, ControlPlane, Event};
 use phux_protocol::caps::ServerFeatureExt;
+use phux_protocol::ids::SessionKey;
 use phux_protocol::native_agent::{
-    MAX_NATIVE_PENDING, NativeCommandResult, NativeDisposition, NativeIntent, NativeRequest,
+    MAX_NATIVE_PENDING, NativeCommandResult, NativeDisposition, NativeIntegration,
+    NativeIntegrationCatalog, NativeIntent, NativeRequest, SpawnedNativeAgent,
 };
 use phux_protocol::wire::frame::{
     AgentEvent, Command, CommandResult, CommandValue, ErrorCode, FrameKind,
@@ -266,6 +268,263 @@ fn unsupported_is_refused_and_unreadable_or_newer_codes_are_unknown() {
                 disposition, ..
             }] if *disposition == expected),
             "{code:?}"
+        );
+    }
+}
+
+/// A connection with `NativeAgentLaunch` and the runtime's own lifecycle, so
+/// a successful launch's graph read is queued as production does it. The
+/// handshake's own graph read is answered here, so the next one is the
+/// launch's.
+fn launch_connected() -> ControlPlane {
+    let mut plane = embedded::opened(
+        ControlOptions::default(),
+        super::hello_ok_ext(&[ServerFeatureExt::NativeAgentLaunch]),
+    );
+    let frames: Vec<FrameKind> = plane
+        .take_outbound()
+        .iter()
+        .map(|bytes| embedded::decode(bytes))
+        .collect();
+    if let Some(request_id) = super::state_read(&frames) {
+        plane
+            .feed(phux_wire_fixtures::command_value(
+                request_id,
+                CommandValue::State(embedded::snapshot()),
+            ))
+            .expect("the handshake's graph read");
+    }
+    plane.take_events();
+    plane.take_outbound();
+    plane
+}
+
+const KEY: [u8; 16] = [7; 16];
+
+const fn session() -> SessionKey {
+    SessionKey::new(KEY).expect("nonzero session key")
+}
+
+/// The next native request, skipping the lifecycle frames a handshake and
+/// graph read queue.
+fn native_request(plane: &mut ControlPlane) -> (u32, NativeRequest) {
+    for bytes in plane.take_outbound() {
+        if let FrameKind::Command {
+            request_id,
+            command: Command::NativeAgent { request },
+        } = embedded::decode(&bytes)
+        {
+            return (request_id, request.into_request());
+        }
+    }
+    panic!("no native request was sent");
+}
+
+fn state_reads(plane: &mut ControlPlane) -> usize {
+    let frames: Vec<FrameKind> = plane
+        .take_outbound()
+        .iter()
+        .map(|b| embedded::decode(b))
+        .collect();
+    super::state_read(&frames).into_iter().count()
+}
+
+fn catalog_reply(request_id: u32) -> FrameKind {
+    let catalog = NativeIntegrationCatalog {
+        integrations: vec![NativeIntegration {
+            integration: "opencode".into(),
+            display_name: Some("OpenCode".into()),
+            native_available: true,
+            native_detail: None,
+            auth_command: None,
+        }],
+    };
+    FrameKind::CommandResult {
+        request_id,
+        result: CommandResult::OkWith(CommandValue::Json(serde_json::to_string(&catalog).unwrap())),
+    }
+}
+
+fn launched() -> SpawnedNativeAgent {
+    SpawnedNativeAgent {
+        parent: ResourceId::local(30),
+        agent: ResourceId::local(31),
+        activation: "activation-launch".into(),
+    }
+}
+
+#[test]
+fn catalog_and_launch_require_the_native_launch_capability() {
+    let mut plane = connected();
+    assert_eq!(plane.list_native_integrations(), None);
+    assert_eq!(
+        plane.launch_native_integration("opencode", session(), "/work"),
+        None
+    );
+    assert!(plane.take_outbound().is_empty(), "no bit, no request");
+}
+
+#[test]
+fn lists_integrations_and_surfaces_the_catalog_reply_losslessly() {
+    let mut plane = launch_connected();
+    let request_id = plane.list_native_integrations().expect("a catalog request");
+    let (sent_id, request) = native_request(&mut plane);
+    assert_eq!(sent_id, request_id);
+    assert_eq!(request, NativeRequest::ListIntegrations {});
+    plane.feed(catalog_reply(request_id)).unwrap();
+    let events = plane.take_events();
+    assert_eq!(events.len(), 1);
+    assert!(matches!(&events[0], Event::CommandResult {
+        request_id: id,
+        result: CommandResult::OkWith(CommandValue::Json(json)),
+    } if *id == request_id && json.contains("native_available")));
+    assert!(events[0].is_lossless());
+}
+
+#[test]
+fn launches_the_exact_integration_session_and_cwd_then_reads_the_graph() {
+    let mut plane = launch_connected();
+    let request_id = plane
+        .launch_native_integration("opencode", session(), "/work/project")
+        .expect("a launch request");
+    let (sent_id, request) = native_request(&mut plane);
+    assert_eq!(sent_id, request_id);
+    assert_eq!(
+        request,
+        NativeRequest::LaunchIntegration {
+            integration: "opencode".into(),
+            session: session(),
+            cwd: "/work/project".into(),
+        }
+    );
+    let receipt = launched();
+    plane
+        .feed(FrameKind::CommandResult {
+            request_id,
+            result: CommandResult::OkWith(CommandValue::Json(
+                serde_json::to_string(&receipt).unwrap(),
+            )),
+        })
+        .unwrap();
+    assert!(
+        matches!(plane.take_events().as_slice(), [Event::CommandResult {
+        request_id: id,
+        result: CommandResult::OkWith(CommandValue::Json(json)),
+    }] if *id == request_id && json.contains("activation-launch"))
+    );
+    // A native launch emits no RESOURCE_SPAWNED: the reply itself earns a
+    // graph read that can list the exact new agent.
+    assert_eq!(state_reads(&mut plane), 1, "a successful launch refreshes");
+}
+
+#[test]
+fn a_refused_launch_starts_nothing_and_keeps_the_server_code() {
+    let mut plane = launch_connected();
+    let request_id = plane
+        .launch_native_integration("opencode", session(), "/work")
+        .expect("a launch request");
+    let _ = native_request(&mut plane);
+    plane
+        .feed(command_err(
+            request_id,
+            ErrorCode::PermissionDenied,
+            "native integration launch requires human Create+Bind+Input authority",
+        ))
+        .unwrap();
+    assert!(
+        matches!(plane.take_events().as_slice(), [Event::CommandResult {
+        request_id: id,
+        result: CommandResult::Error { code: ErrorCode::PermissionDenied, .. },
+    }] if *id == request_id)
+    );
+    assert_eq!(state_reads(&mut plane), 0, "a refusal started nothing");
+}
+
+#[test]
+fn launch_is_single_flight_and_validates_before_scheduling() {
+    let mut plane = launch_connected();
+    assert_eq!(
+        plane.launch_native_integration("", session(), "/work"),
+        None
+    );
+    assert_eq!(
+        plane.launch_native_integration("opencode", session(), "relative"),
+        None
+    );
+    assert_eq!(
+        plane.launch_native_integration("opencode", session(), ""),
+        None
+    );
+    assert!(plane.take_outbound().is_empty());
+    let first = plane.launch_native_integration("opencode", session(), "/work");
+    assert!(first.is_some());
+    assert_eq!(
+        plane.launch_native_integration("opencode", session(), "/work"),
+        None,
+        "one launch in flight"
+    );
+    let catalog = plane.list_native_integrations();
+    assert!(catalog.is_some());
+    assert_eq!(
+        plane.list_native_integrations(),
+        None,
+        "one catalog read in flight"
+    );
+}
+
+#[test]
+fn lost_catalog_and_launch_receipts_are_unknown_and_never_replay() {
+    let mut plane = launch_connected();
+    let catalog = plane.list_native_integrations().unwrap();
+    let launch = plane
+        .launch_native_integration("opencode", session(), "/work")
+        .unwrap();
+    plane.connection_lost(Some("ack lost".into()));
+    let events = plane.take_events();
+    for request_id in [catalog, launch] {
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, Event::CommandResult {
+                    request_id: id,
+                    result: CommandResult::Error { code: ErrorCode::InputDeliveryUnknown, .. },
+                } if *id == request_id))
+                .count(),
+            1,
+            "one Unknown receipt per lost native request"
+        );
+    }
+    embedded::reopen(
+        &mut plane,
+        super::hello_ok_ext(&[ServerFeatureExt::NativeAgentLaunch]),
+    );
+    assert!(!plane.take_outbound().iter().any(|bytes| matches!(
+        embedded::decode(bytes),
+        FrameKind::Command {
+            command: Command::NativeAgent { .. },
+            ..
+        }
+    )));
+}
+
+#[test]
+fn close_retires_native_catalog_and_launch_as_unknown() {
+    let mut plane = launch_connected();
+    let catalog = plane.list_native_integrations().unwrap();
+    let launch = plane
+        .launch_native_integration("opencode", session(), "/work")
+        .unwrap();
+    plane.close();
+    let events = plane.take_events();
+    for request_id in [catalog, launch] {
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::CommandResult {
+                request_id: id,
+                result: CommandResult::Error { code: ErrorCode::InputDeliveryUnknown, .. },
+            } if *id == request_id)),
+            "a closed connection retires {request_id} without replay"
         );
     }
 }

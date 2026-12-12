@@ -7,8 +7,10 @@
 
 use std::collections::HashSet;
 
+use phux_client_runtime::Client;
 use phux_client_runtime::control::AgentSessionDescriptor;
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::CommandResult;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker};
 
 use crate::desk::Desk;
@@ -138,6 +140,18 @@ pub(crate) trait Feature {
     /// An item in the title bar's trailing group, before the window's own.
     fn titlebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
         None
+    }
+
+    /// A correlated command result this feature asked for; true when it was
+    /// this feature's, so a launch receipt is never mistaken for a document's.
+    fn command_result(
+        &self,
+        _desk: &mut Desk,
+        _client: &Client,
+        _request_id: u32,
+        _result: &CommandResult,
+    ) -> bool {
+        false
     }
 
     /// Rows for the palette's full list, each a `Target::Feature` id.
@@ -509,6 +523,18 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
             return;
         }
     }
+}
+
+/// A correlated command result this window asked for: true when a feature
+/// owned and consumed it. Later handlers only see results no feature took.
+pub(crate) fn command_result(
+    desk: &mut Desk,
+    client: &Client,
+    request_id: u32,
+    result: &CommandResult,
+) -> bool {
+    ALL.iter()
+        .any(|feature| feature.command_result(desk, client, request_id, result))
 }
 
 /// A chord the keymap gave to `plugin`'s `id`: true when a feature ran it.

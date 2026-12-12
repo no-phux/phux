@@ -21,6 +21,36 @@ impl Client {
         operation
     }
 
+    /// Read the executing host's native integration catalog; the correlated
+    /// reply is one lossless `Event::CommandResult`.
+    #[must_use]
+    pub fn list_native_integrations(&self) -> Option<u32> {
+        let request = self.inner.with(ControlPlane::list_native_integrations);
+        if request.is_some() {
+            self.nudge();
+        }
+        request
+    }
+
+    /// Launch `integration` in `session` at the absolute host directory
+    /// `cwd`; the correlated reply is one lossless `Event::CommandResult`.
+    /// A lost reply is Unknown and is never resent.
+    #[must_use]
+    pub fn launch_native_integration(
+        &self,
+        integration: &str,
+        session: phux_protocol::ids::SessionKey,
+        cwd: &str,
+    ) -> Option<u32> {
+        let request = self
+            .inner
+            .with(|control| control.launch_native_integration(integration, session, cwd));
+        if request.is_some() {
+            self.nudge();
+        }
+        request
+    }
+
     /// Atomically deliver a line and Enter through the acknowledged path.
     #[must_use]
     pub fn apply_line(&self, terminal_id: &ResourceId, text: &str) -> u64 {

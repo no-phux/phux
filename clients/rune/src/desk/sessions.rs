@@ -15,6 +15,8 @@ use rune::Tx;
 use super::Desk;
 
 mod creation;
+#[cfg(feature = "opencode-view")]
+mod launch;
 mod restore;
 
 /// What a new pane or session asked for while the link is still coming up

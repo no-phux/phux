@@ -59,6 +59,9 @@ pub(crate) struct OpenCode {
     pub(super) theme: Cell<Option<u64>>,
     /// The window's waker, for the live connection.
     pub(super) waker: Option<rune::Waker>,
+    /// The in-app launch (New/Resume) and its honest status.
+    #[cfg(feature = "opencode-view")]
+    pub(super) launch: super::launch::Launch,
 }
 
 impl std::fmt::Debug for OpenCode {

@@ -49,6 +49,35 @@ Searching for `OpenCode` alone also shows how to enable the timeline or
 connect the companion if no conversation has been reported yet.
 You can return to the terminal at any time.
 
+### Starting and resuming from Phux
+
+A current Phux server can start the configured OpenCode integration on its
+own host. An older server doesn't advertise that capability, so Rune shows
+no launch control rather than a button that cannot work.
+
+- **Desktop:** press ⌘K and choose **New OpenCode session**, or **Resume
+  OpenCode: …** for a conversation Phux already lists. The New row names the
+  host, session, and folder it will use.
+- **Phone:** open **Sessions** and press **New OpenCode session**. On the
+  largest text sizes the button shortens to **New OpenCode**.
+
+New uses the session on screen: its durable organization key and the
+absolute folder of the shown terminal (or the shown conversation's parent
+terminal, else the session's first local pane). There is no `$HOME` or local
+folder guess. The result is the exact agent and parent the host returns, in
+that same session; the window waits for the conversation to publish its
+OpenCode id before opening it. A status line under the action names the
+folder and session it will use, then says what is happening:
+*Checking OpenCode…*, *Starting OpenCode…*, that OpenCode isn't available, that it
+didn't start, that it started but the window moved on, or that the answer
+may have been lost. **Check Sessions before trying again** when it says the
+start is unknown; nothing is retried automatically, and no bytes are typed
+into any terminal.
+
+With `[labs] opencode-timeline` unset, one explicit New or Resume enables
+the timeline and opens the conversation. Setting it explicitly to `false`
+hides these controls and is never overridden.
+
 `[labs] opencode-timeline` defaults to off. Setting it explicitly to `false`
 or turning it off in **Settings → Labs → OpenCode timeline** hides the
 shortcut. Searching for `OpenCode` on phone then points you back to that

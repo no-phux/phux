@@ -7,6 +7,7 @@ use super::super::{
 use crate::control::subscriptions::Origin;
 use crate::control::topology::View;
 use phux_protocol::ids::ResourceKind;
+use phux_protocol::wire::frame::CommandValue;
 use phux_protocol::wire::frame::SpawnError;
 
 impl ControlPlane {
@@ -162,6 +163,8 @@ impl ControlPlane {
             } => {
                 self.resolve_native_agent(agent_session_id, operation_id, result);
             }
+            Pending::NativeListIntegrations => self.resolve_native_catalog(request_id, result),
+            Pending::NativeLaunchIntegration => self.resolve_native_launch(request_id, result),
             Pending::RefreshTopology => {
                 self.resolve_topology_read(result)?;
             }
@@ -186,6 +189,23 @@ impl ControlPlane {
         self.queue_durable_frames();
         self.retire_unadmitted_agent_subscriptions();
         Ok(())
+    }
+
+    /// The catalog is the server's own JSON, surfaced unchanged so the
+    /// caller parses exactly what the executing host reported.
+    fn resolve_native_catalog(&mut self, request_id: u32, result: CommandResult) {
+        self.push_event(Event::CommandResult { request_id, result });
+    }
+
+    /// Surface the exact launch reply; a successful one earns a graph read,
+    /// because a launch emits no `RESOURCE_SPAWNED` of its own.
+    fn resolve_native_launch(&mut self, request_id: u32, result: CommandResult) {
+        let spawned = matches!(&result, CommandResult::OkWith(CommandValue::Json(_)));
+        self.push_event(Event::CommandResult { request_id, result });
+        if spawned && self.handshake_ready && self.options.automatic_lifecycle {
+            self.fence_topology_read();
+            self.queue_refresh_topology();
+        }
     }
 
     /// Resolve stream-admission replies before unrelated command outcomes.

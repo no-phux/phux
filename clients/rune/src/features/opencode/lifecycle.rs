@@ -183,6 +183,7 @@ pub(crate) fn before_poll(desk: &mut Desk) -> bool {
     let mut changed = sync_source(desk);
     changed |= retire_undrawn(desk);
     changed |= prune_offscreen(desk);
+    changed |= super::launch::retire(desk);
     changed
 }
 
@@ -193,4 +194,5 @@ pub(crate) fn shutdown(desk: &mut Desk) {
     oc.live.reset();
     oc.forget_machine();
     oc.machine = None;
+    oc.launch = super::launch::Launch::default();
 }

@@ -266,6 +266,10 @@ impl Desk {
                 request_id,
                 ref result,
             } if self.host_copied(request_id, result, tx) => true,
+            Event::CommandResult {
+                request_id,
+                ref result,
+            } if crate::features::command_result(self, client, request_id, result) => true,
             other => self.apply_connection(client, other),
         }
     }

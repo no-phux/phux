@@ -44,6 +44,8 @@ mod entry;
 #[cfg(feature = "opencode-view")]
 mod host;
 #[cfg(feature = "opencode-view")]
+mod launch;
+#[cfg(feature = "opencode-view")]
 mod lifecycle;
 #[cfg(feature = "opencode-view")]
 mod live;
@@ -59,6 +61,10 @@ mod view;
 mod why;
 
 #[cfg(feature = "opencode-view")]
+pub(crate) use launch::{
+    action as launch_action, command_result, items as launch_items, palette_run as launch_run,
+};
+#[cfg(feature = "opencode-view")]
 pub(crate) use lifecycle::{before_poll, shutdown};
 #[cfg(feature = "opencode-view")]
 pub(crate) use native_fields::NativeField;
@@ -71,8 +77,8 @@ pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
-    NativeField, OpenCode, before_poll, key, listen, overlays, owns_keys, pane, poll, shows,
-    shutdown,
+    NativeField, OpenCode, before_poll, command_result, key, launch_action, launch_items,
+    launch_run, listen, overlays, owns_keys, pane, poll, shows, shutdown,
 };
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
@@ -80,9 +86,42 @@ pub(crate) use off::{
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
-    #[cfg(feature = "opencode-view")]
     fn session_action(&self, desk: &Desk, t: &Tokens) -> Option<El> {
-        entry::action(desk, t)
+        #[cfg(feature = "opencode-view")]
+        let entry = entry::action(desk, t);
+        #[cfg(not(feature = "opencode-view"))]
+        let entry: Option<El> = None;
+        let launch = launch_action(desk, t);
+        match (entry, launch) {
+            (None, None) => None,
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (Some(first), Some(second)) => Some(
+                rune::col()
+                    .key("opencode-session-actions")
+                    .w_full()
+                    .gap(t.space.s2)
+                    .child(first)
+                    .child(second),
+            ),
+        }
+    }
+
+    fn command_result(
+        &self,
+        desk: &mut Desk,
+        client: &phux_client_runtime::Client,
+        request_id: u32,
+        result: &phux_protocol::wire::frame::CommandResult,
+    ) -> bool {
+        command_result(desk, client, request_id, result)
+    }
+
+    fn palette(&self, desk: &Desk) -> Vec<crate::palette::Item> {
+        launch_items(desk)
+    }
+
+    fn palette_run(&self, desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
+        launch_run(desk, id, tx)
     }
 
     fn before_poll(&self, desk: &mut Desk) -> bool {

@@ -1,6 +1,7 @@
 //! Dedicated SDK commands and honest, non-PTY receipts.
 
 use phux_protocol::caps::ServerFeatureExt;
+use phux_protocol::ids::SessionKey;
 use phux_protocol::native_agent::{
     MAX_NATIVE_PENDING, NativeCommand, NativeCommandResult, NativeDisposition, NativeIntent,
     NativeRequest, NativeRequestPayload,
@@ -69,6 +70,86 @@ impl ControlPlane {
         Some(operation_id)
     }
 
+    /// Whether this connection may ask the executing host to list or launch
+    /// a native integration: the handshake completed and the server
+    /// advertises the capability.
+    fn native_launch_ready(&self) -> bool {
+        self.handshake_ready
+            && self
+                .server
+                .as_ref()
+                .is_some_and(|server| server.has_ext(ServerFeatureExt::NativeAgentLaunch))
+    }
+
+    /// Read the executing host's native integration catalog.
+    ///
+    /// The returned request id correlates a lossless [`Event::CommandResult`]
+    /// whose `OkWith(Json)` is a `NativeIntegrationCatalog`; a refusal is the
+    /// server's own code. One read is in flight at a time, and connection
+    /// loss retires it as Unknown with no replay: a lost reply is never
+    /// scheduled again.
+    #[must_use]
+    pub fn list_native_integrations(&mut self) -> Option<u32> {
+        if !self.native_launch_ready()
+            || self
+                .pending
+                .values()
+                .any(|pending| matches!(pending, Pending::NativeListIntegrations))
+        {
+            return None;
+        }
+        let request = NativeRequestPayload::new(NativeRequest::ListIntegrations {}).ok()?;
+        let request_id = self.next_request_id();
+        self.pending
+            .insert(request_id, Pending::NativeListIntegrations);
+        self.queue_frame(&FrameKind::Command {
+            request_id,
+            command: Command::NativeAgent { request },
+        });
+        Some(request_id)
+    }
+
+    /// Ask the executing host to launch `integration` in `session`'s durable
+    /// key at the absolute host directory `cwd`.
+    ///
+    /// The returned request id correlates a lossless [`Event::CommandResult`]
+    /// whose `OkWith(Json)` is the exact `SpawnedNativeAgent` the server
+    /// created; that receipt is not readiness on its own. One launch is in
+    /// flight at a time, and connection loss retires it as Unknown with no
+    /// replay: an uncertain launch could otherwise start a second agent.
+    #[must_use]
+    pub fn launch_native_integration(
+        &mut self,
+        integration: &str,
+        session: SessionKey,
+        cwd: &str,
+    ) -> Option<u32> {
+        if !self.native_launch_ready()
+            || integration.is_empty()
+            || !cwd.starts_with('/')
+            || self
+                .pending
+                .values()
+                .any(|pending| matches!(pending, Pending::NativeLaunchIntegration))
+        {
+            return None;
+        }
+        let request = NativeRequestPayload::new(NativeRequest::LaunchIntegration {
+            integration: integration.to_owned(),
+            session,
+            cwd: cwd.to_owned(),
+        })
+        .ok()?;
+        let request_id = self.next_request_id();
+        self.pending
+            .insert(request_id, Pending::NativeLaunchIntegration);
+        self.queue_frame(&FrameKind::Command {
+            request_id,
+            command: Command::NativeAgent { request },
+        });
+        Some(request_id)
+    }
+
     fn native_operation_id(&self) -> Option<u64> {
         loop {
             let bytes = *uuid::Uuid::new_v4().as_bytes();
@@ -85,27 +166,44 @@ impl ControlPlane {
     }
 
     pub(super) fn fail_native_pending(&mut self, message: &str) {
-        // The admission bound lets us retire these correlations without an
-        // allocation or disturbing reconnect-safe non-native operations.
-        let mut native_ids = self.pending.iter().filter_map(|(&request_id, pending)| {
-            matches!(pending, Pending::NativeAgent { .. }).then_some(request_id)
-        });
-        let request_ids: [Option<u32>; MAX_NATIVE_PENDING] =
-            std::array::from_fn(|_| native_ids.next());
-        for request_id in request_ids.into_iter().flatten() {
-            if let Some(Pending::NativeAgent {
-                agent_session_id,
-                operation_id,
-            }) = self.pending.remove(&request_id)
-            {
-                self.resolve_native_agent(
+        // Every native correlation retires as Unknown here: the socket that
+        // carried it is gone, so a launch may have run and must never be
+        // replayed. Collect first so no slot count can strand a later one.
+        let request_ids: Vec<u32> = self
+            .pending
+            .iter()
+            .filter_map(|(&request_id, pending)| {
+                matches!(
+                    pending,
+                    Pending::NativeAgent { .. }
+                        | Pending::NativeListIntegrations
+                        | Pending::NativeLaunchIntegration
+                )
+                .then_some(request_id)
+            })
+            .collect();
+        for request_id in request_ids {
+            match self.pending.remove(&request_id) {
+                Some(Pending::NativeAgent {
+                    agent_session_id,
+                    operation_id,
+                }) => self.resolve_native_agent(
                     agent_session_id,
                     operation_id,
                     CommandResult::Error {
                         code: ErrorCode::InputDeliveryUnknown,
                         message: message.to_owned(),
                     },
-                );
+                ),
+                Some(Pending::NativeListIntegrations | Pending::NativeLaunchIntegration) => self
+                    .push_event(Event::CommandResult {
+                        request_id,
+                        result: CommandResult::Error {
+                            code: ErrorCode::InputDeliveryUnknown,
+                            message: message.to_owned(),
+                        },
+                    }),
+                _ => {}
             }
         }
     }
