@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-12",
+    "title": "Start OpenCode in Phux",
+    "body": "Start a conversation from Sessions on phone or the desktop command palette. Return to the same conversation without opening a terminal."
+  },
+  {
+    "date": "2026-12-12",
     "title": "Find OpenCode setup before your first conversation",
     "body": "Search Sessions for OpenCode to find setup before first use. Desktop session and pane rows also have clearer hierarchy, attention states and narrow-window detail."
   },
