@@ -6,6 +6,11 @@ extension QualificationOpenCode {
     func forwardedWrite(_ receipt: [String: Any], _ name: String) throws {
         try launchJourney.writeForCheck(receipt, name)
     }
+
+    func markFirstSendForCheck(_ sent: Int64, warning: String, at time: Int64) {
+        diagnostics.sent(at: sent)
+        diagnostics.warn(warning, at: time)
+    }
 }
 
 extension QualificationOpenCodeLaunch {
@@ -41,3 +46,28 @@ do {
 } catch {
     preconditionFailure("a write must propagate its own error")
 }
+
+// The launch pass writes the same stage file: its record keeps the journey's
+// sticky first-send warning, while a non-stage receipt stays untouched.
+var stages: [([String: Any], String)] = []
+let warned = QualificationOpenCode(
+    agent: "agent-3", prompt: "prompt", question: "question"
+) { data, name in
+    stages.append((data, name))
+}
+warned.markFirstSendForCheck(1000, warning: "unconfirmed", at: 1250)
+try warned.forwardedWrite(["schema": 1, "stage": "launchBack", "frames": 40,
+                           "stage_entered_unix_ms": 1400], "rune-opencode-stage.json")
+precondition(stages.count == 1)
+precondition(stages[0].1 == "rune-opencode-stage.json")
+let launchStage = stages[0].0
+precondition(launchStage["stage"] as? String == "launchBack")
+precondition(launchStage["frames"] as? Int == 40)
+precondition(launchStage["first_send_unix_ms"] as? Int64 == 1000)
+precondition(launchStage["first_send_warning"] as? String == "unconfirmed")
+precondition(launchStage["warning_unix_ms"] as? Int64 == 1250)
+try warned.forwardedWrite(receipt, "rune-opencode.json")
+precondition(stages.count == 2)
+precondition(stages[1].1 == "rune-opencode.json")
+precondition(stages[1].0["first_send_warning"] == nil)
+precondition(NSDictionary(dictionary: stages[1].0).isEqual(to: receipt))

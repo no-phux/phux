@@ -191,13 +191,14 @@ fn opencode_launch_callback_forwards_receipts_and_errors() {
     let journey = read(&sources().join("QualificationOpenCode.swift"));
     let launch = read(&sources().join("QualificationOpenCodeLaunch.swift"));
     let journey_contract = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
         declaration(&journey, "private let agent:"),
         declaration(&journey, "private let prompt:"),
         declaration(&journey, "private let questionPrompt:"),
         declaration(&journey, "private let write:"),
         declaration(&journey, "private static let stopPrompt ="),
         member(&journey, "init(agent:"),
+        declaration(&journey, "private var diagnostics ="),
     );
     let launch_contract = format!(
         "{}\n{}\n{}\n{}\n{}",
@@ -218,10 +219,78 @@ fn opencode_launch_callback_forwards_receipts_and_errors() {
     let (_dir, root) = temporary();
     let main = main_swift(&root, &format!("{shim}{checks}"));
     execute(
-        &[&main, &sources().join("QualificationEvidence.swift")],
+        &[
+            &main,
+            &sources().join("QualificationEvidence.swift"),
+            &sources().join("QualificationOpenCodeDraft.swift"),
+        ],
         Some(&apple_environment().unwrap()),
         10,
     );
+}
+
+#[test]
+fn opencode_never_types_over_a_foreign_or_unconfirmed_draft() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/opencode_draft_checks.swift"));
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        20,
+    );
+}
+
+#[test]
+fn opencode_first_send_warning_survives_later_records() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("QualificationOpenCode.swift"));
+    let methods = members(
+        &source,
+        &[
+            "private func record(_ stage: Step)",
+            "private func recordFirstSendWarning(_ surface: RuneView)",
+            "private static func wallMilliseconds",
+        ],
+    );
+    let (head, checks) = (
+        include_str!("swift/opencode_draft_stage_head.swift"),
+        include_str!("swift/opencode_draft_stage_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(
+        &root,
+        &format!("{head}extension QualificationOpenCode {{\n{methods}\n}}\n{checks}"),
+    );
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        10,
+    );
+}
+
+#[test]
+fn opencode_pending_draft_guard_stays_exact() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("QualificationOpenCode.swift"));
+    let contract = format!(
+        "{}\n{}\n}}\n",
+        declaration(&source, "private static let fieldLabel ="),
+        member(&source, "private func draftReady"),
+    );
+    let (head, checks) = (
+        include_str!("swift/opencode_draft_ready_head.swift"),
+        include_str!("swift/opencode_draft_ready_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{head}{contract}{checks}"));
+    execute(&[&main], Some(&apple_environment().unwrap()), 10);
 }
 
 #[test]

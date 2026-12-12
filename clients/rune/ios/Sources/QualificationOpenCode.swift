@@ -35,6 +35,9 @@ final class QualificationOpenCode {
     private var sawQuestionReply = false
     private var firstSend: (frames: Int, time: Int64)?
     private var recordedFirstSendWarning = false
+    /// First-send warning evidence stays sticky: every later stage record,
+    /// including the launch pass's, carries it instead of erasing it.
+    private var diagnostics = OpenCodeStage()
     /// The host wall-clock millisecond this stage was recorded at, kept so a
     /// later warning write never drops the stage's own entry time.
     private var stageEnteredUnixMs: Int64 = 0
@@ -45,7 +48,12 @@ final class QualificationOpenCode {
         directTexts: [prompt, questionPrompt, Self.stopPrompt,
                       QualificationEvidence.openCodeQuestionReply,
                       QualificationEvidence.openCodeMarker + prompt]) {
-        [unowned self] in try write($0, $1)
+        [unowned self] data, name in
+        if name == "rune-opencode-stage.json" {
+            try write(diagnostics.merged(into: data), name)
+        } else {
+            try write(data, name)
+        }
     }
 
     init(agent: String, prompt: String, question: String,
@@ -85,7 +93,10 @@ final class QualificationOpenCode {
             guard seesReply(surface, "Live"),
                   element(surface, "opencode-phone-send") != nil,
                   try focusPrompt(surface, input) else { return }
-            input.insertText(prompt)
+            // The first prompt has no earlier words of this journey's, so a
+            // populated field is someone else's draft and stops the journey.
+            try OpenCodeDraft.type(prompt, previous: nil, label: Self.fieldLabel,
+                                   into: input, confirmed: { false })
             enter(.send)
         case .send:
             guard seesReply(surface, "Live"), draftReady(input, prompt),
@@ -104,7 +115,13 @@ final class QualificationOpenCode {
             // The composer may need a focus tap after a reply; the reply can
             // then scroll away, so the observation above is latched once.
             guard try focusPrompt(surface, input) else { return }
-            input.insertText(questionPrompt)
+            // A delivery Rune could not confirm puts this prompt back in the
+            // field. Only the exact words this journey sent, on the exact
+            // original timeline, may be cleared for the question.
+            try OpenCodeDraft.type(questionPrompt, previous: prompt, label: Self.fieldLabel,
+                                   into: input, confirmed: {
+                sawReply && QualificationOpenCodeView.timelinePane(surface) == agent
+            })
             enter(.questionSend)
         case .questionSend:
             guard draftReady(input, questionPrompt),
@@ -151,7 +168,10 @@ final class QualificationOpenCode {
                 sawQuestionReply = true
             }
             guard try focusPrompt(surface, input) else { return }
-            input.insertText(Self.stopPrompt)
+            try OpenCodeDraft.type(Self.stopPrompt, previous: questionPrompt,
+                                   label: Self.fieldLabel, into: input, confirmed: {
+                sawQuestionReply && QualificationOpenCodeView.timelinePane(surface) == agent
+            })
             enter(.stopSend)
         case .stopSend:
             guard draftReady(input, Self.stopPrompt),
@@ -220,10 +240,9 @@ final class QualificationOpenCode {
     private func record(_ stage: Step) {
         let entered = Self.wallMilliseconds()
         stageEnteredUnixMs = entered
-        var data: [String: Any] = ["schema": 1, "stage": stage.rawValue,
-                                   "frames": frames, "stage_entered_unix_ms": entered]
-        if let firstSend { data["first_send_unix_ms"] = firstSend.time }
-        try? write(data, "rune-opencode-stage.json")
+        if let firstSend { diagnostics.sent(at: firstSend.time) }
+        try? write(diagnostics.document(stage: stage.rawValue, frames: frames,
+                                        entered: entered), "rune-opencode-stage.json")
     }
 
     /// Capture a diagnostic transition once, not the potentially private
@@ -241,10 +260,10 @@ final class QualificationOpenCode {
             return
         }
         recordedFirstSendWarning = true
-        try? write(["schema": 1, "stage": Step.reply.rawValue, "frames": firstSend.frames,
-                    "stage_entered_unix_ms": stageEnteredUnixMs,
-                    "first_send_unix_ms": firstSend.time, "first_send_warning": warning,
-                    "warning_unix_ms": Self.wallMilliseconds()], "rune-opencode-stage.json")
+        diagnostics.sent(at: firstSend.time)
+        diagnostics.warn(warning, at: Self.wallMilliseconds())
+        try? write(diagnostics.document(stage: Step.reply.rawValue, frames: firstSend.frames,
+                                        entered: stageEnteredUnixMs), "rune-opencode-stage.json")
     }
 
     private static func wallMilliseconds() -> Int64 {
@@ -306,4 +325,21 @@ final class QualificationOpenCode {
             $0.key == key && $0.role == "button" && $0.label == label && $0.whole
         }
     }
+}
+
+/// The guard reads and mutates the same authoritative field the keyboard
+/// does, including marked text and dictation state.
+extension RuneInput: OpenCodeDraft.Field {
+    var draftOwner: OpenCodeDraft.Owner? {
+        context.map {
+            OpenCodeDraft.Owner(token: $0.token, kind: $0.kind, label: $0.label,
+                                wanted: $0.wanted,
+                                composing: markedTextRange != nil
+                                    || textInputMode?.primaryLanguage == "dictation")
+        }
+    }
+    var draftText: String? { context?.text }
+    func draftSelectAll() { selectAll(nil) }
+    func draftDeleteBackward() { deleteBackward() }
+    func draftInsert(_ text: String) { insertText(text) }
 }
