@@ -82,6 +82,13 @@ fn detail_el(rt: &Runtime<Fixture>, detail: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("no text {detail:?}"))
 }
 
+fn element(rt: &Runtime<Fixture>, key: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no {key}"))
+}
+
 fn no_overlap(title: &rune::ElementInfo, detail: &rune::ElementInfo) {
     let title_right = title.rect[0] + title.rect[2];
     assert!(
@@ -104,11 +111,11 @@ fn a_long_new_detail_keeps_the_title_whole_and_caps_the_words() {
         600.0,
         true,
     );
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     assert!(!title.text_cut, "{title:?}");
     let detail = detail_el(&rt, long);
-    let row = crate::ui::element(&rt, "palette-row-0");
+    let row = element(&rt, "palette-row-0");
     assert!(detail.rect[2] > 0.0, "{:?}", detail.rect);
     assert!(
         detail.rect[2] <= detail_max_here() + 0.5,
@@ -138,7 +145,7 @@ fn a_narrow_panel_keeps_some_title_and_still_caps_the_detail() {
     );
     fixture_item.kind = "opencode";
     let rt = render(fixture_item, 400.0, true);
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] > 0.0, "{:?}", title.rect);
     let detail = detail_el(&rt, long);
     assert!(
@@ -159,7 +166,7 @@ fn a_long_resume_detail_keeps_a_readable_title() {
         600.0,
         false,
     );
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     // A 66-char title may truncate here; its readable prefix is the contract.
     assert!(
@@ -189,7 +196,7 @@ fn a_short_resume_detail_keeps_its_whole_title() {
         600.0,
         false,
     );
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     assert!(!title.text_cut, "{title:?}");
 }
@@ -209,7 +216,7 @@ fn a_terminal_keeps_its_at_readout_beside_a_long_session() {
         600.0,
         true,
     );
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     let at = detail_el(&rt, "@42");
     assert!(at.rect[2] > 0.0, "{:?}", at.rect);
@@ -228,7 +235,7 @@ fn a_path_row_keeps_a_positive_title_at_the_narrow_paths_width() {
         460.0,
         true,
     );
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     let detail = detail_el(&rt, parent);
     assert!(
@@ -252,7 +259,7 @@ fn a_document_row_keeps_its_positive_id_smoke() {
     );
     document.kind = "document";
     let rt = render(document, 600.0, true);
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] > 0.0, "{:?}", title.rect);
     let shown = detail_el(&rt, detail);
     assert!(shown.rect[2] > 0.0, "{:?}", shown.rect);
@@ -279,7 +286,7 @@ fn chords_stay_whole_and_short_details_stay_short() {
         "{chord:?}"
     );
     let rt = render(chord.clone(), 600.0, true);
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     let keys = detail_el(&rt, &chord.detail);
     assert!(keys.rect[2] > 0.0, "{:?}", keys.rect);
@@ -287,7 +294,7 @@ fn chords_stay_whole_and_short_details_stay_short() {
 
     // A narrow desktop keeps the chord whole and some title.
     let narrow = render(chord.clone(), 400.0, true);
-    assert!(crate::ui::element(&narrow, "palette-title-0").rect[2] > 0.0);
+    assert!(element(&narrow, "palette-title-0").rect[2] > 0.0);
     let keys = detail_el(&narrow, &chord.detail);
     assert!(keys.rect[2] > 0.0, "{:?}", keys.rect);
     assert!(!keys.text_cut, "{keys:?}");
@@ -305,7 +312,7 @@ fn chords_stay_whole_and_short_details_stay_short() {
         600.0,
         true,
     );
-    let title = crate::ui::element(&rt, "palette-title-0");
+    let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] >= 120.0, "{:?}", title.rect);
     let detail = detail_el(&rt, "@1");
     assert!(detail.rect[2] > 0.0, "{:?}", detail.rect);
