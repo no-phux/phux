@@ -122,6 +122,13 @@ UI or Rune asks whether to open the link on your machine; declined, or with
 neither typing in that pane, the link is printed there and copied to your
 clipboard ([Opening links](./ssh.md#opening-links)).
 
+**A pane lacks a variable an ssh login has.** Panes start from the server's
+environment, and a server systemd, launchd or ssh started has little of it.
+Name what panes need under `[defaults.env]` and restart the server. On Linux
+panes also get what `/etc/environment` sets and the server lacks; on macOS, a
+`TMPDIR`. Order, strongest first: a spawn's `--env`, `[defaults.env]`, the
+server's environment, `/etc/environment`.
+
 **An agent's state is wrong.** See [Debugging](#debugging). Override screen
 rules in `~/.config/phux/agent-rules/`.
 

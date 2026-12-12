@@ -82,6 +82,66 @@ pub(super) fn browser_shim(enabled: bool) {
     }
 }
 
+/// Variables panes start with beyond the server's own environment. Install
+/// after the browser shim, so a `PATH` set in `[defaults.env]` wins.
+pub(super) fn pane_env(configured: &std::collections::BTreeMap<String, String>) {
+    let system = if cfg!(target_os = "linux") {
+        std::fs::read_to_string("/etc/environment").unwrap_or_default()
+    } else {
+        String::new()
+    };
+    #[cfg(target_os = "macos")]
+    let temp_dir = phux_server::daemon::user_temp_dir;
+    #[cfg(not(target_os = "macos"))]
+    let temp_dir = || None;
+    let env = pane_vars(configured, &system, temp_dir, |key| {
+        std::env::var_os(key).is_some()
+    });
+    phux_terminal_api::launch::set_pane_env(env);
+}
+
+/// Weakest first, so a later one wins: what `system` (`/etc/environment`)
+/// sets and the server's environment lacks, as an ssh login gets it from
+/// PAM; the per-user `TMPDIR` when the server has none; then `configured`.
+/// The server's environment beats the first two, `configured` beats it, and a
+/// per-spawn env beats all of them. Nothing here is logged.
+fn pane_vars(
+    configured: &std::collections::BTreeMap<String, String>,
+    system: &str,
+    temp_dir: impl FnOnce() -> Option<OsString>,
+    server_has: impl Fn(&str) -> bool,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = etc_environment(system)
+        .filter(|(key, _)| !server_has(key))
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect();
+    if !server_has("TMPDIR")
+        && let Some(dir) = temp_dir()
+    {
+        env.push(("TMPDIR".into(), dir));
+    }
+    env.extend(configured.iter().map(|(k, v)| (k.into(), v.into())));
+    env
+}
+
+/// The `KEY=VALUE` lines of an `/etc/environment`, as pam_env reads it: `#`
+/// comments, an optional `export `, and one pair of matching quotes around a
+/// value removed. Nothing is expanded.
+fn etc_environment(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines().filter_map(|line| {
+        let line = line.trim();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let (key, value) = line.split_once('=')?;
+        let named = !key.is_empty()
+            && !key.starts_with(|c: char| c.is_ascii_digit())
+            && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        let unquoted = ['"', '\'']
+            .into_iter()
+            .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote));
+        named.then_some((key, unquoted.unwrap_or(value)))
+    })
+}
+
 /// Write both stand-ins under `dir`; the variables that point panes at them.
 fn write_stand_ins(dir: &Path) -> std::io::Result<Vec<(OsString, OsString)>> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -103,4 +163,78 @@ fn write_stand_ins(dir: &Path) -> std::io::Result<Vec<(OsString, OsString)>> {
         }
     }
     Ok(env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(env: &[(OsString, OsString)]) -> Vec<(&str, &str)> {
+        env.iter()
+            .map(|(k, v)| (k.to_str().expect("utf-8"), v.to_str().expect("utf-8")))
+            .collect()
+    }
+
+    #[test]
+    fn etc_environment_is_read_as_pam_env_reads_it() {
+        let text = "\
+# a comment
+PATH=\"/usr/local/bin:/usr/bin\"
+export EDITOR=vi
+  LANG='C.UTF-8'
+HALF=\"open
+EMPTY=
+RAW=$HOME/x
+not a pair
+1BAD=x
+BAD-NAME=x
+";
+        assert_eq!(
+            etc_environment(text).collect::<Vec<_>>(),
+            [
+                ("PATH", "/usr/local/bin:/usr/bin"),
+                ("EDITOR", "vi"),
+                ("LANG", "C.UTF-8"),
+                ("HALF", "\"open"),
+                ("EMPTY", ""),
+                ("RAW", "$HOME/x"),
+            ]
+        );
+    }
+
+    /// Config beats the server's environment, which beats `/etc/environment`
+    /// and the stand-in `TMPDIR`; a per-spawn env beats them all.
+    #[test]
+    fn pane_variables_layer_in_precedence_order() {
+        let configured = [("PANE_TEST_SHARED", "config"), ("GH_HOST", "config")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .into();
+        let system = "PANE_TEST_SHARED=system\nLANG=system\nHOME=system\n";
+        let temp_dir = || Some("/tmp/T".into());
+        let env = pane_vars(&configured, system, temp_dir, |key| key == "HOME");
+        assert_eq!(
+            vars(&env),
+            [
+                ("PANE_TEST_SHARED", "system"),
+                ("LANG", "system"),
+                ("TMPDIR", "/tmp/T"),
+                ("GH_HOST", "config"),
+                ("PANE_TEST_SHARED", "config"),
+            ],
+            "HOME stays the server's, and a later entry wins"
+        );
+        let with_tmpdir = pane_vars(&configured, "", temp_dir, |key| key == "TMPDIR");
+        assert!(with_tmpdir.iter().all(|(k, _)| k != "TMPDIR"));
+
+        // Only the test's own name reaches this process's panes.
+        let shared = env.into_iter().filter(|(k, _)| k == "PANE_TEST_SHARED");
+        phux_terminal_api::launch::set_pane_env(shared.collect());
+        let mut spawned = phux_terminal_api::launch::LaunchCommand::new("sh");
+        assert_eq!(spawned.get_env("PANE_TEST_SHARED"), Some("config".as_ref()));
+        spawned.env("PANE_TEST_SHARED", "per-spawn");
+        assert_eq!(
+            spawned.get_env("PANE_TEST_SHARED"),
+            Some("per-spawn".as_ref())
+        );
+    }
 }

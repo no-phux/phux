@@ -287,6 +287,16 @@ lock-size = false
 # `phux status` shows whether sleep is being held off. Read at server start.
 keep-awake = "off"
 
+# Variables every new pane starts with, over the server's own environment
+# (a server systemd, launchd or ssh started has little of it); `--env` on
+# one spawn still wins. On Linux, panes also get what /etc/environment
+# sets and the server lacks, as an ssh login does; on macOS, the per-user
+# TMPDIR when the server has none. Values are never logged. Read when the
+# server starts.
+#
+# [defaults.env]
+# GH_HOST = "github.example.com"
+
 # Share folders this hub serves on the share channel (`phux-share/1`).
 # `enabled = false` refuses the channel and lists nothing. Adding an entry
 # makes it read-write for every machine whose satellite entry says

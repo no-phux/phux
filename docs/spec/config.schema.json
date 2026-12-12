@@ -413,6 +413,14 @@
           "default": "inherit-focused",
           "description": "How a freshly-spawned pane chooses its working directory."
         },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "`[defaults.env]`: variables every new pane starts with. They win over\nthe server's own environment; a per-spawn env wins over them. Values\nare secrets as far as phux is concerned: never logged. Read at server\nstart.",
+          "type": "object"
+        },
         "event-journal-bytes": {
           "default": 1048576,
           "description": "Estimated encoded bytes the event journal retains, beside\n[`Self::event_journal_entries`]. Ceiling: [`MAX_EVENT_JOURNAL_BYTES`].",
@@ -2964,6 +2972,7 @@
         "clipboard-read": "deny",
         "clipboard-write": "allow",
         "cwd-inheritance": "inherit-focused",
+        "env": {},
         "event-journal-bytes": 1048576,
         "event-journal-entries": 4096,
         "fixed-cwd": null,

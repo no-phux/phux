@@ -272,6 +272,29 @@ fn spawn_env<'a>(
         .collect()
 }
 
+/// This user's temporary directory, which a login session gets as `TMPDIR`
+/// and a server launchd started may not.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn user_temp_dir() -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::OsStringExt as _;
+    let mut buf = vec![0_u8; libc::PATH_MAX as usize];
+    // SAFETY: `confstr` writes at most `buf.len()` bytes, the NUL included,
+    // into a buffer this function owns for the whole call.
+    let len = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if len == 0 || len > buf.len() {
+        return None;
+    }
+    buf.truncate(len - 1);
+    Some(std::ffi::OsString::from_vec(buf))
+}
+
 // Exercised end to end, in its own process, by the service suite's
 // `the_spawned_daemon_does_not_hold_the_callers_descriptors`. A unit test here
 // would flip descriptor flags process-wide under `cargo test`, racing the
@@ -310,6 +333,14 @@ mod tests {
             super::spawn_env(inherited.into_iter(), changes.into_iter()),
             ["A=x", "C=3"].map(OsString::from)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn confstr_names_the_users_temp_dir() {
+        let dir = std::path::PathBuf::from(super::user_temp_dir().expect("confstr answers"));
+        assert!(dir.is_dir(), "{}", dir.display());
+        assert!(dir.ends_with("T"), "{}", dir.display());
     }
 
     #[test]
