@@ -125,6 +125,9 @@ pub struct ScriptSpec {
     /// The `COMMAND_RESULT` an `APPEND_RESOURCE_OUTPUT` is answered with
     /// (default a bare `Ok`).
     append_result: Option<CommandResult>,
+    /// The `COMMAND_RESULT` every `APPLY_INPUT` is answered with (default
+    /// a bare `Ok`).
+    apply_result: Option<CommandResult>,
     /// The features `HELLO_OK` advertises; [`ScriptSpec::new`] starts from
     /// the 1.x baseline, so a verb that needs a later bit refuses against it.
     server_features: ServerFeatureSet,

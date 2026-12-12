@@ -16,12 +16,19 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
             err.reason
         )));
     }
+    let quiet = quiet_args(args)?;
     let target = resolve_kinded(&socket, &selector, true).await?;
     target.require_terminal("phux_send_keys", Verb::SendKeys)?;
-    if let Err(err) = phux_client::send_keys::send_to(&socket, target.id.clone(), &keys).await {
-        let tool = "phux_send_keys";
-        return Err(target.refused(tool, Verb::SendKeys, &socket, err).await);
-    }
+    let sent = match quiet {
+        Some((quiet, timeout)) => {
+            phux_client::send_keys::send_when_quiet(&socket, &target.id, &keys, quiet, timeout)
+                .await
+        }
+        None => phux_client::send_keys::send_counted(&socket, &target.id, &keys)
+            .await
+            .map(QuietSend::Sent),
+    };
+    quiet_sent(&target, "phux_send_keys", Verb::SendKeys, &socket, sent).await?;
     let pane = target.id;
     Ok(json!({ "sent": true, "pane": pane_value(&pane) }))
 }
@@ -31,7 +38,7 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
 async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
     strict_object(
         args,
-        &["target", "text", "untrusted", "socket"],
+        &["target", "text", "untrusted", "when_quiet", "timeout", "socket"],
         &["target", "text"],
     )?;
     let socket = socket_or_default(args);
@@ -43,15 +50,74 @@ async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
     } else {
         PasteTrust::Trusted
     };
+    let quiet = quiet_args(args)?;
     let target = resolve_kinded(&socket, &selector, true).await?;
     target.require_terminal("phux_paste", Verb::Paste)?;
-    let pasted =
-        phux_client::send_keys::paste_to(&socket, target.id.clone(), text.into_bytes(), trust);
-    if let Err(err) = pasted.await {
-        return Err(target.refused("phux_paste", Verb::Paste, &socket, err).await);
-    }
+    let (pane, data) = (&target.id, text.into_bytes());
+    let sent = match quiet {
+        Some((quiet, timeout)) => {
+            phux_client::send_keys::paste_when_quiet(&socket, pane, data, trust, quiet, timeout)
+                .await
+        }
+        None => phux_client::send_keys::paste_to(&socket, pane.clone(), data, trust)
+            .await
+            .map(|()| QuietSend::Sent(1))
+            .map_err(|error| SendFailure { delivered: 0, error }),
+    };
+    quiet_sent(&target, "phux_paste", Verb::Paste, &socket, sent).await?;
     let pane = target.id;
     Ok(json!({ "sent": true, "pane": pane_value(&pane), "untrusted": untrusted }))
+}
+
+/// `when_quiet` and `timeout` in seconds, as `--when-quiet` and
+/// `--timeout`; `None` without `when_quiet`.
+fn quiet_args(args: &Value) -> Result<Option<(Duration, Duration)>, ToolError> {
+    let secs = |key: &str| {
+        args.get(key)
+            .map(|value| {
+                value
+                    .as_f64()
+                    .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+                    .filter(|secs| {
+                        !secs.is_zero() && *secs <= Duration::from_secs(crate::tools::MAX_TIMEOUT_SECS)
+                    })
+                    .ok_or_else(|| {
+                        ToolError::new(format!(
+                            "`{key}` must be a number of seconds above 0, at most {}",
+                            crate::tools::MAX_TIMEOUT_SECS
+                        ))
+                    })
+            })
+            .transpose()
+    };
+    match (secs("when_quiet")?, secs("timeout")?) {
+        (Some(quiet), timeout) => Ok(Some((
+            quiet,
+            timeout.unwrap_or(phux_client::send_keys::DEFAULT_QUIET_TIMEOUT),
+        ))),
+        (None, Some(_)) => Err(ToolError::new("`timeout` needs `when_quiet`")),
+        (None, None) => Ok(None),
+    }
+}
+
+/// A send's outcome as a tool reports it: written, a transport or pane
+/// refusal, or what wrote nothing while someone typed, the CLI's
+/// `timed_out` (124) or `server_too_old` (2) document.
+async fn quiet_sent(
+    target: &Target,
+    tool: &str,
+    verb: Verb,
+    socket: &Path,
+    sent: Result<QuietSend, SendFailure>,
+) -> Result<(), ToolError> {
+    match sent {
+        Ok(QuietSend::Sent(_)) => Ok(()),
+        Ok(other) => {
+            let (refusal, exit) = other.refusal(&target.id, 0);
+            Err(refusal_error(&refusal, exit))
+        }
+        Err(failure) => Err(target.refused(tool, verb, socket, failure.error).await),
+    }
 }
 
 /// `phux_run` — run a command in the pane named by the selector.
