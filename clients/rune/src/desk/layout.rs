@@ -11,6 +11,7 @@ use phux_client_core::layout::{
     set_ratio_at,
 };
 use phux_client_runtime::Client;
+use phux_client_runtime::control::Status;
 use phux_protocol::ids::{ResourceId, SessionKey};
 
 use super::Desk;
@@ -52,10 +53,37 @@ impl Desk {
         None
     }
 
+    /// The live connection is the one the listed topology was observed on:
+    /// attached, same epoch, same server. Read-only; no body state changes.
+    pub(crate) fn view_is_qualified(&self) -> bool {
+        self.qualified_view_identity().is_some()
+    }
+
+    /// The qualified connection's epoch and server id, under one lock.
+    pub(crate) fn qualified_view_identity(&self) -> Option<(u64, Option<Vec<u8>>)> {
+        let client = self.connection.client.as_ref()?;
+        if !self.connection.owns_client(client) {
+            return None;
+        }
+        client.with_control(|control| {
+            if control.status() != Status::Attached
+                || control.connection_epoch() != self.connection.view_epoch
+                || control.server().map(|server| server.id.as_slice())
+                    != self.connection.view_server.as_deref()
+            {
+                return None;
+            }
+            Some((
+                control.connection_epoch(),
+                control.server().map(|server| server.id.clone()),
+            ))
+        })
+    }
+
     /// The layout owes the screen something no event will bring: the keyboard
     /// moved to a terminal it doesn't hold (another tab), a pane has no view
     /// yet, or a spawn is waiting to be placed.
-    pub(super) fn layout_is_stale(&self) -> bool {
+    pub(crate) fn layout_is_stale(&self) -> bool {
         if self.splits_waiting() {
             return true;
         }

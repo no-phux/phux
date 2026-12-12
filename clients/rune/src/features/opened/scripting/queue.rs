@@ -3,11 +3,18 @@
 //! A new session is answered once the server lists it, so the script can
 //! use the session it gets back straight away.
 
+use std::time::Duration;
+
+use phux_client_runtime::control::Status;
 use rune::Tx;
 
 use super::{Request, Session, View};
 use crate::desk::Desk;
 use crate::palette::Target;
+
+mod show;
+
+use show::Showing;
 
 /// How a script's command went: its result (a session, or nothing), or
 /// the script's error.
@@ -31,14 +38,16 @@ pub(crate) struct Script {
     since: Option<f64>,
     /// The session it asked the server for, until the server lists it.
     creating: Option<String>,
+    /// The session it asked to show, until that session's pane lands.
+    showing: Option<Showing>,
 }
 
 /// What running a script's command did.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 enum Ran {
     Done(Option<Session>),
-    /// Asked the server for this session; answered once it is listed.
     Creating(String),
+    Showing(Showing),
 }
 
 impl Script {
@@ -52,6 +61,13 @@ impl Script {
     /// it hadn't started.
     fn late(&mut self, clock: f64) -> bool {
         clock - *self.since.get_or_insert(clock) >= PATIENCE
+    }
+
+    /// Ask the idle window to poll again when this wait's budget expires.
+    fn arm_deadline(&mut self, clock: f64, tx: &mut Tx) {
+        let since = *self.since.get_or_insert(clock);
+        let left = (PATIENCE - (clock - since)).max(0.0);
+        tx.wake_after(Duration::from_secs_f64(left));
     }
 }
 
@@ -69,6 +85,7 @@ impl std::fmt::Debug for Script {
             .field("request", &self.request)
             .field("since", &self.since)
             .field("creating", &self.creating)
+            .field("showing", &self.showing)
             .finish_non_exhaustive()
     }
 }
@@ -83,6 +100,7 @@ impl Desk {
             reply: Some(reply),
             since: None,
             creating: None,
+            showing: None,
         };
         self.features.opened.scripts.push(script);
     }
@@ -93,19 +111,8 @@ impl Desk {
         let scripts = std::mem::take(&mut self.features.opened.scripts);
         let mut answered = false;
         for mut script in scripts {
-            let kept = if let Some(name) = script.creating.clone() {
-                self.follow_created(&mut script, &name, clock)
-            } else if self.connection.topology.is_some()
-                && (self.ready_for(&script.request) || script.late(clock))
-            {
-                self.run_script(&mut script, clock, tx)
-            } else if script.late(clock) {
-                script.answer(Err("phux couldn't reach its server.".to_owned()));
-                false
-            } else {
-                true
-            };
-            if kept {
+            if self.step_script(&mut script, clock, tx) {
+                script.arm_deadline(clock, tx);
                 self.features.opened.scripts.push(script);
             } else {
                 answered = true;
@@ -114,26 +121,84 @@ impl Desk {
         answered
     }
 
-    /// Whether the window can do `request` now: a new tab needs a session
-    /// attached, which a session just created or shown is not yet. One
-    /// that waited too long runs anyway, and says why it couldn't.
-    fn ready_for(&self, request: &Request) -> bool {
-        if !matches!(request, Request::Run { .. }) {
-            return true;
+    /// Cancel a pending show whose exact window/client/server no longer
+    /// matches, before a poll can early-return without a client. Other waits
+    /// (creation, topology) keep their existing semantics.
+    pub(in crate::features::opened) fn retire_showing_scripts(&mut self) -> bool {
+        let scripts = std::mem::take(&mut self.features.opened.scripts);
+        let mut answered = false;
+        for mut script in scripts {
+            let stale = script
+                .showing
+                .as_ref()
+                .is_some_and(|showing| !self.showing_namespace_matches(showing));
+            if !stale {
+                self.features.opened.scripts.push(script);
+                continue;
+            }
+            let name = script
+                .showing
+                .as_ref()
+                .map_or_default(|showing| showing.name.clone());
+            let why = format!("phux switched away before it could show session {name}.");
+            self.finish_script(&mut script, Err(why));
+            answered = true;
         }
-        self.connection.client.as_ref().is_none_or(|client| {
-            client.with_control(|control| {
-                control.status() == phux_client_runtime::control::Status::Attached
-                    && control
-                        .attached_session()
-                        .or_else(|| control.selected_session())
-                        .is_some()
-            })
-        })
+        answered
     }
 
-    /// Run `script`, and answer it unless it waits for its session; true
-    /// when it is kept waiting.
+    /// Poll one waiting script; true while it is kept waiting.
+    fn step_script(&mut self, script: &mut Script, clock: f64, tx: &mut Tx) -> bool {
+        if let Some(mut showing) = script.showing.take() {
+            if self.follow_showing(script, &mut showing, clock) {
+                script.showing = Some(showing);
+                return true;
+            }
+            return false;
+        }
+        if let Some(name) = script.creating.clone() {
+            return self.follow_created(script, &name, clock);
+        }
+        if self.connection.topology.is_some()
+            && (self.ready_for(&script.request) || script.late(clock))
+        {
+            return self.run_script(script, clock, tx);
+        }
+        if script.late(clock) {
+            self.finish_script(script, Err("phux couldn't reach its server.".to_owned()));
+            return false;
+        }
+        true
+    }
+
+    /// Answer `script`, publishing what the window lists first so its reply
+    /// already reads the result it asked for.
+    fn finish_script(&mut self, script: &mut Script, answer: Answer) {
+        self.sync_script_view();
+        script.answer(answer);
+    }
+
+    /// Whether the window can do `request` now: a new tab or a show needs
+    /// its session attached first.
+    fn ready_for(&self, request: &Request) -> bool {
+        match request {
+            Request::Run { .. } => self.connection.client.as_ref().is_none_or(|client| {
+                client.with_control(|control| {
+                    control.status() == Status::Attached
+                        && control
+                            .attached_session()
+                            .or_else(|| control.selected_session())
+                            .is_some()
+                })
+            }),
+            Request::Show { session: Some(_) } => {
+                self.connection.client.is_none() || self.view_is_qualified()
+            }
+            _ => true,
+        }
+    }
+
+    /// Run `script`; true while it is kept waiting.
     fn run_script(&mut self, script: &mut Script, clock: f64, tx: &mut Tx) -> bool {
         match self.scripted(&script.request, tx) {
             Ok(Ran::Creating(name)) => {
@@ -141,12 +206,23 @@ impl Desk {
                 script.since = Some(clock);
                 true
             }
+            Ok(Ran::Showing(showing)) => {
+                script.showing = Some(showing);
+                // The first wait may already have started its budget: never
+                // reset it, or a switch that never lands could wait forever.
+                let _ = script.since.get_or_insert(clock);
+                // `features::poll` runs after `open_wanted`, `refresh_layout`
+                // and `tend_opening`; one immediate wake lets the transition
+                // settle without making every idle poll busy.
+                tx.wake_after(Duration::ZERO);
+                true
+            }
             Ok(Ran::Done(session)) => {
-                script.answer(Ok(session));
+                self.finish_script(script, Ok(session));
                 false
             }
             Err(why) => {
-                script.answer(Err(why));
+                self.finish_script(script, Err(why));
                 false
             }
         }
@@ -154,14 +230,14 @@ impl Desk {
 
     /// A created session's script: answered with the session once the
     /// server lists it; true while it is kept waiting.
-    fn follow_created(&self, script: &mut Script, name: &str, clock: f64) -> bool {
+    fn follow_created(&mut self, script: &mut Script, name: &str, clock: f64) -> bool {
         if let Some(session) = self.script_session(name) {
-            script.answer(Ok(Some(session)));
+            self.finish_script(script, Ok(Some(session)));
             return false;
         }
         if script.late(clock) {
             let why = format!("phux asked for session {name}, but its server never listed it.");
-            script.answer(Err(why));
+            self.finish_script(script, Err(why));
             return false;
         }
         true
@@ -181,6 +257,11 @@ impl Desk {
                 "That folder is on this Mac, and this window shows another host.".to_owned(),
             );
         }
+        self.run_request(request, tx)
+    }
+
+    /// Run a request, keeping the window's error line.
+    fn run_request(&mut self, request: &Request, tx: &mut Tx) -> Result<Ran, String> {
         let before = self.connection.error.take();
         let ran = match request {
             Request::Run { line, folder } => {
@@ -194,14 +275,17 @@ impl Desk {
             }
             Request::Show {
                 session: Some(name),
-            } => {
-                if self.script_session(name).is_none() {
-                    self.connection.error = before;
-                    return Err(format!("No session is named {name}."));
+            } => match self.begin_show(name) {
+                Ok(ran) => ran,
+                Err(why) => {
+                    // A missing session restores the error line; a failed
+                    // show keeps the error the window set.
+                    if self.connection.error.is_none() {
+                        self.connection.error = before;
+                    }
+                    return Err(why);
                 }
-                self.show_session(name);
-                Ran::Done(None)
-            }
+            },
             Request::Show { session: None } => Ran::Done(None),
             Request::Perform(action) => {
                 self.menu_command(*action, tx);
@@ -249,3 +333,15 @@ impl Desk {
 #[cfg(test)]
 #[path = "queue_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "queue_show_fixture_tests.rs"]
+mod show_fixture;
+
+#[cfg(test)]
+#[path = "queue_show_tests.rs"]
+mod show_tests;
+
+#[cfg(test)]
+#[path = "queue_show_fence_tests.rs"]
+mod show_fence_tests;
