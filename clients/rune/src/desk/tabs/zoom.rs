@@ -31,33 +31,26 @@ impl Desk {
         shown: &ResourceId,
         listed: &[ResourceId],
     ) {
-        let wanted = self.connection.wanted.as_ref().map(|(id, _)| id.clone());
-        let mut kept = std::mem::take(&mut self.connection.tabs.zoom_kept);
-        let zoomed = self.connection.zoomed.take();
+        let wanted = self.connection.wanted.as_ref().map(|(id, _)| id);
+        let zoomed = &mut self.connection.zoomed;
+        let kept = &mut self.connection.tabs.zoom_kept;
         let closed = &self.connection.tabs.closed;
         let is_closed = |id: &ResourceId| closed.iter().any(|c| c.holds(id));
-        let live_away = |id: &ResourceId| {
-            (listed.contains(id) || wanted.as_ref() == Some(id)) && !is_closed(id)
-        };
-        kept.retain(&live_away);
-        let mut next_zoomed = None;
-        if let Some(zoomed) = zoomed {
-            if on_screen.contains(&zoomed) {
-                if zoomed == *shown && !is_closed(&zoomed) {
-                    next_zoomed = Some(zoomed);
-                }
-            } else if live_away(&zoomed) && !kept.contains(&zoomed) {
-                kept.push(zoomed);
-            }
+        let live_away =
+            |id: &ResourceId| (listed.contains(id) || wanted == Some(id)) && !is_closed(id);
+        // Park a departing zoom before pruning. A sibling on the same
+        // screen loses its zoom instead of reclaiming focus later.
+        if let Some(left) = zoomed.take_if(|id| !on_screen.contains(id))
+            && !kept.contains(&left)
+        {
+            kept.push(left);
         }
-        let restore =
-            next_zoomed.is_none() && kept.iter().any(|id| id == shown) && !is_closed(shown);
+        kept.retain(live_away);
+        zoomed.take_if(|id| id != shown || is_closed(id));
+        if zoomed.is_none() && kept.contains(shown) {
+            *zoomed = Some(shown.clone());
+        }
         kept.retain(|id| !on_screen.contains(id));
-        if restore {
-            next_zoomed = Some(shown.clone());
-        }
-        self.connection.zoomed = next_zoomed;
-        self.connection.tabs.zoom_kept = kept;
     }
 
     /// Forget zoom for panes that closed, moved out, or are being reopened.
