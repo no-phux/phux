@@ -102,6 +102,23 @@ ${entry}
   });
 }
 
+test("phone watcher rejects a different clone before switching its checkout", () => {
+  const env = environment(
+    true,
+    `
+RUNE_PHONE_SRC="$HOME/other"
+mkdir -p "$RUNE_PHONE_SRC"
+command git init -q "$RUNE_PHONE_SRC"
+git() { return 0; }
+die() { echo "REFUSED=$*"; exit 1; }
+rev=main
+qualify_source
+`,
+    1,
+  );
+  expect(env["REFUSED"]).toContain("linked worktree");
+});
+
 test("phone packaging stages deployment modes without changing the private profile", () => {
   const env = environment(
     false,
@@ -111,7 +128,8 @@ home="$HOME/private" out="$HOME/private/out/main"
 profile="$HOME/private/original.mobileprovision"
 site="$HOME/private/site/scheduled" base=https://phone.invalid/scheduled/
 version=0.1.88 build=1.52.0 rev=main short=main identity=fixture keychain= udid=fixture
-mkdir -p "$home/src/clients/rune" "$site"
+RUNE_PHONE_SRC="$HOME/isolated"
+mkdir -p "$RUNE_PHONE_SRC/clients/rune" "$site"
 printf profile >"$profile"
 cargo() {
     local dest kind="$3"

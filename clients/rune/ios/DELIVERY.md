@@ -16,6 +16,10 @@ permanent page and installs it when the phone is reachable and older. A
 phone it cannot reach gets the build on a later pass; the page has it
 meanwhile. Its logs, page and signed builds live in `~/.local/state/phux-phone`
 (`RUNE_PHONE_HOME`); a warm worktree there keeps each build incremental.
+To switch clones without moving the page or signed builds, set `RUNE_PHONE_SRC`
+to an absolute path for a dedicated, detached worktree of the new clone.
+Use it for the first qualified build and `just phone install-watch`; the agent
+remembers that path. Never point it at a development checkout.
 Rerun `install-watch` after `phone.sh` changes. The upstream follower no
 longer delivers the phone.
 

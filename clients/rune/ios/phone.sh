@@ -121,17 +121,19 @@ marketing() {
 
 # A green CI aggregate alone is not native input/lifecycle qualification.
 qualify_source() {
-    local src="$home/src" slug
+    local src="${RUNE_PHONE_SRC:-$home/src}" slug
     # Older revisions shipped a CI-only ci-green. Never run that weaker
     # historical policy; this main commit introduced exact native receipts.
     git merge-base --is-ancestor d3d29f831c3d692ea7dca21f6fd0c7044ff8948f "$rev" ||
         die "historical revisions without strict native qualification are unsupported"
     if [[ -e "$src/.git" ]]; then
+        [[ -f "$src/.git" && "$(command git -C "$src" rev-parse --path-format=absolute --git-common-dir)" == "$(git rev-parse --path-format=absolute --git-common-dir)" ]] ||
+            die "phone source must be a linked worktree of the configured repository"
+        command git -C "$src" symbolic-ref -q HEAD >/dev/null && die "phone source must be detached"
         [[ -z "$(command git -C "$src" status --porcelain)" ]] || die "phone source worktree is dirty"
-        command git -C "$src" checkout -q --detach "$rev"
+        command git -C "$src" checkout -q --detach "$rev" || die "cannot check out phone source"
     else
-        git worktree prune
-        git worktree add -q --detach "$src" "$rev"
+        git worktree add -q --detach "$src" "$rev" || die "cannot create phone source worktree"
     fi
     slug="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
     (cd "$src" && GITHUB_REPOSITORY="$slug" bun tools/main.ts ci-green "$rev") ||
@@ -140,7 +142,7 @@ qualify_source() {
 
 # Build, sign and publish $rev; leaves the signed bundle in $out.
 make_build() {
-    local src="$home/src" stage child ipa sum served
+    local src="${RUNE_PHONE_SRC:-$home/src}" stage child ipa sum served
     command rm -rf "$out" && mkdir -p "$out"
     log "building $short $version ($build)"
     (umask 022; cd "$src/clients/rune" && cargo xtask ios build --target device --release \
@@ -283,6 +285,7 @@ agent() {
     <key>RUNE_PHONE_CONFIG</key><string>$config</string>
     <key>RUNE_PHONE_HOME</key><string>$home</string>
     <key>RUNE_PHONE_REPO</key><string>$repo</string>
+    <key>RUNE_PHONE_SRC</key><string>${RUNE_PHONE_SRC:-$home/src}</string>
   </dict>
   $when
   <key>RunAtLoad</key><true/>
@@ -296,13 +299,15 @@ EOF
 
 # The page's server is the repository's serve-ota, built in the warm worktree.
 install_watch() {
-    local minutes="${1:-2}" ota="$home/src/clients/rune/target/debug/xtask"
+    local minutes="${1:-2}" src="${RUNE_PHONE_SRC:-$home/src}"
+    local ota="$src/clients/rune/target/debug/xtask"
+    [[ "$src" == /* ]] || die "RUNE_PHONE_SRC must be an absolute path"
     [[ "$minutes" =~ ^[0-9]+$ ]] || die "MINUTES must be a number"
     load_config
     mkdir -p "$home/bin"
     if [[ ! -x "$ota" ]]; then
-        [[ -e "$home/src/.git" ]] || die "no warm worktree yet: run phone.sh once first"
-        (cd "$home/src/clients/rune" && cargo build --locked -q -p xtask) || die "cannot build xtask"
+        [[ -e "$src/.git" ]] || die "no warm worktree yet: run phone.sh once first"
+        (cd "$src/clients/rune" && cargo build --locked -q -p xtask) || die "cannot build xtask"
     fi
     cp "$ota" "$home/bin/xtask"
     cp "$apple_env" "$home/bin/apple-toolchain-env.sh"
