@@ -3,6 +3,7 @@
 //! retires the old input without touching the draft. Every higher foreground
 //! owner, a dock or picker, and a stale source still refuse it.
 
+use phux_protocol::native_agent::{NativeCapabilities, NativeQuestion, NativeView};
 use rune::accesskit::Action as Accessibility;
 
 use super::*;
@@ -259,6 +260,51 @@ fn permission_and_custom_question_docks_never_obtain_the_prompt_exception() {
         rt.state.dock().typed["frm_nav/note"].focused,
         "a blocked Back must not blur the answer"
     );
+}
+
+#[test]
+fn acp_takeover_does_not_obtain_the_prompt_exception() {
+    let (replica, mut rt, _writes, _said) = fixture(true, true);
+    focus_prompt(&mut rt);
+    let mut bridge = Bridge::default();
+    assert!(replace(&mut bridge, &mut rt, "keep draft", 10, 10).unwrap());
+
+    let acp_q = NativeQuestion {
+        id: "acp_nav".into(),
+        kind: "editor".into(),
+        title: "ACP Editor".into(),
+        message: "Provide details".into(),
+        options: vec![],
+        questions: vec![],
+        fields: serde_json::Value::Null,
+    };
+    let view = NativeView {
+        activation: "act_nav".into(),
+        backend: "acp".into(),
+        connected: true,
+        capabilities: NativeCapabilities {
+            questions: true.into(),
+            ..Default::default()
+        },
+        turn_id: Some("turn_nav".into()),
+        provider_session_id: Some(NATIVE.into()),
+        questions: vec![acp_q],
+    };
+    let terminal = replica.terminal.clone();
+    rt.update(|d, _| {
+        d.inbox.questions.views.insert(terminal, (agent(), view));
+        d.inbox.questions.reconcile();
+    });
+    rt.frame(rt.clock + 0.03);
+    assert!(crate::features::opencode::owns_keys(&rt.state));
+    assert!(!crate::features::opencode::prompt_navigation_allowed(
+        &rt.state
+    ));
+
+    assert!(crate::mobile::press(&mut rt, "phone-back"));
+    rt.frame(rt.clock + 0.02);
+    assert_eq!(rt.state.phone_page(), None);
+    assert_eq!(rt.state.composer_edit().text, "keep draft");
 }
 
 #[test]
