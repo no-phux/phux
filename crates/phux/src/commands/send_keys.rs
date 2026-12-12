@@ -67,31 +67,9 @@ pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) 
 /// A `--when-quiet` send that wrote nothing to `pane`: the server cannot
 /// hold it (exit 2), or someone kept typing until the timeout (exit 124).
 /// `delivered` counts what earlier panes of a `#tag` received.
-fn not_quiet(outcome: QuietSend, pane: &ResourceId, delivered: usize) -> Refusal {
-    let pane = phux_client::selector::format_terminal_id(pane);
-    let earlier = if delivered == 0 {
-        String::new()
-    } else {
-        format!(" (earlier panes received {delivered} events)")
-    };
-    if outcome == QuietSend::ServerTooOld {
-        return Refusal::new(
-            crate::commands::json_err::codes::SERVER_TOO_OLD,
-            format!(
-                "the server cannot hold keys until {pane} is quiet; nothing was sent to it{earlier}"
-            ),
-            "upgrade the server, or send without --when-quiet",
-            crate::exit_codes::EXIT_USAGE,
-        );
-    }
-    Refusal::new(
-        crate::commands::json_err::codes::TIMED_OUT,
-        format!(
-            "someone kept typing into {pane} until the timeout; nothing was sent to it{earlier}"
-        ),
-        "re-run later, or with a longer --timeout",
-        crate::exit_codes::EXIT_WAIT_TIMEOUT,
-    )
+pub(crate) fn not_quiet(outcome: QuietSend, pane: &ResourceId, delivered: usize) -> Refusal {
+    let (err, exit) = outcome.refusal(pane, delivered);
+    Refusal::from_error(err, exit)
 }
 
 /// Refuse `keys` before anything is sent: a flag typed after TARGET, or an

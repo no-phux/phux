@@ -3,19 +3,28 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::read::Verb;
+use phux_client::send_keys::{QuietSend, SendFailure};
 use phux_protocol::input::paste::PasteTrust;
 
 use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::send_keys::{input_failure, report_receipt};
+use crate::commands::send_keys::{input_failure, not_quiet, report_receipt};
 use crate::commands::{parse_target, resolve_targets_for_input};
 
 /// `phux paste TARGET [TEXT]` — paste `TEXT` (or all of stdin) into one pane
 /// as a single `InputEvent::Paste` over `ROUTE_INPUT`, without attaching; the
 /// server picks bracketed or raw delivery from DEC mode 2004. Trusted by
 /// default like `send-keys`; `--untrusted` opts into the server's paste gate.
+/// `--when-quiet` sends it as one quiet-gated `APPLY_INPUT` instead.
 pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> ExitCode {
     let json = args.json.json;
+    let quiet = args.when_quiet.map(|quiet| {
+        let timeout = args.timeout.map_or(
+            phux_client::send_keys::DEFAULT_QUIET_TIMEOUT,
+            crate::commands::duration::DurationArg::get,
+        );
+        (quiet.get(), timeout)
+    });
     ctx::run_local(socket, json, |ctx| {
         let target = args.target.as_str();
         let selector = parse_target(Some(target))?;
@@ -37,9 +46,37 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
             let panes = resolve_targets_for_input(ctx.socket(), &selector, Verb::Paste).await?;
             for (reached, pane) in panes.iter().enumerate() {
                 // One event: it either reached the pane or was refused whole.
-                phux_client::send_keys::paste_to(ctx.socket(), pane.clone(), data.clone(), trust)
-                    .await
-                    .map_err(|err| input_failure(ctx, target, "paste", reached, &err))?;
+                let socket = ctx.socket();
+                let sent = match quiet {
+                    Some((quiet, timeout)) => {
+                        phux_client::send_keys::paste_when_quiet(
+                            socket,
+                            pane,
+                            data.clone(),
+                            trust,
+                            quiet,
+                            timeout,
+                        )
+                        .await
+                    }
+                    None => {
+                        phux_client::send_keys::paste_to(socket, pane.clone(), data.clone(), trust)
+                            .await
+                            .map(|()| QuietSend::Sent(1))
+                            .map_err(|error| SendFailure {
+                                delivered: 0,
+                                error,
+                            })
+                    }
+                };
+                let sent = sent.map_err(|failure| {
+                    let delivered = reached + failure.delivered;
+                    input_failure(ctx, target, "paste", delivered, &failure.error)
+                })?;
+                match sent {
+                    QuietSend::Sent(_) => {}
+                    other => return Err(not_quiet(other, pane, reached)),
+                }
             }
             Ok(report_receipt(json, &panes, 1))
         })

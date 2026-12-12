@@ -215,6 +215,10 @@ fn command_reply(request_id: u32, command: &Command, spec: &mut ScriptSpec) -> V
             let result = spec.append_result.clone().unwrap_or(CommandResult::Ok);
             out.push(FrameKind::CommandResult { request_id, result });
         }
+        Command::ApplyInput { .. } if spec.apply_result.is_some() => {
+            let result = spec.apply_result.clone().unwrap_or(CommandResult::Ok);
+            out.push(FrameKind::CommandResult { request_id, result });
+        }
         // `handle_upgrade` answers a failed preparation with an
         // `INTERNAL_ERROR` result; success is the default `Ok` ack.
         Command::Upgrade if spec.upgrade_error.is_some() => {
