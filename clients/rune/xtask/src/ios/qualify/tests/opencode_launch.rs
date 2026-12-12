@@ -155,6 +155,17 @@ fn all_eighteen_direct_field_corruptions_are_rejected() {
             "{field}={value}"
         );
     }
+    assert!(
+        validate_opencode(
+            &without(&receipt, "response"),
+            "@3",
+            "ses_precreated",
+            "@2",
+            PROMPT
+        )
+        .is_err(),
+        "response"
+    );
 }
 
 #[test]
