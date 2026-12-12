@@ -241,29 +241,52 @@ mod tests {
     }
 
     /// A child's transient duplicate of the reader fd must not turn the
-    /// capture's shutdown into a silent discard: the writer sees a full
-    /// buffer until that last reference closes, then `BrokenPipe`.
+    /// capture's shutdown into a silent discard. Drop before filling, like
+    /// the post-drain production state; pre-filling would mask the peer's
+    /// flush and make the old shutdown look identical.
     #[test]
     fn closing_a_capture_with_an_inherited_reader_fd_still_stops_the_writer() {
         let (capture, mut writer) = Capture::pair().unwrap();
         let inherited = capture.reader.try_clone().unwrap();
-        writer.set_write_timeout(Some(TIMEOUT)).unwrap();
-        fill_socket_buffer(&mut writer);
         drop(capture);
         writer.set_nonblocking(true).unwrap();
-        let still_full = writer.write(b"x").unwrap_err();
-        #[cfg(target_vendor = "apple")]
-        assert_eq!(
-            still_full.kind(),
-            ErrorKind::WouldBlock,
-            "Darwin/XNU shutdown(Write) must keep backpressure, not discard: {still_full}"
+        let chunk = [b'x'; 8192];
+        let mut written = 0usize;
+        let mut stopped = None;
+        for _ in 0..128 {
+            match writer.write(&chunk) {
+                Ok(0) => {
+                    stopped = Some(ErrorKind::WriteZero);
+                    break;
+                }
+                Ok(n) => written += n,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => {
+                    stopped = Some(error.kind());
+                    break;
+                }
+            }
+        }
+        assert!(
+            written < 1024 * 1024,
+            "the capture's shutdown silently discarded {written} B"
         );
+        let stopped = stopped.expect("the writer never stopped accepting bytes");
+        #[cfg(target_vendor = "apple")]
+        {
+            assert_eq!(stopped, ErrorKind::WouldBlock, "backpressure holds");
+            // `Shutdown::Write` also tells the peer its read side ended;
+            // no shutdown at all would leave this `WouldBlock`.
+            let mut byte = [0u8; 1];
+            assert_eq!(writer.read(&mut byte).unwrap(), 0, "the peer reads EOF");
+        }
         #[cfg(not(target_vendor = "apple"))]
         assert_eq!(
-            still_full.kind(),
+            stopped,
             ErrorKind::BrokenPipe,
-            "shutdown(Both) signals the peer at once: {still_full}"
+            "shutdown(Both) signals the peer at once"
         );
+        writer.set_write_timeout(Some(TIMEOUT)).unwrap();
         writer.set_nonblocking(false).unwrap();
         drop(inherited);
         assert_eq!(
