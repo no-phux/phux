@@ -5,7 +5,9 @@
 
 use std::collections::HashMap;
 
-use phux_client_runtime::control::Topology;
+use phux_client_runtime::control::{
+    AgentSessionDescriptor, PaneDescriptor, ResourceDescriptor, Topology,
+};
 use phux_protocol::ids::{ResourceId, ResourceKind};
 
 use crate::desk::Desk;
@@ -45,13 +47,13 @@ pub(crate) struct Agent {
     pub(crate) native_id: Option<String>,
 }
 
-/// The topology's terminals and documents that `wanted` keeps, and its
+/// The topology's terminals and documents, and its
 /// OpenCode agent sessions that name their native session. Any other agent
 /// session has no screen of its own, and a kind this build does not know
 /// cannot be drawn. Linear in the topology: the window lists it on every
 /// sidebar build, so a scan of the panes per resource would grow with the
 /// square of the server's terminals.
-fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addressable> {
+fn list(topology: &Topology) -> Vec<Addressable> {
     // Reversed so the first entry wins, as a scan would find it.
     let panes: HashMap<_, _> = (topology.panes.iter().rev())
         .map(|pane| (&pane.terminal_id, pane))
@@ -66,42 +68,56 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
     let mut out: Vec<_> = topology
         .resources
         .iter()
-        .filter(|r| {
-            (r.kind.is_terminal() || r.kind.is_document() || agents.contains_key(&r.id))
-                && wanted(&r.id)
-        })
-        .map(|r| {
-            let session = r.id.host().map_or_else(
-                || {
-                    sessions
-                        .get(&r.session_id)
-                        .map_or_default(|name| (*name).to_owned())
-                },
-                |host| host.as_str().to_owned(),
-            );
-            let titled = r.title.clone().filter(|t| !t.trim().is_empty());
-            let label = panes.get(&r.id).map_or_else(
-                || titled.unwrap_or_else(|| kind_name(r.kind).to_owned()),
-                |pane| pane_label(pane),
-            );
-            Addressable {
-                id: r.id.clone(),
-                label,
-                session_id: r.session_id,
-                session,
-                kind: r.kind,
-                mirror: "Read-only mirror",
-                parent: panes.get(&r.id).and_then(|pane| pane.parent.clone()),
-                program: panes.get(&r.id).map(|pane| Program::of(pane)),
-                agent: agents.get(&r.id).map(|agent| Agent {
-                    provider: agent.provider.clone(),
-                    native_id: agent.native_id.clone(),
-                }),
-            }
+        .filter_map(|r| {
+            entry(
+                r,
+                panes.get(&r.id).copied(),
+                sessions.get(&r.session_id).copied(),
+                agents.get(&r.id).copied(),
+            )
         })
         .collect();
     out.sort_by_key(|r| !r.kind.is_terminal());
     out
+}
+
+fn entry(
+    r: &ResourceDescriptor,
+    pane: Option<&PaneDescriptor>,
+    session: Option<&str>,
+    agent: Option<&AgentSessionDescriptor>,
+) -> Option<Addressable> {
+    if !r.kind.is_terminal() && !r.kind.is_document() && agent.is_none() {
+        return None;
+    }
+    let session = r.id.host().map_or_else(
+        || session.unwrap_or_default().to_owned(),
+        |host| host.as_str().to_owned(),
+    );
+    let label = pane.map_or_else(
+        || {
+            r.title
+                .as_deref()
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| kind_name(r.kind))
+                .to_owned()
+        },
+        pane_label,
+    );
+    Some(Addressable {
+        id: r.id.clone(),
+        label,
+        session_id: r.session_id,
+        session,
+        kind: r.kind,
+        mirror: "Read-only mirror",
+        parent: pane.and_then(|pane| pane.parent.clone()),
+        program: pane.map(Program::of),
+        agent: agent.map(|agent| Agent {
+            provider: agent.provider.clone(),
+            native_id: agent.native_id.clone(),
+        }),
+    })
 }
 
 /// What an unnamed document is called.
@@ -120,7 +136,21 @@ impl Desk {
     /// resource: the window title asks on every poll.
     pub fn addressable_of(&self, id: &ResourceId) -> Option<Addressable> {
         let topology = self.connection.topology.as_ref()?;
-        let r = list(topology, |r| r == id).into_iter().next()?;
+        // Desktop captions, phone chrome and OpenCode ask for one pane on
+        // streamed frames. Only a full inventory needs the three indexes.
+        let resource = topology.resources.iter().find(|r| &r.id == id)?;
+        let agent = topology
+            .agent_sessions
+            .iter()
+            .find(|a| &a.id == id && crate::features::lists(a));
+        let r = entry(
+            resource,
+            topology.pane(id),
+            topology
+                .session(resource.session_id)
+                .map(|s| s.name.as_str()),
+            agent,
+        )?;
         memo::apply(&r, &self.kept(&r, &std::cell::OnceCell::new()))
     }
 }
@@ -162,11 +192,32 @@ mod tests {
         let mut desk = crate::test_support::window();
         desk.connection.topology = Some(Topology::from_snapshot(&snapshot));
         let all = desk.addressable();
-        for id in [id(1), id(5), id(2), id(4), id(42)] {
+        for id in [
+            id(1),
+            id(5),
+            id(2),
+            id(3),
+            id(4),
+            id(9),
+            ResourceId::satellite("box", 7),
+            id(42),
+        ] {
             let found = all.iter().find(|r| r.id == id).cloned();
             assert_eq!(desk.addressable_of(&id), found, "{id}");
         }
-        let listed: Vec<_> = list(&Topology::from_snapshot(&snapshot), |_| true)
+        // A session rename must reach the caption without waiting
+        // for the next inventory build.
+        let topology = desk.connection.topology.as_mut().unwrap();
+        topology
+            .sessions
+            .iter_mut()
+            .find(|s| s.id == work.get())
+            .unwrap()
+            .name = "renamed".into();
+        let refreshed = desk.addressable_of(&id(1)).unwrap();
+        assert_eq!(refreshed.session, "renamed");
+        assert_eq!(desk.addressable().first(), Some(&refreshed));
+        let listed: Vec<_> = list(&Topology::from_snapshot(&snapshot))
             .into_iter()
             .map(|r| (r.id.to_string(), r.label, r.session, r.kind))
             .collect();

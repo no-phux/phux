@@ -67,7 +67,7 @@ impl Memo {
         {
             return Rc::clone(list);
         }
-        let list: Rc<[Addressable]> = list(topology, |_| true).into();
+        let list: Rc<[Addressable]> = list(topology).into();
         *listed = Some((topology.clone(), Rc::clone(&list)));
         list
     }
