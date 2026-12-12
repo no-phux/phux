@@ -9,7 +9,7 @@ inputs:
     required: false
     default: "true"
   phase:
-    description: all runs every step. lint is fmt, clippy, check and cargo-deny; test is the cargo test steps. ci.yml's fast path runs the two in parallel jobs.
+    description: all runs every check. lint runs fmt, clippy, check and x86 cargo-deny; test runs the Rust and notice tests. Packaging is selected separately by qualify.
     required: false
     default: all
   apple_developer_id_p12:
@@ -52,7 +52,7 @@ runs:
         workspaces: |
           clients/rune -> target
           . -> target
-        shared-key: rune-${{ inputs.name }}
+        shared-key: rune-${{ inputs.name }}${{ inputs.phase == 'test' && '-test' || '' }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: "true"
     - name: Linux build and qualification dependencies
@@ -96,7 +96,7 @@ runs:
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
     # The same commands in the same order as the step above, divided between
-    # two parallel jobs by ci.yml's fast path (rune-build.yml `split`).
+    # two parallel jobs by ci.yml (rune-build.yml `split`).
     - name: Check the Rune client (lint half)
       if: inputs.phase == 'lint'
       shell: bash

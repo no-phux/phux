@@ -4,15 +4,14 @@ name: Rune build
 # native iOS simulator/device builds and simulator input qualification.
 # Its own Cargo workspace is tested and packaged. ci.yml calls this for the
 # Linux hosts; rune-macos.yml calls it for macOS and the iOS simulator.
-# rune-client.yml calls it for a tag (every host, iOS included), when the
+# rune-client.yml calls it for a tag (desktop hosts only), when the
 # macOS app is also signed and the archives go on to publication. It is
 # separate because a called workflow can't ask for more than its caller
 # grants, and publishing needs `contents: write`.
 on:
   workflow_call:
     inputs:
-      # Off for ci.yml's Linux lane. rune-macos.yml's plan sets it. A tag
-      # passes nothing, so the release keeps the simulator leg.
+      # Off for ci.yml's Linux lane and qualified desktop tags.
       ios:
         type: boolean
         default: true
@@ -26,8 +25,7 @@ on:
       qualify:
         type: boolean
         default: true
-      # Split fast-path linux-x86_64 into parallel test and lint jobs.
-      # Qualifying runs keep the single job.
+      # Split Linux tests from lint and, when selected, packaging.
       split:
         type: boolean
         default: false
@@ -69,7 +67,7 @@ jobs:
         with:
           name: linux-x86_64
           qualify: ${{ inputs.qualify }}
-          phase: ${{ inputs.split && !inputs.qualify && 'test' || 'all' }}
+          phase: ${{ !inputs.split && 'all' || inputs.qualify && 'lint' || 'test' }}
           apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
           apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
@@ -91,6 +89,30 @@ jobs:
           qualify: false
           phase: lint
 
+  # On qualifying CI runs the original host jobs still lint, package and
+  # launch. Test both architectures concurrently with that work.
+  linux-tests:
+    name: tests (${{ matrix.host }})
+    if: inputs.split && inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            host: linux-x86_64
+          - os: ubuntu-24.04-arm
+            host: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rune-host
+        with:
+          name: ${{ matrix.host }}
+          qualify: false
+          phase: test
 
   linux-aarch64:
     name: linux-aarch64
@@ -105,6 +127,7 @@ jobs:
         with:
           name: linux-aarch64
           qualify: ${{ inputs.qualify }}
+          phase: ${{ inputs.split && 'lint' || 'all' }}
           apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
           apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}

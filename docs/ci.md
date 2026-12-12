@@ -104,6 +104,9 @@ Missing or expired proof holds a draft; rerun the qualified push.
 
 - `main` pushes: one group per SHA, never cancelled. Routing compares each
   push's own range, so replacing a pending push would drop its validation.
+  Only the selected Apple build calls share a `queue: max` group (up to 100
+  pending). One push at a time fans out on the five macOS slots. Plans,
+  receipt hits, release PRs, merge groups and dispatches stay independent.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels
   its run in flight.
@@ -122,7 +125,9 @@ itself or be cancelled by the cheap check.
 
 On the fast path the Rune Linux host runs as two parallel jobs, `linux-x86_64`
 (tests) and `linux-x86_64-lint` (fmt, clippy, check, cargo-deny), with the same
-commands as `just rune-check`; qualifying runs keep the single job.
+commands as `just rune-check`. Qualifying CI runs test both architectures
+in parallel with each host's lint, package and launch job. Tags and nightly
+builds still run the full sequence per host.
 
 Runners are hosted Ubuntu x64 and arm64 and macOS. The test lanes compile once
 (`just test-archive`) and run unit and e2e shards from that nextest archive.

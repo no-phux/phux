@@ -1,10 +1,38 @@
 import { expect, test } from "bun:test";
 import { Classifier } from "./classify.ts";
 import { LINUX_QUALIFY, plan, planOutputs, reused, triggerFor } from "./plan.ts";
-import { action, job, needs, run, steps, uses, withInput, workflow } from "../policy/workflows.ts";
+import {
+  action,
+  evaluate,
+  job,
+  needs,
+  run,
+  steps,
+  uses,
+  withInput,
+  workflow,
+} from "../policy/workflows.ts";
 import { str, table } from "../lib/value.ts";
 
 const classifier = new Classifier();
+
+test("qualifying Linux CI tests each architecture alongside its required package job", () => {
+  const build = workflow("rune-build.yml");
+  const tests = job(build, "linux-tests");
+  const inputs = { hosts: "linux", qualify: true, split: true };
+  expect(evaluate(tests["if"], { inputs })).toBe(true);
+  expect(evaluate(tests["if"], { inputs: { ...inputs, hosts: "macos" } })).toBe(false);
+  expect(evaluate(tests["if"], { inputs: { ...inputs, qualify: false } })).toBe(false);
+  const host = (id: string) =>
+    steps(job(build, id)).find((step) => uses(step) === "./.github/actions/rune-host") ?? {};
+  expect(withInput(host("linux-tests"), "phase")).toBe("test");
+  const expected = ["linux-x86_64", "linux-aarch64"].map((id) => {
+    expect(evaluate(withInput(host(id), "phase"), { inputs })).toBe("lint");
+    expect(evaluate(withInput(host(id), "qualify"), { inputs })).toBe(true);
+    return { host: id, os: job(build, id)["runs-on"] };
+  });
+  expect(table(table(tests["strategy"])["matrix"])["include"]).toEqual(expected);
+});
 
 test.each([
   "clients/rune/src/main.rs",

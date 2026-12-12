@@ -42,6 +42,17 @@ const push: Table = {
   event: {},
 };
 
+test("only selected main builds share the non-replacing Apple queue", () => {
+  const build = job(workflow("rune-macos.yml"), "build");
+  const key = (event_name: string, run_id: number) =>
+    concurrencyGroup(build, context({ ...push, event_name, run_id }, {}));
+  expect(table(build["concurrency"])["queue"]).toBe("max");
+  expect(table(build["concurrency"])["cancel-in-progress"]).toBeUndefined();
+  expect(key("push", 1)).toBe(key("push", 2));
+  expect(key("pull_request", 3)).not.toBe(key("push", 2));
+  expect(key("pull_request", 3)).not.toBe(key("pull_request", 4));
+});
+
 test("the split preserves real native, trust, transport and signed-byte qualification", () => {
   const build = workflow("rune-build.yml");
   const simulator = steps(job(build, "ios-native")).map(run).join("\n");

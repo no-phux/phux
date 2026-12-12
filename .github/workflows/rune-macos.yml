@@ -76,6 +76,12 @@ jobs:
 
   build:
     needs: plan
+    # Keep one main build's fan-out together on the five-slot Apple pool.
+    # Queue every selected SHA, not only the last pending one. PRs, dispatches
+    # and merge groups must not wait behind a burst of pushes.
+    concurrency:
+      group: rune-apple-build-${{ github.event_name == 'push' && 'main' || github.run_id }}
+      queue: max
     # Only ci's explicit qualifying child can build for a PR. Standalone PR
     # plans stay false; an exact-tree validated main push can skip too.
     if: (github.event_name != 'pull_request' || inputs.qualify) && needs.plan.outputs.macos == 'true'

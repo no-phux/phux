@@ -19,6 +19,11 @@ self-hosted-runner:
     - xcode-27
 
 paths:
+  # 1.7.12 predates GitHub's queue: max. Only this exact diagnostic;
+  # the job's queue policy is checked in rune-apple-legs.test.ts.
+  .github/workflows/rune-macos.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
   .github/workflows/ci.yml:
     ignore:
       - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
