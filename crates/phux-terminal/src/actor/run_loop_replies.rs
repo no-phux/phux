@@ -49,6 +49,7 @@ impl TerminalActor {
         let reply = match self.screen_state(req.pane, req.scrollback, req.cells, req.format) {
             Ok(screen) => ScreenReply::Projection(Box::new(screen)),
             // Budget refusal must reach the caller typed, not as an empty screen.
+            Err(SynthesisError::NoAgentStart) => ScreenReply::NoAgentStart,
             Err(SynthesisError::RenderBudgetExceeded { required, budget }) => {
                 ScreenReply::TooLarge {
                     required_bytes: required,

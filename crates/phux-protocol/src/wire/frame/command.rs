@@ -28,9 +28,9 @@ mod organization;
 mod supervisory;
 
 pub use args::{
-    FileChunk, FileUploadAck, GET_SCREEN_FORMAT_SELECTOR_MASK, GET_SCREEN_FORMAT_UNWRAP, InputMode,
-    KillConditions, KillPrecondition, ListenerTransport, PerfOp, ReportedAgentState,
-    ResourceEventType, StateScope, TerminalSignal,
+    FileChunk, FileUploadAck, GET_SCREEN_FORMAT_SELECTOR_MASK, GET_SCREEN_FORMAT_UNWRAP,
+    GET_SCREEN_SINCE_AGENT, InputMode, KillConditions, KillPrecondition, ListenerTransport, PerfOp,
+    ReportedAgentState, ResourceEventType, StateScope, TerminalSignal,
 };
 pub use document_input::{
     CONTROL_UNRESTRICTED, ControlClass, ControlClasses, DocumentInput, DocumentKey,

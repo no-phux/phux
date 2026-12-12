@@ -234,6 +234,8 @@ pub enum ScreenReply {
         /// The server's per-read budget the request exceeded.
         budget_bytes: usize,
     },
+    /// A since-agent read found no record of where the agent started.
+    NoAgentStart,
 }
 
 pub use crate::handoff::{ProcessHandoff, UpgradeHandleRequest};

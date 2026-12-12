@@ -40,6 +40,10 @@ pub enum ServerFeatureExt2 {
     /// once no attached client is typing into the pane. A client MUST see
     /// the bit first: an older server ignores the field and writes at once.
     QuietInput = 0x0000_0100,
+    /// The server answers `GET_SCREEN` with `GET_SCREEN_SINCE_AGENT`: only
+    /// what a pane printed after its current agent registered. A client
+    /// MUST see the bit first.
+    ScreenSinceAgent = 0x0000_0200,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -54,6 +58,7 @@ impl ServerFeatureExt2 {
             Self::Clipboard,
             Self::UndoClose,
             Self::QuietInput,
+            Self::ScreenSinceAgent,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -68,6 +73,7 @@ impl ServerFeatureExt2 {
             Self::Clipboard => "CLIPBOARD",
             Self::UndoClose => "UNDO_CLOSE",
             Self::QuietInput => "QUIET_INPUT",
+            Self::ScreenSinceAgent => "SCREEN_SINCE_AGENT",
         }
     }
     /// The wire mask, not a bit index.
