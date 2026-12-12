@@ -191,6 +191,9 @@ final class QualificationOpenCode {
                   let launch = try launchJourney.observe(surface: surface) else { return }
             var receipt = direct
             receipt["launched_rows"] = launch.rows
+            receipt["auto_opened_agent"] = launch.autoOpened
+            receipt["resumed_pane"] = launch.resumedPane
+            receipt["mixed_terminal_pane"] = launch.terminalPane
             receipt["launch_presses"] = launch.presses
             receipt["launch_status_seen"] = launch.statusSeen
             receipt["launch_frames"] = launch.frames
@@ -198,6 +201,8 @@ final class QualificationOpenCode {
             receipt["launched_fresh"] = true
             receipt["resumed_agent"] = agent
             receipt["resumed_turn"] = QualificationEvidence.openCodeMarker + prompt
+            receipt["resumed_turn_visible"] = launch.turnVisible
+            receipt["resumed_turn_drawn"] = launch.turnDrawn
             receipt["mixed_terminal"] = true
             try write(receipt, "rune-opencode.json")
             enter(.done)

@@ -4,6 +4,7 @@
 //! and guardian parent come from these documents, never from a title.
 
 use std::fs;
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,11 +12,10 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::PROMPT;
+use super::receipts::{BINDING_SOURCE, launched_rows, local_resource, validate_opencode};
 use super::run_in;
 use crate::ios::qualify::lane::{Lane, text};
-use crate::ios::qualify::reports::{
-    BINDING_SOURCE, SESSION, launched_rows, local_resource, require, validate_opencode,
-};
+use crate::ios::qualify::reports::{SESSION, require};
 
 /// The launched agent's native session takes a moment to reach topology.
 const LAUNCH_VISIBLE_SECS: u64 = 20;
@@ -30,53 +30,44 @@ pub(crate) struct LaunchBinding {
     pub(crate) session_key: String,
 }
 
+/// The real CLI verb: `phux agent log AGENT --json` (there is no
+/// `agent session log`).
+fn agent_log_argv(phux: &str, socket: &str, agent: &str) -> Vec<String> {
+    [phux, "--socket", socket, "agent", "log", agent, "--json"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `phux ls --json SESSION`: the server's scoped topology for the exact
+/// session the launch ran in.
+fn session_listing_argv(phux: &str, socket: &str, session: &str) -> Vec<String> {
+    [phux, "--socket", socket, "ls", "--json", session]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 impl Lane {
-    /// `phux agent session log AGENT --json`: the server's exact record for
-    /// one agent session, including its provider and native id.
+    /// The server's exact record for one agent session, including its
+    /// provider and native id.
     pub(super) fn agent_session_record(&mut self, agent: &str) -> Result<Value> {
         let (env, _, work) = self.opencode_parts()?;
         let phux = text(&self.phux);
         let socket = text(&self.scratch.join("s"));
-        let raw = run_in(
-            self,
-            &[
-                phux,
-                "--socket".into(),
-                socket,
-                "agent".into(),
-                "session".into(),
-                "log".into(),
-                agent.into(),
-                "--json".into(),
-            ],
-            &env,
-            &work,
-            30,
-        )?;
+        let argv = agent_log_argv(&phux, &socket, agent);
+        let raw = run_in(self, &argv, &env, &work, 30)?;
         serde_json::from_str(&raw)
             .with_context(|| format!("invalid agent-session record for {agent}"))
     }
 
-    /// `phux ls SESSION --json`: the server's scoped topology for the exact
-    /// session the launch ran in.
+    /// The server's scoped topology for the exact session the launch ran in.
     pub(super) fn session_listing(&mut self, session: &str) -> Result<Value> {
         let (env, _, work) = self.opencode_parts()?;
         let phux = text(&self.phux);
         let socket = text(&self.scratch.join("s"));
-        let raw = run_in(
-            self,
-            &[
-                phux,
-                "--socket".into(),
-                socket,
-                "ls".into(),
-                session.into(),
-                "--json".into(),
-            ],
-            &env,
-            &work,
-            30,
-        )?;
+        let argv = session_listing_argv(&phux, &socket, session);
+        let raw = run_in(self, &argv, &env, &work, 30)?;
         serde_json::from_str(&raw).context("invalid session listing")
     }
 
@@ -93,7 +84,7 @@ impl Lane {
             fixture.terminal.clone(),
         );
         let listing = self.session_listing(SESSION)?;
-        let work = text(&self.scratch.join("work"));
+        let work = text(&crate::paths::resolve(&self.scratch.join("work")));
         let (launched, _) = launched_pair(&listing, receipt, &original_agent)?;
         let launched_log = self.wait_launched_record(&launched)?;
         let original_log = self.agent_session_record(&original_agent)?;
@@ -110,13 +101,14 @@ impl Lane {
                 launched_log: &launched_log,
             },
         )?;
-        receipt["launched_parent"] = binding.parent.clone().into();
-        receipt["launched_native_id"] = binding.native_id.clone().into();
-        receipt["launched_provider"] = "opencode".into();
-        receipt["binding"] = json!({
-            "source": BINDING_SOURCE, "session": SESSION, "session_key": binding.session_key,
-        });
-        validate_opencode(receipt, &original_agent, &original_native, PROMPT)?;
+        enrich_launch(receipt, &binding);
+        validate_opencode(
+            receipt,
+            &original_agent,
+            &original_native,
+            &original_parent,
+            PROMPT,
+        )?;
         fs::write(
             self.out.join("rune-opencode.json"),
             serde_json::to_string_pretty(receipt)? + "\n",
@@ -144,6 +136,18 @@ impl Lane {
             thread::sleep(Duration::from_millis(100));
         }
     }
+}
+
+/// Write the server-verified binding into the app receipt. The launched
+/// agent is the exact pane the app auto-opened, confirmed above.
+pub(crate) fn enrich_launch(receipt: &mut Value, binding: &LaunchBinding) {
+    receipt["launched_agent"] = binding.agent.clone().into();
+    receipt["launched_parent"] = binding.parent.clone().into();
+    receipt["launched_native_id"] = binding.native_id.clone().into();
+    receipt["launched_provider"] = "opencode".into();
+    receipt["binding"] = json!({
+        "source": BINDING_SOURCE, "session": SESSION, "session_key": binding.session_key,
+    });
 }
 
 fn scoped_session_key(listing: &Value, session: &str) -> Result<String> {
@@ -204,10 +208,12 @@ fn agent_record(log: &Value, agent: &str, parent: &str, what: &str) -> Result<St
 /// The launched guardian's own pane row names the absolute directory the
 /// launch ran in, as the server's scoped listing reports it.
 fn require_pane_cwd(listing: &Value, session: &str, pane: &str, expected: &str) -> Result<()> {
+    let expected_path = Path::new(expected);
     ensure!(
-        expected.starts_with('/'),
+        expected_path.is_absolute(),
         "the launch directory {expected} is not absolute"
     );
+    let expected = crate::paths::resolve(expected_path);
     let sessions = listing
         .get("sessions")
         .and_then(Value::as_array)
@@ -227,10 +233,17 @@ fn require_pane_cwd(listing: &Value, session: &str, pane: &str, expected: &str) 
     let cwd = guardian
         .get("cwd")
         .and_then(Value::as_str)
-        .filter(|cwd| !cwd.is_empty());
+        .filter(|cwd| !cwd.is_empty())
+        .with_context(|| format!("the launched guardian {pane} reports no cwd"))?;
+    let seen = Path::new(cwd);
     ensure!(
-        cwd == Some(expected),
-        "the launched guardian runs in {cwd:?}, expected the launch directory {expected}"
+        seen.is_absolute(),
+        "the launched guardian's cwd is not absolute"
+    );
+    ensure!(
+        crate::paths::resolve(seen) == expected,
+        "the launched guardian runs in {cwd}, expected the launch directory {}",
+        expected.display()
     );
     Ok(())
 }
@@ -297,6 +310,7 @@ pub(crate) fn validate_launch_binding(
     );
     let session_key = scoped_session_key(listing, session)?;
     let (launched, parent) = launched_pair(listing, receipt, original_agent)?;
+    ensure_observed(receipt, &launched, original_agent, original_parent)?;
     let row = resource(listing, &launched)
         .with_context(|| format!("the launched agent {launched} is absent from its session"))?;
     live_kind(row, "agent_session", "the launched agent")?;
@@ -351,6 +365,41 @@ pub(crate) fn validate_launch_binding(
     })
 }
 
+/// The app's painted panes must be the exact resources the server names:
+/// the auto-opened pane is the new agent, the resumed pane is the original
+/// agent, and the terminal is that agent's parent. The earlier turn must be
+/// visible whole; a merely drawn off-screen copy is not success.
+fn ensure_observed(
+    receipt: &Value,
+    launched: &str,
+    original: &str,
+    original_parent: &str,
+) -> Result<()> {
+    ensure!(
+        local_resource(receipt.get("auto_opened_agent")) == Some(launched),
+        "the app auto-opened a different pane than the launched agent"
+    );
+    ensure!(
+        local_resource(receipt.get("resumed_pane")) == Some(original),
+        "the app resumed a different pane than the pre-created agent"
+    );
+    ensure!(
+        local_resource(receipt.get("mixed_terminal_pane")) == Some(original_parent),
+        "the app opened a different terminal than the pre-created agent's parent"
+    );
+    ensure!(
+        receipt.get("resumed_turn_visible") == Some(&Value::Bool(true)),
+        "the resumed timeline's earlier turn was not visible whole"
+    );
+    ensure!(
+        receipt
+            .get("resumed_turn_drawn")
+            .is_some_and(Value::is_boolean),
+        "the resumed timeline's drawn-turn observation is not a boolean"
+    );
+    Ok(())
+}
+
 /// Which new Sessions row is the agent and which its guardian, as the
 /// server's topology declares them. No row title is read.
 pub(crate) fn launched_pair(
@@ -383,4 +432,25 @@ pub(crate) fn launched_pair(
     let agent = agent.context("the launch added no agent session")?;
     let terminal = terminal.context("the launch added no guardian terminal")?;
     Ok((agent, terminal))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_agent_record_uses_the_real_agent_log_verb() {
+        let argv = agent_log_argv("phux", "sock", "@4");
+        assert_eq!(
+            argv,
+            ["phux", "--socket", "sock", "agent", "log", "@4", "--json",]
+        );
+        assert!(!argv.iter().any(|arg| arg == "session"));
+    }
+
+    #[test]
+    fn the_scoped_listing_puts_json_before_the_session() {
+        let argv = session_listing_argv("phux", "sock", SESSION);
+        assert_eq!(argv, ["phux", "--socket", "sock", "ls", "--json", SESSION]);
+    }
 }

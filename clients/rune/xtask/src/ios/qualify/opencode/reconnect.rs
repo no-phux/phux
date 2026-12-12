@@ -8,8 +8,9 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use super::PROMPT;
+use super::receipts::validate_opencode_resume;
 use crate::ios::qualify::lane::{Lane, remove};
-use crate::ios::qualify::reports::{SESSION, validate_opencode_resume};
+use crate::ios::qualify::reports::SESSION;
 
 /// The relaunched app's receipt budget. It never changes the primary
 /// journey's strict 90s receipt wait.
@@ -51,13 +52,21 @@ impl Lane {
             .and_then(Value::as_str)
             .context("the retained receipt has no launched agent")?
             .to_owned();
+        // Seal the first process before termination, then keep its trace;
+        // the relaunched process owns the resume- trace.
+        self.finish_connection_diagnostics()?;
         let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
         self.simctl_with(&["terminate", &udid, &bundle], 60, 1)?;
+        self.preserve_connection_diagnostics(Some(&[""]), true)?;
         let documents = self
             .documents
             .clone()
             .context("app container not resolved before launch")?;
         remove(&documents.join("rune-opencode-resume.json"))?;
+        // A restart failure before any frame must not read the first pass's
+        // completed stage as its own.
+        remove(&documents.join("rune-opencode-stage.json"))?;
+        self.diagnostic_prefixes.push("resume-");
         let launch = reconnect_launch(&udid, &bundle, &original, &launched);
         let launched_output = self.simctl_with(&launch, 120, 1)?;
         let pid = self

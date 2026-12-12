@@ -169,15 +169,18 @@ fn driver_cannot_finish_success_with_inventory_only_input_evidence() {
 
 #[test]
 fn opencode_requires_usable_inventory_without_injecting_a_terminal_key() {
-    for (data, passes) in [
-        (trace(false), true),
-        (row(1, 1, 0, 0, "attempt_started") + "\n", false),
+    let incomplete = row(1, 1, 0, 0, "attempt_started") + "\n";
+    for (first, resumed, passes) in [
+        (trace(false), trace(false), true),
+        (incomplete.clone(), trace(false), false),
         (
             trace(false) + &row(1, 1, 8, 8, "enroll_failed") + "\n",
+            trace(false),
             false,
         ),
+        (trace(false), incomplete, false),
     ] {
-        let mut fixture = finished_run(&[("", data)]);
+        let mut fixture = finished_run(&[("", first), ("resume-", resumed)]);
         // The OpenCode UI receipt is not a terminal report; do not use its
         // raw-key criteria or require a terminal resume.
         fixture.lane.diagnostic_reports.clear();

@@ -27,6 +27,7 @@ pub(crate) mod failure;
 mod model;
 mod proof;
 mod readiness;
+pub(crate) mod receipts;
 mod reconnect;
 
 pub(crate) use bootstrap::{environment, version};
