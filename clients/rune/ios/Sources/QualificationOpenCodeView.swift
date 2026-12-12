@@ -41,65 +41,34 @@ enum QualificationOpenCodeView {
         element(surface, row(id)) ?? element(surface, "phone-needs-you-pane-\(id)")
     }
 
-    /// Sessions is the page on top of the stage; the pane beneath it is not
-    /// what a person is looking at.
-    static func onSessions(_ surface: RuneView) -> Bool {
+    /// The one live, on-screen pane whose subtree carries the visible whole
+    /// Open-terminal action. Off-screen split leaves, inert siblings, a
+    /// leaving page and any modal or sheet are not the current pane.
+    static func timelinePane(_ surface: RuneView) -> String? {
         _ = surface.reader.current()
-        return surface.reader.reading.screens.contains("phone-navigation-layer-modal")
-    }
-
-    /// The one keyed pane card whose subtree contains `key`: the actual
-    /// resource on screen, never a global row or a title.
-    static func pane(_ surface: RuneView, containing key: String) -> String? {
         guard let tree = try? surface.bridge?.tree() else { return nil }
-        return pane(in: tree) { subtree($0, hasKey: key) }
+        return QualificationOpenCodeTree.timelinePane(
+            tree: tree,
+            viewport: surface.bounds,
+            action: actionFrame(surface, "opencode-open-terminal", "Open terminal"),
+            screens: surface.reader.reading.screens
+        )
     }
 
-    /// The one keyed pane card whose subtree draws `role`: a terminal pane.
-    static func pane(_ surface: RuneView, withRole role: String) -> String? {
+    /// The one visible whole terminal grid, bound to its live on-screen pane
+    /// card. The reader already clips off-screen/inert siblings.
+    static func terminalPane(_ surface: RuneView) -> String? {
+        _ = surface.reader.current()
         guard let tree = try? surface.bridge?.tree() else { return nil }
-        return pane(in: tree) { subtree($0, hasRole: role) }
-    }
-
-    private static func pane(
-        in tree: [String: Any],
-        containing matches: ([String: Any]) -> Bool
-    ) -> String? {
-        var found: String?
-        var count = 0
-        func walk(_ node: [String: Any]) {
-            if let id = paneID(node), matches(node) {
-                found = id
-                count += 1
-            }
-            for child in node["children"] as? [[String: Any]] ?? [] {
-                walk(child)
-            }
+        let items = surface.reader.reading.items.map {
+            QualificationOpenCodeTree.Item(key: $0.key, role: $0.role, whole: $0.whole)
         }
-        walk(tree)
-        return count == 1 ? found : nil
-    }
-
-    /// A pane card's local resource id (`pane-@4` → `@4`).
-    private static func paneID(_ node: [String: Any]) -> String? {
-        guard let key = node["key"] as? String, key.hasPrefix("pane-") else { return nil }
-        let id = key.dropFirst("pane-".count)
-        guard id.first == "@", id.dropFirst().allSatisfy(\.isNumber) else { return nil }
-        return String(id)
-    }
-
-    private static func subtree(_ node: [String: Any], hasKey key: String) -> Bool {
-        if node["key"] as? String == key { return true }
-        return (node["children"] as? [[String: Any]] ?? []).contains {
-            subtree($0, hasKey: key)
-        }
-    }
-
-    private static func subtree(_ node: [String: Any], hasRole role: String) -> Bool {
-        if node["role"] as? String == role { return true }
-        return (node["children"] as? [[String: Any]] ?? []).contains {
-            subtree($0, hasRole: role)
-        }
+        return QualificationOpenCodeTree.terminalPane(
+            tree: tree,
+            items: items,
+            viewport: surface.bounds,
+            screens: surface.reader.reading.screens
+        )
     }
 
     /// An exact timeline label, either as a whole visible stop or as an
@@ -112,10 +81,17 @@ enum QualificationOpenCodeView {
     }
 
     static func seesAction(_ surface: RuneView, _ key: String, _ label: String) -> Bool {
+        actionFrame(surface, key, label) != nil
+    }
+
+    /// The whole visible action's frame, which the current pane must contain.
+    static func actionFrame(_ surface: RuneView, _ key: String, _ label: String) -> CGRect? {
         _ = surface.reader.current()
-        return surface.reader.reading.items.contains {
+        guard let item = surface.reader.reading.items.first(where: {
             $0.key == key && $0.role == "button" && $0.label == label && $0.whole
-        }
+        }) else { return nil }
+        let f = item.frame
+        return CGRect(x: f[0], y: f[1], width: f[2], height: f[3])
     }
 
     /// The exact words anywhere in Rune's own tree, including a drawn earlier
@@ -124,7 +100,6 @@ enum QualificationOpenCodeView {
     static func treeHasLabel(_ surface: RuneView, _ text: String) -> Bool {
         guard let tree = try? surface.bridge?.tree() else { return false }
         return treeHas(tree, text)
-
     }
 
     private static func treeHas(_ node: [String: Any], _ text: String) -> Bool {

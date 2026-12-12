@@ -172,3 +172,14 @@ fn failed_drawables_and_unpresented_evidence_never_claim_success() {
         10,
     );
 }
+
+#[test]
+fn native_probe_tree_picks_only_the_current_visible_pane() {
+    if !darwin() {
+        return;
+    }
+    let tree = sources().join("QualificationOpenCodeTree.swift");
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/opencode_tree_checks.swift"));
+    execute(&[&tree, &main], Some(&apple_environment().unwrap()), 30);
+}

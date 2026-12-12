@@ -78,12 +78,12 @@ pub(crate) fn validate_opencode(
         "question_submit_presses": 1,
         "question_response": QUESTION_REPLY,
         "launched_live": true, "launched_fresh": true, "launch_presses": 1,
-        "launched_provider": "opencode", "mixed_terminal": true,
+        "launch_status_seen": true, "launched_provider": "opencode",
+        "mixed_terminal": true,
         "resumed_agent": agent, "resumed_turn": format!("{OPENCODE_MARKER} {prompt}"),
         "resumed_turn_visible": true,
     });
     require(receipt, &expected, "OpenCode journey")?;
-    boolean(receipt, "launch_status_seen")?;
     boolean(receipt, "resumed_turn_drawn")?;
     let frames = receipt
         .get("frames")

@@ -89,7 +89,7 @@ final class QualificationOpenCodeLaunch {
                 try pressNew(surface)
                 return
             }
-            try tapBack(surface)
+            guard try tapBack(surface) else { return }
             enter(.launchPress)
             return
         }
@@ -116,16 +116,12 @@ final class QualificationOpenCodeLaunch {
 
     private func advanceLaunched(_ surface: RuneView) throws {
         noteStatus(surface)
-        guard !QualificationOpenCodeView.onSessions(surface),
-              QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
-              QualificationOpenCodeView.seesAction(
-                surface, "opencode-open-terminal", "Open terminal"),
-              let pane = QualificationOpenCodeView.pane(
-                surface, containing: "opencode-open-terminal"),
+        guard QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
+              let pane = QualificationOpenCodeView.timelinePane(surface),
               pane != original,
               isFresh(surface) else { return }
         autoOpened = pane
-        try tapBack(surface)
+        guard try tapBack(surface) else { return }
         enter(.launchRows)
     }
 
@@ -152,10 +148,10 @@ final class QualificationOpenCodeLaunch {
     }
 
     private func advanceResumed(_ surface: RuneView) throws {
-        guard !QualificationOpenCodeView.onSessions(surface),
-              QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
-              let pane = QualificationOpenCodeView.pane(
-                surface, containing: "opencode-open-terminal"),
+        guard QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
+              QualificationOpenCodeView.seesAction(
+                surface, "opencode-open-terminal", "Open terminal"),
+              let pane = QualificationOpenCodeView.timelinePane(surface),
               pane == original else { return }
         resumedPane = pane
         if QualificationOpenCodeView.seesLabel(surface, echo, whole: true) {
@@ -179,12 +175,9 @@ final class QualificationOpenCodeLaunch {
     // MARK: Mixed return
 
     private func advanceTerminal(_ surface: RuneView) throws {
-        guard !QualificationOpenCodeView.onSessions(surface),
-              let pane = QualificationOpenCodeView.pane(surface, withRole: "terminal") else {
-            return
-        }
+        guard let pane = QualificationOpenCodeView.terminalPane(surface) else { return }
         terminalPane = pane
-        try tapBack(surface)
+        guard try tapBack(surface) else { return }
         enter(.mixedRows)
     }
 
@@ -198,10 +191,8 @@ final class QualificationOpenCodeLaunch {
             }
             enter(.mixedTimeline)
         case .mixedTimeline:
-            guard !QualificationOpenCodeView.onSessions(surface),
-                  QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
-                  let pane = QualificationOpenCodeView.pane(
-                    surface, containing: "opencode-open-terminal"),
+            guard QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
+                  let pane = QualificationOpenCodeView.timelinePane(surface),
                   pane == original else { return }
             finish()
         default:
@@ -256,13 +247,12 @@ final class QualificationOpenCodeLaunch {
         QualificationOpenCodeView.hasRow(surface, id)
     }
 
-    private func tapBack(_ surface: RuneView) throws {
-        guard surface.nativeControlAvailability("phone-back") == .ready else {
-            throw NativeFailure.message("The OpenCode screen's back button is not ready.")
-        }
+    private func tapBack(_ surface: RuneView) throws -> Bool {
+        guard surface.nativeControlAvailability("phone-back") == .ready else { return false }
         guard surface.tapNativeControl("phone-back") == .queued else {
             throw NativeFailure.message("Rune refused the OpenCode screen's back button.")
         }
+        return true
     }
 
     private func scrollUp(_ surface: RuneView) throws {

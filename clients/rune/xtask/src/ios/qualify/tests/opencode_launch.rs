@@ -117,9 +117,6 @@ fn the_actual_app_receipt_is_enriched_before_the_journey_validates() {
     assert_eq!(receipt["binding"]["session"], SESSION);
     assert_eq!(receipt["binding"]["session_key"], "session-key");
     validate_opencode(&receipt, "@3", "ses_precreated", "@2", PROMPT).unwrap();
-    // The status may mount only after the press; it is observed, not a gate.
-    let statusless = with(&receipt, "launch_status_seen", json!(false));
-    validate_opencode(&statusless, "@3", "ses_precreated", "@2", PROMPT).unwrap();
 }
 
 #[test]
@@ -468,6 +465,7 @@ fn opencode_launch_receipt_fields_are_strict() {
         ("launch_presses", json!(0)),
         ("launch_presses", json!(2)),
         ("launch_presses", json!(true)),
+        ("launch_status_seen", json!(false)),
         ("launch_status_seen", json!("true")),
         ("launch_frames", json!(0)),
         ("launch_frames", json!("6")),

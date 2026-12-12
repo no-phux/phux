@@ -56,28 +56,15 @@ final class QualificationOpenCodeResume {
             return
         }
         guard !backed else { return }
-        guard surface.nativeControlAvailability("phone-back") == .ready else { return }
-        guard surface.tapNativeControl("phone-back") == .queued else {
-            throw NativeFailure.message("Rune refused the relaunched screen's back button.")
-        }
-        backed = true
+        if try tapBack(surface) { backed = true }
     }
 
     private func awaitLaunched(_ surface: RuneView) throws {
-        guard !QualificationOpenCodeView.onSessions(surface),
-              QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
-              QualificationOpenCodeView.seesAction(
-                surface, "opencode-open-terminal", "Open terminal"),
-              let pane = QualificationOpenCodeView.pane(
-                surface, containing: "opencode-open-terminal"),
+        guard QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
+              let pane = QualificationOpenCodeView.timelinePane(surface),
               pane == launched else { return }
         launchedPane = pane
-        guard surface.nativeControlAvailability("phone-back") == .ready else {
-            throw NativeFailure.message("The relaunched OpenCode back button is not ready.")
-        }
-        guard surface.tapNativeControl("phone-back") == .queued else {
-            throw NativeFailure.message("Rune refused the relaunched OpenCode back button.")
-        }
+        guard try tapBack(surface) else { return }
         enter(.resumeBack)
     }
 
@@ -88,10 +75,8 @@ final class QualificationOpenCodeResume {
     }
 
     private func awaitOriginal(_ surface: RuneView) throws {
-        guard !QualificationOpenCodeView.onSessions(surface),
-              QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
-              let pane = QualificationOpenCodeView.pane(
-                surface, containing: "opencode-open-terminal"),
+        guard QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
+              let pane = QualificationOpenCodeView.timelinePane(surface),
               pane == original else { return }
         originalPane = pane
         guard QualificationOpenCodeView.seesLabel(surface, echo, whole: true) else {
@@ -121,6 +106,14 @@ final class QualificationOpenCodeResume {
         guard let element = QualificationOpenCodeView.rowElement(surface, id) else { return false }
         guard element.accessibilityActivate() else {
             throw NativeFailure.message("Rune refused the relaunched Sessions row.")
+        }
+        return true
+    }
+
+    private func tapBack(_ surface: RuneView) throws -> Bool {
+        guard surface.nativeControlAvailability("phone-back") == .ready else { return false }
+        guard surface.tapNativeControl("phone-back") == .queued else {
+            throw NativeFailure.message("Rune refused the relaunched OpenCode back button.")
         }
         return true
     }
