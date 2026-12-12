@@ -324,3 +324,133 @@ fn a_lost_catalog_reply_is_cancelled_not_a_refusal() {
         Some("OpenCode didn't start: the window changed connections.")
     );
 }
+
+fn status_line(status: &rune::ElementInfo) -> f32 {
+    status
+        .text_style
+        .as_ref()
+        .expect("status text style")
+        .line_height
+}
+
+const DEEP: &str = "/home/developer/workspaces/example-company/native-opencode-client/review-fixtures/long-project-directory/nested-project/work";
+
+#[test]
+fn a_deep_cwd_compacts_neutrally_and_never_uses_the_local_home() {
+    for (cwd, shown) in [
+        ("/", "/"),
+        ("/work", "/work"),
+        ("/work/opencode", "/work/opencode"),
+        (DEEP, "/…/work"),
+        ("/home/developer/workspace/x", "/…/x"),
+    ] {
+        let compact = crate::features::opencode::launch::compact_cwd(cwd);
+        assert_eq!(compact, shown, "{cwd}");
+        assert!(!compact.contains('~'), "{cwd}");
+    }
+}
+
+#[test]
+fn a_deep_target_stays_compact_on_screen_full_in_ax_and_exact_on_the_wire() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, DEEP, &[]);
+    settle(&mut rt);
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    let full = format!("This Mac · budget · {DEEP}");
+    assert_eq!(status.description.as_deref(), Some(full.as_str()));
+    let shown = status.text.as_deref().expect("the status words");
+    assert!(shown.contains("/…/work"), "{shown}");
+    assert!(!shown.contains("/Users"), "{shown}");
+    assert!(status.rect[3] <= status_line(&status) + 1.0, "{status:?}");
+
+    // The dispatch target is still the full executing-host path.
+    let _ = start_new(&mut rt, DEEP, true);
+}
+
+#[test]
+fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
+    let replica = server();
+    let (replica, mut rt) = phone(replica, None);
+    graph(&replica, DEEP, &[]);
+    rt.update(|d, _| d.open_phone_sessions());
+    settle(&mut rt);
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    let full = format!("This Mac · budget · {DEEP}");
+    assert_eq!(status.description.as_deref(), Some(full.as_str()));
+    let shown = status.text.as_deref().expect("the status words");
+    assert!(shown.contains("/…/work"), "{shown}");
+    assert!(
+        status.rect[3] <= 2.0 * status_line(&status) + 2.0,
+        "at most two lines: {status:?}"
+    );
+    let button = crate::ui::element(&rt, "opencode-new-session");
+    assert!(button.rect[3] >= 44.0, "{button:?}");
+    let label_h = (rt.elements().into_iter())
+        .find(|element| element.text.as_deref() == Some("New OpenCode session"))
+        .and_then(|element| element.text_size)
+        .or(button.text_size)
+        .map_or(0.0, |size| size[1]);
+    let status_h = status.text_size.map_or(0.0, |size| size[1]);
+    assert!(
+        label_h > 0.0 && label_h >= status_h,
+        "button {label_h} vs status {status_h}"
+    );
+
+    // The keyboard and the largest type keep the compact status and target.
+    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    settle(&mut rt);
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    assert!(status.description.as_deref() == Some(full.as_str()));
+    assert!(
+        status.rect[3] <= 2.0 * status_line(&status) + 2.0,
+        "{status:?}"
+    );
+
+    rt.update(|d, _| {
+        assert!(d.set_accessibility(false, "AccessibilityXXXL"));
+    });
+    settle(&mut rt);
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    assert_eq!(status.description.as_deref(), Some(full.as_str()));
+    assert!(!status.text_cut, "wrapped, never clipped: {status:?}");
+}
+
+#[test]
+fn a_phone_unbroken_leaf_stays_inside_the_sheet() {
+    let cwd = format!(
+        "/home/developer/workspaces/example-company/{}",
+        "a".repeat(200)
+    );
+    let replica = server();
+    let (replica, mut rt) = phone(replica, None);
+    graph(&replica, &cwd, &[]);
+    rt.update(|d, _| d.open_phone_sessions());
+    settle(&mut rt);
+    let full = format!("This Mac · budget · {cwd}");
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    assert_eq!(status.description.as_deref(), Some(full.as_str()));
+    assert!(
+        status
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains("/…/"))
+    );
+    assert!(!status.text_cut, "wraps anywhere: {status:?}");
+    assert!(status.rect[2] <= 393.0, "{status:?}");
+
+    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    settle(&mut rt);
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    assert!(!status.text_cut, "keyboard: {status:?}");
+    assert!(status.rect[2] <= 393.0, "{status:?}");
+
+    rt.update(|d, _| {
+        assert!(d.set_accessibility(false, "AccessibilityXXXL"));
+    });
+    settle(&mut rt);
+    let status = crate::ui::element(&rt, "opencode-launch-status");
+    assert_eq!(status.description.as_deref(), Some(full.as_str()));
+    assert!(!status.text_cut, "large text: {status:?}");
+    assert!(status.rect[2] <= 393.0, "{status:?}");
+}

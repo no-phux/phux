@@ -372,3 +372,35 @@ fn an_unknown_launch_can_be_checked_and_retried_without_auto_frames() {
     settle(&mut rt);
     assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
 }
+
+#[test]
+fn an_external_optout_read_while_the_catalog_is_inflight_starts_nothing() {
+    let replica = server();
+    let (replica, mut rt) = desktop(replica, None);
+    graph(&replica, "/work/opencode", &[]);
+    settle(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::palette_run(d, "opencode:new", tx);
+    });
+    settle(&mut rt);
+    let (request, _) = native_request(&rt);
+
+    // The file was rewritten elsewhere while the catalog read was in flight:
+    // the window adopts that answer, as its next refresh would.
+    rt.update(|d, _| {
+        let labs = phux_config_core::LabsCfg {
+            flags: std::collections::BTreeMap::from([(OPENCODE_TIMELINE.to_owned(), false)]),
+        };
+        d.adopt_labs(false, labs, None);
+    });
+    reply(&rt, request, catalog(true));
+    settle(&mut rt);
+    assert!(
+        native_requests(&drain(&rt)).is_empty(),
+        "an adopted opt-out sends no launch"
+    );
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode timeline is off, so nothing started.")
+    );
+}

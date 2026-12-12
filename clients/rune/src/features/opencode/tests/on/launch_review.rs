@@ -36,9 +36,18 @@ fn server() -> Replica {
     Replica::with_capabilities(120, 40, 1, organized(capabilities))
 }
 
+/// The long executing-host folder the palette and Sessions must keep
+/// readable without dumping a raw absolute path.
+const LONG_CWD: &str = "/home/developer/workspaces/example-company/native-opencode-client/review-fixtures/long-project-directory/nested-project/home";
+
 /// The server's graph: the terminal at `/work/opencode`, and the agent it
 /// lists beside it, through the real topology refresh.
 fn listed(replica: &Replica) {
+    listed_at(replica, "/work/opencode");
+}
+
+/// [`listed`] with the terminal at `cwd`.
+fn listed_at(replica: &Replica, cwd: &str) {
     let window = WindowId::new(1);
     let session = SessionId::new(1);
     let snapshot = SessionSnapshot::new(session, window, replica.terminal.clone())
@@ -47,7 +56,7 @@ fn listed(replica: &Replica) {
         .with_resources(vec![
             ResourceInfo::new(replica.terminal.clone(), window, 120, 40)
                 .with_session(Some(session))
-                .with_cwd(Some("/work/opencode".to_owned())),
+                .with_cwd(Some(cwd.to_owned())),
             ResourceInfo::resource(agent(), ResourceKind::AgentSession)
                 .with_session(Some(session))
                 .with_title(Some("Fix the reconnect banner".to_owned()))
@@ -127,6 +136,21 @@ fn opencode_launch_visual_review_frames() {
     }
 
     let replica = server();
+    listed_at(&replica, LONG_CWD);
+    let mut rt = window(&replica, false, true, None);
+    rt.update(|d, _| {
+        d.toggle_palette();
+        d.palette_query = TextEdit::new("opencode");
+    });
+    settle(&mut rt);
+    snap(
+        &mut rt,
+        "opencode-launch-desktop-palette-long-cwd-dark",
+        SIZE,
+        "the desktop command palette keeping New's title beside a long cwd",
+    );
+
+    let replica = server();
     listed(&replica);
     let mut rt = window(&replica, false, true, None);
     snap(
@@ -149,6 +173,18 @@ fn opencode_launch_visual_review_frames() {
             "the phone's Sessions page with New and the listed OpenCode conversation",
         );
     }
+
+    let replica = server();
+    listed_at(&replica, LONG_CWD);
+    let mut rt = window(&replica, true, true, None);
+    rt.update(|d, _| d.open_phone_sessions());
+    settle(&mut rt);
+    snap(
+        &mut rt,
+        "opencode-launch-phone-sessions-long-cwd-dark",
+        PHONE,
+        "phone Sessions keeping a long cwd target calm and complete",
+    );
 
     let replica = server();
     listed(&replica);

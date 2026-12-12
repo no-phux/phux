@@ -61,6 +61,20 @@ pub(super) fn launchable(desk: &Desk) -> bool {
         })
 }
 
+/// The executing host's directory for display: up to two path components
+/// stay whole, and a deeper path keeps its leaf behind `/…/`. Whole
+/// components only; never the local UI device's `$HOME` alias, which would
+/// lie about a remote host.
+pub(super) fn compact_cwd(cwd: &str) -> String {
+    let components = cwd.split('/').filter(|part| !part.is_empty()).count();
+    if components <= 2 {
+        return cwd.to_owned();
+    }
+    cwd.rsplit('/')
+        .find(|part| !part.is_empty())
+        .map_or_else(|| cwd.to_owned(), |leaf| format!("/…/{leaf}"))
+}
+
 /// The session and directory a launch would use, or why it cannot start.
 fn target(desk: &Desk) -> Result<LaunchTarget, Status> {
     let (session_id, session, name) = desk.selected_local_session().ok_or(Status::NoSession)?;
@@ -194,7 +208,9 @@ fn catalogued(desk: &mut Desk, fence: Fence, target: LaunchTarget, result: &Comm
         return true;
     }
     // The person may have turned the timeline off while the catalog read was
-    // in flight; nothing has started, so nothing may start now.
+    // in flight, including from config.toml; nothing has started, so nothing
+    // may start now.
+    desk.refresh_labs();
     if opted_out(desk) {
         finish(desk, Some(Status::Disabled));
         return true;

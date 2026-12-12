@@ -4,7 +4,7 @@ use phux_config_core::labs::{OPENCODE_TIMELINE, lab};
 use rune::El;
 use rune_kit::ButtonVariant;
 
-use super::{Status, launchable, target};
+use super::{Status, compact_cwd, launchable, target};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Button, Size};
@@ -39,7 +39,13 @@ fn wanted(desk: &Desk) -> bool {
 }
 
 fn control(desk: &Desk, t: &Tokens) -> El {
-    let size = Size::SMALL.touch(desk.phone.is_some());
+    // A phone sheet action is a body-size touch target; a desktop sidebar
+    // keeps the compact row size.
+    let size = if desk.phone.is_some() {
+        Size::LARGE.touch(true)
+    } else {
+        Size::SMALL
+    };
     let label = if desk.phone.is_some() && t.large_text() {
         "New OpenCode"
     } else {
@@ -76,32 +82,49 @@ pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
 /// The action's status line, always present: the resolved target while idle,
 /// else what the launch is actually doing.
 fn status_el(desk: &Desk, t: &Tokens) -> El {
-    let words = desk.features.opencode.launch.status.map_or_else(
+    // The visible target keeps a short path whole and the leaf of a long
+    // one; the full executing-host path stays in the accessibility
+    // description, far from the local UI's `$HOME` alias.
+    let (words, full) = desk.features.opencode.launch.status.map_or_else(
         || {
             target(desk).map_or_else(
-                |status| status.words().to_owned(),
+                |status| (status.words().to_owned(), None),
                 |target| {
-                    format!(
+                    let full = format!(
                         "{} · {} · {}",
                         desk.machines.label(),
                         target.name,
                         target.cwd
-                    )
+                    );
+                    let shown = format!(
+                        "{} · {} · {}",
+                        desk.machines.label(),
+                        target.name,
+                        compact_cwd(&target.cwd)
+                    );
+                    (shown, Some(full))
                 },
             )
         },
-        |status| status.words().to_owned(),
+        |status| (status.words().to_owned(), None),
     );
-    let font = if desk.phone.is_some() {
-        t.phone.body
-    } else {
-        t.ty.caption
-    };
-    rune::text(words)
+    let phone = desk.phone.is_some();
+    let font = if phone { t.phone.caption } else { t.ty.caption };
+    let line = rune::text(words)
         .key("opencode-launch-status")
         .role("status")
         .w_full()
         .font(font)
-        .color(t.roles.text.dim.paint())
-        .wrap_anywhere()
+        .color(t.roles.text.dim.paint());
+    // A long unbroken leaf must still break on a phone; desktop keeps one line.
+    let line = if phone {
+        line.wrap_anywhere()
+    } else {
+        line.truncate()
+    };
+    if let Some(full) = full {
+        line.description(full)
+    } else {
+        line
+    }
 }

@@ -461,6 +461,7 @@ fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
         "desktop-palette-dark",
         "desktop-palette-light",
         "desktop-sidebar-dark",
+        "desktop-palette-long-cwd-dark",
     ] {
         put(format!("opencode-launch-{stem}"), g(1100, 720, 2));
     }
@@ -469,6 +470,7 @@ fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
         "phone-sessions-light",
         "phone-sessions-large-text",
         "phone-sessions-keyboard",
+        "phone-sessions-long-cwd-dark",
     ] {
         put(format!("opencode-launch-{stem}"), g(393, 852, 2));
     }

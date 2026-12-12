@@ -15,7 +15,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
     let matrices: [(&str, usize, &str); 21] = [
         (
             "navigation/opencode-launch-",
-            7,
+            9,
             "opencode_launch_visual_review_frames",
         ),
         (
