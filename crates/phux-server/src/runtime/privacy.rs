@@ -7,7 +7,8 @@
 //!
 //! The probes open a file and ask `tccd`, either of which can block (an
 //! endpoint-security agent holding `TCC.db`, a wedged `tccd`), so they run
-//! on one blocking worker under a deadline, never on the event loop.
+//! off the event loop under a deadline. A stalled file open has its own
+//! single slot so the other two services can still report their status.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -54,11 +55,18 @@ async fn bounded<T: Send + 'static>(
     let Ok(permit) = PROBE_WORKER.try_acquire() else {
         return Err("an earlier privacy check is still running; retry later");
     };
-    let task = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        probe()
-    });
-    match tokio::time::timeout(deadline, task).await {
+    // Tokio joins its blocking pool on shutdown, even after our deadline.
+    // A stuck OS call must hold only this one permit, not the server open.
+    let (reply, result) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("phux-privacy".into())
+        .spawn(move || {
+            let value = probe();
+            drop(permit);
+            let _ = reply.send(value);
+        })
+        .map_err(|_| "the privacy check could not start")?;
+    match tokio::time::timeout(deadline, result).await {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(_)) => Err("the privacy check failed"),
         Err(_) => Err("the privacy check did not answer in time"),
@@ -112,7 +120,8 @@ fn enclosing_app(path: &Path) -> PathBuf {
 mod probe {
     use std::ffi::{CStr, OsString, c_void};
     use std::os::unix::ffi::OsStringExt as _;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
+    use std::time::Duration;
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -131,12 +140,7 @@ mod probe {
     /// Full Disk Access, Screen Recording, Accessibility.
     pub(super) fn statuses() -> [&'static str; 3] {
         [
-            fresh(
-                full_disk_access(Path::new(
-                    "/Library/Application Support/com.apple.TCC/TCC.db",
-                )),
-                c"kTCCServiceSystemPolicyAllFiles",
-            ),
+            full_disk_access(),
             fresh(
                 yes_no(CGPreflightScreenCaptureAccess()),
                 c"kTCCServiceScreenCapture",
@@ -193,8 +197,33 @@ mod probe {
         }
     }
 
-    fn full_disk_access(tcc_db: &Path) -> &'static str {
-        match std::fs::File::open(tcc_db) {
+    /// An endpoint agent can hold the open indefinitely. Leave time for
+    /// the other checks and never start a second open while one is stuck.
+    fn full_disk_access() -> &'static str {
+        static OPEN: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let Ok(permit) = OPEN.try_acquire() else {
+            return "unknown";
+        };
+        let (send, result) = std::sync::mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("phux-disk-check".into())
+            .spawn(move || {
+                let status = disk_status();
+                drop(permit);
+                let _ = send.send(status);
+            });
+        if worker.is_err() {
+            return "unknown";
+        }
+        result
+            .recv_timeout(Duration::from_secs(1))
+            .map_or("unknown", |status| {
+                fresh(status, c"kTCCServiceSystemPolicyAllFiles")
+            })
+    }
+
+    fn disk_status() -> &'static str {
+        match std::fs::File::open("/Library/Application Support/com.apple.TCC/TCC.db") {
             Ok(_) => "granted",
             Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => "denied",
             Err(_) => "unknown",
@@ -297,8 +326,8 @@ mod tests {
     /// A probe that blocks (a held `TCC.db`, a wedged `tccd`) must cost the
     /// caller a deadline, never the event loop, and must not pile up workers.
     /// One test, since the worker permit is process-wide.
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_stuck_probe_times_out_and_holds_the_only_worker() {
+    #[test]
+    fn a_stuck_probe_times_out_and_holds_the_only_worker() -> std::io::Result<()> {
         fn stuck() -> u8 {
             std::thread::sleep(Duration::from_millis(400));
             1
@@ -306,21 +335,30 @@ mod tests {
         fn quick() -> u8 {
             2
         }
+        let runtime = || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+        };
+        let rt = runtime()?;
         let started = std::time::Instant::now();
         assert_eq!(
-            bounded(stuck, Duration::from_millis(50)).await,
+            rt.block_on(bounded(stuck, Duration::from_millis(50))),
             Err("the privacy check did not answer in time")
         );
+        drop(rt);
         assert!(
             started.elapsed() < Duration::from_millis(300),
-            "waited on the probe"
+            "runtime shutdown waited on the probe"
         );
+        let rt = runtime()?;
         assert_eq!(
-            bounded(quick, Duration::from_secs(1)).await,
+            rt.block_on(bounded(quick, Duration::from_secs(1))),
             Err("an earlier privacy check is still running; retry later")
         );
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(bounded(quick, Duration::from_secs(1)).await, Ok(2));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(rt.block_on(bounded(quick, Duration::from_secs(1))), Ok(2));
+        Ok(())
     }
 
     #[test]
