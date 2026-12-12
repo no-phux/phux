@@ -1,5 +1,25 @@
 [
   {
+    "date": "2026-12-12",
+    "title": "A Mac session switch finishes before your script continues",
+    "body": "AppleScript and Shortcuts wait for the requested session to appear before reporting success. A superseded or disconnected switch fails instead of reporting a different session."
+  },
+  {
+    "date": "2026-12-12",
+    "title": "Open an existing OpenCode conversation from Sessions",
+    "body": "Find native OpenCode conversations in Sessions and the sidebar, including after a rename. On the paired phone, continue with Send, Stop and question replies without typing into the terminal."
+  },
+  {
+    "date": "2026-12-12",
+    "title": "Steadier Sessions search and clearer connection progress",
+    "body": "Search results stay put, large session names have room above the actions, and compact phones keep the computer and connection progress readable."
+  },
+  {
+    "date": "2026-12-12",
+    "title": "Keep each tab's zoom with that tab",
+    "body": "Zoom follows its tab across navigation, splits, closes and reconnects, rather than carrying over from another tab."
+  },
+  {
     "date": "2026-12-11",
     "title": "Reconnect sooner when a host recovers",
     "body": "After a host answers but startup times out, Rune gives recovery one prompt retry instead of continuing the long wait. Repeated failures still back off, and refused connections still need your attention."
@@ -7,62 +27,62 @@
   {
     "date": "2026-12-11",
     "title": "Keep native iOS builds compatible with desktop Lua support",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Allow unsafe code once in the Dock module and lower the allow ceiling",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Secure keyboard entry at password prompts",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Setup sheets and alerts follow the app's appearance",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Keep a tab's zoom when you leave it and come back",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Draw a rebound chord in the palette as a key",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Keep streaming replies visible and phone Stop responsive",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Load init.lua in the desktop app: palette, keys, native pick and input",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Native Quick Look and file links for bare names and spaces",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Clear inherited O_NONBLOCK on macOS accept and sync child exec in proc_query test",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Bring the opencode conversation and composer to the phone form",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-11",
     "title": "Let input wait out a resize's replacement generation",
-    "body": "In Rune 0.1.92."
+    "body": "In Rune 0.1.93."
   },
   {
     "date": "2026-12-10",
