@@ -4,6 +4,8 @@ This includes the changes from the unpublished 0.1.92 candidate.
 
 - Continue an OpenCode conversation on the paired phone: send, stop and answer a question without typing into its terminal.
 - Open existing OpenCode conversations from Sessions and the sidebar; find them after a rename without losing unfinished input.
+- Find OpenCode setup from Sessions search before first use, with in-app guidance for enabling or turning off the preview.
+- Read desktop sessions and panes as one compact hierarchy, with clearer attention states and better narrow-window detail.
 - Wait for an AppleScript or Shortcuts session switch to finish before reporting success.
 - Keep document-renderer output bounded while other processes start on macOS.
 - Keep Sessions search results steady, with room for large names and clearer connection progress on compact phones.

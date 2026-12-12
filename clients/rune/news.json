@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-12",
+    "title": "Find OpenCode setup before your first conversation",
+    "body": "Search Sessions for OpenCode to find setup before first use. Desktop session and pane rows also have clearer hierarchy, attention states and narrow-window detail."
+  },
+  {
+    "date": "2026-12-12",
     "title": "A Mac session switch finishes before your script continues",
     "body": "AppleScript and Shortcuts wait for the requested session to appear before reporting success. A superseded or disconnected switch fails instead of reporting a different session."
   },
