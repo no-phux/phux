@@ -3,17 +3,18 @@
 //! A new session is answered once the server lists it, so the script can
 //! use the session it gets back straight away.
 
-use std::sync::{Arc, Weak};
-use std::time::Instant;
+use std::time::Duration;
 
-use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
-use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::Tx;
 
 use super::{Request, Session, View};
 use crate::desk::Desk;
 use crate::palette::Target;
+
+mod show;
+
+use show::Showing;
 
 /// How a script's command went: its result (a session, or nothing), or
 /// the script's error.
@@ -41,37 +42,6 @@ pub(crate) struct Script {
     showing: Option<Showing>,
 }
 
-/// A session a script asked to show.
-#[derive(Debug)]
-struct Showing {
-    name: String,
-    session_id: u32,
-    /// When reported; `None` proves nothing.
-    session_key: Option<SessionKey>,
-    client: Weak<Client>,
-    machine: Option<String>,
-    server_label: Option<String>,
-    server_id: Option<Vec<u8>>,
-    epoch: u64,
-    state: ShowingState,
-}
-
-#[derive(Debug)]
-enum ShowingState {
-    Session,
-    /// Its pane on the way to the screen, and when it was asked for.
-    Pane {
-        resource: ResourceId,
-        since: Instant,
-    },
-}
-
-enum Follow {
-    Kept,
-    Done,
-    Cancelled(String),
-}
-
 /// What running a script's command did.
 #[derive(Debug)]
 enum Ran {
@@ -91,6 +61,13 @@ impl Script {
     /// it hadn't started.
     fn late(&mut self, clock: f64) -> bool {
         clock - *self.since.get_or_insert(clock) >= PATIENCE
+    }
+
+    /// Ask the idle window to poll again when this wait's budget expires.
+    fn arm_deadline(&mut self, clock: f64, tx: &mut Tx) {
+        let since = *self.since.get_or_insert(clock);
+        let left = (PATIENCE - (clock - since)).max(0.0);
+        tx.wake_after(Duration::from_secs_f64(left));
     }
 }
 
@@ -135,10 +112,37 @@ impl Desk {
         let mut answered = false;
         for mut script in scripts {
             if self.step_script(&mut script, clock, tx) {
+                script.arm_deadline(clock, tx);
                 self.features.opened.scripts.push(script);
             } else {
                 answered = true;
             }
+        }
+        answered
+    }
+
+    /// Cancel a pending show whose exact window/client/server no longer
+    /// matches, before a poll can early-return without a client. Other waits
+    /// (creation, topology) keep their existing semantics.
+    pub(in crate::features::opened) fn retire_showing_scripts(&mut self) -> bool {
+        let scripts = std::mem::take(&mut self.features.opened.scripts);
+        let mut answered = false;
+        for mut script in scripts {
+            let stale = script
+                .showing
+                .as_ref()
+                .is_some_and(|showing| !self.showing_namespace_matches(showing));
+            if !stale {
+                self.features.opened.scripts.push(script);
+                continue;
+            }
+            let name = script
+                .showing
+                .as_ref()
+                .map_or_default(|showing| showing.name.clone());
+            let why = format!("phux switched away before it could show session {name}.");
+            self.finish_script(&mut script, Err(why));
+            answered = true;
         }
         answered
     }
@@ -188,9 +192,7 @@ impl Desk {
                 })
             }),
             Request::Show { session: Some(_) } => {
-                self.connection.client.as_ref().is_none_or(|client| {
-                    client.with_control(|control| control.status() == Status::Attached)
-                })
+                self.connection.client.is_none() || self.view_is_qualified()
             }
             _ => true,
         }
@@ -209,6 +211,10 @@ impl Desk {
                 // The first wait may already have started its budget: never
                 // reset it, or a switch that never lands could wait forever.
                 let _ = script.since.get_or_insert(clock);
+                // `features::poll` runs after `open_wanted`, `refresh_layout`
+                // and `tend_opening`; one immediate wake lets the transition
+                // settle without making every idle poll busy.
+                tx.wake_after(Duration::ZERO);
                 true
             }
             Ok(Ran::Done(session)) => {
@@ -235,223 +241,6 @@ impl Desk {
             return false;
         }
         true
-    }
-
-    /// Ask the window to show `name`, bound to the exact client, server
-    /// incarnation and live session asked of.
-    fn begin_show(&mut self, name: &str) -> Result<Ran, String> {
-        let session = self
-            .connection
-            .topology
-            .as_ref()
-            .and_then(|topology| topology.session_named(name))
-            .cloned();
-        let Some(session) = session else {
-            return Err(format!("No session is named {name}."));
-        };
-        let (session_id, session_key) = (session.id, session.key);
-        let client = self.connection.client.clone();
-        let (status, epoch, server_id) =
-            client.as_ref().map_or((Status::Idle, 0, None), |client| {
-                client.with_control(|control| {
-                    (
-                        control.status(),
-                        control.connection_epoch(),
-                        control.server().map(|server| server.id.clone()),
-                    )
-                })
-            });
-        self.show_session(name);
-        if let Some(error) = &self.connection.error {
-            return Err(error.clone());
-        }
-        let mut showing = Showing {
-            name: name.to_owned(),
-            session_id,
-            session_key,
-            client: client.as_ref().map_or_else(Weak::new, Arc::downgrade),
-            machine: self.machines.current.clone(),
-            server_label: self.connection.server.clone(),
-            server_id,
-            epoch,
-            state: ShowingState::Session,
-        };
-        if self.showing_namespace_matches(&showing)
-            && self.showing_target_intact(&showing)
-            && self.shows_target(&showing)
-        {
-            return Ok(Ran::Done(None));
-        }
-        if let Some((resource, since)) = self.pending_pane_for(session_id) {
-            showing.state = ShowingState::Pane { resource, since };
-            return Ok(Ran::Showing(showing));
-        }
-        if status == Status::Attached && self.attached_on(session_id) {
-            return Ok(Ran::Showing(showing));
-        }
-        Err(format!("phux couldn't show session {name}."))
-    }
-
-    /// The pane on its way to `session_id`, and when it was asked for.
-    fn pending_pane_for(&self, session_id: u32) -> Option<(ResourceId, Instant)> {
-        let (session, resource) = self.pending_switch()?;
-        if session != session_id {
-            return None;
-        }
-        let (wanted, since) = self.connection.wanted.as_ref()?;
-        (wanted == &resource).then_some((resource, *since))
-    }
-
-    /// Whether the window has attached `session_id` with no pane pending.
-    fn attached_on(&self, session_id: u32) -> bool {
-        self.connection.wanted.is_none()
-            && self.connection.client.as_ref().is_some_and(|client| {
-                client.selected_session() == Some(session_id)
-                    && client.with_control(|control| control.status() == Status::Attached)
-            })
-    }
-
-    /// Whether `showing` was asked of this exact client, server incarnation
-    /// and host; a replacement never matches by name.
-    fn showing_namespace_matches(&self, showing: &Showing) -> bool {
-        if self.machines.current != showing.machine
-            || self.connection.server != showing.server_label
-        {
-            return false;
-        }
-        let Some(client) = self.connection.client.as_ref() else {
-            return false;
-        };
-        if !Weak::ptr_eq(&Arc::downgrade(client), &showing.client) {
-            return false;
-        }
-        client.with_control(|control| {
-            control.status() == Status::Attached
-                && control.connection_epoch() == showing.epoch
-                && control.server().map(|server| server.id.as_slice())
-                    == showing.server_id.as_deref()
-        })
-    }
-
-    /// Whether the live session `showing` asked for is still the same one:
-    /// its reported key (when any) and name. A reused live id is only told
-    /// apart by a changed key or a new connection incarnation.
-    fn showing_target_intact(&self, showing: &Showing) -> bool {
-        self.connection
-            .topology
-            .as_ref()
-            .and_then(|topology| topology.session(showing.session_id))
-            .is_some_and(|session| {
-                let same_key = session.key == showing.session_key;
-                let same_name = session.name == showing.name;
-                same_key && same_name
-            })
-    }
-
-    /// Whether the window already shows `showing`'s session.
-    fn shows_target(&self, showing: &Showing) -> bool {
-        if self.displayed_session() != Some(showing.session_id)
-            || self.selected_session_name().as_deref() != Some(showing.name.as_str())
-            || self.pending_switch().is_some()
-        {
-            return false;
-        }
-        match &showing.state {
-            ShowingState::Pane { resource, .. } => self.shown_resource() == Some(resource),
-            ShowingState::Session => true,
-        }
-    }
-
-    /// Follow a pending show; true while it is kept waiting.
-    fn follow_showing(&mut self, script: &mut Script, showing: &mut Showing, clock: f64) -> bool {
-        match self.showing_outcome(showing) {
-            Follow::Kept => {
-                if script.late(clock) {
-                    let why = format!(
-                        "phux asked to show session {}, but it never appeared.",
-                        showing.name
-                    );
-                    self.finish_script(script, Err(why));
-                    return false;
-                }
-                true
-            }
-            Follow::Done => {
-                self.finish_script(script, Ok(None));
-                false
-            }
-            Follow::Cancelled(why) => {
-                self.finish_script(script, Err(why));
-                false
-            }
-        }
-    }
-
-    /// Where a pending show stands: done, kept, or cancelled because the
-    /// exact thing it asked for is gone.
-    fn showing_outcome(&self, showing: &mut Showing) -> Follow {
-        if !self.showing_namespace_matches(showing) {
-            return Follow::Cancelled(format!(
-                "phux switched away before it could show session {}.",
-                showing.name
-            ));
-        }
-        if !self.showing_target_intact(showing) {
-            return Follow::Cancelled(format!(
-                "Session {} changed before phux could show it.",
-                showing.name
-            ));
-        }
-        if self.shows_target(showing) {
-            return Follow::Done;
-        }
-        self.follow_pending(showing)
-    }
-
-    /// Follow the switch a pending show asked for, recording its pane when
-    /// the window picks one.
-    fn follow_pending(&self, showing: &mut Showing) -> Follow {
-        let wanted = self.connection.wanted.clone();
-        if let ShowingState::Pane { resource, since } = &showing.state {
-            if self.switch_failed_for(resource) {
-                return Follow::Cancelled(format!("phux couldn't show session {}.", showing.name));
-            }
-            if wanted.as_ref() != Some(&(resource.clone(), *since)) {
-                return Follow::Cancelled(format!(
-                    "Showing session {} was cancelled.",
-                    showing.name
-                ));
-            }
-            return Follow::Kept;
-        }
-        if let Some((session, resource)) = self.pending_switch() {
-            if session != showing.session_id {
-                return Follow::Cancelled(Self::show_cancelled(showing));
-            }
-            let Some((wanted, since)) = wanted else {
-                return Follow::Cancelled(Self::show_cancelled(showing));
-            };
-            if wanted != resource {
-                return Follow::Cancelled(Self::show_cancelled(showing));
-            }
-            showing.state = ShowingState::Pane { resource, since };
-            return Follow::Kept;
-        }
-        if self
-            .connection
-            .client
-            .as_ref()
-            .and_then(|client| client.selected_session())
-            != Some(showing.session_id)
-        {
-            return Follow::Cancelled(Self::show_cancelled(showing));
-        }
-        Follow::Kept
-    }
-
-    /// A pending show that stopped being what the person was going to.
-    fn show_cancelled(showing: &Showing) -> String {
-        format!("Showing session {} was cancelled.", showing.name)
     }
 
     /// Do what a script asked, or say why it couldn't be done.
@@ -546,5 +335,13 @@ impl Desk {
 mod tests;
 
 #[cfg(test)]
+#[path = "queue_show_fixture_tests.rs"]
+mod show_fixture;
+
+#[cfg(test)]
 #[path = "queue_show_tests.rs"]
 mod show_tests;
+
+#[cfg(test)]
+#[path = "queue_show_fence_tests.rs"]
+mod show_fence_tests;

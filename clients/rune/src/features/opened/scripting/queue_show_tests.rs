@@ -1,168 +1,11 @@
 //! `show` from a script: it resumes only once the exact session it asked
 //! for is on screen, and what scripts read is current when they resume.
 
-use std::sync::{Arc, Mutex};
+use crate::test_support;
+use crate::test_support::terminal::Replica;
 
-use phux_client_runtime::control::SessionDescriptor;
-use phux_protocol::ids::ResourceId;
-
-use crate::desk::Desk;
-use crate::test_support::{self, terminal::Replica};
-
+use super::show_fixture::*;
 use super::*;
-
-/// Frames a switch waits for its stream: 0.4 s at 120 Hz.
-const LATE: u32 = 48;
-/// Frames a stream is never served in.
-const NEVER: u32 = 10_000;
-
-/// What a reply heard, and the session scripts read as current inside it.
-type Seen = Arc<Mutex<Vec<(Answer, Option<String>)>>>;
-
-fn view_current() -> Option<String> {
-    #[cfg(target_os = "macos")]
-    {
-        let object = super::super::objects::get(c"phuxScriptCurrentSession")?;
-        super::super::objects::session_name(&object)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        None
-    }
-}
-
-/// The answers replies hear, captured where each reply runs.
-fn watcher() -> (Seen, impl Fn() -> Reply) {
-    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
-    let sink = seen.clone();
-    let reply = move || -> Reply {
-        let sink = sink.clone();
-        Box::new(move |answer| sink.lock().unwrap().push((answer, view_current())))
-    };
-    (seen, reply)
-}
-
-fn id(n: u32) -> ResourceId {
-    ResourceId::local(n)
-}
-
-fn answers(seen: &Seen) -> Vec<(Answer, Option<String>)> {
-    seen.lock().unwrap().clone()
-}
-
-/// The last answer a reply heard, without what scripts read beside it.
-fn last_error(seen: &Seen) -> Option<Answer> {
-    answers(seen).last().map(|(answer, _)| answer.clone())
-}
-
-/// A window on `budget` (terminals 1 and 3) beside `s2` (2 and 4), whose
-/// server answers every stream request `after` frames late.
-struct World {
-    replica: Replica,
-    rt: rune::Runtime<Desk>,
-    clock: f64,
-    after: u32,
-}
-
-impl World {
-    fn new(after: u32) -> Self {
-        Self::with_shape(after, Replica::home_only(80, 24, 4, 2))
-    }
-
-    fn with_shape(after: u32, replica: Replica) -> Self {
-        let mut desk = replica.window();
-        desk.show(&id(1), "budget");
-        let rt = test_support::app(desk, test_support::SIZE, 1.0);
-        let mut world = Self {
-            replica,
-            rt,
-            clock: 1.0,
-            after,
-        };
-        world.frames(2);
-        assert_eq!(world.shown(), Some(id(1)), "budget is on screen");
-        world
-    }
-
-    fn frame(&mut self) {
-        self.advance(1.0 / 120.0);
-    }
-
-    fn frames(&mut self, n: u32) {
-        for _ in 0..n {
-            self.frame();
-        }
-    }
-
-    fn advance(&mut self, delta: f64) {
-        for _ in self.replica.serve(self.after) {}
-        self.clock += delta;
-        let clock = self.clock;
-        self.rt.update(move |desk, tx| {
-            desk.poll(clock, tx);
-        });
-        self.rt.frame(delta);
-    }
-
-    /// Poll once without letting the server answer anything.
-    fn poll_only(&mut self) {
-        self.clock += 1.0 / 120.0;
-        let clock = self.clock;
-        self.rt.update(move |desk, tx| {
-            desk.poll(clock, tx);
-        });
-        self.rt.frame(1.0 / 120.0);
-    }
-
-    fn shown(&self) -> Option<ResourceId> {
-        self.rt.state.shown_resource().cloned()
-    }
-
-    fn queue(&mut self, request: Request, reply: Reply) {
-        self.rt
-            .update(move |desk, _| desk.queue_script(request, reply));
-    }
-
-    fn scripts(&self) -> usize {
-        self.rt.state.features.opened.scripts.len()
-    }
-}
-
-/// Queue `show name`, poll once, and return what its reply will hear.
-fn pending_show(world: &mut World, name: &str) -> Seen {
-    let (seen, reply) = watcher();
-    let request = Request::Show {
-        session: Some(name.to_owned()),
-    };
-    world.queue(request, reply());
-    world.frame();
-    seen
-}
-
-/// Drive frames until a pending show answers, at most `most`.
-fn answer_within(world: &mut World, seen: &Seen, most: u32) -> bool {
-    for _ in 0..most {
-        if !answers(seen).is_empty() {
-            return true;
-        }
-        world.frame();
-    }
-    !answers(seen).is_empty()
-}
-
-fn edit_sessions(
-    world: &mut World,
-    edit: impl FnOnce(&mut Vec<SessionDescriptor>) + Send + 'static,
-) {
-    world.rt.update(move |desk, _| {
-        let topology = desk
-            .connection
-            .topology
-            .as_mut()
-            .expect("the fixture lists sessions");
-        edit(&mut topology.sessions);
-    });
-}
 
 #[test]
 fn a_pending_show_answers_only_in_the_frame_its_pane_lands() {
@@ -178,6 +21,11 @@ fn a_pending_show_answers_only_in_the_frame_its_pane_lands() {
         if !answers(&seen).is_empty() {
             assert_eq!(before, Some(id(1)), "answered before its pane landed");
             assert_eq!(world.shown(), Some(id(2)), "answered in the landing frame");
+            assert_eq!(
+                world.layout(),
+                Some(id(2)),
+                "answered only after the painted layout landed"
+            );
             landed = true;
             break;
         }
@@ -196,22 +44,34 @@ fn a_pending_show_answers_only_in_the_frame_its_pane_lands() {
 }
 
 #[test]
-fn warm_shows_answer_at_once_and_publish_view_first() {
+fn warm_shows_wait_for_the_painted_layout_and_publish_view_first() {
     let mut world = World::new(LATE);
     let landing = pending_show(&mut world, "s2");
     assert!(answer_within(&mut world, &landing, LATE + 8));
 
-    for (name, shown) in [("s2", 2), ("budget", 1)] {
+    for (name, target) in [("s2", 2), ("budget", 1)] {
         let (seen, reply) = watcher();
         let request = Request::Show {
             session: Some(name.to_owned()),
         };
         world.queue(request, reply());
-        world.frame();
+        world.poll_only();
+        if answers(&seen).is_empty() {
+            assert!(
+                world.wake_deadline().is_some(),
+                "a deferred warm show asks for the next poll"
+            );
+            world.frame();
+        }
         let heard = answers(&seen);
-        assert_eq!(heard.len(), 1, "{name} answers at once: {heard:?}");
+        assert_eq!(heard.len(), 1, "{name} answers after layout: {heard:?}");
         assert_eq!(heard[0].0, Ok(None));
-        assert_eq!(world.shown(), Some(id(shown)));
+        assert_eq!(world.shown(), Some(id(target)));
+        assert_eq!(
+            world.layout(),
+            Some(id(target)),
+            "{name} answers only once the painted layout holds it"
+        );
         #[cfg(target_os = "macos")]
         assert_eq!(
             heard[0].1.as_deref(),

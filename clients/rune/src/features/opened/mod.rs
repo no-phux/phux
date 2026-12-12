@@ -35,6 +35,10 @@ impl super::Feature for Hooks {
         let _ = window;
     }
 
+    fn before_poll(&self, desk: &mut Desk) -> bool {
+        desk.retire_showing_scripts()
+    }
+
     fn poll(&self, desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
         let changed = desk.follow_opened() | desk.follow_scripts(clock, tx);
         #[cfg(target_os = "macos")]
