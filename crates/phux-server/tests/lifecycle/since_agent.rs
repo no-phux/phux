@@ -63,12 +63,14 @@ async fn printed(probe: &mut UnixStream, pane: &ResourceId, needle: &str) {
     panic!("{needle} never printed");
 }
 
-/// Poll the since-agent read until the pane has marked the agent's start.
+/// Poll the since-agent read until the record written on the other
+/// connection has landed (`NOT_FOUND` until then) and the pane has marked
+/// the agent's start (`UNAVAILABLE` until then).
 async fn marked(probe: &mut UnixStream, pane: &ResourceId) -> String {
     for _ in 0..200 {
         match screen(probe, pane, GET_SCREEN_SINCE_AGENT).await {
             CommandResult::Error {
-                code: ErrorCode::Unavailable,
+                code: ErrorCode::NotFound | ErrorCode::Unavailable,
                 ..
             } => tokio::time::sleep(Duration::from_millis(25)).await,
             other => return text(&other).to_owned(),
