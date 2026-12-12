@@ -1,15 +1,14 @@
-**Phux Rune 0.1.92**: 13 changes since 0.1.91.
+**Phux Rune 0.1.93**: native conversations and dependable session switches.
 
-- Reconnect sooner when a recovering host completes its handshake
-- Keep native iOS builds compatible with desktop Lua support
-- Allow unsafe code once in the Dock module and lower the allow ceiling
-- Secure keyboard entry at password prompts
-- Setup sheets and alerts follow the app's appearance
-- Keep a tab's zoom when you leave it and come back
-- Draw a rebound chord in the palette as a key
-- Keep streaming replies visible and phone Stop responsive (#3398)
-- Load init.lua in the desktop app: palette, keys, native pick and input
-- Native Quick Look and file links for bare names and spaces
-- Clear inherited O_NONBLOCK on macOS accept and sync child exec in proc_query test
-- Bring the opencode conversation and composer to the phone form (#3396)
-- Let input wait out a resize's replacement generation
+This includes the changes from the unpublished 0.1.92 candidate.
+
+- Continue an OpenCode conversation on the paired phone: send, stop and answer a question without typing into its terminal.
+- Open existing OpenCode conversations from Sessions and the sidebar; find them after a rename without losing unfinished input.
+- Wait for an AppleScript or Shortcuts session switch to finish before reporting success.
+- Keep document-renderer output bounded while other processes start on macOS.
+- Keep Sessions search results steady, with room for large names and clearer connection progress on compact phones.
+- Preserve each tab's zoom across navigation, splits, closes and reconnects.
+- Reconnect sooner after a recovering host completes its handshake, while repeated failures still back off.
+- Keep native iOS builds compatible with desktop Lua support.
+- Protect password prompts with secure keyboard entry; make native setup sheets and alerts follow the app's appearance.
+- Include desktop Lua actions, native Quick Look and file links, and clearer rebound keys in the command palette.
