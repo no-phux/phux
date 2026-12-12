@@ -12,12 +12,7 @@ use super::tests::{prefixed, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 21] = [
-        (
-            "navigation/opencode-launch-",
-            9,
-            "opencode_launch_visual_review_frames",
-        ),
+    let matrices: [(&str, usize, &str); 20] = [
         (
             "navigation/native-keyboard-",
             64,
@@ -148,6 +143,19 @@ fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
 }
 
 #[test]
+fn opencode_launch_matrix_keeps_its_size_and_exporter() {
+    assert_matrix(
+        "navigation/opencode-launch-",
+        9,
+        "opencode_launch_visual_review_frames",
+    );
+    assert_eq!(
+        exporter_for("navigation", "opencode-launch-phone-sessions-keyboard"),
+        "opencode_launch_visual_review_frames"
+    );
+}
+
+#[test]
 fn every_exporter_is_a_real_review_test() {
     fn sources(dir: &Path, text: &mut String) {
         for path in std::fs::read_dir(dir)
@@ -181,11 +189,6 @@ fn every_exporter_is_a_real_review_test() {
 #[test]
 fn stems_dispatch_to_their_exporters() {
     for (family, stem, exporter) in [
-        (
-            "navigation",
-            "opencode-launch-phone-sessions-keyboard",
-            "opencode_launch_visual_review_frames",
-        ),
         (
             "inbox",
             "phone-acp-input-dark-320x280-1x",

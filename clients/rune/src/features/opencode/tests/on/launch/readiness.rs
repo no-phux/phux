@@ -401,7 +401,7 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
-    assert!(status.description.as_deref() == Some(full.as_str()));
+    assert_eq!(status.description.as_deref(), Some(full.as_str()));
     assert!(
         status.rect[3] <= 2.0 * status_line(&status) + 2.0,
         "{status:?}"
