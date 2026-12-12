@@ -52,6 +52,8 @@ an OpenCode conversation, choose **Enable OpenCode**. If the current
 terminal has one conversation, it opens directly. Otherwise choose the
 conversation by name from the list. On phone, search for `OpenCode` plus
 part of the title to narrow the list, even if you renamed the conversation.
+Searching for `OpenCode` alone also shows how to enable the timeline or
+connect the companion if no conversation has been reported yet.
 You can return to the terminal at any time.
 
 The timeline stays off until you enable it. Turning it off explicitly in

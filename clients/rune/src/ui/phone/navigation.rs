@@ -233,13 +233,16 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .w_full()
             .gap(grid::block_gap(p))
             .child(connections(desk, p))
-            .children(crate::features::session_actions(desk, p))
     });
     let list = col().w_full().gap(grid::block_gap(p));
     let list = if query.is_empty() {
-        list.children(destinations).child(inventory)
+        list.children(destinations)
+            .children(crate::features::session_actions(desk, p).filter(|_| !phone.query.focused))
+            .child(inventory)
     } else {
-        list.child(inventory).children(destinations)
+        list.children(crate::features::session_actions(desk, p))
+            .child(inventory)
+            .children(destinations)
     };
     let large_text = p.large_text();
     let footer = dock::footer(desk, query, ink, large_text, p);

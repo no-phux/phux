@@ -31,17 +31,42 @@ fn enabling_with_two_conversations_leaves_the_choice_in_sessions() {
     assert!(rt.find("opencode-entry").is_none());
 }
 
+fn search(rt: &mut Runtime<Desk>, query: &str) {
+    sessions(rt);
+    let field = rt.find("phone-session-query").expect("search");
+    tap(rt, field);
+    for ch in query.chars() {
+        rt.update(|d, tx| d.soft(&Soft::Char(ch), tx));
+    }
+    settle(rt);
+}
+
+#[test]
+fn searching_before_first_use_opens_the_conversation_without_dismissing_search_first() {
+    let (_replica, mut rt) = phone_window(false);
+    search(&mut rt, "OpenCode");
+    let at = rt.find("opencode-entry").expect("enable in search");
+    tap(&mut rt, at);
+    assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    assert!(rt.state.phone_page().is_none());
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
+fn searching_without_a_native_id_explains_how_to_connect() {
+    let (replica, mut rt) = phone_window(false);
+    list_agent_on(&replica.client, &replica.terminal, "opencode", "");
+    search(&mut rt, "opencode");
+    assert!(texts(&rt).contains("@phux/opencode"));
+    assert!(rt.find("opencode-entry").is_none());
+    assert!(agent_row(&rt).is_none());
+}
+
 #[test]
 fn sessions_finds_a_renamed_conversation_by_its_timeline_type() {
     let (replica, mut rt) = phone_window(true);
     list_agent(&replica.client, &replica.terminal, "opencode");
-    sessions(&mut rt);
-    let field = rt.find("phone-session-query").expect("search");
-    tap(&mut rt, field);
-    for ch in "opencode embed".chars() {
-        rt.update(|d, tx| d.soft(&Soft::Char(ch), tx));
-    }
-    settle(&mut rt);
+    search(&mut rt, "opencode embed");
     let at = agent_row(&rt).expect("OpenCode timeline titled Embed the timeline");
     tap(&mut rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
