@@ -120,6 +120,7 @@ Commands:
   doc               Read, follow, and produce a pane's typed document
   emit              Append one record to a pane's agent session
   explain           Explain the evidence behind one pane's state
+  fork              Fork a pane's agent conversation into a new pane beside it
   install-claude    Make plain `claude` launch inside phux and declare its
                     identity
   install-shim      Make plain agent commands (`claude`, `codex`, `opencode`,
@@ -548,6 +549,33 @@ Flags:
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>     Colour: auto (default), always, never
+```
+
+## `phux agent fork`
+
+```text
+Fork a pane's agent conversation into a new pane beside it
+
+Starts the integration's `fork_args` command with the pane's stored provider
+session id, in the pane's directory, and records the new pane as its child. The
+original keeps running untouched. An agent whose template declares no
+`fork_args`, or a pane with no stored session, is refused and no pane is
+created.
+
+Usage: phux agent fork [FLAGS] <TARGET>
+
+Arguments:
+  <TARGET>  Target selector (resolves to one pane).
+
+Flags:
+      --split          Split the original pane side-by-side (the default).
+      --tab            Open the fork in a new tab of the original's session.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent install-claude`

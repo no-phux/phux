@@ -18,6 +18,7 @@ native_env = "PHUX_CLAUDE_SESSION_ID"
 restore = "external-cli"
 resume_args = ["--resume", "${PHUX_AGENT_SESSION_ID}"]
 fresh_args = ["--session-id", "${PHUX_AGENT_SESSION_ID}"]
+fork_args = ["--resume", "${PHUX_AGENT_SESSION_ID}", "--fork-session"]
 
 [agent_identity]
 name = "claude"
@@ -255,7 +256,7 @@ required_executables = {requirements}
 }
 
 /// The identity is one argv element, never shell-split, with distinct
-/// resume and fresh arguments.
+/// resume, fresh and fork arguments.
 #[test]
 fn native_identity_is_one_structured_argument() {
     let session = parse(CLAUDE)
@@ -272,6 +273,46 @@ fn native_identity_is_one_structured_argument() {
         session.fresh_argv(&claude, "0123-abcd").expect("fresh"),
         ["claude", "--session-id", "0123-abcd"]
     );
+    assert_eq!(
+        session.fork_argv(&claude, hostile).unwrap_or_default(),
+        ["claude", "--resume", hostile, "--fork-session"]
+    );
+}
+
+/// Forking is opt-in: a template without `fork_args` refuses, and
+/// `fork_args` needs the resume policy it forks from.
+#[test]
+fn fork_args_are_optional_and_need_resume_args() {
+    let plain = CLAUDE.replace(
+        r#"fork_args = ["--resume", "${PHUX_AGENT_SESSION_ID}", "--fork-session"]"#,
+        "",
+    );
+    let Ok(Some(session)) = parse(&plain).map(|template| template.session_identity) else {
+        panic!("a template without fork_args is valid");
+    };
+    assert!(!session.supports_native_fork());
+    assert_eq!(
+        session.fork_argv(&["claude".to_owned()], "abc"),
+        Err(SessionResumeError::Unsupported)
+    );
+    let orphan = CLAUDE
+        .replace(
+            r#"resume_args = ["--resume", "${PHUX_AGENT_SESSION_ID}"]"#,
+            "",
+        )
+        .replace(
+            r#"fresh_args = ["--session-id", "${PHUX_AGENT_SESSION_ID}"]"#,
+            "",
+        );
+    assert!(matches!(parse(&orphan), Err(IntegrationError::Invalid(_))));
+    let no_placeholder = CLAUDE.replace(
+        r#"fork_args = ["--resume", "${PHUX_AGENT_SESSION_ID}", "--fork-session"]"#,
+        r#"fork_args = ["--fork-session"]"#,
+    );
+    assert!(matches!(
+        parse(&no_placeholder),
+        Err(IntegrationError::Invalid(_))
+    ));
 }
 
 #[test]

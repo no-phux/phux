@@ -187,6 +187,9 @@ pub const UNSUPPORTED_AGENT_KIND: &str = "unsupported_agent_kind";
 pub const AGENT_DETECTION_UNAVAILABLE: &str = "agent_detection_unavailable";
 /// Another pane already carries the requested explicit agent name.
 pub const AGENT_NAME_TAKEN: &str = "agent_name_taken";
+/// `phux agent fork` found no stored provider session on the pane, or its
+/// integration declares no `fork_args`. Nothing was spawned. Exit 2.
+pub const FORK_UNSUPPORTED: &str = "fork_unsupported";
 /// The target pane already hosts an identified agent.
 pub const AGENT_PANE_BUSY: &str = "agent_pane_busy";
 /// The target pane is not an available shell, or phux cannot prove it is.

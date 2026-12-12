@@ -66,6 +66,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "tab-picker",
     "session-picker",
     "agent-fleet",
+    "fork-agent",
     "agents-filter",
     "focus-pane",
     "display-panes",
