@@ -94,7 +94,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in Rune's phone layout |
-| `labs.opencode-timeline` | unset — off. `true` draws an existing OpenCode agent session as its own timeline in the shipping Rune desktop and phone graphs |
+| `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in Rune on desktop and phone |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a Rune desktop build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the dial decides: on when the attach leaves the machine, off otherwise. `true` / `false` force it on every transport |
 | `labs.resync-logs` | unset — off. `true` logs routine terminal backpressure recovery after `phux config reload`; failed recoveries still warn |

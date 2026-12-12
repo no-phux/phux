@@ -36,7 +36,7 @@ func timeline(_ id: String) -> [String: Any] {
             [
                 "role": "button",
                 "key": "opencode-open-terminal",
-                "label": "Open terminal",
+                "label": "Back to terminal",
                 "bounds": [0.0, 0.0, 100.0, 44.0],
             ]
         ],
@@ -360,7 +360,7 @@ precondition(
     QualificationOpenCodeTree.timelineScrollKey(
         tree: scrolling, viewport: viewport, action: nil, screens: []
     ) == nil,
-    "a settling or clipped Open terminal action has no current timeline"
+    "a settling or clipped Back to terminal action has no current timeline"
 )
 precondition(
     QualificationOpenCodeTree.timelineScrollKey(

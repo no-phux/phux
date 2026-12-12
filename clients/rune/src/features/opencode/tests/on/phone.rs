@@ -70,9 +70,7 @@ fn phone_window_full(
     if native {
         desk.native = Some(crate::mobile::Platform::test());
     }
-    if lab {
-        desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    }
+    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), lab);
     if let Some(large) = large {
         assert!(desk.set_accessibility(false, large));
     }

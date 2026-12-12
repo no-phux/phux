@@ -4,9 +4,10 @@ use crate::ui::keyed;
 
 #[test]
 fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
-    for (source, expected) in [
-        ("", false),
-        ("[experimental]\npredictive-echo = true", true),
+    for (source, expected, count) in [
+        ("", false, "1 on"),
+        ("[experimental]\npredictive-echo = true", true, "2 on"),
+        ("[labs]\nopencode-timeline = false", false, "0 on"),
     ] {
         let config: phux_config_core::ClientConfig = toml::from_str(source).unwrap();
         let echo = config.predictive_echo();
@@ -19,7 +20,7 @@ fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
         rt.frame(1.0);
         let tree = rt.accessibility_json();
         let category = keyed(&tree, "settings-labs").unwrap();
-        assert_eq!(category["value"], if expected { "1 on" } else { "0 on" });
+        assert_eq!(category["value"], count);
         rt.update(|d, tx| {
             d.settings_category(Category::Labs);
             tx.instant();

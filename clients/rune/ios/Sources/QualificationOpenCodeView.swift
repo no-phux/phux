@@ -50,7 +50,7 @@ enum QualificationOpenCodeView {
         return QualificationOpenCodeTree.timelinePane(
             tree: tree,
             viewport: surface.bounds,
-            action: actionFrame(surface, "opencode-open-terminal", "Open terminal"),
+            action: actionFrame(surface, "opencode-open-terminal", "Back to terminal"),
             screens: surface.reader.reading.screens
         )
     }
@@ -116,7 +116,7 @@ enum QualificationOpenCodeView {
         return QualificationOpenCodeTree.timelineScrollKey(
             tree: tree,
             viewport: surface.bounds,
-            action: actionFrame(surface, "opencode-open-terminal", "Open terminal"),
+            action: actionFrame(surface, "opencode-open-terminal", "Back to terminal"),
             screens: surface.reader.reading.screens
         )
     }

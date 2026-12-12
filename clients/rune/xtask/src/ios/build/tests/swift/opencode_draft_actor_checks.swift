@@ -101,7 +101,7 @@ reply.input.context = InputContext(token: 7, revision: 1, kind: "field",
 reply.surface.timeline = "@9"
 reply.surface.reader.elements = [actorElement("prompt", role: "text-input")]
 let openTerminal = readingItem(key: "opencode-open-terminal", role: "button",
-                               label: "Open terminal")
+                               label: "Back to terminal")
 let replyLabel = readingItem(role: "label", label: "SYNTHETIC-STUB-REPLY-OK: prompt")
 reply.surface.reader.reading.items = [openTerminal, replyLabel]
 reply.surface.availability["opencode-phone-send"] = .ready

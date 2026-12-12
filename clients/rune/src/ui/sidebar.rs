@@ -30,7 +30,6 @@ use crate::host_color;
 /// What an open host's note says when its sessions can't be listed: phux
 /// lists it again on its own, so the words never wait on a press.
 pub(in crate::ui) const UNREACHABLE: &str = "Can't reach this host. phux keeps checking.";
-use crate::keys::Shortcut;
 
 mod actions;
 mod items;
@@ -41,7 +40,7 @@ mod row;
 use row::Owner;
 pub(in crate::ui) use row::doing;
 mod chrome;
-use chrome::{awake_button, foot, inbox_button, rule, search};
+use chrome::{awake_button, inbox_button, rule, search};
 mod drag;
 pub(super) mod edge;
 mod heading;
@@ -432,7 +431,7 @@ fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
 
 /// Native controls keep their own band; the machine menu gets a readable row.
 /// Without native leading controls, the original single-row pitch is enough.
-fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> El {
+fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize, paired: bool) -> El {
     let native = leading > 0.0;
     col()
         .w_full()
@@ -457,6 +456,7 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
                 .items_center()
                 .window_drag()
                 .child(super::machines::switch(desk, t).grow(1.0))
+                .children(paired.then(|| chrome::add_pane(desk, t)))
                 .child(search(desk, t))
                 .children(awake_button(desk, t))
                 .child(inbox_button(desk, waiting, t)),
@@ -482,9 +482,10 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         .children(rows);
     let counts: &HashMap<u32, Counts> = &model.counts;
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
+    let starter = crate::features::starter(desk, t);
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
     t.sidebar_material(rail, desk.glass())
-        .child(header(desk, t, inset, leading, waiting))
+        .child(header(desk, t, inset, leading, waiting, starter.is_some()))
         .child(drag::region(folder_drop(
             col()
                 .key("sidebar-scroll")
@@ -513,22 +514,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 })
                 .gap(s.s1)
                 .child(rule(t))
-                .child(foot(
-                    desk,
-                    "Pane",
-                    "new-terminal",
-                    Shortcut::NewTerminal,
-                    t,
-                    Desk::new_terminal,
-                ))
-                .child(foot(
-                    desk,
-                    "Session",
-                    "new-session",
-                    Shortcut::NewSession,
-                    t,
-                    Desk::new_session,
-                )),
+                .child(chrome::creation(desk, t, starter)),
         )
 }
 

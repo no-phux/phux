@@ -6,12 +6,12 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use phux_protocol::ids::ResourceId;
 use rune::{El, col, el, row, text};
-use rune_kit::ButtonVariant;
 use session_view::TimelineHost as _;
 
+pub(super) use super::super::entry::pane_switch as open_terminal;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Size, button, delay, empty_state};
+use crate::ui::{Size, delay, empty_state};
 
 /// Narrow region-cache stamp for `session-view`'s timeline body, strictly
 /// excluding composer draft/hover/picker/slash-menu state so typing hits the
@@ -108,35 +108,6 @@ pub(super) fn reconnecting_dock(t: &Tokens) -> El {
                         .color(t.roles.text.dim.paint()),
                 ),
         )
-}
-
-/// The button that shows the session's terminal instead, when it has one.
-pub(super) fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option<El> {
-    let terminal = desk
-        .connection
-        .topology
-        .as_ref()
-        .and_then(|topology| topology.agent_sessions.iter().find(|a| &a.id == id))
-        .and_then(|agent| agent.parent.clone())?;
-    let phone = desk.phone.is_some();
-    let (label, variant) = if phone {
-        ("Open terminal", ButtonVariant::Ghost)
-    } else {
-        ("Open its pane", ButtonVariant::Outline)
-    };
-    Some(
-        button(
-            "opencode-open-terminal",
-            label,
-            variant,
-            size.touch(phone),
-            t,
-        )
-        .on_press(move |d: &mut Desk| {
-            let session = d.session_of_terminal(&terminal).unwrap_or_default();
-            d.show(&terminal, &session);
-        }),
-    )
 }
 
 /// No transcript to draw: say what the connection waits on, and offer the

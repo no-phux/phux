@@ -26,7 +26,10 @@ struct Dock {
 /// New session, or Open or create `name` while a search names one; inert
 /// until a connection can run it. At large text sizes it scrolls with the list.
 pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &Look) -> El {
-    let (label, title) = if name.is_empty() {
+    let starter = crate::features::starter(desk, p);
+    let (label, title) = if starter.is_some() {
+        ("New session".to_owned(), "Terminal")
+    } else if name.is_empty() {
         ("New session".to_owned(), "New session")
     } else {
         (format!("Open or create “{name}”"), "Open or create session")
@@ -40,9 +43,18 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
         // Nothing can run it until a connection can.
         enabled: desk.connection.client.is_some(),
     };
-    capsule(desk, &dock, ink, large_text, p, |d, _| {
+    let terminal = capsule(desk, &dock, ink, large_text, p, |d, _| {
         d.phone_create_session();
-    })
+    });
+    let Some(agent) = starter else {
+        return terminal;
+    };
+    let pair = if large_text { rune::col() } else { row() };
+    pair.w_full()
+        .center()
+        .gap(p.space.s2)
+        .child(terminal)
+        .child(agent)
 }
 
 fn capsule(

@@ -17,6 +17,55 @@ pub(super) fn rule(t: &Tokens) -> El {
         .a11y_hidden()
 }
 
+pub(super) fn creation(desk: &Desk, t: &Tokens, agent: Option<El>) -> El {
+    let session = foot(
+        desk,
+        "Session",
+        "new-session",
+        Shortcut::NewSession,
+        t,
+        Desk::new_session,
+    );
+    let pair = if desk.sidebar_width() < super::super::tokens::layout::SIDEBAR_SET.0 + t.space.s12 {
+        rune::col()
+    } else {
+        rune::row()
+    };
+    let pair = pair.w_full().gap(t.space.s1);
+    let Some(agent) = agent else {
+        return pair
+            .child(foot(
+                desk,
+                "Pane",
+                "new-terminal",
+                Shortcut::NewTerminal,
+                t,
+                Desk::new_terminal,
+            ))
+            .child(session);
+    };
+    pair.child(session).child(agent.grow(1.0).min_w(0.0))
+}
+
+pub(super) fn add_pane(desk: &Desk, t: &Tokens) -> El {
+    let button = IconButton::new(&icons::PLUS)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("New Pane")
+        .disabled(!desk.can_create())
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
+            d.new_terminal();
+            super::return_from_sidebar(d, tx);
+        })
+        .build(&t.kit)
+        .key("new-terminal");
+    tip(
+        &desk.features.keys,
+        button,
+        "New Pane",
+        Shortcut::NewTerminal,
+    )
+}
+
 fn action(
     glyph: &'static Icon,
     label: &'static str,
@@ -100,7 +149,7 @@ pub(super) fn inbox_button(desk: &Desk, waiting: usize, t: &Tokens) -> El {
 /// Stable-width creation controls (kit ghost buttons); keyboard hints wait
 /// in the tooltip instead of moving labels. A click hands the keyboard back
 /// to the terminal, or the next Space would create another.
-pub(super) fn foot(
+fn foot(
     desk: &Desk,
     label: &'static str,
     key: &'static str,
@@ -110,7 +159,12 @@ pub(super) fn foot(
 ) -> El {
     // Nothing can be made until the link is up: dimmed, saying why.
     let up = desk.can_create();
-    let button = Button::new(label)
+    let title = if action == Shortcut::NewSession {
+        "Terminal"
+    } else {
+        label
+    };
+    let button = Button::new(title)
         .variant(ButtonVariant::GhostMuted)
         .icon(&icons::PLUS)
         .disabled(!up)

@@ -150,7 +150,7 @@ final class QualificationOpenCodeLaunch {
     private func advanceResumed(_ surface: RuneView) throws {
         guard QualificationOpenCodeView.seesLabel(surface, "Live", whole: true),
               QualificationOpenCodeView.seesAction(
-                surface, "opencode-open-terminal", "Open terminal"),
+                surface, "opencode-open-terminal", "Back to terminal"),
               let pane = QualificationOpenCodeView.timelinePane(surface),
               pane == original else { return }
         resumedPane = pane
@@ -167,7 +167,7 @@ final class QualificationOpenCodeLaunch {
         guard let button = QualificationOpenCodeView.element(surface, "opencode-open-terminal"),
               button.item?.states.contains("disabled") != true else { return }
         guard button.accessibilityActivate() else {
-            throw NativeFailure.message("Rune refused the OpenCode timeline's Open terminal action.")
+            throw NativeFailure.message("Rune refused the OpenCode timeline's Back to terminal action.")
         }
         enter(.mixedTerminal)
     }

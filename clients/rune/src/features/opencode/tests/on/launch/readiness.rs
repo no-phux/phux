@@ -282,19 +282,12 @@ fn an_older_server_lists_resume_but_no_new() {
     graph(&old, "/work/opencode", &[arrived_agent()]);
     settle(&mut rt);
     let items = crate::features::palette(&rt.state);
-    assert!(items.iter().any(|item| matches!(
-        &item.target,
-        crate::palette::Target::Feature(id) if id.starts_with("opencode:resume:")
-    )));
     assert!(
         !items.iter().any(|item| {
             item.target == crate::palette::Target::Feature("opencode:new".to_owned())
         })
     );
-    let resume = format!("opencode:resume:{}", ResourceId::local(AGENT));
-    rt.update(|d, tx| {
-        crate::features::palette_run(d, &resume, tx);
-    });
+    resume_from_palette(&mut rt);
     settle(&mut rt);
     assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
 }
@@ -387,7 +380,7 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     let button = crate::ui::element(&rt, "opencode-new-session");
     assert!(button.rect[3] >= 44.0, "{button:?}");
     let label_h = (rt.elements().into_iter())
-        .find(|element| element.text.as_deref() == Some("New OpenCode session"))
+        .find(|element| element.text.as_deref() == Some("OpenCode"))
         .and_then(|element| element.text_size)
         .or(button.text_size)
         .map_or(0.0, |size| size[1]);

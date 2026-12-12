@@ -289,8 +289,8 @@ fn the_desktop_palette_starts_and_opens_the_exact_launched_session() {
     assert_eq!(
         rt.state
             .lab_choice(phux_config_core::labs::lab(OPENCODE_TIMELINE).expect("registered lab")),
-        Some(true),
-        "one explicit action enables the unset lab"
+        None,
+        "launching a conversation must not write a preference"
     );
     assert!(!text_input(&drain(&rt)), "the launch types nowhere");
 }
@@ -307,6 +307,9 @@ fn the_phone_new_button_is_a_touch_target_and_opens_the_launch() {
         .presented("opencode-new-session")
         .expect("New OpenCode session on Sessions");
     assert!(rect[3] >= 44.0, "a whole touch target, got {}", rect[3]);
+    let (terminal, _) = rt.presented("phone-session-new").expect("Terminal");
+    assert!(terminal[0] + terminal[2] <= rect[0]);
+    assert!((terminal[1] - rect[1]).abs() < 5.0);
     let at = rt.find("opencode-new-session").expect("the button");
     rt.pointer_down(at.0, at.1);
     rt.pointer_up(at.0, at.1);
@@ -452,34 +455,36 @@ fn absent_folder_and_satellite_only_sessions_refuse_honestly() {
 }
 
 #[test]
-fn resume_lists_only_while_the_lab_is_unset_and_opens_the_same_conversation() {
+fn resume_lists_once_by_default_and_opens_the_same_conversation() {
     let replica = server();
     let (replica, mut rt) = desktop(replica, None);
     graph(&replica, "/work/opencode", &[arrived_agent()]);
     settle(&mut rt);
 
-    let items = crate::features::palette(&rt.state);
-    let resume = items
-        .iter()
-        .find(|item| {
-            item.target
-                == crate::palette::Target::Feature(format!(
-                    "opencode:resume:{}",
-                    ResourceId::local(AGENT)
-                ))
-        })
-        .expect("a Resume row while the lab is unset");
-    assert!(resume.title.contains("Resume OpenCode:"));
-    let resume_id = format!("opencode:resume:{}", ResourceId::local(AGENT));
-    rt.update(|d, tx| {
-        crate::features::palette_run(d, &resume_id, tx);
-    });
+    resume_from_palette(&mut rt);
     settle(&mut rt);
     assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
     assert_eq!(rt.state.features.opencode.active.as_deref(), Some(NATIVE));
     assert!(crate::features::palette(&rt.state).iter().all(|item| {
         !matches!(&item.target, crate::palette::Target::Feature(id) if id.starts_with("opencode:resume:"))
     }), "the addressable rows list it once the lab is on");
+}
+
+fn resume_from_palette(rt: &mut Runtime<Desk>) {
+    rt.update(|d, _| {
+        d.toggle_palette();
+        d.palette_query = rune::TextEdit::new("opencode");
+    });
+    settle(rt);
+    let hits = rt.state.palette_hits();
+    let mut rows = hits.iter().filter(|hit| {
+        matches!(&hit.item.target, crate::palette::Target::Terminal { id, .. } if *id == ResourceId::local(AGENT))
+            || matches!(&hit.item.target, crate::palette::Target::Feature(id) if id.starts_with("opencode:resume:"))
+    });
+    let resume = &rows.next().expect("a Resume row").item;
+    assert!(resume.detail.contains("Resume OpenCode"));
+    assert!(rows.next().is_none(), "one destination per conversation");
+    rt.update(|d, tx| d.palette_run_target(resume.target.clone(), tx));
 }
 
 #[test]

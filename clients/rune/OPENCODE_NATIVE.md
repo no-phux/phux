@@ -16,11 +16,11 @@ project or stall its turn. A shell remains one tap away when there is one.
 | [`opencode-rune`](https://github.com/anomalyco/opencode-rune) | `session-view` and `opencode-kit` | Embed the actual timeline, composer and request widgets; use the upstream client and transcript model. Do not embed the standalone app shell or run the OpenCode service on the phone. |
 | Rune / iOS | Phux's `Desk`, native `LayerHost` and target-bound `UITextInput` bridge | Reuse the desktop feature adapter and phone stage. Let UIKit own native keyboard, safe areas and accessibility; use the shared Phux text-input path for the session editor. |
 
-[Current implementation](./OPENCODE.md): desktop already has a lab
-including transcript, writes and request docks. Its adapter is in
+[Current implementation](./OPENCODE.md): desktop and phone show conversations
+in Sessions by default, with transcript, writes and request docks. The adapter is in
 `src/features/opencode/`; the iOS bridge inherits `opencode-view` from the
 shipping graph and keeps an explicit alias. Ordinary simulator and device
-builds link it; the lab still gates use. The phone starts with the same
+builds link it. The phone starts with the same
 Desk but a different stage and input host. `src/desk/native_input/target.rs`
 admits only known, focused field owners. Enabling the Cargo feature alone
 cannot make that host's keyboard a session composer.
@@ -77,7 +77,7 @@ improvement, not become the project by itself.
 `clients/rune/ios/bridge/Cargo.toml` keeps an explicit `opencode-view` alias
 to `phux-rune`, whose shipping graph already includes the feature. Ordinary
 simulator and device builds, and the phone watcher that invokes them, link
-the timeline without passing a feature flag; the lab still controls access.
+the timeline without passing a feature flag. Explicit opt-outs still apply.
 
 ```sh
 cargo xtask ios build --out /absolute/scratch/ios-sim --target simulator

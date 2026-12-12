@@ -109,7 +109,7 @@ final class QualificationOpenCode {
             enter(.reply)
         case .reply:
             if !sawReply {
-                guard seesAction(surface, "opencode-open-terminal", "Open terminal"),
+                guard seesAction(surface, "opencode-open-terminal", "Back to terminal"),
                       seesReply(surface, QualificationEvidence.openCodeMarker + prompt),
                       onOriginalTimeline(surface) else {
                     recordFirstSendWarning(surface)
@@ -352,7 +352,7 @@ final class QualificationOpenCode {
 
     /// A projected action a reader can take now. The phone's sticky header is
     /// an unnamed group the reader flattens rather than a stop, so the real
-    /// Open terminal button inside it is the visible proof the timeline is
+    /// Back to terminal button inside it is the visible proof the timeline is
     /// front and fully drawn.
     private func seesAction(_ surface: RuneView, _ key: String, _ label: String) -> Bool {
         _ = surface.reader.current()

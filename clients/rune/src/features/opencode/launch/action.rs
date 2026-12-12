@@ -1,10 +1,9 @@
 //! The New action on Sessions and the sidebar, with its factual status.
 
-use phux_config_core::labs::{OPENCODE_TIMELINE, lab};
 use rune::El;
 use rune_kit::ButtonVariant;
 
-use super::{Status, compact_cwd, launchable, target};
+use super::{Status, compact_cwd, launchable, opted_out, target};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Button, Size};
@@ -38,6 +37,16 @@ fn wanted(desk: &Desk) -> bool {
             .is_some_and(|status| !matches!(status, Status::NoSession | Status::NoCwd))
 }
 
+fn paired(desk: &Desk) -> bool {
+    desk.phone
+        .as_ref()
+        .is_none_or(|phone| phone.query.text.trim().is_empty())
+}
+
+pub(crate) fn starter(desk: &Desk, t: &Tokens) -> Option<El> {
+    (paired(desk) && !opted_out(desk) && launchable(desk)).then(|| control(desk, t))
+}
+
 fn control(desk: &Desk, t: &Tokens) -> El {
     // A phone sheet action is a body-size touch target; a desktop sidebar
     // keeps the compact row size.
@@ -46,7 +55,9 @@ fn control(desk: &Desk, t: &Tokens) -> El {
     } else {
         Size::SMALL
     };
-    let label = if desk.phone.is_some() && t.large_text() {
+    let label = if paired(desk) {
+        "OpenCode"
+    } else if desk.phone.is_some() && t.large_text() {
         "New OpenCode"
     } else {
         "New OpenCode session"
@@ -54,7 +65,9 @@ fn control(desk: &Desk, t: &Tokens) -> El {
     let pending = desk.features.opencode.launch.pending.is_some();
     let new = Button::new("opencode-new-session", label, ButtonVariant::Outline, size)
         .disabled(pending)
-        .build(t);
+        .build(t)
+        .label("New OpenCode session")
+        .radius(t.radius.full);
     // A held button keeps the single-flight guard visible and never runs.
     if pending {
         new
@@ -64,10 +77,9 @@ fn control(desk: &Desk, t: &Tokens) -> El {
 }
 
 pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
-    let lab = lab(OPENCODE_TIMELINE)?;
     // An explicit opt-out or an older server has no launch control, and no
     // status from an earlier machine or connection leaks into this one.
-    if desk.lab_choice(lab) == Some(false) || !wanted(desk) {
+    if opted_out(desk) || !wanted(desk) {
         return None;
     }
     let actions = rune::col().w_full().gap(t.space.s2);
@@ -76,7 +88,11 @@ pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
     } else {
         actions.px(t.space.s2)
     };
-    Some(actions.child(control(desk, t)).child(status_el(desk, t)))
+    Some(
+        actions
+            .children((!paired(desk)).then(|| control(desk, t)))
+            .child(status_el(desk, t)),
+    )
 }
 
 /// The action's status line, always present: the resolved target while idle,

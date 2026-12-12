@@ -63,6 +63,7 @@ mod why;
 #[cfg(feature = "opencode-view")]
 pub(crate) use launch::{
     action as launch_action, command_result, items as launch_items, palette_run as launch_run,
+    starter,
 };
 #[cfg(feature = "opencode-view")]
 pub(crate) use lifecycle::{before_poll, shutdown};
@@ -79,9 +80,9 @@ pub(crate) use view::{
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
-    NativeField, OpenCode, before_poll, command_result, key, launch_action, launch_items,
-    launch_run, listen, on_rest, overlays, owns_keys, pane, poll, set_display_hz, shows, shutdown,
-    sync_view_env,
+    NativeField, OpenCode, before_poll, command_result, key, launch_action,
+    launch_action as starter, launch_items, launch_run, listen, on_rest, overlays, owns_keys, pane,
+    poll, set_display_hz, shows, shutdown, sync_view_env,
 };
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
@@ -153,7 +154,7 @@ impl crate::features::Feature for Hooks {
 
     #[cfg(feature = "opencode-view")]
     fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
-        entry::return_to_conversation(desk, t)
+        entry::switch(desk, t)
     }
 
     fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {

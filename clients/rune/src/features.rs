@@ -500,6 +500,8 @@ pub(crate) fn sheet_command(desk: &mut Desk, action: Shortcut, tx: &mut Tx) {
     }
 }
 
+pub(crate) use opencode::starter;
+
 pub(crate) fn session_actions(desk: &Desk, t: &Tokens) -> impl Iterator<Item = El> {
     ALL.iter()
         .filter_map(move |feature| feature.session_action(desk, t))

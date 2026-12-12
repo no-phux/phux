@@ -324,7 +324,7 @@ fn search(phone: &Phone, p: &Look) -> El {
             if p.type_scale > crate::desk::accessibility::GRID_CAP {
                 "Search"
             } else {
-                "Search sessions or panes"
+                "Search sessions"
             },
             dim,
         )

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use phux_client_runtime::Client;
 use phux_client_runtime::control::ControlPlane;
-use phux_config_core::labs::{OPENCODE_TIMELINE, lab};
+use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::native_agent::{NativeIntegrationCatalog, SpawnedNativeAgent};
@@ -31,6 +31,7 @@ mod state;
 mod status;
 
 pub(crate) use action::action;
+pub(crate) use action::starter;
 pub(crate) use palette::{items, palette_run};
 pub(super) use state::Launch;
 use state::{Fence, LaunchTarget, Pending};
@@ -39,9 +40,8 @@ pub(super) use status::Status;
 /// The configured integration this window launches. Clients never supply a
 /// command line; the host resolves the installed profile itself.
 const INTEGRATION: &str = "opencode";
-/// The stable palette ids: start one, or resume the exact listed resource.
+/// The palette's launch action. Listed sessions use normal resource targets.
 const NEW: &str = "opencode:new";
-const RESUME: &str = "opencode:resume:";
 /// How often a starting launch re-reads the graph. Native-id publication
 /// emits no spawn event, so this bounded read is how it is found.
 const POLL: Duration = Duration::from_millis(250);
@@ -116,16 +116,13 @@ const fn finish(desk: &mut Desk, status: Option<Status>) {
 
 /// Whether the person has explicitly turned the OpenCode timeline off.
 fn opted_out(desk: &Desk) -> bool {
-    lab(OPENCODE_TIMELINE).is_some_and(|lab| desk.lab_choice(lab) == Some(false))
+    !desk.labs.enabled(OPENCODE_TIMELINE)
 }
 
 /// Ask the executing host to start OpenCode in the session on screen.
 pub(super) fn start(desk: &mut Desk) {
     desk.refresh_labs();
-    if lab(OPENCODE_TIMELINE).is_none()
-        || opted_out(desk)
-        || desk.features.opencode.launch.pending.is_some()
-    {
+    if opted_out(desk) || desk.features.opencode.launch.pending.is_some() {
         return;
     }
     let target = match target(desk) {
@@ -390,24 +387,16 @@ pub(super) fn poll(desk: &mut Desk, now: Instant, tx: &mut Tx) -> bool {
     false
 }
 
-/// Show the arrived conversation if the person is still where they asked
-/// from, enabling an unset lab on this one explicit action.
+/// Show the arrived conversation if the person is still where they asked from.
 fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &ResourceId) -> bool {
     desk.refresh_labs();
-    let Some(lab) = lab(OPENCODE_TIMELINE) else {
-        finish(desk, None);
-        return true;
-    };
     if desk.view_choice() != fence.choice {
         finish(desk, Some(Status::Elsewhere));
         return true;
     }
-    if desk.lab_choice(lab) == Some(false) {
+    if opted_out(desk) {
         finish(desk, Some(Status::Off));
         return true;
-    }
-    if desk.lab_choice(lab).is_none() {
-        desk.set_lab(lab, true);
     }
     let name = desk
         .connection

@@ -127,11 +127,13 @@ pub(crate) fn items(
         .iter()
         .map(|resource| {
             let terminal = resource.kind.is_terminal();
-            let at = place(resource).unwrap_or_else(|| resource.id.to_string());
-            let detail = if terminal {
-                format!("{} · {at}", resource.session)
+            let at = || place(resource).unwrap_or_else(|| resource.id.to_string());
+            let detail = if resource.agent.is_some() {
+                format!("Resume {} · {}", resource.mirror, resource.session)
+            } else if terminal {
+                format!("{} · {}", resource.session, at())
             } else {
-                format!("{} · {at} · {}", resource.session, resource.mirror)
+                format!("{} · {} · {}", resource.session, at(), resource.mirror)
             };
             Item {
                 title: resource.label.clone(),

@@ -42,7 +42,7 @@ enum RuneAccessibilityContractTests {
 
     /// The OpenCode phone timeline at e8576a9d2: the sticky header is an
     /// unnamed group with only scroll-into-view, so the reader flattens it;
-    /// the fully visible Open terminal action inside it is the real stop,
+    /// the fully visible Back to terminal action inside it is the real stop,
     /// next to the loopback model's exact reply.
     static let phoneOpenCode = #"""
     {"role":"window","name":"phux","bounds":[0,0,393,852],"children":[
@@ -50,7 +50,7 @@ enum RuneAccessibilityContractTests {
       {"role":"group","key":"opencode-phone-header","actions":["scroll-into-view"],"bounds":[0,86,393,48],"children":[
        {"role":"label","name":"Isolated Writable Live Session","actions":["scroll-into-view"],"bounds":[16,94,256.2,16]},
        {"role":"label","name":"Live","actions":["scroll-into-view"],"bounds":[16,110,256.2,16]},
-       {"role":"button","key":"opencode-open-terminal","name":"Open terminal","actions":["click","focus","scroll-into-view"],"bounds":[280.2,88,96.8,44]}]},
+       {"role":"button","key":"opencode-open-terminal","name":"Back to terminal","actions":["click","focus","scroll-into-view"],"bounds":[280.2,88,96.8,44]}]},
       {"role":"group","key":"timeline-area","bounds":[0,134,393,718],"children":[
        {"role":"region","key":"scroll-ses_embed_demo","name":"scrollable content","states":["clips"],"actions":["focus","scroll-up","scroll-down","set-scroll-offset"],"bounds":[0,134,393,718],"children":[
         {"role":"label","key":"text-msg_sv_5","name":"SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210","actions":["scroll-into-view"],"bounds":[16,200,361,20]},
@@ -186,8 +186,8 @@ enum RuneAccessibilityContractTests {
         try require(!reading.items.contains { $0.key == "opencode-phone-header" },
                     "The unnamed phone header became a structural stop")
         let action = reading.items.first { $0.key == "opencode-open-terminal" }
-        try require(action?.role == "button" && action?.label == "Open terminal" && action?.whole == true,
-                    "The visible Open terminal action is not a whole projected stop")
+        try require(action?.role == "button" && action?.label == "Back to terminal" && action?.whole == true,
+                    "The visible Back to terminal action is not a whole projected stop")
         let reply = "SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210"
         let exact = reading.items.filter { $0.whole && $0.role == "label" && $0.label == reply }
         try require(exact.count == 1, "The exact reply is \(exact.count) whole visible labels, not one")

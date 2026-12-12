@@ -98,9 +98,7 @@ fn window_on(replica: Replica, provider: &str, lab: bool, dark: bool) -> (Replic
     list_agent(&replica.client, &replica.terminal, provider);
     let mut desk = replica.window();
     replica.show(&mut desk);
-    if lab {
-        desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    }
+    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), lab);
     let mut rt =
         crate::test_support::runtime(desk, crate::ui::view, SIZE, rune::Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
@@ -162,6 +160,7 @@ mod on {
     use super::super::why::Why;
 
     mod attach;
+    mod discovery;
     mod e2e;
     mod launch;
     mod launch_review;
@@ -244,19 +243,6 @@ mod on {
             desk.features.opencode.live.seen(&agent()),
             Some(super::super::live::Seen::Stopped(_))
         )
-    }
-
-    #[test]
-    fn sidebar_enables_and_opens_only_an_identified_conversation() {
-        let (_replica, other) = window("claude", false, true);
-        assert!(other.find("opencode-entry").is_none());
-        let (_replica, mut rt) = window("opencode", false, true);
-        let (x, y) = rt.find("opencode-entry").expect("sidebar shortcut");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        settle(&mut rt);
-        assert_eq!(rt.state.shown_resource(), Some(&agent()));
-        assert!(rt.find("opencode-entry").is_none());
     }
 
     #[test]

@@ -2,15 +2,24 @@
 
 use super::*;
 
+fn defaults(rt: &mut Runtime<Desk>) {
+    rt.update(|d, _| {
+        d.labs.flags.remove(OPENCODE_TIMELINE);
+    });
+    settle(rt);
+}
+
 #[test]
 fn first_use_opens_the_current_conversation_and_respects_opt_out() {
     for native in [false, true] {
         let (_replica, mut rt) = phone_window_on(endpoint_server(), false, native, &[]);
+        defaults(&mut rt);
         sessions(&mut rt);
-        let at = rt.find("opencode-entry").expect("first-use action");
+        let at = agent_row(&rt).expect("visible without setup");
         tap(&mut rt, at);
         assert_eq!(rt.state.shown_resource(), Some(&agent()));
         assert!(rt.state.phone_page().is_none());
+        assert_eq!(rt.state.labs.get(OPENCODE_TIMELINE), None);
         let lab = phux_config_core::labs::lab(OPENCODE_TIMELINE).expect("registered lab");
         rt.update(|d, _| d.toggle_lab(lab));
         sessions(&mut rt);
@@ -27,7 +36,7 @@ fn terminal_header_returns_to_the_same_conversation_without_opening_sessions() {
     let terminal = rt.find("opencode-open-terminal").expect("Terminal");
     tap(&mut rt, terminal);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
-    let conversation = rt.find("opencode-return").expect("OpenCode");
+    let conversation = rt.find("opencode-entry").expect("OpenCode");
     tap(&mut rt, conversation);
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
     assert!(rt.state.phone_page().is_none());
@@ -35,18 +44,23 @@ fn terminal_header_returns_to_the_same_conversation_without_opening_sessions() {
 }
 
 #[test]
-fn enabling_with_two_conversations_leaves_the_choice_in_sessions() {
+fn two_conversations_are_individually_selectable_without_setup() {
     let more = [(ResourceId::local(73), "opencode", "other")];
     let (replica, mut rt) = phone_window_on(endpoint_server(), false, true, &more);
+    defaults(&mut rt);
     sessions(&mut rt);
-    let at = rt.find("opencode-entry").expect("first-use action");
-    tap(&mut rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
     assert!(agent_row(&rt).is_some());
     assert!(rt.find("opencode-entry").is_none());
     rt.update(|d, _| d.close_phone_navigation());
     settle(&mut rt);
-    assert!(rt.find("opencode-return").is_none());
+    assert!(rt.find("opencode-entry").is_none(), "ambiguous parent");
+    sessions(&mut rt);
+    let at = rt
+        .find("phone-session-pane-@73")
+        .expect("second conversation");
+    tap(&mut rt, at);
+    assert_eq!(rt.state.shown_resource(), Some(&more[0].0));
 }
 
 fn search(rt: &mut Runtime<Desk>, query: &str) {
@@ -62,8 +76,9 @@ fn search(rt: &mut Runtime<Desk>, query: &str) {
 #[test]
 fn searching_before_first_use_opens_the_conversation_without_dismissing_search_first() {
     let (_replica, mut rt) = phone_window(false);
+    defaults(&mut rt);
     search(&mut rt, "OpenCode");
-    let at = rt.find("opencode-entry").expect("enable in search");
+    let at = agent_row(&rt).expect("conversation in search");
     tap(&mut rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
     assert!(rt.state.phone_page().is_none());
@@ -73,6 +88,7 @@ fn searching_before_first_use_opens_the_conversation_without_dismissing_search_f
 #[test]
 fn searching_without_a_native_id_explains_how_to_connect() {
     let (replica, mut rt) = phone_window(false);
+    defaults(&mut rt);
     list_agent_on(&replica.client, &replica.terminal, "opencode", "");
     search(&mut rt, "opencode");
     assert!(texts(&rt).contains("@phux/opencode"));
