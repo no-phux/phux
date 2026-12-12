@@ -53,7 +53,7 @@ pub(crate) fn environment(scratch: &Path, opencode: &Path) -> Result<Env> {
     let at = |name: &str| text(&scratch.join(name));
     let path = opencode.parent().context("OpenCode has no directory")?;
     let path = format!("{}:/usr/bin:/bin", text(path));
-    let pairs: [(&str, String); 14] = [
+    let pairs: [(&str, String); 15] = [
         ("HOME", at("home")),
         ("XDG_CONFIG_HOME", at("config")),
         ("XDG_STATE_HOME", at("state")),
@@ -70,6 +70,9 @@ pub(crate) fn environment(scratch: &Path, opencode: &Path) -> Result<Env> {
         // nor first admission should depend on the public catalog or updater.
         ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
         ("OPENCODE_DISABLE_AUTOUPDATE", "1".into()),
+        // 2.5.1 otherwise discovers ancestor project configs and ~/.opencode
+        // even with fresh HOME/XDG paths. Only this lane's config may apply.
+        ("OPENCODE_DISABLE_PROJECT_CONFIG", "1".into()),
     ];
     Ok(pairs
         .into_iter()
@@ -375,6 +378,29 @@ impl Lane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_service_uses_only_the_lane_config_not_ancestor_projects() {
+        let root = tempfile::tempdir().unwrap();
+        let env = environment(root.path(), Path::new("/fixture/bin/opencode")).unwrap();
+        assert_eq!(env.len(), 15);
+        assert_eq!(
+            env.get(std::ffi::OsStr::new("OPENCODE_DISABLE_PROJECT_CONFIG")),
+            Some(&OsString::from("1"))
+        );
+        assert_eq!(
+            env.get(std::ffi::OsStr::new("XDG_CONFIG_HOME")),
+            Some(&root.path().join("config").into_os_string())
+        );
+        for key in [
+            "PHUX_SOCKET",
+            "PHUX_TERMINAL_ID",
+            "PHUX_PROFILE",
+            "OPENCODE_CONFIG_CONTENT",
+        ] {
+            assert!(!env.contains_key(std::ffi::OsStr::new(key)), "{key}");
+        }
+    }
 
     #[test]
     fn the_parent_sink_spawns_in_the_lane_work_directory() {

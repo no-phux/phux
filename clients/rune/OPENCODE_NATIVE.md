@@ -114,7 +114,9 @@ form's answered `q0` state, the tool record's exact Cedar answer, one
 persisted marker per submitted prompt, and the interrupted turn after Stop.
 
 The CLI is never discovered from a user's HOME or PATH, and its exact
-version is required. CI checks the digest of the official OpenCode 2.5.1
+version is required. Its project-config discovery is disabled so ancestor
+configuration cannot override the lane's isolated model and service.
+CI checks the digest of the official OpenCode 2.5.1
 CLI archive and runs this lane over both QUIC and WSS. The service, phux
 server, loopback model and simulator are owned by that run and cleaned up
 independently.
