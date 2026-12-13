@@ -67,6 +67,7 @@ pub mod record;
 pub mod resize;
 pub mod resource;
 pub mod run;
+pub mod search;
 pub mod selector;
 pub mod send_keys;
 pub mod session;

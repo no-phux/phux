@@ -126,6 +126,7 @@ pub(crate) mod resume_then_shell;
 pub(crate) mod run;
 pub(crate) mod runtime_info;
 pub(crate) mod satellite;
+pub(crate) mod search;
 pub(crate) mod send_keys;
 pub(crate) mod server;
 pub(crate) mod server_target;

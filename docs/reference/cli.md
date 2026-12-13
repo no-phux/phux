@@ -7413,6 +7413,39 @@ Examples:
     $ phux runtime-info --json
 ```
 
+## `phux search`
+
+```text
+Find text across every pane
+
+Searches the screen and recent history of every pane this caller may read,
+newest first: each line names the pane, its session, how many lines up the match
+is, and the line. A pane the caller's key may not observe is skipped. Each pane
+contributes at most 20 lines from its last 10000 rows. The match is a
+case-sensitive substring, as copy-mode search is. Exits 0 with a hit and 1 with
+none.
+
+Usage: phux search [--limit <N>] [--json] <PATTERN>
+
+Arguments:
+  <PATTERN>  The text to find.
+
+Flags:
+      --limit <N>      Print at most this many lines.
+                       (default: 50)
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux search "connection refused"
+
+    $ phux search --json --limit 5 panicked
+```
+
 ## `phux seen`
 
 ```text

@@ -204,7 +204,7 @@ impl ScreenPollConnection {
     }
 }
 
-fn decode_screen_reply(result: CommandResult) -> Result<ScreenState, AttachError> {
+pub(crate) fn decode_screen_reply(result: CommandResult) -> Result<ScreenState, AttachError> {
     // The interleave was safely ignored: this connection never subscribes.
     match result {
         CommandResult::OkWith(CommandValue::Json(json)) => serde_json::from_str(&json)

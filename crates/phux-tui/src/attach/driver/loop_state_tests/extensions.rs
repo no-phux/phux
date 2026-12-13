@@ -16,6 +16,8 @@ mod completion;
 mod courier;
 #[path = "extensions/creation.rs"]
 mod creation;
+#[path = "extensions/find.rs"]
+mod find;
 #[path = "extensions/geometry.rs"]
 mod geometry;
 #[path = "extensions/geometry_adoption.rs"]
