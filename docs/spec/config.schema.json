@@ -639,12 +639,12 @@
       "oneOf": [
         {
           "const": "off",
-          "description": "Ignored: no escape sequence a pane prints raises a notification.",
+          "description": "Ignored, beyond ringing the pane's bell.",
           "type": "string"
         },
         {
           "const": "notes",
-          "description": "Each becomes the pane's note, as if the program ran `phux notify`.",
+          "description": "Each becomes the pane's note, as if the program ran `phux notify`,\nand notifies when its pane is out of sight.",
           "type": "string"
         }
       ]
@@ -1127,7 +1127,7 @@
               "$ref": "#/definitions/FromPrograms"
             }
           ],
-          "default": "off",
+          "default": "notes",
           "description": "What the server does with OSC 9 and OSC 777 from a pane. Read at\nserver start."
         },
         "mode": {
@@ -3161,7 +3161,7 @@
       "default": {
         "blocked": true,
         "done": true,
-        "from-programs": "off",
+        "from-programs": "notes",
         "mode": "terminal",
         "sound": false,
         "suppress-focused": true,

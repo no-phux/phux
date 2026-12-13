@@ -100,7 +100,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |
 | `notifications.done` | `true` |
-| `notifications.from-programs` | `"off"` |
+| `notifications.from-programs` | `"notes"` |
 | `notifications.mode` | `"terminal"` |
 | `notifications.sound` | `false` |
 | `notifications.suppress-focused` | `true` |
@@ -967,10 +967,10 @@ right = [
 # A note a program posts with `phux notify` shows as a toast; a warn or
 # error note for a pane you can't see also notifies, the same way.
 #
-# `from-programs`: "off" ignores OSC 9 and OSC 777 from panes, so no
-# escape sequence a pane prints raises a notification. "notes" makes each
-# one the pane's note, at most one a second per pane. The server reads it
-# when it starts.
+# `from-programs`: "notes" makes each OSC 9 and OSC 777 from a pane its
+# note, at most one a second per pane, and a notification when the pane
+# is out of sight. "off" keeps only the bell each one rings. The server
+# reads it when it starts.
 #
 # [notifications]
 # mode = "terminal"
@@ -979,7 +979,7 @@ right = [
 # done = true
 # suppress-focused = true
 # sound = false
-# from-programs = "off"
+# from-programs = "notes"
 
 # Authorization posture. Read once
 # at server start; a change needs a restart.

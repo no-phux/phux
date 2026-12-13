@@ -34,6 +34,7 @@ pub(crate) fn run_notify(
         title: title.to_owned(),
         body: body.map(str::to_owned),
         at: phux_resource::now_unix_ms(),
+        notify: false,
     };
     let value = serde_json::to_vec(&note).unwrap_or_default();
     if value.len() > MAX_NOTE_BYTES {

@@ -318,9 +318,9 @@ pub(super) const ROWS: &[SettingSpec] = &[
         section: SettingSection::Notifications,
         kind: SettingKind::Choice(FROM_PROGRAMS),
         summary: "What OSC 9 and OSC 777 from a pane do",
-        detail: "off ignores them, so no escape sequence a pane prints raises a \
-                 notification. notes makes each one the pane's note, as phux notify would, \
-                 at most one a second per pane. Read by the server when it starts.",
+        detail: "notes makes each one the pane's note, as phux notify would, at most one \
+                 a second per pane, and a notification when its pane is out of sight. off \
+                 keeps only the bell each one rings. Read by the server when it starts.",
         applies: Applies::NextSpawn,
     },
 ];

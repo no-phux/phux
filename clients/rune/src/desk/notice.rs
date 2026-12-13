@@ -337,9 +337,9 @@ impl Desk {
         }
     }
 
-    /// A program posted a note for its pane (`phux notify`): a toast, and a
-    /// system notification when a `warn` or `error` note's pane is out of
-    /// sight.
+    /// A program posted a note for its pane (`phux notify`, OSC 9 or 777): a
+    /// toast, and a system notification when an alerting note's pane is out
+    /// of sight.
     pub(super) fn note_posted(&mut self, terminal: &ResourceId, note: &Note) -> bool {
         // The main window speaks for both; the quick terminal would repeat it.
         if self.quick.is_some() {
@@ -361,7 +361,7 @@ impl Desk {
             NoteLevel::Warn | NoteLevel::Info => NoticeKind::Info,
         };
         self.say(kind, text);
-        if self.posts_note(terminal, note.level) {
+        if self.posts_note(terminal, note) {
             self.inbox.alerts.post_now(&Alert {
                 // One per pane, so a newer note replaces the last.
                 id: format!("{terminal}:note"),
@@ -379,13 +379,13 @@ impl Desk {
         true
     }
 
-    /// Whether a note at `level` for `terminal` is also a system
-    /// notification: a `warn` or `error` one whose pane is out of sight,
+    /// Whether `note` for `terminal` is also a system notification: a
+    /// `warn`, `error` or program-notification one whose pane is out of sight,
     /// posted by the main window alone. Another window on the same server
     /// toasts it but would post it twice, and its click would reach only
     /// the main window, which doesn't know the id.
-    fn posts_note(&self, terminal: &ResourceId, level: NoteLevel) -> bool {
-        if !self.posts_alerts() || level == NoteLevel::Info || !self.settings.notifications {
+    fn posts_note(&self, terminal: &ResourceId, note: &Note) -> bool {
+        if !self.posts_alerts() || !note.alerts() || !self.settings.notifications {
             return false;
         }
         !(self.focused && self.on_screen().contains(terminal))

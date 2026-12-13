@@ -285,8 +285,8 @@ printf '\033]7501;state=clear\033\\'              # every record
 
 - **OSC 9;4** feeds agent rules only and never becomes a record. A program
   MAY send both.
-- **OSC 9, 777, 99** are ignored by default; use
-  [`phux notify`](./scripting.md#notes).
+- **OSC 9 and 777** ring the pane's bell and become its
+  [note](./scripting.md#notes). **OSC 99** is ignored.
 - **OSC 133 `A`** ends `working` and `blocked` records.
 - **OSC 0 and 2** set the pane title; OSC 7501 `title` labels a record
   without touching it.

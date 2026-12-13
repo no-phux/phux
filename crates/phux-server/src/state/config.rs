@@ -132,7 +132,7 @@ impl Default for StateConfig {
             voice: phux_config::VoiceCfg::default(),
             restore: phux_config::RestoreCfg::default(),
             forward: phux_config::ForwardCfg::default(),
-            from_programs: phux_config::FromPrograms::Off,
+            from_programs: phux_config::FromPrograms::Notes,
             metadata_value_bytes: phux_config::DEFAULT_METADATA_VALUE_BYTES,
             cwd_inheritance: phux_config::CwdInheritance::default(),
             fixed_cwd: None,
