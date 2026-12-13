@@ -37,6 +37,7 @@ fn fabricated() -> StatusReport {
         client_log_dir: PathBuf::from("/state/phux"),
         keep_awake: None,
         remote: None,
+        policy: None,
     }
 }
 
@@ -139,6 +140,7 @@ fn json_render_is_pinned() {
             "satellite_terminals": ["build-box/@1"],
             "unreachable": [],
             "keep_awake": null,
+            "machine_policy": null,
             "remote_listeners": [],
             "logs": { "server": "/state/phux/server.log", "client_dir": "/state/phux" },
         })
@@ -296,4 +298,35 @@ fn the_remote_line_names_listeners_and_relays() {
     );
     let doc = status_document(&report);
     assert_eq!(doc["remote_listeners"][1]["transport"], "relay");
+}
+
+/// Under a machine policy, status names who manages it and what it turns
+/// off, and says why nothing remote listens.
+#[test]
+fn a_machine_policy_shows_who_and_what_is_off() -> Result<(), Box<dyn std::error::Error>> {
+    let mut report = fabricated();
+    report.policy = Some(crate::commands::policy::policy_from(
+        "allow-remote = false\nmanaged-by = \"Example IT\"\n",
+    )?);
+    let lines = render_human(&report, 0);
+    let field = |name: &str| lines.iter().find(|line| line.starts_with(name)).cloned();
+    assert_eq!(
+        field("Remote:").as_deref(),
+        Some("Remote:         local socket only; the machine policy turns off remote access")
+    );
+    assert_eq!(
+        field("Policy:").as_deref(),
+        Some(
+            "Policy:         managed by Example IT; turns off remote access, pairing and \
+             relaying (`phux policy`)"
+        )
+    );
+    let doc = status_document(&report);
+    assert_eq!(doc["machine_policy"]["managed_by"], "Example IT");
+    assert_eq!(
+        doc["machine_policy"]["features"]["remote"]["allowed"],
+        false
+    );
+    assert!(status_document(&fabricated())["machine_policy"].is_null());
+    Ok(())
 }

@@ -131,6 +131,24 @@ pub(super) fn gather(socket_path: &Path, checks: &[Check]) -> Inputs {
     }
 }
 
+/// A fix the machine policy refuses is dropped, and the reason says why,
+/// so no item offers a command that refuses.
+pub(super) fn respect_policy(
+    items: &mut [Item],
+    policy: &phux_config::machine_policy::MachinePolicy,
+) {
+    for item in items {
+        if let Some(refusal) = item
+            .fix_command
+            .as_deref()
+            .and_then(|fix| crate::commands::policy::refuses(policy, fix))
+        {
+            item.fix_command = None;
+            item.reason = format!("{}; {refusal}", item.reason);
+        }
+    }
+}
+
 /// The checklist, in display order.
 pub(super) fn items(inputs: &Inputs) -> Vec<Item> {
     vec![

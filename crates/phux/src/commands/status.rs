@@ -24,6 +24,8 @@ use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
 
+use phux_config::machine_policy::Feature;
+
 use crate::commands::{cli_runtime, json_err};
 use crate::human::{Row, Table, key_values, name_cell};
 // Feature bits by their `snake_case` name (the `docs/protocol.md` constant
@@ -77,6 +79,9 @@ pub(crate) struct StatusReport {
     /// How the server is reached off this machine: its remote listeners and
     /// relay tunnels. `None` when it reports none.
     remote: Option<RemoteListenersReport>,
+    /// This machine's policy, read by the client (same machine as the
+    /// server); `None` in reports built without one.
+    policy: Option<phux_config::machine_policy::MachinePolicy>,
 }
 
 /// `phux status` — report the running server: pid, up-since, protocol,
@@ -128,6 +133,7 @@ async fn collect(socket_path: &Path) -> Result<StatusReport, AttachError> {
         &degradation,
     );
     report.server_version = phux_server::health::running_version();
+    report.policy = Some(phux_config::machine_policy::MachinePolicy::read());
     // An absent, refused or unreadable value reads as "not reported".
     report.keep_awake = keep_awake
         .into_iter()
@@ -180,6 +186,7 @@ fn build_report(
         client_log_dir: phux_config::instance::state_dir(),
         keep_awake: None,
         remote: snapshot.listeners().cloned(),
+        policy: None,
     }
 }
 
@@ -330,7 +337,20 @@ fn fields(report: &StatusReport, now_unix_secs: i64) -> Vec<(&'static str, Strin
     for notice in &report.unreachable {
         fields.push(("Partial view", notice.clone()));
     }
-    fields.push(("Remote", remote_value(report.remote.as_ref())));
+    let mut remote = remote_value(report.remote.as_ref());
+    let policy = report.policy.as_ref();
+    if report
+        .remote
+        .as_ref()
+        .is_none_or(|r| r.listeners.is_empty())
+        && policy.is_some_and(|policy| policy.lock(Feature::Remote).is_some())
+    {
+        remote.push_str("; the machine policy turns off remote access");
+    }
+    fields.push(("Remote", remote));
+    if let Some(summary) = policy.and_then(crate::commands::policy::summary) {
+        fields.push(("Policy", summary));
+    }
     if let Some(record) = &report.keep_awake {
         fields.push(("Keep awake", keep_awake_value(record)));
     }
@@ -411,6 +431,7 @@ fn status_document(report: &StatusReport) -> serde_json::Value {
         "satellite_terminals": report.satellite_terminals,
         "unreachable": report.unreachable,
         "keep_awake": report.keep_awake,
+        "machine_policy": report.policy.as_ref().map(crate::commands::policy::document),
         "remote_listeners": report.remote.as_ref().map_or(&[][..], |r| r.listeners.as_slice()),
         "logs": {
             "server": report.server_log.display().to_string(),
