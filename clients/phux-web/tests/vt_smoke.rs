@@ -201,3 +201,43 @@ async fn osc8_hyperlinks_and_mouse_modes_read_back() {
     term.write(b"\x1b[?1002l");
     assert!(!term.mouse_tracking());
 }
+
+/// `grid()` re-reads only the rows the engine marks dirty: read after every
+/// step, with other reads in between, it matches a grid read once at the end.
+#[wasm_bindgen_test]
+async fn incremental_grid_matches_a_whole_read() {
+    let vt = Vt::load().await.expect("load ghostty-vt engine");
+    let (watched, whole) = (vt.terminal(30, 8), vt.terminal(30, 8));
+    let steps: [&[u8]; 9] = [
+        b"warm-1\r\nwarm-2\r\nwarm-3\r\n",
+        b"\x1b[3;5H\x1b[38;5;196mSQ1.\x1b[0m",
+        b"\x1b[6;1H\x1b[48;2;1;2;3mbg\x1b[7m inv \x1b[0m",
+        b"\x1b[?1049h\x1b[2J\x1b[1;1HFULL",
+        b"\x1b[4;2H\x1b[38;2;40;200;120mtoken\x1b[0m\x1b[8;1Hlast",
+        b"\x1b[4;2H\x1b[K",
+        b"\x1b[?1049l",
+        b"\r\nmore\r\nlines\r\nscroll\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6",
+        b"\x1b[2;1H\x1b[2K\x1b[31mred\x1b[0m",
+    ];
+    for step in steps {
+        watched.write(step);
+        whole.write(step);
+        let _ = watched.grid();
+        let _ = watched.rows_text();
+        let _ = watched.scrollbar();
+    }
+    watched.scroll_to_row(0);
+    whole.scroll_to_row(0);
+    let _ = watched.grid();
+    watched.write(b"x");
+    whole.write(b"x");
+    let (seen, fresh) = (watched.grid(), whole.grid());
+    assert_eq!(seen.cells, fresh.cells);
+    assert_eq!(
+        (seen.cursor_col, seen.cursor_row),
+        (fresh.cursor_col, fresh.cursor_row)
+    );
+    watched.resize(20, 5, 8, 16);
+    whole.resize(20, 5, 8, 16);
+    assert_eq!(watched.grid().cells, whole.grid().cells);
+}

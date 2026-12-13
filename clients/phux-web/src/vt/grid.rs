@@ -12,7 +12,7 @@ pub struct Rgb {
 
 /// One rendered cell: its base grapheme and resolved fg/bg (None = use the
 /// grid default).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridCell {
     /// Base grapheme (combining marks are dropped for now).
     pub ch: char,
@@ -21,6 +21,13 @@ pub struct GridCell {
     /// SGR inverse (7), before the renderer applies terminal defaults.
     pub inverse: bool,
 }
+
+const BLANK: GridCell = GridCell {
+    ch: ' ',
+    fg: None,
+    bg: None,
+    inverse: false,
+};
 
 /// A full styled snapshot of the visible grid, ready for a renderer. `cells` is
 /// row-major, `cols * rows` long.
@@ -103,6 +110,10 @@ impl Terminal {
 
     /// Read the full styled grid for rendering: per-cell grapheme + resolved
     /// fg/bg, plus the terminal's default fg/bg. Rows are padded to `cols`.
+    ///
+    /// Only rows the engine marks dirty since the last read are read back;
+    /// the rest come from that read. A cell costs several engine calls, so a
+    /// 200x60 screen read whole every frame held the page's main thread.
     #[must_use]
     pub fn grid(&self) -> Grid {
         self.update_render_state();
@@ -118,35 +129,74 @@ impl Terminal {
             g: 0x0b,
             b: 0x0f,
         });
-        let mut cells = Vec::with_capacity(usize::from(cols) * usize::from(rows));
-        self.for_each_row(|cell_iter| {
-            let row_start = cells.len();
-            while self.next_cell(cell_iter) {
-                cells.push(GridCell {
-                    ch: self.cell_base_char(cell_iter),
-                    fg: self.cell_color(cell_iter, ROW_CELLS_DATA_FG_COLOR),
-                    bg: self.cell_color(cell_iter, ROW_CELLS_DATA_BG_COLOR),
-                    inverse: self.cell_inverse(cell_iter),
-                });
-            }
-            // Keep the grid rectangular: pad short rows out to `cols`.
-            let blank = GridCell {
-                ch: ' ',
-                fg: None,
-                bg: None,
-                inverse: false,
-            };
-            cells.resize(cells.len().max(row_start + usize::from(cols)), blank);
-        });
-        Grid {
+        let width = usize::from(cols);
+        let cached = self
+            .grid
+            .take()
+            .filter(|grid| grid.cols == cols && grid.rows == rows);
+        let fresh = cached.is_none();
+        let mut grid = cached.unwrap_or_else(|| Grid {
             cols,
             rows,
             default_fg,
             default_bg,
-            cells,
-            cursor_col: self.term_u32(TERMINAL_DATA_CURSOR_X) as u16,
-            cursor_row: self.term_u32(TERMINAL_DATA_CURSOR_Y) as u16,
-            cursor_visible: self.term_u32(TERMINAL_DATA_CURSOR_VISIBLE) != 0,
+            cells: vec![BLANK; width * usize::from(rows)],
+            cursor_col: 0,
+            cursor_row: 0,
+            cursor_visible: false,
+        });
+        self.for_each_dirty_row(fresh, |y, cell_iter| {
+            let start = usize::from(y) * width;
+            let Some(row) = grid.cells.get_mut(start..start + width) else {
+                return;
+            };
+            let mut filled = 0;
+            while filled < row.len() && self.next_cell(cell_iter) {
+                row[filled] = GridCell {
+                    ch: self.cell_base_char(cell_iter),
+                    fg: self.cell_color(cell_iter, ROW_CELLS_DATA_FG_COLOR),
+                    bg: self.cell_color(cell_iter, ROW_CELLS_DATA_BG_COLOR),
+                    inverse: self.cell_inverse(cell_iter),
+                };
+                filled += 1;
+            }
+            // Keep the grid rectangular: pad short rows out to `cols`.
+            row[filled..].fill(BLANK);
+        });
+        let _ = self.vt.call(&self.vt.rs_clean, &[f64::from(self.state)]);
+        grid.default_fg = default_fg;
+        grid.default_bg = default_bg;
+        grid.cursor_col = self.term_u32(TERMINAL_DATA_CURSOR_X) as u16;
+        grid.cursor_row = self.term_u32(TERMINAL_DATA_CURSOR_Y) as u16;
+        grid.cursor_visible = self.term_u32(TERMINAL_DATA_CURSOR_VISIBLE) != 0;
+        self.grid.replace(Some(grid.clone()));
+        grid
+    }
+
+    /// [`Self::for_each_row`] over only the rows the engine marks dirty
+    /// (every row when `all`), with each row's viewport y.
+    fn for_each_dirty_row(&self, all: bool, mut row: impl FnMut(u16, u32)) {
+        if all {
+            let mut y = 0;
+            self.for_each_row(|cells| {
+                row(y, cells);
+                y += 1;
+            });
+            return;
+        }
+        let vt = &*self.vt;
+        let _ = self.rs_get(RENDER_STATE_DATA_ROW_ITERATOR, self.iter_slot);
+        let iter = vt.r_u32(self.iter_slot);
+        let next = [f64::from(iter), f64::from(self.scratch)];
+        while vt.call(&vt.row_iter_next_dirty, &next) != 0.0 {
+            let y = (vt.r_u32(self.scratch) & 0xffff) as u16;
+            let args = [
+                f64::from(iter),
+                RENDER_STATE_ROW_DATA_CELLS,
+                f64::from(self.cells_slot),
+            ];
+            let _ = vt.call(&vt.row_get, &args);
+            row(y, vt.r_u32(self.cells_slot));
         }
     }
 

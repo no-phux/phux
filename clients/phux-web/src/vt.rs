@@ -51,6 +51,8 @@ pub struct Vt {
     row_iter_new: Function,
     row_iter_free: Function,
     row_iter_next: Function,
+    row_iter_next_dirty: Function,
+    rs_clean: Function,
     row_get: Function,
     cells_new: Function,
     cells_free: Function,
@@ -107,6 +109,8 @@ impl Vt {
             row_iter_new: f("ghostty_render_state_row_iterator_new")?,
             row_iter_free: f("ghostty_render_state_row_iterator_free")?,
             row_iter_next: f("ghostty_render_state_row_iterator_next")?,
+            row_iter_next_dirty: f("ghostty_render_state_row_iterator_next_dirty")?,
+            rs_clean: f("ghostty_render_state_clean")?,
             row_get: f("ghostty_render_state_row_get")?,
             cells_new: f("ghostty_render_state_row_cells_new")?,
             cells_free: f("ghostty_render_state_row_cells_free")?,
@@ -179,6 +183,7 @@ impl Vt {
             scratch: self.wasm_alloc(8),
             style_buf: self.wasm_alloc(CELL_STYLE_SIZE),
             grapheme_buf: self.wasm_alloc(GRAPHEME_SCRATCH_SIZE),
+            grid: std::cell::RefCell::new(None),
         }
     }
 
