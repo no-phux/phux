@@ -59,6 +59,11 @@ pub enum PlacedSpawnError {
     /// The selector names a session whose panes wait for `phux restore`.
     #[error("session {0} is waiting for restore")]
     AwaitingRestore(String),
+    /// The target is not a leaf of its session's shown layout (a hidden
+    /// pane, or one never placed), so nothing can split it. Refused before
+    /// any creation intent is sent.
+    #[error("target is not a split leaf in the shared arrangement")]
+    NotPlaced,
     /// This server cannot place a Terminal beside another authority's pane.
     #[error("explicit spawn placement is local to the executing authority")]
     Satellite,
@@ -142,10 +147,7 @@ impl PlacedSpawn {
         let record = inventory
             .resource_by_live(&live)
             .ok_or(OrgError::Refused(Refusal::Stale { current: None }))?;
-        let placement = self
-            .beside(&mut conn, &inventory, record)
-            .await
-            .map_err(read_error)?;
+        let placement = self.beside(&mut conn, &inventory, record).await?;
         let result = self
             .intent
             .commit(
@@ -164,7 +166,7 @@ impl PlacedSpawn {
         conn: &mut Connection,
         inventory: &OrgInventory,
         record: &ResourceRecord,
-    ) -> Result<CreatePlacement, OrgError> {
+    ) -> Result<CreatePlacement, PlacedSpawnError> {
         let target =
             org::live_target(record).ok_or(OrgError::Refused(Refusal::Stale { current: None }))?;
         let session = record.session;
@@ -172,11 +174,14 @@ impl PlacedSpawn {
             .session(&session)
             .and_then(|s| s.arrangement)
             .ok_or_else(|| OrgError::NotFound("target session arrangement".into()))?;
-        let layout = org::arrangement(conn, 0x5400, key).await?;
+        let layout = org::arrangement(conn, 0x5400, key)
+            .await
+            .map_err(read_error)?;
         if layout.key != key || layout.owner != ArrangementOwner::Session(session) {
             return Err(OrgError::Unexpected(
                 "arrangement did not match the target session".into(),
-            ));
+            )
+            .into());
         }
         Ok(CreatePlacement::Beside {
             entry: anchor_entry(&layout.document, record.key)?,
@@ -331,7 +336,7 @@ fn launch_spec(
 fn anchor_entry(
     layout: &phux_protocol::wire::frame::ArrangementDoc,
     resource: ResourceKey,
-) -> Result<[u8; 16], OrgError> {
+) -> Result<[u8; 16], PlacedSpawnError> {
     fn visit(tree: &ArrangementNode, target: &EntryTarget, entries: &mut Vec<[u8; 16]>) {
         match tree {
             ArrangementNode::Leaf(entry) if entry.target == *target => entries.push(entry.entry),
@@ -348,13 +353,12 @@ fn anchor_entry(
     }
     match entries.as_slice() {
         [entry] => Ok(*entry),
-        [] => Err(OrgError::NotFound(
-            "target is not a split leaf in the shared arrangement".into(),
-        )),
+        [] => Err(PlacedSpawnError::NotPlaced),
         _ => Err(OrgError::Ambiguous {
             prefix: resource.to_string(),
             candidates: entries.iter().map(phux_protocol::ids::hex16).collect(),
-        }),
+        }
+        .into()),
     }
 }
 
@@ -421,6 +425,11 @@ impl PlacedSpawnError {
                 codes::PARTIAL_VIEW,
                 "check the server and its satellite connections",
                 3,
+            ),
+            Self::NotPlaced => (
+                codes::NO_SUCH_TARGET,
+                "inspect the current arrangement with `phux ls` before retrying",
+                1,
             ),
             // `AwaitingRestore` returned above with its own refusal.
             Self::Miss(_) | Self::AwaitingRestore(_) => (
@@ -502,6 +511,18 @@ impl PlacedSpawnError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pane_missing_from_the_layout_is_not_placed() {
+        let doc = phux_protocol::wire::frame::ArrangementDoc { groups: Vec::new() };
+        let Some(key) = ResourceKey::new([7; 16]) else {
+            panic!("nonzero key");
+        };
+        assert!(matches!(
+            anchor_entry(&doc, key),
+            Err(PlacedSpawnError::NotPlaced)
+        ));
+    }
 
     #[test]
     fn agent_launch_keeps_real_provenance_and_native_provider_env() {
