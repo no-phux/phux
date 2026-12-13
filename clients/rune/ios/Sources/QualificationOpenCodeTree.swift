@@ -14,6 +14,28 @@ enum QualificationOpenCodeTree {
         let whole: Bool
     }
 
+    /// The one current pane's own live overflowing timeline scroll region.
+    ///
+    /// Pinned Rune advertises `scroll-up` for a scroll node with a zero
+    /// vertical range, and the engine refuses that action; the producer also
+    /// draws a live timeline before its messages arrive. Only the current
+    /// pane's own scroll region with real vertical travel is eligible.
+    static func timelineScrollKey(
+        tree: [String: Any],
+        viewport: CGRect,
+        action: CGRect?,
+        screens: [String]
+    ) -> String? {
+        guard screens.isEmpty, let action else { return nil }
+        let panes = matchingPanes(tree, viewport) { node in
+            subtree(node, hasKey: "opencode-open-terminal") && contains(node, action)
+        }
+        guard panes.count == 1, let pane = panes.first else { return nil }
+        var found: [String] = []
+        collectScrollKeys(pane, viewport, into: &found)
+        return found.count == 1 ? found.first : nil
+    }
+
     /// The one visible, non-inert pane whose subtree carries the timeline's
     /// visible whole Open-terminal action.
     static func timelinePane(
@@ -50,17 +72,56 @@ enum QualificationOpenCodeTree {
         _ viewport: CGRect,
         where matches: ([String: Any]) -> Bool
     ) -> String? {
-        var found: [String] = []
+        let found = matchingPanes(tree, viewport, where: matches).compactMap(paneID)
+        return found.count == 1 ? found.first : nil
+    }
+
+    /// Every live, viewport-intersecting pane whose subtree matches.
+    private static func matchingPanes(
+        _ tree: [String: Any],
+        _ viewport: CGRect,
+        where matches: ([String: Any]) -> Bool
+    ) -> [[String: Any]] {
+        var found: [[String: Any]] = []
         func walk(_ node: [String: Any]) {
-            if let id = paneID(node), live(node), intersects(node, viewport), matches(node) {
-                found.append(id)
+            if paneID(node) != nil, live(node), intersects(node, viewport), matches(node) {
+                found.append(node)
             }
             for child in node["children"] as? [[String: Any]] ?? [] {
                 walk(child)
             }
         }
         walk(tree)
-        return found.count == 1 ? found[0] : nil
+        return found
+    }
+
+    /// Every live visible overflowing scroll region inside `node`.
+    private static func collectScrollKeys(
+        _ node: [String: Any],
+        _ viewport: CGRect,
+        into found: inout [String]
+    ) {
+        guard live(node), intersects(node, viewport) else { return }
+        if let key = scrollKey(node) { found.append(key) }
+        for child in node["children"] as? [[String: Any]] ?? [] {
+            collectScrollKeys(child, viewport, into: &found)
+        }
+    }
+
+    /// A node's key when it is a live-up scroll region with real travel.
+    private static func scrollKey(_ node: [String: Any]) -> String? {
+        guard let key = node["key"] as? String, key.hasPrefix("scroll-") else { return nil }
+        guard scrollsUp(node), overflowsVertically(node) else { return nil }
+        return key
+    }
+
+    private static func scrollsUp(_ node: [String: Any]) -> Bool {
+        ((node["actions"] as? [String]) ?? []).contains("scroll-up")
+    }
+
+    private static func overflowsVertically(_ node: [String: Any]) -> Bool {
+        guard let scroll = node["scroll"] as? [Double], scroll.count >= 3 else { return false }
+        return scroll[2] > 0.0
     }
 
     private static func paneID(_ node: [String: Any]) -> String? {

@@ -109,17 +109,15 @@ enum QualificationOpenCodeView {
         }
     }
 
-    /// The timeline's own scroll view, by its Rune key.
+    /// The current pane's own live overflowing timeline scroll region.
     static func scrollKey(_ surface: RuneView) -> String? {
+        _ = surface.reader.current()
         guard let tree = try? surface.bridge?.tree() else { return nil }
-        return scrollKey(tree)
-    }
-
-    private static func scrollKey(_ node: [String: Any]) -> String? {
-        if let key = node["key"] as? String, key.hasPrefix("scroll-") { return key }
-        for child in node["children"] as? [[String: Any]] ?? [] {
-            if let found = scrollKey(child) { return found }
-        }
-        return nil
+        return QualificationOpenCodeTree.timelineScrollKey(
+            tree: tree,
+            viewport: surface.bounds,
+            action: actionFrame(surface, "opencode-open-terminal", "Open terminal"),
+            screens: surface.reader.reading.screens
+        )
     }
 }
