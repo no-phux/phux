@@ -192,6 +192,10 @@ pub struct SnapshotSynthesizer<'alloc> {
     tick_rows_valid: bool,
     /// Width [`Self::tick_rows`] was rendered at.
     tick_cols: u16,
+    /// Monotonic counter bumped whenever the terminal undergoes a full-screen
+    /// invalidation (resize, screen switch, reset) so consumers repaint even if
+    /// dimensions or alt-screen return to their prior values before the next tick.
+    full_redraw_epoch: u64,
     /// Rows the last [`Self::prepare_tick`] rendered (test observability).
     #[cfg(test)]
     last_rendered_rows: usize,
@@ -214,6 +218,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             foreign_walk: Cell::new(false),
             tick_rows_valid: false,
             tick_cols: 0,
+            full_redraw_epoch: 0,
             #[cfg(test)]
             last_rendered_rows: 0,
             tick_rows: Vec::new(),

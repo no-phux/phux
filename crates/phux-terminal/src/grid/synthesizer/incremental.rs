@@ -123,6 +123,14 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         Ok((cols, rows_n, live_cm))
     }
 
+    /// Record that the canonical terminal experienced a full-screen
+    /// invalidation (such as a resize reflow), so every consumer's next diff
+    /// repaints in full even if a foreign walk drains dirty bits before the
+    /// next tick or dimensions return to their previous values.
+    pub const fn note_full_redraw(&mut self) {
+        self.full_redraw_epoch = self.full_redraw_epoch.wrapping_add(1);
+    }
+
     /// Record that `terminal` was walked through a render state other than
     /// the pool. That walk drained the terminal's dirty bits, so the pool's
     /// cached rows may be stale; the next [`Self::prepare_tick`] rebuilds the
@@ -147,10 +155,16 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             out_bytes = tracing::field::Empty,
         )
         .entered();
-        // A dimension change clears the reference so every row repaints.
-        if reference.cols != cols || reference.rows != rows_n {
+        // A dimension change, alt-screen switch, or full-redraw epoch change
+        // invalidates the consumer's visible buffer, so every row must repaint
+        // even when its bytes happen to match a row from the prior state.
+        let geometry_changed = reference.cols != cols || reference.rows != rows_n;
+        if geometry_changed {
             reference.reset_geometry(cols, rows_n);
         }
+        let epoch_changed = reference.full_redraw_epoch != self.full_redraw_epoch;
+        let screen_switched = reference.cursor_mode.alt_screen_set() != live_cm.alt_screen_set();
+        let repaint_all = geometry_changed || epoch_changed || screen_switched;
 
         // Clone changed rows into the reference: `tick_rows` is shared with
         // the other consumers this tick.
@@ -164,7 +178,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             for (idx, (rendered, stored)) in
                 self.tick_rows.iter().zip(rows_body.iter_mut()).enumerate()
             {
-                if *stored != *rendered {
+                if repaint_all || *stored != *rendered {
                     stored.clear();
                     stored.extend_from_slice(rendered);
                     changed.push(u16::try_from(idx).unwrap_or(u16::MAX));
@@ -173,7 +187,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         }
 
         let cursor_mode_changed = reference.cursor_mode != live_cm;
-        if reference.changed_scratch.is_empty() && !cursor_mode_changed {
+        if reference.changed_scratch.is_empty() && !cursor_mode_changed && !epoch_changed {
             span.record("changed_row_count", 0_usize);
             span.record("out_bytes", 0_usize);
             return SnapshotBytes {
@@ -199,6 +213,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             &self.tick_epilogue,
         );
         reference.cursor_mode = live_cm;
+        reference.full_redraw_epoch = self.full_redraw_epoch;
 
         span.record("changed_row_count", changed_row_count);
         span.record("out_bytes", out.len());
@@ -238,6 +253,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             Ok(())
         })?;
         reference.cursor_mode = ReferenceCursorMode::capture(&snapshot, terminal)?;
+        reference.full_redraw_epoch = self.full_redraw_epoch;
         Ok(())
     }
 }
