@@ -58,6 +58,26 @@ enum RuneAccessibilityContractTests {
         {"role":"label","key":"text-msg_sv_7","name":"SYNTHETIC-STUB-REPLY-OK: RUNE-IOS-OPENCODE-20261210","actions":["scroll-into-view"],"bounds":[16,900,361,20]}]}]}]}]}
     """#
 
+    /// The phone's live regions at the launch boundary: the launch status
+    /// and compose warning are polite, a failed checkout is an assertive
+    /// alert, a status container's own text is one stop, a status with a
+    /// real button keeps that button, and a live control is still a control.
+    static let liveRegions = #"""
+    {"role":"window","name":"phux","bounds":[0,0,393,852],"children":[
+     {"role":"dialog","key":"phone-navigation-layer-modal","name":"Sessions","states":["modal"],"bounds":[0,0,393,852],"children":[
+      {"role":"status","key":"opencode-launch-status","name":"mac · budget · /…/work","description":"mac · budget · /home/developer/workspaces/example/work","states":["live-polite"],"bounds":[16,300,361,22]},
+      {"role":"status","key":"opencode-compose-words","name":"Not sent: the connection closed.","states":["live-polite"],"bounds":[16,400,361,20]},
+      {"role":"alert","key":"changes-error","name":"Couldn’t read checkout","states":["live-assertive"],"bounds":[16,430,361,20]},
+      {"role":"status","key":"empty-inbox","states":["live-polite"],"bounds":[16,460,361,120],"children":[
+       {"role":"label","name":"Nothing needs you","bounds":[16,480,361,20]},
+       {"role":"label","name":"What lands here shows up here.","bounds":[16,510,361,40]}]},
+      {"role":"status","key":"update-status","name":"Update available","states":["live-polite"],"bounds":[16,600,361,60],"children":[
+       {"role":"button","key":"update-now","name":"Update","actions":["click","focus"],"bounds":[16,612,120,44]}]},
+      {"role":"button","key":"live-refresh","name":"Refresh feeds","states":["live-polite"],"actions":["click","focus"],"bounds":[16,700,140,44]},
+      {"role":"status","key":"live-native-status","name":"Syncing","states":["live-polite"],"bounds":[16,760,140,22]}]},
+     {"role":"status","states":["live-polite"],"name":"Copied","bounds":[0,0,1,1]}]}
+    """#
+
     static func tree(_ text: String = recorded) throws -> [String: Any] {
         guard let tree = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
             throw Failure(description: "Recorded tree is not an object")
@@ -70,6 +90,7 @@ enum RuneAccessibilityContractTests {
         try actions()
         try changes()
         try phone()
+        try live()
         return ["reader-elements", "reader-actions"]
     }
 

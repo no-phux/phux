@@ -417,6 +417,39 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
 }
 
 #[test]
+fn the_phone_launch_status_is_a_live_stop_with_its_full_path() {
+    let replica = server();
+    let (replica, mut rt) = phone(replica, None);
+    graph(&replica, DEEP, &[]);
+    rt.update(|d, _| d.open_phone_sessions());
+    settle(&mut rt);
+    let tree = rt.accessibility_json();
+    let status = crate::ui::keyed(&tree, "opencode-launch-status")
+        .expect("the launch status is in the phone tree");
+    assert_eq!(status["role"].as_str(), Some("status"), "{status}");
+    assert_eq!(status["key"].as_str(), Some("opencode-launch-status"));
+    let live = status["states"].as_array().expect("live states");
+    assert!(
+        live.iter().any(|state| state == "live-polite"),
+        "a polite live region: {status}"
+    );
+    assert!(
+        status["name"]
+            .as_str()
+            .is_some_and(|name| !name.trim().is_empty()),
+        "a reader hears its words: {status}"
+    );
+    let full = format!("{} · budget · {DEEP}", crate::machines::LOCAL);
+    assert_eq!(status["description"].as_str(), Some(full.as_str()));
+    let bounds = status["bounds"].as_array().expect("bounds");
+    assert!(
+        bounds[2].as_f64().is_some_and(|width| width > 1.0)
+            && bounds[3].as_f64().is_some_and(|height| height > 1.0),
+        "a reader can stop on it: {status}"
+    );
+}
+
+#[test]
 fn a_phone_unbroken_leaf_stays_inside_the_sheet() {
     let cwd = format!(
         "/home/developer/workspaces/example-company/{}",

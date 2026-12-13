@@ -369,6 +369,24 @@ fn opencode_pending_draft_guard_stays_exact() {
     execute(&[&main], Some(&apple_environment().unwrap()), 10);
 }
 
+/// The shipped reader keeps visible live regions as stops and withholds
+/// only Rune's synthetic window announcer, so a phone's launch status,
+/// compose warning and alert reach a reader instead of vanishing.
+#[test]
+fn reader_keeps_visible_live_regions_and_withholds_only_the_announcer() {
+    if !darwin() {
+        return;
+    }
+    let tree = read(&sources().join("RuneAccessibilityTree.swift")).replace("import UIKit", "");
+    let (head, checks) = (
+        include_str!("swift/reader_live_regions_head.swift"),
+        include_str!("swift/reader_live_regions_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{head}{tree}{checks}"));
+    execute(&[&main], Some(&apple_environment().unwrap()), 10);
+}
+
 #[test]
 fn native_probe_tree_picks_only_the_current_visible_pane() {
     if !darwin() {
