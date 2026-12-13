@@ -15,7 +15,6 @@ use crate::desk::native_input::Bridge;
 
 const INITIAL: &str = "investigate the launch back";
 const QUESTION: &str = " and what happens after the timeout?";
-const NEXT: &str = "then send the next draft";
 
 fn settle(rt: &mut Runtime<Desk>) {
     for _ in 0..8 {
@@ -35,13 +34,15 @@ fn timed_out() -> WireError {
     }
 }
 
-fn take_send(writes: &Receiver<Write>) -> (String, String) {
+fn take_send(writes: &Receiver<Write>) -> (String, String, String) {
     writes
         .try_iter()
         .find_map(|write| match write {
-            Write::Send { session, prompt } => {
-                Some((session, prompt.id.expect("an id to tell it by")))
-            }
+            Write::Send { session, prompt } => Some((
+                session,
+                prompt.id.expect("an id to tell it by"),
+                prompt.text,
+            )),
             _ => None,
         })
         .expect("the composer sent a prompt")
@@ -76,8 +77,9 @@ fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_te
         assert_eq!(bridge.snapshot(&rt).kind, "field");
 
         rt.update(|d, tx| d.composer_send(tx));
-        let (session, id) = take_send(&writes);
+        let (session, id, sent_text) = take_send(&writes);
         assert_eq!(session, NATIVE, "phone={phone}");
+        assert_eq!(sent_text, INITIAL, "phone={phone}");
         assert_eq!(rt.state.composer_edit().text, "", "phone={phone}");
         assert!(rt.state.composer_edit().focused);
 
@@ -131,8 +133,9 @@ fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_te
         );
         assert_eq!(rt.state.composer_edit().text, concatenated);
         rt.update(|d, tx| d.composer_send(tx));
-        let (sent_session, sent_id) = take_send(&writes);
+        let (sent_session, sent_id, sent_text) = take_send(&writes);
         assert_eq!(sent_session, NATIVE);
+        assert_eq!(sent_text, concatenated);
         assert_eq!(rt.state.composer_edit().text, "");
         said.send(Incoming::PromptAccepted {
             session: sent_session,
@@ -155,13 +158,15 @@ fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_te
         );
 
         // A normal composer after that: clear it, then send exactly the
-        // typed draft, with no retained recovery text joining it.
+        // question draft, with no retained recovery text joining it.
+        let next = QUESTION.trim();
         assert!(replace(&mut bridge, &mut rt, "", 0, 0).unwrap());
         assert!(
-            replace(&mut bridge, &mut rt, NEXT, NEXT.len(), NEXT.len()).unwrap()
+            replace(&mut bridge, &mut rt, next, next.len(), next.len()).unwrap()
         );
         rt.update(|d, tx| d.composer_send(tx));
-        let (_, next_id) = take_send(&writes);
+        let (_, next_id, next_text) = take_send(&writes);
+        assert_eq!(next_text, next);
         assert_eq!(rt.state.composer_edit().text, "");
         said.send(Incoming::PromptAccepted {
             session,
