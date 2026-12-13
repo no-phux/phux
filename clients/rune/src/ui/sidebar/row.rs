@@ -262,6 +262,9 @@ impl<'a> Row<'a> {
         if let Some(word) = self.attention(t) {
             return place(el().min_w(0.0).child(word));
         }
+        if self.identity.kind == phux_protocol::ResourceKind::AgentSession {
+            return place(el().w(0.0)).ml(-t.space.s2);
+        }
         let font = t.ty.caption;
         let name = place::name_width(&self.name, title);
         let room = f32::from(self.room) - chrome() - name - t.space.s2;
@@ -305,14 +308,27 @@ impl<'a> Row<'a> {
 }
 
 /// What stands under a row's name: its session's line where the header
-/// shares it, else its split's members and count. A single has none: its
-/// context shares the name's line (`Row::inline`).
+/// shares it, else its split's members and count. A conversation keeps its
+/// type below the title; a single terminal fits its place inline.
 fn lines(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> Vec<El> {
     let quiet = t.roles.text.dim.paint();
     if let Some(session) = session {
         return vec![session_line(pane, session, quiet, t)];
     }
     if pane.members.is_empty() {
+        if pane.identity.kind == phux_protocol::ResourceKind::AgentSession
+            && let Some(detail) = &pane.place
+        {
+            return vec![
+                text(detail.clone())
+                    .key(PLACE)
+                    .font(t.ty.caption)
+                    .color(quiet)
+                    .min_w(0.0)
+                    .truncate()
+                    .a11y_hidden(),
+            ];
+        }
         return Vec::new();
     }
     // Keep the declared order (also the Left/Right order). Wrap whole

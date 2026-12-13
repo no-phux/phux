@@ -92,6 +92,13 @@ impl CopyModeOverlay {
         self.pinned_anchor = None;
     }
 
+    /// Adopt a search run for this overlay before it opened (a find in all
+    /// panes), as if `?needle` had been typed: `n`/`N` repeat it.
+    pub(crate) fn adopt_search(&mut self, needle: String, result: CopySearchResult) {
+        let _ = self.start_search(needle, true);
+        self.apply_search_result(result);
+    }
+
     /// The search hits for the painter, or `None` before any search.
     #[must_use]
     pub(crate) fn search_view(&self) -> Option<CopySearchView<'_>> {

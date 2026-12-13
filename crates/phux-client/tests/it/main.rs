@@ -1,5 +1,5 @@
 //! phux-client integration tests in one binary: connection establishment,
-//! command isolation, poll reuse, QUIC spawn streams, uploads, and wait wakeups, each
+//! command isolation, poll reuse, QUIC spawn streams, cross-pane search, uploads, and wait wakeups, each
 //! driving a production server runtime.
 
 #![allow(
@@ -17,5 +17,6 @@ mod connection;
 mod native_controller;
 mod polling_reuse;
 mod quic_spawn_stream;
+mod search;
 mod upload;
 mod wait_wake;

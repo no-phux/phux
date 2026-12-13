@@ -196,7 +196,11 @@ fn resource_detail(
     fallback: String,
     p: &Look,
 ) -> String {
-    let agent = desk.activities.agent_name(&resource.id);
+    let agent = resource
+        .agent
+        .as_ref()
+        .map(|_| resource.mirror)
+        .or_else(|| desk.activities.agent_name(&resource.id));
     match crate::ui::sidebar::doing(agent, mark, p) {
         Some((words, _)) => words,
         None => fallback,

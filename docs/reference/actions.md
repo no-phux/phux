@@ -77,6 +77,8 @@ The **Palette** column is the command-palette section the action is offered unde
 | `display-panes` | Pane |  | Number every pane in the tab; press a number to focus that pane |
 | `next-attention` | Pane |  | Jump to the next pane waiting for an answer |
 | `next-unseen` | Pane |  | Jump to the next waiting pane, then to what nobody has seen, finishes and bells first |
+| `find-in-panes` | Pane | `text?` (bare opens an interactive prompt) | Find text in every pane's screen and history, then go to a match in copy mode |
+| `find-jump` | — | `resource` (`@N`); `text`; `nth?` (which match, counting from the newest); `session?` (the pane's session, when it is not this one) | Go to a pane and open copy mode on a match of its text |
 | `return-from-attention` | Pane |  | Return to where attention navigation started |
 | `navigate-back` | Pane |  | Go back to the pane, tab or session visited before this one |
 | `navigate-forward` | Pane |  | Go forward again after navigating back |
@@ -131,6 +133,7 @@ Why the dash rows have no palette entry:
 - `copy-mode` — a modal input surface entered from its keybinding, not a one-shot command the palette can commit.
 - `plugin-action` — its palette rows are built dynamically from enabled plugins' manifests, one per manifest action, carrying `plugin`/`id` args a static row could not supply.
 - `plugin-pane` — same shape as `plugin-action`: dynamic rows from enabled plugins' manifest `[[panes]]`, carrying `plugin`/`pane` args.
+- `find-jump` — it is what a row of the find-in-panes results does; on its own it has no match to go to.
 - `focus-pane` — parameterized by coordinates only the agent-fleet dashboard's rows can supply (the `select-tab` precedent).
 - `enter-mode` — parameterized by `name`, a mode the config defines; reached from its binding (the shipped resize mode is the prefix then `R`).
 - `exit-mode` — only meaningful inside a key mode, where its own key (or Esc) reaches it.

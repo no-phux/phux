@@ -6,7 +6,9 @@ don't see it on phone, search Sessions for `OpenCode` to get setup help.
 Rune lists conversations reported by the connected phux server. It doesn't
 start a new agent or browse archived OpenCode sessions.
 
-On phone, **Open terminal** returns to the original pane.
+On phone, **Open terminal** returns to the original pane. When that pane
+has one conversation, tap **OpenCode** in the top bar to go back to it.
+When it has several, choose one in **Sessions**.
 When the view is authorized to write, **Send** and **Stop** go to OpenCode,
 not the terminal. On phone, Return adds a line, and **Done** lowers the
 keyboard without sending. Finish choosing marked text before sending.

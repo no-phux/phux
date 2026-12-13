@@ -35,8 +35,8 @@ mod tests_slot_tabs;
 pub(super) use ctx::{DispatchCtx, DragGrab};
 pub(super) use deferred::{DeferredArrangementEdit, apply_deferred_arrangement_edits};
 pub(super) use dispatch::{
-    dispatch_input_events, dispatch_resolved_actions, predict_now_ms, sidebar_rows,
-    sync_overlays_to_focused_pane,
+    dispatch_input_events, dispatch_resolved_actions, focused_pane_rect_for, land_on_match,
+    predict_now_ms, sidebar_rows, sync_overlays_to_focused_pane,
 };
 pub(super) use effects::PendingSessionRename;
 pub use effects::ReattachTarget;
