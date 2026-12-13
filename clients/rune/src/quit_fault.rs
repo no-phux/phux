@@ -59,7 +59,7 @@ const fn end_on_fault() {}
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    const CHILD: &str = "PHUX_RUNE_QUIT_FAULT_CHILD";
+    const CHILD: &str = "PHUX_TEST_RUNE_QUIT_FAULT_CHILD";
 
     /// Run in a child process: the handler is process-wide, and without it
     /// the segfault kills the process.
