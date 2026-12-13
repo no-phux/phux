@@ -78,6 +78,8 @@ The **Palette** column is the command-palette section the action is offered unde
 | `next-attention` | Pane |  | Jump to the next pane waiting for an answer |
 | `next-unseen` | Pane |  | Jump to the next waiting pane, then to what nobody has seen, finishes and bells first |
 | `return-from-attention` | Pane |  | Return to where attention navigation started |
+| `navigate-back` | Pane |  | Go back to the pane, tab or session visited before this one |
+| `navigate-forward` | Pane |  | Go forward again after navigating back |
 | `switch-session` | — | `name`; `tab?` (tab index to select after the switch; `window?` also works); `pane?` (pane number to focus in that tab, counted depth-first); `host?` (a satellite of this hub: opens that session's active pane here through the relay instead of re-attaching) | Re-attach this client to another session |
 | `switch-host` | — | `host` (a registered host name, or `local` for this machine); `name` (the session there) | Re-attach this terminal to a session on another machine |
 | `toggle-project-group` | — | `project` (the project group's key, as the sidebar header carries it) | Collapse or expand one project group in the sidebar's Sessions zone |

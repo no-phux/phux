@@ -73,6 +73,8 @@ pub const ACTION_NAMES: &[&str] = &[
     "next-attention",
     "next-unseen",
     "return-from-attention",
+    "navigate-back",
+    "navigate-forward",
     "switch-session",
     "switch-host",
     "toggle-project-group",

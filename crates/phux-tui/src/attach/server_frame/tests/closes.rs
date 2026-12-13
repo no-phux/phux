@@ -93,7 +93,7 @@ fn a_pane_close_keeps_focus_or_hands_it_back() {
     assert_eq!(h.mirror.focused_resource, Some(tid(3)));
 
     let mut h = H::on(three_across(3), &panes);
-    h.previous_focus = Some(tid(1));
+    h.focus_trail = vec![tid(1), tid(3)];
     h.mirror.expected_closes.insert(tid(3));
     h.send(closed(&tid(3), None));
     assert_eq!(h.mirror.focused_resource, Some(tid(1)));
