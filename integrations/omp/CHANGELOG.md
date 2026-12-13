@@ -11,6 +11,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.8.0](https://github.com/no-phux/phux/compare/omp-extension-v0.7.2...omp-extension-v0.8.0) (2026-12-13)
+
+
+### Features
+
+* **mail:** recover interrupted deliveries and integrate Codex and Rex ([09ba562](https://github.com/no-phux/phux/commit/09ba5620600e6cda430e886a79a0284c64941c80))
+
 ## [0.7.2](https://github.com/no-phux/phux/compare/omp-extension-v0.7.1...omp-extension-v0.7.2) (2026-12-03)
 
 

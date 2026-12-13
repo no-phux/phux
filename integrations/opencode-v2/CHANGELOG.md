@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.13.0...opencode-plugin-v0.14.0) (2026-12-13)
+
+
+### Features
+
+* **mail:** recover interrupted deliveries and integrate Codex and Rex ([09ba562](https://github.com/no-phux/phux/commit/09ba5620600e6cda430e886a79a0284c64941c80))
+
 ## [0.13.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.12.2...opencode-plugin-v0.13.0) (2026-12-03)
 
 
