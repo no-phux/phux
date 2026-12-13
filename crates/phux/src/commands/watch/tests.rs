@@ -343,10 +343,10 @@ fn a_malformed_after_cursor_is_a_usage_error_before_any_connection() {
 /// A server that goes away under a watch is a failure, not a clean end:
 /// exit 1 for one pane's stream and for `--all`, where it used to exit 0.
 #[test]
-fn a_server_that_hangs_up_fails_the_watch() {
+fn a_server_that_hangs_up_fails_the_watch() -> Result<(), Box<dyn std::error::Error>> {
     use crate::commands::stall_peer::{self, PANE_SELECTOR, Peer};
     for all in [false, true] {
-        let dir = tempfile::TempDir::new().expect("tempdir");
+        let dir = tempfile::TempDir::new()?;
         let socket = dir.path().join("gone.sock");
         stall_peer::serve(Peer::HangsUp, &socket);
         let (code, _) = stall_peer::run_verb(move || {
@@ -366,6 +366,7 @@ fn a_server_that_hangs_up_fails_the_watch() {
             "all={all}"
         );
     }
+    Ok(())
 }
 
 /// A server-wide event never reaches one pane's stream: `--until` refuses

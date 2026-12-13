@@ -193,13 +193,13 @@ fn unique_session_name_uses_the_base_then_numeric_suffixes() {
 /// A seed that did not start is one line naming the cause and one naming
 /// the next command; the operation identity stays in `error.recovery`.
 #[test]
-fn a_failed_seed_names_the_cause_and_the_next_command() {
+fn a_failed_seed_names_the_cause_and_the_next_command() -> Result<(), Box<dyn std::error::Error>> {
     use phux_protocol::api::{LaunchDiagnostic, LaunchStage};
     use phux_protocol::ids::{ResourceKey, Revision};
     use phux_protocol::wire::frame::Committed;
 
     let operation = phux_client::org::mint_operation();
-    let key = ResourceKey::new([0x72; 16]).unwrap();
+    let key = ResourceKey::new([0x72; 16]).ok_or("a nonzero key")?;
     let receipt = Committed::new(operation, Revision::new(1)).with_resource(Some(key));
     let pane = phux_client::org::KeyNames::new([*key.as_bytes()]).display(*key.as_bytes());
     let missing = |stage| LaunchDiagnostic {
@@ -252,4 +252,5 @@ fn a_failed_seed_names_the_cause_and_the_next_command() {
     for line in [&cwd.message, &cwd.remedy, &cmd.message, &cmd.remedy] {
         assert!(line.len() < 160, "{line}");
     }
+    Ok(())
 }
