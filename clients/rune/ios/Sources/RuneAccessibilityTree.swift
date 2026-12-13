@@ -68,7 +68,7 @@ private struct Node {
     var acts: Bool { !actions.isDisjoint(with: doing) }
     /// A status or alert with nothing to do inside: its text is the stop.
     var textHolder: Bool { (role == "status" || role == "alert") && !actsInside }
-    var named: Bool { !name.isEmpty || value != nil || (textHolder && !inside.isEmpty) }
+    var named: Bool { !name.isEmpty || value != nil || (textHolder && !textInside.isEmpty) }
     /// A stop of its own: something to do, or words worth hearing.
     var stop: Bool { named && (acts || leafRoles.contains(role) || textRoles.contains(role)) }
     /// Whether anything inside is a stop of its own to do.
@@ -80,7 +80,7 @@ private struct Node {
     var label: String {
         if !name.isEmpty { return name }
         if let value { return value }
-        return textHolder ? inside.joined(separator: ", ") : ""
+        return textHolder ? textInside.joined(separator: ", ") : ""
     }
     /// The words drawn inside it that its name doesn't already say.
     var inside: [String] {
@@ -88,6 +88,10 @@ private struct Node {
             let words = child.name.isEmpty ? child.value ?? "" : child.name
             return words.isEmpty ? child.inside : [words] + child.inside
         }
+    }
+    /// The words a status or alert holds, with blank text left out.
+    var textInside: [String] {
+        inside.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 
@@ -106,10 +110,7 @@ private struct Walk {
         if node.screen { screens.append(id) }
         recordLive(node)
         if isAnnouncer(node, under: parentRole) { return }
-        if let key = node.key, natives.contains(key) {
-            items.append(native(key))
-            return
-        }
+        if appendNative(node) { return }
         let before = items.count
         let item = node.stop ? self.item(node, id: id, clip: clip) : nil
         if let item { items.append(item) }
@@ -118,8 +119,21 @@ private struct Walk {
         for (index, child) in node.children.enumerated() {
             visit(child, id: child.key ?? "\(id)/\(index)", clip: inner, parentRole: node.role)
         }
-        // A named group with nothing inside to stop on is read as text.
-        if items.count == before, node.named, node.role != "window", let text = self.item(node, id: id, clip: clip) {
+        appendFallbackText(node, id: id, clip: clip, before: before)
+    }
+
+    /// Leave a UIKit control's place to it; true when it stands here.
+    private mutating func appendNative(_ node: Node) -> Bool {
+        guard let key = node.key, natives.contains(key) else { return false }
+        items.append(native(key))
+        return true
+    }
+
+    /// A named group with nothing inside to stop on is read as text.
+    private mutating func appendFallbackText(_ node: Node, id: String, clip: Clip, before: Int) {
+        guard items.count == before else { return }
+        guard node.named, node.role != "window" else { return }
+        if let text = item(node, id: id, clip: clip) {
             items.append(text)
         }
     }
@@ -153,7 +167,8 @@ private struct Walk {
         let label = node.label
         var value = node.name.isEmpty ? nil : node.value
         if node.whole, value == nil {
-            let more = node.inside.filter { !label.contains($0) }
+            let words = node.textHolder ? node.textInside : node.inside
+            let more = words.filter { !label.contains($0) }
             value = more.isEmpty ? nil : more.joined(separator: ", ")
         }
         return RuneAccessibility.Item(

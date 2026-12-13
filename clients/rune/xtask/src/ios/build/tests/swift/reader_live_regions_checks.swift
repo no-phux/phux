@@ -42,6 +42,14 @@ precondition(
 )
 precondition(launchStatus?.whole == true, "the fully visible launch status is not whole")
 precondition(
+    launchStatus?.scroller?.key == "phone-session-list",
+    "the launch status left its list's scroller: \(String(describing: launchStatus?.scroller))"
+)
+precondition(
+    launch.screens == ["phone-navigation-layer-modal"],
+    "the phone dialog is not the reader's screen: \(launch.screens)"
+)
+precondition(
     launch.live.contains("mac · budget · /…/work"),
     "the launch status is not announced: \(launch.live)"
 )
@@ -120,6 +128,45 @@ let blank = readerReading([
 ])
 precondition(blank.items.isEmpty, "a wordless status invented a stop")
 
+// Blank words alone never become a status container stop.
+let blankInside = readerReading([
+    readerNode(
+        "status",
+        key: "blank-inside-status",
+        states: ["live-polite"],
+        bounds: [16.0, 610.0, 361.0, 20.0],
+        children: [readerNode("label", name: " ", bounds: [16.0, 610.0, 361.0, 20.0])]
+    )
+])
+precondition(
+    !blankInside.items.contains { $0.key == "blank-inside-status" },
+    "whitespace-only status text invented a container stop: \(blankInside.items)"
+)
+
+// Blank words beside real text stay out of the container's label and value.
+let paddedInside = readerReading([
+    readerNode(
+        "status",
+        key: "padded-inside-status",
+        states: ["live-polite"],
+        bounds: [16.0, 630.0, 361.0, 40.0],
+        children: [
+            readerNode("label", name: " ", bounds: [16.0, 630.0, 361.0, 20.0]),
+            readerNode("label", name: "Nothing needs you", bounds: [16.0, 650.0, 361.0, 20.0])
+        ]
+    )
+])
+precondition(paddedInside.items.count == 1, "the padded status is \(paddedInside.items.count) stops")
+let padded = paddedInside.items.first
+precondition(
+    padded?.label == "Nothing needs you",
+    "blank text leaked into the status label: \(String(describing: padded?.label))"
+)
+precondition(
+    padded?.value == nil,
+    "blank text leaked into the status value: \(String(describing: padded?.value))"
+)
+
 // A status with a real action keeps the action beside the status itself.
 let withButton = readerReading([
     readerNode(
@@ -197,6 +244,57 @@ let announcer = readerReading([
 precondition(announcer.items.isEmpty, "the synthetic announcer became a stop: \(announcer.items)")
 precondition(announcer.live == "Copied", "the synthetic announcer must still be announced: \(announcer.live)")
 
+// An assertive window announcer is speech alone too.
+let assertiveAnnouncer = readerReading([
+    readerNode(
+        "status",
+        name: "Assertive copy",
+        states: ["live-assertive"],
+        bounds: [0.0, 0.0, 1.0, 1.0]
+    )
+])
+precondition(
+    assertiveAnnouncer.items.isEmpty,
+    "the assertive synthetic announcer became a stop: \(assertiveAnnouncer.items)"
+)
+precondition(
+    assertiveAnnouncer.live == "Assertive copy",
+    "the assertive synthetic announcer is not announced: \(assertiveAnnouncer.live)"
+)
+
+// Live regions in one tree aggregate in reading order, spaces between.
+let aggregated = readerReading([
+    readerNode(
+        "status",
+        key: "live-one",
+        name: "First",
+        states: ["live-polite"],
+        bounds: [16.0, 100.0, 361.0, 20.0]
+    ),
+    readerNode(
+        "alert",
+        key: "live-two",
+        name: "Second",
+        states: ["live-assertive"],
+        bounds: [16.0, 130.0, 361.0, 20.0]
+    ),
+    readerNode(
+        "status",
+        key: "live-three",
+        name: "Third",
+        states: ["live-polite"],
+        bounds: [16.0, 160.0, 361.0, 20.0]
+    )
+])
+precondition(
+    aggregated.live == "First Second Third",
+    "live regions did not aggregate in order: \(aggregated.live)"
+)
+precondition(
+    aggregated.items.count == 3,
+    "a live region in the aggregate disappeared: \(aggregated.items)"
+)
+
 // Near misses of the announcer shape stay in the reading order.
 let keyedCopy = readerReading([
     readerNode(
@@ -226,6 +324,28 @@ let nestedCopy = readerReading([
     )
 ])
 precondition(nestedCopy.items.contains { $0.label == "Nested copy" }, "a nested one-point status disappeared")
+
+// An assertive one-point status that is not the window announcer stays.
+let assertiveNested = readerReading([
+    readerNode(
+        "region",
+        key: "assertive-region",
+        name: "Region",
+        bounds: [0.0, 0.0, 393.0, 852.0],
+        children: [
+            readerNode(
+                "status",
+                name: "Nested assertive",
+                states: ["live-assertive"],
+                bounds: [0.0, 0.0, 1.0, 1.0]
+            )
+        ]
+    )
+])
+precondition(
+    assertiveNested.items.contains { $0.label == "Nested assertive" },
+    "a nested assertive one-point status disappeared"
+)
 
 let alertCopy = readerReading([
     readerNode(

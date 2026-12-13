@@ -283,7 +283,9 @@ fn hold(stream: &mut TcpStream, model: &str, index: Option<usize>, calls: &Arc<M
                       "content": "SYNTHETIC-STUB-STREAMING-HOLD: waiting for Stop"},
                      "finish_reason": null}],
     });
-    let mut completed = written.is_ok() && write!(stream, "data: {first}\n\n").is_ok();
+    let headers = written.is_ok();
+    let first_event = write!(stream, "data: {first}\n\n").is_ok();
+    let mut completed = headers && first_event;
     for _ in 0..100 {
         thread::sleep(Duration::from_millis(100));
         if stream.write_all(b": keepalive\n\n").is_err() {

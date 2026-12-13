@@ -187,19 +187,13 @@ fn read_events(
         started_unix_ms: super::now_unix_ms(),
         ..Status::default()
     };
-    let Ok(mut stream) = TcpStream::connect(address) else {
-        status.disposition = Disposition::IoError;
-        return ended(status);
+    let mut stream = match connect_event_stream(address, auth) {
+        Ok(stream) => stream,
+        Err(disposition) => {
+            status.disposition = disposition;
+            return ended(status);
+        }
     };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
-    let request = format!(
-        "GET /api/event HTTP/1.1\r\nHost: {address}\r\nAccept: text/event-stream\r\n\
-         Authorization: Basic {auth}\r\nConnection: keep-alive\r\n\r\n"
-    );
-    if stream.write_all(request.as_bytes()).is_err() {
-        status.disposition = Disposition::IoError;
-        return ended(status);
-    }
     let mut buffer = Vec::new();
     if let Err(disposition) = read_headers(&mut stream, &mut buffer, stop, &mut status) {
         status.disposition = disposition;
@@ -227,19 +221,7 @@ fn read_events(
         status.chunks_read += 1;
         data.extend_from_slice(&buffer[..size]);
         buffer.drain(..size + 2);
-        while let Some(end) = find(&data, b"\n\n") {
-            let bytes: Vec<u8> = data.drain(..end).collect();
-            text.push_str(&String::from_utf8_lossy(&bytes));
-            data.drain(..2);
-            if let Some(frame) = frame(&text)
-                && let Ok(mut guard) = state.0.lock()
-                && guard.frames.len() < FRAME_LIMIT
-            {
-                guard.frames.push(frame);
-                state.1.notify_all();
-            }
-            text.clear();
-        }
+        drain_frames(&mut data, &mut text, state);
     }
     status.disposition = if stop.load(Ordering::Relaxed) {
         Disposition::Stopped
@@ -247,6 +229,37 @@ fn read_events(
         Disposition::Deadline
     };
     ended(status)
+}
+
+/// Connect the event stream and send its one authenticated GET.
+fn connect_event_stream(address: &str, auth: &str) -> Result<TcpStream, Disposition> {
+    let mut stream = TcpStream::connect(address).map_err(|_| Disposition::IoError)?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    let request = format!(
+        "GET /api/event HTTP/1.1\r\nHost: {address}\r\nAccept: text/event-stream\r\n\
+         Authorization: Basic {auth}\r\nConnection: keep-alive\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|_| Disposition::IoError)?;
+    Ok(stream)
+}
+
+/// Move each complete `\n\n` block out of `data`, keeping its JSON event.
+fn drain_frames(data: &mut Vec<u8>, text: &mut String, state: &(Mutex<State>, Condvar)) {
+    while let Some(end) = find(data, b"\n\n") {
+        let bytes: Vec<u8> = data.drain(..end).collect();
+        text.push_str(&String::from_utf8_lossy(&bytes));
+        data.drain(..2);
+        if let Some(frame) = frame(text)
+            && let Ok(mut guard) = state.0.lock()
+            && guard.frames.len() < FRAME_LIMIT
+        {
+            guard.frames.push(frame);
+            state.1.notify_all();
+        }
+        text.clear();
+    }
 }
 
 /// Stamp the one capture attempt's end, whichever way it ended.
