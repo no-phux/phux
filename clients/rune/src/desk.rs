@@ -260,8 +260,6 @@ pub struct Desk {
     /// The quick terminal's chord, which the main window registers.
     pub quick_chord: quick::Chord,
     pub native: Option<crate::mobile::Platform>,
-    /// Last, so it drops after everything else this window owns.
-    _live: crate::quit_fault::Live,
 }
 
 impl std::fmt::Debug for Desk {
@@ -380,7 +378,6 @@ impl Desk {
             quick: None,
             quick_chord: quick::Chord::default(),
             native: None,
-            _live: crate::quit_fault::Live::new(),
             predictive_echo,
             developer_mode,
             labs,

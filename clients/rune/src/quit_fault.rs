@@ -16,12 +16,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 
-/// One per `Desk`, its last field, so it drops after everything else the
-/// window owns.
+/// One per `Desk`, the last field of its `Features`, which comes after
+/// every field of `Desk` with teardown work: only plain values (the title,
+/// scale, the phone and quick-terminal handles) drop after it.
+#[derive(Debug)]
 pub(crate) struct Live(());
 
-impl Live {
-    pub(crate) fn new() -> Self {
+impl Default for Live {
+    fn default() -> Self {
         LIVE.fetch_add(1, Ordering::AcqRel);
         Self(())
     }

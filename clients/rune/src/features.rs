@@ -572,4 +572,6 @@ pub(crate) struct Features {
     pub(crate) lua: lua::Lua,
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
+    /// Last: drops after the window's other state (`crate::quit_fault`).
+    pub(crate) live: crate::quit_fault::Live,
 }
