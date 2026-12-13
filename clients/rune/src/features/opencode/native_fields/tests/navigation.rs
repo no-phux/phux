@@ -29,7 +29,7 @@ fn native_back_from_focused_prompt_opens_sessions_and_retires_its_input() {
     assert!(replace(&mut bridge, &mut rt, "keep me", 7, 7).unwrap());
     let old = bridge.snapshot(&rt);
     assert_eq!(old.kind, "field");
-    assert_eq!(old.label.as_deref(), Some("OpenCode prompt"));
+    assert_eq!(old.label, Some("OpenCode prompt"));
     assert!(old.wanted);
     let shown = rt.state.shown_resource().cloned();
     let remembered_keyboard = rt.state.phone.as_ref().unwrap().keyboard;
@@ -290,7 +290,7 @@ fn acp_takeover_does_not_obtain_the_prompt_exception() {
         provider_session_id: Some(NATIVE.into()),
         questions: vec![acp_q],
     };
-    let terminal = replica.terminal.clone();
+    let terminal = replica.terminal;
     rt.update(|d, _| {
         d.inbox.questions.views.insert(terminal, (agent(), view));
         d.inbox.questions.reconcile();
