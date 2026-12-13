@@ -104,3 +104,34 @@ fn config_show_layers_without_a_config_file_is_all_defaults() {
     assert!(!keys.is_empty());
     assert!(keys.iter().all(|entry| entry["layer"] == 1));
 }
+
+/// `[defaults.env]` values are secrets: every view names the variable
+/// and none prints its value (#3439).
+#[test]
+fn config_show_hides_defaults_env_values() {
+    let tmp = TempDir::new().expect("tempdir");
+    let config_dir = tmp.path().join("xdg").join("phux");
+    std::fs::create_dir_all(&config_dir).expect("create config dir");
+    std::fs::write(
+        config_dir.join("config.toml"),
+        "[defaults.env]\nTOKEN = \"abc\"\n",
+    )
+    .expect("write config");
+
+    for args in [
+        &["config", "show"][..],
+        &["config", "show", "--layers"],
+        &["config", "show", "--layers", "--json"],
+    ] {
+        let (code, stdout, stderr) = run_with_xdg(args, &tmp.path().join("xdg"));
+        assert_eq!(code, 0, "{args:?}: stderr={stderr}");
+        assert!(
+            stdout.contains("TOKEN"),
+            "{args:?} names the variable:\n{stdout}"
+        );
+        assert!(
+            !stdout.contains("abc"),
+            "{args:?} leaks the value:\n{stdout}"
+        );
+    }
+}

@@ -3154,7 +3154,8 @@ Print the effective config (shipped defaults + your overrides) as TOML
 
 With `--default`, print the shipped defaults verbatim instead, ignoring any user
 config. With `--layers`, print which layer of the `extends` stack set each
-effective key instead of the values.
+effective key instead of the values. `[defaults.env]` values print as
+`<redacted>`.
 
 Usage: phux config show [FLAGS]
 
