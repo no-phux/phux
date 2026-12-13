@@ -147,7 +147,10 @@ fn activity(desk: &Desk, model: &Model<'_>) -> Vec<Activity> {
     for (leaf, unit) in model.leaves.iter().zip(&model.units) {
         let Unit::Local(item) = unit else { continue };
         let session = &mut sessions[leaf.session];
-        session.active |= matches!(leaf.state, State::NeedsYou | State::Working);
+        // A conversation remains a destination between turns, even when its
+        // parent terminal is idle. Don't count it as work in progress.
+        session.active |= matches!(leaf.state, State::NeedsYou | State::Working)
+            || item.members().iter().any(|r| r.agent.is_some());
         session.working += item
             .members()
             .iter()

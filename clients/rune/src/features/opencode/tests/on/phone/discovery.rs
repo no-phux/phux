@@ -20,6 +20,21 @@ fn first_use_opens_the_current_conversation_and_respects_opt_out() {
 }
 
 #[test]
+fn terminal_header_returns_to_the_same_conversation_without_opening_sessions() {
+    let (replica, mut rt) = phone_window(true);
+    assert!(open_from_sessions(&mut rt));
+    assert!(rt.find("phone-add").is_none());
+    let terminal = rt.find("opencode-open-terminal").expect("Terminal");
+    tap(&mut rt, terminal);
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    let conversation = rt.find("opencode-return").expect("OpenCode");
+    tap(&mut rt, conversation);
+    assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    assert!(rt.state.phone_page().is_none());
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
 fn enabling_with_two_conversations_leaves_the_choice_in_sessions() {
     let more = [(ResourceId::local(73), "opencode", "other")];
     let (replica, mut rt) = phone_window_on(endpoint_server(), false, true, &more);
@@ -29,6 +44,9 @@ fn enabling_with_two_conversations_leaves_the_choice_in_sessions() {
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
     assert!(agent_row(&rt).is_some());
     assert!(rt.find("opencode-entry").is_none());
+    rt.update(|d, _| d.close_phone_navigation());
+    settle(&mut rt);
+    assert!(rt.find("opencode-return").is_none());
 }
 
 fn search(rt: &mut Runtime<Desk>, query: &str) {

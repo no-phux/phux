@@ -65,7 +65,9 @@ impl Addressable {
             .program
             .as_ref()
             .map_or_else(|| self.label.clone(), |p| p.name.clone());
-        let detail = if self.kind.is_terminal() {
+        let detail = if self.agent.is_some() {
+            self.mirror.to_owned()
+        } else if self.kind.is_terminal() {
             self.program.as_ref().map_or_default(|p| p.folder.clone())
         } else {
             desk.connection
@@ -84,8 +86,12 @@ impl Addressable {
             name,
             identity: Identity {
                 kind: self.kind,
-                tool: desk.activities.agent_kind(&self.id).map(str::to_owned),
-                agent: desk.activities.agent_name(&self.id).is_some(),
+                tool: self
+                    .agent
+                    .as_ref()
+                    .and_then(|a| a.provider.clone())
+                    .or_else(|| desk.activities.agent_kind(&self.id).map(str::to_owned)),
+                agent: self.agent.is_some() || desk.activities.agent_name(&self.id).is_some(),
                 glyph,
             },
             detail,

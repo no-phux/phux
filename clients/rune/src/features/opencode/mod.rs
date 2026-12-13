@@ -109,6 +109,11 @@ impl crate::features::Feature for Hooks {
         shows(desk, id).then_some("OpenCode timeline")
     }
 
+    #[cfg(feature = "opencode-view")]
+    fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
+        entry::return_to_conversation(desk, t)
+    }
+
     fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
         pane(desk, id, t)
     }
