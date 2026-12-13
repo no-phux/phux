@@ -66,6 +66,10 @@ impl ViewIntent {
     pub(super) fn owns_client(&self, client: &Client) -> bool {
         Weak::ptr_eq(&self.owner, &Arc::downgrade(client.publication()))
     }
+    /// Whether this request was made of server incarnation `server`.
+    pub(super) fn of_server(&self, server: Option<&[u8]>) -> bool {
+        self.server.as_deref() == server
+    }
     pub(super) const fn has_source(&self) -> bool {
         matches!(self.phase, SourcePhase::Captured(_))
     }
