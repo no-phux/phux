@@ -28,6 +28,9 @@ pub struct Terminal {
     pub(super) scratch: u32,
     pub(super) style_buf: u32,
     pub(super) grapheme_buf: u32,
+    /// The last grid read, whose rows [`Terminal::grid`] refreshes only
+    /// where the engine marks them dirty.
+    pub(super) grid: std::cell::RefCell<Option<super::Grid>>,
 }
 
 impl Terminal {
