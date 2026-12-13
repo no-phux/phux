@@ -37,7 +37,7 @@ impl Drop for Live {
 
 /// From now on a segfault ends the process with exit code 0.
 #[cfg(target_os = "linux")]
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "sigaction and _exit are libc calls")]
 fn end_on_fault() {
     extern "C" fn exit(_: libc::c_int) {
         // SAFETY: `_exit` is async-signal-safe and runs nothing of ours.
@@ -65,7 +65,7 @@ mod tests {
     fn a_segfault_after_the_last_window_quits_ends_the_process_cleanly() {
         if std::env::var_os(CHILD).is_some() {
             super::end_on_fault();
-            #[allow(unsafe_code)]
+            #[expect(unsafe_code, reason = "raise is a libc call")]
             // SAFETY: raising a signal at ourselves; the handler never returns.
             unsafe {
                 libc::raise(libc::SIGSEGV);
