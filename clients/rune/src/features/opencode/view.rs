@@ -104,8 +104,11 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     if live_server.is_some() && live_server.as_deref() != desk.qualified_server_identity() {
         return changed;
     }
-    let panes = on_screen(desk);
     let now = Instant::now();
+    // A launch that has not listed its agent yet has no pane, so it must be
+    // paced before the empty-panes return below, on the first launch too.
+    changed |= super::launch::poll(desk, now, tx);
+    let panes = on_screen(desk);
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
     changed |= oc.live.show(&panes, now);

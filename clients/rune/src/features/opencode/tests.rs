@@ -165,6 +165,8 @@ mod on {
 
     mod attach;
     mod e2e;
+    mod launch;
+    mod launch_review;
     mod lifecycle;
     mod lifecycle_lab;
     mod lifecycle_review;

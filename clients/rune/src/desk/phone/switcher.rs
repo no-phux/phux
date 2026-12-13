@@ -164,7 +164,10 @@ struct Pick {
 
 impl Desk {
     pub(crate) fn open_phone_switcher(&mut self) {
-        if self.modal().is_some() {
+        // The same admission as every phone destination: a higher modal keeps
+        // the screen (and is refused before any switcher side effect), while a
+        // focused writable prompt yields to the page.
+        if !self.admit_phone_navigation() {
             return;
         }
         let sessions = self.switcher_picks();

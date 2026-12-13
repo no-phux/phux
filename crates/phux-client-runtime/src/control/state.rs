@@ -122,6 +122,18 @@ impl ControlPlane {
                         detail: Some(message.to_owned()),
                     });
                 }
+                // A catalog read that never came back promised nothing; a
+                // launch that never came back may have started an agent. Both
+                // are Unknown to the caller and neither is replayed.
+                Pending::NativeListIntegrations | Pending::NativeLaunchIntegration => {
+                    self.push_event(Event::CommandResult {
+                        request_id,
+                        result: CommandResult::Error {
+                            code: ErrorCode::InputDeliveryUnknown,
+                            message: message.to_owned(),
+                        },
+                    });
+                }
                 // Refreshes and agent subscriptions need no receipt: the next
                 // attach reads and subscribes again. Durable uploads retain
                 // their id and acknowledged offset for the next connection;

@@ -29,6 +29,7 @@ use crate::test_support::PHONE;
 mod discovery;
 mod permissions;
 mod scenes;
+mod scroll;
 
 use permissions::read_request;
 

@@ -1,10 +1,12 @@
 # OpenCode timeline
 
 Choose **Enable OpenCode** in the desktop sidebar or in **Sessions** on
-phone to [open an existing conversation](#opening-a-timeline). If you
-don't see it on phone, search Sessions for `OpenCode` to get setup help.
-Rune lists conversations reported by the connected phux server. It doesn't
-start a new agent or browse archived OpenCode sessions.
+phone to [open an existing conversation](#opening-a-timeline). To start a
+new one, choose **New OpenCode session** in **Sessions** on phone or from
+⌘K on desktop ([details](#starting-and-resuming-from-phux)). If you don't
+see an existing conversation on phone, search Sessions for `OpenCode` to
+get setup help. Rune lists conversations reported by the connected phux
+server; it doesn't browse archived OpenCode sessions.
 
 On phone, **Open terminal** returns to the original pane. When that pane
 has one conversation, tap **OpenCode** in the top bar to go back to it.
@@ -31,7 +33,8 @@ provider is `opencode` and that has a native id is addressable. Its pane is
 drawn without a terminal view, so nothing typed or pasted reaches a
 terminal from it. The composer and request docks require an authorized
 endpoint; otherwise the view is read-only. With the lab unset, Rune offers
-setup but doesn't open a timeline until you enable it. Builds without
+setup, and one explicit **Enable OpenCode**, **New**, or **Resume** turns it
+on for this window. Builds without
 `opencode-view` use `off.rs` and have neither the shortcut nor the timeline.
 
 ```sh
@@ -47,9 +50,41 @@ an OpenCode conversation, choose **Enable OpenCode**. If the current
 terminal has one conversation, it opens directly. Otherwise choose the
 conversation by name from the list. On phone, search for `OpenCode` plus
 part of the title to narrow the list, even if you renamed the conversation.
-Searching for `OpenCode` alone also shows how to enable the timeline or
-connect the companion if no conversation has been reported yet.
-You can return to the terminal at any time.
+Searching for `OpenCode` alone also shows how to enable the timeline or, on
+a server that can start one, offers **New OpenCode session** instead of the
+older companion-only hint. You can return to the terminal at any time.
+
+### Starting and resuming from Phux
+
+A current Phux server can start the configured OpenCode integration on its
+own host. An older server doesn't advertise that capability, so Rune shows
+no launch control rather than a button that cannot work.
+
+- **Desktop:** press ⌘K and choose **New OpenCode session**, or **Resume
+  OpenCode: …** for a conversation Phux already lists. The New row names the
+  host, session, and folder it will use.
+- **Phone:** open **Sessions** and press **New OpenCode session**. On the
+  largest text sizes the button shortens to **New OpenCode**.
+
+New uses the session on screen: its durable organization key and the
+absolute folder of the shown terminal (or the shown conversation's parent
+terminal, else the session's first local pane). There is no `$HOME` or local
+folder guess. The result is the exact agent and parent the host returns, in
+that same session; the window waits for the conversation to publish its
+OpenCode id before opening it. A status line under the action names the
+folder and session it will use, then says what is happening:
+*Checking OpenCode…*, *Starting OpenCode…*, that OpenCode isn't available, that it
+didn't start, that it started but the window moved on, or that the answer
+may have been lost. **Check Sessions before trying again** when it says the
+start is unknown; nothing is retried automatically, and no bytes are typed
+into any terminal. Pressing New again after an unknown start asks the host
+for a fresh, separate launch; it never resends the old one. A timeout drops
+only this window's local correlation, not anything already running on the
+host.
+
+With `[labs] opencode-timeline` unset, one explicit New or Resume enables
+the timeline and opens the conversation. Setting it explicitly to `false`
+hides these controls and is never overridden.
 
 `[labs] opencode-timeline` defaults to off. Setting it explicitly to `false`
 or turning it off in **Settings → Labs → OpenCode timeline** hides the
@@ -62,7 +97,11 @@ setting rather than changing it.
   the exact session the TUI is displaying; the command name alone does
   not identify a conversation. Keep using the shared service on the Phux
   host for live access to that session.
-- **Start from Phux:** Use the [ACP launch](../../docs/acp.md). The agent
+- **Start from Phux:** Choose **New OpenCode session** in **Sessions** on
+  phone or from ⌘K on desktop; the connected host resolves its configured
+  integration and the current session's folder. The [ACP
+  launch](../../docs/acp.md) and CLI remain the route when you want the agent
+  inside a terminal pane rather than the timeline. Either way the agent
   session becomes eligible when it reports its OpenCode session ID.
 
 ## Reaching OpenCode

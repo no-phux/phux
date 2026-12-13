@@ -114,7 +114,9 @@ form's answered `q0` state, the tool record's exact Cedar answer, one
 persisted marker per submitted prompt, and the interrupted turn after Stop.
 
 The CLI is never discovered from a user's HOME or PATH, and its exact
-version is required. CI checks the digest of the official OpenCode 2.5.1
+version is required. Its project-config discovery is disabled so ancestor
+configuration cannot override the lane's isolated model and service.
+CI checks the digest of the official OpenCode 2.5.1
 CLI archive and runs this lane over both QUIC and WSS. The service, phux
 server, loopback model and simulator are owned by that run and cleaned up
 independently.
@@ -128,10 +130,22 @@ snapshot of the last app stage and loopback call count before and after the
 failure screenshot. That makes late post-timeout progress visible instead of
 letting it read as a cause; it never changes the guards or the budget.
 `rune-opencode-stage.json` carries `stage_entered_unix_ms` for the same reason.
-Not yet proved: permission replies, attachments, lifecycle/resume, and
-installed-device behaviour. Those remain separate writer and qualification
-slices; native CI must pass before any iOS OpenCode support is called
-working.
+
+After that direct conversation, the probe returns to Sessions and presses
+**New OpenCode session** once. The configured integration runs on the paired
+host in the selected session's absolute project directory; no TUI is replaced
+or typed into. The probe binds the actual painted `pane-@N` to the server's
+new agent and guardian, requires a distinct OpenCode native ID, then returns
+to the original conversation and reads its earlier turn. A terminal round
+trip and a ticketless app relaunch must reopen those same conversations.
+The first and relaunched processes each retain sealed connection diagnostics.
+`opencode-evidence.json` joins the app receipts to the server's scoped session
+key, resource records and executing-host directory; row titles are not identity.
+
+These additions are requirements of the paired QUIC/WSS native CI journey,
+not proof from a phone-shaped desktop render. Permission replies, attachments
+and installed-device behaviour remain separate qualification slices. Native
+CI must pass before any iOS OpenCode support is called working.
 
 ## What counts as done
 

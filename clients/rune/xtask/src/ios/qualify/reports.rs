@@ -32,7 +32,7 @@ pub(crate) const DONE: &str = "phone-navigation-close";
 type Node = Map<String, Value>;
 
 /// Each `expected` field present in `value` with exactly that JSON type and value.
-fn require(value: &Value, expected: &Value, context: &str) -> Result<()> {
+pub(crate) fn require(value: &Value, expected: &Value, context: &str) -> Result<()> {
     for (field, wanted) in expected.as_object().into_iter().flatten() {
         let found = value.get(field).unwrap_or(&Value::Null);
         ensure!(found == wanted, "invalid {context} {field}: {found}");
@@ -83,29 +83,6 @@ pub(crate) fn validate_report(report: &Value, transport: &str, resumed: bool) ->
     let key = report.get("key_id").and_then(Value::as_str);
     let key = key.is_some_and(is_uuid);
     ensure!(key, "qualification has no public device-key tag");
-    Ok(())
-}
-
-/// The independent native journey: the supplied agent, a field-only prompt,
-/// the real Send control, one native question answer, and the loopback
-/// model's echoed and answered responses.
-pub(crate) fn validate_opencode(receipt: &Value, agent: &str, prompt: &str) -> Result<()> {
-    let expected = json!({
-        "schema": 1, "agent": agent, "prompt": prompt, "input_kind": "field",
-        "field_label": "OpenCode prompt", "send": "opencode-phone-send",
-        "stop": "opencode-phone-stop", "stop_prompt": super::opencode::STOP_PROMPT,
-        "response": format!("{OPENCODE_MARKER} {prompt}"),
-        "question_prompt": super::opencode::QUESTION_PROMPT,
-        "question_option": "q-opt-0",
-        "question_label": super::opencode::QUESTION_OPTION,
-        "question_selected": true,
-        "question_submit": "q-next",
-        "question_submit_label": "Submit",
-        "question_submit_presses": 1,
-        "question_response": super::opencode::QUESTION_REPLY,
-    });
-    require(receipt, &expected, "OpenCode journey")?;
-    frames(receipt).context("OpenCode journey drew no frames")?;
     Ok(())
 }
 

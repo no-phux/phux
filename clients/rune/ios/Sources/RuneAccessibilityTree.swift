@@ -25,6 +25,9 @@ private let leafRoles: Set<String> = [
 ]
 /// Roles that are worth a stop for their words alone.
 private let textRoles: Set<String> = ["heading", "status", "alert"]
+/// Rune's synthetic live announcer: an unkeyed one-point status leaf
+/// directly under the window, read as speech and never as a stop.
+private let announcerBounds = CGRect(x: 0, y: 0, width: 1, height: 1)
 /// Actions that make a node something to do rather than something to read.
 private let doing: Set<String> = ["click", "increment", "decrement", "custom-action", "expand", "collapse"]
 private let scrolling: Set<String> = ["scroll-up", "scroll-down", "scroll-left", "scroll-right"]
@@ -58,20 +61,37 @@ private struct Node {
     }
     var screen: Bool { role == "dialog" || role == "alert-dialog" || states.contains("modal") }
     var live: Bool { states.contains("live-polite") || states.contains("live-assertive") }
+    /// Rune's exact synthetic announcer shape, never a reader stop.
+    var announcer: Bool {
+        role == "status" && key == nil && live && children.isEmpty && rect == announcerBounds
+    }
     var acts: Bool { !actions.isDisjoint(with: doing) }
-    var named: Bool { !name.isEmpty || value != nil }
+    /// A status or alert with nothing to do inside: its text is the stop.
+    var textHolder: Bool { (role == "status" || role == "alert") && !actsInside }
+    var named: Bool { !name.isEmpty || value != nil || (textHolder && !textInside.isEmpty) }
     /// A stop of its own: something to do, or words worth hearing.
     var stop: Bool { named && (acts || leafRoles.contains(role) || textRoles.contains(role)) }
     /// Whether anything inside is a stop of its own to do.
     var actsInside: Bool { children.contains { $0.acts || $0.actsInside } }
     /// One thing: its insides are its value.
-    var whole: Bool { leafRoles.contains(role) && !actsInside }
+    var whole: Bool { (leafRoles.contains(role) || textHolder) && !actsInside }
+    /// The words a reader hears for it, from its name, value, or the text
+    /// a status or alert holds inside.
+    var label: String {
+        if !name.isEmpty { return name }
+        if let value { return value }
+        return textHolder ? textInside.joined(separator: ", ") : ""
+    }
     /// The words drawn inside it that its name doesn't already say.
     var inside: [String] {
         children.flatMap { child -> [String] in
             let words = child.name.isEmpty ? child.value ?? "" : child.name
             return words.isEmpty ? child.inside : [words] + child.inside
         }
+    }
+    /// The words a status or alert holds, with blank text left out.
+    var textInside: [String] {
+        inside.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 
@@ -83,31 +103,50 @@ private struct Walk {
     var live: [String] = []
 
     mutating func visit(_ raw: [String: Any], id: String, clip: Clip) {
-        visit(Node(raw: raw), id: id, clip: clip)
+        visit(Node(raw: raw), id: id, clip: clip, parentRole: "")
     }
 
-    private mutating func visit(_ node: Node, id: String, clip: Clip) {
+    private mutating func visit(_ node: Node, id: String, clip: Clip, parentRole: String) {
         if node.screen { screens.append(id) }
-        if node.live {
-            live += [node.name, node.value ?? ""].filter { !$0.isEmpty }
-            return
-        }
-        if let key = node.key, natives.contains(key) {
-            items.append(native(key))
-            return
-        }
+        recordLive(node)
+        if isAnnouncer(node, under: parentRole) { return }
+        if appendNative(node) { return }
         let before = items.count
         let item = node.stop ? self.item(node, id: id, clip: clip) : nil
         if let item { items.append(item) }
         if item != nil && node.whole { return }
         let inner = narrowed(clip, by: node)
         for (index, child) in node.children.enumerated() {
-            visit(child, id: child.key ?? "\(id)/\(index)", clip: inner)
+            visit(child, id: child.key ?? "\(id)/\(index)", clip: inner, parentRole: node.role)
         }
-        // A named group with nothing inside to stop on is read as text.
-        if items.count == before, node.named, node.role != "window", let text = self.item(node, id: id, clip: clip) {
+        appendFallbackText(node, id: id, clip: clip, before: before)
+    }
+
+    /// Leave a UIKit control's place to it; true when it stands here.
+    private mutating func appendNative(_ node: Node) -> Bool {
+        guard let key = node.key, natives.contains(key) else { return false }
+        items.append(native(key))
+        return true
+    }
+
+    /// A named group with nothing inside to stop on is read as text.
+    private mutating func appendFallbackText(_ node: Node, id: String, clip: Clip, before: Int) {
+        guard items.count == before else { return }
+        guard node.named, node.role != "window" else { return }
+        if let text = item(node, id: id, clip: clip) {
             items.append(text)
         }
+    }
+
+    /// Record what a live region says; the reading order is decided below.
+    private mutating func recordLive(_ node: Node) {
+        guard node.live else { return }
+        live += [node.name, node.value ?? ""].filter { !$0.isEmpty }
+    }
+
+    /// Whether `node` is Rune's synthetic announcer under the window.
+    private func isAnnouncer(_ node: Node, under parentRole: String) -> Bool {
+        parentRole == "window" && node.announcer
     }
 
     /// The clip `node`'s children show in: a scroll view's own rect.
@@ -125,10 +164,11 @@ private struct Walk {
         let visible = !shown.isNull && shown.width >= 1 && shown.height >= 1
         guard visible || clip.scroller != nil else { return nil }
         let frame = visible ? shown : rect
-        let label = node.name.isEmpty ? node.value ?? "" : node.name
+        let label = node.label
         var value = node.name.isEmpty ? nil : node.value
         if node.whole, value == nil {
-            let more = node.inside.filter { !label.contains($0) }
+            let words = node.textHolder ? node.textInside : node.inside
+            let more = words.filter { !label.contains($0) }
             value = more.isEmpty ? nil : more.joined(separator: ", ")
         }
         return RuneAccessibility.Item(

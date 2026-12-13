@@ -60,6 +60,35 @@ fn members(source: &str, signatures: &[&str]) -> String {
         .join("\n")
 }
 
+/// One shipped top-level declaration, signature through its closing brace.
+fn block(source: &str, signature: &str) -> String {
+    let start = source.find(signature).expect(signature);
+    let mut depth = 0usize;
+    for (offset, ch) in source[start..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return source[start..=start + offset].to_owned();
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unterminated {signature}");
+}
+
+/// One shipped declaration line, so its exact parameter labels are compiled.
+fn declaration(source: &str, needle: &str) -> String {
+    source
+        .lines()
+        .find(|line| line.contains(needle))
+        .unwrap_or_else(|| panic!("{needle}"))
+        .trim()
+        .to_owned()
+}
+
 #[test]
 fn pasted_images_obey_the_file_admission_limit() {
     if !darwin() {
@@ -171,4 +200,200 @@ fn failed_drawables_and_unpresented_evidence_never_claim_success() {
         Some(&apple_environment().unwrap()),
         10,
     );
+}
+
+#[test]
+fn opencode_launch_callback_forwards_receipts_and_errors() {
+    if !darwin() {
+        return;
+    }
+    let journey = read(&sources().join("QualificationOpenCode.swift"));
+    let launch = read(&sources().join("QualificationOpenCodeLaunch.swift"));
+    let journey_contract = format!(
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        declaration(&journey, "private let agent:"),
+        declaration(&journey, "private let prompt:"),
+        declaration(&journey, "private let questionPrompt:"),
+        declaration(&journey, "private let write:"),
+        declaration(&journey, "private static let stopPrompt ="),
+        member(&journey, "init(agent:"),
+        declaration(&journey, "private var diagnostics ="),
+    );
+    let launch_contract = format!(
+        "{}\n{}\n{}\n{}\n{}",
+        declaration(&launch, "private let original:"),
+        declaration(&launch, "private let echo:"),
+        declaration(&launch, "private let directTexts:"),
+        declaration(&launch, "private let write:"),
+        member(&launch, "init(original:"),
+    );
+    let callback = member(&journey, "private lazy var launchJourney");
+    let shim = format!(
+        "import Foundation\n\n@MainActor final class QualificationOpenCode {{\n\
+         {journey_contract}\n{callback}\n}}\n\n\
+         @MainActor final class QualificationOpenCodeLaunch {{\n\
+         {launch_contract}\n}}\n\n"
+    );
+    let checks = include_str!("swift/opencode_launch_callback_checks.swift");
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{shim}{checks}"));
+    execute(
+        &[
+            &main,
+            &sources().join("QualificationEvidence.swift"),
+            &sources().join("QualificationOpenCodeDraft.swift"),
+        ],
+        Some(&apple_environment().unwrap()),
+        10,
+    );
+}
+
+#[test]
+fn opencode_never_types_over_a_foreign_or_unconfirmed_draft() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/opencode_draft_checks.swift"));
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        20,
+    );
+}
+
+#[test]
+fn opencode_first_send_warning_survives_later_records() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("QualificationOpenCode.swift"));
+    let methods = members(
+        &source,
+        &[
+            "private func record(_ stage: Step)",
+            "private func recordFirstSendWarning(_ surface: RuneView)",
+            "private static func wallMilliseconds",
+        ],
+    );
+    let (head, checks) = (
+        include_str!("swift/opencode_draft_stage_head.swift"),
+        include_str!("swift/opencode_draft_stage_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(
+        &root,
+        &format!("{head}extension QualificationOpenCode {{\n{methods}\n}}\n{checks}"),
+    );
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        10,
+    );
+}
+
+#[test]
+fn opencode_actor_binds_each_draft_and_send_to_the_original_timeline() {
+    if !darwin() {
+        return;
+    }
+    let actor = read(&sources().join("QualificationOpenCode.swift"))
+        .replace("import UIKit", "import Foundation");
+    let (head, checks) = (
+        include_str!("swift/opencode_draft_actor_head.swift"),
+        include_str!("swift/opencode_draft_actor_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{head}{actor}{checks}"));
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        20,
+    );
+}
+
+#[test]
+fn opencode_probe_honors_one_terminal_guard_failure() {
+    if !darwin() {
+        return;
+    }
+    let probe = read(&sources().join("QualificationProbe.swift"));
+    let actor = read(&sources().join("QualificationOpenCode.swift"))
+        .replace("import UIKit", "import Foundation");
+    let progress = block(
+        &read(&sources().join("QualificationEvidence.swift")),
+        "struct QualificationProgress {",
+    );
+    let methods = members(
+        &probe,
+        &[
+            "func failure(_ message: String)",
+            "private func observeOpenCodeJourney(input: RuneInput)",
+        ],
+    );
+    let (head, dispatch, actor_checks, checks) = (
+        include_str!("swift/opencode_draft_actor_head.swift"),
+        include_str!("swift/opencode_draft_dispatch_head.swift"),
+        include_str!("swift/opencode_draft_actor_checks.swift"),
+        include_str!("swift/opencode_draft_dispatch_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(
+        &root,
+        &format!("{head}{actor}{dispatch}{progress}\n{methods}\n}}\n{actor_checks}{checks}"),
+    );
+    execute(
+        &[&main, &sources().join("QualificationOpenCodeDraft.swift")],
+        Some(&apple_environment().unwrap()),
+        20,
+    );
+}
+
+#[test]
+fn opencode_pending_draft_guard_stays_exact() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("QualificationOpenCode.swift"));
+    let contract = format!(
+        "{}\n{}\n}}\n",
+        declaration(&source, "private static let fieldLabel ="),
+        member(&source, "private func draftReady"),
+    );
+    let (head, checks) = (
+        include_str!("swift/opencode_draft_ready_head.swift"),
+        include_str!("swift/opencode_draft_ready_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{head}{contract}{checks}"));
+    execute(&[&main], Some(&apple_environment().unwrap()), 10);
+}
+
+/// The shipped reader keeps visible live regions as stops and withholds
+/// only Rune's synthetic window announcer, so a phone's launch status,
+/// compose warning and alert reach a reader instead of vanishing.
+#[test]
+fn reader_keeps_visible_live_regions_and_withholds_only_the_announcer() {
+    if !darwin() {
+        return;
+    }
+    let tree = read(&sources().join("RuneAccessibilityTree.swift")).replace("import UIKit", "");
+    let (head, checks) = (
+        include_str!("swift/reader_live_regions_head.swift"),
+        include_str!("swift/reader_live_regions_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{head}{tree}{checks}"));
+    execute(&[&main], Some(&apple_environment().unwrap()), 10);
+}
+
+#[test]
+fn native_probe_tree_picks_only_the_current_visible_pane() {
+    if !darwin() {
+        return;
+    }
+    let tree = sources().join("QualificationOpenCodeTree.swift");
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/opencode_tree_checks.swift"));
+    execute(&[&tree, &main], Some(&apple_environment().unwrap()), 30);
 }

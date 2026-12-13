@@ -143,6 +143,19 @@ fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
 }
 
 #[test]
+fn opencode_launch_matrix_keeps_its_size_and_exporter() {
+    assert_matrix(
+        "navigation/opencode-launch-",
+        9,
+        "opencode_launch_visual_review_frames",
+    );
+    assert_eq!(
+        exporter_for("navigation", "opencode-launch-phone-sessions-keyboard"),
+        "opencode_launch_visual_review_frames"
+    );
+}
+
+#[test]
 fn every_exporter_is_a_real_review_test() {
     fn sources(dir: &Path, text: &mut String) {
         for path in std::fs::read_dir(dir)

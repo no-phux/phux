@@ -46,29 +46,58 @@ fn alive(pid: u32) -> bool {
     common::process_exists(pid)
 }
 
+/// Read the exact pid the seed shell wrote before printing its marker.
+fn read_pane_pid(path: &std::path::Path) -> u32 {
+    let raw = std::fs::read_to_string(path)
+        .unwrap_or_else(|err| panic!("read pane pid {}: {err}", path.display()));
+    raw.trim().parse().unwrap_or_else(|err| {
+        panic!(
+            "pane pid file {} is not a u32: {raw:?} ({err})",
+            path.display()
+        )
+    })
+}
+
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn child_and_scrollback_survive_graceful_upgrade() {
     let marker = format!("UPGRADE_SURVIVES_{}", std::process::id());
-    // The seed pane prints the marker, then `exec`s a long-lived `sleep` — so
-    // the pane's child is a stable, observable process (the shell's pid is
-    // preserved across its own exec).
-    let server = start_with_seed(&format!("printf '{marker}\\n'; exec sleep 600"));
+    // A fixture-private pid file in a unique tempdir; the path travels in an
+    // environment variable, so the seed command needs no shell quoting.
+    let dir = tempfile::Builder::new()
+        .prefix("upgrade seed's pid ")
+        .tempdir()
+        .expect("pane pid tempdir");
+    let pidfile = dir.path().join("pane.pid");
+    // The seed shell records its own `$$` before printing the marker, then
+    // `exec`s a long-lived `sleep`. `exec` preserves the shell's pid, so this
+    // recorded pid is exactly the pane child — unlike the first `pgrep` hit,
+    // which can be a startup sidecar such as the background restore client.
+    let server = ServerGuard::builder("upg")
+        .seed_command(format!(
+            "printf '%s\\n' \"$$\" > \"$UPGRADE_SEED_PID_FILE\" && \
+             printf '{marker}\\n' && exec sleep 600"
+        ))
+        .env("SHELL", "/bin/sh")
+        .env("UPGRADE_SEED_PID_FILE", pidfile.as_os_str())
+        .start();
     let server_pid = server.pid();
 
-    // The pane child (the sleep) must come up, and the marker must reach the
-    // grid (observable via `wait --until`).
-    let child_pid = {
-        let mut found = None;
-        assert!(common::eventually(Duration::from_secs(10), || {
-            found = common::child_of(server_pid);
-            found.is_some()
-        }));
-        found.unwrap()
-    };
+    // The marker must reach the grid (observable via `wait --until`); the
+    // shell wrote its pid before printing it.
     assert_eq!(
         server.status(&["wait", SESSION, "--until", &marker, "--timeout", "10"]),
         0
+    );
+    let child_pid = read_pane_pid(&pidfile);
+    assert!(
+        child_pid > 1 && child_pid != server_pid,
+        "the seed shell must report a real pane pid, not {child_pid} \
+         (server {server_pid})"
+    );
+    assert!(
+        alive(child_pid),
+        "the pane's child (pid {child_pid}) must be alive before the upgrade"
     );
 
     // Trigger the graceful upgrade.

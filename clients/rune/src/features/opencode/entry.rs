@@ -84,6 +84,11 @@ fn search_result(desk: &Desk, lab: &'static Lab, t: &Tokens) -> Option<El> {
         ));
     }
     if !eligible(desk) {
+        // A launchable server offers New just below; the companion-only
+        // setup text would contradict it.
+        if super::launch::launchable(desk) {
+            return None;
+        }
         return Some(hint(
             "On the connected computer, open a conversation in a phux pane with the @phux/opencode companion enabled. Then return to Sessions.",
             t,

@@ -22,6 +22,8 @@ use crate::desk::native_input::{
 use crate::test_support::{PHONE, SCALE, SIZE, terminal::Replica};
 
 mod lifecycle;
+mod navigation;
+mod recovery_control;
 mod review_blockers;
 mod review_blockers_forms;
 

@@ -20,12 +20,15 @@ use serde_json::Value;
 
 use super::lane::{Env, Lane, wait_until};
 
+pub(crate) mod binding;
 mod bootstrap;
 mod events;
 pub(crate) mod failure;
 mod model;
 mod proof;
 mod readiness;
+pub(crate) mod receipts;
+mod reconnect;
 
 pub(crate) use bootstrap::{environment, version};
 
@@ -57,6 +60,19 @@ pub(crate) struct Call {
     pub interrupted: bool,
     pub question: bool,
     pub answer: Option<String>,
+    /// When the whole HTTP request had arrived at the stub, not its first byte.
+    pub received_unix_ms: u64,
+    /// When the whole finite response was written locally, not its remote ack.
+    pub responded_unix_ms: Option<u64>,
+}
+
+/// UTC wall milliseconds for the journey's diagnostic timestamps.
+pub(super) fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0)
 }
 
 /// The owned `OpenCode` service and loopback model.

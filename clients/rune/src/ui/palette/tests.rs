@@ -1,5 +1,7 @@
 //! The palette's rows, keyboard cursor, and mode-specific text.
 
+mod visibility;
+
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;

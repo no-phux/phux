@@ -12,7 +12,7 @@ import UIKit
 final class QualificationOpenCode {
     private enum Step: String {
         case sessions, prompt, send, reply, questionSend, questionAwait, questionPick
-        case questionSubmit, stopSend, stopWait, done
+        case questionSubmit, stopSend, stopWait, launch, done
     }
     private static let fieldLabel = "OpenCode prompt"
     private static let stopPrompt = "HOLD_STREAM_FOR_STOP-RUNE-IOS-20261210"
@@ -35,9 +35,28 @@ final class QualificationOpenCode {
     private var sawQuestionReply = false
     private var firstSend: (frames: Int, time: Int64)?
     private var recordedFirstSendWarning = false
+    /// The authoritative token this actor's last successful type landed on.
+    private var pendingDraftToken: UInt64?
+    /// First-send warning evidence stays sticky: every later stage record,
+    /// including the launch pass's, carries it instead of erasing it.
+    private var diagnostics = OpenCodeStage()
     /// The host wall-clock millisecond this stage was recorded at, kept so a
     /// later warning write never drops the stage's own entry time.
     private var stageEnteredUnixMs: Int64 = 0
+    /// The direct journey's receipt, completed by the in-app launch pass.
+    private var directReceipt: [String: Any]?
+    private lazy var launchJourney = QualificationOpenCodeLaunch(
+        original: agent, echo: QualificationEvidence.openCodeMarker + prompt,
+        directTexts: [prompt, questionPrompt, Self.stopPrompt,
+                      QualificationEvidence.openCodeQuestionReply,
+                      QualificationEvidence.openCodeMarker + prompt]) {
+        [unowned self] data, name in
+        if name == "rune-opencode-stage.json" {
+            try write(diagnostics.merged(into: data), name)
+        } else {
+            try write(data, name)
+        }
+    }
 
     init(agent: String, prompt: String, question: String,
          write: @escaping ([String: Any], String) throws -> Void) {
@@ -76,17 +95,23 @@ final class QualificationOpenCode {
             guard seesReply(surface, "Live"),
                   element(surface, "opencode-phone-send") != nil,
                   try focusPrompt(surface, input) else { return }
-            input.insertText(prompt)
+            // The first prompt has no earlier words of this journey's, so a
+            // populated field is someone else's draft and stops the journey.
+            // Even this empty field is typed into only on the exact agent.
+            try typeDraft(prompt, previous: nil, input: input) {
+                onOriginalTimeline(surface)
+            }
             enter(.send)
         case .send:
-            guard seesReply(surface, "Live"), draftReady(input, prompt),
+            guard seesReply(surface, "Live"), pendingDraftReady(surface, input, prompt),
                   press(surface, "opencode-phone-send") else { return }
             firstSend = (frames, Self.wallMilliseconds())
             enter(.reply)
         case .reply:
             if !sawReply {
                 guard seesAction(surface, "opencode-open-terminal", "Open terminal"),
-                      seesReply(surface, QualificationEvidence.openCodeMarker + prompt) else {
+                      seesReply(surface, QualificationEvidence.openCodeMarker + prompt),
+                      onOriginalTimeline(surface) else {
                     recordFirstSendWarning(surface)
                     return
                 }
@@ -95,10 +120,15 @@ final class QualificationOpenCode {
             // The composer may need a focus tap after a reply; the reply can
             // then scroll away, so the observation above is latched once.
             guard try focusPrompt(surface, input) else { return }
-            input.insertText(questionPrompt)
+            // A delivery Rune could not confirm puts this prompt back in the
+            // field. Only the exact words this journey sent, on the exact
+            // original timeline, may be cleared for the question.
+            try typeDraft(questionPrompt, previous: prompt, input: input) {
+                sawReply && onOriginalTimeline(surface)
+            }
             enter(.questionSend)
         case .questionSend:
-            guard draftReady(input, questionPrompt),
+            guard pendingDraftReady(surface, input, questionPrompt),
                   press(surface, "opencode-phone-send") else { return }
             enter(.questionAwait)
         case .questionAwait:
@@ -136,16 +166,19 @@ final class QualificationOpenCode {
                 // wake the app.
                 guard element(surface, Self.optionKey) == nil,
                       element(surface, Self.submitKey) == nil,
-                      seesReply(surface, QualificationEvidence.openCodeQuestionReply) else {
+                      seesReply(surface, QualificationEvidence.openCodeQuestionReply),
+                      onOriginalTimeline(surface) else {
                     return
                 }
                 sawQuestionReply = true
             }
             guard try focusPrompt(surface, input) else { return }
-            input.insertText(Self.stopPrompt)
+            try typeDraft(Self.stopPrompt, previous: questionPrompt, input: input) {
+                sawQuestionReply && onOriginalTimeline(surface)
+            }
             enter(.stopSend)
         case .stopSend:
-            guard draftReady(input, Self.stopPrompt),
+            guard pendingDraftReady(surface, input, Self.stopPrompt),
                   press(surface, "opencode-phone-send") else { return }
             enter(.stopWait)
         case .stopWait:
@@ -175,6 +208,26 @@ final class QualificationOpenCode {
                 "frames": frames,
                 "input": "UIKit insertText into the labelled OpenCode prompt",
             ]
+            directReceipt = receipt
+            enter(.launch)
+        case .launch:
+            guard let direct = directReceipt,
+                  let launch = try launchJourney.observe(surface: surface) else { return }
+            var receipt = direct
+            receipt["launched_rows"] = launch.rows
+            receipt["auto_opened_agent"] = launch.autoOpened
+            receipt["resumed_pane"] = launch.resumedPane
+            receipt["mixed_terminal_pane"] = launch.terminalPane
+            receipt["launch_presses"] = launch.presses
+            receipt["launch_status_seen"] = launch.statusSeen
+            receipt["launch_frames"] = launch.frames
+            receipt["launched_live"] = true
+            receipt["launched_fresh"] = true
+            receipt["resumed_agent"] = agent
+            receipt["resumed_turn"] = QualificationEvidence.openCodeMarker + prompt
+            receipt["resumed_turn_visible"] = launch.turnVisible
+            receipt["resumed_turn_drawn"] = launch.turnDrawn
+            receipt["mixed_terminal"] = true
             try write(receipt, "rune-opencode.json")
             enter(.done)
         case .done:
@@ -191,10 +244,9 @@ final class QualificationOpenCode {
     private func record(_ stage: Step) {
         let entered = Self.wallMilliseconds()
         stageEnteredUnixMs = entered
-        var data: [String: Any] = ["schema": 1, "stage": stage.rawValue,
-                                   "frames": frames, "stage_entered_unix_ms": entered]
-        if let firstSend { data["first_send_unix_ms"] = firstSend.time }
-        try? write(data, "rune-opencode-stage.json")
+        if let firstSend { diagnostics.sent(at: firstSend.time) }
+        try? write(diagnostics.document(stage: stage.rawValue, frames: frames,
+                                        entered: entered), "rune-opencode-stage.json")
     }
 
     /// Capture a diagnostic transition once, not the potentially private
@@ -212,10 +264,10 @@ final class QualificationOpenCode {
             return
         }
         recordedFirstSendWarning = true
-        try? write(["schema": 1, "stage": Step.reply.rawValue, "frames": firstSend.frames,
-                    "stage_entered_unix_ms": stageEnteredUnixMs,
-                    "first_send_unix_ms": firstSend.time, "first_send_warning": warning,
-                    "warning_unix_ms": Self.wallMilliseconds()], "rune-opencode-stage.json")
+        diagnostics.sent(at: firstSend.time)
+        diagnostics.warn(warning, at: Self.wallMilliseconds())
+        try? write(diagnostics.document(stage: Step.reply.rawValue, frames: firstSend.frames,
+                                        entered: stageEnteredUnixMs), "rune-opencode-stage.json")
     }
 
     private static func wallMilliseconds() -> Int64 {
@@ -241,6 +293,29 @@ final class QualificationOpenCode {
     private func draftReady(_ input: RuneInput, _ draft: String) -> Bool {
         input.context?.kind == "field" && input.context?.label == Self.fieldLabel
             && input.context?.text == draft
+    }
+
+    /// The visible timeline is exactly this journey's original agent.
+    private func onOriginalTimeline(_ surface: RuneView) -> Bool {
+        QualificationOpenCodeView.timelinePane(surface) == agent
+    }
+
+    /// Type the next prompt and remember the authoritative token it landed
+    /// on, for this send's exact pending-draft check.
+    private func typeDraft(_ draft: String, previous: String?, input: RuneInput,
+                           ready: () -> Bool) throws {
+        let owner = try OpenCodeDraft.type(draft, previous: previous,
+                                           label: Self.fieldLabel, into: input, ready: ready)
+        pendingDraftToken = owner.token
+    }
+
+    /// The exact draft this actor typed is still the pending prompt, in the
+    /// same token, wanted, not composing, on the original timeline.
+    private func pendingDraftReady(_ surface: RuneView, _ input: RuneInput,
+                                   _ draft: String) -> Bool {
+        guard let token = pendingDraftToken, let owner = input.draftOwner else { return false }
+        return draftReady(input, draft) && owner.token == token && owner.wanted
+            && !owner.composing && onOriginalTimeline(surface)
     }
 
     private func press(_ surface: RuneView, _ key: String) -> Bool {
@@ -277,4 +352,21 @@ final class QualificationOpenCode {
             $0.key == key && $0.role == "button" && $0.label == label && $0.whole
         }
     }
+}
+
+/// The guard reads and mutates the same authoritative field the keyboard
+/// does, including marked text and dictation state.
+extension RuneInput: OpenCodeDraft.Field {
+    var draftOwner: OpenCodeDraft.Owner? {
+        context.map {
+            OpenCodeDraft.Owner(token: $0.token, kind: $0.kind, label: $0.label,
+                                wanted: $0.wanted,
+                                composing: markedTextRange != nil
+                                    || textInputMode?.primaryLanguage == "dictation")
+        }
+    }
+    var draftText: String? { context?.text }
+    func draftSelectAll() { selectAll(nil) }
+    func draftDeleteBackward() { deleteBackward() }
+    func draftInsert(_ text: String) { insertText(text) }
 }

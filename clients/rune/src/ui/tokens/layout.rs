@@ -35,6 +35,9 @@ pub(crate) fn sidebar_width(window: f32, set: Option<f32>) -> f32 {
 pub(crate) struct Overlay {
     /// The command palette; the phone column's measure.
     pub(crate) palette_w: f32,
+    /// The most of the palette's width a row's trailing words may take, so
+    /// a long host or cwd detail never squeezes its title to nothing.
+    pub(crate) palette_detail_share: f32,
     /// Where the palette sits under the window's top: clear of the title
     /// bar, or in a short window this share of its height, never closer
     /// than the least.
@@ -78,6 +81,7 @@ pub(crate) struct Overlay {
 
 pub(crate) const OVERLAY: Overlay = Overlay {
     palette_w: LAYOUT.content_max.phone_column,
+    palette_detail_share: 0.48,
     palette_top: 96.0,
     palette_top_share: 0.18,
     palette_top_min: SPACE.s6,

@@ -42,3 +42,24 @@ pub(crate) const fn owns_keys(_desk: &Desk) -> bool {
 pub(crate) const fn key(_desk: &mut Desk, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
+
+pub(crate) const fn launch_action(_desk: &Desk, _t: &Tokens) -> Option<El> {
+    None
+}
+
+pub(crate) fn launch_items(_desk: &Desk) -> Vec<crate::palette::Item> {
+    Vec::new()
+}
+
+pub(crate) const fn launch_run(_desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
+    false
+}
+
+pub(crate) const fn command_result(
+    _desk: &mut Desk,
+    _client: &phux_client_runtime::Client,
+    _request_id: u32,
+    _result: &phux_protocol::wire::frame::CommandResult,
+) -> bool {
+    false
+}

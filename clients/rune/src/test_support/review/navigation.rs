@@ -79,6 +79,7 @@ pub(crate) fn inventory() -> Inventory {
         }
     }
     connections(&mut put);
+    opencode_launch(&mut put);
     native_keyboard(&mut put);
     sheets(&mut put);
     terminal_case(&mut put);
@@ -455,6 +456,26 @@ fn native_keyboard(put: &mut impl FnMut(String, Geometry)) {
     }
 }
 
+fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
+    for stem in [
+        "desktop-palette-dark",
+        "desktop-palette-light",
+        "desktop-sidebar-dark",
+        "desktop-palette-long-cwd-dark",
+    ] {
+        put(format!("opencode-launch-{stem}"), g(1100, 720, 2));
+    }
+    for stem in [
+        "phone-sessions-dark",
+        "phone-sessions-light",
+        "phone-sessions-large-text",
+        "phone-sessions-keyboard",
+        "phone-sessions-long-cwd-dark",
+    ] {
+        put(format!("opencode-launch-{stem}"), g(393, 852, 2));
+    }
+}
+
 /// The exporter test that paints `navigation/stem`.
 pub(crate) fn exporter(stem: &str) -> &'static str {
     const ACTIONS: [&str; 9] = [
@@ -467,6 +488,7 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         return "phone_actions_visual_review_frames";
     }
     let prefixes = [
+        ("opencode-launch-", "opencode_launch_visual_review_frames"),
         ("titles-", "phone_resource_titles_visual_review_frames"),
         ("terminal-case-", "terminal_case_visual_review_frames"),
         ("terminal-find-", "terminal_find_visual_review_frames"),

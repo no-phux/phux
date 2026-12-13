@@ -17,7 +17,7 @@ use super::{
     service_password,
 };
 use crate::ios::qualify::lane::{Lane, text};
-use crate::ios::qualify::reports::{OPENCODE_MARKER, validate_opencode};
+use crate::ios::qualify::reports::OPENCODE_MARKER;
 
 impl Lane {
     /// Install and launch the simulator app with the lab on and the journey
@@ -33,16 +33,19 @@ impl Lane {
         let capture = Capture::start(&url, &password)?;
         let pid = self.launch_opencode(configuration, &agent, PROMPT, QUESTION_PROMPT)?;
         let receipt = self.wait_for_opencode_receipt(pid);
-        let events = capture.finish();
+        let (events, event_status) = capture.finish_with_status();
         // Save the independently captured service events even if the app
         // never writes a receipt. Keep the app failure as the primary error.
         let event_log = fs::write(
             self.out.join("opencode-events.json"),
             serde_json::to_string_pretty(&events)? + "\n",
         );
+        // Diagnostic only: its own write can never fail or replace the run.
+        if let Ok(status) = serde_json::to_string_pretty(&event_status) {
+            let _ = fs::write(self.out.join("opencode-events.status.json"), status + "\n");
+        }
         let receipt = receipt?;
         event_log?;
-        validate_opencode(&receipt, &agent, PROMPT)?;
         self.screenshot("ios-opencode.png")?;
         self.require_alive(pid)?;
         Ok((receipt, events))
@@ -107,7 +110,7 @@ impl Lane {
     }
 
     /// A sanitized last stage the app wrote, for a timeout's diagnosis only.
-    fn retain_opencode_stage(&self, documents: &Path) -> String {
+    pub(super) fn retain_opencode_stage(&self, documents: &Path) -> String {
         let stage = documents.join("rune-opencode-stage.json");
         let Ok(bytes) = fs::read(&stage) else {
             return String::new();
@@ -135,7 +138,9 @@ impl Lane {
         self.bind_parent_sink()?;
         let readiness = self.stage_opencode_readiness()?;
         let before = self.parent_input()?;
-        let (receipt, events) = self.run_opencode_app(&configuration)?;
+        let (mut receipt, events) = self.run_opencode_app(&configuration)?;
+        self.bind_opencode_launch(&mut receipt)?;
+        let resumed = self.run_opencode_reconnect(&receipt)?;
         let readiness = super::readiness::readiness_evidence(&readiness, &receipt, &events)?;
         let after = self.parent_input()?;
         ensure!(after == before, "the app wrote bytes to the parent PTY");
@@ -151,6 +156,10 @@ impl Lane {
         let form = self.verify_question(&events)?;
         let calls = self.wait_for_journey_calls()?;
         let fixture = self.fixture()?;
+        let launch = json!({
+            "agent": receipt["launched_agent"], "parent": receipt["launched_parent"],
+            "native_id": receipt["launched_native_id"], "provider": receipt["launched_provider"],
+        });
         let evidence = json!({
             "schema": 1, "journey": "opencode", "transport": format!("paired-{}", self.transport),
             "agent": fixture.agent, "native_id": fixture.native,
@@ -159,7 +168,8 @@ impl Lane {
             "readiness": readiness,
             "prompt": PROMPT, "question_prompt": QUESTION_PROMPT,
             "question_reply": QUESTION_REPLY, "stop_prompt": STOP_PROMPT,
-            "receipt": receipt, "stub_calls": calls, "question": form,
+            "receipt": receipt, "launch": launch, "resumed_receipt": resumed,
+            "stub_calls": calls, "question": form,
             "parent_terminal": fixture.terminal,
             "parent_input_before_bytes": before.len(),
             "parent_input_after_bytes": after.len(),

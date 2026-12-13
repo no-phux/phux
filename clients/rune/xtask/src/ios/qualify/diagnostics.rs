@@ -35,6 +35,13 @@ const READY: [&str; 7] = [
     "topology_received", "topology_applied",
 ];
 
+/// The fixture processes every successful lane must seal: the fresh app and
+/// its ticketless relaunch. The direct journey and the `OpenCode` restart both
+/// run both.
+pub(crate) const fn required_prefixes() -> &'static [&'static str] {
+    &["", "resume-"]
+}
+
 /// One trace row: exactly these fields, each once.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -274,12 +281,7 @@ impl Lane {
     }
 
     pub(crate) fn require_connection_diagnostics(&self) -> Result<()> {
-        let expected: &[&str] = if self.opencode_bin.is_some() {
-            &[""]
-        } else {
-            &["", "resume-"]
-        };
-        if self.diagnostic_prefixes != expected {
+        if self.diagnostic_prefixes != required_prefixes() {
             bail!("connection diagnostics did not cover both fixture processes");
         }
         let receipt = |prefix: &str| self.diagnostic_receipts.get(prefix);
@@ -289,17 +291,19 @@ impl Lane {
         }
         if self.opencode_bin.is_some() {
             // The OpenCode journey deliberately never injects a terminal
-            // InputKey. Its sealed trace must still prove that its own
+            // InputKey. Both sealed traces must still prove that their own
             // enrolled connection reached usable inventory.
-            ensure!(
-                receipt("").is_some_and(|row| {
-                    row["ready_attempts"]
-                        .as_u64()
-                        .is_some_and(|count| count > 0)
-                        && row["enrollment_failures"].as_u64() == Some(0)
-                }),
-                "OpenCode connection never proved usable paired inventory"
-            );
+            for prefix in required_prefixes() {
+                ensure!(
+                    receipt(prefix).is_some_and(|row| {
+                        row["ready_attempts"]
+                            .as_u64()
+                            .is_some_and(|count| count > 0)
+                            && row["enrollment_failures"].as_u64() == Some(0)
+                    }),
+                    "OpenCode connection {prefix:?} never proved usable paired inventory"
+                );
+            }
         }
         Ok(())
     }
@@ -385,5 +389,15 @@ impl Lane {
             }
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fixture_requires_the_fresh_and_relaunched_processes() {
+        assert_eq!(required_prefixes(), &["", "resume-"]);
     }
 }

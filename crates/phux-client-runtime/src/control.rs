@@ -163,6 +163,12 @@ enum Pending {
         agent_session_id: ResourceId,
         operation_id: u64,
     },
+    /// A host-local native integration catalog read; its reply is surfaced
+    /// raw as a lossless `Event::CommandResult`.
+    NativeListIntegrations,
+    /// A host-local native launch; its JSON reply carries the exact spawned
+    /// resources, and a refusal starts nothing.
+    NativeLaunchIntegration,
     RefreshTopology,
     /// A binding's own command; the reply is surfaced raw.
     Extension,

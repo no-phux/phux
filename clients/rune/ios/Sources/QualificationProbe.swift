@@ -32,6 +32,11 @@ final class QualificationProbe {
     private let openCodePrompt: String?
     private let openCodeQuestion: String?
     private let openCodeAgent: String?
+    /// The relaunch pass: the original and launched agents to reopen, and
+    /// the direct journey's prompt whose earlier turn must persist.
+    private let openCodeResumeOriginal: String?
+    private let openCodeResumeLaunched: String?
+    private let openCodeResumePrompt: String?
     private(set) var progress = QualificationProgress()
     private var backgroundFrames: UInt64?
     private var backgroundTerminal: String?
@@ -52,6 +57,15 @@ final class QualificationProbe {
         guard let prompt = openCodePrompt, let question = openCodeQuestion,
               let agent = openCodeAgent else { return nil }
         return QualificationOpenCode(agent: agent, prompt: prompt, question: question) {
+            [unowned self] in try write($0, name: $1)
+        }
+    }()
+    private lazy var openCodeResumeJourney: QualificationOpenCodeResume? = {
+        guard let original = openCodeResumeOriginal, let launched = openCodeResumeLaunched,
+              let prompt = openCodeResumePrompt else { return nil }
+        return QualificationOpenCodeResume(
+            original: original, launched: launched,
+            echo: QualificationEvidence.openCodeMarker + prompt) {
             [unowned self] in try write($0, name: $1)
         }
     }()
@@ -109,38 +123,25 @@ final class QualificationProbe {
 
     init?(arguments: [String]) {
         #if targetEnvironment(simulator)
-        func value(_ flag: String) -> String? {
-            guard let at = arguments.firstIndex(of: flag), at + 1 < arguments.count else { return nil }
-            return arguments[at + 1]
-        }
-        guard let session = value("--qualification-session") else { return nil }
-        let openCodePrompt = value("--qualification-opencode")
-        let openCodeQuestion = value("--qualification-opencode-question")
-        let openCodeAgent = value("--qualification-opencode-agent")
-        let command = value("--qualification-input") ?? ""
-        let marker = value("--qualification-marker") ?? ""
-        if openCodePrompt != nil {
-            guard let openCodeAgent, !openCodeAgent.isEmpty,
-                  let openCodeQuestion, !openCodeQuestion.isEmpty else { return nil }
-        } else {
-            guard !command.isEmpty, !marker.isEmpty else { return nil }
-        }
-        self.session = session
-        self.command = command
-        self.marker = marker
-        self.openCodePrompt = openCodePrompt
-        self.openCodeQuestion = openCodeQuestion
-        self.openCodeAgent = openCodeAgent
-        resuming = arguments.contains("--qualification-resume")
-        if resuming {
+        guard let parsed = QualificationProbeArguments(arguments) else { return nil }
+        self.session = parsed.session
+        self.command = parsed.command
+        self.marker = parsed.marker
+        self.openCodePrompt = parsed.openCode?.prompt
+        self.openCodeQuestion = parsed.openCode?.question
+        self.openCodeAgent = parsed.openCode?.agent
+        self.openCodeResumeOriginal = parsed.openCodeResume?.original
+        self.openCodeResumeLaunched = parsed.openCodeResume?.launched
+        self.openCodeResumePrompt = parsed.openCodeResume?.prompt
+        self.resuming = parsed.resuming
+        if parsed.openCodeResume != nil || parsed.resuming {
             pairingLink = nil; connectionEndpoint = nil
-            if openCodePrompt != nil { return nil }
             observeGlassSignal()
             return
         }
-        guard let filename = value("--qualification-configuration"), filename == "qualification-connection.json" else { return nil }
+        guard let filename = parsed.configuration, filename == "qualification-connection.json" else { return nil }
         do {
-            let configuration = try Self.readFixture(filename)
+            let configuration = try readQualificationFixture(filename)
             guard let link = configuration["pairing_link"] as? String else { return nil }
             self.pairingLink = link
             self.connectionEndpoint = configuration["qualification_endpoint"] as? String
@@ -187,27 +188,10 @@ final class QualificationProbe {
         glassRecorded = true
     }
 
-    private static func readFixture(_ filename: String) throws -> [String: Any] {
-        let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                                     appropriateFor: nil, create: false)
-        let path = directory.appendingPathComponent(filename)
-        let bytes = try Data(contentsOf: path)
-        try FileManager.default.removeItem(at: path)
-        guard let value = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
-            throw NativeFailure.message("Invalid qualification fixture.")
-        }
-        return value
-    }
-
     func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
         guard didPresent else { return }
-        if let journey = openCodeJourney {
-            guard let surface else { return }
-            do { try journey.observe(surface: surface, input: input) }
-            catch {
-                failure(error.localizedDescription)
-                try? write(["schema": 1, "error": error.localizedDescription], name: "rune-opencode.json")
-            }
+        if openCodeResumeJourney != nil || openCodeJourney != nil {
+            observeOpenCodeJourney(input: input)
             return
         }
         try recordResumedFrame(bridge, input: input)
@@ -245,6 +229,32 @@ final class QualificationProbe {
                 marker: marker, didPresent: didPresent, write: { try self.write($0, name: $1) })
         }
         if progress.finished { recordProbe(report, input: input, afterAction: true) }
+    }
+
+    /// One OpenCode journey frame. A thrown guard is terminal: the failure
+    /// state must stop the next presented frame from typing or sending again.
+    /// The direct and relaunch passes are mutually exclusive and keep their
+    /// own receipts; neither falls through into the terminal proof.
+    private func observeOpenCodeJourney(input: RuneInput) {
+        if let journey = openCodeResumeJourney {
+            guard !progress.finished, let surface else { return }
+            do { try journey.observe(surface: surface) }
+            catch {
+                failure(error.localizedDescription)
+                try? write(["schema": 1, "error": error.localizedDescription],
+                           name: "rune-opencode-resume.json")
+            }
+            return
+        }
+        if let journey = openCodeJourney {
+            guard !progress.finished, let surface else { return }
+            do { try journey.observe(surface: surface, input: input) }
+            catch {
+                failure(error.localizedDescription)
+                try? write(["schema": 1, "error": error.localizedDescription],
+                           name: "rune-opencode.json")
+            }
+        }
     }
 
     private func recordResumedFrame(_ bridge: NativeBridge, input: RuneInput) throws {

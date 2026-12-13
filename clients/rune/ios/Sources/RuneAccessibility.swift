@@ -244,7 +244,8 @@ extension RuneAccessibility {
         "button": .button, "default-button": .button, "tab": .button, "menu-item": .button,
         "list-box-option": .button, "check-box": .toggleButton, "switch": .toggleButton,
         "radio-button": .button, "link": .link, "heading": .header, "image": .image,
-        "label": .staticText, "search-input": .searchField, "slider": .adjustable,
+        "label": .staticText, "status": .staticText, "alert": .staticText,
+        "search-input": .searchField, "slider": .adjustable,
         "spin-button": .adjustable, "terminal": [.staticText, .updatesFrequently],
     ]
 

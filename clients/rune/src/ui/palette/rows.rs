@@ -8,7 +8,7 @@
 use phux_protocol::ids::{ResourceId, ResourceKind};
 use rune::{El, Span, el, rich, row, text};
 
-use super::super::overlay::shortcut_text;
+use super::super::overlay::{EXTENTS, shortcut_text};
 use super::super::state_marks::{face, tells};
 use super::super::tile::tile;
 use super::super::tokens::{Paint, Tokens};
@@ -38,6 +38,9 @@ pub(super) struct Rows<'a> {
     /// Theme rows drop their `Theme:` prefix under a Themes heading or in
     /// the theme picker.
     pub bare_themes: bool,
+    /// The most width the trailing words may take, so a long detail never
+    /// squeezes the title to nothing; chords keep their own measure.
+    pub detail_max: f32,
     pub shown: std::rc::Rc<[Addressable]>,
     pub current_terminal: Option<ResourceId>,
     pub current_session: Option<String>,
@@ -244,7 +247,7 @@ impl Rows<'_> {
                 .shrink()
                 .min_w(0.0);
         }
-        detail_text(detail, ink, &self.grid.ty)
+        detail_text(detail, ink, &self.grid.ty, self.detail_max)
     }
 
     /// The status mark carries its tone. Only attention also tints the word.
@@ -390,9 +393,30 @@ pub(super) fn details_keys(item: &Item, keys: &crate::keys::Keymap) -> bool {
             || *detail == keys.hints(action))
 }
 
+/// The most width a row's trailing words may take: a share of the panel's
+/// real width (its measure, or what a narrow window leaves of it), so a long
+/// host or cwd detail never squeezes the title to nothing.
+pub(super) fn detail_max(desk: &Desk, width: f32, t: &Tokens) -> f32 {
+    if desk.phone.is_some() {
+        return 0.0;
+    }
+    let [window_w, _] = desk.pointer.window;
+    let panel = if window_w > 0.0 {
+        width.min((window_w - 2.0 * t.space.s3).max(0.0))
+    } else {
+        width
+    };
+    panel * EXTENTS.palette_detail_share
+}
+
 /// A row's detail in its voices: the session's name in the ui face,
 /// a pane id (`@N`) after it as a machine noun, mono with tabular figures.
-fn detail_text(detail: &str, ink: rune::Color, ty: &crate::ui::tokens::Type) -> El {
+fn detail_text(
+    detail: &str,
+    ink: rune::Color,
+    ty: &crate::ui::tokens::Type,
+    detail_max: f32,
+) -> El {
     let words = |w: String, font| text(w).font(font).color(ink).truncate();
     let id = detail.rsplit_once(" · ").filter(|(_, id)| {
         id.strip_prefix('@')
@@ -404,10 +428,12 @@ fn detail_text(detail: &str, ink: rune::Color, ty: &crate::ui::tokens::Type) -> 
             .min_w(0.0)
             .child(words(format!("{name} · "), ty.caption).shrink().min_w(0.0))
             .child(words(id.to_owned(), ty.readout))
+            .max_w(detail_max)
             .a11y_hidden(),
         None => words(detail.to_owned(), ty.caption)
             .shrink()
             .min_w(0.0)
+            .max_w(detail_max)
             .a11y_hidden(),
     }
 }
