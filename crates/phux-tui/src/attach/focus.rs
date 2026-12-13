@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(visits.trail(), [a.clone(), b.clone()]);
 
         // B closed: back from C skips it.
-        assert_eq!(visits.step(false, any), Some(c.clone()));
+        assert_eq!(visits.step(false, any), Some(c));
         assert_eq!(visits.step(true, |id| *id != b), Some(a.clone()));
 
         // Somewhere new after going back drops B and C.
