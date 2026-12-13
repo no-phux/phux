@@ -216,42 +216,45 @@ async fn native_capacity_failure_on_a_fresh_or_replacement_attach_closes() {
 /// waits for a slot instead of losing its attach; any other refusal is final.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_saturated_native_capture_is_retried_until_a_real_answer() {
+    use phux_terminal_api::native_state::NativeStateError;
     local(async {
         let (handle, _consumer_attach_rx, mut bootstrap_rx, _publication_rx) =
             native_attach_handle();
-        let terminal = handle.terminal().expect("terminal facet").clone();
+        let (Ok(terminal), Some(stream_id), Some(bootstrap_id)) = (
+            handle.terminal().cloned(),
+            StreamId::new(1),
+            BootstrapId::new(1),
+        ) else {
+            panic!("test ids");
+        };
         let wire = phux_protocol::ids::ResourceId::local(1);
         let capture = tokio::task::spawn_local(async move {
             request_full_native_checkpoint(
                 &terminal,
                 ClientId(9),
                 &wire,
-                StreamId::new(1).unwrap(),
-                BootstrapId::new(1).unwrap(),
+                stream_id,
+                bootstrap_id,
                 BootstrapLimits::default(),
             )
             .await
         });
-        for _ in 0..3 {
-            let saturated = bootstrap_rx.recv().await.expect("capture request");
-            saturated
-                .reply
-                .send(Err(
-                    phux_terminal_api::native_state::NativeStateError::Saturated,
-                ))
-                .expect("capture awaits its reply");
+        for answer in [
+            NativeStateError::Saturated,
+            NativeStateError::Saturated,
+            NativeStateError::Saturated,
+            NativeStateError::LimitExceeded,
+        ] {
+            let Some(request) = bootstrap_rx.recv().await else {
+                panic!("capture stopped asking before {answer}");
+            };
+            assert!(request.reply.send(Err(answer)).is_ok());
         }
-        let last = bootstrap_rx.recv().await.expect("retried capture request");
-        last.reply
-            .send(Err(
-                phux_terminal_api::native_state::NativeStateError::LimitExceeded,
-            ))
-            .expect("capture awaits its reply");
         assert!(matches!(
-            capture.await.expect("capture task"),
-            Err(ActorRequestFailure::Refused(
-                phux_terminal_api::native_state::NativeStateError::LimitExceeded
-            ))
+            capture.await,
+            Ok(Err(ActorRequestFailure::Refused(
+                NativeStateError::LimitExceeded
+            )))
         ));
     })
     .await;
