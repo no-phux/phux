@@ -117,10 +117,17 @@ mod tests {
         assert_eq!(out.focus, Some(t(1)), "back to the pane focused before");
         // 1, then 2, then 3: closing 3, then 2, ends on 1.
         let trail = [t(1), t(2), t(3), t(2)];
-        let out = apply_terminal_closed(&three_across(3), &t(3), &trail[..3]).unwrap();
-        assert_eq!(out.focus, Some(t(2)));
-        let out = apply_terminal_closed(&out, &t(2), &trail).unwrap();
-        assert_eq!(out.focus, Some(t(1)), "the newest pane still open");
+        let out = apply_terminal_closed(&three_across(3), &t(3), &trail[..3]);
+        assert_eq!(
+            out.as_ref().ok().and_then(|out| out.focus.clone()),
+            Some(t(2))
+        );
+        let out = out.and_then(|out| apply_terminal_closed(&out, &t(2), &trail));
+        assert_eq!(
+            out.ok().and_then(|out| out.focus),
+            Some(t(1)),
+            "the newest pane still open"
+        );
 
         // No usable history: the pane beside the closed one.
         let out = apply_terminal_closed(&three_across(3), &t(3), &[]).unwrap();
