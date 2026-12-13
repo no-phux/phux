@@ -91,6 +91,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `restore-sessions` | Session |  | Relaunch the panes a server restart ended, resuming their agents |
 | `url-picker` | Pane |  | List the links in the focused pane and copy the one you choose |
 | `copy-text` | — | `text` | Copy the given text to the clipboard |
+| `answer-pick` | — | `resource` (the pane), `id` (the pick's ask id), `text?` (omitted cancels) | Answer a `phux pick` in a pane: type the choice and Enter, or Escape |
 | `popup` | Pane | `command?` (bare opens an interactive prompt); `cwd?` | Run a command in a floating pane that closes when it succeeds |
 | `last-session` | Session |  | Switch back to the previous session |
 | `next-session` | Session |  | Switch to the next session by name |
@@ -121,6 +122,7 @@ Why the dash rows have no palette entry:
 - `scroll-half-page-down` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-top` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-bottom` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
+- `answer-pick` — it is what a row of the `phux pick` picker does.
 - `copy-text` — it is what a row of the link picker does; on its own it has no text to copy.
 - `command-palette` — it is an entry alias for the finder, so listing it inside the finder would recurse.
 - `show-help` — it is an entry alias for the same finder as `command-palette`, so listing it would duplicate that surface.

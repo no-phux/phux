@@ -116,6 +116,13 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
     send_directory_request(effects.list_directory, conn, ctx.pending_directory).await?;
     send_path_query(effects.query_path, conn, ctx.pending_path).await?;
     send_path_insert(effects.insert_path, out, conn, ctx).await?;
+    if let Some((target, events)) = effects.type_input
+        && conn.can_route_terminal(&target)
+    {
+        for event in events {
+            conn.send(&event.into_frame(target.clone())).await?;
+        }
+    }
     send_kill_frames(
         effects.kill_frames,
         effects.expected_closes,

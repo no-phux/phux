@@ -63,6 +63,8 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) list_directory: Option<(PendingDirectory, FrameKind)>,
     pub(in crate::attach) query_path: Option<(crate::attach::path_picker::PendingPath, FrameKind)>,
     pub(in crate::attach) insert_path: Option<(ResourceId, String)>,
+    /// Input to type into one pane, in order: a `phux pick` answer.
+    pub(in crate::attach) type_input: Option<(ResourceId, Vec<phux_protocol::input::InputEvent>)>,
     /// `KILL_RESOURCE` commands, one per targeted Terminal, sent in order.
     pub(in crate::attach) kill_frames: Vec<FrameKind>,
     /// `(request_id, Terminal)` per kill, parked in `pending_kills` so a

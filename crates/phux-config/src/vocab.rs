@@ -86,6 +86,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "restore-sessions",
     "url-picker",
     "copy-text",
+    "answer-pick",
     "popup",
     "last-session",
     "next-session",

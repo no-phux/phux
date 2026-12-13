@@ -298,6 +298,8 @@ pub(super) struct SessionLoop {
     input_events: Vec<phux_protocol::input::InputEvent>,
     /// What the Lua thread asked of this client and is waiting on.
     lua: lua::LuaState,
+    /// The `phux pick` offered as a picker.
+    pick_ask: crate::attach::pick_ask::PickAsks,
     /// Private portable invocation state, retired with this attach incarnation.
     plugin_sessions: crate::attach::plugin_session::Sessions,
     /// Terminal resize notifications.

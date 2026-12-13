@@ -1,14 +1,16 @@
 //! `phux pick`: a chooser for scripts. The list is drawn on the calling
 //! terminal, and inside a phux pane the `phux-ask` title sentinel
-//! offers the same items as an ask, so a client's question card can answer
-//! it. Either way the answer is a line typed into this terminal, so there is
-//! one reader and no new wire message.
+//! offers the same items as an ask, so a client's question card (or the
+//! TUI's filtering picker) can answer it. Either way the answer is a line
+//! typed into this terminal, or Escape, so there is one reader and no new
+//! wire message.
 
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 
+use phux_client_core::ask::PICK_ID_PREFIX;
 use rustix::termios::{self, LocalModes, OptionalActions};
 
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
@@ -194,7 +196,8 @@ pub(crate) fn run(args: crate::commands::PickArgs) -> ExitCode {
     };
     let in_pane =
         std::env::var_os(crate::environment::TERMINAL_ID_ENV).is_some_and(|v| !v.is_empty());
-    let ask = in_pane.then(|| ask_title(&format!("pick-{}", std::process::id()), &prompt, &items));
+    let id = format!("{PICK_ID_PREFIX}{}", std::process::id());
+    let ask = in_pane.then(|| ask_title(&id, &prompt, &items));
     match pick_on(&mut tty, &prompt, &items, ask.as_deref()) {
         Ok(Step::Picked(item)) => {
             outln!("{item}");
