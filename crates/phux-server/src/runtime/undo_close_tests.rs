@@ -109,3 +109,37 @@ fn hold_then_reopen_round_trips_the_layout() {
         "nothing is left to reopen"
     );
 }
+
+/// Closing a terminal that is already held (a second Close on a tab whose
+/// layout edit hasn't landed yet, or one of its panes) leaves it with its
+/// first close. Undo then puts the whole tab back, and no timer is left
+/// to end it a minute later.
+#[test]
+fn closing_a_held_terminal_again_keeps_undo_whole() -> Result<(), String> {
+    let mut state = ServerState::new();
+    let (session, first) = state.seed_session("main");
+    let second = state.add_pane_to_session(session).ok_or("second pane")?;
+    let session = state.registry().session_key(session).ok_or("session key")?;
+    let first = state.idspace.intern_resource(first);
+    let second = state.idspace.intern_resource(second);
+    let layout = |s: &ServerState| super::arrangement(s, session).map(|a| a.groups);
+    let before = layout(&state);
+
+    let tab = [first.clone(), second];
+    hold(&mut state, &tab, false).map_err(|e| format!("{e:?}"))?;
+    let again = hold(&mut state, std::slice::from_ref(&first), false);
+    assert_eq!(
+        again.map_err(|e| format!("{e:?}"))?,
+        None,
+        "nothing new held"
+    );
+
+    let shown = reopen(&mut state, std::slice::from_ref(&first));
+    assert_eq!(shown.map_err(|e| format!("{e:?}"))?, first);
+    assert_eq!(layout(&state), before, "the whole tab is back");
+    assert!(
+        reopen(&mut state, &[]).is_err(),
+        "no close is left whose timer could end it"
+    );
+    Ok(())
+}
