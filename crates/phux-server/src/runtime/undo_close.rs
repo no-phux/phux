@@ -57,7 +57,8 @@ pub(crate) fn handle_hold(
         return close_now(state, ids, end_session);
     }
     let seq = match state.with_mut(|s| hold(s, ids, end_session)) {
-        Ok(seq) => seq,
+        Ok(Some(seq)) => seq,
+        Ok(None) => return CommandResult::Ok,
         Err(refused) => return refused,
     };
     let grace = Duration::from_millis(u64::from(grace_ms)).min(MAX_GRACE);
@@ -97,12 +98,15 @@ fn expire(state: &SharedState, seq: u64) {
     let _ = close_now(state, &held.wire, held.end_session);
 }
 
+/// The new close's sequence number; `None` when every terminal it names is
+/// already held, which adds nothing.
 fn hold(
     s: &mut ServerState,
     ids: &[WireResourceId],
     end_session: bool,
-) -> Result<u64, CommandResult> {
+) -> Result<Option<u64>, CommandResult> {
     let mut keys = Vec::with_capacity(ids.len());
+    let mut wires = Vec::with_capacity(ids.len());
     let mut session = None;
     for wire in ids {
         let key = (s.idspace.resource_from_wire(wire))
@@ -115,6 +119,7 @@ fn hold(
         }
         session = owner;
         keys.push(key);
+        wires.push(wire.clone());
     }
     let Some(session) = session else {
         return Err(invalid("nothing to close"));
@@ -136,21 +141,31 @@ fn hold(
         before
     };
     let held = s.held_closes_mut();
-    for close in &mut held.closes {
-        close.keys.retain(|key| !keys.contains(key));
+    // A terminal already held stays with its first close: that close's
+    // layout still shows it and its timer is the one a reopen cancels.
+    // Moved to a later close (a second tap on Close, a pane of a closed
+    // tab), Undo would reopen it from a layout it was already gone from,
+    // and the first close's timer would still end it.
+    let fresh = |key: &ResourceKey| !held.closes.iter().any(|c| c.keys.contains(key));
+    let (wire, keys): (Vec<_>, Vec<_>) = wires
+        .into_iter()
+        .zip(keys)
+        .filter(|(_, key)| fresh(key))
+        .unzip();
+    if keys.is_empty() {
+        return Ok(None);
     }
-    held.closes.retain(|close| !close.keys.is_empty());
     held.next += 1;
     let seq = held.next;
     held.closes.push(HeldClose {
         seq,
-        wire: ids.to_vec(),
+        wire,
         keys,
         session,
         before,
         end_session,
     });
-    Ok(seq)
+    Ok(Some(seq))
 }
 
 fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId, CommandResult> {
