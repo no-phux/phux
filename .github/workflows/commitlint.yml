@@ -1,4 +1,5 @@
-# commitlint — the PR gate for the conventional-commit contract.
+# commitlint — the PR gate for the conventional-commit contract, and for
+# PRs that silently undo a change already on main (stale-revert, last step).
 #
 # Lints every authored (non-merge) commit in the PR and the PR TITLE against
 # commitlint.config.mjs (config-conventional, tuned there). Both surfaces
@@ -81,3 +82,16 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "$PR_TITLE" | npx commitlint --verbose
+
+      # A branch carrying stale copies of files puts another PR's change back
+      # without anyone seeing it (#3334 undid #3301, #3338 undid #3332). The
+      # title and body can waive a deliberate revert: docs/ci.md#stale-reverts.
+      # Here, not in ci.yml: this job is required and reruns on `edited`.
+      - uses: ./.github/actions/setup-bun
+      - name: Refuse a stale revert
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun tools/main.ts stale-revert-check --base "$BASE_SHA" --head "$HEAD_SHA"

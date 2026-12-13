@@ -5,6 +5,7 @@ import { fileTokensCheck, mergeBase } from "./file-tokens.ts";
 import { lintDebt } from "./lint-debt.ts";
 import { mainRed } from "./main-red.ts";
 import { npmAuditGate } from "./npm-audit-gate.ts";
+import { staleRevertCheck } from "./stale-revert.ts";
 
 const text = { type: "string" } as const;
 
@@ -61,6 +62,21 @@ export const commands: Record<string, Command> = {
     run(args) {
       if (args.length === 0) throw new UsageError("expected npm audit arguments");
       return npmAuditGate(args);
+    },
+  },
+  "stale-revert-check": {
+    summary: "Refuse a PR whose diff puts back lines a commit already on main had changed.",
+    usage: "[--base REF] [--head REV]",
+    help: "Compares HEAD (or --head) with its merge base on origin/main (or --base). PR_TITLE and PR_BODY from the environment may waive a deliberate revert (docs/ci.md#stale-reverts).",
+    run(args) {
+      const { values } = parseArgs({ args, options: { base: text, head: text } });
+      const prText = `${process.env.PR_TITLE ?? ""}\n${process.env.PR_BODY ?? ""}`;
+      return staleRevertCheck(
+        process.cwd(),
+        values.base ?? "origin/main",
+        values.head ?? "HEAD",
+        prText,
+      );
     },
   },
 };
