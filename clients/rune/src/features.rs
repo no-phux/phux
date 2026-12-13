@@ -197,6 +197,13 @@ pub(crate) trait Feature {
         false
     }
 
+    /// Yield a focused feature field to phone navigation, cancelling only its
+    /// transient composition. False leaves the field and its owner untouched.
+    /// The shell calls this only while `Modal::FeatureField` is foreground.
+    fn admit_phone_navigation(&self, _desk: &mut Desk) -> bool {
+        false
+    }
+
     fn native_field_identity(&self, _owner: &NativeFieldOwner) -> String {
         String::new()
     }
@@ -347,6 +354,11 @@ pub(crate) fn native_field_active(desk: &Desk, connection: &str) -> Option<Nativ
 
 pub(crate) fn native_field_focused(desk: &Desk) -> bool {
     ALL.iter().any(|feature| feature.native_field_focused(desk))
+}
+
+pub(crate) fn admit_phone_navigation(desk: &mut Desk) -> bool {
+    ALL.iter()
+        .any(|feature| feature.admit_phone_navigation(desk))
 }
 
 pub(crate) fn native_field_blur(desk: &mut Desk) {

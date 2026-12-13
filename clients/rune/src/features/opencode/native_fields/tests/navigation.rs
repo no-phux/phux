@@ -14,9 +14,7 @@ fn focus_prompt(rt: &mut Runtime<Desk>) {
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(rt.clock + 0.02);
     assert!(feature_field_focused(&rt.state));
-    assert!(crate::features::opencode::prompt_navigation_allowed(
-        &rt.state
-    ));
+    assert!(prompt_navigation_allowed(&rt.state));
 }
 
 #[test]
@@ -233,9 +231,7 @@ fn permission_and_custom_question_docks_never_obtain_the_prompt_exception() {
     });
     rt.frame(rt.clock + 0.02);
     assert!(crate::features::opencode::owns_keys(&rt.state));
-    assert!(!crate::features::opencode::prompt_navigation_allowed(
-        &rt.state
-    ));
+    assert!(!prompt_navigation_allowed(&rt.state));
     assert!(crate::mobile::press(&mut rt, "phone-back"));
     rt.frame(rt.clock + 0.02);
     assert_eq!(rt.state.phone_page(), None);
@@ -250,9 +246,7 @@ fn permission_and_custom_question_docks_never_obtain_the_prompt_exception() {
     rt.frame(rt.clock + 0.02);
     assert!(rt.state.dock().typed["frm_nav/note"].focused);
     assert!(crate::features::opencode::owns_keys(&rt.state));
-    assert!(!crate::features::opencode::prompt_navigation_allowed(
-        &rt.state
-    ));
+    assert!(!prompt_navigation_allowed(&rt.state));
     assert!(crate::mobile::press(&mut rt, "phone-back"));
     rt.frame(rt.clock + 0.02);
     assert_eq!(rt.state.phone_page(), None);
@@ -297,9 +291,7 @@ fn acp_takeover_does_not_obtain_the_prompt_exception() {
     });
     rt.frame(rt.clock + 0.03);
     assert!(crate::features::opencode::owns_keys(&rt.state));
-    assert!(!crate::features::opencode::prompt_navigation_allowed(
-        &rt.state
-    ));
+    assert!(!prompt_navigation_allowed(&rt.state));
 
     assert!(crate::mobile::press(&mut rt, "phone-back"));
     rt.frame(rt.clock + 0.02);
@@ -325,9 +317,7 @@ fn unqualified_feature_field_is_not_admitted_as_the_prompt() {
     rt.frame(rt.clock + 0.02);
     assert!(!feature_field_focused(&rt.state));
     assert!(crate::features::opencode::owns_keys(&rt.state));
-    assert!(!crate::features::opencode::prompt_navigation_allowed(
-        &rt.state
-    ));
+    assert!(!prompt_navigation_allowed(&rt.state));
     assert_eq!(bridge.snapshot(&rt).kind, "none");
 
     assert!(crate::mobile::press(&mut rt, "phone-back"));
@@ -355,9 +345,7 @@ fn read_only_front_falls_back_to_the_normal_none_navigation_path() {
     });
     rt.frame(rt.clock + 0.03);
     assert!(!feature_field_focused(&rt.state));
-    assert!(!crate::features::opencode::prompt_navigation_allowed(
-        &rt.state
-    ));
+    assert!(!prompt_navigation_allowed(&rt.state));
 
     assert!(crate::mobile::press(&mut rt, "phone-back"));
     rt.frame(rt.clock + 0.02);

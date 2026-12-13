@@ -67,7 +67,7 @@ pub(crate) use launch::{
 #[cfg(feature = "opencode-view")]
 pub(crate) use lifecycle::{before_poll, shutdown};
 #[cfg(feature = "opencode-view")]
-pub(crate) use native_fields::{NativeField, cancel_prompt_composition, prompt_navigation_allowed};
+pub(crate) use native_fields::NativeField;
 #[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;
 #[cfg(feature = "opencode-view")]
@@ -77,9 +77,8 @@ pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
-    NativeField, OpenCode, before_poll, cancel_prompt_composition, command_result, key,
-    launch_action, launch_items, launch_run, listen, overlays, owns_keys, pane, poll,
-    prompt_navigation_allowed, shows, shutdown,
+    NativeField, OpenCode, before_poll, command_result, key, launch_action, launch_items,
+    launch_run, listen, overlays, owns_keys, pane, poll, shows, shutdown,
 };
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
@@ -193,6 +192,15 @@ impl crate::features::Feature for Hooks {
     #[cfg(feature = "opencode-view")]
     fn native_field_focused(&self, desk: &Desk) -> bool {
         native_fields::focused(desk)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn admit_phone_navigation(&self, desk: &mut Desk) -> bool {
+        if !native_fields::prompt_navigation_allowed(desk) {
+            return false;
+        }
+        native_fields::cancel_prompt_composition(desk);
+        true
     }
 
     #[cfg(feature = "opencode-view")]
