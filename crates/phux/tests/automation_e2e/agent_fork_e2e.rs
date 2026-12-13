@@ -1,7 +1,8 @@
 //! `phux agent fork`: the fork runs the template's `fork_args` with the
 //! stored session id beside the original, which keeps running, or in a new
-//! tab when the original is not in the shown layout; an agent without
-//! `fork_args` is refused and no pane appears.
+//! tab when the original is not in the shown layout; with `fresh_args` the
+//! fork gets its own id and resume record; an agent without `fork_args` is
+//! refused and no pane appears.
 
 use std::path::{Path, PathBuf};
 
@@ -41,7 +42,8 @@ fn write_plugin(root: &Path) -> PathBuf {
     for (id, fork) in [
         (
             "forking",
-            r#"fork_args = ["--fork", "${PHUX_AGENT_SESSION_ID}"]"#,
+            r#"fork_args = ["--fork", "${PHUX_AGENT_SESSION_ID}"]
+fresh_args = ["--session-id", "${PHUX_AGENT_SESSION_ID}"]"#,
         ),
         ("plain", ""),
     ] {
@@ -117,6 +119,20 @@ fn a_fork_starts_beside_the_original_and_an_unforkable_agent_is_refused() {
     assert_eq!(forked["parent"], original.as_str(), "{forked}");
     painted(&server, &xdg, &fork, "FAKE_AGENT_ARGS=--fork thread-42");
     painted(&server, &xdg, &fork, &format!("FAKE_AGENT_CWD={work}"));
+    // The fork runs under an id phux minted and stamped on its pane, so
+    // forking the fork (or resuming it after a restart) names that id, not
+    // the original's.
+    let argv = forked["argv"].as_array().expect("argv");
+    let own = argv.last().and_then(Value::as_str).expect("the fork's id");
+    assert_eq!(argv[argv.len() - 2], "--session-id", "{forked}");
+    assert_ne!(own, "thread-42");
+    let refork = phux(&server, &xdg, &["agent", "fork", &fork, "--tab", "--json"]).json();
+    painted(
+        &server,
+        &xdg,
+        &format!("@{}", refork["terminal_id"]),
+        &format!("FAKE_AGENT_ARGS=--fork {own} --session-id"),
+    );
     let listed = terminals(&server, &xdg);
     let entry = |pane: &str| listed.iter().find(|r| r["id"] == pane).cloned();
     assert_eq!(

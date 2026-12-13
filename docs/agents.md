@@ -180,7 +180,9 @@ tab, which is also where it goes when the pane is not in the shown layout),
 in the same directory, as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and that phux
-knows the session id of; others are refused and no pane opens.
+knows the session id of; others are refused and no pane opens. A Claude
+Code or pi fork resumes into its own conversation after a server restart; a
+Codex fork does not, because Codex picks the new id and does not report it.
 
 The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
 fleet summary of other agents' names, folders and states to the

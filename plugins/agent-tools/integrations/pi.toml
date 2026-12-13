@@ -29,7 +29,8 @@ native_env = "PHUX_PI_SESSION_ID"
 restore = "external-cli"
 resume_args = ["--session", "${PHUX_AGENT_SESSION_ID}"]
 fresh_args = ["--session-id", "${PHUX_AGENT_SESSION_ID}"]
-# `--fork <path|id>` copies that session into a new one.
+# `--fork <path|id>` copies that session into a new one; `phux agent fork`
+# appends `fresh_args` so the copy gets an id phux knows and can resume.
 fork_args = ["--fork", "${PHUX_AGENT_SESSION_ID}"]
 
 [agent_identity]
