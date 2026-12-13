@@ -70,7 +70,7 @@ fn block(source: &str, signature: &str) -> String {
             '}' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    return source[start..start + offset + 1].to_owned();
+                    return source[start..=start + offset].to_owned();
                 }
             }
             _ => {}
