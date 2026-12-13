@@ -4,6 +4,8 @@
 //! (`/api/provider`, `/api/model`, `/api/agent`, `/api/config`, each with
 //! `location[directory]`).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use opencode_kit::client::Server;
@@ -44,36 +46,65 @@ fn list(reply: Value) -> Option<Value> {
     list.is_array().then_some(list)
 }
 
-/// Read `server`'s catalog for `directory`. Blocks: off the window's
+/// Read `server`'s catalog for `directory` concurrently across its four
+/// endpoints, stopping early if `cancelled` flips. Blocks: off the window's
 /// thread only.
-pub(in crate::features::opencode) fn read(server: &Server, directory: &str) -> Catalog {
-    let q = location_query(Some(directory));
-    // A server that is still starting answers 503 for a moment.
-    let get = |path: &str| server.get_ready(&format!("{path}{q}")).ok();
-    Catalog {
-        directory: directory.to_owned(),
-        providers: get("/api/provider").and_then(list),
-        models: get("/api/model").and_then(list),
-        agents: get("/api/agent").and_then(list),
-        // `load_config` reads the whole reply.
-        config: get("/api/config"),
+pub(in crate::features::opencode) fn read_cancellable(
+    server: &Server,
+    directory: &str,
+    cancelled: &AtomicBool,
+) -> Catalog {
+    if cancelled.load(Ordering::Relaxed) {
+        return Catalog {
+            directory: directory.to_owned(),
+            ..Catalog::default()
+        };
     }
+    let q = location_query(Some(directory));
+    let get = |path: &str| {
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        server.get_ready(&format!("{path}{q}")).ok()
+    };
+    std::thread::scope(|scope| {
+        let providers = scope.spawn(|| get("/api/provider").and_then(list));
+        let models = scope.spawn(|| get("/api/model").and_then(list));
+        let agents = scope.spawn(|| get("/api/agent").and_then(list));
+        let config = get("/api/config");
+        Catalog {
+            directory: directory.to_owned(),
+            providers: providers.join().ok().flatten(),
+            models: models.join().ok().flatten(),
+            agents: agents.join().ok().flatten(),
+            // `load_config` reads the whole reply.
+            config,
+        }
+    })
+}
+
+#[cfg(test)]
+pub(in crate::features::opencode) fn read(server: &Server, directory: &str) -> Catalog {
+    read_cancellable(server, directory, &AtomicBool::new(false))
 }
 
 /// Read `server`'s catalog for `directory` on a thread, sending it on
-/// `to` and waking the window when it lands. False when no thread could
-/// start.
+/// `to` and waking the window when it lands (unless `cancelled` flipped).
+/// False when no thread could start.
 pub(in crate::features::opencode) fn spawn(
     server: Server,
     directory: String,
     to: Sender<Catalog>,
     wake: rune::Waker,
+    cancelled: Arc<AtomicBool>,
 ) -> bool {
     std::thread::Builder::new()
         .name("opencode-catalog".to_owned())
         .spawn(move || {
-            let _ = to.send(read(&server, &directory));
-            wake();
+            let catalog = read_cancellable(&server, &directory, &cancelled);
+            if !cancelled.load(Ordering::Relaxed) && to.send(catalog).is_ok() {
+                wake();
+            }
         })
         .is_ok()
 }

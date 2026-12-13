@@ -25,7 +25,9 @@ fn with_files(rt: &mut Runtime<Desk>, id: &str) {
         ],
     });
     let message = parse_message(&message).expect("a user message");
-    rt.update(|d, _| d.features.opencode.merge(NATIVE.to_owned(), vec![message]));
+    rt.update(|d, _| {
+        let _ = d.features.opencode.merge(NATIVE.to_owned(), vec![message]);
+    });
 }
 
 /// Whether the prompt's image is decoded and ready to draw.

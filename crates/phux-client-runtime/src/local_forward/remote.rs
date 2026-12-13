@@ -30,6 +30,16 @@ impl Remote {
         }
     }
 
+    /// `port` on one specific host the server resolves/admits (for example
+    /// `127.0.0.1`, `::1`, or `localhost`).
+    #[must_use]
+    pub fn loopback_host(host: impl Into<String>, port: u16) -> Self {
+        Self {
+            host: host.into(),
+            port,
+        }
+    }
+
     /// How a forward to the Unix socket at `path` on the server is listed.
     #[must_use]
     pub fn unix(path: impl Into<String>) -> Self {

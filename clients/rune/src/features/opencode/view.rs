@@ -2,29 +2,23 @@
 //! sessions each poll, and the pane itself: the timeline, and under it the
 //! composer or a dock when the pane in front may write (`compose`).
 
-use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use opencode_kit::client::Incoming;
-use phux_client_runtime::Client;
-use phux_client_runtime::control::EndpointError;
 use phux_config_core::labs::OPENCODE_TIMELINE;
-use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointRefusalCode, loopback_http};
 use phux_protocol::ids::ResourceId;
 use rune::{Cx, El, KeyEvent, Tx, Waker, col, el, row, text};
 use rune_kit::ButtonVariant;
 use session_view::TimelineHost;
 
 use super::compose;
-use super::live::{Seen, Stream, Target, credential};
-use super::state::OpenCode;
+use super::live::{Seen, Stream};
 use super::theme;
 use super::why::Why;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Size, button, delay, empty_state};
 
+mod connect;
 mod phone;
 
 /// OpenCode's id for the session the resource `id` is, when this window
@@ -105,15 +99,27 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
         return changed;
     }
     let now = Instant::now();
+    let attached = desk.connection.status == phux_client_runtime::control::Status::Attached;
+    let recovered = attached && !desk.features.opencode.was_attached;
+    desk.features.opencode.was_attached = attached;
+    if recovered {
+        changed |= desk.features.opencode.live.expedite_transport(now);
+    }
     // A launch that has not listed its agent yet has no pane, so it must be
     // paced before the empty-panes return below, on the first launch too.
     changed |= super::launch::poll(desk, now, tx);
     let panes = on_screen(desk);
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
+    let (receipts, retiring_sessions) = oc.live.drain_retiring_receipts(&panes);
+    changed |= oc.fold_retiring_receipts(receipts);
+    oc.mark_gapped(&retiring_sessions);
     changed |= oc.live.show(&panes, now);
-    if panes.is_empty() && oc.active.is_none() && oc.sessions.is_empty() {
-        return changed | oc.compose.recover_lost_receipts(&oc.live);
+    if panes.is_empty() {
+        let cleared = oc.active.take().is_some() | oc.front.take().is_some();
+        let recovered_receipts = oc.compose.recover_lost_receipts(&oc.live);
+        let closed_picker = compose::pick::close_stray(desk, false);
+        return changed | cleared | recovered_receipts | closed_picker;
     }
     let active = panes.first().map(|(_, native)| native.clone());
     // The keyboard's pane, when it draws a timeline: the one that writes.
@@ -131,9 +137,10 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     oc.now_ms = wall_ms();
     // A fresh endpoint answer can replace a connection. Apply any write
     // receipts it has already supplied before dropping its inbox.
-    changed |= drain(&mut desk.features.opencode, now);
-    changed |= ask(desk, client.as_ref(), now);
-    changed |= settle(desk, now);
+    changed |= connect::drain(&mut desk.features.opencode, now);
+    changed |= desk.features.opencode.live.due_reads(now);
+    changed |= connect::ask(desk, client.as_ref(), now);
+    changed |= connect::settle(desk, now);
     changed |= compose::sync(desk, tx);
     let oc = &mut desk.features.opencode;
     changed |= oc.compose.recover_lost_receipts(&oc.live);
@@ -143,126 +150,6 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     changed | session_view::poll(desk, clock, tx)
 }
 
-fn drain(oc: &mut OpenCode, now: Instant) -> bool {
-    let mut changed = false;
-    for (heard, on, generation) in oc.live.drain(now) {
-        changed |= fold(oc, heard, &on, generation);
-    }
-    changed
-}
-
-/// Send each ask that is due to the phux server; each answer comes back
-/// on a worker and wakes the window. Nothing is sent to a server that
-/// doesn't advertise the request or whose source is not qualified.
-fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) -> bool {
-    if !desk.opencode_source_qualified() {
-        return false;
-    }
-    let oc = &mut desk.features.opencode;
-    let asks = oc.live.due(now);
-    let changed = !asks.is_empty();
-    for (id, number) in asks {
-        let Some(client) = client else {
-            oc.live.stop(&id, Why::NotConnected, now);
-            continue;
-        };
-        let answer = oc.live.answerer(id.clone(), number);
-        let call = client.with_control(|control| control.agent_session_endpoint(id.clone()));
-        let call = match call {
-            Ok(call) => call,
-            Err(error) => {
-                answer(Err(error));
-                continue;
-            }
-        };
-        let waker = oc.waker.clone();
-        let asked = std::thread::Builder::new()
-            .name("opencode-endpoint".to_owned())
-            .spawn(move || {
-                answer(pollster::block_on(call));
-                if let Some(waker) = waker {
-                    waker();
-                }
-            });
-        if asked.is_err() {
-            // No thread to wait on: ask again after the backoff.
-            oc.live.stop(&id, Why::NotConnected, now);
-        }
-    }
-    changed
-}
-
-/// Connect to each answer that came in, or stop its pane with why not.
-/// True when one came in.
-fn settle(desk: &mut Desk, now: Instant) -> bool {
-    let answers = desk.features.opencode.live.answers();
-    let heard = !answers.is_empty();
-    for answer in answers {
-        let target = target(desk, answer.result);
-        let oc = &mut desk.features.opencode;
-        match target {
-            Ok(target) => {
-                let waker = oc.waker.clone();
-                oc.live.connect(&answer.id, target, waker.as_ref());
-            }
-            Err(why) => oc.live.stop(&answer.id, why, now),
-        }
-    }
-    heard
-}
-
-/// Where this window reaches the endpoint in `result`: its loopback URL
-/// when the server is this machine, else a forward of its port here.
-fn target(desk: &mut Desk, result: Result<EndpointAnswer, EndpointError>) -> Result<Target, Why> {
-    let endpoint = match result.map_err(|error| Why::from_error(&error))? {
-        EndpointAnswer::Endpoint(endpoint) => endpoint,
-        EndpointAnswer::Refused(refusal) => return Err(Why::Refused(refusal.code)),
-    };
-    // The server checked; a window that connects to it checks again.
-    let Some((url, port)) = loopback_http(&endpoint.url).filter(|(_, p)| *p == endpoint.port)
-    else {
-        return Err(Why::Refused(EndpointRefusalCode::NotLoopback));
-    };
-    let secret = credential(endpoint.auth)?;
-    let remote = desk.machines.current.is_some();
-    let url = if remote {
-        let here = desk.forward_loopback(port).map_err(Why::Forward)?;
-        format!("http://{here}")
-    } else {
-        url
-    };
-    Ok(Target {
-        url,
-        secret,
-        remote,
-    })
-}
-
-fn fold(oc: &mut OpenCode, heard: Incoming, on: &HashSet<String>, generation: u64) -> bool {
-    let sessions = &oc.sessions;
-    let busy = |id: &str| sessions.get(id).is_some_and(|s| s.transcript.busy());
-    let wrote = oc.compose.hear(&heard, generation, busy);
-    wrote
-        | match heard {
-            Incoming::Messages { session, messages } => {
-                oc.merge(session, messages);
-                true
-            }
-            Incoming::Info(info) => {
-                let renamed = oc.titles.get(&info.id) != Some(&info.title);
-                oc.titles.insert(info.id, info.title);
-                renamed
-            }
-            Incoming::Event { ty, data } => oc.apply(&ty, &data, on),
-            Incoming::Opened
-            | Incoming::Reconnected
-            | Incoming::StreamDown(_)
-            | Incoming::Unanswered(_)
-            | Incoming::Failed(_) => true,
-            _ => false,
-        }
-}
-
 /// What the pane of `id` draws, when it draws a timeline: the transcript
 /// once there is one, else what the connection is waiting on. A timeline
 /// that stops being live keeps its transcript and says why above it.
@@ -270,9 +157,12 @@ pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
     let native = drawn(desk, id)?;
     let oc = &desk.features.opencode;
     let seen = oc.live.seen(id).unwrap_or(Seen::Looking);
-    let held = oc.sessions.contains_key(native);
+    let held = oc.sessions.contains_key(native) && oc.live.may_show_cached(id, native);
     Some(match seen {
         Seen::Open(_) => timeline(desk, id, native, seen, t),
+        Seen::Stopped(why @ (Why::Denied | Why::Satellite(_))) => {
+            quiet(desk, id, &why.sentence(desk.machines.label()), t)
+        }
         Seen::Looking | Seen::Stopped(_) if held => timeline(desk, id, native, seen, t),
         Seen::Looking => looking(desk, id, t),
         Seen::Stopped(why) => quiet(desk, id, &why.sentence(desk.machines.label()), t),

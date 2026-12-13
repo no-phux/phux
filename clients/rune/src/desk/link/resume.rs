@@ -54,6 +54,7 @@ impl Desk {
             Resume::Redial => client.resync(),
             Resume::Probe => client.network_path_changed(),
         }
+        self.features.opencode.expedite_transport();
     }
 
     /// A key went into the connection. One that died quietly still reads as

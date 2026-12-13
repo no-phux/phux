@@ -28,6 +28,7 @@ pub(super) fn timeline(
                 .is_none_or(|row| row.label != *title)
         });
     let writes = compose::writable(desk, id);
+    let held = desk.transcript(native).is_some();
     let header = row()
         .key("opencode-phone-header")
         .w_full()
@@ -46,7 +47,7 @@ pub(super) fn timeline(
                         .min_w(0.0)
                         .truncate()
                 }))
-                .child(status(&connection(seen, writes), t)),
+                .child(status(&connection(seen, writes, held), t)),
         )
         .children(open_terminal(desk, id, Size::SMALL, t));
     session_view::diagram::prepare(desk);
@@ -71,14 +72,15 @@ pub(super) fn timeline(
         .children(writes.then(|| phone_dock(desk, id, p, t)).flatten())
 }
 
-fn connection(seen: Seen<'_>, writes: bool) -> String {
+fn connection(seen: Seen<'_>, writes: bool, held: bool) -> String {
     let state = match seen {
-        Seen::Open(Stream::Connecting) => "Connecting…",
+        Seen::Looking if held => "Reconnecting…",
+        Seen::Looking | Seen::Open(Stream::Connecting) => "Connecting…",
         Seen::Open(Stream::Live) => "Live",
-        Seen::Open(Stream::Down) | Seen::Looking => "Reconnecting…",
+        Seen::Open(Stream::Down) => "Reconnecting…",
         Seen::Stopped(_) => "Not connected",
     };
-    if writes {
+    if writes || matches!(seen, Seen::Looking) {
         state.to_owned()
     } else {
         format!("Read-only · {state}")

@@ -30,12 +30,14 @@ use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointAuth, EndpointSecret
 use phux_protocol::ids::ResourceId;
 use rune::Waker;
 
+#[cfg(test)]
 use self::catalog::Catalog;
-use self::conn::{Conn, Stop, open};
+use self::conn::{Conn, open};
 use super::why::Why;
 
 pub(super) mod catalog;
 mod conn;
+mod drain;
 mod retire;
 #[cfg(test)]
 mod tests;
@@ -162,6 +164,7 @@ pub(super) fn credential(auth: EndpointAuth) -> Result<Option<EndpointSecret>, W
 }
 
 /// Every shown pane's connection to its OpenCode server.
+#[derive(Default)]
 pub(crate) struct Live {
     /// The phux client the answers came through; another one starts over.
     client: Option<Weak<Client>>,
@@ -170,28 +173,17 @@ pub(crate) struct Live {
     panes: HashMap<ResourceId, Pane>,
     /// Open connections, by the URL they reach from here.
     conns: HashMap<String, Conn>,
-    answers: (Sender<Answer>, Receiver<Answer>),
-    /// Each ask's number, so an answer for a pane since hidden, or for an
-    /// earlier client, is dropped.
-    asks: HashMap<ResourceId, u64>,
+    /// Per-pane ask slots (`ask_id`, sender, receiver). Removing one pane
+    /// immediately drops its receiver and zeroizes any queued credential even
+    /// while another pane still awaits its own answer.
+    asks: HashMap<ResourceId, (u64, Sender<Answer>, Receiver<Answer>)>,
+    /// `(resource_id, native_id)` pairs that received a real authorized
+    /// endpoint on this Phux connection, so cached transcripts never leak to
+    /// unauthorized or satellite panes that happen to share a native id.
+    ever_authorized: HashSet<(ResourceId, String)>,
     next_ask: u64,
     /// Monotonic local generation per opened `Conn`.
     next_conn: u64,
-}
-
-impl Default for Live {
-    fn default() -> Self {
-        Self {
-            client: None,
-            server: None,
-            panes: HashMap::new(),
-            conns: HashMap::new(),
-            answers: channel(),
-            asks: HashMap::new(),
-            next_ask: 0,
-            next_conn: 0,
-        }
-    }
 }
 
 impl std::fmt::Debug for Live {
@@ -216,12 +208,16 @@ impl Live {
     }
 
     /// The panes on screen are `shown` (each resource and its OpenCode
-    /// session): a new one is asked for now, and one no longer shown drops,
-    /// with any connection no pane uses.
+    /// session): a new one is asked for now, a resource whose native session
+    /// changed is re-bound, and one no longer shown drops with any unused
+    /// connection.
     pub(super) fn show(&mut self, shown: &[(ResourceId, String)], now: Instant) -> bool {
         let before = self.panes.len();
-        self.panes
-            .retain(|id, _| shown.iter().any(|(on, _)| on == id));
+        self.panes.retain(|id, pane| {
+            shown
+                .iter()
+                .any(|(on, native)| on == id && native == &pane.native)
+        });
         let mut changed = self.panes.len() != before;
         for (id, native) in shown {
             if self.panes.contains_key(id) {
@@ -240,13 +236,7 @@ impl Live {
             self.panes.insert(id.clone(), pane);
             changed = true;
         }
-        let asks_before = self.asks.len();
         self.asks.retain(|id, _| self.panes.contains_key(id));
-        if asks_before > 0 && self.asks.is_empty() {
-            // No pane awaits an endpoint answer: replace the channel so any
-            // queued stale credential drops and zeroizes immediately.
-            self.answers = channel();
-        }
         self.prune();
         changed
     }
@@ -255,13 +245,16 @@ impl Live {
     fn prune(&mut self) {
         let panes = &self.panes;
         self.conns.retain(|url, conn| {
-            let follows = |pane: &Pane| pane.reach.follows(url, conn.generation);
-            Arc::make_mut(&mut conn.sessions).retain(|session| {
+            let generation = conn.generation;
+            let follows = |pane: &Pane| pane.reach.follows(url, generation);
+            let sessions = Arc::make_mut(&mut conn.sessions);
+            sessions.retain(|session| {
                 panes
                     .values()
                     .filter(|pane| follows(pane))
                     .any(|pane| &pane.native == session)
             });
+            conn.prune_session_state();
             panes.values().any(follows)
         });
     }
@@ -296,30 +289,39 @@ impl Live {
                 _ => continue,
             };
             self.next_ask += 1;
-            self.asks.insert(id.clone(), self.next_ask);
+            let (tx, rx) = channel();
+            self.asks.insert(id.clone(), (self.next_ask, tx, rx));
             asks.push((id.clone(), self.next_ask));
         }
         asks
     }
 
-    /// A sender for one ask's answer.
+    /// A sender for one ask's answer. Stale asks drop immediately without
+    /// touching any channel.
     pub(super) fn answerer(
         &self,
         id: ResourceId,
         ask: u64,
     ) -> impl FnOnce(Result<EndpointAnswer, EndpointError>) + Send + 'static {
-        let sender = self.answers.0.clone();
+        let sender = self
+            .asks
+            .get(&id)
+            .filter(|(current, _, _)| *current == ask)
+            .map(|(_, tx, _)| tx.clone());
         move |result| {
-            let _ = sender.send(Answer { id, ask, result });
+            if let Some(sender) = sender {
+                let _ = sender.send(Answer { id, ask, result });
+            }
         }
     }
 
     /// The answers that came in for panes still waiting on them.
     pub(super) fn answers(&self) -> Vec<Answer> {
-        self.answers
-            .1
-            .try_iter()
-            .filter(|answer| self.asks.get(&answer.id) == Some(&answer.ask))
+        self.asks
+            .values()
+            .flat_map(|(expected, _, rx)| {
+                rx.try_iter().filter(move |answer| answer.ask == *expected)
+            })
             .collect()
     }
 
@@ -354,14 +356,14 @@ impl Live {
         let waker = waker.cloned().unwrap_or_else(|| Arc::new(|| {}));
         let native = pane.native.clone();
         let url = target.url.clone();
-        pane.tries = 0;
         pane.reach = Reach::Open { url: url.clone() };
+        self.ever_authorized.insert((id.clone(), native.clone()));
         let kept = self
             .conns
             .get(&url)
             .is_some_and(|conn| conn.secret == target.secret);
         if !kept {
-            let sessions = self
+            let sessions: HashSet<String> = self
                 .panes
                 .values()
                 .filter_map(|pane| match &pane.reach {
@@ -370,8 +372,10 @@ impl Live {
                 })
                 .collect();
             self.next_conn += 1;
-            let conn = open(self.next_conn, target, sessions, &waker);
-            conn.sessions.iter().for_each(|session| conn.ask(session));
+            let mut conn = open(self.next_conn, target, sessions.clone(), &waker);
+            for session in &sessions {
+                conn.ask(session);
+            }
             self.conns.insert(url.clone(), conn);
         }
         if let Some(conn) = self.conns.get_mut(&url)
@@ -383,20 +387,20 @@ impl Live {
     }
 
     fn finish_ask(&mut self, id: &ResourceId) {
-        if self.asks.remove(id).is_some() && self.asks.is_empty() {
-            self.answers = channel();
-        }
+        self.asks.remove(id);
     }
 
-    /// When the next ask is due, for the window's next wake.
+    /// When the next ask or read retry is due, for the window's next wake.
     pub(super) fn next(&self, now: Instant) -> Option<Duration> {
         let panes = self.panes.values().filter_map(|pane| match &pane.reach {
             Reach::Due { at, .. } => Some(*at),
             _ => None,
         });
         let conns = self.conns.values().filter_map(|conn| conn.recheck);
+        let reads = self.conns.values().filter_map(Conn::next_read_retry);
         panes
             .chain(conns)
+            .chain(reads)
             .min()
             .map(|at| at.saturating_duration_since(now))
     }
@@ -449,30 +453,6 @@ impl Live {
             .is_some_and(|conn| conn.generation == lane.generation)
     }
 
-    /// Read the pickers' catalog for `directory` on pane `id`'s connection,
-    /// unless a read is under way. True when one is under way now.
-    pub(super) fn read_catalog(&mut self, id: &ResourceId, directory: &str) -> bool {
-        let Some(url) = self.url(id).map(str::to_owned) else {
-            return false;
-        };
-        self.conns
-            .get_mut(&url)
-            .is_some_and(|conn| conn.read_catalog(directory))
-    }
-
-    /// The catalogs that landed since the last look, each with the URL of
-    /// the connection that read it.
-    pub(super) fn catalogs(&mut self) -> Vec<(String, Catalog)> {
-        let mut landed = Vec::new();
-        for (url, conn) in &mut self.conns {
-            while let Ok(catalog) = conn.catalogs.1.try_recv() {
-                conn.reading.remove(&catalog.directory);
-                landed.push((url.clone(), catalog));
-            }
-        }
-        landed
-    }
-
     /// Where a test answers the catalog reads on the connection to `url`,
     /// and the directories asked for so far.
     #[cfg(test)]
@@ -495,15 +475,31 @@ impl Live {
         id: &ResourceId,
         url: &str,
     ) -> (std::sync::mpsc::Receiver<Write>, Sender<Incoming>) {
+        let (_, writes, said) = self.plug_with_reqs(id, url);
+        (writes, said)
+    }
+
+    #[cfg(test)]
+    pub(super) fn plug_with_reqs(
+        &mut self,
+        id: &ResourceId,
+        url: &str,
+    ) -> (
+        std::sync::mpsc::Receiver<opencode_kit::client::Request>,
+        std::sync::mpsc::Receiver<Write>,
+        Sender<Incoming>,
+    ) {
         let pane = self.panes.get_mut(id).expect("a shown pane");
+        let native = pane.native.clone();
         pane.reach = Reach::Open {
             url: url.to_owned(),
         };
-        let sessions = HashSet::from([pane.native.clone()]);
+        self.ever_authorized.insert((id.clone(), native.clone()));
+        let sessions = HashSet::from([native]);
         self.next_conn += 1;
-        let (conn, writes, said) = conn::plugged(self.next_conn, sessions);
+        let (conn, reqs, writes, said) = conn::plugged_with_reqs(self.next_conn, sessions);
         self.conns.insert(url.to_owned(), conn);
-        (writes, said)
+        (reqs, writes, said)
     }
 
     /// Whether any connection, and so any credential, is held.
@@ -512,48 +508,12 @@ impl Live {
         !self.conns.is_empty()
     }
 
-    /// Count and drain any raw queued answers sitting in the answer channel.
+    /// Count and drain any raw queued answers sitting in per-pane answer channels.
     #[cfg(test)]
     pub(super) fn drain_queued_answers(&self) -> usize {
-        self.answers.1.try_iter().count()
-    }
-
-    /// What arrived since the last drain, each with the sessions its
-    /// connection follows. A refused password, or a session OpenCode
-    /// doesn't have, stops its panes.
-    pub(super) fn drain(&mut self, now: Instant) -> Vec<Delivery> {
-        let mut heard = Vec::new();
-        let mut stops = Vec::new();
-        for (url, conn) in &mut self.conns {
-            while let Ok(m) = conn.inbox.try_recv() {
-                if let Some((stop, why)) = conn.hear(&m, now) {
-                    stops.push((url.clone(), conn.generation, stop, why));
-                }
-                // Keep the routing snapshot through stop_where without copying
-                // every session ID for every streamed text delta.
-                heard.push((m, Arc::clone(&conn.sessions), conn.generation));
-            }
-        }
-        for (url, generation, stop, why) in stops {
-            self.stop_where(&url, generation, &stop, &why, now);
-        }
-        heard
-    }
-
-    /// Stop each open pane `stop` names.
-    fn stop_where(&mut self, url: &str, generation: u64, stop: &Stop, why: &Why, now: Instant) {
-        let ids: Vec<ResourceId> = self
-            .panes
-            .iter()
-            .filter(|(_, pane)| pane.reach.follows(url, generation))
-            .filter(|(_, pane)| match stop {
-                Stop::Conn => true,
-                Stop::Session(session) => *session == pane.native,
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in ids {
-            self.stop(&id, why.clone(), now);
-        }
+        self.asks
+            .values()
+            .map(|(_, _, rx)| rx.try_iter().count())
+            .sum()
     }
 }

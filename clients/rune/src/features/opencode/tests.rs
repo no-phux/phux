@@ -377,6 +377,7 @@ mod on {
             Why::Denied,
             Why::Unsupported,
             Why::NotConnected,
+            Why::Busy,
             Why::Unreadable,
             Why::Satellite("lab".into()),
             Why::Forward("port 4096 is in use".into()),

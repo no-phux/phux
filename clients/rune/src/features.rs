@@ -588,10 +588,6 @@ pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,
     /// Where a `[rune.keys]` sequence has got to, and the key mode on.
     pub(crate) typing: crate::keys::sequence::Typing,
-    #[cfg_attr(
-        not(feature = "opencode-view"),
-        expect(dead_code, reason = "empty without opencode-view")
-    )]
     pub(crate) opencode: opencode::OpenCode,
     #[cfg_attr(
         not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),

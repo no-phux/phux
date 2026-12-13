@@ -69,8 +69,6 @@ impl Compose {
             edit.cancel_composition();
         }
         let mut attached = std::mem::take(&mut self.attached);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let reads = std::mem::take(&mut self.reads);
         let mut unconfirmed = std::mem::take(&mut self.unconfirmed);
         for (session, outgoing) in std::mem::take(&mut self.outgoing) {
             let Outgoing::Sending { text, files, .. } = outgoing else {
@@ -83,8 +81,6 @@ impl Compose {
             drafts,
             next_form_generation: self.next_form_generation,
             attached,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            reads,
             unconfirmed,
             ..Self::default()
         };
@@ -186,7 +182,7 @@ impl Compose {
                 self.picks.failed(id);
                 self.send_failed(session, id, generation, error)
             }
-            Incoming::RequestReplied(_) => true,
+            Incoming::RequestReplied(id) => self.request_replied(id, generation),
             Incoming::InterruptAcknowledged { session, .. } => {
                 self.stop_answered(session, generation)
             }
@@ -365,6 +361,20 @@ impl Compose {
             .get(session)
             .is_some_and(|lane| lane.generation == generation)
             && self.stopping.remove(session).is_some()
+    }
+
+    /// HTTP reply for a permission or form succeeded: settle it cleanly if the
+    /// reply belonged to `generation`, so a missed SSE confirmation cannot
+    /// leave the approval dock stuck busy.
+    fn request_replied(&mut self, id: &str, generation: u64) -> bool {
+        if self
+            .replying
+            .get(id)
+            .is_some_and(|lane| lane.generation == generation)
+        {
+            return self.settle(id);
+        }
+        false
     }
 }
 

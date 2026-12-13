@@ -18,6 +18,8 @@ pub(super) enum Why {
     Unsupported,
     /// No connection to the phux server right now.
     NotConnected,
+    /// The phux server was temporarily overloaded (`ResourceExhausted`).
+    Busy,
     /// The phux server answered with an error this window has no words
     /// for: an unknown session, or an answer it can't read.
     Unreadable,
@@ -43,6 +45,10 @@ impl Why {
                 code: ErrorCode::PermissionDenied,
                 ..
             } => Self::Denied,
+            EndpointError::Refused {
+                code: ErrorCode::ResourceExhausted,
+                ..
+            } => Self::Busy,
             EndpointError::Refused { .. } => Self::Unreadable,
         }
     }
@@ -62,13 +68,22 @@ impl Why {
                     | Code::Stale
                     | Code::NotLoopback
             ),
-            Self::NotConnected | Self::Forward(_) | Self::Rejected | Self::UnknownSession => true,
+            Self::NotConnected
+            | Self::Busy
+            | Self::Forward(_)
+            | Self::Rejected
+            | Self::UnknownSession => true,
             Self::Denied
             | Self::Unsupported
             | Self::Unreadable
             | Self::Satellite(_)
             | Self::Auth => false,
         }
+    }
+
+    /// Whether a recovered Phux transport should retry this immediately.
+    pub(super) const fn transport_retryable(&self) -> bool {
+        matches!(self, Self::NotConnected | Self::Busy | Self::Forward(_))
     }
 
     /// The pane's sentence, for the window's server on `machine`.
@@ -83,6 +98,9 @@ impl Why {
             ),
             Self::NotConnected => {
                 format!("Not connected to {machine}. The timeline returns when phux reconnects.")
+            }
+            Self::Busy => {
+                format!("phux on {machine} is busy right now. Trying again shortly.")
             }
             Self::Unreadable => "phux couldn't look up this session's OpenCode server. \
                                  Update phux on both machines, or use the terminal."
