@@ -109,6 +109,9 @@ fn a_freed_slot_launches_the_oldest_queued_task_once() {
         &[],
     );
     let pane = started["binding"]["terminal_id"].as_str().unwrap();
+    // A binding can arrive before the fake agent writes its launch log.
+    // Establish the occupied slot before submitting its queued successor.
+    wait_for_launches(&harness.log_dir, 1);
     mission_json(
         &harness.guard,
         &repo,
