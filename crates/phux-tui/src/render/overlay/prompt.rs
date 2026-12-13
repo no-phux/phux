@@ -171,6 +171,16 @@ impl PromptOverlay {
         }
     }
 
+    /// The `find-in-panes` prompt; committing searches every pane.
+    #[must_use]
+    pub(crate) fn find_in_panes(theme: &Theme) -> Self {
+        Self {
+            verb: "Find",
+            placeholder: "Text to find".into(),
+            ..Self::new("Find in all panes", "find-in-panes", "text", "", theme)
+        }
+    }
+
     /// Commit these args too, beside the typed text.
     #[must_use]
     pub(crate) fn with_args(mut self, args: BTreeMap<String, toml::Value>) -> Self {

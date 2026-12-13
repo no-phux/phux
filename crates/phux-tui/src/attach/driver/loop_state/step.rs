@@ -28,6 +28,7 @@ impl super::SessionLoop {
     ) -> Result<Step, AttachError> {
         let sidebar = self.sidebar();
         self.settle_iteration(out, sidebar, needs_resync)?;
+        self.settle_find(out, sidebar);
         if self.start_lua(conn) {
             if self.overlays.is_active() {
                 self.paint_overlay(out, sidebar);

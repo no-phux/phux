@@ -17,6 +17,8 @@ use tokio::sync::mpsc;
 pub(in crate::attach) enum JobKind {
     /// A plugin manifest action; any number run at once.
     PluginAction,
+    /// A find in all panes; any number run at once.
+    Find,
     /// An organize run or undo; two at once would race on the
     /// shared undo record, so one at a time.
     Organize,
@@ -27,7 +29,7 @@ impl JobKind {
     /// `None` when the kind is not exclusive.
     fn busy(self) -> Option<Toast> {
         match self {
-            Self::PluginAction => None,
+            Self::PluginAction | Self::Find => None,
             Self::Organize => Some(Toast::new(
                 "Organize",
                 "An organize run is still in progress; wait for its result.",
@@ -57,11 +59,22 @@ impl Toast {
     }
 }
 
+/// A list a job found, for the driver to open as a picker.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::attach) struct Picker {
+    /// The picker's title.
+    pub(in crate::attach) title: String,
+    /// Its rows.
+    pub(in crate::attach) items: Vec<crate::render::overlay::SelectItem>,
+}
+
 /// What a finished job asks of the driver.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::attach) struct JobDone {
     /// A toast to show, or `None` for a quiet finish.
     pub(in crate::attach) toast: Option<Toast>,
+    /// A picker to open.
+    pub(in crate::attach) picker: Option<Picker>,
     /// The job changed the session graph: refresh the host inventory and
     /// the chrome that lists sessions.
     pub(in crate::attach) refresh_inventory: bool,
@@ -77,6 +90,16 @@ impl JobDone {
     pub(in crate::attach) const fn toast(toast: Toast) -> Self {
         Self {
             toast: Some(toast),
+            picker: None,
+            refresh_inventory: false,
+        }
+    }
+
+    /// A finish that opens `picker`.
+    pub(in crate::attach) const fn picker(picker: Picker) -> Self {
+        Self {
+            toast: None,
+            picker: Some(picker),
             refresh_inventory: false,
         }
     }
