@@ -30,7 +30,7 @@ use crate::output::quoted;
 const VERB: &str = "agent fork";
 
 /// Fork the agent in `target` into a split beside it, or a new tab of its
-/// session under `tab`.
+/// session under `tab` or when the pane is not in the shown layout.
 pub(super) fn run(target: &str, tab: bool, json: bool, socket: Option<PathBuf>) -> ExitCode {
     let socket_path = socket.clone().unwrap_or_else(default_socket_path);
     let request = Request {
@@ -104,24 +104,35 @@ async fn fork_pane(
         None,
         None,
     );
-    let placed = if tab {
-        match phux_client::spawn::session_name_for_terminal(&snapshot, &pane) {
+    let split = if tab {
+        None
+    } else {
+        let placed =
+            match PlacedSpawn::from_spawn_frame(frame.clone(), SplitDir::Vertical, 0.5, None) {
+                Ok(spawn) => spawn
+                    .run(&socket, &Selector::ResourceId(parent), 1)
+                    .await
+                    .map(|(result, _)| result),
+                Err(err) => Err(err),
+            };
+        (!opens_a_tab_instead(&placed)).then_some(placed)
+    };
+    let placement = match (&split, tab) {
+        (Some(_), _) => Placement::Split,
+        (None, true) => Placement::Tab,
+        (None, false) => Placement::TabFallback,
+    };
+    let placed = match split {
+        Some(placed) => placed,
+        None => match phux_client::spawn::session_name_for_terminal(&snapshot, &pane) {
             Some(session) => PlacedSpawn::run_in_session(frame, &socket, &session, 1).await,
             None => Err(PlacedSpawnError::Invalid("the pane's session is gone")),
-        }
-    } else {
-        match PlacedSpawn::from_spawn_frame(frame, SplitDir::Vertical, 0.5, None) {
-            Ok(spawn) => spawn
-                .run(&socket, &Selector::ResourceId(parent), 1)
-                .await
-                .map(|(result, _)| result),
-            Err(err) => Err(err),
-        }
+        },
     };
     Ok(match placed {
         Ok(SpawnResult::Ok(child)) => {
             record_parent(&socket, &child, parent).await;
-            print_forked(&pane, &child, &resolved, &argv, json)
+            print_forked(&pane, &child, placement, &resolved, &argv, json)
         }
         Ok(SpawnResult::Err(err)) => crate::commands::spawn::report_spawn_error(json, &err),
         Ok(_) => {
@@ -135,6 +146,22 @@ async fn fork_pane(
             crate::commands::spawn::report_placement_error(&err, &socket, VERB, &target, json)
         }
     })
+}
+
+/// Whether a refused split should open the fork in a new tab instead: only
+/// when the pane is not in the shown layout. That refusal comes before any
+/// creation is sent, so nothing has started yet.
+const fn opens_a_tab_instead(split: &Result<SpawnResult, PlacedSpawnError>) -> bool {
+    matches!(split, Err(PlacedSpawnError::NotPlaced))
+}
+
+/// Where the fork went.
+#[derive(Clone, Copy)]
+enum Placement {
+    Split,
+    Tab,
+    /// A new tab, because the original is not in the shown layout.
+    TabFallback,
 }
 
 /// The launch and argv that fork `record`'s conversation, or why `pane`
@@ -198,6 +225,7 @@ async fn record_parent(socket_path: &Path, child: &ResourceId, parent: u32) {
 fn print_forked(
     pane: &ResourceId,
     child: &ResourceId,
+    placement: Placement,
     resolved: &ResolvedLaunch,
     argv: &[String],
     json: bool,
@@ -209,15 +237,24 @@ fn print_forked(
             "schema_version": 1,
             "terminal_id": id,
             "parent": format_terminal_id(pane),
+            "placement": match placement {
+                Placement::Split => "split",
+                Placement::Tab | Placement::TabFallback => "tab",
+            },
             "integration": resolved.integration_id,
             "plugin": resolved.plugin_id,
             "argv": argv,
         }));
     }
+    let pane = format_terminal_id(pane);
+    let place = match placement {
+        Placement::Split => String::new(),
+        Placement::Tab => " in a new tab".to_owned(),
+        Placement::TabFallback => format!(" in a new tab ({pane} is not in the shown layout)"),
+    };
     created!(
         selector,
-        "Forked {} into pane {selector}. Next: `phux agent show {selector}`.",
-        format_terminal_id(pane)
+        "Forked {pane} into pane {selector}{place}. Next: `phux agent show {selector}`."
     );
     ExitCode::SUCCESS
 }
@@ -271,6 +308,20 @@ mod tests {
         };
         assert_eq!(argv, ["fake-agent", "--resume", "thread-7", "--fork"]);
         assert_eq!(resolved.cwd, Path::new("/work"));
+    }
+
+    #[test]
+    fn only_a_pane_missing_from_the_layout_falls_back_to_a_tab() {
+        assert!(opens_a_tab_instead(&Err(PlacedSpawnError::NotPlaced)));
+        let others = [
+            Ok(SpawnResult::Ok(ResourceId::local(9))),
+            Err(PlacedSpawnError::Satellite),
+            Err(PlacedSpawnError::Invalid("bad")),
+            Err(phux_client::org::OrgError::NotFound("target session arrangement".into()).into()),
+        ];
+        for split in others {
+            assert!(!opens_a_tab_instead(&split), "{:?}", split.err());
+        }
     }
 
     #[test]

@@ -202,7 +202,8 @@ pub(crate) enum AgentAction {
         /// Target selector (resolves to one pane).
         #[usage(complete = crate::commands::completers::targets)]
         target: String,
-        /// Split the original pane side-by-side (the default).
+        /// Split the original pane side-by-side (the default). A pane that
+        /// is not in its session's shown layout forks into a new tab.
         #[usage(long, conflicts("--tab"))]
         split: bool,
         /// Open the fork in a new tab of the original's session.

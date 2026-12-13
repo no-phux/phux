@@ -60,7 +60,7 @@ impl TerminalActor {
         if self.publication.native_cursor_owners.len() + queued >= MAX_NATIVE_HISTORY_CLIENTS {
             let _ = req
                 .reply
-                .send(Err(crate::native_state::NativeStateError::LimitExceeded));
+                .send(Err(crate::native_state::NativeStateError::Saturated));
             return;
         }
         if let Some(pending) = self.publication.pending_native_bootstrap.as_mut() {

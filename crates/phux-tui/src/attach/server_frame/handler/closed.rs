@@ -81,7 +81,7 @@ fn fold_dead_resource<W: crate::attach::RenderSink>(
         return FrameOutcome::default();
     };
     let state = &ctx.workspace.groups[idx].state;
-    let new_state = match apply_terminal_closed(state, terminal_id, ctx.previous_focus) {
+    let new_state = match apply_terminal_closed(state, terminal_id, ctx.focus_trail) {
         Ok(new_state) => new_state,
         Err(err) => {
             // Raced away between lookup and fold; the slot is gone already.

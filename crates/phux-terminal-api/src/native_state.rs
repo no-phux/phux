@@ -18,6 +18,10 @@ pub enum NativeStateError {
     Truncated,
     #[error("native limit exceeded")]
     LimitExceeded,
+    /// Every native viewer slot holds a live history cut. Transient: a slot
+    /// frees when its viewer finishes history or its cut expires.
+    #[error("native viewer slots are full")]
+    Saturated,
     #[error("history cursor is stale")]
     Stale,
     #[error("requested history was pruned")]

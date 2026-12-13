@@ -568,7 +568,9 @@ Arguments:
   <TARGET>  Target selector (resolves to one pane).
 
 Flags:
-      --split          Split the original pane side-by-side (the default).
+      --split          Split the original pane side-by-side (the default). A
+                       pane that is not in its session's shown layout forks into
+                       a new tab.
       --tab            Open the fork in a new tab of the original's session.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help

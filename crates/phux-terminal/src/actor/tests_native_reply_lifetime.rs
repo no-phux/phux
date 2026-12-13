@@ -153,7 +153,7 @@ async fn capture_capacity_refuses_before_queueing_and_recovers_after_reply_cance
     actor.handle_native_bootstrap(bootstrap(9, 9, 1, reply));
     assert!(matches!(
         refused.try_recv(),
-        Ok(Err(NativeStateError::LimitExceeded))
+        Ok(Err(NativeStateError::Saturated))
     ));
     drain_captures(&mut actor);
     let captures: Vec<_> = responses

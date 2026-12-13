@@ -128,7 +128,10 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
             session.retire_extensions().await;
         }
         match stepped? {
-            Step::Continue => session.report_focus(conn, false).await,
+            Step::Continue => {
+                session.note_visit();
+                session.report_focus(conn, false).await;
+            }
             Step::Exit(exit) => {
                 // The pane left behind by a switch or detach hears it lost focus.
                 session.report_focus(conn, true).await;

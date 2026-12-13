@@ -1,4 +1,5 @@
-//! `next-attention` (C-a q) and `next-unseen` (C-a v) across sessions.
+//! `next-attention` (C-a q), `next-unseen` (C-a v) and `navigate-back`/
+//! `navigate-forward` across sessions.
 
 use std::collections::HashMap;
 
@@ -88,4 +89,54 @@ fn next_unseen_lands_on_a_marked_pane_in_another_tab() {
     let effects = f.run_in(&bare_action("next-unseen"), &panes);
     assert_eq!((f.workspace.active, effects.set_focus), (1, Some(tid(2))));
     assert_eq!(f.attention_navigation.take_origin(), Some(tid(1)));
+}
+
+/// Visit A, B in another session, then C: back twice lands on A (B is
+/// reached by switching session), forward once on B; a closed pane is
+/// skipped, and nothing left that way bells.
+#[test]
+fn navigate_back_and_forward_cross_sessions_and_skip_closed_panes() {
+    use super::args::bare_action;
+    use super::test_support::{fx, tid};
+    use phux_protocol::wire::info::ResourceInfo;
+
+    let mut workspace = crate::layout::ArrangementDoc::single(tid(1));
+    workspace.add_group("2".to_owned(), tid(3));
+    let mut f = fx(workspace);
+    f.sessions = vec![sinfo(1, "work"), sinfo(2, "api")];
+    f.focused_session = Some(SessionId::new(1));
+    f.resources = vec![
+        ResourceInfo::new(tid(2), phux_protocol::ids::WindowId::new(9), 80, 24)
+            .with_session(Some(SessionId::new(2))),
+    ];
+    for pane in [1, 2, 3] {
+        f.focus_history.visits.visit(tid(pane));
+    }
+    let panes = HashMap::new();
+    let switched_to = |effects: &super::effects::ActionEffects| match &effects.reattach {
+        Some(ReattachTarget::Existing { name, resource, .. }) => {
+            Some((name.clone(), resource.clone()))
+        }
+        _ => None,
+    };
+
+    let back = f.run_in(&bare_action("navigate-back"), &panes);
+    assert_eq!(switched_to(&back), Some(("api".to_owned(), Some(tid(2)))));
+    let back = f.run_in(&bare_action("navigate-back"), &panes);
+    assert_eq!((f.workspace.active, back.set_focus), (0, Some(tid(1))));
+    let forward = f.run_in(&bare_action("navigate-forward"), &panes);
+    assert_eq!(
+        switched_to(&forward),
+        Some(("api".to_owned(), Some(tid(2))))
+    );
+
+    // B closed: forward from A skips it to C; back from C skips it to A.
+    f.focus_history.visits.step(true, |_| true);
+    f.resources.clear();
+    let forward = f.run_in(&bare_action("navigate-forward"), &panes);
+    assert_eq!((f.workspace.active, forward.set_focus), (1, Some(tid(3))));
+    assert!(f.run_in(&bare_action("navigate-forward"), &panes).bell);
+    let back = f.run_in(&bare_action("navigate-back"), &panes);
+    assert_eq!(back.set_focus, Some(tid(1)));
+    assert!(f.run_in(&bare_action("navigate-back"), &panes).bell);
 }

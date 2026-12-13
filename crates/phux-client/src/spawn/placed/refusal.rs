@@ -1,0 +1,116 @@
+//! How placement failures read on the CLI and MCP surfaces.
+
+use phux_protocol::wire::frame::Refusal;
+
+use crate::contract::{self, codes};
+use crate::org::OrgError;
+use crate::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
+
+use super::PlacedSpawnError;
+
+impl PlacedSpawnError {
+    /// Project placement failures consistently on the CLI and MCP surfaces.
+    #[must_use]
+    pub fn refusal(&self, target: &str) -> (contract::Refusal, u8) {
+        if let Self::AwaitingRestore(session) = self {
+            return (contract::awaiting_restore(target, session), 1);
+        }
+        let (code, remedy, exit) = match self {
+            Self::Invalid(_) => (
+                codes::USAGE_ERROR,
+                "omit that option or spawn without a target",
+                2,
+            ),
+            Self::Attach(_) => (codes::TRANSPORT, "check the selected server", 1),
+            Self::Ambiguous(_) => (
+                codes::AMBIGUOUS_TARGET,
+                "name one pane by its @id to place the new pane beside it",
+                2,
+            ),
+            Self::Agent(err) => (err.code(), err.remedy(), err.exit_code()),
+            Self::Miss(view) if !view.is_complete() => (
+                codes::PARTIAL_VIEW,
+                "check the server and its satellite connections",
+                3,
+            ),
+            Self::NotPlaced => (
+                codes::NO_SUCH_TARGET,
+                "inspect the current arrangement with `phux ls` before retrying",
+                1,
+            ),
+            // `AwaitingRestore` returned above with its own refusal.
+            Self::Miss(_) | Self::AwaitingRestore(_) => (
+                codes::NO_SUCH_TARGET,
+                "run `phux ls` to see live sessions and panes",
+                1,
+            ),
+            Self::Satellite => (
+                codes::SATELLITE_TARGET,
+                "run the verb against the authority that owns the target",
+                1,
+            ),
+            Self::Organization(OrgError::Unsupported) => (
+                codes::UNSUPPORTED_SERVER,
+                "use a server that advertises CREATE_PLACEMENT; no legacy fallback was attempted",
+                1,
+            ),
+            Self::Organization(OrgError::Refused(Refusal::DuplicateOperation)) => (
+                codes::IDEMPOTENCY_CONFLICT,
+                "use a fresh key only for a new intention",
+                2,
+            ),
+            Self::Organization(err) => (
+                err.code(),
+                "inspect the current arrangement with `phux ls` before retrying",
+                1,
+            ),
+            Self::Unknown { .. } => (
+                codes::SPAWN_OUTCOME_UNKNOWN,
+                "look up the original receipt with `phux terminal operation` or inspect the current arrangement; do not blindly retry",
+                1,
+            ),
+            Self::NoHandle { .. } => (
+                codes::SPAWN_FAILED,
+                "inspect the original receipt with `phux terminal operation`; do not blindly retry",
+                1,
+            ),
+        };
+        let message = match self {
+            Self::Miss(view) if !view.is_complete() => format!(
+                "could not resolve {target}: this server's view of the fleet is incomplete ({})",
+                view.notices().join("; ")
+            ),
+            Self::Miss(_) => format!("no such target: {target}"),
+            Self::Organization(OrgError::Unsupported) => {
+                "this server does not support atomic placement".to_owned()
+            }
+            _ => self.to_string(),
+        };
+        let mut error = contract::Refusal::new(code, message, remedy);
+        let recovery = match self {
+            Self::Unknown {
+                authority,
+                operation,
+                ..
+            } => Some((authority, operation, EffectCertainty::Unknown)),
+            Self::NoHandle {
+                authority,
+                operation,
+                ..
+            } => Some((authority, operation, EffectCertainty::Applied)),
+            _ => None,
+        };
+        if let Some((authority, operation, certainty)) = recovery {
+            error = error.with_recovery(
+                Recovery::new(
+                    ScopeKind::OrganizationAuthority,
+                    Some(operation.to_hex()),
+                    certainty,
+                    NextAction::Reconcile,
+                )
+                .with_scope_id(Some(&authority.to_string())),
+            );
+        }
+        (error, exit)
+    }
+}

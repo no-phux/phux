@@ -145,7 +145,7 @@ usage: release_soak [--duration 24h] [--clients 8] [--rate 200] [--stall D]
        release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--relay ADDR] [--rate 200]
 durations: 1500ms, 60s, 90m, 24h, or bare seconds";
 
-/// Native viewers one pane serves (`MAX_NATIVE_HISTORY_CLIENTS`).
+/// Native history cuts one pane holds at once (`MAX_NATIVE_HISTORY_CLIENTS`).
 const NATIVE_VIEWERS: usize = 8;
 
 fn parse(args: &[String]) -> Result<RunConfig, String> {
@@ -255,9 +255,9 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
 }
 
 /// How many wire clients run beside the rendering ones. A pane keeps at
-/// most eight native history cuts (the release contract) and each
-/// rendering client holds one, so by default they take wire clients'
-/// places; `--clients` can still overfill the pane.
+/// most eight native history cuts and a viewer past that waits for a slot,
+/// so rendering clients join on top of the eight wire clients and overfill
+/// the pane, as a phone, a desktop, a browser and agents on one pane do.
 fn wire_clients(
     clients: Option<usize>,
     rune: Option<&Path>,
@@ -271,8 +271,7 @@ fn wire_clients(
     if remote && (rune.is_some() || browser) {
         return Err("--with-rune and --with-browser need the local server".to_owned());
     }
-    let rendering = usize::from(rune.is_some()) + usize::from(rune_phone) + usize::from(browser);
-    let clients = clients.unwrap_or(NATIVE_VIEWERS - rendering);
+    let clients = clients.unwrap_or(NATIVE_VIEWERS);
     if clients < 2 {
         return Err("--clients must be at least 2 (one active, one stalled)".to_owned());
     }
