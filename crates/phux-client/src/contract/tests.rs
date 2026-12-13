@@ -230,3 +230,36 @@ fn the_agent_session_codes_live_in_the_single_closed_vocabulary() {
     assert_eq!(codes::AGENT_SESSION_REFUSED, "agent_session_refused");
     assert_eq!(codes::AGENT_WITHDRAWN, "agent_withdrawn");
 }
+
+/// A listed session with nothing running says so and names the next
+/// command, never "no such target"; the code stays `no_such_target`.
+#[test]
+fn a_session_with_no_running_pane_names_the_way_back() {
+    use crate::org::StoppedPane;
+    let empty = super::no_running_pane("deadp", None);
+    assert_eq!(empty.code, codes::NO_SUCH_TARGET);
+    assert_eq!(
+        empty.message,
+        "session deadp has no running pane (its program exited)"
+    );
+    assert!(
+        empty.remedy.contains("`phux rm deadp`") && empty.remedy.contains("`phux new -s deadp`"),
+        "{}",
+        empty.remedy
+    );
+    let failed = StoppedPane {
+        key: "^ab12cd".to_owned(),
+        failed: true,
+    };
+    let kept = super::no_running_pane("my work", Some(&failed));
+    assert_eq!(
+        kept.message,
+        "session my work has no running pane (its program failed to start)"
+    );
+    assert!(
+        kept.remedy.contains("`phux relaunch ^ab12cd`")
+            && kept.remedy.contains("`phux kill 'my work' --yes`"),
+        "{}",
+        kept.remedy
+    );
+}

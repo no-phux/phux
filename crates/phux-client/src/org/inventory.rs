@@ -4,8 +4,8 @@ use phux_protocol::ids::{
     AuthorityId, KEY_MIN_PREFIX, ResourceKey, ResourceKind, Revision, SessionId, SessionKey,
 };
 use phux_protocol::wire::frame::{
-    ArrangementValue, Command, CommandValue, OrgFilter, OrganizationPage, ResourceRecord,
-    SessionRecord,
+    ArrangementValue, Command, CommandValue, ExecState, OrgFilter, OrganizationPage,
+    ResourceRecord, SessionRecord,
 };
 
 use crate::attach::connection::Connection;
@@ -181,6 +181,50 @@ impl OrgInventory {
         let session = self.session_named(name)?;
         (!self.restorable(Some(&session.key)).is_empty()).then_some(session.name.as_str())
     }
+
+    /// The name of the session `selector` names (`NAME`, `NAME:N`,
+    /// `NAME:N.M`) when it exists but none of its panes runs here: a miss on
+    /// it means "its program exited", not "no such target". With the pane
+    /// `phux relaunch` can start again, when the session kept one.
+    #[must_use]
+    pub fn stopped_session(
+        &self,
+        selector: &crate::selector::Selector,
+    ) -> Option<(&str, Option<StoppedPane>)> {
+        use crate::selector::Selector;
+        let (Selector::Session(name) | Selector::Group(name, _) | Selector::Pane(name, ..)) =
+            selector
+        else {
+            return None;
+        };
+        let session = self.session_named(name)?;
+        if self
+            .members(&session.key)
+            .any(|member| member.live.is_some())
+        {
+            return None;
+        }
+        let pane = self
+            .members(&session.key)
+            .find(|member| member.kind == ResourceKind::Terminal)
+            .map(|member| StoppedPane {
+                key: KeyNames::of_inventory(self).display(*member.key.as_bytes()),
+                failed: member
+                    .activation
+                    .as_ref()
+                    .is_some_and(|activation| activation.state == ExecState::Failed),
+            });
+        Some((session.name.as_str(), pane))
+    }
+}
+
+/// A pane of a session with nothing running, as a refusal names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoppedPane {
+    /// Its key as a person types it (`^ab12cd`).
+    pub key: String,
+    /// Its last launch failed, rather than its program exiting.
+    pub failed: bool,
 }
 
 /// Display names for the keys one output lists, written `^ab12cd`.
