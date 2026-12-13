@@ -1,5 +1,5 @@
 //! `notifications.from-programs`: OSC 9 and OSC 777 become the pane's
-//! `phux.note/v1` only when the server was started with `"notes"`.
+//! `phux.note/v1` unless the server was started with `"off"`.
 
 use phux_config::FromPrograms;
 use phux_protocol::wire::frame::RESOURCE_NOTE_KEY;
@@ -11,11 +11,11 @@ fn notifications() -> Vec<u8> {
 }
 
 #[test]
-fn osc_9_and_777_become_the_newest_note_when_enabled() {
+fn osc_9_and_777_become_the_newest_note_by_default() {
     run_local(async {
         let stages = [fenced(notifications(), 0)];
         let mut pane =
-            Pane::start_with(&stages, false, "generic-status", FromPrograms::Notes).await;
+            Pane::start_with(&stages, false, "generic-status", FromPrograms::default()).await;
         pane.stage(0).await;
         // The burst lands as its last word.
         let note = pane
@@ -25,15 +25,15 @@ fn osc_9_and_777_become_the_newest_note_when_enabled() {
             .await
             .expect("note");
         assert_eq!(
-            (&note["level"], &note["body"]),
-            (&json!("info"), &json!("failed"))
+            (&note["level"], &note["body"], &note["notify"]),
+            (&json!("info"), &json!("failed"), &json!(true))
         );
         pane.stop().await;
     });
 }
 
 #[test]
-fn osc_9_and_777_stay_ignored_by_default() {
+fn osc_9_and_777_stay_ignored_when_off() {
     run_local(async {
         let mut pane = Pane::start(&[fenced(notifications(), 0)], false).await;
         pane.stage(0).await;

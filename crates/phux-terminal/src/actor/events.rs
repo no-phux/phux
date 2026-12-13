@@ -363,9 +363,11 @@ impl TerminalActor {
                 | effects::Effect::Bell => {}
             }
         }
+        // OSC 9 and 777 ask for a person too: a bell with words, so every
+        // client tags the row and counts it whatever it does with the note.
         if effects
             .iter()
-            .any(|effect| matches!(effect, effects::Effect::Bell))
+            .any(|effect| matches!(effect, effects::Effect::Bell | effects::Effect::Note(_)))
         {
             self.emit_event(AgentEvent::Bell);
         }

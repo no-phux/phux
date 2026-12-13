@@ -21,6 +21,7 @@ fn a_note_toasts_naming_its_pane_and_an_error_reads_as_one() {
         title: "build failed".to_owned(),
         body: Some("3 errors".to_owned()),
         at: 1,
+        notify: false,
     };
     assert!(desk.note_posted(&ResourceId::local(3), &note));
     let notice = desk.notice.as_ref().expect("a toast");
@@ -41,10 +42,21 @@ fn a_note_from_an_undescribed_pane_never_names_its_raw_id() {
         title: "Build finished".to_owned(),
         body: None,
         at: 1,
+        notify: false,
     };
     assert!(desk.note_posted(&ResourceId::local(9), &note));
     let notice = desk.notice.as_ref().expect("a toast");
     assert_eq!(notice.text, "Pane: Build finished");
+}
+
+fn note(level: NoteLevel, notify: bool) -> Note {
+    Note {
+        level,
+        title: "build failed".to_owned(),
+        body: None,
+        at: 1,
+        notify,
+    }
 }
 
 #[test]
@@ -53,21 +65,29 @@ fn only_the_main_window_posts_a_notes_system_notification() {
     let mut main = desk();
     main.settings.notifications = true;
     main.focused = false;
-    assert!(main.posts_note(&pane, NoteLevel::Error), "out of sight");
-    assert!(!main.posts_note(&pane, NoteLevel::Info), "info only toasts");
+    let (error, info) = (note(NoteLevel::Error, false), note(NoteLevel::Info, false));
+    assert!(main.posts_note(&pane, &error), "out of sight");
+    assert!(!main.posts_note(&pane, &info), "info only toasts");
     let mut extra = desk();
     extra.settings.notifications = true;
     extra.focused = false;
     extra.machines.extra = Some("window-2".to_owned());
-    assert!(!extra.posts_note(&pane, NoteLevel::Error), "no second post");
-    let note = Note {
-        level: NoteLevel::Error,
-        title: "build failed".to_owned(),
-        body: None,
-        at: 1,
-    };
-    assert!(extra.note_posted(&pane, &note), "it still toasts");
+    assert!(!extra.posts_note(&pane, &error), "no second post");
+    assert!(extra.note_posted(&pane, &error), "it still toasts");
     assert!(extra.notice.is_some());
+}
+
+#[test]
+fn a_programs_osc_notification_posts_out_of_sight_but_not_in_front() {
+    let pane = ResourceId::local(3);
+    let osc = note(NoteLevel::Info, true);
+    let mut desk = desk();
+    desk.settings.notifications = true;
+    desk.focused = false;
+    assert!(desk.posts_note(&pane, &osc), "the window is behind");
+    desk.focused = true;
+    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(pane.clone()));
+    assert!(!desk.posts_note(&pane, &osc), "you're looking at it");
 }
 
 #[test]

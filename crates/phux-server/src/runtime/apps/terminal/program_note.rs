@@ -1,6 +1,6 @@
-//! `notifications.from-programs = "notes"`: OSC 9 and OSC 777 from a pane
-//! become its `phux.note/v1` record, the one `phux notify` writes. Off by
-//! default, so no escape sequence a pane prints raises a notification.
+//! `notifications.from-programs = "notes"` (the default): OSC 9 and OSC 777
+//! from a pane become its `phux.note/v1` record, the one `phux notify`
+//! writes, marked `notify` because the program asked for a notification.
 
 use std::time::Duration;
 
@@ -51,8 +51,9 @@ pub(in crate::runtime) fn spawn_drain(
     });
 }
 
-/// The `phux.note/v1` value for `note`, level `info`: OSC 9 carries only a
-/// body, so it becomes the title. `None` when there is nothing to show.
+/// The `phux.note/v1` value for `note`, level `info` and `notify`: OSC 9
+/// carries only a body, so it becomes the title. `None` when there is
+/// nothing to show.
 fn note_json(note: &ProgramNote, at: u64) -> Option<Vec<u8>> {
     let title = clip(&note.title, MAX_TITLE_CHARS);
     let body = clip(&note.body, MAX_BODY_CHARS);
@@ -64,7 +65,8 @@ fn note_json(note: &ProgramNote, at: u64) -> Option<Vec<u8>> {
     if title.is_empty() {
         return None;
     }
-    let mut value = serde_json::json!({ "level": "info", "title": title, "at": at });
+    let mut value =
+        serde_json::json!({ "level": "info", "title": title, "at": at, "notify": true });
     if !body.is_empty() {
         value["body"] = body.into();
     }
@@ -98,8 +100,14 @@ mod tests {
         let read = |n: &ProgramNote| note_json(n, 7).and_then(|v| parse_note(&v));
         let osc9 = read(&note("", "formatted 3 files")).expect("osc 9");
         assert_eq!(
-            (osc9.level, osc9.title.as_str(), osc9.body, osc9.at),
-            (NoteLevel::Info, "formatted 3 files", None, 7)
+            (
+                osc9.alerts(),
+                osc9.level,
+                osc9.title.as_str(),
+                osc9.body,
+                osc9.at
+            ),
+            (true, NoteLevel::Info, "formatted 3 files", None, 7)
         );
         let osc777 = read(&note("build", "failed\nbadly")).expect("osc 777");
         assert_eq!(osc777.body.as_deref(), Some("failed badly"));

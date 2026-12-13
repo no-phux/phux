@@ -33,6 +33,19 @@ pub struct Note {
     /// still change the value.
     #[serde(default)]
     pub at: u64,
+    /// The program asked for a desktop notification (OSC 9 or 777): it
+    /// notifies out of sight whatever its level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notify: bool,
+}
+
+impl Note {
+    /// Whether it also notifies when its pane is out of sight: a `warn` or
+    /// `error` note, or one a program posted as a notification.
+    #[must_use]
+    pub fn alerts(&self) -> bool {
+        self.notify || self.level != NoteLevel::Info
+    }
 }
 
 /// The note `bytes` holds, or `None` when it holds no showable note.
@@ -66,6 +79,7 @@ mod tests {
             title: "build".to_owned(),
             body: Some("90%".to_owned()),
             at: 1,
+            notify: false,
         };
         let bytes = serde_json::to_vec(&note).unwrap();
         assert_eq!(parse_note(&bytes), Some(note));

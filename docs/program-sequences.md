@@ -116,9 +116,10 @@ client whose panes never set one writes nothing.
 
 ## Notifications and the bell
 
-OSC 9 (other than `9;4`), OSC 777, and OSC 99 are ignored. With
-`notifications.from-programs = "notes"`, OSC 9 and 777 become the pane's
-[note](./scripting.md#notes). Report state instead and phux notifies per
+OSC 9 (other than `9;4`) and OSC 777 ring the pane's bell and become its
+[note](./scripting.md#notes), which notifies while the pane is out of
+sight. `notifications.from-programs = "off"` keeps only the bell. OSC 99 is
+ignored. For an agent, report state instead and phux notifies per
 `[notifications]`.
 
 A BEL outside a control string is one `bell` event per output chunk. It

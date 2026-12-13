@@ -313,7 +313,7 @@ impl Default for NotificationsCfg {
             done: true,
             suppress_focused: true,
             sound: false,
-            from_programs: FromPrograms::Off,
+            from_programs: FromPrograms::Notes,
         }
     }
 }
@@ -343,10 +343,11 @@ pub enum NotifyMode {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum FromPrograms {
-    /// Ignored: no escape sequence a pane prints raises a notification.
-    #[default]
+    /// Ignored, beyond ringing the pane's bell.
     Off,
-    /// Each becomes the pane's note, as if the program ran `phux notify`.
+    /// Each becomes the pane's note, as if the program ran `phux notify`,
+    /// and notifies when its pane is out of sight.
+    #[default]
     Notes,
 }
 

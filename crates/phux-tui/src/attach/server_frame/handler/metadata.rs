@@ -289,7 +289,7 @@ fn note_outcome(scope: &Scope, value: Option<&[u8]>) -> FrameOutcome {
         return FrameOutcome::default();
     };
     let selector = phux_client::selector::format_terminal_id(terminal);
-    let note_alert = (note.level != phux_client_core::note::NoteLevel::Info).then(|| {
+    let note_alert = note.alerts().then(|| {
         let alert = crate::attach::notify::Note {
             title: format!("{selector}: {}", note.title),
             body: note.body.clone().unwrap_or_default(),

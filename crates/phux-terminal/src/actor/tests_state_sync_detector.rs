@@ -125,6 +125,33 @@ fn program_status_bel_terminators_are_not_bells_but_ground_bel_is() {
     ));
 }
 
+#[test]
+fn osc_9_and_777_ring_the_pane_bell() -> Result<(), String> {
+    let mut actor = TerminalActor::new(20, 5).map_err(|e| e.to_string())?.actor;
+    let (sink, mut events) = mpsc::channel(8);
+    actor.set_event_sink(sink);
+    for sequence in [
+        &b"\x1b]9;done\x07"[..],
+        b"\x1b]777;notify;build;failed\x1b\\",
+    ] {
+        actor.feed_for_test(sequence);
+        let bells = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|event| matches!(event.event, AgentEvent::Bell))
+            .count();
+        if bells != 1 {
+            return Err(format!("{} rang {bells} times", sequence.escape_ascii()));
+        }
+    }
+    // OSC 9;4 is progress, not a notification.
+    actor.feed_for_test(b"\x1b]9;4;1;50\x07");
+    let progress_rang = std::iter::from_fn(|| events.try_recv().ok())
+        .any(|event| matches!(event.event, AgentEvent::Bell));
+    if progress_rang {
+        return Err("OSC 9;4 rang".to_owned());
+    }
+    Ok(())
+}
+
 /// With no manifest loaded (`PHUX_AGENT_DETECT=0`) the detector still
 /// samples the pane, but reported agent state is refused, not parked.
 #[test]

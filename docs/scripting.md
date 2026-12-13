@@ -234,8 +234,9 @@ phux notify --level warn "deploy 90%" "us-east still rolling"
 Rune and the terminal UI show it as a toast; an out-of-sight `warn` or
 `error` also raises a notification, per `[notifications]` in
 [config](./reference/config.md). Each note replaces the pane's last one and
-is stored as `phux.note/v1` pane metadata. Panes' OSC 9 and 777 are ignored
-unless `[notifications] from-programs = "notes"`
+is stored as `phux.note/v1` pane metadata. A pane's OSC 9 and 777 become
+its note too, marked `"notify": true` so it notifies out of sight like a
+`warn` note, unless `[notifications] from-programs = "off"`
 ([program protocol](./program-protocol.md#relationship-to-other-sequences)).
 
 ## The clipboard

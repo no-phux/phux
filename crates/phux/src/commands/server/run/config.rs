@@ -67,7 +67,7 @@ pub(in crate::commands::server) fn build_server_config(
         voice,
         restore: phux_config::RestoreCfg::default(),
         forward: phux_config::ForwardCfg::default(),
-        from_programs: phux_config::FromPrograms::Off,
+        from_programs: phux_config::FromPrograms::Notes,
         // Clamped up so the built-in agent-session record write always fits under
         // the generic metadata cap, whatever the config says.
         metadata_value_bytes: limits.metadata_value_bytes.max(
