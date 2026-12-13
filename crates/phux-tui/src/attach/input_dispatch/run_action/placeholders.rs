@@ -32,8 +32,8 @@ pub(super) fn close_views(
         let Some(group) = ctx.workspace.groups.get_mut(*index) else {
             continue;
         };
-        let previous = ctx.focus_history.previous();
-        let Ok(state) = actions::apply_terminal_closed(&group.state, view, previous) else {
+        let trail = ctx.focus_history.visits.trail();
+        let Ok(state) = actions::apply_terminal_closed(&group.state, view, trail) else {
             continue;
         };
         group.state = state;

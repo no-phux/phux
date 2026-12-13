@@ -380,7 +380,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let Ok(state) = crate::attach::actions::apply_terminal_closed(
             &group.state,
             &owned.target.resource,
-            None,
+            &[],
         ) else {
             return false;
         };

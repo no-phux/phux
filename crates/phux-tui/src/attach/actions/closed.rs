@@ -6,9 +6,9 @@ use super::ActionError;
 use crate::layout::{self, LayoutNode, LayoutState};
 
 /// Fold a closed Terminal out of `state`. Focus stays put unless `dying` held
-/// it; then it goes to `previous` (the pane focused before it) when that is
-/// still in this window, else to the leaf beside `dying`. Folding the last
-/// leaf empties the state.
+/// it; then it goes to the newest pane of `trail` (the panes visited, oldest
+/// first) still in this window, else to the leaf beside `dying`. Folding the
+/// last leaf empties the state.
 ///
 /// # Errors
 /// [`ActionError::EmptyTree`] on an empty state; [`ActionError::Layout`] when
@@ -16,16 +16,16 @@ use crate::layout::{self, LayoutNode, LayoutState};
 pub(in crate::attach) fn apply_terminal_closed(
     state: &LayoutState,
     dying: &ResourceId,
-    previous: Option<&ResourceId>,
+    trail: &[ResourceId],
 ) -> Result<LayoutState, ActionError> {
     let tree = state.tree.as_ref().ok_or(ActionError::EmptyTree)?;
     let Some(left) = layout::kill_pane(tree, dying)? else {
         return Ok(LayoutState::default());
     };
     let beside = leaf_beside(tree, dying);
-    let focus = [state.focus.as_ref(), previous, beside.as_ref()]
-        .into_iter()
-        .flatten()
+    let focus = (state.focus.iter())
+        .chain(trail.iter().rev())
+        .chain(beside.as_ref())
         .find(|id| left.contains(id))
         .unwrap_or_else(|| left.first_leaf())
         .clone();
@@ -79,17 +79,17 @@ mod tests {
     fn apply_terminal_closed_folds_known_leaves_only() {
         let mut state = two_pane();
         state.focus = Some(t(2));
-        let out = apply_terminal_closed(&state, &t(1), None).unwrap();
+        let out = apply_terminal_closed(&state, &t(1), &[]).unwrap();
         assert!(matches!(out.tree.as_ref().unwrap(), LayoutNode::Leaf(p) if *p == t(2)));
         assert_eq!(out.focus, Some(t(2)));
-        let out = apply_terminal_closed(&LayoutState::single(t(1)), &t(1), None).unwrap();
+        let out = apply_terminal_closed(&LayoutState::single(t(1)), &t(1), &[]).unwrap();
         assert!(out.tree.is_none() && out.focus.is_none());
         assert!(matches!(
-            apply_terminal_closed(&LayoutState::single(t(1)), &t(99), None),
+            apply_terminal_closed(&LayoutState::single(t(1)), &t(99), &[]),
             Err(ActionError::Layout(_))
         ));
         assert!(matches!(
-            apply_terminal_closed(&LayoutState::default(), &t(1), None),
+            apply_terminal_closed(&LayoutState::default(), &t(1), &[]),
             Err(ActionError::EmptyTree)
         ));
     }
@@ -109,23 +109,29 @@ mod tests {
     /// before it, else to the pane beside it.
     #[test]
     fn apply_terminal_closed_keeps_or_hands_back_focus() {
-        let out = apply_terminal_closed(&three_across(3), &t(2), None).unwrap();
+        let out = apply_terminal_closed(&three_across(3), &t(2), &[]).unwrap();
         assert_eq!(leaves(&out), vec![t(1), t(3)]);
         assert_eq!(out.focus, Some(t(3)), "an unfocused close keeps focus");
 
-        let out = apply_terminal_closed(&three_across(3), &t(3), Some(&t(1))).unwrap();
+        let out = apply_terminal_closed(&three_across(3), &t(3), &[t(1), t(3)]).unwrap();
         assert_eq!(out.focus, Some(t(1)), "back to the pane focused before");
+        // 1, then 2, then 3: closing 3, then 2, ends on 1.
+        let trail = [t(1), t(2), t(3), t(2)];
+        let out = apply_terminal_closed(&three_across(3), &t(3), &trail[..3]).unwrap();
+        assert_eq!(out.focus, Some(t(2)));
+        let out = apply_terminal_closed(&out, &t(2), &trail).unwrap();
+        assert_eq!(out.focus, Some(t(1)), "the newest pane still open");
 
         // No usable history: the pane beside the closed one.
-        let out = apply_terminal_closed(&three_across(3), &t(3), None).unwrap();
+        let out = apply_terminal_closed(&three_across(3), &t(3), &[]).unwrap();
         assert_eq!(out.focus, Some(t(2)));
-        let out = apply_terminal_closed(&three_across(2), &t(2), Some(&t(9))).unwrap();
+        let out = apply_terminal_closed(&three_across(2), &t(2), &[t(9)]).unwrap();
         assert_eq!(
             out.focus,
             Some(t(3)),
             "history outside the window is ignored"
         );
-        let out = apply_terminal_closed(&three_across(1), &t(1), None).unwrap();
+        let out = apply_terminal_closed(&three_across(1), &t(1), &[]).unwrap();
         assert_eq!(out.focus, Some(t(2)));
         // ((1 | 2) / 3): 3's neighbour across the split is the nearer 2.
         let tree = two_pane().tree.unwrap();
@@ -133,7 +139,7 @@ mod tests {
             tree: Some(split_at(&tree, &t(2), &t(3), SplitDir::Vertical, 0.5).unwrap()),
             focus: Some(t(3)),
         };
-        let out = apply_terminal_closed(&state, &t(3), None).unwrap();
+        let out = apply_terminal_closed(&state, &t(3), &[]).unwrap();
         assert_eq!(out.focus, Some(t(2)));
     }
 }

@@ -1,4 +1,4 @@
-//! Client-local focus transition and one-entry MRU bookkeeping. Focus is
+//! Client-local focus transition, one-entry MRU and visit bookkeeping. Focus is
 //! consumer-local: never serialized or sent over the wire. The
 //! panes hear about it only as DEC 1004 reports ([`FocusReports`]).
 
@@ -82,6 +82,8 @@ pub(super) struct FocusHistory {
     left_window: Option<ResourceId>,
     /// Attached session names, oldest first. Not persisted.
     sessions: Vec<String>,
+    /// Visited panes for `navigate-back` and `navigate-forward`.
+    pub(super) visits: Visits,
 }
 
 impl FocusHistory {
@@ -92,6 +94,10 @@ impl FocusHistory {
             previous: Some(previous),
             left_window: None,
             sessions: Vec::new(),
+            visits: Visits {
+                places: Vec::new(),
+                at: 0,
+            },
         }
     }
 
@@ -186,8 +192,61 @@ impl FocusHistory {
     }
 
     /// The pane focused before the current one, as last recorded.
+    #[cfg(test)]
     pub(super) const fn previous(&self) -> Option<&ResourceId> {
         self.previous.as_ref()
+    }
+}
+
+/// The panes this client visited, oldest first, and the one it is on. A
+/// pane names its tab and session, so this walks all three. Not persisted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Visits {
+    places: Vec<ResourceId>,
+    at: usize,
+}
+
+impl Visits {
+    /// Most places remembered; the oldest go first.
+    const LIMIT: usize = 64;
+
+    /// Record arriving at `pane`. Arriving where the cursor already is (a
+    /// back or forward landing) records nothing; anywhere else drops the
+    /// forward part.
+    pub(super) fn visit(&mut self, pane: ResourceId) {
+        if self.places.get(self.at) == Some(&pane) {
+            return;
+        }
+        self.places.truncate(self.at + 1);
+        self.places.push(pane);
+        if self.places.len() > Self::LIMIT {
+            self.places.remove(0);
+        }
+        self.at = self.places.len() - 1;
+    }
+
+    /// Step back (or forward) to the nearest place `live` still holds,
+    /// skipping the rest, and move the cursor there.
+    pub(super) fn step(
+        &mut self,
+        back: bool,
+        live: impl Fn(&ResourceId) -> bool,
+    ) -> Option<ResourceId> {
+        let alive = |i: &usize| live(&self.places[*i]);
+        let found = if back {
+            (0..self.at).rev().find(alive)
+        } else {
+            (self.at + 1..self.places.len()).find(alive)
+        };
+        self.at = found?;
+        Some(self.places[self.at].clone())
+    }
+
+    /// The places up to the cursor, oldest first: where a closing pane's
+    /// focus goes back to.
+    pub(super) fn trail(&self) -> &[ResourceId] {
+        let end = (self.at + 1).min(self.places.len());
+        &self.places[..end]
     }
 }
 
@@ -215,6 +274,38 @@ mod tests {
         workspace.groups.pop();
         history.repair(current.as_ref(), &workspace);
         assert_eq!(history.previous(), None);
+    }
+
+    /// A in this session, B in another, C: back twice and forward once
+    /// lands on B; a closed pane is skipped; a new visit after going back
+    /// drops the forward part; landings record nothing.
+    #[test]
+    fn visits_walk_back_and_forward() {
+        let (a, b, c, d) = (tid(1), tid(2), tid(3), tid(4));
+        let mut visits = Visits::default();
+        for pane in [&a, &b, &c] {
+            visits.visit(pane.clone());
+        }
+        let any = |_: &ResourceId| true;
+
+        assert_eq!(visits.step(true, any), Some(b.clone()));
+        visits.visit(b.clone());
+        assert_eq!(visits.step(true, any), Some(a.clone()));
+        visits.visit(a.clone());
+        assert_eq!(visits.step(true, any), None, "nothing before A");
+        assert_eq!(visits.step(false, any), Some(b.clone()));
+        visits.visit(b.clone());
+        assert_eq!(visits.trail(), [a.clone(), b.clone()]);
+
+        // B closed: back from C skips it.
+        assert_eq!(visits.step(false, any), Some(c.clone()));
+        assert_eq!(visits.step(true, |id| *id != b), Some(a.clone()));
+
+        // Somewhere new after going back drops B and C.
+        visits.visit(d.clone());
+        assert_eq!(visits.step(false, any), None);
+        assert_eq!(visits.trail(), [a.clone(), d]);
+        assert_eq!(visits.step(true, any), Some(a));
     }
 
     /// Each move tells the pane left and the pane reached exactly once; the

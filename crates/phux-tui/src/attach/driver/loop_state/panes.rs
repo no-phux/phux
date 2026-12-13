@@ -291,6 +291,19 @@ impl super::SessionLoop {
         }
     }
 
+    /// Remember the focused pane as a visit, once a switch's view is up so
+    /// its interim focus is not one.
+    pub(in super::super) fn note_visit(&mut self) {
+        let focus = self
+            .mirror
+            .workspace
+            .active_group()
+            .and_then(|group| group.focus.clone());
+        if let Some(pane) = focus.filter(|_| !self.paint_held()) {
+            self.focus_history.visits.visit(pane);
+        }
+    }
+
     /// Tell the panes where keyboard focus went since the last call: a pane,
     /// tab or session switch, a floating pane opening or closing, a pane
     /// closing, or the outer window's own focus. `leaving` is the switch or
