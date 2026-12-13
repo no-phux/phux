@@ -9,6 +9,7 @@ use crate::attach::input_dispatch::args::{
 use crate::attach::jobs::{Job, JobKind, Toast};
 use crate::render::overlay::{PromptOverlay, ToastOverlay};
 
+use super::sessions::open_satellite_pane;
 use super::{ActionCall, focus_in_window};
 
 /// Prompt for the text, or search every pane for `text` as a job whose
@@ -38,8 +39,9 @@ pub(in crate::attach) fn find_in_panes(
     effects.job = Some(Job::new(JobKind::Find, find::run(dial, text)).with_notice(notice));
 }
 
-/// `find-jump { resource, text, nth, session? }`: go to the pane, here or
-/// in its session, and open copy mode on the match once it has loaded.
+/// `find-jump { resource, text, nth, session? }`: go to the pane, here, in
+/// its session, or on its satellite, and open copy mode on the match once it
+/// has loaded. A pane that can't be reached says why.
 pub(in crate::attach) fn find_jump(
     ActionCall {
         resolved,
@@ -53,6 +55,7 @@ pub(in crate::attach) fn find_jump(
         return;
     };
     let nth = usize_arg(resolved, "nth").unwrap_or(0);
+    let session = str_arg(resolved, "session");
     let here = ordered_workspace_panes(ctx.workspace)
         .into_iter()
         .find(|(_, id)| *id == pane);
@@ -61,19 +64,29 @@ pub(in crate::attach) fn find_jump(
         focus_in_window(ctx, effects, window, pane);
         return;
     }
-    // Another session's pane is reached by switching to it; a satellite's
-    // session name could name a local one, so it is not followed.
-    match str_arg(resolved, "session").filter(|_| pane.host().is_none()) {
-        Some(name) => {
-            find::arm(pane.clone(), text, nth);
-            effects.reattach = Some(ReattachTarget::Existing {
-                name,
-                id: None,
-                window: None,
-                pane: None,
-                resource: Some(pane),
-            });
-        }
-        None => effects.bell = true,
+    // A satellite's pane opens here through the hub, as choosing its session
+    // does; its session name could name a local one, so it is not followed.
+    if let Some(host) = pane.host() {
+        let name = session.map_or_else(|| pane.to_string(), |name| format!("{host}/{name}"));
+        find::arm(pane.clone(), text, nth);
+        open_satellite_pane(ctx, effects, pane, name);
+        return;
     }
+    // Another session's pane is reached by switching to it.
+    let Some(name) = session else {
+        effects.bell = true;
+        *ctx.rename_notice = Some(format!("{pane} is in no session to switch to"));
+        return;
+    };
+    find::arm(pane.clone(), text, nth);
+    effects.reattach = Some(ReattachTarget::Existing {
+        name,
+        id: None,
+        window: None,
+        pane: None,
+        resource: Some(pane),
+    });
 }
+
+#[cfg(test)]
+mod tests;
