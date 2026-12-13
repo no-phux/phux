@@ -40,6 +40,7 @@ phux runtime-info --json
    focus history belongs to an attached client.
 3. **Read.** Use `phux snapshot --json @N` before acting. `phux resource
    show --json @N` lists, as `ports`, the TCP ports its programs listen on.
+   `phux search --json TEXT` finds which panes printed TEXT, newest first.
 4. **Act.** Use `phux run --json --timeout SECS @N "COMMAND"` for a discrete
    command. Use `send-keys` for interactive keys and `paste` for multiline
    text. Put flags before the target so they are not swallowed as input.

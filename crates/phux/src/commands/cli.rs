@@ -270,6 +270,13 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 33)]
     Paste(PasteArgs),
 
+    #[usage(
+        help_heading = "Tabs and panes",
+        display_order = 39,
+        surface = "extended"
+    )]
+    Search(SearchArgs),
+
     #[usage(help_heading = "Tabs and panes", display_order = 35)]
     Wait(WaitArgs),
 

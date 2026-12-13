@@ -415,6 +415,13 @@ impl OverlayState {
         }
     }
 
+    /// Hand copy-mode a search it did not start ([`CopyModeOverlay::adopt_search`]).
+    pub(crate) fn adopt_copy_search(&mut self, needle: String, result: CopySearchResult) {
+        if let Some(top) = self.top_mut::<CopyModeOverlay>() {
+            top.adopt_search(needle, result);
+        }
+    }
+
     /// Copy-mode's search hits to mark on the pane, if it is searching.
     #[must_use]
     pub(crate) fn copy_search_view(&self) -> Option<CopySearchView<'_>> {

@@ -104,6 +104,11 @@ surface needs `--out FILE`. Printed document text has control characters
 replaced by visible signs so it cannot drive your terminal; `--out` and
 `--json` keep exact bytes.
 
+To find which pane printed something, `phux search TEXT` reads every pane
+you may observe, newest match first, and exits 1 when none has it. In the
+terminal client, *Find in all panes…* in the command palette lists the same
+hits; choosing one opens copy mode on it.
+
 ## Waiting for output
 
 `phux wait` polls a pane's screen. It exits 0 on a match and 124 on timeout,

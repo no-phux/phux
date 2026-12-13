@@ -58,6 +58,7 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         .window_drag()
         .child(back(desk, p))
         .child(place)
+        .children(crate::features::titlebar(desk, p))
         .children(companion::button(desk, p))
         .child(trailing)
 }
@@ -160,6 +161,7 @@ fn place(desk: &Desk, title: String, detail: Option<String>, session: bool, p: &
         }));
     let place = row()
         .key("phone-place")
+        .w(0.0)
         .grow(1.0)
         .min_w(0.0)
         .min_h(p.round())
@@ -253,7 +255,12 @@ fn focused_tone(desk: &Desk, p: &Look) -> Color {
 /// those rows go to the terminal.
 pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
     let several = desk.connection.tabs.list.len() > 1;
-    if desk.phone_typing() || (!several && desk.connection.shown.is_none()) {
+    // A lone + creates a terminal pane, not a conversation. Multiple
+    // tabs still need their navigation strip on either surface.
+    let terminal = desk
+        .shown_resource()
+        .is_some_and(|id| crate::features::draws(desk, id).is_none());
+    if desk.phone_typing() || (!several && !terminal) {
         return None;
     }
     let s = &p.space;

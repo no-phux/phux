@@ -21,6 +21,35 @@ fn current(desk: &Desk) -> Option<ResourceId> {
     matches.next().is_none().then(|| first.id.clone())
 }
 
+/// The inverse of the timeline's Open terminal action. Never redirect a
+/// tap to a different conversation if the host changed under the finger.
+pub(super) fn return_to_conversation(desk: &Desk, t: &Tokens) -> Option<El> {
+    if desk.phone.is_none() || desk.labs.get(OPENCODE_TIMELINE) != Some(true) {
+        return None;
+    }
+    let id = current(desk)?;
+    desk.addressable_of(&id)?;
+    Some(
+        button(
+            "opencode-return",
+            "OpenCode",
+            ButtonVariant::Outline,
+            Size::SMALL.touch(true),
+            t,
+        )
+        .label("OpenCode conversation")
+        .radius(t.radius.lg)
+        .on_press(move |d: &mut Desk| {
+            if d.labs.get(OPENCODE_TIMELINE) == Some(true)
+                && current(d).as_ref() == Some(&id)
+                && let Some(entry) = d.addressable_of(&id)
+            {
+                d.show(&entry.id, &entry.session);
+            }
+        }),
+    )
+}
+
 fn open(desk: &mut Desk, lab: &'static Lab) {
     if desk.labs.get(lab.id).is_none() {
         desk.refresh_labs();

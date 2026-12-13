@@ -19,6 +19,7 @@ pub mod copy;
 mod directory_picker;
 pub mod driver;
 mod exec_widgets;
+mod find;
 mod fleet;
 mod floating;
 mod focus;

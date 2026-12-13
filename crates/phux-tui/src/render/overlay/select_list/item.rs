@@ -12,7 +12,7 @@ pub(crate) enum SelectKind {
 }
 
 /// One row in a [`SelectList`](super::SelectList) — either a selectable item or a header.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SelectItem {
     /// Primary display label (left column).
     pub(crate) label: String,

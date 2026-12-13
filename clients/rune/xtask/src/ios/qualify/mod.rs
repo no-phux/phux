@@ -145,7 +145,10 @@ fn qualify_opencode(
     }
     let mut scratch = tempfile::Builder::new();
     let scratch = scratch.prefix("rune-ios-opencode-").tempdir_in("/tmp")?;
-    let mut lane = Lane::new(app, phux, out, scratch.path(), transport);
+    // OpenCode keys plugin activation by directory spelling. Use the same
+    // physical path as the guardian's cwd (/private/tmp on macOS) from boot.
+    let root = scratch.path().canonicalize()?;
+    let mut lane = Lane::new(app, phux, out, &root, transport);
     lane.bundle_id = bundle_id;
     lane.opencode_bin = Some(opencode.to_path_buf());
     supervise(&mut lane, |lane| {
