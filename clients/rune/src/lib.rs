@@ -37,6 +37,7 @@ mod playground;
 #[cfg(feature = "native-qualification")]
 mod qualification;
 mod quick_look;
+mod quit_fault;
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod scheme;
