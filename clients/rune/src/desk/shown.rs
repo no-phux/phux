@@ -218,11 +218,21 @@ impl Desk {
         if self.connection.shown.is_some() {
             return None;
         }
-        sessions::default_pane(
+        let pane = sessions::default_pane(
             self.connection.topology.as_ref()?,
             client.selected_session()?,
         )
-        .or_else(|| self.default_document(client.selected_session()?))
+        .or_else(|| self.default_document(client.selected_session()?))?;
+        // Chosen from this server's own inventory. A restarted server may
+        // number its restored terminals as before; a request for that id
+        // left from before the restart can never be met and would refuse
+        // this choice until Try again.
+        let server = self.connection.view_server.as_deref();
+        let intents = &mut self.connection.view_intents;
+        if intents.get(&pane).is_some_and(|i| !i.of_server(server)) {
+            intents.remove(&pane);
+        }
+        Some(pane)
     }
 
     fn wanted_target(&mut self) -> Option<ResourceId> {

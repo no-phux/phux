@@ -25,9 +25,14 @@ use crate::wire_fixture::{answer, bootstrap, outbound as sent};
 /// The server answers a new connection: the same incarnation, and an
 /// inventory of one session holding one terminal.
 fn greet(client: &Client) {
+    greet_as(client, 1);
+}
+
+/// [`greet`] from server incarnation `server`.
+fn greet_as(client: &Client, server: u8) {
     let _ = client.take_outbound();
     client
-        .feed(crate::wire_fixture::hello(1, false))
+        .feed(crate::wire_fixture::hello(server, false))
         .expect("hello");
     let read = |frame: &FrameKind| match frame {
         FrameKind::Command {
@@ -193,5 +198,41 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     assert!(
         sent(&client).iter().any(typed),
         "the key went to the terminal"
+    );
+}
+
+/// A server restart: the new incarnation restored the session, and its
+/// terminal answers to the same id. The pane comes back by itself.
+#[test]
+fn a_restarted_server_streams_the_pane_again_without_a_tap() {
+    let client = Arc::new(Runtime::embedded(ControlOptions {
+        session_recovery: SessionRecovery::CallerValidated,
+        ..ControlOptions::default()
+    }));
+    let mut desk = crate::test_support::window().with_phone(true);
+    desk.link.heard = true;
+    desk.connection.client = Some(Arc::clone(&client));
+    let env = rune::Env::new(true, 2.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (393.0, 852.0), env);
+    client.with_control(ControlPlane::connection_opened);
+    greet(&client);
+    poll_at(&mut rt, 1.0);
+    stream(&client, 1, "before");
+    poll_at(&mut rt, 1.0);
+    assert_eq!(on_screen(&rt, &client).as_deref(), Some("before"));
+
+    client.with_control(|control| control.connection_lost(None));
+    poll_at(&mut rt, 1.0);
+    client.with_control(ControlPlane::connection_opened);
+    greet_as(&client, 2);
+    poll_at(&mut rt, 1.0);
+    stream(&client, 2, "\x1b[2J\x1b[Hafter");
+    poll_at(&mut rt, 1.0);
+    assert_eq!(on_screen(&rt, &client).as_deref(), Some("after"));
+    poll_at(&mut rt, 12.0);
+    assert!(
+        rt.find("placeholder-refresh").is_none(),
+        "no Try again: {:?}",
+        rt.state.notice.as_ref().map(|n| &n.text)
     );
 }
