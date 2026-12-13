@@ -84,7 +84,8 @@ enum QualificationOpenCodeTree {
     ) -> [[String: Any]] {
         var found: [[String: Any]] = []
         func walk(_ node: [String: Any]) {
-            if paneID(node) != nil, live(node), intersects(node, viewport), matches(node) {
+            guard live(node) else { return }
+            if paneID(node) != nil, intersects(node, viewport), matches(node) {
                 found.append(node)
             }
             for child in node["children"] as? [[String: Any]] ?? [] {
@@ -104,6 +105,7 @@ enum QualificationOpenCodeTree {
         guard live(node), intersects(node, viewport) else { return }
         if let key = scrollKey(node) { found.append(key) }
         for child in node["children"] as? [[String: Any]] ?? [] {
+            if paneID(child) != nil { continue }
             collectScrollKeys(child, viewport, into: &found)
         }
     }

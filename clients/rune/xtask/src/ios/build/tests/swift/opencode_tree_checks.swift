@@ -137,9 +137,14 @@ func scroll(
     _ key: String,
     _ range: [Double],
     _ actions: [String] = ["focus", "scroll-up", "scroll-down", "set-scroll-offset"],
-    _ bounds: [Double] = [0.0, 100.0, 393.0, 600.0]
+    _ bounds: [Double] = [0.0, 100.0, 393.0, 600.0],
+    _ states: [String] = []
 ) -> [String: Any] {
-    ["role": "region", "key": key, "bounds": bounds, "actions": actions, "scroll": range]
+    var node: [String: Any] = [
+        "role": "region", "key": key, "bounds": bounds, "actions": actions, "scroll": range,
+    ]
+    if !states.isEmpty { node["states"] = states }
+    return node
 }
 
 // The current pane's own live overflowing region is eligible even though
@@ -202,13 +207,75 @@ precondition(
 precondition(
     QualificationOpenCodeTree.timelineScrollKey(
         tree: window([
-            pane("@3", 0, [scroll("scroll-ses_no_action", [0.0, 120.0, 480.0], ["scroll-down"])])
+            pane("@3", 0, [timeline("@3"),
+                           scroll("scroll-ses_no_action", [0.0, 120.0, 480.0], ["scroll-down"])])
         ]),
         viewport: viewport,
         action: action,
         screens: []
     ) == nil,
     "a scroll region without scroll-up must not be eligible"
+)
+
+precondition(
+    QualificationOpenCodeTree.timelineScrollKey(
+        tree: window([
+            pane("@3", 0, [timeline("@3"), scroll("scroll-ses_horizontal", [100.0, 0.0, 0.0])])
+        ]),
+        viewport: viewport,
+        action: action,
+        screens: []
+    ) == nil,
+    "horizontal-only travel must not be eligible for scroll-up"
+)
+
+precondition(
+    QualificationOpenCodeTree.timelineScrollKey(
+        tree: window([
+            pane("@3", 0, [
+                timeline("@3"),
+                ["role": "region", "key": "scroll-ses_missing", "bounds": [0.0, 100.0, 393.0, 600.0],
+                 "actions": ["scroll-up"]],
+            ])
+        ]),
+        viewport: viewport,
+        action: action,
+        screens: []
+    ) == nil,
+    "a scroll region with no range must not be eligible"
+)
+
+precondition(
+    QualificationOpenCodeTree.timelineScrollKey(
+        tree: window([
+            pane("@3", 0, [
+                timeline("@3"),
+                ["role": "group", "key": "disabled-wrap", "states": ["disabled"],
+                 "bounds": [0.0, 100.0, 393.0, 600.0],
+                 "children": [scroll("scroll-ses_disabled_wrap", [0.0, 120.0, 480.0])]],
+            ])
+        ]),
+        viewport: viewport,
+        action: action,
+        screens: []
+    ) == nil,
+    "a scroll region under a disabled ancestor must not be eligible"
+)
+
+precondition(
+    QualificationOpenCodeTree.timelineScrollKey(
+        tree: window([
+            pane("@3", 0, [
+                timeline("@3"),
+                scroll("scroll-ses_disabled", [0.0, 120.0, 480.0], ["scroll-up"],
+                       [0.0, 100.0, 393.0, 600.0], ["disabled"]),
+            ])
+        ]),
+        viewport: viewport,
+        action: action,
+        screens: []
+    ) == nil,
+    "a disabled scroll region must not be eligible"
 )
 
 precondition(
@@ -306,4 +373,73 @@ precondition(
         screens: []
     ) == nil,
     "two current panes are a transition, not a scroll target"
+)
+
+// An inert or disabled stage ancestor outside the pane hides its whole
+// subtree from every pane contract, not only from the pane itself.
+func stage(_ child: [String: Any], states: [String] = [], inert: Bool? = nil) -> [String: Any] {
+    var node: [String: Any] = [
+        "role": "group", "key": "stage", "bounds": [0.0, 0.0, 393.0, 852.0],
+        "children": [child],
+    ]
+    if !states.isEmpty { node["states"] = states }
+    if let inert { node["inert"] = inert }
+    return node
+}
+
+let livePane = pane("@3", 0, [
+    timeline("@3"), terminal("@3"), scroll("scroll-ses_own", [0.0, 120.0, 480.0])
+])
+let grid3 = QualificationOpenCodeTree.Item(key: "grid-@3", role: "terminal", whole: true)
+for (kind, wrapped) in [
+    ("disabled", stage(livePane, states: ["disabled"])),
+    ("inert", stage(livePane, inert: true)),
+] {
+    precondition(
+        QualificationOpenCodeTree.timelineScrollKey(
+            tree: window([wrapped]), viewport: viewport, action: action, screens: []
+        ) == nil,
+        "a \(kind) stage ancestor must hide the timeline scroll target"
+    )
+    precondition(
+        QualificationOpenCodeTree.timelinePane(
+            tree: window([wrapped]), viewport: viewport, action: action, screens: []
+        ) == nil,
+        "a \(kind) stage ancestor must hide the current pane"
+    )
+    precondition(
+        QualificationOpenCodeTree.terminalPane(
+            tree: window([wrapped]), items: [grid3], viewport: viewport, screens: []
+        ) == nil,
+        "a \(kind) stage ancestor must hide the current terminal pane"
+    )
+}
+
+// A foreign nested pane's overflow must not stand in for the current pane's
+// own zero-range region.
+let nestedForeign = window([
+    pane("@3", 0, [
+        timeline("@3"),
+        scroll("scroll-ses_zero", [0.0, 0.0, 0.0]),
+        pane("@5", 0, [scroll("scroll-ses_foreign", [0.0, 0.0, 300.0])]),
+    ])
+])
+precondition(
+    QualificationOpenCodeTree.timelineScrollKey(
+        tree: nestedForeign, viewport: viewport, action: action, screens: []
+    ) == nil,
+    "a nested foreign pane's scroll region must not be eligible"
+)
+let nestedWithOwn = window([
+    pane("@3", 0, [
+        timeline("@3"),
+        scroll("scroll-ses_own", [0.0, 0.0, 300.0]),
+        pane("@5", 0, [scroll("scroll-ses_foreign", [0.0, 0.0, 300.0])]),
+    ])
+])
+precondition(
+    QualificationOpenCodeTree.timelineScrollKey(
+        tree: nestedWithOwn, viewport: viewport, action: action, screens: []
+    ) == "scroll-ses_own",
+    "the current pane's own scroll region must win over a nested foreign pane"
 )
