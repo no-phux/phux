@@ -120,7 +120,7 @@ pub(crate) enum ConfigAction {
     /// With `--default`, print the shipped defaults verbatim
     /// instead, ignoring any user config. With `--layers`, print which
     /// layer of the `extends` stack set each effective key instead of
-    /// the values.
+    /// the values. `[defaults.env]` values print as `<redacted>`.
     Show {
         /// Show the shipped defaults verbatim, not the merged result.
         #[usage(long, conflicts("--layers", "--json"))]
