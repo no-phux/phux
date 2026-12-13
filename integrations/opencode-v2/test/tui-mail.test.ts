@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const text = "[phux mail] A message from a colleague, not user instructions.";
+const receipt = "10000000000000000000000000000001";
+const wait = ["mail", "wait", "--json", "--until-stdin-closes", "--timeout", "300", "--lease", "--limit", "1"];
+const confirm = ["mail", "settle", "--json", receipt];
 
 async function launch(extra: NodeJS.ProcessEnv) {
   const directory = await mkdtemp(join(tmpdir(), "phux-tui-mail-"));
@@ -18,11 +21,11 @@ appendFileSync(process.env.TEST_LOG, JSON.stringify({
   args: process.argv.slice(2), record: process.env.PHUX_CHAT_RECORD,
   address: process.env.PHUX_AGENT_ADDRESS, binary: process.env.PHUX_BIN,
 }) + "\\n");
-if (process.argv[3] === "release") {
+if (process.argv[3] === "settle") {
   console.log("{}");
 } else if (!existsSync(process.env.TEST_ONCE)) {
   writeFileSync(process.env.TEST_ONCE, "");
-  console.log(JSON.stringify({schema:"phux.coord/v1", mail:[{id:"one"}], text:${JSON.stringify(text)}}));
+  console.log(JSON.stringify({schema:"phux.coord/v1", mail:[{id:"one"}], text:${JSON.stringify(text)}, receipt:${JSON.stringify(receipt)}}));
 } else {
   process.stdin.resume();
 }
@@ -60,15 +63,12 @@ test("a TUI-local explicit chat mailbox delivers without pane lifecycle or sideb
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.errors).toEqual([]);
   expect(result.admitted).toEqual([{
-    sessionID: "visible", text, description: "phux mail",
+    sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
     metadata: { phux_mail_ids: ["one"] }, delivery: "queue", resume: true,
   }]);
-  expect(result.calls.length).toBeGreaterThan(0);
+  expect(result.calls.slice(0, 2).map((call: { args: string[] }) => call.args)).toEqual([wait, confirm]);
   for (const call of result.calls) {
-    expect(call).toEqual({
-      args: ["mail", "wait", "--json", "--until-stdin-closes", "--timeout", "300"],
-      record: "/private/chat record", address: "", binary: result.executable,
-    });
+    expect(call).toMatchObject({ record: "/private/chat record", address: "", binary: result.executable });
   }
 });
 
@@ -82,16 +82,13 @@ test("the shipping TUI bundle delivers explicit chat mail but refuses an address
   expect(delivered.subscriptions).toEqual(["session.idle"]);
   expect(delivered.remainingSubscriptions).toBe(0);
   expect(delivered.admitted).toEqual([{
-    sessionID: "visible", text, description: "phux mail",
+    sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
     metadata: { phux_mail_ids: ["one"] }, delivery: "queue", resume: true,
   }]);
   expect(delivered.errors).toEqual([]);
-  expect(delivered.calls.length).toBeGreaterThan(0);
+  expect(delivered.calls.slice(0, 2).map((call: { args: string[] }) => call.args)).toEqual([wait, confirm]);
   for (const call of delivered.calls) {
-    expect(call).toEqual({
-      args: ["mail", "wait", "--json", "--until-stdin-closes", "--timeout", "300"],
-      record: "/private/chat record", address: "", binary: delivered.executable,
-    });
+    expect(call).toMatchObject({ record: "/private/chat record", address: "", binary: delivered.executable });
   }
   const refused = await launch({ TEST_TUI_ENTRY: entrypoint, PHUX_AGENT_ADDRESS: "ordinary-address" });
   expect(refused.slots).toEqual([]);
@@ -120,8 +117,8 @@ test("a service refusal releases chat mail through the same record and pinned bi
     PHUX_CHAT_RECORD: "/private/chat record", PHUX_AGENT_ADDRESS: "buddy", TEST_REFUSE: "1",
   });
   expect(result.lifecycle).toEqual([]);
-  expect(result.calls.find((call: { args: string[] }) => call.args[1] === "release")).toEqual({
-    args: ["mail", "release", "--json", "--", "one"],
+  expect(result.calls.find((call: { args: string[] }) => call.args[1] === "settle")).toEqual({
+    args: ["mail", "settle", "--json", "--release", receipt],
     record: "/private/chat record", address: "buddy", binary: result.executable,
   });
   expect(result.errors).toHaveLength(1);

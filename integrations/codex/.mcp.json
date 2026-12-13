@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "phux": {
+      "command": "phux",
+      "args": ["mcp"],
+      "env_vars": [
+        "PHUX_TERMINAL_ID",
+        "PHUX_AGENT_ADDRESS",
+        "PHUX_PROFILE",
+        "PHUX_SOCKET",
+        "XDG_CONFIG_HOME",
+        "XDG_STATE_HOME",
+        "XDG_RUNTIME_DIR"
+      ]
+    }
+  }
+}

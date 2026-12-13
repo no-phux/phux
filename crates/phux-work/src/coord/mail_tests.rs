@@ -172,3 +172,58 @@ fn a_released_take_is_taken_again_and_only_the_takers_rows_are_touched() {
         "another reader's take stands"
     );
 }
+
+#[test]
+fn an_unsettled_take_survives_reopen_and_only_its_current_receipt_can_settle_it()
+-> Result<(), Error> {
+    let (dir, mut store) = store();
+    let id = send(&mut store, "a", &["@730"], "t", "held").mail.id;
+    let wait = WaitMail {
+        reader: "@730".into(),
+        timeout_ms: 0,
+        limit: 0,
+    };
+    let abandoned = OperationId::generate()?;
+    assert_eq!(
+        store.take_mail_with_receipt(&wait, Some(abandoned))?[0].id,
+        id
+    );
+    drop(store);
+
+    let mut store = Store::open(&dir.path().join("work/work-v1.sqlite"))?;
+    let receipt = OperationId::generate()?;
+    assert!(
+        take(&mut store, "@730", 0).is_empty(),
+        "legacy waits respect the lease"
+    );
+    assert!(
+        store
+            .take_mail_with_receipt(&wait, Some(receipt))?
+            .is_empty()
+    );
+    store
+        .conn
+        .execute("UPDATE mail_lease SET expires_at = unixepoch()", [])?;
+    assert_eq!(
+        store.take_mail_with_receipt(&wait, Some(receipt))?[0].id,
+        id
+    );
+
+    let settle = |reader: &str, receipt, delivered| SettleMail {
+        reader: reader.into(),
+        receipt,
+        delivered,
+    };
+    assert_eq!(store.settle_mail(&settle("@730", abandoned, true))?, 0);
+    assert_eq!(store.settle_mail(&settle("@730", abandoned, false))?, 0);
+    assert_eq!(store.settle_mail(&settle("@731", receipt, true))?, 0);
+    assert_eq!(store.settle_mail(&settle("@730", receipt, true))?, 1);
+    assert_eq!(store.settle_mail(&settle("@730", receipt, true))?, 0);
+    assert!(take(&mut store, "@730", 0).is_empty());
+    assert_eq!(
+        read(&mut store, "@730", None, false)[0].id,
+        id,
+        "settlement is not an ack"
+    );
+    Ok(())
+}

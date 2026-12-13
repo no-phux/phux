@@ -6,7 +6,7 @@ import type { MailDelivery } from "@phux/integration-runtime/mail";
 
 import { PHUX_MAIL_CUSTOM_TYPE, registerPhuxMail } from "../src/mail.js";
 
-type Handler = () => void;
+type Handler = (event: unknown, context: unknown) => void;
 
 function fakePi() {
   const handlers = new Map<string, Handler[]>();
@@ -15,7 +15,9 @@ function fakePi() {
     on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     sendMessage: (message: unknown, options: unknown) => { sent.push({ message, options }); },
   } as unknown as ExtensionAPI;
-  const fire = (name: string) => { for (const handler of handlers.get(name) ?? []) handler(); };
+  const fire = (name: string, context?: unknown) => {
+    for (const handler of handlers.get(name) ?? []) handler(undefined, context);
+  };
   return { api, sent, fire };
 }
 
@@ -69,4 +71,40 @@ test("outside a pane nothing waits for mail", async () => {
   pi.fire("session_start");
   await settle();
   assert.equal(source.calls(), 0);
+});
+
+test("leased mail is confirmed from the session record and replay skips a second injection", async () => {
+  const first = { text: "mail", ids: ["message"], receipt: "10000000000000000000000000000001" };
+  const replay = { ...first, receipt: "10000000000000000000000000000002" };
+  const entries: Array<{ type: string; customType: string; details: unknown }> = [];
+  const context = {
+    sessionManager: {
+      getSessionId: () => "resumed-session",
+      getSessionFile: () => undefined,
+      getEntries: () => entries,
+    },
+  };
+  const pi = fakePi();
+  const confirmed: MailDelivery[] = [];
+  registerPhuxMail(pi.api, {
+    env: { PHUX_TERMINAL_ID: "7" },
+    wait: scripted([first, replay]).wait,
+    confirm: async (delivery) => { confirmed.push(delivery); },
+  });
+  try {
+    pi.fire("session_start", context);
+    await settle();
+    assert.equal(pi.sent.length, 1);
+    assert.deepEqual(confirmed, [], "the follow-up queue is not a session record");
+    entries.push({ type: "custom_message", customType: PHUX_MAIL_CUSTOM_TYPE, details: { ids: first.ids } });
+    const deadline = Date.now() + 3000;
+    while (confirmed.length < 2) {
+      assert.ok(Date.now() < deadline, "the recorded message was not confirmed");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.deepEqual(confirmed, [first, replay]);
+    assert.equal(pi.sent.length, 1);
+  } finally {
+    pi.fire("session_shutdown");
+  }
 });

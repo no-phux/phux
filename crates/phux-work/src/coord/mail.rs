@@ -151,6 +151,17 @@ pub struct ReleaseMail {
     pub ids: Vec<OpaqueId>,
 }
 
+/// Commit an admitted batch or return a refused batch to the inbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettleMail {
+    /// Whose mail.
+    pub reader: String,
+    /// The particular take this settlement applies to.
+    pub receipt: OperationId,
+    /// True after the harness admitted the batch.
+    pub delivered: bool,
+}
+
 impl WaitMail {
     /// The reader, checked, and the bounded limit.
     fn checked(&self) -> Result<(Address, u32), Error> {
@@ -336,6 +347,15 @@ impl Store {
     /// Returns at once; the keeper does the waiting. Read and acknowledged
     /// state are left as they are.
     pub fn take_mail(&mut self, request: &WaitMail) -> Result<Vec<Mail>, Error> {
+        self.take_mail_with_receipt(request, None)
+    }
+
+    /// Reserve mail until the harness settles the receipt or its lease expires.
+    pub(crate) fn take_mail_with_receipt(
+        &mut self,
+        request: &WaitMail,
+        receipt: Option<OperationId>,
+    ) -> Result<Vec<Mail>, Error> {
         let (reader, limit) = request.checked()?;
         let tx = self
             .conn
@@ -345,10 +365,7 @@ impl Store {
         let now = timestamp();
         for message in &mut mail {
             message.to = recipients(&tx, message.id)?;
-            tx.execute(
-                "INSERT INTO mail_injected (mail_id, recipient_key, injected_at) VALUES (?1, ?2, ?3)",
-                params![message.id.as_slice(), reader.key(), &now],
-            )?;
+            record_take(&tx, message, &reader, &now, receipt)?;
         }
         tx.commit()?;
         Ok(mail)
@@ -356,6 +373,30 @@ impl Store {
 }
 
 impl Store {
+    /// Settle only the batch that still owns this receipt. A repeated or
+    /// superseded receipt is harmless.
+    pub(crate) fn settle_mail(&mut self, request: &SettleMail) -> Result<u64, Error> {
+        let reader = Address::parse(&request.reader)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let batch = params![reader.key(), request.receipt.as_slice()];
+        if request.delivered {
+            tx.execute(
+                "INSERT INTO mail_injected (mail_id, recipient_key, injected_at)
+                 SELECT mail_id, recipient_key, ?3 FROM mail_lease
+                 WHERE recipient_key = ?1 AND receipt = ?2",
+                params![reader.key(), request.receipt.as_slice(), timestamp()],
+            )?;
+        }
+        let changed = tx.execute(
+            "DELETE FROM mail_lease WHERE recipient_key = ?1 AND receipt = ?2",
+            batch,
+        )?;
+        tx.commit()?;
+        Ok(u64::try_from(changed).unwrap_or(u64::MAX))
+    }
+
     /// Undo [`Store::take_mail`] for `request.ids`, so a later take returns
     /// them again. Returns how many were taken and are now released.
     pub fn release_mail(&mut self, request: &ReleaseMail) -> Result<u64, Error> {
@@ -373,6 +414,34 @@ impl Store {
         tx.commit()?;
         Ok(u64::try_from(released).unwrap_or(u64::MAX))
     }
+}
+
+fn record_take(
+    tx: &Transaction<'_>,
+    message: &Mail,
+    reader: &Address,
+    now: &str,
+    receipt: Option<OperationId>,
+) -> Result<(), Error> {
+    if let Some(receipt) = receipt {
+        tx.execute(
+            "INSERT INTO mail_lease (mail_id, recipient_key, receipt, expires_at)
+             VALUES (?1, ?2, ?3, unixepoch() + 60)
+             ON CONFLICT (mail_id, recipient_key) DO UPDATE SET
+                 receipt = excluded.receipt, expires_at = excluded.expires_at",
+            params![message.id.as_slice(), reader.key(), receipt.as_slice()],
+        )?;
+    } else {
+        tx.execute(
+            "DELETE FROM mail_lease WHERE mail_id = ?1 AND recipient_key = ?2",
+            params![message.id.as_slice(), reader.key()],
+        )?;
+        tx.execute(
+            "INSERT INTO mail_injected (mail_id, recipient_key, injected_at) VALUES (?1, ?2, ?3)",
+            params![message.id.as_slice(), reader.key(), now],
+        )?;
+    }
+    Ok(())
 }
 
 fn recipient_addresses(texts: &[String]) -> Result<Vec<Address>, Error> {
@@ -395,7 +464,9 @@ fn undelivered(tx: &Transaction<'_>, reader: &Address, limit: u32) -> Result<Vec
          FROM mail_delivery d
          JOIN mail m ON m.id = d.mail_id
          LEFT JOIN mail_injected i ON i.mail_id = d.mail_id AND i.recipient_key = d.recipient_key
+         LEFT JOIN mail_lease l ON l.mail_id = d.mail_id AND l.recipient_key = d.recipient_key
          WHERE d.recipient_key = ?1 AND d.read_at IS NULL AND i.mail_id IS NULL
+             AND (l.expires_at IS NULL OR l.expires_at <= unixepoch())
          ORDER BY m.rowid
          LIMIT ?2",
     )?;

@@ -6,6 +6,7 @@
  * and hands each delivery to its own message API. Nothing here, or anywhere
  * in mail delivery, types into a terminal.
  */
+import { existsSync } from "node:fs";
 import { PhuxError } from "./errors.js";
 import { nodeProcessRunner, type ProcessResult, type ProcessRunner, type RunRequest } from "./runner.js";
 
@@ -15,6 +16,8 @@ export interface MailDelivery {
   readonly text: string;
   /** The taken message ids, oldest first. */
   readonly ids: readonly string[];
+  /** A leased take must be settled once the receiving host accepts it. */
+  readonly receipt?: string;
 }
 
 export interface MailCliOptions {
@@ -27,6 +30,8 @@ export interface MailCliOptions {
 export interface MailWaitOptions extends MailCliOptions {
   /** How long one wait holds when there is no mail. */
   readonly timeoutSeconds?: number;
+  readonly lease?: boolean;
+  readonly limit?: number;
 }
 
 /** One wait's length: long enough that idle agents cost one process per five minutes. */
@@ -37,6 +42,8 @@ const WAIT_SLACK_MS = 15_000;
 const RELEASE_TIMEOUT_MS = 15_000;
 /** Pause before retrying a failed wait, long enough for a replaced keeper to start. */
 export const MAIL_RETRY_DELAY_MS = 250;
+/** Upper bound on the delay during a sustained keeper or hub outage. */
+const MAIL_RETRY_MAX_MS = 30_000;
 
 /**
  * Run one `phux mail wait --json` and return what it took, or null when
@@ -48,10 +55,16 @@ export const MAIL_RETRY_DELAY_MS = 250;
 export async function waitForMail(options: MailWaitOptions, signal: AbortSignal): Promise<MailDelivery | null> {
   const seconds = options.timeoutSeconds ?? MAIL_WAIT_SECONDS;
   const args = ["mail", "wait", "--json", "--until-stdin-closes", "--timeout", String(seconds)];
+  if (options.lease) args.push("--lease");
+  if (options.limit !== undefined) args.push("--limit", String(options.limit));
   const result = await runMail(options, args, { signal, lifeline: true, timeoutMs: seconds * 1000 + WAIT_SLACK_MS });
   const argv = [executableOf(options), ...args];
   if (result.termination !== "completed" || result.exitCode !== 0) throw mailFailed("wait", result, argv);
-  return parseMailWait(result.stdout, argv);
+  const delivery = parseMailWait(result.stdout, argv);
+  if (options.lease && delivery !== null && delivery.receipt === undefined) {
+    throw new PhuxError("invalid_response", "phux mail wait --lease did not return a receipt", { argv });
+  }
+  return delivery;
 }
 
 /**
@@ -63,6 +76,19 @@ export async function releaseMail(options: MailCliOptions, ids: readonly string[
   const result = await runMail(options, args, { timeoutMs: RELEASE_TIMEOUT_MS });
   if (result.termination !== "completed" || result.exitCode !== 0) {
     throw mailFailed("release", result, [executableOf(options), ...args]);
+  }
+}
+
+/** Settle a leased delivery, or release by message ID for an older caller. */
+export async function settleMail(options: MailCliOptions, delivery: MailDelivery, admitted: boolean): Promise<void> {
+  if (delivery.receipt === undefined) {
+    if (!admitted) await releaseMail(options, delivery.ids);
+    return;
+  }
+  const args = ["mail", "settle", "--json", ...(admitted ? [] : ["--release"]), delivery.receipt];
+  const result = await runMail(options, args, { timeoutMs: RELEASE_TIMEOUT_MS });
+  if (result.termination !== "completed" || result.exitCode !== 0) {
+    throw mailFailed("settle", result, [executableOf(options), ...args]);
   }
 }
 
@@ -94,7 +120,7 @@ export function parseMailWait(stdout: string, argv: readonly string[] = ["phux",
   const invalid = (detail: string) =>
     new PhuxError("invalid_response", `phux mail wait returned an invalid document: ${detail}`, { argv });
   if (document === null || typeof document !== "object") throw invalid("not an object");
-  const { schema, mail, text } = document as Record<string, unknown>;
+  const { schema, mail, text, receipt } = document as Record<string, unknown>;
   if (schema !== "phux.coord/v1") throw invalid("schema is not phux.coord/v1");
   if (!Array.isArray(mail)) throw invalid("mail is not an array");
   const ids = mail.map((message: unknown) => {
@@ -104,7 +130,9 @@ export function parseMailWait(stdout: string, argv: readonly string[] = ["phux",
   });
   if (ids.length === 0) return null;
   if (typeof text !== "string") throw invalid("text is missing beside taken mail");
-  return { text, ids };
+  if (receipt === undefined) return { text, ids };
+  if (typeof receipt !== "string" || !/^[0-9a-f]{32}$/.test(receipt)) throw invalid("invalid delivery receipt");
+  return { text, ids, receipt };
 }
 
 function mailFailed(verb: string, result: ProcessResult, argv: readonly string[]): PhuxError {
@@ -123,27 +151,39 @@ function mailFailed(verb: string, result: ProcessResult, argv: readonly string[]
 }
 
 export interface MailInboxOptions {
+  /** Stop polling when there is no receiving session. */
+  readonly canWait?: () => boolean;
   /** Take the next mail, or null at the wait's deadline. */
   readonly wait: (signal: AbortSignal) => Promise<MailDelivery | null>;
   /** Put taken mail in the agent's conversation. */
-  readonly deliver: (delivery: MailDelivery) => Promise<void> | void;
+  readonly deliver: (delivery: MailDelivery, signal: AbortSignal) => Promise<void> | void;
   /** Return mail `deliver` could not inject, so the next wait takes it again. */
   readonly release: (delivery: MailDelivery) => Promise<void>;
+  /** Confirm admission without calling the receiving host again on retry. */
+  readonly confirm?: (delivery: MailDelivery) => Promise<void>;
   readonly onError?: (error: unknown) => void;
-  /** Pause before the one retry of a failed wait. */
+  /** Initial pause before retrying a failed wait or delivery. */
   readonly retryDelayMs?: number;
 }
 
 /** Custom message type for mail in a Pi or OMP conversation. */
 export const PHUX_MAIL_CUSTOM_TYPE = "phux.mail";
 
-export interface ConversationMailOptions extends Partial<Pick<MailInboxOptions, "wait" | "release" | "onError">> {
+export interface ConversationMailOptions extends Partial<Pick<MailInboxOptions, "wait" | "release" | "confirm" | "onError">> {
   readonly env: NodeJS.ProcessEnv;
 }
 
+interface ConversationMailContext {
+  readonly sessionManager: {
+    getSessionId(): string;
+    getSessionFile(): string | undefined;
+    getEntries(): readonly { type: string; customType?: string; details?: unknown }[];
+  };
+}
+
 interface ConversationMailHost<SettledEvent extends string> {
-  on(event: "session_start", handler: () => void): void;
-  on(event: SettledEvent, handler: () => void): void;
+  on(event: "session_start", handler: (event: unknown, ctx: ConversationMailContext) => void): void;
+  on(event: SettledEvent, handler: (event: unknown, ctx: ConversationMailContext) => void): void;
   on(event: "session_shutdown", handler: () => void): void;
   sendMessage(
     message: { customType: string; content: string; display: boolean; details: { ids: readonly string[] } },
@@ -165,31 +205,61 @@ export function registerConversationMail<SettledEvent extends string>(
   const addressed = [env.PHUX_TERMINAL_ID, env.PHUX_AGENT_ADDRESS, env.PHUX_CHAT_RECORD]
     .some((value) => value !== undefined && value.trim() !== "");
   const cli = { env, ...(executable === undefined ? {} : { executable }) };
+  let session: ConversationMailContext["sessionManager"] | undefined;
   const inbox = addressed ? new MailInbox({
-    wait: options.wait ?? ((signal) => waitForMail(cli, signal)),
-    release: options.release ?? ((delivery) => releaseMail(cli, delivery.ids)),
-    deliver: (delivery) => {
-      host.sendMessage(
+    // Keep each receipt to one ID so a recovered message can be deduplicated
+    // independently of mail that arrived while this session was down.
+    wait: options.wait ?? ((signal) => waitForMail({ ...cli, lease: true, limit: 1 }, signal)),
+    release: options.release ?? ((delivery) => settleMail(cli, delivery, false)),
+    confirm: options.confirm ?? ((delivery) => settleMail(cli, delivery, true)),
+    deliver: async (delivery, signal) => {
+      const send = () => host.sendMessage(
         { customType: PHUX_MAIL_CUSTOM_TYPE, content: delivery.text, display: true, details: { ids: delivery.ids } },
         { triggerTurn: true, deliverAs: "followUp" },
       );
+      if (delivery.receipt === undefined) return send();
+      if (session === undefined) throw new Error("missing the receiving mail session");
+      await recordConversationMail(session, delivery, send, signal);
     },
     ...(options.onError === undefined ? {} : { onError: options.onError }),
   }) : null;
-  const start = () => inbox?.start();
+  const start = (_event: unknown, ctx: ConversationMailContext) => {
+    session = ctx?.sessionManager;
+    inbox?.start();
+  };
   host.on("session_start", start);
-  // Re-arm an inbox that stopped on repeated failures.
+  // Re-arm an inbox after the host previously refused delivery.
   host.on(settledEvent, start);
   host.on("session_shutdown", () => inbox?.stop());
   return inbox;
 }
 
+async function recordConversationMail(
+  session: ConversationMailContext["sessionManager"],
+  delivery: MailDelivery,
+  send: () => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const sessionId = session.getSessionId();
+  const recorded = () => session.getEntries().some((entry) => {
+    const ids = (entry.details as { ids?: unknown } | undefined)?.ids;
+    return entry.type === "custom_message" && entry.customType === PHUX_MAIL_CUSTOM_TYPE
+      && Array.isArray(ids) && delivery.ids.every((id) => ids.includes(id));
+  });
+  if (!recorded()) send();
+  while (!signal.aborted && session.getSessionId() === sessionId) {
+    const file = session.getSessionFile();
+    if (recorded() && (file === undefined || existsSync(file))) return;
+    await pause(MAIL_RETRY_DELAY_MS, signal);
+  }
+  throw new Error("the receiving session ended before recording phux mail");
+}
+
 /**
  * One agent's mail loop: wait, deliver, repeat. Mail that cannot be
- * delivered is released, never dropped. A failed wait is retried once after
- * a short pause, since a keeper replaced by an upgrade closes its waiters; a
- * second consecutive failure stops the loop until the harness calls
- * {@link MailInbox.start} again on its next lifecycle event.
+ * delivered is released. A failed wait reconnects with capped backoff, even
+ * if the agent is idle throughout the outage. Two consecutive delivery
+ * refusals stop the loop until the harness starts it again.
  */
 export class MailInbox {
   private controller: AbortController | null = null;
@@ -217,30 +287,46 @@ export class MailInbox {
   }
 
   private async run(controller: AbortController): Promise<void> {
-    let failedLast = false;
-    while (!controller.signal.aborted) {
+    const { signal } = controller;
+    const retryDelay = this.options.retryDelayMs ?? MAIL_RETRY_DELAY_MS;
+    let reconnectDelay = retryDelay;
+    let refused = false;
+    while (!signal.aborted && (this.options.canWait?.() ?? true)) {
+      let delivery: MailDelivery | null;
       try {
-        const delivery = await this.options.wait(controller.signal);
-        if (delivery !== null) await this.deliver(delivery);
-        failedLast = false;
+        delivery = await this.options.wait(signal);
+        reconnectDelay = retryDelay;
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (signal.aborted) return;
         this.options.onError?.(error);
-        if (failedLast) return;
-        failedLast = true;
-        await pause(this.options.retryDelayMs ?? MAIL_RETRY_DELAY_MS, controller.signal);
+        await pause(reconnectDelay, signal);
+        reconnectDelay = Math.min(reconnectDelay * 2, MAIL_RETRY_MAX_MS);
+        continue;
       }
+      try {
+        if (delivery !== null) await this.deliver(delivery, signal);
+        refused = false;
+      } catch (error) {
+        if (signal.aborted) return;
+        this.options.onError?.(error);
+        if (refused) return;
+        refused = true;
+        await pause(retryDelay, signal);
+        continue;
+      }
+      if (delivery?.receipt !== undefined) await this.confirm(delivery, retryDelay, signal);
     }
   }
 
   /**
-   * Inject, or hand the mail back and fail like a wait would, so a harness
+   * Inject, or hand the mail back and report the refusal, so a harness
    * that keeps refusing mail stops the loop instead of spinning on it. A
    * failed release leaves the mail unread in the store.
    */
-  private async deliver(delivery: MailDelivery): Promise<void> {
+  private async deliver(delivery: MailDelivery, signal: AbortSignal): Promise<void> {
     try {
-      await this.options.deliver(delivery);
+      if (signal.aborted) throw new Error("the receiving mail session stopped");
+      await this.options.deliver(delivery, signal);
     } catch (error) {
       try {
         await this.options.release(delivery);
@@ -251,9 +337,25 @@ export class MailInbox {
       throw error;
     }
   }
+
+  private async confirm(delivery: MailDelivery, delay: number, signal: AbortSignal): Promise<void> {
+    while (true) {
+      try {
+        await this.options.confirm?.(delivery);
+        return;
+      } catch (error) {
+        if (signal.aborted) return;
+        this.options.onError?.(error);
+      }
+      await pause(delay, signal);
+      if (signal.aborted) return;
+      delay = Math.min(delay * 2, MAIL_RETRY_MAX_MS);
+    }
+  }
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(done, ms);
     signal.addEventListener("abort", done, { once: true });

@@ -38,6 +38,7 @@ test("mail is queued into the shown session as synthetic input that resumes it",
   await settle();
   expect(admitted).toEqual([{
     sessionID: "ses_1",
+    id: "msg_phux_ses_1_a",
     text: "[phux mail] A message",
     description: "phux mail",
     metadata: { phux_mail_ids: ["a"] },

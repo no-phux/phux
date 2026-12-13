@@ -136,7 +136,7 @@ pub fn run_keeper_with(
                 }
             }
             Event::HungUp(gone) => waiters.forget(&gone),
-            Event::Deadline => waiters.expire(Instant::now()),
+            Event::Deadline => waiters.expire(Instant::now(), &mut store),
             Event::Idle => {
                 if store.has_open_work().unwrap_or(true) && server_alive() {
                     continue;
@@ -167,9 +167,12 @@ fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Serve
         }
     };
     match request {
-        Request::WaitMail(wait) => waiters.admit(stream, wait, store),
+        Request::WaitMail(wait) => waiters.admit(stream, wait, None, store),
+        Request::WaitLeasedMail { wait, receipt } => {
+            waiters.admit(stream, wait, Some(receipt), store);
+        }
         // Both can leave mail to take: a new message, or a released take.
-        request @ (Request::SendMail(_) | Request::ReleaseMail(_)) => {
+        request @ (Request::SendMail(_) | Request::ReleaseMail(_) | Request::SettleMail(_)) => {
             let _ = reply(stream, &handle(store, request));
             waiters.wake(store);
         }
@@ -274,7 +277,11 @@ fn handle(store: &mut Store, request: Request) -> Response {
         Request::ReadMail(request) => store.read_mail(&request).map(Response::Mail),
         Request::AckMail(request) => store.ack_mail(&request).map(Response::Acked),
         Request::WaitMail(request) => store.take_mail(&request).map(Response::Mail),
+        Request::WaitLeasedMail { wait, receipt } => store
+            .take_mail_with_receipt(&wait, Some(receipt))
+            .map(Response::Mail),
         Request::ReleaseMail(request) => store.release_mail(&request).map(Response::Released),
+        Request::SettleMail(request) => store.settle_mail(&request).map(Response::Released),
         Request::TakeClaim(request) => store.take_claim(&request).map(Response::ClaimOutcome),
         Request::RenewClaim(request) => store.renew_claim(&request).map(Response::Claims),
         Request::ReleaseClaim(request) => store.release_claim(&request).map(Response::Released),

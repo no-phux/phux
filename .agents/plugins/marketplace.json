@@ -1,0 +1,14 @@
+{
+  "name": "phux",
+  "interface": {
+    "displayName": "phux"
+  },
+  "plugins": [
+    {
+      "name": "phux",
+      "source": { "source": "local", "path": "./integrations/codex" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

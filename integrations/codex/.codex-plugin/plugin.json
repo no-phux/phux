@@ -1,0 +1,7 @@
+{
+  "name": "phux",
+  "version": "0.1.0",
+  "description": "Read and reply to agent mail, find phux panes, and coordinate work.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

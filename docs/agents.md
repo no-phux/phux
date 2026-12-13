@@ -69,6 +69,7 @@ pane after installing.
 | Agent | Install |
 | --- | --- |
 | Claude Code | `claude plugin marketplace add no-phux/phux`, then `claude plugin install phux@phux` |
+| Codex | `codex plugin marketplace add .`, then `codex plugin add phux@phux` from a phux checkout. See [phux for Codex](../integrations/codex/README.md). |
 | pi | `pi install npm:@phux/pi` |
 | Oh My Pi | `omp plugin install @phux/omp` |
 | OpenCode | `opencode plugin add @phux/opencode` (2.2+), `opencode plugin @phux/opencode` (1.x); see [its README](../integrations/opencode-v2/README.md) |
@@ -207,10 +208,22 @@ You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else
 `$USER`.
 
 Sending only stores mail; nothing is typed into the recipient's pane. The
-recipient's harness delivers it into the conversation once, framed as a
+recipient's harness delivers it into the conversation, framed as a
 message from another agent. pi, Oh My Pi and OpenCode start a turn when
-idle; Claude Code and Grok deliver at their next hook. A harness uses
-`phux mail wait`, `phux mail hook-context` and `phux mail release`.
+idle. Claude Code and Grok deliver at their next hook. Codex reads on demand
+with the `phux:phux-mail` skill.
+
+Push integrations for pi, Oh My Pi and OpenCode use `phux mail wait --lease --json`
+and confirm the receipt with `phux mail settle`. Pi and Oh My Pi confirm when
+the message appears in the session record and use the message ID to skip a
+repeat in a resumed session. OpenCode confirms when its synthetic input
+API accepts the message and reuses the same synthetic ID on replay into
+that session. These integrations require a phux binary and hub that
+support leased waits. A crash before confirmation lets the same message
+IDs become eligible again after 60 seconds. Retrying a confirmation is safe.
+Running inboxes reconnect after an outage with a delay capped at 30 seconds.
+Hook integrations use `phux mail hook-context`. Their unread messages stay
+available through `phux mail read --peek` after an interrupted hook.
 
 **Recovery.** `mail send --operation-id HEX32 --json` names the send. After
 an uncertain error (`error.recovery`), resend the identical payload with the

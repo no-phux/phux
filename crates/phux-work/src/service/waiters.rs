@@ -12,8 +12,9 @@ use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 use super::reply;
-use crate::coord::{Mail, ReleaseMail, WaitMail};
+use crate::coord::{Mail, ReleaseMail, SettleMail, WaitMail};
 use crate::error::Error;
+use crate::id::OperationId;
 use crate::store::Store;
 use crate::wire::Response;
 
@@ -21,6 +22,23 @@ struct Waiter {
     stream: UnixStream,
     wait: WaitMail,
     deadline: Instant,
+    receipt: Option<OperationId>,
+    recheck: Option<Instant>,
+}
+
+/// An abandoned lease can expire without a new send or release.
+const RECHECK: Duration = Duration::from_secs(15);
+
+impl Waiter {
+    fn poll_mail(&self, store: &mut Store) -> bool {
+        match store.take_mail_with_receipt(&self.wait, self.receipt) {
+            Ok(mail) if mail.is_empty() => true,
+            result => {
+                hand_over(&self.stream, &self.wait.reader, self.receipt, result, store);
+                false
+            }
+        }
+    }
 }
 
 /// Every parked wait, oldest first.
@@ -30,41 +48,47 @@ pub(super) struct Waiters(Vec<Waiter>);
 impl Waiters {
     /// Answer `wait` now when it has mail, fails, or does not wait;
     /// otherwise park it.
-    pub(super) fn admit(&mut self, stream: &UnixStream, wait: WaitMail, store: &mut Store) {
-        match store.take_mail(&wait) {
+    pub(super) fn admit(
+        &mut self,
+        stream: &UnixStream,
+        wait: WaitMail,
+        receipt: Option<OperationId>,
+        store: &mut Store,
+    ) {
+        match store.take_mail_with_receipt(&wait, receipt) {
             Ok(mail) if mail.is_empty() && wait.timeout_ms > 0 => match stream.try_clone() {
                 Ok(stream) => self.0.push(Waiter {
                     deadline: Instant::now() + Duration::from_millis(wait.timeout_ms),
                     stream,
                     wait,
+                    receipt,
+                    recheck: receipt.map(|_| Instant::now() + RECHECK),
                 }),
                 Err(err) => {
                     let _ = reply(stream, &Response::Fault(Error::from(err).into()));
                 }
             },
-            result => hand_over(stream, &wait.reader, result, store),
+            result => hand_over(stream, &wait.reader, receipt, result, store),
         }
     }
 
     /// Answer every waiter that now has mail, in the order they arrived.
     pub(super) fn wake(&mut self, store: &mut Store) {
-        self.0.retain(|waiter| match store.take_mail(&waiter.wait) {
-            Ok(mail) if mail.is_empty() => true,
-            result => {
-                hand_over(&waiter.stream, &waiter.wait.reader, result, store);
-                false
-            }
-        });
+        self.0.retain(|waiter| waiter.poll_mail(store));
     }
 
     /// Answer every waiter whose deadline has passed with no mail.
-    pub(super) fn expire(&mut self, now: Instant) {
-        self.0.retain(|waiter| {
-            if waiter.deadline > now {
-                return true;
+    pub(super) fn expire(&mut self, now: Instant, store: &mut Store) {
+        self.0.retain_mut(|waiter| {
+            if waiter.deadline <= now {
+                let _ = reply(&waiter.stream, &Response::Mail(Vec::new()));
+                return false;
             }
-            let _ = reply(&waiter.stream, &Response::Mail(Vec::new()));
-            false
+            if waiter.recheck.is_some_and(|recheck| recheck <= now) {
+                waiter.recheck = Some(now + RECHECK);
+                return waiter.poll_mail(store);
+            }
+            true
         });
     }
 
@@ -80,7 +104,14 @@ impl Waiters {
     }
 
     pub(super) fn next_deadline(&self) -> Option<Instant> {
-        self.0.iter().map(|waiter| waiter.deadline).min()
+        self.0
+            .iter()
+            .map(|waiter| {
+                waiter
+                    .recheck
+                    .map_or(waiter.deadline, |at| at.min(waiter.deadline))
+            })
+            .min()
     }
 
     pub(super) const fn is_empty(&self) -> bool {
@@ -96,6 +127,7 @@ impl Waiters {
 fn hand_over(
     stream: &UnixStream,
     reader: &str,
+    receipt: Option<OperationId>,
     result: Result<Vec<Mail>, Error>,
     store: &mut Store,
 ) {
@@ -110,10 +142,18 @@ fn hand_over(
     if reply(stream, &Response::Mail(mail)).is_err() {
         // The release is best effort: a store failure here leaves the mail
         // unread in the inbox, never lost.
-        let _ = store.release_mail(&ReleaseMail {
-            reader: reader.to_owned(),
-            ids,
-        });
+        if let Some(receipt) = receipt {
+            let _ = store.settle_mail(&SettleMail {
+                reader: reader.to_owned(),
+                receipt,
+                delivered: false,
+            });
+        } else {
+            let _ = store.release_mail(&ReleaseMail {
+                reader: reader.to_owned(),
+                ids,
+            });
+        }
     }
 }
 
@@ -146,7 +186,7 @@ mod tests {
             timeout_ms: 0,
             limit: 0,
         };
-        super::Waiters::default().admit(&keeper_end, wait.clone(), &mut store);
+        super::Waiters::default().admit(&keeper_end, wait.clone(), None, &mut store);
         assert_eq!(
             store.take_mail(&wait).unwrap().len(),
             1,

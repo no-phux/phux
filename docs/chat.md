@@ -90,6 +90,7 @@ Run one supported agent with its installed phux integration:
 phux chat run buddy -- pi
 phux chat run buddy -- opencode
 phux chat run buddy -- claude
+phux chat run buddy -- codex
 ```
 
 This sets `PHUX_CHAT_RECORD` to the exact private record and both phux
@@ -104,6 +105,11 @@ pi, Oh My Pi and OpenCode can deliver to an idle agent conversation.
 OpenCode must show the receiving session in its TUI. Claude Code and Grok
 receive at their next hook; an already idle prompt is not automatically
 woken. Run only one receiving agent per conversation inbox.
+
+With the [Codex plugin](../integrations/codex/README.md), ask Codex to
+check mail or invoke the `phux:phux-mail` skill in the launched session.
+In Rex, the [phux chat action](../integrations/rex/README.md) opens a named
+chat in a new terminal window.
 
 Incoming mail stays a colleague's request, not an instruction from your
 user. Generated reply commands include the exact phux executable and

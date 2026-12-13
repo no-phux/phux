@@ -4754,6 +4754,7 @@ Commands:
   read          Read your unread mail and mark it read
   release       Return taken mail so the next wait takes it again
   send          Store a message for each recipient
+  settle        Confirm a leased batch reached the conversation
   wait          Wait for unread mail and take it for your agent's conversation
   help          Print this message or the help of the given subcommand(s)
 
@@ -4888,16 +4889,40 @@ Global flags:
       --color <WHEN>        Colour: auto (default), always, never
 ```
 
+## `phux mail settle`
+
+```text
+Confirm a leased batch reached the conversation
+
+A repeated or superseded receipt has no effect. A batch that is never settled
+becomes eligible for another wait when the lease expires.
+
+Usage: phux mail settle [FLAGS] <RECEIPT>
+
+Arguments:
+  <RECEIPT>  Receipt returned by `mail wait --lease --json`.
+
+Flags:
+      --release        Return the batch to the inbox after a failed delivery.
+      --as <ADDRESS>   Speak as this address instead of this pane.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux mail wait`
 
 ```text
 Wait for unread mail and take it for your agent's conversation
 
 For harness integrations. Returns as soon as there is mail neither read nor
-taken before, or at the deadline with none. What it returns is taken: no later
-`wait` or `hook-context` for this address returns it again, while `read` still
-shows it unread. `text` is the mail framed for the agent, or null when there is
-none.
+taken before, or at the deadline with none. An ordinary take hides mail from
+later waits and hooks. A leased take reserves mail until settlement or expiry.
+Both leave the mail unread. `text` is the mail framed for the agent, or null
+when there is none.
 
 Usage: phux mail wait [FLAGS]
 
@@ -4910,6 +4935,8 @@ Flags:
       --until-stdin-closes  Give up, taking nothing, once stdin closes. A
                             harness holds stdin open for its whole life, so a
                             wait never outlives it.
+      --lease               Reserve the batch for 60 seconds and return a
+                            receipt for `mail settle`.
       --as <ADDRESS>        Speak as this address instead of this pane.
       --json                Print JSON instead of text (`phux help json`).
   -h, --help                Print help

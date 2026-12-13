@@ -1,18 +1,16 @@
-//! `phux mail wait`, `hook-context` and `release`: how a harness takes its
+//! `phux mail wait`, `settle` and `hook-context`: how a harness takes its
 //! agent's mail to put in the agent's conversation.
 //!
-//! Both take what they return (see [`phux_work::Store::take_mail`]), so a
-//! message reaches one agent's conversation at most once. Mail whose output
-//! cannot be written is released at once, and a harness releases what it
-//! could not inject, so a take that never reached anyone is undone. Neither
-//! touches a terminal. The text they produce is the one framing every harness uses:
-//! mail from another agent, not an instruction from the user.
+//! Hooks and ordinary waits mark mail injected as they take it. A leased
+//! wait holds it until the harness settles the receipt or the lease expires.
+//! Mail whose output cannot be written is released at once. The text gives
+//! the harness colleague mail to put in the conversation.
 
 use std::io::Write as _;
 use std::os::fd::AsFd as _;
 use std::process::ExitCode;
 
-use phux_work::{Client, Mail, ReleaseMail, WaitMail};
+use phux_work::{Client, Mail, OperationId, ReleaseMail, SettleMail, WaitMail};
 use serde_json::{Value, json};
 use usage::ValueEnum;
 
@@ -66,6 +64,7 @@ pub(super) struct WaitArgs {
     pub(super) timeout: Option<u64>,
     pub(super) limit: Option<u32>,
     pub(super) until_stdin_closes: bool,
+    pub(super) lease: bool,
 }
 
 pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
@@ -81,10 +80,23 @@ pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
         Ok(client) => client,
         Err(code) => return code,
     };
-    let taken = if args.until_stdin_closes {
-        client.wait_mail_while(request, std::io::stdin().as_fd())
-    } else {
-        client.wait_mail(request)
+    if args.lease && !json {
+        return super::usage_error(
+            json,
+            "a leased wait needs --json",
+            "read the receipt field to settle the batch",
+        );
+    }
+    let receipt = match args.lease.then(OperationId::generate).transpose() {
+        Ok(receipt) => receipt,
+        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+    };
+    let stdin = std::io::stdin();
+    let lifeline = args.until_stdin_closes.then(|| stdin.as_fd());
+    let taken = match (receipt, lifeline) {
+        (Some(receipt), lifeline) => client.wait_leased_mail(request, receipt, lifeline),
+        (None, Some(lifeline)) => client.wait_mail_while(request, lifeline),
+        (None, None) => client.wait_mail(request),
     };
     let mail = match taken {
         Ok(mail) => mail,
@@ -92,18 +104,21 @@ pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
     };
     let text = inbox_text(&mail);
     let line = if json {
-        json!({
+        let mut document = json!({
             "schema": SCHEMA,
             "schema_version": super::SCHEMA_VERSION,
             "reader": me,
             "mail": mail,
             "text": text,
-        })
-        .to_string()
+        });
+        if let Some(receipt) = receipt.filter(|_| !mail.is_empty()) {
+            document["receipt"] = json!(receipt);
+        }
+        document.to_string()
     } else {
         text.unwrap_or_else(|| format!("no mail for {me}"))
     };
-    hand_over(&client, me, &mail, &line)
+    hand_over(&client, me, &mail, receipt, &line)
 }
 
 pub(super) fn hook_context(event: HookEvent, me: &str) -> ExitCode {
@@ -121,7 +136,13 @@ pub(super) fn hook_context(event: HookEvent, me: &str) -> ExitCode {
         Err(err) => return super::super::mission::report_as(false, &err, SCHEMA),
     };
     inbox_text(&mail).map_or(ExitCode::SUCCESS, |text| {
-        hand_over(&client, me, &mail, &hook_reply(event, &text).to_string())
+        hand_over(
+            &client,
+            me,
+            &mail,
+            None,
+            &hook_reply(event, &text).to_string(),
+        )
     })
 }
 
@@ -158,9 +179,41 @@ pub(super) fn release(ids: &[String], me: &str, json: bool) -> ExitCode {
     }
 }
 
+pub(super) fn settle(receipt: &str, delivered: bool, me: &str, json: bool) -> ExitCode {
+    let receipt = match OperationId::parse(receipt) {
+        Ok(receipt) => receipt,
+        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+    };
+    let client = match store(json) {
+        Ok(client) => client,
+        Err(code) => return code,
+    };
+    match client.settle_mail(SettleMail {
+        reader: me.to_owned(),
+        receipt,
+        delivered,
+    }) {
+        Ok(settled) => {
+            if json {
+                emit(&json!({"schema": SCHEMA, "reader": me, "settled": settled}));
+            } else {
+                outln!("settled {settled}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => super::super::mission::report_as(json, &err, SCHEMA),
+    }
+}
+
 /// Print `line`, the taken mail's only way out. If it cannot be written,
 /// the reader is gone: release the mail so the next wait takes it again.
-fn hand_over(client: &Client, me: &str, mail: &[Mail], line: &str) -> ExitCode {
+fn hand_over(
+    client: &Client,
+    me: &str,
+    mail: &[Mail],
+    receipt: Option<OperationId>,
+    line: &str,
+) -> ExitCode {
     let written = {
         let mut stdout = std::io::stdout().lock();
         writeln!(stdout, "{line}").and_then(|()| stdout.flush())
@@ -171,11 +224,22 @@ fn hand_over(client: &Client, me: &str, mail: &[Mail], line: &str) -> ExitCode {
     if mail.is_empty() {
         return ExitCode::from(1);
     }
-    let request = ReleaseMail {
-        reader: me.to_owned(),
-        ids: mail.iter().map(|message| message.id).collect(),
-    };
-    match client.release_mail(request) {
+    let released = receipt.map_or_else(
+        || {
+            client.release_mail(ReleaseMail {
+                reader: me.to_owned(),
+                ids: mail.iter().map(|message| message.id).collect(),
+            })
+        },
+        |receipt| {
+            client.settle_mail(SettleMail {
+                reader: me.to_owned(),
+                receipt,
+                delivered: false,
+            })
+        },
+    );
+    match released {
         Ok(_) => error!("could not hand the mail over ({err}); released it for the next wait"),
         Err(release) => error!(
             "could not hand the mail over ({err}) or release it ({release}); it stays unread"

@@ -39,7 +39,9 @@ mod mail;
 pub use claims::{
     Claim, ClaimFilter, ClaimOutcome, MAX_CLAIM_SECS, ReleaseClaim, RenewClaim, TakeClaim,
 };
-pub use mail::{AckMail, MAX_WAIT_MS, Mail, ReadMail, ReleaseMail, SendMail, Sent, WaitMail};
+pub use mail::{
+    AckMail, MAX_WAIT_MS, Mail, ReadMail, ReleaseMail, SendMail, Sent, SettleMail, WaitMail,
+};
 
 /// Tables this module owns. Additive: they do not change `user_version`, so
 /// a binary that predates them still opens the store and ignores them.
@@ -69,6 +71,15 @@ CREATE TABLE IF NOT EXISTS mail_injected (
     PRIMARY KEY (mail_id, recipient_key),
     FOREIGN KEY (mail_id, recipient_key) REFERENCES mail_delivery (mail_id, recipient_key)
 );
+CREATE TABLE IF NOT EXISTS mail_lease (
+    mail_id BLOB NOT NULL,
+    recipient_key TEXT NOT NULL,
+    receipt BLOB NOT NULL CHECK (length(receipt) = 16),
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (mail_id, recipient_key),
+    FOREIGN KEY (mail_id, recipient_key) REFERENCES mail_delivery (mail_id, recipient_key)
+);
+CREATE INDEX IF NOT EXISTS mail_lease_receipt ON mail_lease (recipient_key, receipt);
 CREATE TABLE IF NOT EXISTS claim (
     path TEXT NOT NULL,
     holder TEXT NOT NULL,

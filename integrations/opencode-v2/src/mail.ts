@@ -1,4 +1,4 @@
-import { MailInbox, releaseMail, waitForMail, type MailDelivery } from "../../runtime/src/mail.js";
+import { MailInbox, settleMail, waitForMail, type MailDelivery } from "../../runtime/src/mail.js";
 
 /** The CLI validates this explicit record and selects its inbox. */
 export function hasChatMailbox(env: NodeJS.ProcessEnv): boolean {
@@ -9,6 +9,7 @@ export function hasChatMailbox(env: NodeJS.ProcessEnv): boolean {
 export interface SyntheticInput {
   synthetic(input: {
     readonly sessionID: string;
+    readonly id?: string;
     readonly text: string;
     readonly description?: string;
     readonly metadata?: { readonly [key: string]: string[] };
@@ -37,15 +38,13 @@ export interface OpenCodeMailOptions {
  * session went away, the service refused it) is released for the next wait.
  */
 export function openCodeMail(options: OpenCodeMailOptions): MailInbox {
-  const take = options.wait ?? ((signal: AbortSignal) => waitForMail({ env: options.env }, signal));
+  const cli = { env: options.env, lease: true, limit: 1 };
+  const take = options.wait ?? ((signal: AbortSignal) => waitForMail(cli, signal));
   return new MailInbox({
-    wait: (signal) => {
-      if (options.visibleSession() === undefined) {
-        return Promise.reject(new Error("no session is shown, so no mail is taken"));
-      }
-      return take(signal);
-    },
-    release: options.release ?? ((delivery) => releaseMail({ env: options.env }, delivery.ids)),
+    canWait: () => options.visibleSession() !== undefined,
+    wait: take,
+    release: options.release ?? ((delivery) => settleMail(cli, delivery, false)),
+    confirm: (delivery) => settleMail(cli, delivery, true),
     deliver: async (delivery) => {
       const sessionID = options.visibleSession();
       if (sessionID === undefined) {
@@ -53,6 +52,7 @@ export function openCodeMail(options: OpenCodeMailOptions): MailInbox {
       }
       await options.sessions.synthetic({
         sessionID,
+        id: `msg_phux_${sessionID}_${delivery.ids.join("_")}`,
         text: delivery.text,
         description: "phux mail",
         metadata: { phux_mail_ids: [...delivery.ids] },

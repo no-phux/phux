@@ -55,7 +55,7 @@ pub use client::{Client, Exchange, Launcher};
 pub use coord::{
     ADDRESS_ENV, AckMail, Address, Claim, ClaimFilter, ClaimOutcome, DEFAULT_CLAIM_SECS,
     MAX_CLAIM_SECS, MAX_WAIT_MS, Mail, ReadMail, ReleaseClaim, ReleaseMail, RenewClaim, SendMail,
-    Sent, TakeClaim, WaitMail, caller_address, claim_path, federation, pane_address,
+    Sent, SettleMail, TakeClaim, WaitMail, caller_address, claim_path, federation, pane_address,
 };
 pub use error::Error;
 pub use id::{Alias, ObjectiveState, OpaqueId, OperationId, RunState, SignalKind};

@@ -1,4 +1,5 @@
 import { mock } from "bun:test";
+import { readFileSync } from "node:fs";
 import * as solid from "solid-js";
 
 // Isolate module mocks from the rest of the package tests. Render each route
@@ -43,8 +44,10 @@ const app = slots.find((slot) => slot.append === "app");
 app?.render();
 if (app !== undefined) {
   const deadline = Date.now() + 5000;
-  while ((admitted.length === 0 || (process.env.TEST_REFUSE === "1" && errors.length === 0))
-    && Date.now() < deadline) {
+  const settled = () => process.env.TEST_REFUSE === "1"
+    ? errors.length > 0
+    : readFileSync(process.env.TEST_LOG!, "utf8").includes('"settle"');
+  while ((admitted.length === 0 || !settled()) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }

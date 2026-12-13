@@ -82,10 +82,10 @@ pub(crate) enum MailAction {
     /// Wait for unread mail and take it for your agent's conversation
     ///
     /// For harness integrations. Returns as soon as there is mail neither
-    /// read nor taken before, or at the deadline with none. What it returns
-    /// is taken: no later `wait` or `hook-context` for this address returns
-    /// it again, while `read` still shows it unread. `text` is the mail
-    /// framed for the agent, or null when there is none.
+    /// read nor taken before, or at the deadline with none. An ordinary
+    /// take hides mail from later waits and hooks. A leased take reserves
+    /// mail until settlement or expiry. Both leave the mail unread.
+    /// `text` is the mail framed for the agent, or null when there is none.
     Wait {
         /// How long to wait when there is no mail; 0 answers at once.
         /// Default 5m, at most 1h. A bare number is seconds.
@@ -98,6 +98,9 @@ pub(crate) enum MailAction {
         /// open for its whole life, so a wait never outlives it.
         #[usage(long)]
         until_stdin_closes: bool,
+        /// Reserve the batch for 60 seconds and return a receipt for `mail settle`.
+        #[usage(long)]
+        lease: bool,
         #[usage(flatten)]
         me: AsOpt,
         #[usage(flatten)]
@@ -111,6 +114,22 @@ pub(crate) enum MailAction {
         /// Message ids, as `wait` returned them.
         #[usage(required, value_name = "ID")]
         ids: Vec<String>,
+        #[usage(flatten)]
+        me: AsOpt,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Confirm a leased batch reached the conversation
+    ///
+    /// A repeated or superseded receipt has no effect. A batch that is never
+    /// settled becomes eligible for another wait when the lease expires.
+    Settle {
+        /// Receipt returned by `mail wait --lease --json`.
+        #[usage(value_name = "RECEIPT")]
+        receipt: String,
+        /// Return the batch to the inbox after a failed delivery.
+        #[usage(long)]
+        release: bool,
         #[usage(flatten)]
         me: AsOpt,
         #[usage(flatten)]
@@ -238,6 +257,7 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
             timeout,
             limit,
             until_stdin_closes,
+            lease,
             json,
             ..
         } => delivery::wait(
@@ -245,11 +265,18 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
                 timeout: timeout.map(DurationArg::secs_ceil),
                 limit: *limit,
                 until_stdin_closes: *until_stdin_closes,
+                lease: *lease,
             },
             &address,
             json.json,
         ),
         MailAction::Release { ids, json, .. } => delivery::release(ids, &address, json.json),
+        MailAction::Settle {
+            receipt,
+            release,
+            json,
+            ..
+        } => delivery::settle(receipt, !release, &address, json.json),
         MailAction::HookContext { event, .. } => delivery::hook_context(*event, &address),
     }
 }
@@ -261,6 +288,7 @@ fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
         | MailAction::Read { me, json, .. }
         | MailAction::Ack { me, json, .. }
         | MailAction::Wait { me, json, .. }
+        | MailAction::Settle { me, json, .. }
         | MailAction::Release { me, json, .. } => (me, json.json),
         MailAction::HookContext { me, .. } => (me, false),
     };

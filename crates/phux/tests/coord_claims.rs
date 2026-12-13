@@ -337,6 +337,34 @@ fn send_mail(cli: &CliStore, to: &str, body: &str) -> Value {
     cli.json("@749", &mail_send(to, "pr-1", body, &["--json"]), 0)
 }
 
+#[test]
+fn a_leased_wait_can_be_returned_and_its_confirmation_is_idempotent() {
+    let cli = CliStore::new();
+    let id = send_mail(&cli, "@730", "try again")["mail"]["id"].clone();
+    let wait = ["mail", "wait", "--timeout", "0", "--lease", "--json"];
+    let first = cli.json("@730", &wait, 0);
+    assert_eq!(first["mail"][0]["id"], id);
+    assert_eq!(cli.json("@730", &wait, 0)["mail"], serde_json::json!([]));
+    let receipt = first["receipt"].as_str().unwrap();
+    let released = cli.json(
+        "@730",
+        &["mail", "settle", receipt, "--release", "--json"],
+        0,
+    );
+    assert_eq!(released["settled"], 1);
+    let second = cli.json("@730", &wait, 0);
+    assert_eq!(second["mail"][0]["id"], id);
+    let receipt = second["receipt"].as_str().unwrap();
+    let confirm = ["mail", "settle", receipt, "--json"];
+    assert_eq!(cli.json("@730", &confirm, 0)["settled"], 1);
+    assert_eq!(cli.json("@730", &confirm, 0)["settled"], 0);
+    assert_eq!(cli.json("@730", &wait, 0)["mail"], serde_json::json!([]));
+    assert_eq!(
+        cli.json("@730", &["mail", "read", "--peek", "--json"], 0)["mail"][0]["id"],
+        id
+    );
+}
+
 fn mail_send<'a>(to: &'a str, thread: &'a str, body: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
     [&["mail", "send", to, "-t", thread, "-m", body][..], extra].concat()
 }

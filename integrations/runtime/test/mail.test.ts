@@ -101,9 +101,9 @@ test("the inbox delivers each taken batch and keeps waiting until stopped", asyn
   assert.equal(inbox.running, false);
 });
 
-test("one failure is retried after a pause and a second stops the loop until it is started again", async () => {
+test("an idle inbox reconnects after repeated failures without a lifecycle event", async () => {
   const errors: unknown[] = [];
-  const source = scripted([new Error("keeper replaced"), { text: "x", ids: ["a"] }, new Error("one"), new Error("two")]);
+  const source = scripted([new Error("keeper replaced"), new Error("hub down"), new Error("hub booting"), { text: "x", ids: ["a"] }]);
   const delivered: MailDelivery[] = [];
   const inbox = new MailInbox({
     wait: source.wait,
@@ -113,14 +113,48 @@ test("one failure is retried after a pause and a second stops the loop until it 
     retryDelayMs: 5,
   });
   inbox.start();
-  await until(() => !inbox.running);
-  assert.equal(delivered.length, 1, "the retry after one failure delivered");
+  await until(() => delivered.length === 1);
   assert.equal(errors.length, 3);
-  assert.equal(inbox.running, false, "two failures in a row stop it");
-  inbox.start();
-  await settle();
-  assert.equal(inbox.running, true, "a lifecycle event re-arms it");
+  assert.equal(source.calls(), 5, "parked again after delivering");
+  assert.equal(inbox.running, true);
   inbox.stop();
+});
+
+test("stopping during reconnect backoff cancels the next wait", async () => {
+  const source = scripted([new Error("hub down")]);
+  const inbox = new MailInbox({
+    wait: source.wait,
+    deliver: () => { throw new Error("unexpected delivery"); },
+    release: async () => {},
+    onError: () => inbox.stop(),
+    retryDelayMs: 5,
+  });
+  inbox.start();
+  await until(() => !inbox.running);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(source.calls(), 1);
+});
+
+test("an uncertain settlement retries the same receipt without a second admission", async () => {
+  const delivery = { text: "x", ids: ["a"], receipt: "10000000000000000000000000000001" };
+  const source = scripted([delivery]);
+  const admitted: MailDelivery[] = [];
+  const receipts: string[] = [];
+  const inbox = new MailInbox({
+    wait: source.wait,
+    deliver: (mail) => { admitted.push(mail); },
+    release: async () => { throw new Error("unexpected release"); },
+    confirm: async (mail) => {
+      receipts.push(mail.receipt!);
+      if (receipts.length === 1) throw new Error("confirmation reply lost");
+    },
+    retryDelayMs: 5,
+  });
+  inbox.start();
+  await until(() => source.calls() === 2);
+  inbox.stop();
+  assert.deepEqual(admitted, [delivery]);
+  assert.deepEqual(receipts, [delivery.receipt, delivery.receipt]);
 });
 
 test("mail the harness cannot inject is released, and refusal counts as a failure", async () => {

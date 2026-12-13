@@ -548,13 +548,19 @@ fn chat_agent_adapter_receives_native_mail_and_replies_through_the_exact_record(
         r#"
         const {{openCodeMail}} = await import({});
         const deadline = setTimeout(() => process.exit(3), 8000);
+        const expected = ["hello from the actual inviter", "please reply through the agent API"];
+        let received = 0;
         let inbox;
         inbox = openCodeMail({{
             env: process.env,
             visibleSession: () => "receiving-session",
             sessions: {{synthetic: async (input) => {{
-                if (!input.text.includes("please reply through the agent API")) throw Error("missing real message");
                 if (input.sessionID !== "receiving-session" || input.resume !== true) throw Error("wrong receiver");
+                if (!input.text.includes(expected[received])) throw Error("mail arrived out of order");
+                const ids = input.metadata.phux_mail_ids;
+                if (ids.length !== 1 || input.id !== "msg_phux_receiving-session_" + ids[0]) throw Error("wrong synthetic message ID");
+                received += 1;
+                if (received < expected.length) return;
                 const reply = Bun.spawnSync([process.env.PHUX_BIN, "chat", "send", "--record",
                     process.env.PHUX_CHAT_RECORD, "-m", "reply from the agent adapter", "--json"],
                     {{env: process.env}});

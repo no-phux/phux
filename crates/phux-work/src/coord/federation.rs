@@ -90,6 +90,15 @@ impl Gateway {
             Request::AckMail(ack) => self.ack_mail(ack),
             Request::WaitMail(wait) => self.wait_mail(wait, lifeline),
             Request::ReleaseMail(release) => self.release_mail(release),
+            Request::WaitLeasedMail { mut wait, receipt } => {
+                wait.reader = self.own(&wait.reader)?;
+                let mail = self.client.wait_leased_mail(wait, receipt, lifeline)?;
+                Ok(Response::Mail(self.mail(mail)))
+            }
+            Request::SettleMail(mut settle) => {
+                settle.reader = self.own(&settle.reader)?;
+                self.client.settle_mail(settle).map(Response::Released)
+            }
             Request::TakeClaim(take) => self.take_claim(take),
             Request::RenewClaim(renew) => self.renew_claim(renew),
             Request::ReleaseClaim(release) => self.release_claim(release),
