@@ -55,13 +55,13 @@ mod geometry;
 mod overlay;
 mod resolved;
 
-pub(in crate::attach) use geometry::focused_pane_rect_for;
 use geometry::replica_scroll_moved;
 pub(in crate::attach) use geometry::sync_overlays_to_focused_pane;
 pub(super) use geometry::{
     copy_search, focused_pane_rect, predicted_split_size, scroll_focused_pane_viewport,
     set_spawn_initial_size, snap_scrolled_viewport, spawn_initial_size,
 };
+pub(in crate::attach) use geometry::{focused_pane_rect_for, land_on_match};
 
 /// Hidden-view edits. Unlike `edits_workspace`, these are queued and
 /// applied once the stored layout is known, then saved.

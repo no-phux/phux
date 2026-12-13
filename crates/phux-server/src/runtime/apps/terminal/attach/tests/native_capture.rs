@@ -211,3 +211,51 @@ async fn native_capacity_failure_on_a_fresh_or_replacement_attach_closes() {
         local(native_capacity_failure_closes(attempts)).await;
     }
 }
+
+/// A pane whose viewer slots are all full is asked again, so a ninth viewer
+/// waits for a slot instead of losing its attach; any other refusal is final.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_saturated_native_capture_is_retried_until_a_real_answer() {
+    use phux_terminal_api::native_state::NativeStateError;
+    local(async {
+        let (handle, _consumer_attach_rx, mut bootstrap_rx, _publication_rx) =
+            native_attach_handle();
+        let (Ok(terminal), Some(stream_id), Some(bootstrap_id)) = (
+            handle.terminal().cloned(),
+            StreamId::new(1),
+            BootstrapId::new(1),
+        ) else {
+            panic!("test ids");
+        };
+        let wire = phux_protocol::ids::ResourceId::local(1);
+        let capture = tokio::task::spawn_local(async move {
+            request_full_native_checkpoint(
+                &terminal,
+                ClientId(9),
+                &wire,
+                stream_id,
+                bootstrap_id,
+                BootstrapLimits::default(),
+            )
+            .await
+        });
+        for answer in [
+            NativeStateError::Saturated,
+            NativeStateError::Saturated,
+            NativeStateError::Saturated,
+            NativeStateError::LimitExceeded,
+        ] {
+            let Some(request) = bootstrap_rx.recv().await else {
+                panic!("capture stopped asking before {answer}");
+            };
+            assert!(request.reply.send(Err(answer)).is_ok());
+        }
+        assert!(matches!(
+            capture.await,
+            Ok(Err(ActorRequestFailure::Refused(
+                NativeStateError::LimitExceeded
+            )))
+        ));
+    })
+    .await;
+}

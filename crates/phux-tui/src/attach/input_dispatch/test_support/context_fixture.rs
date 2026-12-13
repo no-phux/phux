@@ -43,6 +43,7 @@ pub(super) struct CtxFixture {
     pub(super) theme: Theme,
     pub(super) sessions: Vec<phux_protocol::wire::info::SessionInfo>,
     pub(super) hosts: Vec<phux_protocol::wire::info::HostInventory>,
+    pub(super) resources: Vec<phux_protocol::wire::info::ResourceInfo>,
     pub(super) host_refresh_request: bool,
     pub(super) foreign_layouts: HashMap<phux_protocol::ids::SessionId, ArrangementDoc>,
     pub(super) foreign_agents: HashMap<ResourceId, phux_client::agent_meta::AgentRecord>,
@@ -122,6 +123,7 @@ impl Default for CtxFixture {
             theme: Theme::default(),
             sessions: Vec::new(),
             hosts: Vec::new(),
+            resources: Vec::new(),
             host_refresh_request: false,
             foreign_layouts: HashMap::new(),
             foreign_agents: HashMap::new(),
@@ -211,7 +213,7 @@ impl CtxFixture {
                 sessions: &self.sessions,
                 focused_session: self.focused_session,
                 windows: &[],
-                resources: &[],
+                resources: &self.resources,
                 foreign_layouts: &self.foreign_layouts,
                 foreign_agents: &self.foreign_agents,
                 foreign_attention: &self.foreign_attention,
@@ -268,7 +270,10 @@ impl CtxFixture {
     ) -> ActionEffects {
         let focused = self.workspace.active_group().and_then(|w| w.focus.clone());
         let mut ctx = self.ctx();
-        run_action(action, &mut ctx, focused.as_ref(), panes)
+        let effects = run_action(action, &mut ctx, focused.as_ref(), panes);
+        // The driver keeps the history the action left, as here.
+        self.focus_history = std::mem::take(&mut ctx.focus_history);
+        effects
     }
 
     /// `apply_action_effects` over a socket pair; returns what the peer got.

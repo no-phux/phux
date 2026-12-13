@@ -15,6 +15,8 @@ use super::ctx::DispatchCtx;
 use super::effects::ActionEffects;
 use super::pickers::switch_window;
 
+mod find;
+mod navigate;
 mod palette;
 mod panes;
 mod placeholders;
@@ -34,6 +36,8 @@ mod fork;
 mod worktree;
 pub(in crate::attach) use fork::fork_agent;
 
+pub(in crate::attach) use find::{find_in_panes, find_jump};
+pub(in crate::attach) use navigate::{navigate_back, navigate_forward};
 pub(in crate::attach) use palette::{
     PALETTE_LIVE_KEY, PaletteSources, palette_rows, push_action_finder,
 };

@@ -208,8 +208,8 @@ struct H {
     out: Vec<u8>,
     viewport: (u16, u16),
     defer_paint: bool,
-    /// The driver's focus history: the pane focused before the current one.
-    previous_focus: Option<ResourceId>,
+    /// The driver's visited panes, oldest first.
+    focus_trail: Vec<ResourceId>,
 }
 
 impl H {
@@ -223,7 +223,7 @@ impl H {
             out: Vec::new(),
             viewport: (80, 24),
             defer_paint: false,
-            previous_focus: None,
+            focus_trail: Vec::new(),
         }
     }
 
@@ -275,7 +275,7 @@ impl H {
         let env = FrameEnv {
             viewport_dims: self.viewport,
             defer_paint: self.defer_paint,
-            previous_focus: self.previous_focus.as_ref(),
+            focus_trail: &self.focus_trail,
             ..FrameEnv::default()
         };
         handle_server_frame(&mut self.mirror, env, &mut self.out, frame)

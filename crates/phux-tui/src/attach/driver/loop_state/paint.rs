@@ -447,9 +447,9 @@ impl super::SessionLoop {
         self.drain_repaint(out, sidebar, &mut repaint);
     }
 
-    /// A background job finished: toast its result, and when it
-    /// changed the session graph, dirty the session chrome and ask for a
-    /// fresh host inventory.
+    /// A background job finished: toast its result or open its picker, and
+    /// when it changed the session graph, dirty the session chrome and ask
+    /// for a fresh host inventory.
     pub(super) async fn on_job_done<W: crate::attach::RenderSink>(
         &mut self,
         conn: &mut crate::attach::connection::Connection,
@@ -470,6 +470,9 @@ impl super::SessionLoop {
                 &self.settings.theme,
             )));
             self.paint_overlay(out, sidebar);
+        }
+        if let Some(picker) = done.picker {
+            self.open_picker(picker, out, sidebar);
         }
         if done.refresh_inventory {
             self.request_host_inventory(conn).await?;

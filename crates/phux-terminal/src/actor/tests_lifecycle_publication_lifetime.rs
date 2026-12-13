@@ -313,7 +313,7 @@ fn refused_capture(actor: &mut TerminalActor, owner: u64) {
     for _ in 0..64 {
         match response.try_recv() {
             Ok(result) => {
-                assert_eq!(result.err(), Some(NativeStateError::LimitExceeded));
+                assert_eq!(result.err(), Some(NativeStateError::Saturated));
                 return;
             }
             Err(oneshot::error::TryRecvError::Empty) => actor.cooperative_native_step(),

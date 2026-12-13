@@ -1,4 +1,5 @@
-//! The `Panes` verbs that read a pane: `snapshot`, `wait`, `watch`, and `on`.
+//! The `Panes` verbs that read a pane: `snapshot`, `search`, `wait`, `watch`,
+//! and `on`.
 
 use crate::commands::{JsonOpt, SnapshotFormat};
 use usage::Args;
@@ -92,6 +93,32 @@ pub(crate) struct SnapshotArgs {
     /// Composited viewport height for `--rendered`.
     #[usage(long, value_name = "ROWS", default = "24", default_value_t = 24)]
     pub(crate) rows: u16,
+}
+
+/// Find text across every pane
+#[derive(Debug, Args)]
+#[usage(
+    long_about = "Find text across every pane\n\n\
+        Searches the screen and recent history of every pane this caller may \
+        read, newest first: each line names the pane, its session, how many \
+        lines up the match is, and the line. A pane the caller's key may not \
+        observe is skipped. Each pane contributes at most 20 lines from its \
+        last 10000 rows. The match is a case-sensitive substring, as \
+        copy-mode search is. Exits 0 with a hit and 1 with none.",
+    example = "phux search \"connection refused\"",
+    example = "phux search --json --limit 5 panicked"
+)]
+pub(crate) struct SearchArgs {
+    /// The text to find.
+    #[usage(value_name = "PATTERN")]
+    pub(crate) pattern: String,
+
+    /// Print at most this many lines.
+    #[usage(long, value_name = "N", default = "50", default_value_t = 50)]
+    pub(crate) limit: usize,
+
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
 }
 
 /// `phux snapshot --since-agent`.

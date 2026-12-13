@@ -134,7 +134,9 @@ fn placed_error(error: &PlacedSpawnError) -> ApiError {
         PlacedSpawnError::Invalid(_) | PlacedSpawnError::Ambiguous(_) => {
             ApiError::bad_request(error.to_string())
         }
-        PlacedSpawnError::Miss(_) => ApiError::not_found(error.to_string()),
+        PlacedSpawnError::Miss(_) | PlacedSpawnError::NotPlaced => {
+            ApiError::not_found(error.to_string())
+        }
         _ => errors::internal(error.to_string()),
     }
 }

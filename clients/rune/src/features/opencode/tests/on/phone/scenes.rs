@@ -229,6 +229,11 @@ fn responsive_journeys() {
         );
         if large.is_some() {
             assert!(rt.state.type_scale() > 1.0, "{tag}: the type is larger");
+            let add = crate::ui::element(&rt, "phone-add");
+            assert!(
+                add.inert && add.opacity < 0.01,
+                "the covered New pane action does not bleed through"
+            );
         }
         snap_at(
             &mut rt,
@@ -263,10 +268,9 @@ fn sessions_at_end(rt: &mut Runtime<Desk>) {
         create.visible, create.rect,
         "the end action is fully reachable"
     );
-    let add = crate::ui::element(rt, "phone-add");
     assert!(
-        add.inert && add.opacity < 0.01,
-        "the covered New pane action does not bleed through"
+        rt.presented("phone-add").is_none(),
+        "no pane strip under a conversation"
     );
     snap_at(
         rt,
