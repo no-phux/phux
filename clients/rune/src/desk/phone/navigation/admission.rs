@@ -12,9 +12,7 @@ impl Desk {
     fn phone_navigation_admitted(&self) -> bool {
         match self.modal() {
             None => true,
-            Some(Modal::FeatureField) => {
-                crate::features::opencode::prompt_navigation_allowed(self)
-            }
+            Some(Modal::FeatureField) => crate::features::opencode::prompt_navigation_allowed(self),
             Some(_) => false,
         }
     }

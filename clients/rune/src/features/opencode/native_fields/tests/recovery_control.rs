@@ -98,10 +98,7 @@ fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_te
         assert_eq!(restored.text, INITIAL);
         assert_eq!(restored.kind, "field");
         assert!(restored.wanted);
-        assert!(
-            texts(&rt).contains("Delivery unconfirmed"),
-            "phone={phone}"
-        );
+        assert!(texts(&rt).contains("Delivery unconfirmed"), "phone={phone}");
 
         // Late receipts for the timed-out id: the restored words stay put,
         // and nothing is replayed.
@@ -161,9 +158,7 @@ fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_te
         // question draft, with no retained recovery text joining it.
         let next = QUESTION.trim();
         assert!(replace(&mut bridge, &mut rt, "", 0, 0).unwrap());
-        assert!(
-            replace(&mut bridge, &mut rt, next, next.len(), next.len()).unwrap()
-        );
+        assert!(replace(&mut bridge, &mut rt, next, next.len(), next.len()).unwrap());
         rt.update(|d, tx| d.composer_send(tx));
         let (_, next_id, next_text) = take_send(&writes);
         assert_eq!(next_text, next);

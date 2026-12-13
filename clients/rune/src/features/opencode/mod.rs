@@ -67,9 +67,7 @@ pub(crate) use launch::{
 #[cfg(feature = "opencode-view")]
 pub(crate) use lifecycle::{before_poll, shutdown};
 #[cfg(feature = "opencode-view")]
-pub(crate) use native_fields::{
-    NativeField, cancel_prompt_composition, prompt_navigation_allowed,
-};
+pub(crate) use native_fields::{NativeField, cancel_prompt_composition, prompt_navigation_allowed};
 #[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;
 #[cfg(feature = "opencode-view")]
