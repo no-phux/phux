@@ -1,6 +1,7 @@
 //! `phux agent fork`: the fork runs the template's `fork_args` with the
-//! stored session id beside the original, which keeps running; an agent
-//! without `fork_args` is refused and no pane appears.
+//! stored session id beside the original, which keeps running, or in a new
+//! tab when the original is not in the shown layout; an agent without
+//! `fork_args` is refused and no pane appears.
 
 use std::path::{Path, PathBuf};
 
@@ -140,6 +141,32 @@ fn a_fork_starts_beside_the_original_and_an_unforkable_agent_is_refused() {
         &xdg,
         &format!("@{}", tabbed["terminal_id"]),
         "FAKE_AGENT_ARGS=--fork thread-42",
+    );
+
+    assert_eq!(forked["placement"], "split", "{forked}");
+    assert_eq!(tabbed["placement"], "tab", "{tabbed}");
+
+    // Launched without `--target`, the pane is not in the shown layout, so
+    // it cannot be split; the fork opens in a new tab instead.
+    let hidden = phux(&server, &xdg, &["launch", "forking", "-c", work, "--json"]).json();
+    let hidden = format!("@{}", hidden["terminal_id"]);
+    painted(&server, &xdg, &hidden, "FAKE_AGENT_ARGS=--resume thread-42");
+    let split = phux(&server, &xdg, &["spawn", "--target", &hidden, "--json"]);
+    assert_eq!(split.code, 1, "the pane is not a split leaf: {split:?}");
+    let before = terminals(&server, &xdg).len();
+    let fell_back = phux(&server, &xdg, &["agent", "fork", &hidden, "--json"]).json();
+    assert_eq!(fell_back["placement"], "tab", "{fell_back}");
+    assert_eq!(fell_back["parent"], hidden.as_str(), "{fell_back}");
+    painted(
+        &server,
+        &xdg,
+        &format!("@{}", fell_back["terminal_id"]),
+        "FAKE_AGENT_ARGS=--fork thread-42",
+    );
+    assert_eq!(
+        terminals(&server, &xdg).len(),
+        before + 1,
+        "the refused split started nothing"
     );
 
     let plain = launch("plain");
