@@ -1977,11 +1977,14 @@ Usage: phux ask [FLAGS] <TARGET> <QUESTION>
 
 Arguments:
   <TARGET>    Target selector: session, session:tab, session:tab.pane, @id, or
-              `.` (focused). `=` is unsupported by headless commands.
+              `.`: the pane this runs in, else the focused pane. `=` is
+              unsupported by headless commands.
   <QUESTION>  Human-facing question text.
 
 Flags:
       --id <ID>                   Stable question id for answer correlation.
+                                  Default: a fresh `ask-<pid>`, printed on
+                                  success.
                                   (default: )
       --suggest <TEXT>            Suggested answer. Repeat to preserve display
                                   order.

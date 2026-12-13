@@ -113,3 +113,28 @@ fn an_answer_to_a_shell_whose_asker_is_gone_is_never_typed() {
     let shot = server.run_with_env(&["snapshot", &target], &[]);
     assert!(!shot.contains("Yes"), "nothing typed: {shot}");
 }
+
+#[test]
+#[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
+fn ask_dot_is_the_callers_own_pane_and_gets_an_answerable_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = tempfile::tempdir()?;
+    let server = ServerGuard::start("ask-dot");
+    // Two panes: only one can be focused, so `.` as "focused" misses one.
+    for n in 0..2 {
+        let out = home.path().join(format!("answer{n}.txt"));
+        let script = home.path().join(format!("asker{n}"));
+        common::write_executable(&script, format!("#!/bin/sh\ncat > '{}'\n", out.display()));
+        let pane = server.spawn_pane(&script).to_string();
+        let target = format!("@{pane}");
+        await_occupant(&server, &target);
+        let mut ask = server.cmd(&["ask", "--json", "--suggest", "Yes", ".", "Deploy?"]);
+        let asked = common::Out::of(ask.env("PHUX_TERMINAL_ID", &pane)).json();
+        assert_eq!(asked["terminal"], target.as_str(), "{asked}");
+        let id = asked["id"].as_str().ok_or("ask --json has no id")?;
+        assert!(!id.is_empty(), "{asked}");
+        server.success(&["agent", "answer", "--id", id, "--choice", "1", &target]);
+        assert_eq!(await_lines(&out, 1), "Yes\n");
+    }
+    Ok(())
+}

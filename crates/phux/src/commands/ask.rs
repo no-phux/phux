@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use phux_client::ask::AskedPayload;
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
-use phux_client::selector::format_terminal_id;
+use phux_client::selector::{Selector, format_terminal_id};
 use phux_protocol::ResourceId;
 
 use crate::commands::{ctx, parse_selector, resolve_terminal_target};
@@ -17,9 +17,15 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
     };
     ctx::run_local(socket, json, |ctx| {
         ctx.rt.block_on(async {
-            let pane = resolve_terminal_target(ctx.socket(), &selector, Verb::Ask).await?;
+            // An agent asks from its own pane: there `.` is that pane, not
+            // whichever pane a person last focused, maybe in another session.
+            let own = crate::environment::own_terminal_id_on(ctx.socket())
+                .filter(|_| selector == Selector::Current)
+                .map(Selector::ResourceId);
+            let selector = own.as_ref().unwrap_or(&selector);
+            let pane = resolve_terminal_target(ctx.socket(), selector, Verb::Ask).await?;
             let payload = AskedPayload {
-                id: args.id,
+                id: ask_id(args.id),
                 question: args.question,
                 suggestions: args.suggestions,
                 elapsed_seconds: args
@@ -40,6 +46,16 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
             }
         })
     })
+}
+
+/// The id an answer is matched against. Without `--id` one is minted: an ask
+/// with no id can be neither answered nor withdrawn.
+fn ask_id(given: String) -> String {
+    if given.is_empty() {
+        format!("ask-{}", std::process::id())
+    } else {
+        given
+    }
 }
 
 fn print_success(pane: &ResourceId, payload: &AskedPayload, json: bool) -> ExitCode {
