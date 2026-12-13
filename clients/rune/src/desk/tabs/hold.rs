@@ -137,6 +137,7 @@ impl Desk {
         let closed = Closed::held(key, Kind::Session, ids.clone(), until);
         self.connection.tabs.closed.push(closed);
         self.connection.tabs.recent.retain(|id| !ids.contains(id));
+        self.forget_zoom(&ids);
         if let Some(topology) = self.connection.topology.as_mut() {
             topology.sessions.retain(|s| s.key != Some(key));
         }
@@ -169,6 +170,7 @@ impl Desk {
         let shown = self.shown_resource().is_some_and(|s| ids.contains(s));
         let next = shown.then(|| self.after_closing(ids)).flatten();
         self.connection.tabs.recent.retain(|id| !ids.contains(id));
+        self.forget_zoom(ids);
         if shown {
             self.close_shown(client, ids);
             if let Some(next) = next {
@@ -266,7 +268,7 @@ impl Desk {
             .and_then(|t| t.pane(id))
             .map(|pane| pane.session_name.clone());
         if let Some(session) = session {
-            self.connection.zoomed = None;
+            self.forget_zoom(std::slice::from_ref(id));
             self.show(id, &session);
         }
         true

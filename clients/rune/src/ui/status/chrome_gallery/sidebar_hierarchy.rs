@@ -4,6 +4,7 @@ use phux_client_runtime::project_identity::SessionProject;
 
 mod current_member;
 mod owner_setup;
+mod readability;
 mod row_alignment;
 mod session_menu;
 mod tests;

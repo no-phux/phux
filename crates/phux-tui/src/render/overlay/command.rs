@@ -16,6 +16,8 @@ pub(crate) enum OverlayCommand {
     /// Close the overlay and copy the selection to the host clipboard via
     /// OSC 52, resolved client-side.
     Copy(CopyRequest),
+    /// Copy as [`Self::Copy`] does, but keep copy-mode open (`copy-mode-stay`).
+    CopyAndStay(CopyRequest),
     /// Keep the overlay active and scroll the focused pane's client-local
     /// viewport by `delta` rows (negative means up into scrollback).
     ScrollViewport(isize),
@@ -52,7 +54,7 @@ pub(crate) enum OverlayOutcome {
     ReloadConfig,
     /// Search the focused pane for copy-mode and hand the result back.
     Search(CopySearchRequest),
-    /// Resolve a copy-mode cursor move and hand the column back.
+    /// Resolve a copy-mode cursor move against the pane's text.
     Motion(CopyMotionRequest),
     /// Deliver a paste the user confirmed.
     Paste(phux_protocol::input::paste::PasteEvent),

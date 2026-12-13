@@ -88,6 +88,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `forward.agent` | `false` |
 | `forward.tcp` | `true` |
 | `iroh.enabled` | `false` |
+| `keybindings.copy-mode-stay` | `false` |
 | `keybindings.defaults` | `true` |
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
@@ -287,6 +288,16 @@ lock-size = false
 # `phux status` shows whether sleep is being held off. Read at server start.
 keep-awake = "off"
 
+# Variables every new pane starts with, over the server's own environment
+# (a server systemd, launchd or ssh started has little of it); `--env` on
+# one spawn still wins. On Linux, panes also get what /etc/environment
+# sets and the server lacks, as an ssh login does; on macOS, the per-user
+# TMPDIR when the server has none. Values are never logged. Read when the
+# server starts.
+#
+# [defaults.env]
+# GH_HOST = "github.example.com"
+
 # Share folders this hub serves on the share channel (`phux-share/1`).
 # `enabled = false` refuses the channel and lists nothing. Adding an entry
 # makes it read-write for every machine whose satellite entry says
@@ -319,6 +330,9 @@ defaults = true
 # the prefix.
 which-key = true
 which-key-delay-ms = 400
+
+# true keeps copy mode open after y copies, with the selection dropped.
+copy-mode-stay = false
 
 # Keys pressed after the prefix. Set a key to "none" to unbind it.
 # https://docs.phux.sh/reference/keys lists these grouped as the popup

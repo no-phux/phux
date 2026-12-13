@@ -181,6 +181,7 @@ impl Desk {
         let tabs = &mut self.connection.tabs;
         tabs.recent.retain(|id| !ids.contains(id));
         tabs.closed.extend(closed);
+        self.forget_zoom(&ids);
         if shown {
             self.close_shown(&client, &ids);
             if let Some(next) = next {
@@ -266,7 +267,7 @@ impl Desk {
                 .and_then(|t| t.pane(&focus))
                 .map(|pane| pane.session_name.clone());
             if let Some(session) = session {
-                self.connection.zoomed = None;
+                self.forget_zoom(&alive);
                 self.show(&focus, &session);
             }
             self.refresh_layout(&client);

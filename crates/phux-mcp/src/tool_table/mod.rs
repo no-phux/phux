@@ -153,7 +153,11 @@ pub(crate) const TOOLS: &[Row] = &[
         "api list",
         Touches::Wire(&["DESCRIBE_API"]),
     ),
-    cli("phux_ls", "ls", Touches::Wire(&[RESOLVE])),
+    cli(
+        "phux_ls",
+        "ls",
+        Touches::Wire(&[RESOLVE, "GET_TERMINAL_STATE"]),
+    ),
     cli(
         "phux_upload",
         "upload",
@@ -200,12 +204,12 @@ pub(crate) const TOOLS: &[Row] = &[
     cli(
         "phux_send_keys",
         "send-keys",
-        Touches::Wire(&[RESOLVE, "ROUTE_INPUT"]),
+        Touches::Wire(&[RESOLVE, "ROUTE_INPUT", "APPLY_INPUT"]),
     ),
     cli(
         "phux_paste",
         "paste",
-        Touches::Wire(&[RESOLVE, "ROUTE_INPUT"]),
+        Touches::Wire(&[RESOLVE, "ROUTE_INPUT", "APPLY_INPUT"]),
     ),
     residue(
         "phux_run",

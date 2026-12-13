@@ -196,8 +196,7 @@ jobs:
           TAG: ${{ needs.plan.outputs.phux_tag }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends rpm
+          bash packaging/install-release-tools.sh rpm minisign
           bash packaging/pack-linux-packages.sh "$TAG" dist
       # The design tokens' CSS, for sites that pin a release instead of a commit.
       - name: Stage the design-token CSS

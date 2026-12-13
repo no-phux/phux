@@ -1,6 +1,7 @@
 mod action;
 mod action_flags;
 mod answer;
+mod fork;
 mod hook_payload;
 mod hook_transcript;
 mod list;
@@ -106,6 +107,13 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
             },
             socket,
         ),
+        // `--split` is the default placement; the parser refuses both.
+        AgentAction::Fork {
+            target,
+            split,
+            tab,
+            json,
+        } => fork::run(target, *tab && !*split, *json, socket),
         AgentAction::Clear { target, json } => run_agent_clear(target.as_deref(), *json, socket),
         AgentAction::Session { action } => match action {
             resource_session::SessionAction::Open {

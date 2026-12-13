@@ -118,7 +118,8 @@ pub async fn get_screen_scrollback_format(
     let screen = ScreenPollConnection::new(socket)
         .read(terminal_id, request_scrollback, cells, format)
         .await?;
-    if format != SCREEN_FORMAT_NONE && screen.rendered.is_none() {
+    let selector = format & phux_protocol::wire::frame::GET_SCREEN_FORMAT_SELECTOR_MASK;
+    if selector != SCREEN_FORMAT_NONE && screen.rendered.is_none() {
         return Err(AttachError::FormatUnsupported(format_unsupported_message(
             screen.rendered_error.as_deref(),
         )));

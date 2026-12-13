@@ -25,7 +25,10 @@ MCP's `phux_ls`, or native `retain_seconds` with MCP's `retain_secs`.
 1. Discover sessions with `phux_ls` and use an exact `resource_id`, such as
    `@7`, for writes. `target` selectors remain supported, but may resolve
    differently later. Spawn/new results also expose `resource_id`.
-2. Read with `phux_snapshot` or an agent level read before acting.
+2. Read with `phux_snapshot` or an agent level read before acting. A pane
+   can hold a secret printed before you looked: read the least you need,
+   never repeat a credential you see, and prefer the answer an agent reports
+   to you over its scrollback.
 3. Act with `phux_run` for one command, paste plus `phux_send_keys` for
    multiline interactive input, or `phux_agent_prompt` for an agent turn.
 4. Observe with a finite timeout using `phux_wait`, `phux_watch`,
@@ -49,7 +52,10 @@ Always use finite timeout values. A `delivery_unknown` result is terminal:
 inspect the pane and do not resend because the first operation may still land.
 Acknowledged input is admitted per pane: prompt different panes in parallel,
 but serialize prompts to one pane.
-A paste inserts text but does not submit it.
+A paste inserts text but does not submit it. When a person may be typing in
+the pane, pass `when_quiet: 2` to `phux_send_keys` or `phux_paste`: the input
+waits until nobody has typed for two seconds, and a `timed_out` error means
+nothing was sent.
 
 Cancellation or a local tool deadline only ends observation; it does not undo
 input or stop the terminal process. For `phux_resource_wait`, retain the

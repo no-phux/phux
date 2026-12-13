@@ -1,13 +1,15 @@
 //! Your own keys for copy mode. The key mode named `copy-mode`
 //! (`[keybindings.modes.copy-mode]`) maps a chord to one of the built-in
 //! keys with `copy-mode-key`, so a press of yours is read as the key the
-//! overlay already understands, or to `clear-selection`.
+//! overlay already understands, or to `clear-selection`. It also keeps
+//! `keybindings.copy-mode-stay`.
 
 use std::collections::BTreeMap;
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use phux_config::Action;
 use phux_config::keybind::{KeyChord, ResolvedAction, parse_chord};
+use phux_config::{Action, KeybindingsCfg};
 use phux_protocol::input::key::KeyEvent;
 
 /// The key mode this reads, and the action its entries use.
@@ -31,12 +33,13 @@ pub(super) enum Yours {
 // the dispatcher with no config in reach; pass it in if two clients ever
 // share a process.
 static KEYS: RwLock<Remap> = RwLock::new(Vec::new());
+static STAY: AtomicBool = AtomicBool::new(false);
 
-/// Read the `copy-mode` key mode; returns the entries that were not understood.
-pub(crate) fn set_copy_mode_keys(
-    modes: &BTreeMap<String, BTreeMap<String, Action>>,
-) -> Vec<String> {
-    let (remap, problems) = read(modes.get(MODE));
+/// Read the `copy-mode` key mode and `copy-mode-stay`; returns the entries
+/// that were not understood.
+pub(crate) fn set_copy_mode_keys(kb: &KeybindingsCfg) -> Vec<String> {
+    STAY.store(kb.copy_mode_stay, Ordering::Relaxed);
+    let (remap, problems) = read(kb.modes.get(MODE));
     if let Ok(mut keys) = KEYS.write() {
         *keys = remap;
     }
@@ -69,6 +72,11 @@ fn read(table: Option<&BTreeMap<String, Action>>) -> (Remap, Vec<String>) {
         }
     }
     (remap, problems)
+}
+
+/// Whether a yank keeps copy mode open.
+pub(super) fn stay_after_yank() -> bool {
+    STAY.load(Ordering::Relaxed)
 }
 
 /// What `event` stands for, when it is one of yours.

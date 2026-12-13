@@ -342,7 +342,6 @@ impl Desk {
             .and_then(|s| all.iter().position(|r| *r == s.resource))
             .unwrap_or(0);
         let next = all[num::stepped(current, step, all.len())].clone();
-        self.connection.zoomed = None;
         self.show(&next, &session);
     }
 

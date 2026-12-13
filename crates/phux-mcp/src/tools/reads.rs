@@ -1,12 +1,19 @@
 /// `phux_ls` — the `phux ls --json` document. Never auto-starts a server; a
 /// partial listing names what could not be seen in `unreachable`.
 async fn phux_ls(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["socket"], &[])?;
+    strict_object(args, &["process", "socket"], &[])?;
     let socket = socket_arg(args)?;
+    let process = strict_bool_arg(args, "process")?;
     let mut conn = Connection::connect(&socket).await?;
     let view = phux_client::session_list::listing_view(&mut conn).await?;
+    let processes = if process {
+        phux_client::session_list::read_processes(&mut conn, view.snapshot(), None).await?
+    } else {
+        phux_client::session_list::Processes::new()
+    };
     drop(conn);
-    let list = phux_client::session_list::view_document(&view);
+    let mut list = phux_client::session_list::view_document(&view);
+    phux_client::session_list::with_processes(&mut list, processes);
     serde_json::to_value(&list)
         .map_err(|err| ToolError::new(format!("failed to serialize session list: {err}")))
 }

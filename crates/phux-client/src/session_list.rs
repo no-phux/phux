@@ -86,6 +86,53 @@ async fn read_pane_parents(
     Ok(())
 }
 
+/// `--process` answers by canonical selector (see [`read_processes`]).
+pub type Processes =
+    std::collections::HashMap<String, Option<phux_core::process::TerminalProcessState>>;
+
+/// `--process`: each listed Terminal's process facet, keyed by its
+/// canonical selector, `None` where the server could not read it; only
+/// `session`'s when one is named. `phux ls --process` and MCP `phux_ls`.
+///
+/// # Errors
+///
+/// A transport failure.
+pub async fn read_processes(
+    conn: &mut Connection,
+    snapshot: &SessionSnapshot,
+    session: Option<&str>,
+) -> Result<Processes, AttachError> {
+    let session = session.and_then(|name| snapshot.sessions.iter().find(|s| s.name == name));
+    let panes: Vec<ResourceId> = session.map_or_else(
+        || {
+            resource::terminals(snapshot)
+                .map(|pane| pane.id.clone())
+                .collect()
+        },
+        |session| {
+            resource::terminals_in(snapshot, session.id)
+                .map(|pane| pane.id.clone())
+                .collect()
+        },
+    );
+    let mut processes = Processes::new();
+    // ponytail: one GET_TERMINAL_STATE round trip per pane (it also builds
+    // the screen); a batched process read would need a wire command.
+    for pane in panes {
+        let process = resource::show::terminal_process(conn, &pane, &mut Vec::new()).await?;
+        processes.insert(format_terminal_id(&pane), process);
+    }
+    Ok(processes)
+}
+
+/// Set each `list` resource's `process` from `processes`; a resource it
+/// has no answer for keeps none.
+pub fn with_processes(list: &mut SessionListJson, mut processes: Processes) {
+    for row in &mut list.resources {
+        row.process = processes.remove(&row.id);
+    }
+}
+
 /// [`listing_view`] without the window counts, which the glance never
 /// prints and which cost a read per session: one `GET_STATE` and the
 /// organization records, whatever the fleet's size.

@@ -153,6 +153,12 @@ pub struct DefaultsCfg {
     /// `systemd-inhibit`) so a working agent is not put to sleep.
     #[serde(rename = "keep-awake")]
     pub keep_awake: KeepAwake,
+
+    /// `[defaults.env]`: variables every new pane starts with. They win over
+    /// the server's own environment; a per-spawn env wins over them. Values
+    /// are secrets as far as phux is concerned: never logged. Read at server
+    /// start.
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for DefaultsCfg {
@@ -185,6 +191,7 @@ impl Default for DefaultsCfg {
             window_size: WindowSize::default(),
             lock_size: false,
             keep_awake: KeepAwake::default(),
+            env: std::collections::BTreeMap::new(),
         }
     }
 }

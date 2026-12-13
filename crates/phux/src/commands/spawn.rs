@@ -112,8 +112,8 @@ pub(crate) fn run_spawn(
         owner_terminal,
         agent_session: None,
         // phux-a5xj: a headless `phux spawn` has no viewport and owns no
-        // layout, so it has nothing honest to name here. The pane takes the
-        // server default and is sized by whichever client attaches.
+        // layout, so it has nothing honest to name here. The server starts
+        // the pane at the size of the session's view in use.
         initial_size: None,
         resource: durability.resource(),
     };
@@ -262,7 +262,7 @@ fn dispatch_spawn_in_session(
         .map_err(|err| report_placement_error(&err, socket, "spawn", session, json))
 }
 
-fn report_placement_error(
+pub(crate) fn report_placement_error(
     err: &PlacedSpawnError,
     socket: &Path,
     verb: &str,

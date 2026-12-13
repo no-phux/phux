@@ -46,6 +46,7 @@ fn ls_schema() -> Value {
         "inputSchema": {
             "type": "object",
             "properties": {
+                "process": { "type": "boolean", "description": "Add each terminal's `process` object to its `resources` row, as `phux ls --json --process`: the child, the foreground process group, cwd, prompt state, and exit. Costs one read per pane. Default false." },
                 "socket": { "type": "string", "description": "Override the UDS path. Defaults to PHUX_SOCKET or the daemon default." }
             }
         }
@@ -80,6 +81,8 @@ fn send_keys_schema() -> Value {
             "properties": {
                 "target": { "type": "string", "description": TARGET_DESC },
                 "keys": { "type": "array", "items": { "type": "string" } },
+                "when_quiet": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane." },
+                "timeout": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60." },
                 "socket": { "type": "string" }
             },
             "required": ["target", "keys"]
@@ -116,6 +119,8 @@ fn paste_schema() -> Value {
                 "target": { "type": "string", "description": TARGET_DESC },
                 "text": { "type": "string", "description": "The payload to paste, verbatim (newlines included)." },
                 "untrusted": { "type": "boolean", "description": "Mark the payload untrusted: the pane's untrusted-paste policy (reject by default) may silently drop an unsafe payload. Default false — the caller vouches for content it composed." },
+                "when_quiet": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane." },
+                "timeout": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60." },
                 "socket": { "type": "string" }
             },
             "required": ["target", "text"]

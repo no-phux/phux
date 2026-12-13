@@ -90,18 +90,9 @@ impl LaunchCommand {
 
 impl std::fmt::Debug for LaunchCommand {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let env: Vec<_> = self
-            .env
-            .iter()
-            .map(|(key, value)| {
-                let shown = if key == OSC7577_TOKEN {
-                    std::ffi::OsStr::new("[redacted]")
-                } else {
-                    value.as_os_str()
-                };
-                (key, shown)
-            })
-            .collect();
+        // Names only: a pane's environment carries tokens and configured
+        // secrets, and a Debug can end up in a log.
+        let env: Vec<_> = self.env.keys().collect();
         formatter
             .debug_struct("LaunchCommand")
             .field("argv", &self.argv)
@@ -354,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn two_panes_get_distinct_tokens_and_debug_hides_them() {
+    fn two_panes_get_distinct_tokens_and_debug_hides_every_value() {
         let first = mint_program_resume_token();
         let second = mint_program_resume_token();
         assert_ne!(first, second);
@@ -366,9 +357,10 @@ mod tests {
         );
         let mut command = LaunchCommand::new("sh");
         apply_program_resume_token(&mut command, &first);
+        command.env("GH_TOKEN", "configured-secret");
         let rendered = format!("{command:?}");
         assert!(!rendered.contains(&first));
-        assert!(rendered.contains("[redacted]"));
+        assert!(rendered.contains("GH_TOKEN") && !rendered.contains("configured-secret"));
         assert_eq!(
             command
                 .get_env(OSC7577_TOKEN)

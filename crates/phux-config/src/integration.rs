@@ -178,6 +178,9 @@ pub struct IntegrationSessionIdentity {
     /// Structured arguments that set a caller-supplied identity on a fresh
     /// session, for providers that accept one.
     pub fresh_args: Option<Vec<String>>,
+    /// Structured arguments that start a new session from a copy of an
+    /// existing one's history, for providers that can fork.
+    pub fork_args: Option<Vec<String>>,
 }
 
 /// Source policy for an integration's durable session identity.
@@ -213,92 +216,6 @@ pub enum SessionResumeError {
     /// Placeholder expansion would exceed the bounded argv budget.
     #[error("expanded resume argv exceeds {MAX_RESUME_ARGV_BYTES} bytes")]
     ArgvTooLarge,
-}
-
-impl IntegrationSessionIdentity {
-    /// Whether this policy can reconstruct a provider-native session.
-    #[must_use]
-    pub const fn supports_native_restore(&self) -> bool {
-        matches!(self.mode, SessionIdentityMode::NativeOrPhux)
-            && matches!(self.restore, SessionRestoreMode::ExternalCli)
-            && self.resume_args.is_some()
-    }
-
-    /// Whether the provider also accepts a caller-supplied fresh identity.
-    #[must_use]
-    pub const fn supports_native_fresh(&self) -> bool {
-        self.supports_native_restore() && self.fresh_args.is_some()
-    }
-
-    /// Append this policy's resume arguments to `launch_argv`, substituting
-    /// the session placeholder without shell evaluation.
-    ///
-    /// # Errors
-    ///
-    /// When the policy is not natively restorable, the identity fails
-    /// [`validate_native_session_id`], or the argv exceeds its byte budget.
-    pub fn resume_argv(
-        &self,
-        launch_argv: &[String],
-        native_id: &str,
-    ) -> Result<Vec<String>, SessionResumeError> {
-        if !self.supports_native_restore() {
-            return Err(SessionResumeError::Unsupported);
-        }
-        append_identity_args(
-            launch_argv,
-            self.resume_args
-                .as_deref()
-                .ok_or(SessionResumeError::Unsupported)?,
-            native_id,
-        )
-    }
-
-    /// Append the provider's fresh-session identity arguments.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::resume_argv`], for `fresh_args`.
-    pub fn fresh_argv(
-        &self,
-        launch_argv: &[String],
-        native_id: &str,
-    ) -> Result<Vec<String>, SessionResumeError> {
-        if !self.supports_native_fresh() {
-            return Err(SessionResumeError::Unsupported);
-        }
-        append_identity_args(
-            launch_argv,
-            self.fresh_args
-                .as_deref()
-                .ok_or(SessionResumeError::Unsupported)?,
-            native_id,
-        )
-    }
-}
-
-fn append_identity_args(
-    launch_argv: &[String],
-    identity_args: &[String],
-    native_id: &str,
-) -> Result<Vec<String>, SessionResumeError> {
-    validate_native_session_id(native_id)?;
-    let mut argv = Vec::with_capacity(launch_argv.len() + identity_args.len());
-    argv.extend_from_slice(launch_argv);
-    argv.extend(identity_args.iter().map(|arg| {
-        if arg == SESSION_ID_PLACEHOLDER {
-            native_id.to_owned()
-        } else {
-            arg.clone()
-        }
-    }));
-    let bytes = argv.iter().try_fold(0usize, |total, arg| {
-        total.checked_add(arg.len()).and_then(|n| n.checked_add(1))
-    });
-    if bytes.is_none_or(|bytes| bytes > MAX_RESUME_ARGV_BYTES) {
-        return Err(SessionResumeError::ArgvTooLarge);
-    }
-    Ok(argv)
 }
 
 /// Where a launched integration's program runs.
@@ -394,6 +311,8 @@ struct RawSessionIdentity {
     resume_args: Option<Vec<String>>,
     #[serde(default)]
     fresh_args: Option<Vec<String>>,
+    #[serde(default)]
+    fork_args: Option<Vec<String>>,
 }
 
 /// Load and validate an integration template from `path`.
@@ -638,14 +557,26 @@ fn build_session_identity(
              `native-or-phux` and restore `external-cli`",
         ));
     }
-    if raw.fresh_args.is_some() && raw.resume_args.is_none() {
-        return Err(invalid(path, id, "`fresh_args` requires `resume_args`"));
+    for (field, args) in [
+        ("fresh_args", &raw.fresh_args),
+        ("fork_args", &raw.fork_args),
+    ] {
+        if args.is_some() && raw.resume_args.is_none() {
+            return Err(invalid(
+                path,
+                id,
+                &format!("`{field}` requires `resume_args`"),
+            ));
+        }
     }
-    if let Some(args) = &raw.resume_args {
-        validate_identity_args(id, path, "resume_args", args)?;
-    }
-    if let Some(args) = &raw.fresh_args {
-        validate_identity_args(id, path, "fresh_args", args)?;
+    for (field, args) in [
+        ("resume_args", &raw.resume_args),
+        ("fresh_args", &raw.fresh_args),
+        ("fork_args", &raw.fork_args),
+    ] {
+        if let Some(args) = args {
+            validate_identity_args(id, path, field, args)?;
+        }
     }
     Ok(IntegrationSessionIdentity {
         mode: raw.mode,
@@ -653,6 +584,7 @@ fn build_session_identity(
         restore: raw.restore,
         resume_args: raw.resume_args,
         fresh_args: raw.fresh_args,
+        fork_args: raw.fork_args,
     })
 }
 

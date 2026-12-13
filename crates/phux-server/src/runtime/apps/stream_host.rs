@@ -263,6 +263,8 @@ impl StreamHost {
                 ) && let Some(terminal) = s.registry_mut().terminal_mut(pane.terminal_id)
                 {
                     terminal.dims = (cols, rows);
+                    let sizer = s.viewport_sizer(pane.terminal_id, (cols, rows));
+                    s.note_sized_by(pane.terminal_id, sizer);
                 }
             }
         });

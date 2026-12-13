@@ -173,7 +173,7 @@ impl Desk {
             if !requested && let Some(name) = d.scope.target.session_name.as_deref() {
                 self.show(&resource, name);
                 if zoomed {
-                    self.connection.zoomed = Some(resource);
+                    self.request_zoom(resource);
                 }
             }
             return true;

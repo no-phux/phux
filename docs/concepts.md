@@ -75,6 +75,8 @@ size by default; `[defaults] window-size = "active"` sizes it for the client
 you used last. A client can lock its view size (`phux attach --lock-size`, or
 Lock view size in the palette): while it is attached, other clients see its
 panes letterboxed or cropped instead of resizing them.
+A letterboxed pane in the terminal UI names the client that sized it, such
+as "Sized by phux-rune's phone"; Lock view size takes the size back.
 
 ## Hosts
 

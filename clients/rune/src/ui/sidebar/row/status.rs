@@ -6,6 +6,7 @@ use rune::{Color, El};
 use super::super::super::{Paint, Tokens, element_keys, motion};
 use super::{Row, place};
 use crate::desk::Desk;
+use crate::ui::tokens::Voice;
 
 impl Row<'_> {
     /// The place, cut by whole components to `room` points of `font`.
@@ -25,6 +26,28 @@ impl Row<'_> {
             place::name_width(&said.unwrap_or_default(), t.ty.caption) + t.space.s2
         });
         f32::from(self.room) - chrome() - t.space.s4 - t.space.s2 - word
+    }
+
+    /// The room a merged single row's place has after its session name and tools.
+    pub(super) fn session_line_room(&self, session: &super::super::Header<'_>, t: &Tokens) -> f32 {
+        let font = super::super::Heading::Session.font(t);
+        let marks = u8::from(session.host.is_some())
+            + u8::from(session.color.is_some())
+            + u8::from(session.branch);
+        let leading = f32::from(marks) * (t.icon.size.sm + t.space.s1);
+        let name = leading + place::name_width(session.name, font);
+        f32::from(self.room) - chrome() - session_tools_width(session, t) - name - t.space.s1
+    }
+
+    /// Whether the attention word fits whole beside the session's least hit width.
+    pub(super) fn session_attention_fits(
+        &self,
+        session: &super::super::Header<'_>,
+        t: &Tokens,
+    ) -> bool {
+        let word = super::doing(None, self.mark, t).map_or_default(|(w, _)| w);
+        let need = t.space.pointer_min + t.space.s1 + place::width(&word, t.ty.caption.medium());
+        f32::from(self.room) - chrome() - session_tools_width(session, t) >= need
     }
 
     /// `Pane` says nothing of where: it sits back further than a path.
@@ -106,6 +129,22 @@ impl Arrival {
 /// The sidebar's width in whole points, as a row's memo can hash it.
 pub(super) fn room(desk: &Desk) -> u16 {
     crate::num::sat_u16(desk.sidebar_width())
+}
+
+/// The width `session_tools` and its gap take on a merged row's session line.
+fn session_tools_width(session: &super::super::Header<'_>, t: &Tokens) -> f32 {
+    let buttons = if session.key.is_some() {
+        t.space.pointer_min + t.space.pointer_min
+    } else {
+        0.0
+    };
+    let count = if session.indicators && session.pane_count > 0 {
+        place::width(&session.pane_count.to_string(), t.ty.caption.figures()) + t.space.s1
+    } else {
+        0.0
+    };
+    let tools = buttons + count;
+    if tools > 0.0 { tools + t.space.s1 } else { 0.0 }
 }
 
 /// What a row's own chrome takes from the sidebar's width before its words

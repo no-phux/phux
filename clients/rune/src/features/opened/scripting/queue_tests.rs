@@ -79,10 +79,14 @@ fn a_connected_script_hears_what_failed() {
     let show = |name: &str| Request::Show {
         session: Some(name.to_owned()),
     };
-    assert_eq!(desk.scripted(&show("work"), tx), Ok(Ran::Done(None)));
     assert_eq!(
-        desk.scripted(&show("missing"), tx),
-        Err("No session is named missing.".to_owned())
+        desk.scripted(&show("work"), tx).unwrap_err(),
+        "phux couldn't show session work.",
+        "an unattached session cannot be shown"
+    );
+    assert_eq!(
+        desk.scripted(&show("missing"), tx).unwrap_err(),
+        "No session is named missing."
     );
     // Nothing attached: the window can't create the tab, and the
     // script hears the window's own error line.
@@ -91,8 +95,8 @@ fn a_connected_script_hears_what_failed() {
         folder: None,
     };
     assert_eq!(
-        desk.scripted(&run, tx),
-        Err("The new pane didn't start: that session is gone.".to_owned())
+        desk.scripted(&run, tx).unwrap_err(),
+        "The new pane didn't start: that session is gone."
     );
     // A folder here, while the window shows another machine.
     desk.machines.current = Some("other".to_owned());
@@ -110,7 +114,7 @@ fn perform_runs_the_palette_command() {
     let tx = &mut Tx::default();
     assert!(!desk.inbox.open);
     let ran = desk.scripted(&Request::Perform(Shortcut::Inbox), tx);
-    assert_eq!(ran, Ok(Ran::Done(None)));
+    assert!(matches!(ran, Ok(Ran::Done(None))), "{ran:?}");
     assert!(desk.inbox.open, "the Inbox command ran");
 }
 
@@ -130,6 +134,7 @@ fn a_new_session_is_answered_once_it_is_listed() {
         reply: Some(reply),
         since: Some(clock),
         creating: Some("qual-as".to_owned()),
+        showing: None,
     };
     desk.features.opened.scripts.push(asked(reply(), 0.0));
     assert!(!desk.follow_scripts(1.0, tx));

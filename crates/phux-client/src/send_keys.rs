@@ -184,6 +184,35 @@ pub enum QuietSend {
     ServerTooOld,
 }
 
+impl QuietSend {
+    /// A send that wrote nothing to `pane`, on the `--json` error contract
+    /// with its exit status: `server_too_old` (2) or, for anything else,
+    /// `timed_out` (124). `delivered` counts what earlier panes of a `#tag`
+    /// received.
+    #[must_use]
+    pub fn refusal(self, pane: &ResourceId, delivered: usize) -> (crate::contract::Refusal, u8) {
+        use crate::contract::{Refusal, codes};
+        let pane = crate::selector::format_terminal_id(pane);
+        let earlier = if delivered == 0 {
+            String::new()
+        } else {
+            format!(" (earlier panes received {delivered} events)")
+        };
+        if self == Self::ServerTooOld {
+            let message = format!(
+                "the server cannot hold keys until {pane} is quiet; nothing was sent to it{earlier}"
+            );
+            let remedy = "upgrade the server, or send without --when-quiet";
+            return (Refusal::new(codes::SERVER_TOO_OLD, message, remedy), 2);
+        }
+        let message = format!(
+            "someone kept typing into {pane} until the timeout; nothing was sent to it{earlier}"
+        );
+        let remedy = "re-run later, or with a longer --timeout";
+        (Refusal::new(codes::TIMED_OUT, message, remedy), 124)
+    }
+}
+
 /// [`send_counted`], held until nobody is typing into `pane`.
 ///
 /// One `APPLY_INPUT` the server writes only once no attached client has
@@ -203,6 +232,34 @@ pub async fn send_when_quiet(
     quiet: std::time::Duration,
     timeout: std::time::Duration,
 ) -> Result<QuietSend, SendFailure> {
+    apply_when_quiet(socket, pane, events_for(keys), quiet, timeout).await
+}
+
+/// [`paste_to`], held until nobody is typing into `pane`, as
+/// [`send_when_quiet`]: one paste event, so `Sent(1)`.
+///
+/// # Errors
+///
+/// As [`send_when_quiet`].
+pub async fn paste_when_quiet(
+    socket: &Path,
+    pane: &ResourceId,
+    data: Vec<u8>,
+    trust: PasteTrust,
+    quiet: std::time::Duration,
+    timeout: std::time::Duration,
+) -> Result<QuietSend, SendFailure> {
+    let events = vec![InputEvent::Paste(PasteEvent { trust, data })];
+    apply_when_quiet(socket, pane, events, quiet, timeout).await
+}
+
+async fn apply_when_quiet(
+    socket: &Path,
+    pane: &ResourceId,
+    events: Vec<InputEvent>,
+    quiet: std::time::Duration,
+    timeout: std::time::Duration,
+) -> Result<QuietSend, SendFailure> {
     let refused = |message: &str| SendFailure {
         delivered: 0,
         error: AttachError::Refused(message.to_owned()),
@@ -219,7 +276,6 @@ pub async fn send_when_quiet(
     {
         return Ok(QuietSend::ServerTooOld);
     }
-    let events = events_for(keys);
     let total = events.len();
     if phux_client_core::input_replay::validate_apply_input_batch(&events).is_err() {
         return Err(refused(

@@ -38,7 +38,8 @@ pub(crate) mod widgets;
 pub(crate) use command::{OverlayCommand, OverlayOutcome};
 pub(crate) use confirm::{ConfirmOverlay, SharedTarget};
 pub(crate) use copy_mode::{
-    CopyModeOverlay, CopyMotionRequest, CopySearchRequest, CopySearchResult, CopySearchView,
+    CopyModeOverlay, CopyMotion, CopyMotionRequest, CopySearchRequest, CopySearchResult,
+    CopySearchView,
 };
 pub(crate) use menu::{ContextMenu, MenuRow};
 pub(crate) use pane_picks::{PaneNumbers, SidebarCursor};
@@ -375,6 +376,7 @@ impl OverlayState {
                 self.dismiss();
                 OverlayOutcome::Copy(req)
             }
+            OverlayCommand::CopyAndStay(req) => OverlayOutcome::Copy(req),
             OverlayCommand::ScrollViewport(delta) => OverlayOutcome::ScrollViewport(delta),
             OverlayCommand::ReloadConfig => OverlayOutcome::ReloadConfig,
             OverlayCommand::Search(req) => OverlayOutcome::Search(req),
@@ -390,10 +392,11 @@ impl OverlayState {
         }
     }
 
-    /// Hand copy-mode the column its [`OverlayCommand::Motion`] resolved to.
-    pub(crate) fn apply_copy_motion(&mut self, col: u16) {
+    /// Hand copy-mode the pane's visible rows to resolve its
+    /// [`OverlayCommand::Motion`] against.
+    pub(crate) fn apply_copy_motion(&mut self, motion: CopyMotion, rows: &[Vec<u32>]) {
         if let Some(top) = self.top_mut::<CopyModeOverlay>() {
-            top.apply_copy_motion(col);
+            top.apply_copy_motion(motion, rows);
         }
     }
 

@@ -11,6 +11,7 @@ use phux_client_core::layout::{
     set_ratio_at,
 };
 use phux_client_runtime::Client;
+use phux_client_runtime::control::Status;
 use phux_protocol::ids::{ResourceId, SessionKey};
 
 use super::Desk;
@@ -52,10 +53,37 @@ impl Desk {
         None
     }
 
+    /// The live connection is the one the listed topology was observed on:
+    /// attached, same epoch, same server. Read-only; no body state changes.
+    pub(crate) fn view_is_qualified(&self) -> bool {
+        self.qualified_view_identity().is_some()
+    }
+
+    /// The qualified connection's epoch and server id, under one lock.
+    pub(crate) fn qualified_view_identity(&self) -> Option<(u64, Option<Vec<u8>>)> {
+        let client = self.connection.client.as_ref()?;
+        if !self.connection.owns_client(client) {
+            return None;
+        }
+        client.with_control(|control| {
+            if control.status() != Status::Attached
+                || control.connection_epoch() != self.connection.view_epoch
+                || control.server().map(|server| server.id.as_slice())
+                    != self.connection.view_server.as_deref()
+            {
+                return None;
+            }
+            Some((
+                control.connection_epoch(),
+                control.server().map(|server| server.id.clone()),
+            ))
+        })
+    }
+
     /// The layout owes the screen something no event will bring: the keyboard
     /// moved to a terminal it doesn't hold (another tab), a pane has no view
     /// yet, or a spawn is waiting to be placed.
-    pub(super) fn layout_is_stale(&self) -> bool {
+    pub(crate) fn layout_is_stale(&self) -> bool {
         if self.splits_waiting() {
             return true;
         }
@@ -75,6 +103,7 @@ impl Desk {
     /// Recompute what the terminal area shows: the arrangement's active
     /// group when it holds the focused pane, else the focused pane alone.
     pub(super) fn refresh_layout(&mut self, client: &Client) -> bool {
+        self.reconcile_zoom_server();
         // Reconcile even when this window currently has no focused pane.
         let effective = self.effective_arrangement(client);
         let Some(shown) = self.shown_resource().cloned() else {
@@ -188,6 +217,7 @@ impl Desk {
     /// Take a closed pane out of what is on screen ahead of the refresh, so
     /// another close in the same batch does not go back to it.
     pub(super) fn drop_leaf(&mut self, id: &ResourceId) {
+        self.forget_zoom(std::slice::from_ref(id));
         if self.phone.is_some() {
             return;
         }
@@ -313,28 +343,14 @@ impl Desk {
             .or(self.connection.layout.as_ref())
     }
 
-    /// Zoom is a tab's. A zoom whose pane left the screen with its tab
-    /// waits for that tab; the tab shown again at its zoomed pane is
-    /// zoomed again, and shown at another of its panes is not. A closed
-    /// pane's zoom goes with it.
-    fn carry_zoom(&mut self, on_screen: &[ResourceId], shown: &ResourceId, listed: &[ResourceId]) {
-        let connection = &mut self.connection;
-        let kept = &mut connection.tabs.zoom_kept;
-        kept.retain(|id| listed.contains(id));
-        if let Some(left) = connection.zoomed.take_if(|id| !on_screen.contains(id)) {
-            kept.push(left);
-        }
-        let Some(at) = kept.iter().position(|id| on_screen.contains(id)) else {
-            return;
-        };
-        let kept = kept.remove(at);
-        if connection.zoomed.is_none() && kept == *shown {
-            connection.zoomed = Some(kept);
-        }
-    }
-
     /// Show the focused pane alone, or the whole group again.
     pub fn toggle_zoom(&mut self) {
+        if self.layout_is_stale()
+            && let Some(client) = self.connection.client.clone()
+        {
+            self.refresh_layout(&client);
+        }
+        self.reconcile_zoom_server();
         self.connection.zoomed = match (&self.connection.zoomed, &self.connection.shown) {
             (Some(_), _) | (None, None) => None,
             (None, Some(shown)) => Some(shown.resource.clone()),

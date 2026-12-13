@@ -23,6 +23,7 @@ const OPTIONAL_KEYS: &[&str] = &[
 
 /// Composite subtrees under the section tables: composition, not knobs.
 const COMPOSITE_KEYS: &[&str] = &[
+    "defaults.env",
     "status.left",
     "status.center",
     "status.right",
