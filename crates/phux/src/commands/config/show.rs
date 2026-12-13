@@ -8,7 +8,8 @@ use super::config_json;
 
 /// `phux config show [--default | --layers [--json]]`: `--default` echoes the
 /// embedded defaults verbatim; plain `show` renders the merged document;
-/// `--layers` renders which layer set each key and array element.
+/// `--layers` renders which layer set each key and array element. No mode
+/// prints a `[defaults.env]` value.
 pub(super) fn run_config_show(default: bool, layers: bool, json: bool) -> ExitCode {
     if default {
         out!("{}", phux_config::DEFAULT_CONFIG_TOML);
@@ -32,13 +33,14 @@ pub(super) fn run_config_show(default: bool, layers: bool, json: bool) -> ExitCo
         }
         return print_layers_human(&provenance);
     }
-    let merged = match phux_config::merged_config_table(&user_input, &path) {
+    let mut merged = match phux_config::merged_config_table(&user_input, &path) {
         Ok(table) => table,
         Err(err) => {
             error!("{err}");
             return ExitCode::FAILURE;
         }
     };
+    redact_env(&mut merged);
     match toml::to_string(&merged) {
         Ok(rendered) => {
             out!("{rendered}");
@@ -48,6 +50,19 @@ pub(super) fn run_config_show(default: bool, layers: bool, json: bool) -> ExitCo
             error!("could not render config: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `[defaults.env]` values are secrets (tokens, paths): show the names only,
+/// since this output gets pasted into issues. `--layers` never prints values.
+fn redact_env(merged: &mut toml::Table) {
+    let env = merged
+        .get_mut("defaults")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|defaults| defaults.get_mut("env"))
+        .and_then(toml::Value::as_table_mut);
+    for (_, value) in env.into_iter().flat_map(|env| env.iter_mut()) {
+        *value = toml::Value::String("<redacted>".to_owned());
     }
 }
 
