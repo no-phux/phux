@@ -216,7 +216,7 @@ impl TerminalActor {
             if self.publication.native_cursor_owners.len() >= MAX_NATIVE_HISTORY_CLIENTS {
                 let _ = waiter
                     .reply
-                    .send(Err(crate::native_state::NativeStateError::LimitExceeded));
+                    .send(Err(crate::native_state::NativeStateError::Saturated));
                 continue;
             }
             if !self.retain_native_generation(&cursor, installed_new && installed == 0) {

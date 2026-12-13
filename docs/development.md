@@ -310,10 +310,9 @@ a second window in the phone form at 393x852, which is the core the iOS app
 shares. On Linux a software Vulkan works: set `VK_DRIVER_FILES` to
 lavapipe's ICD. The windows draw at 20 fps and scale 1, which still shows
 every producer write; on lavapipe they take about 1 and 0.35 cores. A
-pane keeps at most eight native history cuts, and each rendering client
-holds one, so by default each takes a wire client's place (three
-participants leave five wire clients, still one per transport plus the
-stalled one). `--clients` can overfill the pane. `--with-browser` runs `clients/phux-web/tests/e2e_soak.rs`
+pane keeps at most eight native history cuts and a viewer past that waits
+for a slot, so rendering clients join on top of the eight wire clients and
+overfill the pane, the way a phone, a desktop, a browser and agents share one. `--with-browser` runs `clients/phux-web/tests/e2e_soak.rs`
 in headless Chrome through `wasm-pack test` (`CHROME` and `CHROMEDRIVER`
 choose the binaries, as in `nix develop .#browser`). The page attaches the
 way the shipped one does: a WebTransport attempt that fails, then `wss://`

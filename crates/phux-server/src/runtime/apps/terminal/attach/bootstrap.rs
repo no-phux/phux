@@ -224,10 +224,17 @@ impl<E> ActorRequestFailure<E> {
 
 pub(in crate::runtime) use crate::runtime::session_attach::publication_phase;
 
-/// Send the native checkpoint request `make` builds and await its reply.
+/// How long a viewer waits for a native slot before its capture fails. A
+/// slot frees when its viewer finishes history, or when its cut expires
+/// (`NATIVE_HISTORY_TTL`, 30s, in phux-terminal).
+const NATIVE_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(35);
+
+/// Send the native checkpoint request `make` builds and await its reply. A
+/// pane whose viewer slots are all full is asked again with backoff, so a
+/// ninth viewer waits for a slot instead of losing its attach.
 pub(in crate::runtime) async fn request_native_checkpoint(
     terminal: &phux_terminal_api::actor::TerminalHandle,
-    make: impl FnOnce(
+    make: impl Fn(
         oneshot::Sender<
             Result<
                 phux_terminal_api::actor::NativeBootstrapReply,
@@ -237,10 +244,24 @@ pub(in crate::runtime) async fn request_native_checkpoint(
     ) -> phux_terminal_api::actor::NativeBootstrapRequest,
 ) -> Result<phux_terminal_api::actor::NativeBootstrapReply, NativeRequestFailure> {
     publication_phase("native_capture", "started");
-    request_actor(&terminal.native_bootstrap, make)
-        .await
-        .inspect_err(|failure| failure.trace("native_capture"))
-        .inspect(|_| publication_phase("native_capture", "ready"))
+    let deadline = tokio::time::Instant::now() + NATIVE_SLOT_WAIT;
+    let mut backoff = std::time::Duration::from_millis(50);
+    loop {
+        match request_actor(&terminal.native_bootstrap, &make).await {
+            Err(ActorRequestFailure::Refused(
+                phux_terminal_api::native_state::NativeStateError::Saturated,
+            )) if tokio::time::Instant::now() + backoff < deadline => {
+                publication_phase("native_capture", "saturated");
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(std::time::Duration::from_secs(1));
+            }
+            result => {
+                return result
+                    .inspect_err(|failure| failure.trace("native_capture"))
+                    .inspect(|_| publication_phase("native_capture", "ready"));
+            }
+        }
+    }
 }
 
 /// Capture a native cut with the full per-stream budget. Aggregate `ATTACH`
