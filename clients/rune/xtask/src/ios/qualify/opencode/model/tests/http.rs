@@ -1,5 +1,7 @@
 //! Exercise the fixture over TCP as the `OpenCode` model client uses it.
 
+use std::time::Instant;
+
 use super::*;
 
 fn connect(stub: &Stub) -> TcpStream {
@@ -90,4 +92,75 @@ fn a_request_that_arrives_after_the_accept_still_gets_an_answer() {
             .unwrap()
             .contains("RUNE-IOS-LATE-REQUEST")
     );
+}
+
+/// The finite replies' arrival and completion: the request was fully read
+/// before the answer began, and completion follows the whole local write.
+#[test]
+fn finite_streamed_and_json_replies_record_arrival_then_completion() {
+    let stub = Stub::start().unwrap();
+    let _ = post(&stub, &request("RUNE-IOS-OPENCODE-20261210", false));
+    let mut json_body = request("RUNE-IOS-OPENCODE-20261210", false);
+    json_body["stream"] = json!(false);
+    let mut stream = connect(&stub);
+    send(&mut stream, &stub, &json_body);
+    let (_, status, reply) = read_http(&stream).unwrap();
+    assert_eq!(status, "200");
+    assert!(String::from_utf8(reply).unwrap().contains(OPENCODE_MARKER));
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let calls = loop {
+        let calls = stub.calls.lock().unwrap().clone();
+        if calls.len() == 2 && calls.iter().all(|call| call.responded_unix_ms.is_some()) {
+            break calls;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "response completion was never recorded: {calls:?}"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    for call in calls {
+        assert!(call.received_unix_ms > 0, "{call:?}");
+        let responded = call.responded_unix_ms.expect("a completed local response");
+        assert!(responded >= call.received_unix_ms, "{call:?}");
+    }
+}
+
+#[test]
+fn an_interrupted_hold_records_no_response_completion() {
+    let stub = Stub::start().unwrap();
+    let mut stream = connect(&stub);
+    send(&mut stream, &stub, &request(STOP_PROMPT, false));
+    let mut first = [0u8; 4096];
+    let read = stream.read(&mut first).unwrap();
+    assert!(read > 0, "the held stream sent no first chunk");
+    drop(stream);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let calls = stub.calls.lock().unwrap();
+        let observed = calls
+            .first()
+            .is_some_and(|call| call.interrupted || call.responded_unix_ms.is_some());
+        if observed {
+            let call = &calls[0];
+            assert!(
+                call.interrupted,
+                "the closed peer is not an interruption: {call:?}"
+            );
+            assert_eq!(
+                call.responded_unix_ms, None,
+                "an interrupted hold completed: {call:?}"
+            );
+            assert!(call.received_unix_ms > 0, "{call:?}");
+            break;
+        }
+        drop(calls);
+        assert!(
+            Instant::now() < deadline,
+            "the peer close was never observed by the held stream"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
 }

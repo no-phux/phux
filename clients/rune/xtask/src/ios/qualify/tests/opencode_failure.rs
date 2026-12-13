@@ -332,6 +332,8 @@ fn completes_during_screenshot(calls: &Arc<Mutex<Vec<Call>>>) -> Fixture {
             interrupted: false,
             question: false,
             answer: None,
+            received_unix_ms: 0,
+            responded_unix_ms: None,
         });
         ok()
     });

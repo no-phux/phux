@@ -197,9 +197,10 @@ fn handle(mut stream: TcpStream, calls: &Arc<Mutex<Vec<Call>>>) {
     let Ok((method, path, body)) = read_http(&stream) else {
         return;
     };
+    let received_unix_ms = super::now_unix_ms();
     let path = path.split('?').next().unwrap_or(&path);
     if method == "GET" && (path == "/v1/models" || path == "/models") {
-        respond_json(
+        let _ = respond_json(
             &mut stream,
             &json!({"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "local-stub"}]}),
         );
@@ -241,6 +242,8 @@ fn handle(mut stream: TcpStream, calls: &Arc<Mutex<Vec<Call>>>) {
             interrupted: false,
             question,
             answer: selected,
+            received_unix_ms,
+            responded_unix_ms: None,
         });
         calls.len() - 1
     });
@@ -248,16 +251,28 @@ fn handle(mut stream: TcpStream, calls: &Arc<Mutex<Vec<Call>>>) {
         hold(&mut stream, &model, index, calls);
         return;
     }
-    if body["stream"].as_bool() == Some(true) {
-        stream_sse(&mut stream, &model, &answer);
+    let sent = if body["stream"].as_bool() == Some(true) {
+        stream_sse(&mut stream, &model, &answer)
     } else {
-        respond_json(&mut stream, &completion(&body, &answer));
+        respond_json(&mut stream, &completion(&body, &answer))
+    };
+    if sent {
+        mark_responded(calls, index, super::now_unix_ms());
     }
     let _ = stream.shutdown(Shutdown::Write);
 }
 
+/// Record a completed local response, outside the socket write and its lock.
+fn mark_responded(calls: &Arc<Mutex<Vec<Call>>>, index: Option<usize>, at: u64) {
+    if let (Some(index), Ok(mut calls)) = (index, calls.lock())
+        && let Some(call) = calls.get_mut(index)
+    {
+        call.responded_unix_ms = Some(at);
+    }
+}
+
 fn hold(stream: &mut TcpStream, model: &str, index: Option<usize>, calls: &Arc<Mutex<Vec<Call>>>) {
-    let _ = stream.write_all(
+    let written = stream.write_all(
         b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
           Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
     );
@@ -268,7 +283,7 @@ fn hold(stream: &mut TcpStream, model: &str, index: Option<usize>, calls: &Arc<M
                       "content": "SYNTHETIC-STUB-STREAMING-HOLD: waiting for Stop"},
                      "finish_reason": null}],
     });
-    let _ = write!(stream, "data: {first}\n\n");
+    let mut completed = written.is_ok() && write!(stream, "data: {first}\n\n").is_ok();
     for _ in 0..100 {
         thread::sleep(Duration::from_millis(100));
         if stream.write_all(b": keepalive\n\n").is_err() {
@@ -282,7 +297,10 @@ fn hold(stream: &mut TcpStream, model: &str, index: Option<usize>, calls: &Arc<M
         "id": "chatcmpl-rune-ios", "object": "chat.completion.chunk", "created": 0,
         "model": model, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
     });
-    let _ = write!(stream, "data: {done}\n\ndata: [DONE]\n\n");
+    completed &= write!(stream, "data: {done}\n\ndata: [DONE]\n\n").is_ok();
+    if completed && stream.flush().is_ok() {
+        mark_responded(calls, index, super::now_unix_ms());
+    }
 }
 
 /// The non-streaming completion for `answer`.
@@ -312,7 +330,7 @@ fn completion(body: &Value, answer: &Answer) -> Value {
     })
 }
 
-fn stream_sse(stream: &mut TcpStream, model: &str, answer: &Answer) {
+fn stream_sse(stream: &mut TcpStream, model: &str, answer: &Answer) -> bool {
     let delta = match answer {
         Answer::Echo(prompt) => json!({
             "role": "assistant", "content": format!("{OPENCODE_MARKER} {prompt}"),
@@ -343,23 +361,29 @@ fn stream_sse(stream: &mut TcpStream, model: &str, answer: &Answer) {
     // This reply is finite (unlike `hold`): its final SSE event and HTTP
     // length, not the timing or shape of TCP teardown, delimit the body.
     let body = format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n");
-    let _ = write!(
-        stream,
+    let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
          Cache-Control: no-cache\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+    write_response(stream, response.as_bytes())
 }
 
-fn respond_json(stream: &mut TcpStream, value: &Value) {
+fn respond_json(stream: &mut TcpStream, value: &Value) -> bool {
     let body = value.to_string();
-    let _ = write!(
-        stream,
+    let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
          Connection: close\r\n\r\n{body}",
         body.len()
     );
+    let sent = write_response(stream, response.as_bytes());
     let _ = stream.shutdown(Shutdown::Write);
+    sent
+}
+
+/// Write the whole local response and flush it; the peer's ack comes later.
+fn write_response(stream: &mut TcpStream, response: &[u8]) -> bool {
+    stream.write_all(response).is_ok() && stream.flush().is_ok()
 }
 
 fn read_http(stream: &TcpStream) -> std::io::Result<(String, String, Vec<u8>)> {

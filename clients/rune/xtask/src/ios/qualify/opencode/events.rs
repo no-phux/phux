@@ -13,10 +13,58 @@ use serde_json::Value;
 /// Most events kept from the service's stream; the journey needs a handful.
 const FRAME_LIMIT: usize = 4096;
 
+/// Why the service's `/api/event` stream stopped being read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Disposition {
+    /// The reader has not finished and classified its exit yet.
+    #[default]
+    Running,
+    /// `finish_with_status` stopped the capture.
+    Stopped,
+    /// The service closed the connection or ended the last HTTP chunk.
+    Eof,
+    /// The capture's own 180-second read cap elapsed.
+    Deadline,
+    /// The response was not a 200 event stream.
+    BadHeaders,
+    /// A chunk-size line was not hexadecimal.
+    InvalidChunk,
+    /// The socket failed outside the poll timeouts.
+    IoError,
+}
+
+/// Payload-free timing and outcome of the one `/api/event` capture.
+#[derive(Clone, Debug, serde::Serialize)]
+pub(super) struct Status {
+    pub schema: u32,
+    pub disposition: Disposition,
+    pub started_unix_ms: u64,
+    pub ended_unix_ms: u64,
+    pub last_byte_unix_ms: Option<u64>,
+    pub bytes_read: u64,
+    pub chunks_read: u64,
+}
+
+impl Default for Status {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            disposition: Disposition::Running,
+            started_unix_ms: 0,
+            ended_unix_ms: 0,
+            last_byte_unix_ms: None,
+            bytes_read: 0,
+            chunks_read: 0,
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     frames: Vec<Value>,
     done: bool,
+    status: Status,
 }
 
 /// The service's `/api/event` stream, read from before the app launches.
@@ -40,8 +88,9 @@ impl Capture {
         let join = thread::Builder::new()
             .name("opencode-events".to_owned())
             .spawn(move || {
-                read_events(&address, &auth, &kept_state, &kept_stop);
+                let status = read_events(&address, &auth, &kept_state, &kept_stop);
                 if let Ok(mut guard) = kept_state.0.lock() {
+                    guard.status = status;
                     guard.done = true;
                 }
                 kept_state.1.notify_all();
@@ -77,15 +126,20 @@ impl Capture {
         }
     }
 
-    pub(super) fn finish(mut self) -> Vec<Value> {
+    pub(super) fn finish(self) -> Vec<Value> {
+        self.finish_with_status().0
+    }
+
+    /// Stop the reader, join it, then return the frames and its final status.
+    pub(super) fn finish_with_status(mut self) -> (Vec<Value>, Status) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
-        self.state
-            .0
-            .lock()
-            .map_or_else(|_| Vec::new(), |guard| guard.frames.clone())
+        self.state.0.lock().map_or_else(
+            |_| (Vec::new(), Status::default()),
+            |guard| (guard.frames.clone(), guard.status.clone()),
+        )
     }
 }
 
@@ -123,9 +177,19 @@ fn basic(password: &str) -> String {
 }
 
 /// Read the service's SSE stream, dechunk it, and keep the JSON frames.
-fn read_events(address: &str, auth: &str, state: &(Mutex<State>, Condvar), stop: &AtomicBool) {
+fn read_events(
+    address: &str,
+    auth: &str,
+    state: &(Mutex<State>, Condvar),
+    stop: &AtomicBool,
+) -> Status {
+    let mut status = Status {
+        started_unix_ms: super::now_unix_ms(),
+        ..Status::default()
+    };
     let Ok(mut stream) = TcpStream::connect(address) else {
-        return;
+        status.disposition = Disposition::IoError;
+        return ended(status);
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
     let request = format!(
@@ -133,25 +197,34 @@ fn read_events(address: &str, auth: &str, state: &(Mutex<State>, Condvar), stop:
          Authorization: Basic {auth}\r\nConnection: keep-alive\r\n\r\n"
     );
     if stream.write_all(request.as_bytes()).is_err() {
-        return;
+        status.disposition = Disposition::IoError;
+        return ended(status);
     }
     let mut buffer = Vec::new();
-    if !read_headers(&mut stream, &mut buffer, stop) {
-        return;
+    if let Err(disposition) = read_headers(&mut stream, &mut buffer, stop, &mut status) {
+        status.disposition = disposition;
+        return ended(status);
     }
     let mut data = Vec::new();
     let mut text = String::new();
     let deadline = Instant::now() + Duration::from_secs(180);
     while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
-        let Some(size) = chunk_size(&mut stream, &mut buffer, stop) else {
-            break;
+        let size = match chunk_size(&mut stream, &mut buffer, stop, &mut status) {
+            Ok(size) => size,
+            Err(disposition) => {
+                status.disposition = disposition;
+                return ended(status);
+            }
         };
         if size == 0 {
-            break;
+            status.disposition = Disposition::Eof;
+            return ended(status);
         }
-        if !take(&mut stream, &mut buffer, size + 2, stop) {
-            break;
+        if let Err(disposition) = take(&mut stream, &mut buffer, size + 2, stop, &mut status) {
+            status.disposition = disposition;
+            return ended(status);
         }
+        status.chunks_read += 1;
         data.extend_from_slice(&buffer[..size]);
         buffer.drain(..size + 2);
         while let Some(end) = find(&data, b"\n\n") {
@@ -168,6 +241,18 @@ fn read_events(address: &str, auth: &str, state: &(Mutex<State>, Condvar), stop:
             text.clear();
         }
     }
+    status.disposition = if stop.load(Ordering::Relaxed) {
+        Disposition::Stopped
+    } else {
+        Disposition::Deadline
+    };
+    ended(status)
+}
+
+/// Stamp the one capture attempt's end, whichever way it ended.
+fn ended(mut status: Status) -> Status {
+    status.ended_unix_ms = super::now_unix_ms();
+    status
 }
 
 fn frame(block: &str) -> Option<Value> {
@@ -183,16 +268,24 @@ fn frame(block: &str) -> Option<Value> {
     (value["type"].as_str().is_some_and(|ty| !ty.is_empty())).then_some(value)
 }
 
-fn read_headers(stream: &mut TcpStream, buffer: &mut Vec<u8>, stop: &AtomicBool) -> bool {
+fn read_headers(
+    stream: &mut TcpStream,
+    buffer: &mut Vec<u8>,
+    stop: &AtomicBool,
+    status: &mut Status,
+) -> Result<(), Disposition> {
     loop {
         if let Some(end) = find(buffer, b"\r\n\r\n") {
             let head = String::from_utf8_lossy(&buffer[..end]).to_ascii_lowercase();
             buffer.drain(..end + 4);
-            return head.starts_with("http/1.1 200") && head.contains("text/event-stream");
+            let sse = head.starts_with("http/1.1 200") && head.contains("text/event-stream");
+            return if sse {
+                Ok(())
+            } else {
+                Err(Disposition::BadHeaders)
+            };
         }
-        if !more(stream, buffer, stop) {
-            return false;
-        }
+        more(stream, buffer, stop, status)?;
     }
 }
 
@@ -201,7 +294,12 @@ fn chunk_length(line: &str) -> Option<usize> {
     usize::from_str_radix(line.split(';').next()?.trim(), 16).ok()
 }
 
-fn chunk_size(stream: &mut TcpStream, buffer: &mut Vec<u8>, stop: &AtomicBool) -> Option<usize> {
+fn chunk_size(
+    stream: &mut TcpStream,
+    buffer: &mut Vec<u8>,
+    stop: &AtomicBool,
+    status: &mut Status,
+) -> Result<usize, Disposition> {
     loop {
         if let Some(end) = find(buffer, b"\r\n") {
             let size = {
@@ -209,41 +307,51 @@ fn chunk_size(stream: &mut TcpStream, buffer: &mut Vec<u8>, stop: &AtomicBool) -
                 chunk_length(&line)
             };
             buffer.drain(..end + 2);
-            return size;
+            return size.ok_or(Disposition::InvalidChunk);
         }
-        if !more(stream, buffer, stop) {
-            return None;
-        }
+        more(stream, buffer, stop, status)?;
     }
 }
 
-fn take(stream: &mut TcpStream, buffer: &mut Vec<u8>, len: usize, stop: &AtomicBool) -> bool {
+fn take(
+    stream: &mut TcpStream,
+    buffer: &mut Vec<u8>,
+    len: usize,
+    stop: &AtomicBool,
+    status: &mut Status,
+) -> Result<(), Disposition> {
     while buffer.len() < len {
-        if !more(stream, buffer, stop) {
-            return false;
-        }
+        more(stream, buffer, stop, status)?;
     }
-    true
+    Ok(())
 }
 
-fn more(stream: &mut TcpStream, buffer: &mut Vec<u8>, stop: &AtomicBool) -> bool {
+/// Read more bytes, counting every raw read (heartbeats included).
+fn more(
+    stream: &mut TcpStream,
+    buffer: &mut Vec<u8>,
+    stop: &AtomicBool,
+    status: &mut Status,
+) -> Result<(), Disposition> {
     let mut chunk = [0u8; 4096];
     loop {
         if stop.load(Ordering::Relaxed) {
-            return false;
+            return Err(Disposition::Stopped);
         }
         match stream.read(&mut chunk) {
-            Ok(0) => return false,
+            Ok(0) => return Err(Disposition::Eof),
             Ok(count) => {
                 buffer.extend_from_slice(&chunk[..count]);
-                return true;
+                status.bytes_read += u64::try_from(count).unwrap_or(0);
+                status.last_byte_unix_ms = Some(super::now_unix_ms());
+                return Ok(());
             }
             Err(error)
                 if matches!(
                     error.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                 ) => {}
-            Err(_) => return false,
+            Err(_) => return Err(Disposition::IoError),
         }
     }
 }
@@ -255,114 +363,4 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::TcpListener;
-
-    use super::*;
-
-    #[test]
-    fn the_capture_dechunks_the_service_event_stream() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request);
-            let body = concat!(
-                "data: {\"type\":\"form.created\",\"data\":{}}\n\n",
-                "data: {\"type\":\"form.replied\",\"data\":{}}\n\n",
-            );
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
-                 Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
-                body.len()
-            )
-            .unwrap();
-        });
-        let capture = Capture::start(&format!("http://127.0.0.1:{port}"), "pw").unwrap();
-        thread::sleep(Duration::from_millis(300));
-        let frames = capture.finish();
-        server.join().unwrap();
-        assert_eq!(frames.len(), 2, "{frames:?}");
-        assert_eq!(frames[0]["type"], "form.created");
-        assert_eq!(frames[1]["type"], "form.replied");
-    }
-
-    #[test]
-    fn wait_for_wakes_on_a_matching_frame_and_returns_none_on_eof() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request);
-            let first = "data: {\"type\":\"server.connected\",\"data\":{}}\n\n";
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
-                 Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{first}\r\n",
-                first.len()
-            )
-            .unwrap();
-            stream.flush().unwrap();
-            thread::sleep(Duration::from_millis(60));
-            let second = "data: {\"type\":\"plugin.updated\",\"location\":{\"directory\":\"/tmp/work\"},\"created\":1234}\n\n";
-            write!(stream, "{:x}\r\n{second}\r\n0\r\n\r\n", second.len()).unwrap();
-            stream.flush().unwrap();
-        });
-        let capture = Capture::start(&format!("http://127.0.0.1:{port}"), "pw").unwrap();
-        assert!(
-            capture
-                .wait_for(Duration::from_secs(2), |ev| {
-                    ev["type"].as_str() == Some("server.connected")
-                })
-                .is_some()
-        );
-        let plugin = capture
-            .wait_for(Duration::from_secs(2), |ev| {
-                ev["type"].as_str() == Some("plugin.updated")
-                    && ev["location"]["directory"].as_str() == Some("/tmp/work")
-            })
-            .unwrap();
-        assert_eq!(plugin["created"].as_u64(), Some(1234));
-        // Once the stream closes, waiting for a missing event returns immediately.
-        let started = Instant::now();
-        assert!(
-            capture
-                .wait_for(Duration::from_secs(5), |ev| {
-                    ev["type"].as_str() == Some("never.arrives")
-                })
-                .is_none()
-        );
-        assert!(started.elapsed() < Duration::from_secs(2));
-        let _ = capture.finish();
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn basic_auth_encodes_the_service_credential() {
-        assert_eq!(basic("pw"), "b3BlbmNvZGU6cHc=");
-        assert_eq!(basic("a"), "b3BlbmNvZGU6YQ==");
-        assert_eq!(basic("ab"), "b3BlbmNvZGU6YWI=");
-    }
-
-    #[test]
-    fn sse_frames_join_data_lines_and_skip_heartbeats() {
-        let value = frame("data: {\"type\":\"form.created\",\"data\":{}}").unwrap();
-        assert_eq!(value["type"], "form.created");
-        assert!(frame(": heartbeat").is_none());
-        assert!(frame("data: not json").is_none());
-    }
-
-    #[test]
-    fn chunk_parsing_finds_the_boundary() {
-        let mut buffer = b"1f;ext=1\r\n".to_vec();
-        assert_eq!(find(&buffer, b"\r\n"), Some(8));
-        assert_eq!(chunk_length("1f;ext=1"), Some(31));
-        assert_eq!(chunk_length("0"), Some(0));
-        assert_eq!(chunk_length("zz"), None);
-        buffer.drain(..10);
-        assert!(buffer.is_empty());
-    }
-}
+mod tests;

@@ -33,13 +33,17 @@ impl Lane {
         let capture = Capture::start(&url, &password)?;
         let pid = self.launch_opencode(configuration, &agent, PROMPT, QUESTION_PROMPT)?;
         let receipt = self.wait_for_opencode_receipt(pid);
-        let events = capture.finish();
+        let (events, event_status) = capture.finish_with_status();
         // Save the independently captured service events even if the app
         // never writes a receipt. Keep the app failure as the primary error.
         let event_log = fs::write(
             self.out.join("opencode-events.json"),
             serde_json::to_string_pretty(&events)? + "\n",
         );
+        // Diagnostic only: its own write can never fail or replace the run.
+        if let Ok(status) = serde_json::to_string_pretty(&event_status) {
+            let _ = fs::write(self.out.join("opencode-events.status.json"), status + "\n");
+        }
         let receipt = receipt?;
         event_log?;
         self.screenshot("ios-opencode.png")?;
