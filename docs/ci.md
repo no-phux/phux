@@ -65,6 +65,25 @@ qualified run proved the identical Rune source content. Any missing or failed
 native qualification, code change, lock mismatch, or compiled `news.json` edit
 fails closed and runs full Apple qualification.
 
+## Stale reverts
+
+A branch that carries stale copies of files can put another PR's change back
+without a conflict or a visible review hunk: #3334 undid #3301 and #3338
+undid #3332. The required `commitlint` job also runs
+`bun tools/main.ts stale-revert-check --base BASE --head HEAD`
+([`stale-revert.ts`](../tools/src/policy/stale-revert.ts)). For each line the
+PR removes, `git blame` at the merge base names the commit that wrote it. The
+check fails, naming that commit and the files, when the PR's added lines
+there are mostly (two thirds, at least three) the lines that commit removed.
+Editing those lines further adds new text and passes. Run it locally with no
+arguments to compare `HEAD` with `origin/main`.
+
+To undo a change on purpose, title the PR `revert: ...` (or GitHub's
+`Revert "..."`), or name the commit in the PR body or a commit message with
+`Reverts: <sha>` or `Reverts: #<PR>`. `git revert`'s own
+`This reverts commit <sha>.` line also counts. A named waiver covers only that
+commit.
+
 ## After the merge
 
 `main` has no merge queue. A pull request merges once `ci` and `commitlint`
