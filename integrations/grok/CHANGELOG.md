@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/no-phux/phux/compare/grok-plugin-v0.4.1...grok-plugin-v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** snapshot --since-agent, and skills warn about secrets in other panes ([#3418](https://github.com/no-phux/phux/issues/3418)) ([dc023cf](https://github.com/no-phux/phux/commit/dc023cf559ea7d9b93af021778adcad25d6aa807))
+
 ## [0.4.1](https://github.com/no-phux/phux/compare/grok-plugin-v0.4.0...grok-plugin-v0.4.1) (2026-12-03)
 
 
