@@ -78,7 +78,7 @@ pub(crate) fn simulator_pair(runtimes: &[Runtime], types: &[DeviceType]) -> Resu
 }
 
 impl Lane {
-    /// Create, boot and settle a new simulator. Only its UUID may be deleted.
+    /// Create, boot and install before pairing. Only this UUID may be deleted.
     pub(crate) fn create_simulator(&mut self) -> Result<()> {
         // The first cold CoreSimulator query on a fresh runner can stall past
         // 30s: reuse the read-only stall contract, at the same per-attempt cap.
@@ -104,17 +104,27 @@ impl Lane {
         self.udid = Some(udid.clone());
         // -b boots and waits under one 240s deadline, not a boot call's 30s.
         self.simctl_with(&["bootstatus", &udid, "-b"], 240, 1)?;
-        self.settle().map(drop)
+        // Installation can take tens of seconds and start another burst of
+        // simulator work. Share the original settling budget across both
+        // phases; neither the enrollment ticket nor the service is live yet.
+        let started = self.host.clock.now();
+        self.settle(SETTLE_BUDGET, "settle.json")?;
+        self.simctl_with(&["install", &udid, &text(&self.app)], 120, 1)?;
+        let remaining = SETTLE_BUDGET - (self.host.clock.now() - started);
+        if remaining > 0.0 {
+            self.settle(remaining, "settle-installed.json")?;
+        }
+        Ok(())
     }
 
     /// Wait, bounded, for a just-booted simulator's first-boot work to drain:
     /// install, launch and launchctl calls can take 20-130s on CI runners
     /// meanwhile. Never fatal; settle.json names a slow phase.
-    pub(crate) fn settle(&mut self) -> Result<bool> {
+    pub(crate) fn settle(&mut self, budget: f64, report: &str) -> Result<bool> {
         let udid = self.owned()?;
         let started = self.host.clock.now();
         let (mut samples, mut streak) = (Vec::new(), 0);
-        while streak < SETTLE_STREAK && self.host.clock.now() - started < SETTLE_BUDGET {
+        while streak < SETTLE_STREAK && self.host.clock.now() - started < budget {
             let asked = self.host.clock.now();
             let answered = match self.simctl(&["spawn", &udid, "launchctl", "list"]) {
                 Err(error) if error.is::<Stalled>() => None,
@@ -130,8 +140,8 @@ impl Lane {
         let elapsed = self.host.clock.now() - started;
         let settled = streak >= SETTLE_STREAK;
         let record = json!({"settled": settled, "elapsed_seconds": elapsed,
-            "budget_seconds": SETTLE_BUDGET, "query_seconds": samples});
-        fs::write(self.out.join("settle.json"), record.to_string() + "\n")?;
+            "budget_seconds": budget, "query_seconds": samples});
+        fs::write(self.out.join(report), record.to_string() + "\n")?;
         if !settled {
             let last = &samples[samples.len().saturating_sub(SETTLE_STREAK)..];
             let note = format!("simulator {udid} still slow after {elapsed:.0}s");
@@ -148,10 +158,9 @@ impl Lane {
         output.lines().find_map(pid)
     }
 
-    /// Install and launch the app with its private connection document.
+    /// Launch the installed app with its private connection document.
     pub(crate) fn launch(&mut self, configuration: &Value) -> Result<u32> {
         let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
-        self.simctl_with(&["install", &udid, &text(&self.app)], 120, 1)?;
         // Resolved once, before launch; after install this has outlasted 30s.
         let lookup = ["get_app_container", &udid, &bundle, "data"];
         let found = self.simctl_with(&lookup, CONTAINER_TIMEOUT, CONTAINER_ATTEMPTS)?;
@@ -184,7 +193,7 @@ impl Lane {
         Ok(pid)
     }
 
-    /// Install and launch the simulator app for the independent `OpenCode`
+    /// Launch the installed simulator app for the independent `OpenCode`
     /// journey: the app's private lab config is on, and the probe gets the
     /// exact agent, prompt and `OpenCode` mode. The terminal launch is unchanged.
     pub(crate) fn launch_opencode(
@@ -195,7 +204,6 @@ impl Lane {
         question: &str,
     ) -> Result<u32> {
         let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
-        self.simctl_with(&["install", &udid, &text(&self.app)], 120, 1)?;
         let lookup = ["get_app_container", &udid, &bundle, "data"];
         let found = self.simctl_with(&lookup, CONTAINER_TIMEOUT, CONTAINER_ATTEMPTS)?;
         let container = PathBuf::from(found.trim());
