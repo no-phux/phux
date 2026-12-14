@@ -588,10 +588,6 @@ pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,
     /// Where a `[rune.keys]` sequence has got to, and the key mode on.
     pub(crate) typing: crate::keys::sequence::Typing,
-    #[cfg_attr(
-        not(feature = "opencode-view"),
-        expect(dead_code, reason = "empty without opencode-view")
-    )]
     pub(crate) opencode: opencode::OpenCode,
     #[cfg_attr(
         not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
@@ -610,4 +606,6 @@ pub(crate) struct Features {
     pub(crate) lua: lua::Lua,
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
+    /// Last: drops after the window's other state (`crate::quit_fault`).
+    _live: crate::quit_fault::Live,
 }

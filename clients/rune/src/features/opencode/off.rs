@@ -10,6 +10,26 @@ use crate::ui::tokens::Tokens;
 #[derive(Debug, Default)]
 pub(crate) struct OpenCode;
 
+impl OpenCode {
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_ref_mut,
+        reason = "stub matches opencode-view method signature"
+    )]
+    pub(crate) const fn expedite_transport(&mut self) -> bool {
+        false
+    }
+
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_ref_mut,
+        reason = "stub matches opencode-view method signature"
+    )]
+    pub(crate) const fn invalidate_forward(&mut self, _local_port: u16) -> bool {
+        false
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NativeField {}
 
@@ -47,7 +67,7 @@ pub(crate) const fn launch_action(_desk: &Desk, _t: &Tokens) -> Option<El> {
     None
 }
 
-pub(crate) fn launch_items(_desk: &Desk) -> Vec<crate::palette::Item> {
+pub(crate) const fn launch_items(_desk: &Desk) -> Vec<crate::palette::Item> {
     Vec::new()
 }
 

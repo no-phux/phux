@@ -118,8 +118,10 @@ fn hold(
             return Err(invalid("held terminals must share one session"));
         }
         session = owner;
-        keys.push(key);
-        wires.push(wire.clone());
+        if !keys.contains(&key) {
+            keys.push(key);
+            wires.push(wire.clone());
+        }
     }
     let Some(session) = session else {
         return Err(invalid("nothing to close"));
@@ -141,6 +143,15 @@ fn hold(
         before
     };
     let held = s.held_closes_mut();
+    // If a session kill arrives for terminals already held by a pane/tab
+    // close, escalate those holds so expiry still ends the session.
+    if end_session {
+        for existing in &mut held.closes {
+            if existing.session == session && existing.keys.iter().any(|k| keys.contains(k)) {
+                existing.end_session = true;
+            }
+        }
+    }
     // A terminal already held stays with its first close: that close's
     // layout still shows it and its timer is the one a reopen cancels.
     // Moved to a later close (a second tap on Close, a pane of a closed
@@ -186,7 +197,9 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
     }
     let mut shown = None;
     // Newest first, so each puts back the layout the next one saw.
-    for close in picked.into_iter().rev() {
+    // On a layout-commit error, return remaining holds so they are not orphaned.
+    let mut remaining: Vec<HeldClose> = picked.into_iter().rev().collect();
+    while let Some(close) = remaining.first() {
         let members = (s.org().session(&close.session)).map_or_default(|r| r.members.clone());
         let alive: Vec<_> = (close.keys.iter())
             .filter(|key| members.contains(key))
@@ -196,10 +209,16 @@ fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId,
             && !close.before.is_empty()
         {
             let groups = restore(&current, &close.before, &alive);
-            if groups != current.groups {
-                replace(s, close.session, current.revision, groups)?;
+            if groups != current.groups
+                && let Err(err) = replace(s, close.session, current.revision, groups)
+            {
+                s.held_closes_mut()
+                    .closes
+                    .extend(remaining.into_iter().rev());
+                return Err(err);
             }
         }
+        let _ = remaining.remove(0);
         shown = shown.or_else(|| {
             let id = s.registry().resource_id(alive.first()?)?;
             s.idspace.resource_wire(id).cloned()
@@ -274,7 +293,13 @@ fn restore(current: &Arrangement, before: &[Group], back: &[ResourceKey]) -> Vec
             continue;
         }
         let Some(same) = groups.iter_mut().find(|g| g.id == group.id) else {
-            groups.insert(at.min(groups.len()), group.clone());
+            if let Some(alone) = only(current, std::slice::from_ref(group), |key| {
+                returning.contains(key)
+            })
+            .pop()
+            {
+                groups.insert(at.min(groups.len()), alone);
+            }
             continue;
         };
         let others: Vec<_> = (shown(group).into_iter())

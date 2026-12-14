@@ -69,17 +69,21 @@ impl Desk {
         }
     }
 
-    /// Forward loopback `port` from this window's server, and say where it
-    /// listens here: the same number when it is free, else another. A
-    /// forward already running for it is reused, and it stops with the
-    /// connection. The error says why in words.
+    /// Forward loopback `host:port` from this window's server, preserving the
+    /// exact normalized loopback host so `[::1]` or specific `127/8` targets
+    /// never fall back to a different listener.
     #[cfg_attr(
         not(feature = "opencode-view"),
         expect(dead_code, reason = "only an OpenCode timeline forwards on its own")
     )]
-    pub(crate) fn forward_loopback(&mut self, port: u16) -> Result<SocketAddr, String> {
+    pub(crate) fn forward_loopback_host(
+        &mut self,
+        host: &str,
+        port: u16,
+    ) -> Result<SocketAddr, String> {
+        let remote = phux_client_runtime::local_forward::Remote::loopback_host(host, port);
         self.local_forwards()?
-            .ensure(port, phux_client_runtime::local_forward::Port::Prefer)
+            .ensure_remote(remote, phux_client_runtime::local_forward::Port::Prefer)
             .map_err(|error| error.to_string())
     }
 
@@ -186,6 +190,9 @@ impl Desk {
         let stopped = running.handle_event(event);
         let machine = self.machines.label().to_owned();
         for forward in &stopped {
+            self.features
+                .opencode
+                .invalidate_forward(forward.local.port());
             let words = format!(
                 "Another client stopped forwarding localhost:{} → {machine}:{}",
                 forward.local.port(),
@@ -201,6 +208,10 @@ impl Desk {
         let Some(running) = &self.connection.forwards.running else {
             return;
         };
+        let stopped_ports: Vec<u16> = local.map_or_else(
+            || running.list().into_iter().map(|f| f.local.port()).collect(),
+            |local| vec![local.port()],
+        );
         let words = match local {
             Some(local) if running.close(local) => {
                 format!("Stopped forwarding localhost:{}", local.port())
@@ -211,6 +222,9 @@ impl Desk {
                 "Stopped every forward".to_owned()
             }
         };
+        for port in stopped_ports {
+            self.features.opencode.invalidate_forward(port);
+        }
         self.retire_ports();
         self.say(NoticeKind::Info, words);
     }

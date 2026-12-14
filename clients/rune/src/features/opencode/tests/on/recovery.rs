@@ -378,3 +378,90 @@ fn stale_receipts_do_not_unlock_the_current_stop_or_answer() {
     assert!(!oc.compose.stopping(NATIVE));
     assert!(!rt.state.dock_busy("perm_1"));
 }
+
+#[test]
+fn request_replied_settles_permission_without_sse_confirmation() {
+    use session_view::dock::DockHost as _;
+
+    let (_, mut rt, lanes) = writing(false);
+    lanes.event(
+        &mut rt,
+        "permission.asked",
+        json!({
+            "id": "perm_http_only", "sessionID": NATIVE,
+            "action": "read", "resources": ["notes.txt"], "message": "Read notes.txt",
+        }),
+    );
+    rt.update(|d, _| d.dock_reply_permission("perm_http_only", "once"));
+    assert_eq!(lanes.taken().len(), 1);
+    assert!(rt.state.dock_busy("perm_http_only"));
+    // HTTP reply succeeds even if SSE permission.replied is missed.
+    lanes.say(
+        &mut rt,
+        Incoming::RequestReplied("perm_http_only".to_owned()),
+    );
+    assert!(!rt.state.dock_busy("perm_http_only"));
+    assert!(rt.state.dock_pending(NATIVE).is_empty());
+}
+
+#[test]
+fn navigating_away_drains_already_queued_prompt_acceptance_before_dropping_conn() {
+    let (replica, mut rt, lanes) = writing(false);
+    let id = send_with_file(&mut rt, &lanes, "Confirmed before switch", "notes.txt");
+    lanes.enqueue(Incoming::PromptAccepted {
+        session: NATIVE.to_owned(),
+        id,
+    });
+    // Navigate away immediately without an intermediate poll.
+    rt.update(|d, _| d.show(&replica.terminal, "work"));
+    settle(&mut rt);
+    let compose = &rt.state.features.opencode.compose;
+    assert!(!compose.sending(NATIVE));
+    assert!(
+        !compose.unconfirmed(NATIVE),
+        "already-queued acceptance receipt must not become unconfirmed on switch"
+    );
+    assert_eq!(compose.draft_for(NATIVE), Some(""));
+    assert!(attached(&rt).is_empty());
+}
+
+#[test]
+fn desktop_composer_ignores_duplicate_send_while_in_flight() {
+    let (_, mut rt, lanes) = writing(false);
+    rt.update(|d, tx| {
+        *d.composer_edit_mut() = rune::TextEdit::new("First prompt");
+        d.composer_send(tx);
+        *d.composer_edit_mut() = rune::TextEdit::new("Second while sending");
+        d.composer_send(tx);
+    });
+    assert_eq!(
+        lanes.taken().len(),
+        1,
+        "second send ignored while in flight"
+    );
+    assert_eq!(draft(&rt), "Second while sending");
+}
+
+#[test]
+fn duplicate_permission_reply_is_ignored_while_in_flight() {
+    use session_view::dock::DockHost as _;
+
+    let (_, mut rt, lanes) = writing(false);
+    lanes.event(
+        &mut rt,
+        "permission.asked",
+        json!({
+            "id": "perm_once_only", "sessionID": NATIVE,
+            "action": "read", "resources": ["notes.txt"], "message": "Read notes.txt",
+        }),
+    );
+    rt.update(|d, _| {
+        d.dock_reply_permission("perm_once_only", "once");
+        d.dock_reply_permission("perm_once_only", "once");
+    });
+    assert_eq!(
+        lanes.taken().len(),
+        1,
+        "duplicate permission reply before redraw must not send twice"
+    );
+}

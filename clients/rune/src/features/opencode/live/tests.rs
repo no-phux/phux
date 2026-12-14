@@ -171,7 +171,7 @@ fn keep_drops_queued_stale_answers_and_retires_on_server_incarnation_change() {
     let already_queued = live.answerer(id.clone(), ask);
     let arrives_late = live.answerer(id, ask);
     already_queued(endpoint());
-    assert!(live.answers.1.try_recv().is_ok());
+    assert_eq!(live.answers().len(), 1);
     // Re-queue one answer that sits unread when the incarnation changes.
     let queued_before_reset = live.answerer(agent(1), ask);
     queued_before_reset(endpoint());
@@ -352,3 +352,5 @@ fn a_recheck_cannot_revive_an_endpoint_after_authentication_is_rejected() {
     assert_eq!(live.seen(&id), Some(Seen::Stopped(&Why::Rejected)));
     assert!(!live.holds_credential());
 }
+
+mod recovery;

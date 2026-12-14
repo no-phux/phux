@@ -154,3 +154,63 @@ fn screen_state_after_a_foreign_walk_serves_live_rows() {
     assert!(synth.tick_rows[1].contains(&b'Z'));
     assert_eq!(synth.last_rendered_rows, 3, "the rebuild renders in full");
 }
+
+/// Switching to the alternate screen replaces the consumer's visible buffer,
+/// so a row whose content happens to match the prior primary-screen row must
+/// still be emitted onto the new screen.
+#[test]
+fn alt_screen_switch_repaints_rows_matching_primary_screen()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut canon = fresh(12, 5);
+    let mut replica = fresh(12, 5);
+    let mut synth = SnapshotSynthesizer::new()?;
+    let mut reference = ConsumerReference::new();
+
+    canon.vt_write(b"\x1b[1;10H1234567890");
+    let initial = synth.synthesize(&canon)?;
+    replica.vt_write(&initial.bytes);
+    synth.prime_reference(&canon, &mut reference)?;
+
+    // Enter alt screen (clearing consumer's visible buffer) and write the
+    // exact same row 0 content as the primary screen had.
+    canon.vt_write(b"\x1b[?1049hALT\x1b[2;2H!\x1b[1;10H1234567890");
+    let diff = synth.synthesize_against_reference(&canon, &mut reference)?;
+    replica.vt_write(&diff.bytes);
+
+    let canon_screen = synth.screen_state(&canon, 1)?;
+    let rep_screen = synth.screen_state(&replica, 1)?;
+    assert_eq!(rep_screen.lines, canon_screen.lines);
+    Ok(())
+}
+
+/// A round-trip resize (`16x6 -> 8x4 -> 16x6`) between ticks reflows the
+/// terminal even though the final dimensions match the consumer's reference;
+/// the full-redraw epoch forces a repaint so the replica does not stay stale.
+#[test]
+fn round_trip_resize_between_ticks_forces_full_repaint() -> Result<(), Box<dyn std::error::Error>> {
+    let mut canon = fresh(16, 6);
+    let mut replica = fresh(16, 6);
+    let mut synth = SnapshotSynthesizer::new()?;
+    let mut reference = ConsumerReference::new();
+
+    canon.vt_write(b"hello");
+    let initial = synth.synthesize(&canon)?;
+    replica.vt_write(&initial.bytes);
+    synth.prime_reference(&canon, &mut reference)?;
+
+    canon.resize(8, 4, 8, 16)?;
+    synth.note_full_redraw();
+    replica.resize(8, 4, 8, 16)?;
+    canon.resize(16, 6, 8, 16)?;
+    synth.note_full_redraw();
+    replica.resize(16, 6, 8, 16)?;
+
+    let diff = synth.synthesize_against_reference(&canon, &mut reference)?;
+    assert!(!diff.bytes.is_empty(), "reflow must emit a repaint");
+    replica.vt_write(&diff.bytes);
+
+    let canon_screen = synth.screen_state(&canon, 1)?;
+    let rep_screen = synth.screen_state(&replica, 1)?;
+    assert_eq!(rep_screen.lines, canon_screen.lines);
+    Ok(())
+}

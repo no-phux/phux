@@ -15,6 +15,10 @@ pub struct ConsumerReference {
     pub(crate) rows_body: Vec<Vec<u8>>,
     /// Last-synced cursor placement + DEC mode bits, diffed flat.
     pub(crate) cursor_mode: ReferenceCursorMode,
+    /// Full-redraw epoch of [`super::synthesizer::SnapshotSynthesizer`] last
+    /// applied to this consumer; a mismatch forces a full repaint even when
+    /// dimensions and screen mode returned to their prior values (`A -> B -> A`).
+    pub(crate) full_redraw_epoch: u64,
     /// Reused scratch for this tick's changed row indices.
     pub(crate) changed_scratch: Vec<u16>,
 }

@@ -175,3 +175,45 @@ test("mail the harness cannot inject is released, and refusal counts as a failur
   assert.equal(errors.length, 2);
   assert.equal(inbox.running, false, "a harness that keeps refusing stops the loop");
 });
+
+test("stop followed immediately by start serializes behind an in-flight delivery", async () => {
+  const first = { text: "one", ids: ["a"], receipt: "10000000000000000000000000000001" };
+  const second = { text: "two", ids: ["b"], receipt: "20000000000000000000000000000002" };
+  const source = scripted([first, second]);
+  let inFlightDelivers = 0;
+  let maxConcurrentDelivers = 0;
+  let finishFirst: (() => void) | undefined;
+  const delivered: string[] = [];
+
+  const inbox = new MailInbox({
+    wait: source.wait,
+    deliver: async (delivery) => {
+      inFlightDelivers += 1;
+      maxConcurrentDelivers = Math.max(maxConcurrentDelivers, inFlightDelivers);
+      if (delivery.ids[0] === "a") {
+        await new Promise<void>((resolve) => { finishFirst = resolve; });
+      }
+      delivered.push(delivery.ids[0]!);
+      inFlightDelivers -= 1;
+    },
+    release: async () => {},
+    confirm: async () => {},
+  });
+
+  inbox.start();
+  await until(() => finishFirst !== undefined);
+
+  // Rapid stop + start while the first delivery is still awaiting must not
+  // start a second wait/deliver loop concurrently.
+  inbox.stop();
+  inbox.start();
+  await settle();
+  assert.equal(source.calls(), 1, "new run waits for prior run to finish before polling");
+  assert.equal(maxConcurrentDelivers, 1);
+
+  finishFirst!();
+  await until(() => delivered.includes("b"));
+  inbox.stop();
+  assert.equal(maxConcurrentDelivers, 1);
+  assert.deepEqual(delivered, ["a", "b"]);
+});

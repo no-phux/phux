@@ -41,7 +41,7 @@ impl ComposerHost for Desk {
         let Some((session, _, receipt_lane)) = lane(self) else {
             return;
         };
-        if self.phone.is_some() && self.features.opencode.compose.sending(&session) {
+        if self.features.opencode.compose.sending(&session) {
             return;
         }
         let busy = self.is_session_live(&session);
@@ -158,15 +158,39 @@ impl ComposerHost for Desk {
     }
 
     fn composer_pick_attachment(&mut self, tx: &mut Tx) {
-        if writable_front(self).is_none() {
+        let Some(front) = writable_front(self).cloned() else {
             return;
-        }
+        };
+        let Some(session) = self.features.opencode.active.clone() else {
+            return;
+        };
+        let Some(conn_gen) = self.features.opencode.live.conn_generation(&front) else {
+            return;
+        };
+        let machine = self.features.opencode.machine.clone();
+        let server = self.server_identity();
+        let client = self
+            .connection
+            .client
+            .as_ref()
+            .map(std::sync::Arc::downgrade);
         let options = FileDialogOptions {
             title: "Attach files".to_owned(),
             ..FileDialogOptions::default()
         };
-        tx.open_files(options, |d: &mut Self, chosen, _| {
-            if let Ok(Some(paths)) = chosen {
+        tx.open_files(options, move |d: &mut Self, chosen, _| {
+            let same_client = match (&client, &d.connection.client) {
+                (Some(orig), Some(cur)) => std::ptr::eq(orig.as_ptr(), std::sync::Arc::as_ptr(cur)),
+                _ => false,
+            };
+            if same_client
+                && d.server_identity() == server
+                && d.features.opencode.machine == machine
+                && writable_front(d) == Some(&front)
+                && d.features.opencode.active.as_deref() == Some(session.as_str())
+                && d.features.opencode.live.conn_generation(&front) == Some(conn_gen)
+                && let Ok(Some(paths)) = chosen
+            {
                 attach::paths(d, &paths);
             }
         });
@@ -471,8 +495,19 @@ impl Desk {
         Some(p.session().to_owned())
     }
 
-    /// Send a dock answer, its buttons off until OpenCode settles it.
+    /// Send a dock answer, its buttons off until OpenCode settles it. Guards
+    /// against duplicate submission and verifies the request is still an
+    /// admissible pending decision for the current front pane.
     fn send_answer(&mut self, id: &str, write: Write) {
+        if self.features.opencode.compose.replying.contains_key(id) {
+            return;
+        }
+        let Some(active) = self.features.opencode.active.clone() else {
+            return;
+        };
+        if !self.dock_pending(&active).iter().any(|p| p.id() == id) {
+            return;
+        }
         let Some((_, lane, receipt_lane)) = lane(self) else {
             return;
         };

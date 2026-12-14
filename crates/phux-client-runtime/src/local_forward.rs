@@ -194,7 +194,17 @@ impl LocalForwards {
     /// Not connected, no `FORWARD_TCP`, [`EnsureError::PortTaken`] for
     /// [`Port::Same`], or nothing here can listen.
     pub fn ensure(&self, port: u16, wanted: Port) -> Result<SocketAddr, EnsureError> {
-        let remote = Remote::loopback(port);
+        self.ensure_remote(Remote::loopback(port), wanted)
+    }
+
+    /// Forward `remote` on the server, preserving its exact host and port. A
+    /// forward already running for the exact same `remote` is reused.
+    ///
+    /// # Errors
+    /// Not connected, no `FORWARD_TCP`, [`EnsureError::PortTaken`] for
+    /// [`Port::Same`], or nothing here can listen.
+    pub fn ensure_remote(&self, remote: Remote, wanted: Port) -> Result<SocketAddr, EnsureError> {
+        let port = remote.port;
         let mut running = self.lock();
         if let Some(found) = reusable(&running, &remote, wanted) {
             // Asked again: a failure it still meets is news again.

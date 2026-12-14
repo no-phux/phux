@@ -245,7 +245,10 @@ pub(in crate::features::opencode) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool 
         changed = true;
     }
     changed |= read_for_front(desk, false);
-    if let Some(wait) = desk.features.opencode.compose.picks.next_retry() {
+    if desk.phone.is_none()
+        && super::writable_front(desk).is_some()
+        && let Some(wait) = desk.features.opencode.compose.picks.next_retry()
+    {
         tx.wake_after(wait.max(Duration::from_millis(100)));
     }
     changed

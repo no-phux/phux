@@ -263,6 +263,7 @@ async function recordConversationMail(
  */
 export class MailInbox {
   private controller: AbortController | null = null;
+  private activeRun: Promise<void> | null = null;
 
   constructor(private readonly options: MailInboxOptions) {}
 
@@ -274,10 +275,13 @@ export class MailInbox {
   start(): void {
     if (this.controller !== null) return;
     const controller = new AbortController();
+    const prior = this.activeRun;
     this.controller = controller;
-    void this.run(controller).finally(() => {
+    const current = this.run(controller, prior).finally(() => {
       if (this.controller === controller) this.controller = null;
+      if (this.activeRun === current) this.activeRun = null;
     });
+    this.activeRun = current;
   }
 
   /** Stop waiting. Mail not yet taken stays in the store. */
@@ -286,8 +290,10 @@ export class MailInbox {
     this.controller = null;
   }
 
-  private async run(controller: AbortController): Promise<void> {
+  private async run(controller: AbortController, prior: Promise<void> | null): Promise<void> {
     const { signal } = controller;
+    if (prior !== null) await prior;
+    if (signal.aborted) return;
     const retryDelay = this.options.retryDelayMs ?? MAIL_RETRY_DELAY_MS;
     let reconnectDelay = retryDelay;
     let refused = false;

@@ -38,7 +38,7 @@ use crate::desk::Desk;
 pub(super) mod attach;
 mod hear;
 mod host;
-mod pick;
+pub(super) mod pick;
 
 /// How a session's last prompt stands until it lands in the timeline.
 #[derive(Debug, Clone, PartialEq)]

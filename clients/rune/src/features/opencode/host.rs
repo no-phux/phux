@@ -97,6 +97,14 @@ impl TimelineHost for Desk {
         self.features.opencode.compose.waiting(session)
     }
 
+    fn loading_error(&self, session: &str) -> Option<&str> {
+        self.features.opencode.live.loading_error(session)
+    }
+
+    fn retry_loading(&mut self, session: &str, _tx: &mut Tx) {
+        self.features.opencode.live.retry_loading(session);
+    }
+
     fn focus_composer(&mut self, tx: &mut Tx) {
         if super::compose::writable_front(self).is_some() {
             use session_view::composer::ComposerHost as _;

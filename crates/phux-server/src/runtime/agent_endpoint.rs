@@ -11,7 +11,7 @@
 
 use std::io::Read as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -31,6 +31,8 @@ use crate::state::{ClientId, ServerState, SharedState};
 const MAX_REGISTRATION_BYTES: u64 = 64 * 1024;
 /// How long the liveness probe of the registered port may take.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long querying a pane's foreground process facet may take.
+const PROCESS_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the handler needs from server state, taken under one lock.
 struct Target {
@@ -134,9 +136,14 @@ async fn answer(target: Target) -> EndpointAnswer {
 }
 
 /// The pane's foreground process group leader: the program the user runs
-/// there.
+/// there. Bounded so a wedged terminal actor cannot stall endpoint lookup.
 async fn program_pid(terminal: Option<&TerminalHandle>) -> Option<i32> {
-    let process = crate::runtime::commands::terminal::query_process_facet(terminal?).await?;
+    let process = tokio::time::timeout(
+        PROCESS_QUERY_TIMEOUT,
+        crate::runtime::commands::terminal::query_process_facet(terminal?),
+    )
+    .await
+    .ok()??;
     if process.exit.is_some() {
         return None;
     }
@@ -249,7 +256,11 @@ fn read_trusted(path: &Path, euid: u32) -> Result<Vec<u8>, EndpointAnswer> {
     let malformed = |why: String| {
         EndpointAnswer::refused(Code::Malformed, format!("{}: {why}", path.display()))
     };
-    let file = std::fs::File::open(path).map_err(|err| malformed(err.to_string()))?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+        .open(path)
+        .map_err(|err| malformed(err.to_string()))?;
     let meta = file.metadata().map_err(|err| malformed(err.to_string()))?;
     if !meta.is_file() || meta.uid() != euid || meta.mode() & 0o022 != 0 {
         return Err(EndpointAnswer::refused(
@@ -269,6 +280,11 @@ fn read_trusted(path: &Path, euid: u32) -> Result<Vec<u8>, EndpointAnswer> {
     file.take(MAX_REGISTRATION_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|err| malformed(err.to_string()))?;
+    if bytes.len() as u64 > MAX_REGISTRATION_BYTES {
+        return Err(malformed(format!(
+            "larger than {MAX_REGISTRATION_BYTES} bytes"
+        )));
+    }
     Ok(bytes)
 }
 
@@ -345,13 +361,30 @@ fn process_alive(pid: i32) -> bool {
 }
 
 /// Whether one of `addrs` accepts a TCP connection within the timeout.
+/// Probes multiple loopback addresses concurrently so an IPv6-only listener
+/// does not wait out an IPv4 timeout first.
 async fn probe(addrs: Vec<SocketAddr>) -> bool {
-    for addr in addrs {
-        let connect = tokio::net::TcpStream::connect(addr);
-        if matches!(
-            tokio::time::timeout(PROBE_TIMEOUT, connect).await,
+    if addrs.len() <= 1 {
+        let Some(&addr) = addrs.first() else {
+            return false;
+        };
+        return matches!(
+            tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect(addr)).await,
             Ok(Ok(_))
-        ) {
+        );
+    }
+    let mut set = tokio::task::JoinSet::new();
+    for addr in addrs {
+        set.spawn(async move {
+            matches!(
+                tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect(addr)).await,
+                Ok(Ok(_))
+            )
+        });
+    }
+    while let Some(res) = set.join_next().await {
+        if matches!(res, Ok(true)) {
+            set.abort_all();
             return true;
         }
     }
