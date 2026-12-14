@@ -25,7 +25,9 @@ restore = "external-cli"
 # PHUX_CODEX_SESSION_ID explicitly resumes and persists an existing UUID/name;
 # a plain fresh Codex launch therefore remains non-restorable.
 resume_args = ["resume", "${PHUX_AGENT_SESSION_ID}"]
-# `codex fork SESSION_ID` starts a new thread from a copy of that one.
+# `codex fork SESSION_ID` starts a new thread from a copy of that one. Codex
+# picks the new thread's id and nothing reports it, so a fork, like a fresh
+# launch, does not resume after a server restart.
 fork_args = ["fork", "${PHUX_AGENT_SESSION_ID}"]
 
 # phux-r82.11: launch through the agent wrapper so the pane self-declares

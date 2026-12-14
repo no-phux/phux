@@ -3,8 +3,11 @@
 //! The fork runs the pane's integration with its `fork_args` and the stored
 //! provider session id (the `phux.agent-session/v1` record `phux launch`
 //! stamps, or the live `AgentSession` a shell-started agent opened), in the
-//! pane's directory. The new pane is the original's child (`phux.parent/v1`)
-//! and carries no resume record: the provider mints the fork's id.
+//! pane's directory. The new pane is the original's child (`phux.parent/v1`).
+//! When the integration's `fresh_args` can name the new session, phux mints
+//! its id and stamps the fork's own resume record, as `phux launch` does;
+//! otherwise the provider mints it, and the fork resumes after a restart
+//! only if the agent reports that id itself.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -92,16 +95,23 @@ async fn fork_pane(
         phux_plugin::resolve_launch(&config_path, integration, &[], &cwd, LaunchMode::Terminal)
             .map_err(|err| err.to_string())
     });
-    let (resolved, argv) = match planned {
+    let (resolved, argv, record) = match planned {
         Ok(planned) => planned,
         Err(why) => return Ok(refuse(why, json)),
+    };
+    let agent_session = match record.as_ref().map(AgentSessionRecord::encode).transpose() {
+        Ok(record) => record,
+        Err(err) => {
+            error!("could not encode agent session provenance: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
     };
     let frame = crate::commands::launch::spawn_resource_frame(
         1,
         argv.clone(),
         resolved.cwd.display().to_string(),
         None,
-        None,
+        agent_session,
         None,
     );
     let split = if tab {
@@ -164,13 +174,14 @@ enum Placement {
     TabFallback,
 }
 
-/// The launch and argv that fork `record`'s conversation, or why `pane`
-/// cannot fork. `resolve` resolves an integration id to its current launch.
+/// The launch and argv that fork `record`'s conversation, plus the fork's
+/// own resume record when phux can name its session, or why `pane` cannot
+/// fork. `resolve` resolves an integration id to its current launch.
 fn plan(
     pane: &ResourceId,
     record: Option<&AgentSessionRecord>,
     resolve: impl FnOnce(&str) -> Result<ResolvedLaunch, String>,
-) -> Result<(ResolvedLaunch, Vec<String>), String> {
+) -> Result<(ResolvedLaunch, Vec<String>, Option<AgentSessionRecord>), String> {
     let pane = format_terminal_id(pane);
     let record = record.ok_or_else(|| {
         format!(
@@ -199,7 +210,10 @@ fn plan(
                 .unwrap_or(&resolved.integration_id)
         )
     })?;
-    Ok((resolved, argv))
+    Ok(match super::session::prepare_for_fork(&resolved, &argv)? {
+        Some(fork) => (resolved, fork.argv, Some(fork.record)),
+        None => (resolved, argv, None),
+    })
 }
 
 fn refuse(message: String, json: bool) -> ExitCode {
@@ -268,6 +282,10 @@ mod tests {
     use super::*;
 
     fn launch(fork_args: Option<&[&str]>) -> ResolvedLaunch {
+        launch_with(fork_args, None)
+    }
+
+    fn launch_with(fork_args: Option<&[&str]>, fresh_args: Option<&[&str]>) -> ResolvedLaunch {
         let args = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect();
         ResolvedLaunch {
             plugin_id: "test.fake".to_owned(),
@@ -282,7 +300,7 @@ mod tests {
                 native_env: "PHUX_FAKE_SESSION_ID".to_owned(),
                 restore: SessionRestoreMode::ExternalCli,
                 resume_args: Some(args(&["--resume", "${PHUX_AGENT_SESSION_ID}"])),
-                fresh_args: None,
+                fresh_args: fresh_args.map(args),
                 fork_args: fork_args.map(args),
             }),
             agent_identity: None,
@@ -300,14 +318,38 @@ mod tests {
     #[test]
     fn the_fork_argv_is_the_template_with_the_stored_session_id() {
         let fork = Some(&["--resume", "${PHUX_AGENT_SESSION_ID}", "--fork"][..]);
-        let Ok((resolved, argv)) = plan(&ResourceId::local(3), Some(&record("test.fake")), |id| {
-            assert_eq!(id, "fake-agent");
-            Ok(launch(fork))
-        }) else {
+        let Ok((resolved, argv, own)) =
+            plan(&ResourceId::local(3), Some(&record("test.fake")), |id| {
+                assert_eq!(id, "fake-agent");
+                Ok(launch(fork))
+            })
+        else {
             panic!("forkable");
         };
         assert_eq!(argv, ["fake-agent", "--resume", "thread-7", "--fork"]);
         assert_eq!(resolved.cwd, Path::new("/work"));
+        assert!(own.is_none(), "the provider mints the fork's id");
+    }
+
+    #[test]
+    fn a_fork_that_can_be_named_carries_its_own_resume_record() {
+        let fork = Some(&["--fork", "${PHUX_AGENT_SESSION_ID}"][..]);
+        let fresh = Some(&["--session-id", "${PHUX_AGENT_SESSION_ID}"][..]);
+        let Ok((_, argv, Some(own))) =
+            plan(&ResourceId::local(3), Some(&record("test.fake")), |_| {
+                Ok(launch_with(fork, fresh))
+            })
+        else {
+            panic!("a named fork");
+        };
+        let id = own.native_id.as_str();
+        assert_ne!(id, "thread-7", "the fork's id, not the original's");
+        assert!(uuid::Uuid::parse_str(id).is_ok(), "{id}");
+        assert_eq!(
+            argv,
+            ["fake-agent", "--fork", "thread-7", "--session-id", id]
+        );
+        assert_eq!(own.integration_id, "fake-agent");
     }
 
     #[test]

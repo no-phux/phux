@@ -66,6 +66,29 @@ pub(crate) fn prepare_for_launch(
     prepare_with_argv(resolved, &native_id, argv).map(Some)
 }
 
+/// Name the session a fork creates, so its pane resumes into the fork rather
+/// than the original. `fork_argv` is the integration's `fork_args` for the
+/// source session; providers whose `fresh_args` also set a fork's id (Claude
+/// Code's `--session-id`, pi's) get a generated UUID through them. `None`
+/// when the provider mints the fork's id itself.
+pub(crate) fn prepare_for_fork(
+    resolved: &ResolvedLaunch,
+    fork_argv: &[String],
+) -> Result<Option<PreparedAgentSession>, String> {
+    let Some(policy) = resolved
+        .session_identity
+        .as_ref()
+        .filter(|policy| policy.supports_native_fresh())
+    else {
+        return Ok(None);
+    };
+    let native_id = uuid::Uuid::new_v4().to_string();
+    let argv = policy
+        .fresh_argv(fork_argv, &native_id)
+        .map_err(|err| err.to_string())?;
+    prepare_with_argv(resolved, &native_id, argv).map(Some)
+}
+
 /// Construct a provider-native resume launch from trusted current template
 /// data plus inert archived identity.
 pub(crate) fn prepare(
