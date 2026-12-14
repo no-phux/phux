@@ -280,7 +280,7 @@ test("snapshot rejects unavailable implicit state while raw selectors remain cal
 
   const result = await tool(tools, "phux_snapshot").execute("raw", { target: "work", scrollback: 20 });
   assert.deepEqual(requests[0]?.args, [
-    "snapshot", "--json", "--scrollback", "20", "--socket", "/tmp/phux.sock", "work",
+    "snapshot", "--json", "--scrollback=20", "--socket", "/tmp/phux.sock", "work",
   ]);
   assert.match(text(result), /ready/);
 });

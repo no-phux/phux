@@ -319,7 +319,7 @@ fn run_cli() -> ExitCode {
         output::bytes(answer.as_bytes());
         return ExitCode::SUCCESS;
     }
-    let cli = match parse_invocation(&refs) {
+    let cli = match Cli::parse_from_argv(&refs) {
         Ok(cli) => cli,
         Err(err) => return report_parse_error(&refs[1..], err),
     };
@@ -416,11 +416,6 @@ fn run_cli() -> ExitCode {
     dispatch(command, socket, &root_rec, root_remote.remote)
 }
 
-fn parse_invocation<'a>(argv: &[&'a OsStr]) -> Result<Cli, usage::Error<'static, 'a>> {
-    Cli::parse_from_argv(argv)
-        .or_else(|error| parse_error::retry_snapshot_scrollback(argv, &error).ok_or(error))
-}
-
 #[cfg(test)]
 pub(crate) fn parse_cli<I, S>(args: I) -> Result<Cli, String>
 where
@@ -429,7 +424,7 @@ where
 {
     let owned: Vec<String> = args.into_iter().map(|s| s.as_ref().to_owned()).collect();
     let words: Vec<&OsStr> = owned.iter().map(|s| OsStr::new(s.as_str())).collect();
-    parse_invocation(&words).map_err(|err| format!("{err:?}"))
+    Cli::parse_from_argv(&words).map_err(|err| format!("{err:?}"))
 }
 
 #[cfg(test)]

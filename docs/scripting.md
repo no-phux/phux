@@ -94,10 +94,14 @@ poll a pane someone is using.
 
 ```sh
 phux snapshot @7                         # text
+phux snapshot --to-cursor --tail 5 @7    # the last 5 rows, ending at the prompt
 phux snapshot --json --tail 200 --unwrap @7
 phux snapshot --format html @7           # with colors
 phux snapshot --out frame.png @13        # a pixel surface or document
 ```
+
+Piped, the text is the rows alone, without the frame a terminal gets.
+`--scrollback` takes a count only as `--scrollback=N`.
 
 On a document resource, `snapshot` prints its content by kind; a pixel
 surface needs `--out FILE`. Printed document text has control characters
