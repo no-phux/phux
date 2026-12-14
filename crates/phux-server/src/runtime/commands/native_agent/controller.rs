@@ -422,6 +422,7 @@ fn register_controller(
         binding.generation = generation;
         generation
     };
+    tracing::debug!(target: "phux_server::native_launch", phase = "controller_registered");
     if let Some(wake) = s.native_agents().wakes.get(agent) {
         wake.notify_waiters();
     }

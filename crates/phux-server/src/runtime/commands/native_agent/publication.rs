@@ -270,6 +270,9 @@ fn update_native_inventory(s: &mut crate::state::ServerState, agent: &ResourceId
             .resource_mut(core)
             .and_then(|resource| resource.agent.as_mut())
     {
+        if facet.native_id.is_none() && native_id.is_some() {
+            tracing::debug!(target: "phux_server::native_launch", phase = "identity_published");
+        }
         facet.native_id = native_id;
     }
     if let Some(bytes) = recipe {

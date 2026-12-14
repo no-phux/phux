@@ -61,7 +61,7 @@ impl Lane {
         };
         // Extra server phases are opt-in for this isolated fixture only.
         let log = "phux=info,warn,phux_server::publication_diagnostics=debug,\
-                   phux_server::enrollment_diagnostics=debug";
+                   phux_server::enrollment_diagnostics=debug,phux_server::native_launch=debug";
         env.insert("RUST_LOG".into(), log.into());
         let config = self.scratch.join("config/phux");
         fs::create_dir_all(&config)?;
