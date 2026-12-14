@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.1...grok-plugin-v0.5.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **grok:** stop repeat snapshots when the registered agent changes ([e413742](https://github.com/no-phux/phux/commit/e413742ba2c8bd2051c4a7e4b927037db49f330e))
+
 ## [0.5.1](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.0...grok-plugin-v0.5.1) (2026-12-14)
 
 
