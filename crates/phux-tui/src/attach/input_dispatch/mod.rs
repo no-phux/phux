@@ -24,6 +24,8 @@ mod tests_actions;
 #[cfg(test)]
 mod tests_attention;
 #[cfg(test)]
+mod tests_copy_pane;
+#[cfg(test)]
 mod tests_events;
 #[cfg(test)]
 mod tests_plugin_actions;

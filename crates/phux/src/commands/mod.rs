@@ -101,6 +101,7 @@ pub(crate) mod open_url;
 pub(crate) mod org;
 pub(crate) mod organize;
 pub(crate) mod pair;
+pub(crate) mod pane;
 pub(crate) mod partial;
 pub(crate) mod paste;
 pub(crate) mod perf;
