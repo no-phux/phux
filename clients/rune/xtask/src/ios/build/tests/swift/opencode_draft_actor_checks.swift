@@ -26,6 +26,7 @@ extension QualificationOpenCode {
     var pendingTokenForCheck: UInt64? { pendingDraftToken }
     var sawReplyForCheck: Bool { sawReply }
     var sawQuestionReplyForCheck: Bool { sawQuestionReply }
+    func seedFirstSend() { firstSend = (1, 1000) }
 }
 
 @MainActor
@@ -164,6 +165,28 @@ precondition(reply.journey.stepForCheck == "stopSend")
 try reply.journey.observe(surface: reply.surface, input: reply.input)
 precondition(reply.surface.taps.count == 2)
 precondition(reply.journey.stepForCheck == "stopWait")
+
+// A queued Stop must not navigate away while the original turn is busy.
+reply.journey.seedFirstSend()
+reply.surface.reader.reading.items = [
+    readingItem(role: "label", label: "SYNTHETIC-STUB-STREAMING-HOLD: waiting for Stop"),
+]
+reply.surface.availability["opencode-phone-stop"] = .ready
+try reply.journey.observe(surface: reply.surface, input: reply.input)
+precondition(reply.surface.taps.last == "opencode-phone-stop")
+showPrompt(reply)
+reply.surface.reader.elements.append(actorElement("opencode-phone-stop", role: "button",
+                                                  states: ["disabled"]))
+try reply.journey.observe(surface: reply.surface, input: reply.input)
+precondition(reply.journey.stepForCheck == "stopSettling")
+showPrompt(reply)
+reply.surface.timeline = "@9"
+try reply.journey.observe(surface: reply.surface, input: reply.input)
+precondition(reply.journey.stepForCheck == "stopSettling")
+showPrompt(reply)
+try reply.journey.observe(surface: reply.surface, input: reply.input)
+precondition(reply.journey.stepForCheck == "launch")
+precondition(reply.surface.taps.count == 3)
 
 // The stop send refuses a non-original timeline and a token that changed
 // after the actor typed it.

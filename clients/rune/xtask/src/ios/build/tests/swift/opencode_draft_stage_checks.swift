@@ -49,8 +49,10 @@ precondition(Set(reply.keys) == ["schema", "stage", "frames", "stage_entered_uni
 
 // Every later stage record carries the same evidence instead of erasing it.
 for stage in [Step.questionSend, .questionAwait, .questionPick, .questionSubmit,
-              .stopSend, .stopWait, .launch, .done] {
+              .stopSend, .stopWait, .stopSettling, .launch, .done] {
+    let before = writes.count
     journey.recordForCheck(stage)
+    precondition(writes.count == before + 1)
     let record = writes.last!.0
     precondition(record["stage"] as? String == stage.rawValue)
     precondition(record["first_send_unix_ms"] as? Int64 == 1000)
@@ -59,9 +61,10 @@ for stage in [Step.questionSend, .questionAwait, .questionPick, .questionSubmit,
 }
 
 // A second observation cannot replace the first kind or time.
+let writesBeforeSecondWarning = writes.count
 journey.labelForCheck("Not sent: refused")
 journey.warningForCheck()
-precondition(writes.count == 10)
+precondition(writes.count == writesBeforeSecondWarning)
 precondition(writes.last!.0["first_send_warning"] as? String == "unconfirmed")
 precondition(writes.last!.0["warning_unix_ms"] as? Int64 == warningTime)
 
