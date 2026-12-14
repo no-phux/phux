@@ -21,6 +21,9 @@ pub(crate) const CONTAINER_TIMEOUT: u64 = 60;
 /// Settle for at most this long, until this many prompt answers in a row.
 pub(crate) const SETTLE_BUDGET: f64 = 300.0;
 const SETTLE_STREAK: usize = 3;
+// Three fast replies can fit between two first-boot stalls. Before pairing,
+// observe prompt replies across a full initial enrollment window.
+pub(crate) const INSTALLED_WINDOW: f64 = 15.0;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,11 +111,11 @@ impl Lane {
         // simulator work. Share the original settling budget across both
         // phases; neither the enrollment ticket nor the service is live yet.
         let started = self.host.clock.now();
-        self.settle(SETTLE_BUDGET, "settle.json")?;
+        self.settle(SETTLE_BUDGET, "settle.json", 0.0)?;
         self.simctl_with(&["install", &udid, &text(&self.app)], 120, 1)?;
         let remaining = SETTLE_BUDGET - (self.host.clock.now() - started);
         if remaining > 0.0 {
-            self.settle(remaining, "settle-installed.json")?;
+            self.settle(remaining, "settle-installed.json", INSTALLED_WINDOW)?;
         }
         Ok(())
     }
@@ -120,27 +123,35 @@ impl Lane {
     /// Wait, bounded, for a just-booted simulator's first-boot work to drain:
     /// install, launch and launchctl calls can take 20-130s on CI runners
     /// meanwhile. Never fatal; settle.json names a slow phase.
-    pub(crate) fn settle(&mut self, budget: f64, report: &str) -> Result<bool> {
+    pub(crate) fn settle(&mut self, budget: f64, report: &str, window: f64) -> Result<bool> {
         let udid = self.owned()?;
         let started = self.host.clock.now();
         let (mut samples, mut streak) = (Vec::new(), 0);
-        while streak < SETTLE_STREAK && self.host.clock.now() - started < budget {
+        let mut prompt_since = started;
+        let mut settled = false;
+        while !settled && self.host.clock.now() - started < budget {
             let asked = self.host.clock.now();
             let answered = match self.simctl(&["spawn", &udid, "launchctl", "list"]) {
                 Err(error) if error.is::<Stalled>() => None,
                 result => result.map(|_| Some(self.host.clock.now() - asked))?,
             };
             samples.push(answered);
-            let prompt = answered.is_some_and(|seconds| seconds <= 2.0);
-            streak = if prompt { streak + 1 } else { 0 };
-            if streak < SETTLE_STREAK {
+            if streak == 0 {
+                prompt_since = asked;
+            }
+            if answered.is_none_or(|seconds| seconds > 2.0) {
+                streak = 0;
+            } else {
+                streak += 1;
+            }
+            settled = streak >= SETTLE_STREAK && self.host.clock.now() - prompt_since >= window;
+            if !settled {
                 self.host.clock.sleep(1.0);
             }
         }
         let elapsed = self.host.clock.now() - started;
-        let settled = streak >= SETTLE_STREAK;
         let record = json!({"settled": settled, "elapsed_seconds": elapsed,
-            "budget_seconds": budget, "query_seconds": samples});
+            "budget_seconds": budget, "window_seconds": window, "query_seconds": samples});
         fs::write(self.out.join(report), record.to_string() + "\n")?;
         if !settled {
             let last = &samples[samples.len().saturating_sub(SETTLE_STREAK)..];

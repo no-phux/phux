@@ -80,8 +80,11 @@ A just-booted simulator keeps doing first-boot work for minutes after
 that window took 20-130 seconds and the app's 18-second connect budget ran
 out. Before installing, the fixture waits until three consecutive
 `launchctl list` queries each answer within two seconds, for at most five
-minutes, and records the query times in `settle.json`. Still slow at the
-budget, it says so on stderr and continues under the per-command deadlines.
+minutes, and records the query times in `settle.json`. After installation,
+the same check must span at least 15 seconds of consecutive prompt replies.
+A slow query restarts that window. This second phase uses only the time left
+in the original five minutes and records `settle-installed.json`. Still slow
+at the budget, it says so on stderr and continues under the per-command deadlines.
 
 Settling is no guarantee: `simctl` can still stall for minutes. Liveness
 checks the host PID `simctl launch` reported under the owned device directory,

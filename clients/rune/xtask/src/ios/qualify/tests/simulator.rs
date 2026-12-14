@@ -229,12 +229,8 @@ fn boot_and_readiness_are_one_owned_operation_before_settling() {
     fixture.lane.create_simulator().unwrap();
     let verbs = fixture.verbs();
     assert_eq!(verbs[..4], ["list", "list", "create", "bootstatus"]);
-    assert_eq!(
-        verbs[4..],
-        [
-            "spawn", "spawn", "spawn", "install", "spawn", "spawn", "spawn"
-        ]
-    );
+    assert_eq!(verbs[4..8], ["spawn", "spawn", "spawn", "install"]);
+    assert!(verbs[8..].iter().all(|verb| verb == "spawn"));
     assert_eq!(fixture.simctl()[7][1], UDID);
     assert_eq!(
         read(&fixture.out("command-008.timing.json"))["deadline_seconds"],
@@ -242,6 +238,8 @@ fn boot_and_readiness_are_one_owned_operation_before_settling() {
     );
     let boot = read(&fixture.out("settle.json"));
     let installed = read(&fixture.out("settle-installed.json"));
+    assert_eq!(installed["settled"], true);
+    assert!(installed["elapsed_seconds"].as_f64().unwrap() >= INSTALLED_WINDOW);
     assert_eq!(
         installed["budget_seconds"].as_f64().unwrap(),
         SETTLE_BUDGET - boot["elapsed_seconds"].as_f64().unwrap()
@@ -297,7 +295,12 @@ fn settle_waits_for_consecutive_prompt_answers_after_a_slow_boot() {
         Ok(true)
     });
     fixture.lane.udid = Some(UDID.to_owned());
-    assert!(fixture.lane.settle(SETTLE_BUDGET, "settle.json").unwrap());
+    assert!(
+        fixture
+            .lane
+            .settle(SETTLE_BUDGET, "settle.json", 0.0)
+            .unwrap()
+    );
     let record = read(&fixture.out("settle.json"));
     assert_eq!(record["query_seconds"], json!([40.0, 3.0, 1.0, 0.5, 1.5]));
     assert_eq!(record["settled"], true);
@@ -305,10 +308,37 @@ fn settle_waits_for_consecutive_prompt_answers_after_a_slow_boot() {
 }
 
 #[test]
+fn a_second_stall_after_three_prompt_replies_restarts_the_installed_window() {
+    let mut fixture = Fixture::new(|_| |_: &[String]| ok());
+    let mut delays = [9.0, 1.0, 1.0, 1.0, 8.0].into_iter();
+    let clock = fixture.now.clone();
+    fixture.lane.host.exec = Box::new(move |_, _, _, _, _| {
+        clock.set(clock.get() + delays.next().unwrap_or(1.0));
+        Ok(true)
+    });
+    fixture.lane.udid = Some(UDID.to_owned());
+    assert!(
+        fixture
+            .lane
+            .settle(SETTLE_BUDGET, "after.json", INSTALLED_WINDOW)
+            .unwrap()
+    );
+    // The second stall ends at 24s. After a 1s pause, eight 1s probes
+    // separated by seven pauses span the full 15s window.
+    let record = read(&fixture.out("after.json"));
+    assert_eq!(record["elapsed_seconds"], 40.0);
+}
+
+#[test]
 fn settle_is_bounded_and_not_fatal_when_the_simulator_stays_slow() {
     let mut fixture = Fixture::new(|_| |_: &[String]| Reply::Stall);
     fixture.lane.udid = Some(UDID.to_owned());
-    assert!(!fixture.lane.settle(SETTLE_BUDGET, "settle.json").unwrap());
+    assert!(
+        !fixture
+            .lane
+            .settle(SETTLE_BUDGET, "settle.json", INSTALLED_WINDOW)
+            .unwrap()
+    );
     let record = read(&fixture.out("settle.json"));
     assert_eq!(record["settled"], false);
     assert!(record["elapsed_seconds"].as_f64().unwrap() <= SETTLE_BUDGET + 31.0);
@@ -322,7 +352,12 @@ fn settle_is_bounded_and_not_fatal_when_the_simulator_stays_slow() {
     // A real failure, not slowness, still propagates.
     let mut fixture = Fixture::new(|_| |_: &[String]| Reply::Fail);
     fixture.lane.udid = Some(UDID.to_owned());
-    assert!(fixture.lane.settle(SETTLE_BUDGET, "settle.json").is_err());
+    assert!(
+        fixture
+            .lane
+            .settle(SETTLE_BUDGET, "settle.json", INSTALLED_WINDOW)
+            .is_err()
+    );
 }
 
 /// A lane whose app container is `container`, or else the fixture's own
