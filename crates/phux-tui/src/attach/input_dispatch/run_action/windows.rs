@@ -56,7 +56,7 @@ pub(in crate::attach) fn close_view(
         return;
     };
     let trail = ctx.focus_history.visits.trail();
-    match actions::apply_terminal_closed(&ctx.workspace.groups[index].state, &target, trail) {
+    match actions::apply_terminal_closed(&ctx.workspace.groups[index].state, &target, &trail) {
         Ok(state) => ctx.workspace.groups[index].state = state,
         Err(err) => {
             tracing::warn!(error = %err, "close-view: the layout could not fold the view");

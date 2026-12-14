@@ -28,12 +28,12 @@ pub(super) fn close_views(
     views: &[(usize, ResourceId)],
 ) -> bool {
     let mut closed = false;
+    let trail = ctx.focus_history.visits.trail();
     for (index, view) in views {
         let Some(group) = ctx.workspace.groups.get_mut(*index) else {
             continue;
         };
-        let trail = ctx.focus_history.visits.trail();
-        let Ok(state) = actions::apply_terminal_closed(&group.state, view, trail) else {
+        let Ok(state) = actions::apply_terminal_closed(&group.state, view, &trail) else {
             continue;
         };
         group.state = state;

@@ -118,7 +118,7 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     hidden! { "find-jump", run::find_jump,
     "it is what a row of the find-in-panes results does; on its own it has no match to go to",
     "Go to a pane and open copy mode on a match of its text",
-    "`resource` (`@N`); `text`; `nth?` (which match, counting from the newest); \
+    "`resource` (`@N`, or `host/@N` for a pane on another machine); `text`; `nth?` (which match, counting from the newest); \
                  `session?` (the pane's session, when it is not this one)" },
     hidden! { "focus-pane", run::focus_pane,
     "parameterized by coordinates only the agent-fleet \

@@ -276,12 +276,14 @@ impl Visits {
         self.places.get(self.at).filter(|_| local)
     }
 
-    /// The places up to the cursor, oldest first: where a closing pane's
-    /// focus goes back to. A place on another machine can share an id with
-    /// one here; it then only prefers that pane.
-    pub(super) fn trail(&self) -> &[ResourceId] {
+    /// The places on the attached server up to the cursor, oldest first:
+    /// where a closing pane's focus goes back to.
+    pub(super) fn trail(&self) -> Vec<ResourceId> {
         let end = (self.at + 1).min(self.places.len());
-        &self.places[..end]
+        (self.places[..end].iter().zip(&self.wheres))
+            .filter(|(_, place)| place.host.is_none())
+            .map(|(pane, _)| pane.clone())
+            .collect()
     }
 
     /// This history for the `phux attach` a `switch-host` execs
@@ -408,6 +410,43 @@ mod tests {
         assert_eq!(back.step(false, any), Some(b));
         assert_eq!(back.elsewhere(), Some(("mini", "phall")));
         assert_eq!(Visits::from_handoff("not json", "local"), None);
+        Ok(())
+    }
+
+    /// Local @2, then @3 on another machine, then local @4: closing @4
+    /// goes back to @2, not to the local @3 that shares the remote one's id.
+    #[test]
+    fn closing_a_pane_skips_places_on_another_machine() -> Result<(), &'static str> {
+        use crate::layout::{LayoutNode, LayoutState, SplitDir, split_at};
+        let mut here = Visits::default();
+        here.visit(tid(2), "s");
+        let mut mini = Visits::from_handoff(&here.handoff("local"), "mini").ok_or("parses")?;
+        mini.visit(tid(3), "s");
+        let mut back = Visits::from_handoff(&mini.handoff("mini"), "local").ok_or("parses")?;
+        back.visit(tid(4), "s");
+        assert_eq!(back.trail(), [tid(2), tid(4)]);
+
+        // 2 | 3 | 4, focused on 4: the pane beside it is the local 3.
+        let tree = split_at(
+            &LayoutNode::Leaf(tid(2)),
+            &tid(2),
+            &tid(3),
+            SplitDir::Horizontal,
+            0.5,
+        );
+        let tree = split_at(
+            &tree.map_err(|_| "split")?,
+            &tid(3),
+            &tid(4),
+            SplitDir::Horizontal,
+            0.5,
+        );
+        let state = LayoutState {
+            tree: Some(tree.map_err(|_| "split")?),
+            focus: Some(tid(4)),
+        };
+        let out = crate::attach::actions::apply_terminal_closed(&state, &tid(4), &back.trail());
+        assert_eq!(out.ok().and_then(|out| out.focus), Some(tid(2)));
         Ok(())
     }
 
