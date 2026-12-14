@@ -10,7 +10,7 @@ The `phux` MCP server from this plugin is the tool catalog. When
 
 1. Run `phux agent list --json` and `phux ls --json` for exact selectors.
 2. Before acting on an agent pane, use `phux snapshot --json --since-agent @N`
-   to exclude output from before the agent started. If the server is too old
+   to read only output since the current agent registered. If the server is too old
    or has no agent record, ask the agent for a summary instead of silently
    widening the read. Use `phux snapshot --json @N` only when the earlier
    output is safe to see. Never repeat a credential you see on screen.
@@ -19,7 +19,8 @@ The `phux` MCP server from this plugin is the tool catalog. When
    the target.
 4. Bound observation with `--timeout`: `wait`, `watch`, `agent wait`, or
    `resource wait`. A quiet pane is not proof that the command finished.
-5. Snapshot again with the same scope.
+5. Verify the same agent is still registered before reading again. If it
+   changed, stop: `--since-agent` now refers to the replacement.
 
 `phux --skill=quick` prints the same guide from the installed binary. Trust
 that copy when it disagrees with this file.
