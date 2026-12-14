@@ -348,7 +348,7 @@ impl super::ShareStore {
             // After the unlocked offset and file-limit check, before
             // extend_stage rechecks both under the stage lock. Two extends
             // meet here, so dropping the recheck lets both append.
-            super::super::wait_stage_quota_gate();
+            super::super::wait_stage_quota_gate(&self.actor);
         }
         if chunk.end
             && let Some(expected) = chunk.base_rev
@@ -388,7 +388,7 @@ impl super::ShareStore {
             return false;
         };
         #[cfg(test)]
-        super::super::wait_stage_cap_gate();
+        super::super::wait_stage_cap_gate(&self.actor);
         let prefix = format!("{}\0", self.actor);
         let max = usize::try_from(super::super::db::MAX_LIVE_STAGES_PER_ACTOR).unwrap_or(8);
         self.with_stages(|stages, _reserved| {

@@ -11,7 +11,8 @@ use super::{
 
 static GATE: Mutex<()> = Mutex::new(());
 
-/// Serialises the tests that arm the process-wide stage gates.
+/// Serialises the tests that arm the process-wide stage gates. Each gate
+/// parks only the arming fixture's actor, so other share tests run by.
 fn serialised() -> MutexGuard<'static, ()> {
     GATE.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -77,7 +78,7 @@ fn two_stages_cannot_overshoot_the_quota() {
     let _one = serialised();
     let _clear = ClearGate;
     let fix = small_share();
-    arm_stage_quota_gate(2);
+    arm_stage_quota_gate(&fix.cred, 2);
     let answers = race(
         &fix,
         [
@@ -120,7 +121,7 @@ fn two_first_chunks_cannot_both_take_the_last_stage_slot() {
             "{staged:?}"
         );
     }
-    arm_stage_cap_gate(2);
+    arm_stage_cap_gate(&fix.cred, 2);
     let answers = race(&fix, [first_chunk(7), first_chunk(8)]);
     let staged = count(&answers, |item| {
         matches!(item, ShareAnswer::Write { staged: true, .. })
@@ -157,7 +158,7 @@ fn two_extends_recheck_the_file_limit_under_the_lock() {
         ),
         "{started:?}"
     );
-    arm_stage_quota_gate(2);
+    arm_stage_quota_gate(&fix.cred, 2);
     let extend = || chunk("note", id, 4, b"123456", false);
     let answers = race(&fix, [extend(), extend()]);
     let extended = count(&answers, |item| {
@@ -180,7 +181,7 @@ fn two_oneshot_writes_cannot_overshoot_the_quota() {
     let _one = serialised();
     let _clear = ClearGate;
     let fix = small_share();
-    arm_stage_quota_gate(2);
+    arm_stage_quota_gate(&fix.cred, 2);
     let answers = race(&fix, [write("a", b"123456"), write("b", b"123456")]);
     let wrote = count(&answers, |item| {
         matches!(
@@ -194,4 +195,29 @@ fn two_oneshot_writes_cannot_overshoot_the_quota() {
     });
     assert_eq!(wrote, 1, "{answers:?}");
     assert_eq!(count(&answers, over_the_share_limit), 1, "{answers:?}");
+}
+
+/// `cargo test` runs every share test in one process: a gate armed for one
+/// fixture must not park another fixture's writers.
+#[test]
+fn an_armed_gate_parks_only_its_own_actor() {
+    let _one = serialised();
+    let _clear = ClearGate;
+    let _cap = ClearCap;
+    let armed = Fix::new();
+    arm_stage_quota_gate(&armed.cred, 2);
+    arm_stage_cap_gate(&armed.cred, 2);
+    let other = Fix::new();
+    let (sent, done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let staged = other.run(chunk("x", Some(&"d".repeat(32)), 0, b"1", false));
+        let _ = sent.send(staged);
+    });
+    let Ok(staged) = done.recv_timeout(std::time::Duration::from_secs(10)) else {
+        panic!("another fixture's write parked on this test's gate");
+    };
+    assert!(
+        matches!(staged, ShareAnswer::Write { staged: true, .. }),
+        "{staged:?}"
+    );
 }

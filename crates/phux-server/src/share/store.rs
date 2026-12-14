@@ -351,7 +351,7 @@ impl ShareStore {
         {
             // After admission and before the stage lock or the one-shot
             // reservation. A test parks both writers here.
-            super::wait_stage_quota_gate();
+            super::wait_stage_quota_gate(&actor);
         }
         if staging {
             return self.append_chunk(&path, chunk);

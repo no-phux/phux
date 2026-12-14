@@ -14,6 +14,13 @@ mod journal_trash;
 mod journal_wake;
 mod rate;
 mod scan;
+#[cfg(test)]
+mod stage_gate;
+#[cfg(test)]
+use stage_gate::{
+    arm_stage_cap_gate, arm_stage_quota_gate, clear_stage_cap_gate, clear_stage_quota_gate,
+    wait_stage_cap_gate, wait_stage_quota_gate,
+};
 mod store;
 #[cfg(test)]
 mod store_live;
@@ -458,68 +465,6 @@ pub(super) fn backdate_parked_stages(state_dir: &Path, name: &str) {
         store.backdate_stages();
     }
 }
-
-/// First chunks wait here after the temp file exists and before the cap insert.
-#[cfg(test)]
-pub(super) fn wait_stage_cap_gate() {
-    let gate = STAGE_CAP_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if let Some(gate) = gate {
-        gate.wait();
-    }
-}
-
-#[cfg(test)]
-pub(super) fn arm_stage_cap_gate(parties: usize) {
-    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
-    *STAGE_CAP_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
-}
-
-#[cfg(test)]
-pub(super) fn clear_stage_cap_gate() {
-    *STAGE_CAP_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-}
-
-#[cfg(test)]
-static STAGE_CAP_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
-    std::sync::Mutex::new(None);
-
-/// Both writers wait here when a quota test has armed the gate.
-#[cfg(test)]
-pub(super) fn wait_stage_quota_gate() {
-    let gate = STAGE_QUOTA_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if let Some(gate) = gate {
-        gate.wait();
-    }
-}
-
-#[cfg(test)]
-pub(super) fn arm_stage_quota_gate(parties: usize) {
-    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
-    *STAGE_QUOTA_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
-}
-
-#[cfg(test)]
-pub(super) fn clear_stage_quota_gate() {
-    *STAGE_QUOTA_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-}
-
-#[cfg(test)]
-static STAGE_QUOTA_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
-    std::sync::Mutex::new(None);
 
 /// Take the parked store, as a feed wait does, so a test can overlap a chunk.
 #[cfg(test)]

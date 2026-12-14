@@ -391,17 +391,19 @@ mod tests {
             .expect("the state dir always has a final component")
             .to_string_lossy()
             .into_owned();
-        let custom = with_env(
-            "XDG_STATE_HOME",
-            Some("/custom/state".as_ref()),
-            server_log_path,
-        );
+        let custom = {
+            let _home = crate::test_support::hold_state_home("/custom/state".as_ref());
+            server_log_path()
+        };
         assert_eq!(
             custom,
             PathBuf::from(format!("/custom/state/{leaf}/server.log"))
         );
         // Empty behaves as unset.
-        let fallback = with_env("XDG_STATE_HOME", Some("".as_ref()), server_log_path);
+        let fallback = {
+            let _home = crate::test_support::hold_state_home("".as_ref());
+            server_log_path()
+        };
         assert!(
             fallback.ends_with(format!(".local/state/{leaf}/server.log")),
             "{fallback:?}"
