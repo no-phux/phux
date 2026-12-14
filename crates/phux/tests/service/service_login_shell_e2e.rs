@@ -35,7 +35,10 @@ fn start_server(home: &Path, seed_command: &str, service_managed: bool) -> commo
         .seed_command(seed_command)
         .env_clear()
         .env("HOME", home)
-        .env("PATH", LAUNCHD_DEFAULT_PATH);
+        .env("PATH", LAUNCHD_DEFAULT_PATH)
+        // A server given a BROWSER adds no browser stand-in to panes' PATH,
+        // which these tests compare exactly.
+        .env("BROWSER", "/usr/bin/true");
     if service_managed {
         spawn = spawn.env(SERVICE_MANAGED_ENV, "1");
     }
