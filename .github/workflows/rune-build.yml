@@ -269,13 +269,16 @@ jobs:
           mkdir -p "$bundle"
           ditto -c -k --keepParent "$RUNNER_TEMP/ios-simulator/Phux Rune.app" "$bundle/PhuxRune.app.zip"
           cp "$PWD/target/debug/phux" "$bundle/phux"
+          git rev-parse HEAD > "$bundle/phux.commit"
           cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # Short-lived internal bundle for `ios-qualify` shards; never `rune-*`.
+          # Internal simulator shards and macOS launch fixture; never `rune-*`.
           name: ios-sim-qualify-bundle
           path: ${{ runner.temp }}/ios-qualify-bundle
-          compression-level: 0
+          # The app is zipped already, but the two debug tools shrink by
+          # over 200 MB on every download at the fastest deflate setting.
+          compression-level: 1
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
