@@ -9,7 +9,7 @@ use phux_client_runtime::Client;
 use phux_protocol::ids::ResourceId;
 
 use super::conn::Conn;
-use super::{Delivery, Live, Reach, Stream};
+use super::{Delivery, Live, MAX_WARM_PANES, Pane, Reach, Stream, WARM_GRACE};
 use crate::features::opencode::why::Why;
 
 /// Bounded drain limit when harvesting write receipts from retiring connections.
@@ -140,22 +140,203 @@ impl Live {
         self.asks.clear();
     }
 
-    /// Prune tracked panes no longer in `shown`, dropping unused connections
-    /// and queued answers without admitting new panes.
+    /// Single unified retirement & visibility pass: promotes valid generation-
+    /// bound `Warm` panes back to `Open`, parks offscreen `Open` panes as
+    /// read-only `Warm` for [`WARM_GRACE`] (capped at [`MAX_WARM_PANES`]),
+    /// harvests receipt-only messages and retiring session ids from the exact
+    /// set of connections/sessions actually being dropped, and optionally
+    /// admits new shown panes.
+    pub(super) fn sync_shown(
+        &mut self,
+        shown: &[(ResourceId, String)],
+        live_ids: Option<&HashSet<ResourceId>>,
+        now: Instant,
+        allow_new: bool,
+    ) -> (bool, Vec<Delivery>, HashSet<String>) {
+        let mut changed = false;
+        let mut drop_ids = Vec::new();
+        let mut reactivated_urls = Vec::new();
+        for (id, pane) in &mut self.panes {
+            let shown_match = shown.iter().find(|(on, _)| on == id);
+            if let Some((_, native)) = shown_match
+                && native == &pane.native
+            {
+                if let Reach::Warm {
+                    url,
+                    generation,
+                    until,
+                } = &pane.reach
+                {
+                    let valid = *until > now
+                        && self.conns.get(url).is_some_and(|c| {
+                            c.generation == *generation && c.sessions.contains(&pane.native)
+                        });
+                    if valid {
+                        let url = url.clone();
+                        reactivated_urls.push(url.clone());
+                        pane.reach = Reach::Open { url };
+                        changed = true;
+                    } else {
+                        drop_ids.push(id.clone());
+                    }
+                }
+                continue;
+            }
+            let native_changed = shown_match.is_some();
+            let gone_from_topology = live_ids.is_some_and(|ids| !ids.contains(id));
+            if native_changed || gone_from_topology {
+                drop_ids.push(id.clone());
+                continue;
+            }
+            match &pane.reach {
+                Reach::Open { url } => {
+                    if let Some(generation) = self.conns.get(url).map(|c| c.generation) {
+                        pane.reach = Reach::Warm {
+                            url: url.clone(),
+                            generation,
+                            until: now + WARM_GRACE,
+                        };
+                        changed = true;
+                    } else {
+                        drop_ids.push(id.clone());
+                    }
+                }
+                Reach::Warm {
+                    url,
+                    generation,
+                    until,
+                } => {
+                    let valid = *until > now
+                        && self.conns.get(url).is_some_and(|c| {
+                            c.generation == *generation && c.sessions.contains(&pane.native)
+                        });
+                    if !valid {
+                        drop_ids.push(id.clone());
+                    }
+                }
+                _ => drop_ids.push(id.clone()),
+            }
+        }
+        // Reschedule overdue rechecks on any promoted connection whose stream
+        // went down while hidden.
+        for url in reactivated_urls {
+            if let Some(conn) = self.conns.get_mut(&url)
+                && conn.stream == Stream::Down
+                && conn.recheck.is_none()
+            {
+                conn.recheck = Some(now);
+            }
+        }
+        // Apply drop_ids + MAX_WARM_PANES cap, then harvest receipts for the
+        // exact connections and sessions that no surviving pane follows.
+        for id in drop_ids {
+            self.panes.remove(&id);
+            changed = true;
+        }
+        changed |= self.cap_warm_panes();
+        let (receipts, retiring_sessions) = self.harvest_unfollowed_receipts();
+        if allow_new {
+            changed |= self.admit_new_panes(shown, now);
+        }
+        self.asks.retain(|id, _| {
+            self.panes
+                .get(id)
+                .is_some_and(|p| !matches!(p.reach, Reach::Warm { .. }))
+        });
+        self.prune();
+        (changed, receipts, retiring_sessions)
+    }
+
+    fn admit_new_panes(&mut self, shown: &[(ResourceId, String)], now: Instant) -> bool {
+        let mut changed = false;
+        for (id, native) in shown {
+            if self.panes.contains_key(id) {
+                continue;
+            }
+            let reach =
+                id.host()
+                    .map_or(Reach::Due { at: now, why: None }, |host| Reach::Stopped {
+                        why: Why::Satellite(host.to_string()),
+                    });
+            self.panes.insert(
+                id.clone(),
+                Pane {
+                    native: native.clone(),
+                    reach,
+                    tries: 0,
+                },
+            );
+            changed = true;
+        }
+        changed
+    }
+
+    fn harvest_unfollowed_receipts(&self) -> (Vec<Delivery>, HashSet<String>) {
+        let mut receipts = Vec::new();
+        let mut retiring_sessions = HashSet::new();
+        for (url, conn) in &self.conns {
+            let kept: HashSet<&str> = self
+                .panes
+                .values()
+                .filter(|pane| pane.reach.follows(url, conn.generation))
+                .map(|pane| pane.native.as_str())
+                .collect();
+            for session in conn.sessions.iter() {
+                if !kept.contains(session.as_str()) {
+                    retiring_sessions.insert(session.clone());
+                }
+            }
+            if kept.is_empty() {
+                Self::harvest_receipts(conn, &mut receipts);
+            }
+        }
+        (receipts, retiring_sessions)
+    }
+
+    /// Evict any offscreen `Warm` pane whose grace deadline elapsed at `now`,
+    /// immediately dropping unused connections and credentials.
+    #[cfg(test)]
+    pub(in crate::features::opencode) fn evict_expired(&mut self, now: Instant) -> bool {
+        let before = self.panes.len();
+        self.panes
+            .retain(|_, pane| !matches!(pane.reach, Reach::Warm { until, .. } if until <= now));
+        let changed = self.panes.len() != before;
+        if changed {
+            self.prune();
+        }
+        changed
+    }
+
+    fn cap_warm_panes(&mut self) -> bool {
+        let mut warm: Vec<(Instant, ResourceId)> = self
+            .panes
+            .iter()
+            .filter_map(|(id, pane)| match pane.reach {
+                Reach::Warm { until, .. } => Some((until, id.clone())),
+                _ => None,
+            })
+            .collect();
+        if warm.len() <= MAX_WARM_PANES {
+            return false;
+        }
+        warm.sort_by_key(|(until, _)| *until);
+        let overflow = warm.len() - MAX_WARM_PANES;
+        for (_, id) in warm.into_iter().take(overflow) {
+            self.panes.remove(&id);
+        }
+        true
+    }
+
+    /// Park offscreen open panes as read-only warm (revoking write access
+    /// immediately) and prune non-open panes no longer in `shown`, returning
+    /// harvested receipts and retiring sessions from dropped connections.
     pub(in crate::features::opencode) fn retain_panes(
         &mut self,
         shown: &[(ResourceId, String)],
-    ) -> bool {
-        let before = self.panes.len();
-        self.panes.retain(|id, pane| {
-            shown
-                .iter()
-                .any(|(on, native)| on == id && native == &pane.native)
-        });
-        let changed = self.panes.len() != before;
-        self.asks.retain(|id, _| self.panes.contains_key(id));
-        self.prune();
-        changed
+        live_ids: Option<&HashSet<ResourceId>>,
+        now: Instant,
+    ) -> (bool, Vec<Delivery>, HashSet<String>) {
+        self.sync_shown(shown, live_ids, now, false)
     }
 
     /// Whether `id` is currently tracked by this live connection.
@@ -283,38 +464,6 @@ impl Live {
             }
         }
         (receipts, sessions)
-    }
-
-    /// Drain receipt-only messages (never queueing new reads or mutating
-    /// transcripts) from connections that would be dropped if only `keep`
-    /// stays on screen, and return the sessions whose subscriptions are ending.
-    pub(in crate::features::opencode) fn drain_retiring_receipts(
-        &self,
-        keep: &[(ResourceId, String)],
-    ) -> (Vec<Delivery>, HashSet<String>) {
-        let panes = &self.panes;
-        let mut receipts = Vec::new();
-        let mut retiring_sessions = HashSet::new();
-        for (url, conn) in &self.conns {
-            let kept_sessions: HashSet<&str> = panes
-                .iter()
-                .filter(|(id, pane)| {
-                    keep.iter()
-                        .any(|(on, native)| on == *id && native == &pane.native)
-                        && pane.reach.follows(url, conn.generation)
-                })
-                .map(|(_, pane)| pane.native.as_str())
-                .collect();
-            for session in conn.sessions.iter() {
-                if !kept_sessions.contains(session.as_str()) {
-                    retiring_sessions.insert(session.clone());
-                }
-            }
-            if kept_sessions.is_empty() {
-                Self::harvest_receipts(conn, &mut receipts);
-            }
-        }
-        (receipts, retiring_sessions)
     }
 
     /// Drain receipt-only messages from every live connection before a

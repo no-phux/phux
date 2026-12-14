@@ -427,8 +427,22 @@ mod on {
         rt.update(|d, _| d.show(terminal, ""));
         settle(&mut rt);
         assert!(
+            rt.state.features.opencode.live.writer(&agent()).is_none(),
+            "leaving revokes write access immediately"
+        );
+        assert!(
+            rt.state.features.opencode.live.holds_credential(),
+            "same-source connection stays warm inside WARM_GRACE"
+        );
+        rt.update(|d, _| {
+            d.features
+                .opencode
+                .live
+                .evict_expired(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        });
+        assert!(
             !rt.state.features.opencode.live.holds_credential(),
-            "the pane closed"
+            "expired warm pane drops credential"
         );
     }
 

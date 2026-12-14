@@ -250,12 +250,14 @@ routable posture even though it is dialed on loopback: TLS with the
 certificate pinned and a bearer minted into the server's temp store. The
 relay is an in-process production relay inside the server child, and the
 server's connector holds its route; relay clients run their session end to
-end with the server inside the relayed stream. The server has one
-WebSocket listener, so plaintext `ws://` is not dialed. The last client,
-on UDS, stops
-reading for the stall period with a history request outstanding. This
-laps the server's output ring, so it has to recover through a tombstone
-and a fresh generation.
+end with the server inside the relayed stream. `--loopback-posture` runs
+the posture `phux server` keeps on localhost instead: no listener takes a
+bearer, and the one WebSocket listener is plaintext `ws://`, which a local
+page dials. QUIC keeps TLS with the pinned certificate, and the relay
+route keeps the bearer too, since a relayed consumer is never local. The
+last client, on UDS, stops reading for the stall period with a history
+request outstanding. This laps the server's output ring, so it has to
+recover through a tombstone and a fresh generation.
 
 A run fails at its first violation, and nothing is retried:
 
@@ -314,12 +316,17 @@ pane keeps at most eight native history cuts and a viewer past that waits
 for a slot, so rendering clients join on top of the eight wire clients and
 overfill the pane, the way a phone, a desktop, a browser and agents share one. `--with-browser` runs `clients/phux-web/tests/e2e_soak.rs`
 in headless Chrome through `wasm-pack test` (`CHROME` and `CHROMEDRIVER`
-choose the binaries, as in `nix develop .#browser`). The page attaches the
-way the shipped one does: a WebTransport attempt that fails, then `wss://`
-with the bearer offered as a subprotocol. Chrome trusts only the server's
-key (`--ignore-certificate-errors-spki-list`), and the wire fleet's routes
-are unchanged. Both attach to the soak session and stay attached. The
-browser takes the fleet's 200x60. Rune's windows are smaller, so under the
+choose the binaries, as in `nix develop .#browser`). The page connects the
+way the shipped one does, WebTransport first and then the WebSocket, and
+the harness makes one of the two dead so the run proves the other. By
+default the page attaches over WebTransport, with the bearer in the session
+URL; no wire client speaks it. With `--loopback-posture` the WebTransport
+attempt fails and the page attaches over `ws://`. Chrome trusts only the
+server's key (`--ignore-certificate-errors-spki-list`). Its QUIC stack
+also wants a publicly rooted certificate, which
+`--webtransport-developer-mode` waives. The wire fleet's routes are
+unchanged. Both attach to the soak session and stay attached. The browser
+takes the fleet's 200x60. Rune's windows are smaller, so under the
 default `smallest` policy the pane shrinks to theirs. The producer's
 cursor-addressed rows then clamp to the last row, and the wire fleet,
 which reads bytes, is unaffected.
@@ -335,9 +342,6 @@ fails over 1 GiB or on the RSS trend above: Rune's RSS, and for the
 browser its wasm memory plus JS heap. Each participant's output and
 reports land in the artifacts (`rune.log`, `rune.json`, `browser.log`),
 and `metrics.jsonl` and `checkpoint.json` carry their state.
-
-It does not cover plaintext `ws://`, WebTransport, or previous-release
-peers.
 
 ## Performance
 

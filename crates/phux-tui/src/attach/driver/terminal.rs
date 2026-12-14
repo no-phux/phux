@@ -426,9 +426,9 @@ const LEAVE_HANDED_OFF_ALT_SCREEN: &[u8] = b"\x1b[?25h\x1b[?1049l";
     clippy::exit,
     reason = "the attach state was handed off; there is nothing to return to"
 )]
-pub(super) fn hand_off_to_host(host: &str, session: &str) -> ! {
+pub(super) fn hand_off_to_host(host: &str, session: &str, visits: Option<&str>) -> ! {
     restore_terminal_for_handoff();
-    let err = crate::attach::hosts::exec_switch_host(host, session);
+    let err = crate::attach::hosts::exec_switch_host(host, session, visits);
     let mut stdout = io::stdout().lock();
     let _ = stdout.write_all(LEAVE_HANDED_OFF_ALT_SCREEN);
     let _ = stdout.flush();

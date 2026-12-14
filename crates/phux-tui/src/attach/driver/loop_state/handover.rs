@@ -155,6 +155,18 @@ impl super::SessionLoop {
         self.unseen = carried.unseen;
     }
 
+    /// Continue the visit history a `switch-host` hand-off passed this
+    /// process, landing on its current place when that is here.
+    pub(in super::super) fn adopt_handed_off_visits(&mut self) {
+        let Some(visits) = crate::attach::focus::take_handed_off() else {
+            return;
+        };
+        if self.pick.resource.is_none() {
+            self.pick.resource = visits.here().cloned();
+        }
+        self.focus_history.visits = visits;
+    }
+
     /// Once `ATTACHED` named this session, move its own panes' carried agent
     /// records from the foreign cache into the local index, and drop the
     /// session's own entry from the peer layouts.

@@ -301,17 +301,28 @@ pub fn switch_args(host: &str, session: &str) -> Vec<String> {
 /// successor paints over it instead of re-entering (and clearing) it.
 pub const ALT_SCREEN_HANDOFF_ENV: &str = "PHUX_ALT_SCREEN_HANDOFF";
 
+/// Set on the `phux attach` that [`exec_switch_host`] execs: the
+/// `navigate-back` history, each place naming its machine, so back and
+/// forward can return across the switch.
+pub const VISITS_HANDOFF_ENV: &str = "PHUX_VISITS";
+
 /// Become `phux attach` against `host`'s `session`, handing over the alt
-/// screen ([`ALT_SCREEN_HANDOFF_ENV`]). Returns only when the exec failed.
+/// screen ([`ALT_SCREEN_HANDOFF_ENV`]) and the visit history
+/// ([`VISITS_HANDOFF_ENV`]). Returns only when the exec failed.
 #[must_use]
-pub fn exec_switch_host(host: &str, session: &str) -> std::io::Error {
+pub fn exec_switch_host(host: &str, session: &str, visits: Option<&str>) -> std::io::Error {
     use std::os::unix::process::CommandExt;
 
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("phux"));
-    std::process::Command::new(&exe)
+    let mut command = std::process::Command::new(&exe);
+    command
         .args(switch_args(host, session))
-        .env(ALT_SCREEN_HANDOFF_ENV, "1")
-        .exec()
+        .env(ALT_SCREEN_HANDOFF_ENV, "1");
+    match visits {
+        Some(visits) => command.env(VISITS_HANDOFF_ENV, visits),
+        None => command.env_remove(VISITS_HANDOFF_ENV),
+    };
+    command.exec()
 }
 
 #[cfg(test)]

@@ -224,6 +224,8 @@ impl super::super::SessionLoop {
             return;
         };
         let _ = conn.send(&FrameKind::Detach).await;
-        super::super::super::terminal::hand_off_to_host(&host, &session);
+        let visits = crate::attach::hosts::recorded_origin()
+            .map(|origin| self.focus_history.visits.handoff(origin.host_name()));
+        super::super::super::terminal::hand_off_to_host(&host, &session, visits.as_deref());
     }
 }

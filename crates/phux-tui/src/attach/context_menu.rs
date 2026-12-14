@@ -40,6 +40,8 @@ pub(super) fn pane_menu(keybindings: Option<&KeybindingsCfg>, zoomed: bool) -> M
             &[],
         ),
         row(keybindings, "Copy", "copy-mode", &[]),
+        row(keybindings, "Copy ID", "copy-pane-id", &[]),
+        row(keybindings, "Copy link", "copy-pane-link", &[]),
         MenuRow::Separator,
         row(keybindings, "Hide (keeps running)", "close-view", &[]),
         row(keybindings, "Kill", "kill-pane", &[]),

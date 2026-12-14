@@ -24,3 +24,40 @@ test("a pane belongs only to the visible session, including idle sessions", asyn
     "ask second", "clear second", "dispose",
   ]);
 });
+
+test("OpenCodeLifecycle coalesces superseded rapid session switches", async () => {
+  const { OpenCodeLifecycle } = await import("../src/lifecycle.js");
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  let markFirstStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
+  const setCalls: string[] = [];
+  const lifecycle = new OpenCodeLifecycle({
+    target: () => "@1",
+    cli: {
+      agentShow: async () => ({ schema_version: 1, agents: [] }),
+      agentSet: async (_target, record) => {
+        setCalls.push(record.session ?? "");
+        if (setCalls.length === 1) {
+          markFirstStarted();
+          await firstGate;
+        }
+        return record;
+      },
+      agentClear: async () => {},
+    },
+  });
+  const pane = new ActivePane(lifecycle);
+  pane.show("first");
+  // Wait deterministically until "first" has entered agentSet and blocked.
+  await firstStarted;
+  // Rapidly flip through second (including a queued permission ask) -> third
+  // while first is still running.
+  pane.show("second");
+  pane.ask("second");
+  pane.show("third");
+  releaseFirst();
+  await lifecycle.settled();
+  // Intermediate "second" (and its queued ask) were superseded before publishing.
+  expect(setCalls).toEqual(["opencode:first", "opencode:third"]);
+});

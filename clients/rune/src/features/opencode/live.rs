@@ -30,8 +30,6 @@ use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointAuth, EndpointSecret
 use phux_protocol::ids::ResourceId;
 use rune::Waker;
 
-#[cfg(test)]
-use self::catalog::Catalog;
 use self::conn::{Conn, open};
 use super::why::Why;
 
@@ -53,6 +51,12 @@ const USERNAME: &str = "opencode";
 const FIRST: Duration = Duration::from_secs(2);
 /// The longest wait between two asks.
 const MOST: Duration = Duration::from_secs(60);
+/// How long an already-authorized connection stays warm after switching away
+/// on the same healthy Phux connection & server incarnation (read-only while
+/// hidden; write lane and native input are revoked immediately).
+pub(super) const WARM_GRACE: Duration = Duration::from_secs(30);
+/// Maximum offscreen sessions kept warm simultaneously on one connection.
+const MAX_WARM_PANES: usize = 4;
 
 /// The wait before the `tries`th ask again: 2 s, 4 s, 8 s ... 60 s.
 fn backoff(tries: u32) -> Duration {
@@ -103,19 +107,38 @@ enum Reach {
     Stopped { why: Why },
     /// Following the session on the connection to `url`.
     Open { url: String },
+    /// Temporarily hidden on the same healthy Phux connection: bound to its
+    /// exact original connection `generation` until `until`, with write access
+    /// revoked. A replacement connection on the same URL never promotes it.
+    Warm {
+        url: String,
+        generation: u64,
+        until: Instant,
+    },
 }
 
 impl Reach {
     fn receipt_url(&self) -> Option<&str> {
         match self {
-            Self::Open { url } | Self::Rechecking { url, .. } => Some(url),
+            Self::Open { url } | Self::Rechecking { url, .. } | Self::Warm { url, .. } => Some(url),
             _ => None,
         }
     }
 
     fn follows(&self, url: &str, generation: u64) -> bool {
-        self.receipt_url() == Some(url)
-            && !matches!(self, Self::Rechecking { generation: old, .. } if *old != generation)
+        match self {
+            Self::Open { url: open } => open == url,
+            Self::Rechecking {
+                url: open,
+                generation: old,
+            }
+            | Self::Warm {
+                url: open,
+                generation: old,
+                ..
+            } => open == url && *old == generation,
+            _ => false,
+        }
     }
 }
 
@@ -208,41 +231,26 @@ impl Live {
     }
 
     /// The panes on screen are `shown` (each resource and its OpenCode
-    /// session): a new one is asked for now, a resource whose native session
-    /// changed is re-bound, and one no longer shown drops with any unused
-    /// connection.
+    /// session): a warm pane promotes back to open immediately, a hidden open
+    /// pane parks warm for [`WARM_GRACE`], and a new one is asked for now.
+    #[cfg(test)]
     pub(super) fn show(&mut self, shown: &[(ResourceId, String)], now: Instant) -> bool {
-        let before = self.panes.len();
-        self.panes.retain(|id, pane| {
-            shown
-                .iter()
-                .any(|(on, native)| on == id && native == &pane.native)
-        });
-        let mut changed = self.panes.len() != before;
-        for (id, native) in shown {
-            if self.panes.contains_key(id) {
-                continue;
-            }
-            let reach =
-                id.host()
-                    .map_or(Reach::Due { at: now, why: None }, |host| Reach::Stopped {
-                        why: Why::Satellite(host.to_string()),
-                    });
-            let pane = Pane {
-                native: native.clone(),
-                reach,
-                tries: 0,
-            };
-            self.panes.insert(id.clone(), pane);
-            changed = true;
-        }
-        self.asks.retain(|id, _| self.panes.contains_key(id));
-        self.prune();
-        changed
+        self.sync_shown(shown, None, now, true).0
+    }
+
+    /// Like [`Self::show`], returning any receipt-only messages and retiring
+    /// sessions harvested from connections actually dropped in the same step.
+    pub(super) fn show_with_topology(
+        &mut self,
+        shown: &[(ResourceId, String)],
+        live_ids: Option<&HashSet<ResourceId>>,
+        now: Instant,
+    ) -> (bool, Vec<Delivery>, HashSet<String>) {
+        self.sync_shown(shown, live_ids, now, true)
     }
 
     /// Drop each connection no pane follows a session on.
-    fn prune(&mut self) {
+    pub(super) fn prune(&mut self) {
         let panes = &self.panes;
         self.conns.retain(|url, conn| {
             let generation = conn.generation;
@@ -260,13 +268,24 @@ impl Live {
     }
 
     /// The panes due an ask at `now`, each marked asked under a fresh
-    /// number; a connection whose stream has been down a while asks again
-    /// for each of its panes.
+    /// number; a connection with an open visible pane whose stream has been
+    /// down a while asks again for each of its open panes. Warm-only
+    /// connections do not consume rechecks while hidden.
     pub(super) fn due(&mut self, now: Instant) -> Vec<(ResourceId, u64)> {
+        let open_urls: HashSet<String> = self
+            .panes
+            .values()
+            .filter_map(|pane| match &pane.reach {
+                Reach::Open { url } => Some(url.clone()),
+                _ => None,
+            })
+            .collect();
         let rechecked: HashMap<String, u64> = self
             .conns
             .iter_mut()
-            .filter(|(_, conn)| conn.recheck.is_some_and(|at| at <= now))
+            .filter(|(url, conn)| {
+                open_urls.contains(*url) && conn.recheck.is_some_and(|at| at <= now)
+            })
             .map(|(url, conn)| {
                 conn.recheck = None;
                 conn.rechecks += 1;
@@ -326,12 +345,18 @@ impl Live {
     }
 
     /// Pane `id` can't connect, for `why`: asked again after a backoff
-    /// when that may help.
+    /// when that may help. A hidden `Warm` pane that fails is dropped rather
+    /// than parked in `Due` offscreen.
     pub(super) fn stop(&mut self, id: &ResourceId, why: Why, now: Instant) {
         self.finish_ask(id);
         let Some(pane) = self.panes.get_mut(id) else {
             return;
         };
+        if matches!(pane.reach, Reach::Warm { .. }) {
+            self.panes.remove(id);
+            self.prune();
+            return;
+        }
         pane.reach = if why.retries() {
             pane.tries += 1;
             Reach::Due {
@@ -390,19 +415,45 @@ impl Live {
         self.asks.remove(id);
     }
 
-    /// When the next ask or read retry is due, for the window's next wake.
+    /// When the next ask, warm expiry, or visible read retry is due, for the
+    /// window's next wake. Warm-only connections wake only for their expiry,
+    /// never spinning on hidden stream rechecks or read retries.
     pub(super) fn next(&self, now: Instant) -> Option<Duration> {
+        let open_urls: HashSet<&str> = self
+            .panes
+            .values()
+            .filter_map(|pane| match &pane.reach {
+                Reach::Open { url } => Some(url.as_str()),
+                _ => None,
+            })
+            .collect();
         let panes = self.panes.values().filter_map(|pane| match &pane.reach {
-            Reach::Due { at, .. } => Some(*at),
+            Reach::Due { at, .. } | Reach::Warm { until: at, .. } => Some(*at),
             _ => None,
         });
-        let conns = self.conns.values().filter_map(|conn| conn.recheck);
-        let reads = self.conns.values().filter_map(Conn::next_read_retry);
+        let conns = self
+            .conns
+            .iter()
+            .filter(|(url, _)| open_urls.contains(url.as_str()))
+            .filter_map(|(_, conn)| conn.recheck);
+        let reads = self
+            .conns
+            .iter()
+            .filter(|(url, _)| open_urls.contains(url.as_str()))
+            .filter_map(|(_, conn)| conn.next_read_retry());
         panes
             .chain(conns)
             .chain(reads)
             .min()
             .map(|at| at.saturating_duration_since(now))
+    }
+
+    /// Whether pane `id` is currently rechecking endpoint authorization.
+    pub(super) fn rechecking(&self, id: &ResourceId) -> bool {
+        matches!(
+            self.panes.get(id).map(|p| &p.reach),
+            Some(Reach::Rechecking { .. })
+        )
     }
 
     /// What pane `id` draws for its connection, when it is shown.
@@ -415,7 +466,7 @@ impl Live {
             Reach::Due { why: None, .. }
             | Reach::Asking { why: None }
             | Reach::Rechecking { .. } => Seen::Looking,
-            Reach::Open { url } => {
+            Reach::Open { url } | Reach::Warm { url, .. } => {
                 Seen::Open(self.conns.get(url).map_or(Stream::Connecting, |c| c.stream))
             }
         })
@@ -451,69 +502,5 @@ impl Live {
             })
             .and_then(|url| self.conns.get(url))
             .is_some_and(|conn| conn.generation == lane.generation)
-    }
-
-    /// Where a test answers the catalog reads on the connection to `url`,
-    /// and the directories asked for so far.
-    #[cfg(test)]
-    pub(super) fn catalog_lane(
-        &self,
-        url: &str,
-    ) -> (std::sync::mpsc::Sender<Catalog>, Vec<String>) {
-        let conn = self.conns.get(url).expect("a connection");
-        (
-            conn.catalogs.0.clone(),
-            conn.reading.iter().cloned().collect(),
-        )
-    }
-
-    /// Open pane `id` on a connection to `url` whose lanes the test holds:
-    /// what the window writes, and what OpenCode says.
-    #[cfg(test)]
-    pub(super) fn plug(
-        &mut self,
-        id: &ResourceId,
-        url: &str,
-    ) -> (std::sync::mpsc::Receiver<Write>, Sender<Incoming>) {
-        let (_, writes, said) = self.plug_with_reqs(id, url);
-        (writes, said)
-    }
-
-    #[cfg(test)]
-    pub(super) fn plug_with_reqs(
-        &mut self,
-        id: &ResourceId,
-        url: &str,
-    ) -> (
-        std::sync::mpsc::Receiver<opencode_kit::client::Request>,
-        std::sync::mpsc::Receiver<Write>,
-        Sender<Incoming>,
-    ) {
-        let pane = self.panes.get_mut(id).expect("a shown pane");
-        let native = pane.native.clone();
-        pane.reach = Reach::Open {
-            url: url.to_owned(),
-        };
-        self.ever_authorized.insert((id.clone(), native.clone()));
-        let sessions = HashSet::from([native]);
-        self.next_conn += 1;
-        let (conn, reqs, writes, said) = conn::plugged_with_reqs(self.next_conn, sessions);
-        self.conns.insert(url.to_owned(), conn);
-        (reqs, writes, said)
-    }
-
-    /// Whether any connection, and so any credential, is held.
-    #[cfg(test)]
-    pub(super) fn holds_credential(&self) -> bool {
-        !self.conns.is_empty()
-    }
-
-    /// Count and drain any raw queued answers sitting in per-pane answer channels.
-    #[cfg(test)]
-    pub(super) fn drain_queued_answers(&self) -> usize {
-        self.asks
-            .values()
-            .map(|(_, _, rx)| rx.try_iter().count())
-            .sum()
     }
 }

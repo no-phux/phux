@@ -118,7 +118,19 @@ fn the_credential_is_never_printed_and_drops_with_the_pane_or_the_client() {
     assert!(printed.contains("<redacted>"), "{printed}");
 
     live.show(&[], now);
-    assert!(!live.holds_credential(), "the pane closed");
+    assert!(
+        live.writer(&agent(1)).is_none(),
+        "hiding revokes write access immediately"
+    );
+    assert!(
+        live.holds_credential(),
+        "same-source connection stays warm inside WARM_GRACE"
+    );
+    live.evict_expired(now + WARM_GRACE);
+    assert!(
+        !live.holds_credential(),
+        "expired warm pane drops credential"
+    );
 
     live.show(&[(agent(1), "ses_1".into())], now);
     live.due(now);
@@ -217,6 +229,8 @@ fn two_panes_on_one_server_share_a_connection_until_its_password_changes() {
     live.show(&[(agent(1), "ses_1".into())], now);
     assert_eq!(live.conns.len(), 1, "still used");
     live.show(&[], now);
+    assert_eq!(live.conns.len(), 1, "kept warm for grace window");
+    live.evict_expired(now + WARM_GRACE);
     assert!(live.conns.is_empty());
 }
 

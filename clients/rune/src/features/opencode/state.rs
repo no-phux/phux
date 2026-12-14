@@ -69,6 +69,8 @@ pub(crate) struct OpenCode {
     /// Whether the Phux client was attached on the previous poll, so a
     /// non-attached -> attached recovery expedites backed-off endpoint asks.
     pub(super) was_attached: bool,
+    /// Connection generation whose `media:` ref fetcher is installed on `view`.
+    pub(super) media_conn_gen: Option<u64>,
     /// The in-app launch (New/Resume) and its honest status.
     #[cfg(feature = "opencode-view")]
     pub(super) launch: super::launch::Launch,
@@ -130,9 +132,20 @@ impl OpenCode {
     }
 
     fn reset_view(&mut self) {
+        self.media_conn_gen = None;
         self.view = session_view::ViewState::default();
         if let Some(waker) = &self.waker {
             self.view.setup(waker.clone(), false);
+        }
+    }
+
+    /// Immediately release any installed authenticated `media:` ref fetcher so
+    /// no cloned `Server` credential survives retirement or ambiguous splits.
+    pub(super) fn clear_media_fetcher(&mut self) {
+        if self.media_conn_gen.take().is_some() {
+            self.view
+                .media
+                .set_fetch(std::sync::Arc::new(|_| Err("no server".to_owned())));
         }
     }
 
@@ -171,6 +184,7 @@ impl OpenCode {
         if receipts.is_empty() && sessions.is_empty() {
             return false;
         }
+        self.clear_media_fetcher();
         let mut changed = self.fold_retiring_receipts(receipts);
         self.mark_gapped(&sessions);
         changed |= self.compose.recover_lost_receipts(&self.live);

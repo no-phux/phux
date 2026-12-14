@@ -38,3 +38,4 @@ include!("tests_events/floating.rs");
 include!("tests_events/layout_read.rs");
 include!("tests_events/key_modes.rs");
 include!("tests_events/surface_leaf.rs");
+include!("tests_events/pick.rs");

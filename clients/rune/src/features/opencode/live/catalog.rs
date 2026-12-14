@@ -7,9 +7,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::Duration;
 
 use opencode_kit::client::Server;
 use opencode_kit::integration::location_query;
+use rune::Waker;
 use serde_json::Value;
 
 /// One read of a server's catalog for `directory`. A list that didn't
@@ -46,13 +48,65 @@ fn list(reply: Value) -> Option<Value> {
     list.is_array().then_some(list)
 }
 
+/// Retry delays on HTTP 503 while a fresh OpenCode server finishes starting,
+/// matching `Server::get_ready`, but interruptible via `cancelled`.
+const RETRY_DELAYS_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
+const CANCEL_POLL_MS: u64 = 50;
+
+fn sleep_cancellable(total_ms: u64, cancelled: &AtomicBool) -> bool {
+    let mut left = total_ms;
+    while left > 0 {
+        if cancelled.load(Ordering::Relaxed) {
+            return false;
+        }
+        let step = left.min(CANCEL_POLL_MS);
+        std::thread::sleep(Duration::from_millis(step));
+        left -= step;
+    }
+    !cancelled.load(Ordering::Relaxed)
+}
+
+fn get_cancellable(
+    server: &Server,
+    path: &str,
+    cancelled: &AtomicBool,
+    auth_rejected: &AtomicBool,
+) -> Option<Value> {
+    let waits = RETRY_DELAYS_MS
+        .iter()
+        .copied()
+        .map(Some)
+        .chain(std::iter::once(None));
+    for delay_ms in waits {
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        match server.get(path) {
+            Ok(v) => return Some(v),
+            Err(err) if matches!(err.status(), Some(401 | 403)) => {
+                auth_rejected.store(true, Ordering::Release);
+                return None;
+            }
+            Err(err) if err.status() == Some(503) => {
+                let ms = delay_ms?;
+                if !sleep_cancellable(ms, cancelled) {
+                    return None;
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// Read `server`'s catalog for `directory` concurrently across its four
-/// endpoints, stopping early if `cancelled` flips. Blocks: off the window's
-/// thread only.
+/// endpoints, stopping early if `cancelled` flips and flagging `auth_rejected`
+/// on HTTP 401/403. Blocks: off the window's thread only.
 pub(in crate::features::opencode) fn read_cancellable(
     server: &Server,
     directory: &str,
     cancelled: &AtomicBool,
+    auth_rejected: &AtomicBool,
 ) -> Catalog {
     if cancelled.load(Ordering::Relaxed) {
         return Catalog {
@@ -61,12 +115,7 @@ pub(in crate::features::opencode) fn read_cancellable(
         };
     }
     let q = location_query(Some(directory));
-    let get = |path: &str| {
-        if cancelled.load(Ordering::Relaxed) {
-            return None;
-        }
-        server.get_ready(&format!("{path}{q}")).ok()
-    };
+    let get = |path: &str| get_cancellable(server, &format!("{path}{q}"), cancelled, auth_rejected);
     std::thread::scope(|scope| {
         let providers = scope.spawn(|| get("/api/provider").and_then(list));
         let models = scope.spawn(|| get("/api/model").and_then(list));
@@ -85,7 +134,12 @@ pub(in crate::features::opencode) fn read_cancellable(
 
 #[cfg(test)]
 pub(in crate::features::opencode) fn read(server: &Server, directory: &str) -> Catalog {
-    read_cancellable(server, directory, &AtomicBool::new(false))
+    read_cancellable(
+        server,
+        directory,
+        &AtomicBool::new(false),
+        &AtomicBool::new(false),
+    )
 }
 
 /// Read `server`'s catalog for `directory` on a thread, sending it on
@@ -95,13 +149,18 @@ pub(in crate::features::opencode) fn spawn(
     server: Server,
     directory: String,
     to: Sender<Catalog>,
-    wake: rune::Waker,
+    wake: Waker,
     cancelled: Arc<AtomicBool>,
+    auth_rejected: Arc<AtomicBool>,
 ) -> bool {
     std::thread::Builder::new()
         .name("opencode-catalog".to_owned())
         .spawn(move || {
-            let catalog = read_cancellable(&server, &directory, &cancelled);
+            let catalog = read_cancellable(&server, &directory, &cancelled, &auth_rejected);
+            if auth_rejected.load(Ordering::Acquire) {
+                wake();
+                return;
+            }
             if !cancelled.load(Ordering::Relaxed) && to.send(catalog).is_ok() {
                 wake();
             }

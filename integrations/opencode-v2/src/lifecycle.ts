@@ -53,6 +53,8 @@ export class OpenCodeLifecycle {
   private readonly owned = new Map<string, OwnedBinding>();
   private readonly sessions = new Map<string, AgentSessionEmitter>();
   private readonly openedPanes = new Map<string, string>();
+  private readonly stateRevisions = new Map<string, number>();
+  private readonly deleteGenerations = new Map<string, number>();
   private tail: Promise<void> = Promise.resolve();
   private disposed = false;
 
@@ -72,16 +74,27 @@ export class OpenCodeLifecycle {
    */
   observeState(sessionId: string, state: OpenCodeLifecycleState): Promise<void> {
     if (this.disposed) return this.tail;
+    const rev = (this.stateRevisions.get(sessionId) ?? 0) + 1;
+    this.stateRevisions.set(sessionId, rev);
+    const deleteGen = this.deleteGenerations.get(sessionId) ?? 0;
     return this.enqueue(async () => {
+      // Skip superseded state transitions or sessions already deleted while queued.
+      if (this.stateRevisions.get(sessionId) !== rev) return;
+      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.publish(sessionId);
+      if (this.stateRevisions.get(sessionId) !== rev) return;
+      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.emit(sessionId, state === "working" ? "prompt" : "stop");
     });
   }
 
   ask(sessionId: string, data: Readonly<Record<string, unknown>> = { kind: "permission" }): Promise<void> {
     if (this.disposed) return this.tail;
+    const deleteGen = this.deleteGenerations.get(sessionId) ?? 0;
     return this.enqueue(async () => {
+      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.publish(sessionId);
+      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.emit(sessionId, "ask", data);
     });
   }
@@ -101,20 +114,35 @@ export class OpenCodeLifecycle {
     toolUseId: string | undefined,
   ): Promise<void> {
     if (this.disposed) return this.tail;
+    const deleteGen = this.deleteGenerations.get(sessionId) ?? 0;
     const data = {
       tool_name: toolName,
       ...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
     };
     return this.enqueue(async () => {
+      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.publish(sessionId);
+      if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.emit(sessionId, type, data);
     });
   }
 
   deleteSession(sessionId: string): Promise<void> {
+    // Supersede any queued observeState/ask/toolEvent for this departing
+    // session so rapid A -> B -> ask(B) -> C switches skip stale CLI work.
+    const nextRev = (this.stateRevisions.get(sessionId) ?? 0) + 1;
+    const nextDeleteGen = (this.deleteGenerations.get(sessionId) ?? 0) + 1;
+    this.stateRevisions.set(sessionId, nextRev);
+    this.deleteGenerations.set(sessionId, nextDeleteGen);
     return this.enqueue(async () => {
       await this.finishSession(sessionId);
       await this.clearSession(sessionId);
+      if (this.stateRevisions.get(sessionId) === nextRev) {
+        this.stateRevisions.delete(sessionId);
+      }
+      if (this.deleteGenerations.get(sessionId) === nextDeleteGen) {
+        this.deleteGenerations.delete(sessionId);
+      }
     });
   }
 

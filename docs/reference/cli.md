@@ -5887,6 +5887,54 @@ Global flags:
       --json                      Print JSON instead of text (`phux help json`).
 ```
 
+## `phux pane`
+
+```text
+Name a pane so a person or another agent can reach it
+
+Usage: phux pane <SUBCOMMAND>
+
+Commands:
+  link  Print a pane's `phux://pane/...` link
+  help  Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux pane link
+
+    $ phux pane link work:1.0
+```
+
+## `phux pane link`
+
+```text
+Print a pane's `phux://pane/...` link
+
+Opening the link shows that pane in Phux Rune. A pane on a hub's linked machine
+keeps its host: `phux://pane/HOST/@N`. `--json` adds the id, which `phux
+snapshot` and the other verbs take.
+
+Usage: phux pane link [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Target selector. Omit it inside a pane for that pane; elsewhere the
+            default is the most-recently-focused pane.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux paste`
 
 ```text
@@ -6031,8 +6079,10 @@ Offer a list in the attached client and print the choice
 
 Items are the arguments, else stdin's lines. The list is drawn on this terminal;
 inside a phux pane it is also raised as a `phux-ask` question (at most 16 items)
-that `phux agent answer` can answer. The choice is printed on stdout with exit
-0; Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it exits 2.
+that `phux agent answer` can answer, and an attached TUI with the pane focused
+offers it as a picker that filters as you type. The choice is printed on stdout
+with exit 0; Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it
+exits 2.
 
 Usage: phux pick [--prompt <TEXT>] [ITEMS]…
 

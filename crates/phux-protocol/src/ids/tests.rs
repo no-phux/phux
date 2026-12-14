@@ -1,4 +1,4 @@
-use super::{InputOperationId, ResourceKind};
+use super::{InputOperationId, ResourceId, ResourceKind};
 
 #[test]
 fn resource_kind_tags_are_stable_and_unknown_round_trips() {
@@ -40,4 +40,13 @@ fn input_operation_id_rejects_zero_and_redacts_debug() {
     assert_eq!(id.as_bytes(), &[0x5a; 16]);
     assert_eq!(format!("{id:?}"), "InputOperationId(<redacted>)");
     assert!(!format!("{id:?}").contains("5a"));
+}
+
+#[test]
+fn a_pane_link_names_the_pane_and_a_satellite_its_host() {
+    assert_eq!(ResourceId::local(3).pane_link(), "phux://pane/@3");
+    assert_eq!(
+        ResourceId::satellite("box:2222", 7).pane_link(),
+        "phux://pane/box:2222/@7"
+    );
 }

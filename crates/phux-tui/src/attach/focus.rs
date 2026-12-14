@@ -96,6 +96,7 @@ impl FocusHistory {
             sessions: Vec::new(),
             visits: Visits {
                 places: Vec::new(),
+                wheres: Vec::new(),
                 at: 0,
             },
         }
@@ -199,40 +200,60 @@ impl FocusHistory {
 }
 
 /// The panes this client visited, oldest first, and the one it is on. A
-/// pane names its tab and session, so this walks all three. Not persisted.
+/// pane names its tab and session, so this walks all three; a place on
+/// another machine is reached with `switch-host`. Carried across that
+/// hand-off ([`Visits::handoff`]), not persisted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Visits {
     places: Vec<ResourceId>,
+    /// Where each place is, index for index.
+    wheres: Vec<Where>,
     at: usize,
+}
+
+/// The machine and session a visited place is in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Where {
+    /// Its `phux.hosts/v1` row name; `None` for the attached server.
+    host: Option<String>,
+    session: String,
 }
 
 impl Visits {
     /// Most places remembered; the oldest go first.
     const LIMIT: usize = 64;
 
-    /// Record arriving at `pane`. Arriving where the cursor already is (a
-    /// back or forward landing) records nothing; anywhere else drops the
-    /// forward part.
-    pub(super) fn visit(&mut self, pane: ResourceId) {
-        if self.places.get(self.at) == Some(&pane) {
+    /// Record arriving at `pane` in `session`. Arriving where the cursor
+    /// already is (a back or forward landing) records nothing; anywhere else
+    /// drops the forward part.
+    pub(super) fn visit(&mut self, pane: ResourceId, session: &str) {
+        let here = self.wheres.get(self.at).is_some_and(|w| w.host.is_none());
+        if here && self.places.get(self.at) == Some(&pane) {
             return;
         }
         self.places.truncate(self.at + 1);
+        self.wheres.truncate(self.at + 1);
         self.places.push(pane);
+        self.wheres.push(Where {
+            host: None,
+            session: session.to_owned(),
+        });
         if self.places.len() > Self::LIMIT {
             self.places.remove(0);
+            self.wheres.remove(0);
         }
         self.at = self.places.len() - 1;
     }
 
     /// Step back (or forward) to the nearest place `live` still holds,
-    /// skipping the rest, and move the cursor there.
+    /// skipping the rest, and move the cursor there. A place on another
+    /// machine counts as live; [`Self::elsewhere`] names it.
     pub(super) fn step(
         &mut self,
         back: bool,
         live: impl Fn(&ResourceId) -> bool,
     ) -> Option<ResourceId> {
-        let alive = |i: &usize| live(&self.places[*i]);
+        let alive = |i: &usize| self.wheres[*i].host.is_some() || live(&self.places[*i]);
         let found = if back {
             (0..self.at).rev().find(alive)
         } else {
@@ -242,12 +263,70 @@ impl Visits {
         Some(self.places[self.at].clone())
     }
 
+    /// The machine and session of the place the cursor is on, when it is
+    /// on another machine.
+    pub(super) fn elsewhere(&self) -> Option<(&str, &str)> {
+        let place = self.wheres.get(self.at)?;
+        Some((place.host.as_deref()?, &place.session))
+    }
+
+    /// The place the cursor is on, when it is on the attached server.
+    pub(super) fn here(&self) -> Option<&ResourceId> {
+        let local = self.wheres.get(self.at)?.host.is_none();
+        self.places.get(self.at).filter(|_| local)
+    }
+
     /// The places up to the cursor, oldest first: where a closing pane's
-    /// focus goes back to.
+    /// focus goes back to. A place on another machine can share an id with
+    /// one here; it then only prefers that pane.
     pub(super) fn trail(&self) -> &[ResourceId] {
         let end = (self.at + 1).min(self.places.len());
         &self.places[..end]
     }
+
+    /// This history for the `phux attach` a `switch-host` execs
+    /// ([`crate::attach::hosts::VISITS_HANDOFF_ENV`]), naming this machine
+    /// `origin`.
+    pub(super) fn handoff(&self, origin: &str) -> String {
+        let places: Vec<(&str, &str, String)> = (self.wheres.iter().zip(&self.places))
+            .map(|(place, pane)| {
+                let host = place.host.as_deref().unwrap_or(origin);
+                let pane = phux_client::selector::format_terminal_id(pane);
+                (host, place.session.as_str(), pane)
+            })
+            .collect();
+        serde_json::to_string(&(self.at, places)).unwrap_or_default()
+    }
+
+    /// The history a hand-off passed, as seen from `origin`; `None` when it
+    /// does not parse.
+    pub(super) fn from_handoff(text: &str, origin: &str) -> Option<Self> {
+        let (at, carried): (usize, Vec<(String, String, String)>) =
+            serde_json::from_str(text).ok()?;
+        let mut visits = Self::default();
+        for (host, session, pane) in carried.into_iter().take(Self::LIMIT) {
+            visits
+                .places
+                .push(phux_client::selector::parse(&pane).ok()?.explicit_id()?);
+            let host = (host != origin).then_some(host);
+            visits.wheres.push(Where { host, session });
+        }
+        visits.at = at.min(visits.places.len().checked_sub(1)?);
+        Some(visits)
+    }
+}
+
+/// The history a `switch-host` hand-off passed this process, once.
+pub(super) fn take_handed_off() -> Option<Visits> {
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if TAKEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    let origin = crate::attach::hosts::recorded_origin()?;
+    Visits::from_handoff(
+        &std::env::var(crate::attach::hosts::VISITS_HANDOFF_ENV).ok()?,
+        origin.host_name(),
+    )
 }
 
 #[cfg(test)]
@@ -284,17 +363,17 @@ mod tests {
         let (a, b, c, d) = (tid(1), tid(2), tid(3), tid(4));
         let mut visits = Visits::default();
         for pane in [&a, &b, &c] {
-            visits.visit(pane.clone());
+            visits.visit(pane.clone(), "s");
         }
         let any = |_: &ResourceId| true;
 
         assert_eq!(visits.step(true, any), Some(b.clone()));
-        visits.visit(b.clone());
+        visits.visit(b.clone(), "s");
         assert_eq!(visits.step(true, any), Some(a.clone()));
-        visits.visit(a.clone());
+        visits.visit(a.clone(), "s");
         assert_eq!(visits.step(true, any), None, "nothing before A");
         assert_eq!(visits.step(false, any), Some(b.clone()));
-        visits.visit(b.clone());
+        visits.visit(b.clone(), "s");
         assert_eq!(visits.trail(), [a.clone(), b.clone()]);
 
         // B closed: back from C skips it.
@@ -302,10 +381,34 @@ mod tests {
         assert_eq!(visits.step(true, |id| *id != b), Some(a.clone()));
 
         // Somewhere new after going back drops B and C.
-        visits.visit(d.clone());
+        visits.visit(d.clone(), "s");
         assert_eq!(visits.step(false, any), None);
         assert_eq!(visits.trail(), [a.clone(), d]);
         assert_eq!(visits.step(true, any), Some(a));
+    }
+
+    /// A on this machine, `switch-host` to mini and B there: back returns
+    /// to A's machine and lands on A, forward goes to mini again, and each
+    /// hand-off carries the history with every place naming its machine.
+    #[test]
+    fn visits_cross_a_host_switch_both_ways() -> Result<(), &'static str> {
+        let (a, b) = (tid(1), tid(5));
+        let any = |_: &ResourceId| true;
+        let mut here = Visits::default();
+        here.visit(a.clone(), "work");
+
+        let mut mini = Visits::from_handoff(&here.handoff("local"), "mini").ok_or("parses")?;
+        mini.visit(b.clone(), "phall");
+        assert_eq!(mini.step(true, any), Some(a.clone()));
+        assert_eq!(mini.elsewhere(), Some(("local", "work")));
+
+        let mut back = Visits::from_handoff(&mini.handoff("mini"), "local").ok_or("parses")?;
+        assert_eq!((back.here(), back.elsewhere()), (Some(&a), None));
+        back.visit(a, "work");
+        assert_eq!(back.step(false, any), Some(b));
+        assert_eq!(back.elsewhere(), Some(("mini", "phall")));
+        assert_eq!(Visits::from_handoff("not json", "local"), None);
+        Ok(())
     }
 
     /// Each move tells the pane left and the pane reached exactly once; the

@@ -107,7 +107,8 @@ replaced by visible signs so it cannot drive your terminal; `--out` and
 To find which pane printed something, `phux search TEXT` reads every pane
 you may observe, newest match first, and exits 1 when none has it. In the
 terminal client, *Find in all panes…* in the command palette lists the same
-hits; choosing one opens copy mode on it.
+hits; choosing one opens copy mode on it, first opening a linked machine's
+pane here in a tab.
 
 ## Waiting for output
 

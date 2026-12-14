@@ -465,3 +465,31 @@ fn duplicate_permission_reply_is_ignored_while_in_flight() {
         "duplicate permission reply before redraw must not send twice"
     );
 }
+
+#[test]
+fn rechecking_shows_inert_reconnecting_dock_without_admitting_writes() {
+    use std::time::{Duration, Instant};
+
+    let (_, mut rt, lanes) = writing(false);
+    lanes.say(
+        &mut rt,
+        Incoming::StreamDown(WireError::new("GET", "/api/event", WireKind::TimedOut)),
+    );
+    rt.update(|d, _| {
+        let _ = d
+            .features
+            .opencode
+            .live
+            .due(Instant::now() + Duration::from_secs(5));
+    });
+    settle(&mut rt);
+    assert!(
+        !crate::features::opencode::compose::writable(&rt.state, &agent()),
+        "rechecking must not admit writes"
+    );
+    assert!(
+        rt.find("opencode-reconnecting-dock").is_some(),
+        "inert reconnecting dock keeps layout geometry stable while rechecking"
+    );
+    assert!(rt.find("prompt").is_none());
+}

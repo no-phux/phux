@@ -162,6 +162,13 @@ impl ResourceId {
     pub const fn is_local(&self) -> bool {
         matches!(self, Self::Local { .. })
     }
+
+    /// The link that shows this pane in a client: `phux://pane/@3`, or
+    /// `phux://pane/HOST/@3` for a satellite's pane.
+    #[must_use]
+    pub fn pane_link(&self) -> String {
+        format!("phux://pane/{self}")
+    }
 }
 
 impl Default for ResourceId {

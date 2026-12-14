@@ -1,6 +1,8 @@
 //! Connection inbox draining, confirmation tracking, and catalog delivery.
 
+use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use opencode_kit::client::Incoming;
@@ -12,6 +14,30 @@ use super::{Delivery, Live};
 use crate::features::opencode::why::Why;
 
 impl Live {
+    /// Connection-scoped media ref fetcher for `id`, tagged with its
+    /// connection generation so `ViewState::media` installs it once per conn.
+    /// Returns `None` when multiple distinct OpenCode URLs are open at once so
+    /// the shared media store cannot route one pane's ref to another endpoint.
+    pub(in crate::features::opencode) fn media_fetcher(
+        &self,
+        id: &ResourceId,
+    ) -> Option<(u64, session_view::images::Fetch)> {
+        let urls: HashSet<&str> = self
+            .panes
+            .values()
+            .filter_map(|pane| match &pane.reach {
+                super::Reach::Open { url } => Some(url.as_str()),
+                _ => None,
+            })
+            .collect();
+        if urls.len() != 1 {
+            return None;
+        }
+        let url = self.url(id)?;
+        let conn = self.conns.get(url)?;
+        Some((conn.generation, conn.media_fetcher()?))
+    }
+
     /// Read the pickers' catalog for `directory` on pane `id`'s connection,
     /// unless a read is under way. True when one is under way now.
     pub(in crate::features::opencode) fn read_catalog(
@@ -27,14 +53,14 @@ impl Live {
             .is_some_and(|conn| conn.read_catalog(directory))
     }
 
-    /// The catalogs that landed since the last look, each with the URL of
-    /// the connection that read it.
-    pub(in crate::features::opencode) fn catalogs(&mut self) -> Vec<(String, Catalog)> {
+    /// The catalogs that landed since the last look, each with the URL and
+    /// generation of the connection that read it.
+    pub(in crate::features::opencode) fn catalogs(&mut self) -> Vec<(String, u64, Catalog)> {
         let mut landed = Vec::new();
         for (url, conn) in &mut self.conns {
             while let Ok(catalog) = conn.catalogs.1.try_recv() {
                 conn.reading.remove(&catalog.directory);
-                landed.push((url.clone(), catalog));
+                landed.push((url.clone(), conn.generation, catalog));
             }
         }
         landed
@@ -50,6 +76,9 @@ impl Live {
         let mut confirmed_urls = Vec::new();
         let mut confirmed_sessions = Vec::new();
         for (url, conn) in &mut self.conns {
+            if conn.auth_rejected.swap(false, Ordering::AcqRel) {
+                stops.push((url.clone(), conn.generation, Stop::Conn, Why::Rejected));
+            }
             while let Ok(m) = conn.inbox.try_recv() {
                 match conn.hear(&m, now) {
                     Heard::Drop => continue,
@@ -113,6 +142,73 @@ impl Live {
         for id in ids {
             self.stop(&id, why.clone(), now);
         }
+    }
+
+    /// Where a test answers the catalog reads on the connection to `url`,
+    /// and the directories asked for so far.
+    #[cfg(test)]
+    pub(in crate::features::opencode) fn catalog_lane(
+        &self,
+        url: &str,
+    ) -> (std::sync::mpsc::Sender<Catalog>, Vec<String>) {
+        let conn = self.conns.get(url).expect("a connection");
+        (
+            conn.catalogs.0.clone(),
+            conn.reading.iter().cloned().collect(),
+        )
+    }
+
+    /// Open pane `id` on a connection to `url` whose lanes the test holds:
+    /// what the window writes, and what OpenCode says.
+    #[cfg(test)]
+    pub(in crate::features::opencode) fn plug(
+        &mut self,
+        id: &ResourceId,
+        url: &str,
+    ) -> (
+        std::sync::mpsc::Receiver<opencode_kit::client::Write>,
+        std::sync::mpsc::Sender<Incoming>,
+    ) {
+        let (_, writes, said) = self.plug_with_reqs(id, url);
+        (writes, said)
+    }
+
+    #[cfg(test)]
+    pub(in crate::features::opencode) fn plug_with_reqs(
+        &mut self,
+        id: &ResourceId,
+        url: &str,
+    ) -> (
+        std::sync::mpsc::Receiver<opencode_kit::client::Request>,
+        std::sync::mpsc::Receiver<opencode_kit::client::Write>,
+        std::sync::mpsc::Sender<Incoming>,
+    ) {
+        let pane = self.panes.get_mut(id).expect("a shown pane");
+        let native = pane.native.clone();
+        pane.reach = super::Reach::Open {
+            url: url.to_owned(),
+        };
+        self.ever_authorized.insert((id.clone(), native.clone()));
+        let sessions = HashSet::from([native]);
+        self.next_conn += 1;
+        let (conn, reqs, writes, said) = super::conn::plugged_with_reqs(self.next_conn, sessions);
+        self.conns.insert(url.to_owned(), conn);
+        (reqs, writes, said)
+    }
+
+    /// Whether any connection, and so any credential, is held.
+    #[cfg(test)]
+    pub(in crate::features::opencode) fn holds_credential(&self) -> bool {
+        !self.conns.is_empty()
+    }
+
+    /// Count and drain any raw queued answers sitting in per-pane answer channels.
+    #[cfg(test)]
+    pub(in crate::features::opencode) fn drain_queued_answers(&self) -> usize {
+        self.asks
+            .values()
+            .map(|(_, _, rx)| rx.try_iter().count())
+            .sum()
     }
 }
 

@@ -41,6 +41,11 @@ pub(crate) struct ServeConfig {
     dir: PathBuf,
     quic: Option<SocketAddr>,
     ws: Option<SocketAddr>,
+    /// WebTransport (HTTP/3), which only the browser participant dials.
+    wt: Option<SocketAddr>,
+    /// The loopback posture `phux server` keeps on localhost: no bearer on
+    /// any listener and a plaintext WebSocket (`ws://`). QUIC keeps TLS.
+    loopback: bool,
     /// An in-process relay to listen on, and a connector holding [`ROUTE`].
     relay: Option<SocketAddr>,
     rate: u32,
@@ -55,8 +60,14 @@ pub(crate) struct Announce {
     pub(crate) socket: PathBuf,
     pub(crate) quic: Option<SocketAddr>,
     pub(crate) ws: Option<SocketAddr>,
+    /// The loopback posture: no listener takes the bearer, and `ws` is
+    /// plaintext `ws://`.
+    #[serde(default)]
+    pub(crate) loopback: bool,
+    pub(crate) wt: Option<SocketAddr>,
     pub(crate) relay: Option<RelayRoute>,
-    /// Hex bearer every remote route (QUIC, `wss://`, relay) requires.
+    /// Hex bearer every remote route (QUIC, `wss://`, WebTransport, relay)
+    /// requires.
     pub(crate) token: Option<String>,
     /// SHA-256 of the server's self-signed leaf.
     pub(crate) pin: String,
@@ -75,15 +86,24 @@ pub(crate) fn parse(args: &[String]) -> Result<ServeConfig, String> {
         dir: PathBuf::new(),
         quic: None,
         ws: None,
+        wt: None,
+        loopback: false,
         relay: None,
         rate: 200,
         parent_stdin: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--parent-stdin" {
-            cfg.parent_stdin = true;
-            continue;
+        match flag.as_str() {
+            "--parent-stdin" => {
+                cfg.parent_stdin = true;
+                continue;
+            }
+            "--loopback-posture" => {
+                cfg.loopback = true;
+                continue;
+            }
+            _ => {}
         }
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
         let addr = || value.parse().map_err(|e| format!("{flag}: {e}"));
@@ -91,6 +111,7 @@ pub(crate) fn parse(args: &[String]) -> Result<ServeConfig, String> {
             "--dir" => cfg.dir = PathBuf::from(value),
             "--quic" => cfg.quic = Some(addr()?),
             "--ws" => cfg.ws = Some(addr()?),
+            "--wt" => cfg.wt = Some(addr()?),
             "--relay" => cfg.relay = Some(addr()?),
             "--rate" => cfg.rate = value.parse().map_err(|_| "--rate wants a number")?,
             other => return Err(format!("unknown serve flag {other:?}")),
@@ -144,8 +165,9 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
             tls_key: Some(key),
             ws_tokens: Some(tokens),
             // TLS and the bearer on every listener, loopback included: the
-            // routable posture, dialed locally.
-            ws_secure: true,
+            // routable posture, dialed locally. `--loopback-posture` keeps
+            // the one `phux server` has on localhost: no bearer, `ws://`.
+            ws_secure: !cfg.loopback,
             no_auto_listen: true,
             ..ServerEnv::default()
         },
@@ -165,6 +187,9 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
     if let Some(addr) = cfg.ws {
         server = server.listen_ws(addr);
     }
+    if let Some(addr) = cfg.wt {
+        server = server.listen_webtransport(addr);
+    }
     let _log = phux_server::telemetry::init().map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -181,10 +206,18 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
         None => (None, None),
     };
     let parent_stdin = cfg.parent_stdin;
+    let loopback = cfg.loopback;
     let announce_dir = dir;
     tokio::task::LocalSet::new().block_on(&runtime, async move {
         tokio::task::spawn_local(async move {
-            let done = announce(rx, &warm, socket, relay, Some(token), pin, &announce_dir).await;
+            let routes = Routes {
+                socket,
+                relay,
+                token: Some(token),
+                pin,
+                loopback,
+            };
+            let done = announce(rx, &warm, routes, &announce_dir).await;
             if let Err(error) = done {
                 eprintln!("release-soak serve: {error}");
                 std::process::exit(1);
@@ -312,13 +345,19 @@ pub(crate) fn producer(rate: u32, warm: &Path) -> LaunchCommand {
     cmd
 }
 
-async fn announce(
-    listeners: tokio::sync::oneshot::Receiver<RemoteListenersReport>,
-    warm: &Path,
+/// What [`announce`] reports beside the bound listeners.
+struct Routes {
     socket: PathBuf,
     relay: Option<RelayRoute>,
     token: Option<String>,
     pin: String,
+    loopback: bool,
+}
+
+async fn announce(
+    listeners: tokio::sync::oneshot::Receiver<RemoteListenersReport>,
+    warm: &Path,
+    routes: Routes,
     dir: &Path,
 ) -> Result<(), String> {
     let report = listeners.await.map_err(|_| "server never bound")?;
@@ -333,9 +372,10 @@ async fn announce(
             .map(Some)
             .ok_or_else(|| format!("{transport} listener did not bind: {slot:?}"))
     };
-    let (quic, ws) = (
+    let (quic, ws, wt) = (
         bound(RemoteListenerTransport::Quic)?,
         bound(RemoteListenerTransport::Wss)?,
+        bound(RemoteListenerTransport::Wt)?,
     );
     let started = Instant::now();
     while !warm.exists() {
@@ -346,12 +386,14 @@ async fn announce(
     }
     let line = serde_json::to_string(&Announce {
         pid: std::process::id(),
-        socket,
+        socket: routes.socket,
         quic,
         ws,
-        relay,
-        token,
-        pin,
+        loopback: routes.loopback,
+        wt,
+        relay: routes.relay,
+        token: routes.token,
+        pin: routes.pin,
     })
     .map_err(|e| e.to_string())?;
     fs::write(dir.join("announce.json"), &line).map_err(|e| e.to_string())?;
@@ -413,9 +455,15 @@ impl Drop for ServerChild {
     }
 }
 
-/// Start `serve` in `dir` with loopback QUIC, `wss://` and relay routes,
-/// and wait for its announce line.
-pub(crate) fn spawn_local(dir: &Path, rate: u32, stderr_log: &Path) -> Result<ServerChild, String> {
+/// Start `serve` in `dir` with loopback QUIC, `wss://`, WebTransport and
+/// relay routes (in the loopback posture when `loopback`), and wait for its
+/// announce line.
+pub(crate) fn spawn_local(
+    dir: &Path,
+    rate: u32,
+    loopback: bool,
+    stderr_log: &Path,
+) -> Result<ServerChild, String> {
     refuse_production_socket(&dir.join("phux.sock"))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let stderr = File::create(stderr_log).map_err(|e| e.to_string())?;
@@ -428,11 +476,14 @@ pub(crate) fn spawn_local(dir: &Path, rate: u32, stderr_log: &Path) -> Result<Se
             "127.0.0.1:0",
             "--ws",
             "127.0.0.1:0",
+            "--wt",
+            "127.0.0.1:0",
             "--relay",
             "127.0.0.1:0",
             "--parent-stdin",
         ])
         .args(["--rate", &rate.to_string()])
+        .args(loopback.then_some("--loopback-posture"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(stderr)

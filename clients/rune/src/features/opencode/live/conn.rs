@@ -70,9 +70,12 @@ pub(super) struct Conn {
     /// reaches, with its credential. `None` for a test's plugged lanes.
     server: Option<Server>,
     wake: Waker,
-    /// Set on drop so detached catalog workers stop before issuing more
+    /// Set on drop so detached catalog/media workers stop before issuing more
     /// authenticated requests.
     cancelled: Arc<AtomicBool>,
+    /// Set by catalog or media workers on HTTP 401/403 so `Live::drain`
+    /// retires this connection with `Why::Rejected`.
+    pub(super) auth_rejected: Arc<AtomicBool>,
     /// Catalogs read, as they land.
     pub(super) catalogs: (Sender<Catalog>, Receiver<Catalog>),
     /// The directories whose catalog is being read.
@@ -110,6 +113,7 @@ impl Conn {
                 self.catalogs.0.clone(),
                 self.wake.clone(),
                 Arc::clone(&self.cancelled),
+                Arc::clone(&self.auth_rejected),
             ),
             // A test's lanes: the test answers.
             None => true,
@@ -118,6 +122,27 @@ impl Conn {
             self.reading.insert(directory.to_owned());
         }
         started
+    }
+
+    /// Authenticated, cancellation-aware `media:` ref fetcher backed by this
+    /// connection's OpenCode server. Flags `auth_rejected` on HTTP 401/403.
+    pub(super) fn media_fetcher(&self) -> Option<session_view::images::Fetch> {
+        let server = self.server.clone()?;
+        let cancelled = Arc::clone(&self.cancelled);
+        let auth_rejected = Arc::clone(&self.auth_rejected);
+        let wake = self.wake.clone();
+        Some(Arc::new(move |hash: &str| {
+            if cancelled.load(Ordering::Relaxed) {
+                return Err("connection closed".to_owned());
+            }
+            server.media(hash).map_err(|error| {
+                if matches!(error.status(), Some(401 | 403)) {
+                    auth_rejected.store(true, Ordering::Release);
+                    wake();
+                }
+                error.to_string()
+            })
+        }))
     }
 
     pub(super) fn ask(&mut self, id: &str) {
@@ -330,6 +355,7 @@ pub(super) fn open(
         server: Some(server),
         wake: waker.clone(),
         cancelled: Arc::new(AtomicBool::new(false)),
+        auth_rejected: Arc::new(AtomicBool::new(false)),
         catalogs: channel(),
         reading: HashSet::new(),
     }
@@ -367,6 +393,7 @@ pub(super) fn plugged_with_reqs(
         server: None,
         wake: Arc::new(|| {}),
         cancelled: Arc::new(AtomicBool::new(false)),
+        auth_rejected: Arc::new(AtomicBool::new(false)),
         catalogs: channel(),
         reading: HashSet::new(),
     };

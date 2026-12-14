@@ -80,7 +80,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `find-in-panes` | Pane | `text?` (bare opens an interactive prompt) | Find text in every pane's screen and history, then go to a match in copy mode |
 | `find-jump` | — | `resource` (`@N`); `text`; `nth?` (which match, counting from the newest); `session?` (the pane's session, when it is not this one) | Go to a pane and open copy mode on a match of its text |
 | `return-from-attention` | Pane |  | Return to where attention navigation started |
-| `navigate-back` | Pane |  | Go back to the pane, tab or session visited before this one |
+| `navigate-back` | Pane |  | Go back to the pane, tab, session or machine visited before this one |
 | `navigate-forward` | Pane |  | Go forward again after navigating back |
 | `switch-session` | — | `name`; `tab?` (tab index to select after the switch; `window?` also works); `pane?` (pane number to focus in that tab, counted depth-first); `host?` (a satellite of this hub: opens that session's active pane here through the relay instead of re-attaching) | Re-attach this client to another session |
 | `switch-host` | — | `host` (a registered host name, or `local` for this machine); `name` (the session there) | Re-attach this terminal to a session on another machine |
@@ -90,7 +90,10 @@ The **Palette** column is the command-palette section the action is offered unde
 | `sync-panes` | Pane |  | Send what you type to every pane in the tab, until run again |
 | `restore-sessions` | Session |  | Relaunch the panes a server restart ended, resuming their agents |
 | `url-picker` | Pane |  | List the links in the focused pane and copy the one you choose |
+| `copy-pane-id` | Pane |  | Copy the focused pane's id (`@N`, or `HOST/@N` on a linked machine) |
+| `copy-pane-link` | Pane |  | Copy the focused pane's `phux://pane/...` link |
 | `copy-text` | — | `text` | Copy the given text to the clipboard |
+| `answer-pick` | — | `resource` (the pane), `id` (the pick's ask id), `text?` (omitted cancels) | Answer a `phux pick` in a pane: type the choice and Enter, or Escape |
 | `popup` | Pane | `command?` (bare opens an interactive prompt); `cwd?` | Run a command in a floating pane that closes when it succeeds |
 | `last-session` | Session |  | Switch back to the previous session |
 | `next-session` | Session |  | Switch to the next session by name |
@@ -121,6 +124,7 @@ Why the dash rows have no palette entry:
 - `scroll-half-page-down` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-top` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-bottom` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
+- `answer-pick` — it is what a row of the `phux pick` picker does.
 - `copy-text` — it is what a row of the link picker does; on its own it has no text to copy.
 - `command-palette` — it is an entry alias for the finder, so listing it inside the finder would recurse.
 - `show-help` — it is an entry alias for the same finder as `command-palette`, so listing it would duplicate that surface.

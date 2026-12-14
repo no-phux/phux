@@ -26,9 +26,11 @@
 //! `--with-rune BIN` (and `--with-rune-phone`) and `--with-browser` add
 //! rendering clients: a headless Phux Rune window and headless Chrome
 //! running the web client, judged by what they show (`participant.rs`).
+//! The browser attaches over WebTransport, the only client that speaks it.
 //!
-//! Not covered: plaintext `ws://` (the server has one WebSocket listener),
-//! WebTransport, and previous-release peers.
+//! `--loopback-posture` runs the server as `phux server` runs on localhost:
+//! no bearer on any listener, and plaintext `ws://` in place of `wss://`
+//! (the browser then attaches over `ws://`).
 
 #![allow(
     clippy::print_stdout,
@@ -70,6 +72,8 @@ pub(crate) struct RunConfig {
     pub(crate) rune_phone: bool,
     /// Headless Chrome running the web client.
     pub(crate) browser: bool,
+    /// The local server's WebSocket is plaintext loopback `ws://`.
+    pub(crate) loopback: bool,
 }
 
 /// An external `release_soak serve` reached over QUIC.
@@ -141,8 +145,9 @@ usage: release_soak [--duration 24h] [--clients 8] [--rate 200] [--stall D]
                     [--reconnect-every D] [--sample-every 10s] [--artifacts DIR]
                     [--resync-limit 15s] [--rss-growth-pct 50]
                     [--connect quic://HOST:PORT --token HEX [--pin SHA256]]
-                    [--with-rune BIN [--with-rune-phone]] [--with-browser]
-       release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--relay ADDR] [--rate 200]
+                    [--with-rune BIN [--with-rune-phone]] [--with-browser] [--loopback-posture]
+       release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--wt ADDR] [--relay ADDR]
+                          [--loopback-posture] [--rate 200]
 durations: 1500ms, 60s, 90m, 24h, or bare seconds";
 
 /// Native history cuts one pane holds at once (`MAX_NATIVE_HISTORY_CLIENTS`).
@@ -156,23 +161,22 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
     let mut sample_every = Duration::from_secs(10);
     let (mut connect, mut token, mut pin) = (None, None, None);
     let mut limits = Limits::default();
-    let (mut rune, mut rune_phone, mut browser) = (None, false, false);
+    let (mut rune, mut rune_phone, mut browser, mut loopback) = (None, false, false, false);
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        match flag.as_str() {
+        let switch = match flag.as_str() {
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
             }
-            "--with-rune-phone" => {
-                rune_phone = true;
-                continue;
-            }
-            "--with-browser" => {
-                browser = true;
-                continue;
-            }
-            _ => {}
+            "--with-rune-phone" => Some(&mut rune_phone),
+            "--with-browser" => Some(&mut browser),
+            "--loopback-posture" => Some(&mut loopback),
+            _ => None,
+        };
+        if let Some(on) = switch {
+            *on = true;
+            continue;
         }
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
@@ -200,7 +204,7 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
         clients,
         rune.as_deref(),
         rune_phone,
-        browser,
+        rune.is_some() || browser || loopback,
         connect.is_some(),
     )?;
     if rate == 0 || sample_every.is_zero() || duration.is_zero() {
@@ -251,6 +255,7 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
         rune,
         rune_phone,
         browser,
+        loopback,
     })
 }
 
@@ -262,14 +267,16 @@ fn wire_clients(
     clients: Option<usize>,
     rune: Option<&Path>,
     rune_phone: bool,
-    browser: bool,
+    needs_local: bool,
     remote: bool,
 ) -> Result<usize, String> {
     if rune_phone && rune.is_none() {
         return Err("--with-rune-phone needs --with-rune BIN".to_owned());
     }
-    if remote && (rune.is_some() || browser) {
-        return Err("--with-rune and --with-browser need the local server".to_owned());
+    if remote && needs_local {
+        return Err(
+            "--with-rune, --with-browser and --loopback-posture need the local server".to_owned(),
+        );
     }
     let clients = clients.unwrap_or(NATIVE_VIEWERS);
     if clients < 2 {
