@@ -237,15 +237,36 @@ runs:
           grep -Fq "test $filter ... ok" "$evidence/adapter.log"
           grep -Eq '^test result: ok\. 1 passed; 0 failed;' "$evidence/adapter.log"
         fi
+    # CreateArtifact can fail before sending any bytes (ENOTFOUND). Retry
+    # each transfer once, never replacing an existing artifact. Only the
+    # evidence upload runs after a failed qualification.
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      id: evidence
       if: always() && inputs.qualify == 'true'
+      continue-on-error: true
       with:
         name: qualification-${{ inputs.name }}
         path: ${{ runner.temp }}/qualification
         if-no-files-found: warn
         retention-days: 14
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always() && inputs.qualify == 'true' && steps.evidence.outcome == 'failure'
+      with:
+        name: qualification-${{ inputs.name }}
+        path: ${{ runner.temp }}/qualification
+        if-no-files-found: error
+        retention-days: 14
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      id: archive
       if: inputs.qualify == 'true'
+      continue-on-error: true
+      with:
+        name: rune-${{ inputs.name }}
+        path: ${{ runner.temp }}/dist/*
+        if-no-files-found: error
+        retention-days: 14
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: inputs.qualify == 'true' && steps.archive.outcome == 'failure'
       with:
         name: rune-${{ inputs.name }}
         path: ${{ runner.temp }}/dist/*
