@@ -32,7 +32,7 @@ const CLOCK_NOTE: &str = "receipt_wait.elapsed_monotonic_ms is host monotonic; u
 
 /// The exact journey step names, the only accepted stage text: the direct
 /// journey, the in-app launch/resume pass, and the relaunched reconnect pass.
-const STAGES: [&str; 29] = [
+const STAGES: [&str; 30] = [
     "sessions",
     "prompt",
     "send",
@@ -43,6 +43,7 @@ const STAGES: [&str; 29] = [
     "questionSubmit",
     "stopSend",
     "stopWait",
+    "stopSettling",
     "launch",
     "launchBack",
     "launchPress",

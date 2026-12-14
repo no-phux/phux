@@ -13,7 +13,7 @@ final class RuneElement {
 
 enum Step: String {
     case sessions, prompt, send, reply, questionSend, questionAwait, questionPick
-    case questionSubmit, stopSend, stopWait, launch, done
+    case questionSubmit, stopSend, stopWait, stopSettling, launch, done
 }
 
 @MainActor

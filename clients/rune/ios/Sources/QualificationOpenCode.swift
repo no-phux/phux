@@ -12,7 +12,7 @@ import UIKit
 final class QualificationOpenCode {
     private enum Step: String {
         case sessions, prompt, send, reply, questionSend, questionAwait, questionPick
-        case questionSubmit, stopSend, stopWait, launch, done
+        case questionSubmit, stopSend, stopWait, stopSettling, launch, done
     }
     private static let fieldLabel = "OpenCode prompt"
     private static let stopPrompt = "HOLD_STREAM_FOR_STOP-RUNE-IOS-20261210"
@@ -184,7 +184,7 @@ final class QualificationOpenCode {
         case .stopWait:
             // Stop can appear optimistically before the model has even
             // received this turn. Wait for its actual visible first chunk.
-            guard let firstSend, seesReply(surface, Self.streamMarker),
+            guard let firstSend, onOriginalTimeline(surface), seesReply(surface, Self.streamMarker),
                   press(surface, "opencode-phone-stop") else { return }
             let receipt: [String: Any] = [
                 "schema": 1,
@@ -209,7 +209,15 @@ final class QualificationOpenCode {
                 "input": "UIKit insertText into the labelled OpenCode prompt",
             ]
             directReceipt = receipt
+            enter(.stopSettling)
+        case .stopSettling:
+            // A queued Stop is not an idle conversation. Stay on the original
+            // live composer until the busy-only control is gone, even disabled.
+            guard onOriginalTimeline(surface), seesReply(surface, "Live"),
+                  element(surface, "opencode-phone-send") != nil,
+                  element(surface, "opencode-phone-stop") == nil else { return }
             enter(.launch)
+            fallthrough
         case .launch:
             guard let direct = directReceipt,
                   let launch = try launchJourney.observe(surface: surface) else { return }
