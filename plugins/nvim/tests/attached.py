@@ -164,19 +164,17 @@ class Proof:
             # Compare actual Neovim text-grid + local statusline against the
             # effective terminal screen; it need not be independent per viewer.
             win = next(w for w in wins if w["name"] == name)
-            text = self.phux("snapshot", pane).splitlines()
-            dims = text[-1]
-            print("grid", name, {k: win[k] for k in ["width", "height"]}, "terminal", dims)
             assert win["status"], win
             screen = frame.get("screen", frame)
             cols = screen.get("cols", screen.get("width"))
             rows = screen.get("rows", screen.get("height"))
             assert cols is not None and rows is not None, frame
+            print("grid", name, {k: win[k] for k in ["width", "height"]}, "terminal", cols, rows)
             assert win["width"] == cols, (win, frame)
             # Pane helper reserves one command/message row; statusline is in
             # the remaining window rectangle.
             assert win["height"] + 2 == rows, (win, frame)
-            assert name in text[rows - 1], (name, text)
+            assert name in screen["lines"][rows - 2], (name, screen["lines"])
         print("ok   actual Neovim grid and statusline dimensions match terminal sizes")
 
     def run(self):
@@ -190,7 +188,8 @@ class Proof:
         first = self.live()[0]
         # As e2e.sh does: type only once the pane's shell prompts, or the
         # command can reach it before it reads input.
-        self.wait(lambda: re.search(r"[#$%>] ", self.phux("snapshot", first)), "the pane's shell is ready")
+        self.wait(lambda: re.search(r"[#$%>] *$", self.phux("snapshot", first), re.MULTILINE),
+                  "the pane's shell is ready")
         self.key(a, b"\r", .4)
         self.key(a, f"cd '{self.work}' && '{BIN}' --clean --cmd 'set splitright splitbelow' --listen '{self.nvim}' a.txt\r".encode())
         self.wait(lambda: "alpha" in self.phux("snapshot", first), "clean Neovim through real client A")
