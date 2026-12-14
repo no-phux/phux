@@ -9,15 +9,17 @@ The `phux` MCP server from this plugin is the tool catalog. When
 `PHUX_TERMINAL_ID` is set, that pane hosts you. Never send input to it.
 
 1. Run `phux agent list --json` and `phux ls --json` for exact selectors.
-2. Read with `phux snapshot --json @N` before acting; `--since-agent` reads
-   only what an agent's pane printed after it started. Never repeat a
-   credential you see on screen.
+2. Before acting on an agent pane, use `phux snapshot --json --since-agent @N`
+   to exclude output from before the agent started. If the server is too old
+   or has no agent record, ask the agent for a summary instead of silently
+   widening the read. Use `phux snapshot --json @N` only when the earlier
+   output is safe to see. Never repeat a credential you see on screen.
 3. Act with `phux run --json --timeout SECS @N "COMMAND"`. Use `send-keys`
    for interactive keys and `paste` for multiline text. Put flags before
    the target.
 4. Bound observation with `--timeout`: `wait`, `watch`, `agent wait`, or
    `resource wait`. A quiet pane is not proof that the command finished.
-5. Snapshot again.
+5. Snapshot again with the same scope.
 
 `phux --skill=quick` prints the same guide from the installed binary. Trust
 that copy when it disagrees with this file.
