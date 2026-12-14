@@ -192,7 +192,7 @@ jobs:
           exit $status
 
   # The simulator bundle, driver tests, bridge checks, and same-source CLI.
-  # The four simulator qualification lanes run in parallel in `ios-qualify`
+  # The four simulator qualification lanes run in pairs in `ios-qualify`
   # below, reusing this prebuilt bundle with zero recompilation. The unsigned
   # aarch64 device bundle is the parallel `ios-device` sibling below; all three
   # are required whenever iOS is selected.
@@ -296,9 +296,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Four parallel simulator qualification journeys over the prebuilt bundle
-  # (zero Rust compilation). A transient flake in one shard can be retried
-  # without rebuilding or re-running the other three journeys.
+  # Keep all four journeys isolated, but bound simultaneous cold simulator
+  # starts in the five-slot Mac pool. Desktop and device builds share it.
   ios-qualify:
     name: ios-qualify (${{ matrix.lane }})
     needs: ios-native
@@ -307,6 +306,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - lane: quic
