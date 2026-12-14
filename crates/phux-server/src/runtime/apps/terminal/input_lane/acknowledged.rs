@@ -255,7 +255,7 @@ enum WaiterMessage {
 /// The lane thread's channel to the completion waiter.
 #[derive(Clone, Debug)]
 pub(super) struct CompletionWaiterHandle {
-    tx: std::sync::mpsc::Sender<WaiterMessage>,
+    tx: std::sync::mpsc::Sender<(Instant, WaiterMessage)>,
 }
 
 impl CompletionWaiterHandle {
@@ -268,8 +268,8 @@ impl CompletionWaiterHandle {
     /// Returns the operation if the waiter thread is gone (shutdown).
     pub(super) fn register(&self, pending: PendingCompletion) -> Result<(), PendingCompletion> {
         self.tx
-            .send(WaiterMessage::Registered(Box::new(pending)))
-            .map_err(|err| match err.0 {
+            .send((Instant::now(), WaiterMessage::Registered(Box::new(pending))))
+            .map_err(|std::sync::mpsc::SendError((_, message))| match message {
                 WaiterMessage::Registered(pending) => *pending,
                 _ => unreachable!("only a Registered message is sent here"),
             })
@@ -280,7 +280,7 @@ impl CompletionWaiterHandle {
     pub(super) fn sink(&self, ticket: CompletionTicket) -> WriteCompletionSink {
         let tx = self.tx.clone();
         WriteCompletionSink::new(move |outcome| {
-            let _ = tx.send(WaiterMessage::Completed { ticket, outcome });
+            let _ = tx.send((Instant::now(), WaiterMessage::Completed { ticket, outcome }));
         })
     }
 
@@ -290,7 +290,9 @@ impl CompletionWaiterHandle {
     /// dropped: the sink's drop reports `Failed`, and whichever message
     /// reaches the waiter first wins.
     pub(super) fn abandon(&self, ticket: CompletionTicket, result: CommandResult) {
-        let _ = self.tx.send(WaiterMessage::Abandoned { ticket, result });
+        let _ = self
+            .tx
+            .send((Instant::now(), WaiterMessage::Abandoned { ticket, result }));
     }
 }
 
@@ -328,7 +330,10 @@ impl Drop for CompletionWaiter {
         // Every outstanding sink also holds a sender, and a sink can outlive
         // the server on a pane writer thread, so channel closure is not a
         // reliable stop signal. Say so explicitly instead.
-        let _ = self.handle.tx.send(WaiterMessage::Shutdown);
+        let _ = self
+            .handle
+            .tx
+            .send((Instant::now(), WaiterMessage::Shutdown));
         if let Some(join) = self.join.take()
             && let Err(err) = join.join()
         {
@@ -410,7 +415,10 @@ impl PendingSet {
     }
 }
 
-fn run_waiter(rx: &std::sync::mpsc::Receiver<WaiterMessage>, cache: &SharedOperationCache) {
+fn run_waiter(
+    rx: &std::sync::mpsc::Receiver<(Instant, WaiterMessage)>,
+    cache: &SharedOperationCache,
+) {
     let mut pending = PendingSet::default();
     loop {
         // Park until the next event, or until the earliest deadline expires.
@@ -429,13 +437,17 @@ fn run_waiter(rx: &std::sync::mpsc::Receiver<WaiterMessage>, cache: &SharedOpera
                 Err(_) => break,
             },
         };
-        for expired in pending.take_expired(Instant::now()) {
+        // A descheduled waiter can wake after the deadline with a timely
+        // receipt already queued, even behind another registration. Advance
+        // expiry with each queued event, using the current instant on timeout.
+        let cutoff = message.as_ref().map_or_else(Instant::now, |(at, _)| *at);
+        for expired in pending.take_expired(cutoff) {
             // Bounded wait expired after handoff: the batch may still land
             // later, so the result is unknown rather than failed, and it is
             // cached as final because a same-id retry must not write again.
             expired.finalize(cache, delivery_unknown());
         }
-        match message {
+        match message.map(|(_, event)| event) {
             None => {}
             Some(WaiterMessage::Shutdown) => break,
             Some(WaiterMessage::Registered(registered)) => pending.insert(*registered),
