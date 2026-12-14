@@ -41,9 +41,9 @@ pub(super) fn handle_agent_event<W: crate::attach::RenderSink>(
         } => fold_terminal_control(ctx, &terminal, lifecycle, input_holder, exit_status),
         FrameKind::Event {
             terminal: Some(terminal),
-            event: AgentEvent::Asked { .. },
+            event: event @ AgentEvent::Asked { .. },
             ..
-        } => fold_agent_ask(ctx, terminal),
+        } => fold_agent_ask(ctx, terminal, event),
         FrameKind::Event {
             terminal: Some(terminal),
             event: AgentEvent::CwdChanged { cwd },
@@ -275,6 +275,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
 fn fold_agent_ask<W: crate::attach::RenderSink>(
     ctx: &mut FrameCtx<'_, W>,
     terminal: ResourceId,
+    event: AgentEvent,
 ) -> FrameOutcome {
     let local = window_holding_pane(ctx.workspace, &terminal).is_some();
     let Some(slot) = ctx.panes.get_mut(&terminal) else {
@@ -286,6 +287,20 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
     // Asks are coalesced server-side; keep early local asks until the layout
     // arrives and forward peers to the foreign cache.
     let changed = slot.raise_attention();
+    if let AgentEvent::Asked {
+        id,
+        question,
+        suggestions,
+        ..
+    } = event
+    {
+        slot.ask = Some(phux_client_core::ask::AskMarker {
+            id,
+            question,
+            suggestions,
+        })
+        .filter(|ask| !ask.question.trim().is_empty());
+    }
     FrameOutcome {
         chrome_dirty: local && changed,
         foreign_attention: (!local).then_some(terminal),

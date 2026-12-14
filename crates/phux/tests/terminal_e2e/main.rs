@@ -17,6 +17,7 @@ mod paired;
 #[path = "../common/runner.rs"]
 mod runner;
 
+mod ask_e2e;
 mod attach_roles_e2e;
 mod clipboard_e2e;
 mod cursor_color_e2e;

@@ -93,6 +93,17 @@ pub(in crate::attach) struct ActionEffects {
     /// Rows to scroll the focused pane's history, as the wheel does
     /// (negative is up); the dispatcher applies it with its pane slots.
     pub(in crate::attach) scroll_viewport: Option<isize>,
+    /// An `answer-ask`: the dispatcher types it and withdraws the question.
+    pub(in crate::attach) answer_ask: Option<AskReply>,
+}
+
+/// The answer to a pane's question: `text` to type, or `None` to only
+/// withdraw question `id`.
+#[derive(Debug)]
+pub(in crate::attach) struct AskReply {
+    pub(in crate::attach) pane: ResourceId,
+    pub(in crate::attach) id: String,
+    pub(in crate::attach) text: Option<String>,
 }
 
 /// Exact move selected by the fuzzy destination picker.

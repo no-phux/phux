@@ -142,14 +142,21 @@ fn apply_occupant<W: crate::attach::RenderSink>(
     terminal: &ResourceId,
     value: Option<&[u8]>,
 ) -> FrameOutcome {
-    let (foreground, icon, background) = value
-        .and_then(parse_pane_occupant)
-        .map_or((None, None, false), |record| {
-            (Some(record.foreground), record.icon, record.background)
-        });
+    let (foreground, icon, background, shell) =
+        value
+            .and_then(parse_pane_occupant)
+            .map_or((None, None, false, false), |record| {
+                (
+                    Some(record.foreground),
+                    record.icon,
+                    record.background,
+                    record.is_pane_shell,
+                )
+            });
     let Some(slot) = ctx.panes.get_mut(terminal) else {
         return FrameOutcome::default();
     };
+    slot.shell_foreground = shell;
     let changed =
         slot.foreground != foreground || slot.program_icon != icon || slot.background != background;
     slot.foreground = foreground;
@@ -231,6 +238,7 @@ fn apply_asked_flag<W: crate::attach::RenderSink>(
             if asked {
                 slot.raise_attention()
             } else {
+                slot.ask = None;
                 std::mem::take(&mut slot.attention)
             }
         });

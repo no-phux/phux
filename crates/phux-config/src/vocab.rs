@@ -21,6 +21,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "go-to-directory",
     "find-path",
     "insert-path",
+    "answer-ask",
     "close-tab",
     "kill-session",
     "delete-empty-session",

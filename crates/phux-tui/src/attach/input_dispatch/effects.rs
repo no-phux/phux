@@ -25,7 +25,7 @@ use send::{
 };
 pub(in crate::attach) use types::PendingSessionRename;
 pub use types::ReattachTarget;
-pub(super) use types::{ActionEffects, PaneMoveIntent};
+pub(super) use types::{ActionEffects, AskReply, PaneMoveIntent};
 
 /// Result of feeding a key event through the resolver.
 pub(in crate::attach) enum ChordOutcome {
