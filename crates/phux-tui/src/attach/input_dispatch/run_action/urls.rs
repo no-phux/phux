@@ -1,4 +1,7 @@
-//! `url-picker`: every link in the focused pane, newest first, to copy.
+//! `url-picker`: every link in the focused pane, newest first, to copy;
+//! and `copy-pane-id` / `copy-pane-link`, the focused pane's own address.
+
+use phux_protocol::ResourceId;
 
 use crate::attach::copy::extract_selection_text;
 use crate::attach::input_dispatch::args::str_arg;
@@ -86,6 +89,36 @@ pub(in crate::attach) fn copy_text(
     }: ActionCall<'_, '_>,
 ) {
     effects.clipboard = str_arg(resolved, "text");
+}
+
+/// Put the focused pane's id (`@3`, `HOST/@3` on a hub's linked machine) on
+/// the clipboard: what `phux snapshot` and the other verbs take.
+pub(in crate::attach) fn copy_pane_id(call: ActionCall<'_, '_>) {
+    copy_pane(call, ResourceId::to_string);
+}
+
+/// Put the focused pane's `phux://pane/...` link on the clipboard.
+pub(in crate::attach) fn copy_pane_link(call: ActionCall<'_, '_>) {
+    copy_pane(call, ResourceId::pane_link);
+}
+
+fn copy_pane(
+    ActionCall {
+        ctx,
+        focused,
+        effects,
+        ..
+    }: ActionCall<'_, '_>,
+    text: fn(&ResourceId) -> String,
+) {
+    let Some(id) = focused else {
+        *ctx.rename_notice = Some("no pane is focused".to_owned());
+        effects.bell = true;
+        return;
+    };
+    let text = text(id);
+    *ctx.rename_notice = Some(format!("copied {text}"));
+    effects.clipboard = Some(text);
 }
 
 /// `copy-mode-key` outside copy mode does nothing: it is read as an entry

@@ -85,6 +85,8 @@ pub const ACTION_NAMES: &[&str] = &[
     "sync-panes",
     "restore-sessions",
     "url-picker",
+    "copy-pane-id",
+    "copy-pane-link",
     "copy-text",
     "popup",
     "last-session",

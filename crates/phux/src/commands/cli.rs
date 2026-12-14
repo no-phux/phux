@@ -11,6 +11,7 @@ mod maintain;
 mod more;
 mod open_url;
 mod options;
+mod pane;
 mod pane_input;
 mod pane_read;
 mod panes;
@@ -33,6 +34,7 @@ pub(crate) use self::maintain::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
+pub(crate) use self::pane::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
@@ -143,6 +145,13 @@ pub(crate) enum Command {
         surface = "extended"
     )]
     Clipboard(ClipboardArgs),
+
+    #[usage(
+        help_heading = "Tabs and panes",
+        display_order = 53,
+        surface = "extended"
+    )]
+    Pane(PaneArgs),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),

@@ -90,6 +90,8 @@ The **Palette** column is the command-palette section the action is offered unde
 | `sync-panes` | Pane |  | Send what you type to every pane in the tab, until run again |
 | `restore-sessions` | Session |  | Relaunch the panes a server restart ended, resuming their agents |
 | `url-picker` | Pane |  | List the links in the focused pane and copy the one you choose |
+| `copy-pane-id` | Pane |  | Copy the focused pane's id (`@N`, or `HOST/@N` on a linked machine) |
+| `copy-pane-link` | Pane |  | Copy the focused pane's `phux://pane/...` link |
 | `copy-text` | — | `text` | Copy the given text to the clipboard |
 | `popup` | Pane | `command?` (bare opens an interactive prompt); `cwd?` | Run a command in a floating pane that closes when it succeeds |
 | `last-session` | Session |  | Switch back to the previous session |

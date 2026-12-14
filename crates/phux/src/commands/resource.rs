@@ -112,7 +112,7 @@ fn execution_error(error: &phux_client::resource::execution::ExecutionError, exi
 /// itself without a lookup, so a wait can address a resource that has
 /// already closed; any other selector resolves against the live inventory
 /// like every other one-pane verb.
-async fn resolve(
+pub(super) async fn resolve(
     socket: &Path,
     target: Option<&str>,
     verb: &str,
