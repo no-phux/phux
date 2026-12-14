@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.0...grok-plugin-v0.5.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **grok:** scope agent snapshots to the current registration by default ([779eb2a](https://github.com/no-phux/phux/commit/779eb2a154be40927d7fb423a6285ff5ad17f1cf))
+
 ## [0.5.0](https://github.com/no-phux/phux/compare/grok-plugin-v0.4.1...grok-plugin-v0.5.0) (2026-12-13)
 
 
