@@ -7,8 +7,9 @@
 //! anything.
 
 use std::cell::{Cell, RefCell};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use phux_client::local_forward::LoopbackLink;
@@ -32,6 +33,8 @@ const QUIET: Duration = Duration::from_secs(1);
 const DEADLINE: Duration = Duration::from_secs(OPEN_URL_SECS);
 /// After a decline, how long further requests are declined unasked.
 const COOLDOWN: Duration = Duration::from_secs(3);
+/// How long a link's `phux forward` has to start listening.
+const FORWARD_START: Duration = Duration::from_secs(5);
 
 /// Whether a link opened here reaches the person: not on the far side of an
 /// ssh login or in another server's pane, and on a desktop.
@@ -60,12 +63,112 @@ pub(in crate::attach) fn open(link: &WebLink) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What to open for `link` once `forward` listens: a link to a loopback
+/// port as the forward serves it (a wildcard or other loopback address
+/// opens as `localhost` or `127.0.0.1`). A sign-in's own link is opened as
+/// it is.
+pub(in crate::attach) fn forwarded_link(link: WebLink, forward: Option<&Forward>) -> WebLink {
+    forward
+        .and_then(|forward| {
+            let opened = LoopbackLink::parse(link.as_str())?.opened_at(forward.port);
+            WebLink::parse(&opened).ok()
+        })
+        .unwrap_or(link)
+}
+
 /// One answer for the server: the link to open, or `None` to decline.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::attach) struct Answer {
     pub(in crate::attach) terminal: ResourceId,
     pub(in crate::attach) id: u64,
     pub(in crate::attach) link: Option<WebLink>,
+    /// The port to forward before opening it.
+    pub(in crate::attach) forward: Option<Forward>,
+}
+
+/// A loopback port on the server's machine, reached here on the same port
+/// with `phux forward -L PORT --remote REMOTE`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::attach) struct Forward {
+    port: u16,
+    remote: String,
+}
+
+/// The `phux forward` runs this client started for links, kept across
+/// session switches and reconnects. Each serves its port until this process
+/// ends, however it ends: its watcher holds the read end of a pipe only this
+/// process writes, and stops the forward when it closes.
+static LINK_FORWARDS: Mutex<Vec<(Forward, Child, ChildStdout)>> = Mutex::new(Vec::new());
+
+/// Starts `phux forward` ($0) for port $1 from remote $2. Its stdout is the
+/// caller's pipe, which reports it listening and closes when it ends; a
+/// watcher stops it when the caller's end of stdin closes.
+const FORWARD_SCRIPT: &str = r#""$0" forward -L "$1" --remote "$2" </dev/null & f=$!
+exec >/dev/null
+{ cat; kill "$f"; } <&0 2>/dev/null &
+wait "$f""#;
+
+fn link_forwards() -> std::sync::MutexGuard<'static, Vec<(Forward, Child, ChildStdout)>> {
+    LINK_FORWARDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Start `forward` unless one this client started still runs. False when it
+/// did not start listening within [`FORWARD_START`]: the port is taken here,
+/// the machine policy or the server refused, or it never connected.
+pub(in crate::attach) async fn ensure_forward(forward: &Forward) -> bool {
+    {
+        let mut running = link_forwards();
+        running.retain_mut(|(_, child, _)| matches!(child.try_wait(), Ok(None)));
+        if running.iter().any(|(started, ..)| started == forward) {
+            return true;
+        }
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|_| "phux".into());
+    let spawned = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(FORWARD_SCRIPT)
+        .arg(exe)
+        .arg(forward.port.to_string())
+        .arg(&forward.remote)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(err) => {
+            tracing::warn!(%err, "could not start phux forward for a link");
+            return false;
+        }
+    };
+    let Some(stdout) = child.stdout.take() else {
+        return false;
+    };
+    // `phux forward` prints its first line once it listens, and nothing
+    // when it fails. The pipe is kept open so it never writes to a closed
+    // one.
+    let ready = tokio::task::spawn_blocking(move || {
+        let mut reader = std::io::BufReader::new(stdout);
+        let mut line = String::new();
+        let read = std::io::BufRead::read_line(&mut reader, &mut line);
+        (matches!(read, Ok(n) if n > 0), reader.into_inner())
+    });
+    // ponytail: the attach loop waits here (well under a second once
+    // connected, FORWARD_START at most); move it to a task if that
+    // stall shows.
+    if let Ok(Ok((true, stdout))) = tokio::time::timeout(FORWARD_START, ready).await {
+        link_forwards().push((forward.clone(), child, stdout));
+        return true;
+    }
+    tracing::warn!(port = forward.port, "phux forward for a link did not start");
+    // Dropping its stdin stops the forward; killing the shell ends a read
+    // still waiting on its pipe.
+    drop(child.stdin.take());
+    let _ = child.kill();
+    let _ = child.wait();
+    false
 }
 
 /// The requests the driver and the prompt share.
@@ -117,6 +220,7 @@ impl OpenUrls {
             terminal: terminal.clone(),
             id,
             link: None,
+            forward: None,
         });
     }
 }
@@ -128,6 +232,7 @@ pub(in crate::attach) struct OpenUrlOverlay {
     link: WebLink,
     who: String,
     note: Option<[String; 2]>,
+    forward: Option<Forward>,
     urls: SharedOpenUrls,
     expires: Instant,
     answered: bool,
@@ -156,13 +261,23 @@ impl OpenUrlOverlay {
         let who = plain(&format!(
             "{pane} in {session} on {host} asks to open this link here:"
         ));
-        let note = remote.and_then(|remote| forward_note(&link, remote));
+        // A linked machine's pane is beyond the server, out of a forward's
+        // reach.
+        let remote = remote.filter(|_| terminal.host().is_none());
+        let refused = || {
+            phux_config::machine_policy::MachinePolicy::read()
+                .refusal(phux_config::machine_policy::Feature::Forwarding)
+        };
+        let (note, forward) = remote
+            .and_then(|remote| forward_note(&link, remote, refused()))
+            .unzip();
         Self {
             terminal,
             id,
             link,
             who,
             note,
+            forward: forward.flatten(),
             urls,
             expires: now + DEADLINE,
             answered: false,
@@ -216,23 +331,25 @@ impl OpenUrlOverlay {
 
     fn answer(&mut self, open: bool, now: Instant) -> OverlayCommand {
         let open = open && now < self.expires;
-        self.settle(open.then(|| self.link.clone()), now);
+        self.settle(open.then(|| (self.link.clone(), self.forward.clone())), now);
         OverlayCommand::Dismiss
     }
 
-    fn settle(&mut self, link: Option<WebLink>, now: Instant) {
+    fn settle(&mut self, open: Option<(WebLink, Option<Forward>)>, now: Instant) {
         if std::mem::replace(&mut self.answered, true) {
             return;
         }
         let mut urls = self.urls.borrow_mut();
         urls.expires = None;
-        if link.is_none() {
+        if open.is_none() {
             urls.declined = Some(now);
         }
+        let (link, forward) = open.unzip();
         urls.answers.push(Answer {
             terminal: self.terminal.clone(),
             id: self.id,
             link,
+            forward: forward.flatten(),
         });
     }
 
@@ -328,19 +445,33 @@ impl RenderOverlay for OpenUrlOverlay {
 }
 
 /// What reaching `link` from here takes when it names a port on this
-/// machine, which another machine's pane means as its own: the
-/// `phux forward` command that carries that port from `remote`.
-fn forward_note(link: &WebLink, remote: &str) -> Option<[String; 2]> {
+/// machine, which another machine's pane means as its own: opening it
+/// forwards that port from `remote` first, unless this machine's policy
+/// turns forwarding off (`refused`).
+fn forward_note(
+    link: &WebLink,
+    remote: &str,
+    refused: Option<String>,
+) -> Option<([String; 2], Option<Forward>)> {
     let (port, why) = if let Some(back) = LoopbackLink::callback_in(link.as_str()) {
         (back.port(), "It comes back to port")
     } else {
         (LoopbackLink::parse(link.as_str())?.port(), "It opens port")
     };
-    let lines = [
-        format!("{why} {port} on this machine. To pass that on:"),
-        format!("phux forward -L {port} --remote {remote}"),
-    ];
-    Some(lines.map(|line| plain(&line)))
+    let (then, forward) = refused.map_or_else(
+        || {
+            (
+                format!("Opening it forwards that port from {remote} first."),
+                Some(Forward {
+                    port,
+                    remote: remote.to_owned(),
+                }),
+            )
+        },
+        |refusal| (format!("Not forwarded: {refusal}"), None),
+    );
+    let lines = [format!("{why} {port} on this machine."), then];
+    Some((lines.map(|line| plain(&line)), forward))
 }
 
 /// `text` without what could hide or reorder it: names come from the server.

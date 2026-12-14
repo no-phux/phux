@@ -382,9 +382,12 @@
           ]
         },
         "browser-shim": {
-          "default": false,
-          "description": "Give panes a stand-in `BROWSER`, and an `xdg-open` where there is\nnone, for a machine with no screen: it asks the person typing in the\npane to open the link on their machine, else prints it and copies it\nto their clipboard (`docs/ssh.md#opening-links`). Read at server\nstart.",
-          "type": "boolean"
+          "default": null,
+          "description": "Give panes a stand-in `BROWSER`, and an `xdg-open` where there is\nnone, for a machine with no screen: it asks the person typing in the\npane to open the link on their machine, else prints it and copies it\nto their clipboard (`docs/ssh.md#opening-links`). Unset turns it on\nwhen the server has no screen (not macOS, and neither `DISPLAY` nor\n`WAYLAND_DISPLAY` set) and no `BROWSER`; `true` / `false` force it. Read at server\nstart.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "clipboard-read": {
           "allOf": [
@@ -2973,7 +2976,7 @@
         "approval-max-pending-total": 1024,
         "approval-ttl-secs": 120,
         "attach-session": null,
-        "browser-shim": false,
+        "browser-shim": null,
         "clipboard-read": "deny",
         "clipboard-write": "allow",
         "cwd-inheritance": "inherit-focused",

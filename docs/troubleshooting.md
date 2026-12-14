@@ -116,11 +116,14 @@ Settings. Otherwise pair through a
 **Copy doesn't reach the clipboard.** Copy uses OSC 52; allow it in your
 terminal.
 
-**A program on a headless host can't open a browser.** Set
-`[defaults] browser-shim = true` there and restart its server. The terminal
-UI or Rune asks whether to open the link on your machine; declined, or with
-neither typing in that pane, the link is printed there and copied to your
-clipboard ([Opening links](./ssh.md#opening-links)).
+**A program on a headless host can't open a browser.** A server with no
+screen (no `DISPLAY` or `WAYLAND_DISPLAY`, not macOS) and no `BROWSER`
+hands panes' links to you by itself; on a Mac you reach from elsewhere, set
+`[defaults] browser-shim = true` and restart its server. The terminal
+UI or Rune asks whether to open the link on your machine, forwarding a
+`localhost` port it comes back to; declined, or with neither typing in that
+pane, the link is printed there and copied to your clipboard
+([Opening links](./ssh.md#opening-links)).
 
 **A pane lacks a variable an ssh login has.** Panes start from the server's
 environment, and a server systemd, launchd or ssh started has little of it.

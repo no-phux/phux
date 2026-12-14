@@ -278,6 +278,13 @@ fn scalar_rows(value: &toml::Value, path: &str, rows: &mut Vec<(String, String)>
 /// `tristate_keys_are_really_unset_in_the_schema`.
 const TRISTATE_ROWS: &[(&str, &str)] = &[
     (
+        "defaults.browser-shim",
+        "unset — on when the server has no screen (not macOS, and neither \
+         `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off \
+         otherwise. `true` / \
+         `false` force it",
+    ),
+    (
         "experimental.predictive-echo",
         "unset — deprecated: read only when `labs.predictive-echo` is unset",
     ),

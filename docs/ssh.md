@@ -266,11 +266,13 @@ A program on a machine with no screen can ask to open a link on yours:
 phux open-url https://phux.sh
 ```
 
-With `[defaults] browser-shim = true` on the server, panes' programs do it by
-themselves: `BROWSER` is a stand-in that runs `phux open-url`, also last on
-panes' `PATH` as `xdg-open`, so a real one wins. (A login shell that rebuilds
-`PATH` drops it.) When nothing opens the link, the stand-in prints it and
-copies it to your clipboard.
+On a server with no screen (not macOS, and neither `DISPLAY` nor
+`WAYLAND_DISPLAY` set) that was given no `BROWSER`, panes' programs do it by themselves: `BROWSER` is a
+stand-in that runs `phux open-url`, also last on panes' `PATH` as
+`xdg-open`, so a real one wins. (A login shell that rebuilds `PATH` drops
+it.) When nothing opens the link, the stand-in prints it and copies it to
+your clipboard. `[defaults] browser-shim = true` turns it on anywhere, for
+a Mac you reach from another machine, and `false` turns it off.
 
 The terminal UI or Rune asks, if it is the client that last typed in the pane:
 it names the machine, the pane and the whole link. **O** opens it, once the
@@ -348,8 +350,16 @@ A forward needs a server with `[forward] tcp`, and each connection needs
 callback server answers once), so a refusal, or nothing listening there, is
 said in a notice when the first connection fails, once until one gets
 through. A pane on a linked machine can't be forwarded, so its `localhost`
-links don't open. The terminal UI shows the `phux forward -L` command to run
-first instead.
+links don't open. The terminal UI attached with `--remote` forwards the port
+too, by running `phux forward -L PORT --remote NAME` (on `127.0.0.1`)
+until it exits; the prompt says so. It opens the link once the forward
+listens, a wildcard or other loopback address as `localhost` or
+`127.0.0.1`, and not at all when the port is taken here or the forward is
+refused. The next link to that port reuses it.
+
+A [machine policy](./machine-policy.md) that turns forwarding off wins on
+either side: on the server's machine the server serves no forwards, and on
+yours Rune and the terminal UI forward no port for a link and say why.
 
 Asking needs `input` on the pane. The [audit log](./security.md#audit-log)
 records the request and its answer, with the link's host only. The wire

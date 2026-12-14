@@ -59,13 +59,21 @@ impl super::super::SessionLoop {
     ) -> Result<(), AttachError> {
         let answers = self.open_urls.borrow_mut().take_answers();
         for answer in answers {
-            let opened = answer.link.is_some_and(|link| match open_url::open(&link) {
-                Ok(()) => true,
-                Err(err) => {
-                    tracing::warn!(%err, "could not open a link");
-                    false
-                }
-            });
+            let forwarded = match &answer.forward {
+                Some(forward) => open_url::ensure_forward(forward).await,
+                None => true,
+            };
+            let link = answer
+                .link
+                .map(|link| open_url::forwarded_link(link, answer.forward.as_ref()));
+            let opened = forwarded
+                && link.is_some_and(|link| match open_url::open(&link) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        tracing::warn!(%err, "could not open a link");
+                        false
+                    }
+                });
             let request_id = self.take_request_id();
             let command = Command::OpenUrl {
                 terminal_id: answer.terminal,

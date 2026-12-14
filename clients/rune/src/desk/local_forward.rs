@@ -87,8 +87,14 @@ impl Desk {
             .map_err(|error| error.to_string())
     }
 
-    /// The connection's forwards, started on first use.
+    /// The connection's forwards, started on first use. A machine policy
+    /// that turns forwarding off here refuses, as `phux forward` does.
     fn local_forwards(&mut self) -> Result<&LocalForwards, String> {
+        if let Some(refusal) = phux_config::machine_policy::MachinePolicy::read()
+            .refusal(phux_config::machine_policy::Feature::Forwarding)
+        {
+            return Err(format!("Not forwarded: {refusal}"));
+        }
         if self.connection.forwards.running.is_none() {
             let started = self.start_forwards()?;
             self.connection.forwards.running = Some(started);

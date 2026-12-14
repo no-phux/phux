@@ -5646,7 +5646,8 @@ whole link; only http and https links are asked about. Exits 0 once the link is
 opened, 1 when it was not: declined, unanswered for 60 seconds, or no attached
 client can ask.
 
-`[defaults] browser-shim` makes panes' programs use it.
+On a server with no screen, panes' programs use it as their browser (`[defaults]
+browser-shim`).
 
 Usage: phux open-url [--json] <URL>
 

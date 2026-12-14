@@ -126,13 +126,16 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.browser-shim",
         section: SettingSection::Defaults,
-        kind: SettingKind::Bool,
-        summary: "Hand links to you when a pane's program opens a browser",
+        kind: SettingKind::OptionalBool,
+        summary: "Hand a pane's browser links to you; unset is on with no screen",
         detail: "For a server with no screen. Panes start with BROWSER set to a small script, \
                  also last on their PATH as xdg-open, that asks the person typing in the pane \
                  to open the link on their own machine. Declined, or with nobody to ask, it \
                  prints the link in the pane and copies it to their clipboard. Nothing opens \
-                 by itself. The server reads this when it starts.",
+                 by itself. Unset turns it on when the server has no screen (not macOS, and \
+                 neither DISPLAY nor WAYLAND_DISPLAY set) and was given no BROWSER; true or \
+                 false forces it. The \
+                 server reads this when it starts.",
         applies: Applies::NextSpawn,
     },
     SettingSpec {

@@ -46,7 +46,8 @@ fn it_names_the_machine_pane_site_and_the_whole_link() {
         "pane 7 in work on mini asks to open this link here:",
         "id.example",
         LINK,
-        "phux forward -L 8085 --remote mini",
+        "It comes back to port 8085 on this machine.",
+        "Opening it forwards that port from mini first.",
         "o open · esc decline",
     ] {
         assert!(flat.contains(needle), "{needle} missing:\n{text}");
@@ -164,24 +165,77 @@ fn a_long_link_scrolls_and_an_unreadable_site_cannot_be_opened() {
 }
 
 #[test]
-fn a_link_to_this_machine_names_the_forward_that_reaches_it() {
-    for (url, note) in [
-        (
-            "http://localhost:5173/",
-            Some("phux forward -L 5173 --remote mini"),
-        ),
-        (
-            "http://app.localhost:3000/",
-            Some("phux forward -L 3000 --remote mini"),
-        ),
+fn a_link_to_this_machine_forwards_its_port_when_opened() -> Result<(), &'static str> {
+    for (url, port) in [
+        ("http://localhost:5173/", Some(5173)),
+        ("http://app.localhost:3000/", Some(3000)),
+        (LINK, Some(8085)),
         ("https://phux.sh/", None),
     ] {
-        let (overlay, _urls) = prompt(url, Instant::now());
+        let (mut overlay, urls) = prompt(url, Instant::now());
         let text = rendered(&overlay, 80, 24);
         let flat: String = text.split(['│', '\n']).map(str::trim).collect();
-        match note {
-            Some(note) => assert!(flat.contains(note), "{note} missing:\n{text}"),
-            None => assert!(!flat.contains("phux forward"), "{text}"),
-        }
+        assert_eq!(
+            flat.contains("forwards that port from mini first"),
+            port.is_some(),
+            "{text}"
+        );
+        overlay.key_at(&press(PhysicalKey::O), Instant::now() + QUIET);
+        let answer = urls.borrow_mut().take_answers().pop().ok_or("answered")?;
+        let expected = port.map(|port| Forward {
+            port,
+            remote: "mini".to_owned(),
+        });
+        assert_eq!(answer.forward, expected, "{url}");
     }
+    Ok(())
+}
+
+/// A machine policy that turns forwarding off here wins: the prompt says
+/// so and opening forwards nothing.
+#[test]
+fn a_policy_that_turns_forwarding_off_forwards_nothing() -> Result<(), &'static str> {
+    let link = WebLink::parse("http://localhost:5173/")?;
+    let refusal = "forwarding is turned off by the machine policy on this machine".to_owned();
+    let (note, forward) = forward_note(&link, "mini", Some(refusal)).ok_or("a note")?;
+    assert_eq!(forward, None);
+    assert_eq!(
+        note[1],
+        "Not forwarded: forwarding is turned off by the machine policy on this machine"
+    );
+    Ok(())
+}
+
+/// Declined, nothing is forwarded.
+#[test]
+fn a_declined_link_forwards_nothing() {
+    let (mut overlay, urls) = prompt("http://localhost:5173/", Instant::now());
+    overlay.key_at(&press(PhysicalKey::Escape), Instant::now());
+    let answer = urls.borrow_mut().take_answers().pop();
+    assert!(answer.is_some_and(|answer| answer.link.is_none() && answer.forward.is_none()));
+}
+
+/// A forwarded loopback link opens where the forward listens; a sign-in's
+/// own link opens as it is.
+#[test]
+fn a_forwarded_link_opens_where_the_forward_listens() -> Result<(), &'static str> {
+    let forward = Forward {
+        port: 5173,
+        remote: "mini".to_owned(),
+    };
+    let opened = |url: &str| -> Result<String, &'static str> {
+        Ok(forwarded_link(WebLink::parse(url)?, Some(&forward))
+            .as_str()
+            .to_owned())
+    };
+    assert_eq!(
+        opened("http://0.0.0.0:5173/app")?,
+        "http://localhost:5173/app"
+    );
+    assert_eq!(opened(LINK)?, LINK);
+    assert_eq!(
+        forwarded_link(WebLink::parse("http://0.0.0.0:5173/")?, None).as_str(),
+        "http://0.0.0.0:5173/"
+    );
+    Ok(())
 }
