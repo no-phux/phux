@@ -374,7 +374,7 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .label(item_name(item, t))
         .focus_selected(picked);
     row.pressable(t)
-        .on_press_tx(move |d: &mut Desk, tx| d.pick_item(index, tx))
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.pick_item(index, tx))
         .child(body.role("group"))
 }
 

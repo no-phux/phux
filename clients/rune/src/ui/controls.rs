@@ -74,7 +74,7 @@ pub(crate) fn held(
 pub(crate) fn icon_press(
     glyph: &'static rune::Icon,
     name: &'static str,
-    key: impl Into<String>,
+    key: impl rune::IntoMemoKey,
     p: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
@@ -98,14 +98,14 @@ pub(super) fn terminal_icon_press(
 fn icon_press_tx(
     glyph: &'static rune::Icon,
     name: &'static str,
-    key: impl Into<String>,
+    key: impl rune::IntoMemoKey,
     p: &Tokens,
     press: impl Fn(&mut Desk, &mut rune::Tx) + 'static,
 ) -> El {
     IconButton::new(glyph)
         .variant(IconButtonVariant::Ghost)
         .label(name)
-        .on_press_tx(press)
+        .on_press(press)
         .build(&p.kit)
         .key(key)
 }
@@ -145,7 +145,7 @@ impl Pressable for El {
 /// A new pressable element keyed `key`. Key errors name the caller, not
 /// this.
 #[track_caller]
-pub(crate) fn pressable(key: impl Into<String>, p: &Tokens) -> El {
+pub(crate) fn pressable(key: impl rune::IntoMemoKey, p: &Tokens) -> El {
     el().key(key).pressable(p)
 }
 

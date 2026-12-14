@@ -75,12 +75,12 @@ impl Picks {
     /// A session's info: what it runs with and where.
     pub(in crate::features::opencode) fn info(&mut self, info: &SessionInfo) -> bool {
         let running = Running {
-            agent: info.agent.clone(),
-            model: info.model.clone(),
-            directory: info.directory.clone(),
+            agent: info.agent.to_string(),
+            model: info.model.as_deref().cloned().unwrap_or_default(),
+            directory: info.directory.to_string(),
         };
-        let changed = self.running.get(&info.id) != Some(&running);
-        self.running.insert(info.id.clone(), running);
+        let changed = self.running.get(info.id.as_str()) != Some(&running);
+        self.running.insert(info.id.to_string(), running);
         self.landed(&info.id);
         changed
     }
@@ -113,12 +113,12 @@ impl Picks {
         };
         let pk = &mut self.pickers;
         if !running.model.id.is_empty() {
-            pk.confirm_switched(session, &running.model);
+            pk.clear_switched(session);
         }
         let agent = pk.effective_agent(&running.agent, true).to_owned();
         let held = pk.selections.get(session).cloned();
         let landed = held.is_some_and(|held| {
-            let held = pk.resolve_selection(held, false);
+            let held = pk.resolve_selection(held);
             held.agent == agent && same_model(&held.model, &running.model)
         });
         if landed {

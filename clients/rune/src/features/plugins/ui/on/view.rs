@@ -55,13 +55,31 @@ pub(super) fn ink(running: &Running, t: &Tokens) {
 }
 
 /// The memo version a render redoes on: the VM's, the facts' and the
-/// theme's.
+/// theme's. A reloaded VM counts afresh, so its own id goes in too: its
+/// first render must not reuse one holding the old VM's handlers.
 pub(super) fn version(running: &Running, t: &Tokens) -> u64 {
-    running.script.version() ^ (running.reg.facts.get() << 32) ^ t.version.rotate_left(17)
+    let vm = running.script.vm_id().unwrap_or_default().rotate_left(41);
+    running.script.version() ^ (running.reg.facts.get() << 32) ^ t.version.rotate_left(17) ^ vm
 }
 
 fn dark(t: &Tokens) -> bool {
     t.roles.mode == Mode::Dark
+}
+
+/// What a plugin's `render` draws, memoized as `id` on `version`: nothing
+/// for `null`, Rune's error card when it throws.
+pub(super) fn render(
+    running: &Running,
+    id: &str,
+    version: u64,
+    t: &Tokens,
+    f: &rune_psychoscript::JsFn,
+) -> El {
+    let dark = dark(t);
+    match running.script.render_fn::<Desk>(id, version, dark, f, &[]) {
+        Ok(body) => body.unwrap_or_else(rune::el),
+        Err(err) => running.script.error_card::<Desk>(&err, dark),
+    }
 }
 
 /// A heading the window draws: the section's title, and the plugin's name
@@ -148,13 +166,7 @@ pub(super) fn sidebar(desk: &Desk, t: &Tokens) -> Option<El> {
             }
             room -= 1;
             let key = format!("plugin-ui-{id}-{}", section.id);
-            let body = running.script.render_fn::<Desk>(
-                &section.id,
-                version,
-                dark(t),
-                &section.render,
-                &[],
-            );
+            let body = render(running, &section.id, version, t, &section.render);
             children.push(
                 col()
                     .key(key.clone())
@@ -204,9 +216,7 @@ pub(super) fn status(desk: &Desk, t: &Tokens) -> Option<El> {
         let version = version(running, t);
         for item in running.reg.statuses.borrow().iter() {
             let id = format!("status:{}", item.id);
-            let body = running
-                .script
-                .render_fn::<Desk>(&id, version, dark(t), &item.render, &[]);
+            let body = render(running, &id, version, t, &item.render);
             items.push(
                 row()
                     .key(format!("plugin-ui-status-{}-{}", running.found.id, item.id))

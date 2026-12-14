@@ -214,7 +214,7 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
         // A press leaves the field its keyboard until the page closes;
         // Escape is Cancel's key.
         .preserve_focus_on_press(true)
-        .on_press_tx(|d: &mut Desk, tx| {
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
             d.close_palette();
             tx.blur();
         })

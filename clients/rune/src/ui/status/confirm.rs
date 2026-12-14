@@ -253,7 +253,7 @@ fn parts<'a>(
         .build(&t.kit)
         .key("confirm-cancel");
     let ok = keyed(Button::new(verb).variant(verb_look), ok_key)
-        .on_press_tx(Desk::confirm_pending_tx)
+        .on_press(Desk::confirm_pending_tx)
         .build(&t.kit)
         .key("confirm-ok");
     // The question in bold over what doing it ends, as a Mac alert puts

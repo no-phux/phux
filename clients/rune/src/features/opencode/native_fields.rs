@@ -200,7 +200,7 @@ fn active_question_field(desk: &Desk) -> Option<Slot> {
         return None;
     }
     let form = dock::question::asking(desk)?;
-    if dock::question::classic(desk) && desk.dock().minimized {
+    if dock::question::classic(desk) && desk.dock().is_minimized(&form.id) {
         return None;
     }
     let tab = unique_focused_question_tab(desk, &form)?;

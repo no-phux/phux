@@ -11,7 +11,7 @@ pub(super) fn whole(rt: &Runtime<Desk>, key: &str) {
         "{control:?}"
     );
     inside(control.rect, control.visible);
-    inside(control.rect, [0.0, 0.0, rt.viewport.0, rt.viewport.1]);
+    inside(control.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
     for child in rt.elements().into_iter().filter(|e| {
         e.path.starts_with(&format!("{}/", control.path)) && e.text.is_some() && !e.exiting
     }) {

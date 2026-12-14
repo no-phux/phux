@@ -34,7 +34,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
     }
     let close = crate::ui::phone::close_button(desk, "inbox-close", "Close Inbox", t)
         .role("button")
-        .on_press_tx(|d: &mut Desk, tx| {
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
             // The same dismissal as Escape, including clearing the draft.
             d.close_inbox();
             tx.blur();

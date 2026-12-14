@@ -146,7 +146,7 @@ fn code(desk: &Desk, t: &Tokens) -> El {
                     .flex_wrap()
                     .child(
                         button("pair-tailscale", "Get Tailscale", true, t)
-                            .on_press_tx(|d: &mut Desk, tx| d.get_tailscale(tx)),
+                            .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.get_tailscale(tx)),
                     )
                     .child(
                         button("pair-recheck", "Check again", false, t)
@@ -179,7 +179,7 @@ fn failed(error: &str, copied: bool, t: &Tokens) -> El {
                 .child(button("pair-retry", "Try again", false, t).on_press(Desk::new_pair_code))
                 .child(
                     button("pair-details", details, false, t)
-                        .on_press_tx(|d: &mut Desk, tx| d.copy_pair_details(tx)),
+                        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.copy_pair_details(tx)),
                 ),
         )
 }
@@ -206,7 +206,7 @@ fn shown(desk: &Desk, code: &Code, t: &Tokens) -> El {
         };
         buttons = buttons.child(
             button("pair-copy", copy, false, t)
-                .on_press_tx(|d: &mut Desk, tx| d.copy_pair_link(tx)),
+                .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.copy_pair_link(tx)),
         );
     }
     buttons =

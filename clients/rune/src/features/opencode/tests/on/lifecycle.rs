@@ -362,7 +362,7 @@ fn turning_the_lab_off_without_a_live_parent_falls_back_to_a_live_terminal() {
             NATIVE.to_owned(),
             vec![Message::User {
                 id: "m1".to_owned(),
-                text: "Orphan prompt".to_owned(),
+                text: "Orphan prompt".into(),
             }],
         );
         d.show(&agent(), "work");

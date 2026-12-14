@@ -179,11 +179,12 @@ fn unread(desk: &Desk, a: &Attachment) -> Option<&'static str> {
     let picked = desk.selection().model;
     let model = desk
         .pickers()
+        .catalog
         .models
         .iter()
-        .find(|m| m.id == picked.id && m.provider == picked.provider)
+        .find(|m| m.id() == picked.id && m.provider() == picked.provider)
         .filter(|m| !m.inputs.is_empty())?;
-    let reads = |kind: &str| model.inputs.iter().any(|i| i == kind);
+    let reads = |kind: &str| model.inputs.contains(kind);
     if a.is_image() && !reads("image") {
         return Some("images");
     }

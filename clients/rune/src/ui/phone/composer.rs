@@ -39,7 +39,7 @@ pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
         } else {
             rune::Color::TRANSPARENT
         })
-        .on_press_tx(Desk::toggle_composer)
+        .on_press(Desk::toggle_composer)
         .child(glyph(&icons::PENCIL, p.icon.size.md, r.text.text.paint()));
     super::hosted(
         desk,
@@ -141,7 +141,7 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
         .center()
         .label(label)
         .disabled(!enabled)
-        .on_press_tx(Desk::send_composer)
+        .on_press(Desk::send_composer)
         .child(
             el().size(p.icon.button.lg, p.icon.button.lg)
                 .radius(p.radius.full)

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use opencode_kit::client::Incoming;
+use opencode_kit::client::{Incoming, TicketKind};
 use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::wire_error::{WireError, WireKind};
 use rune::TextEdit;
@@ -164,7 +164,10 @@ impl Compose {
     ) -> bool {
         match heard {
             Incoming::Info(info) => {
-                self.parents.insert(info.id.clone(), info.parent.clone());
+                self.parents.insert(
+                    info.id.to_string(),
+                    info.parent.as_deref().map(str::to_owned),
+                );
                 self.picks.info(info)
             }
             Incoming::Pending {
@@ -186,6 +189,15 @@ impl Compose {
             Incoming::InterruptAcknowledged { session, .. } => {
                 self.stop_answered(session, generation)
             }
+            // A tracked Stop settles here, a refusal included.
+            Incoming::Settled {
+                ticket,
+                result: Ok(_),
+            } if ticket.kind == TicketKind::Stop => self.stop_answered(&ticket.session, generation),
+            Incoming::Settled {
+                ticket,
+                result: Err(error),
+            } if ticket.kind == TicketKind::Stop => self.write_failed(error, generation),
             Incoming::Failed(error) if error.method != "GET" => {
                 self.write_failed(error, generation)
             }

@@ -66,7 +66,7 @@ fn strip(
 ) -> El {
     let send = |label: &'static str, name: &'static str, key: Key| {
         chip(format!("phone-key-{name}"), name, label, false, p)
-            .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Key(key.clone()), tx))
+            .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.soft(&Soft::Key(key.clone()), tx))
     };
     let latch = |latch: Latch, label: &'static str, name: &'static str| {
         chip(
@@ -76,7 +76,7 @@ fn strip(
             phone.latched(latch),
             p,
         )
-        .on_press_tx(move |d: &mut Desk, tx| d.toggle_latch(latch, tx))
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.toggle_latch(latch, tx))
     };
     let strip = row()
         .key("phone-strip")
@@ -94,7 +94,7 @@ fn strip(
         .child(send("⇥", "Tab", Key::Tab));
     let paste = || {
         chip("phone-key-Paste".into(), "Paste", "Paste", false, p)
-            .on_press_tx(|d: &mut Desk, tx| d.shortcut(Shortcut::Paste, tx))
+            .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.shortcut(Shortcut::Paste, tx))
     };
     // A field being edited by the system keyboard takes neither chords nor
     // terminal keys. The composer's draft takes a paste.
@@ -110,7 +110,7 @@ fn strip(
         return key_rail(strip.children(pinned.into_iter().flatten()), p);
     }
     let interrupt = chip("phone-key-Interrupt".into(), "Control C", "⌃C", false, p)
-        .on_press_tx(|d: &mut Desk, tx| d.soft_chord('c', tx));
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.soft_chord('c', tx));
     let paste = paste();
     let strip = strip
         .child(latch(Latch::Ctrl, "⌃", "Control"))
@@ -127,8 +127,9 @@ fn strip(
                 .into_iter()
                 .filter(|_| desk.settings.accessory_symbols)
                 .map(|(label, name, typed)| {
-                    chip(format!("phone-key-{name}"), name, label, false, p)
-                        .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Char(typed), tx))
+                    chip(format!("phone-key-{name}"), name, label, false, p).on_press(
+                        move |d: &mut Desk, tx: &mut rune::Tx| d.soft(&Soft::Char(typed), tx),
+                    )
                 }),
         )
         .child(paste)
@@ -151,8 +152,9 @@ fn navigation_keys(p: &Look) -> El {
             ("PgDn", "Page Down", Key::PageDown),
         ]
         .map(|(label, name, key)| {
-            chip(format!("phone-key-{name}"), name, label, false, p)
-                .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Key(key.clone()), tx))
+            chip(format!("phone-key-{name}"), name, label, false, p).on_press(
+                move |d: &mut Desk, tx: &mut rune::Tx| d.soft(&Soft::Key(key.clone()), tx),
+            )
         }),
     )
 }
@@ -319,7 +321,7 @@ fn leading_tools(desk: &Desk, p: &Look) -> El {
     } else {
         glyph(&icons::COMMAND, p.icon.size.md, ink)
     })
-    .on_press_tx(Desk::phone_commands);
+    .on_press(Desk::phone_commands);
     let command = if desk.settings_open {
         command
     } else {
@@ -350,7 +352,7 @@ fn return_key(p: &Look) -> El {
         p,
     )
     .label("Return")
-    .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Key(Key::Enter), tx))
+    .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.soft(&Soft::Key(Key::Enter), tx))
     .child(glyph(&icons::RETURN, p.icon.size.md, ink))
 }
 
@@ -370,7 +372,7 @@ fn attachment(desk: &Desk, native_field: bool, p: &Look) -> Option<El> {
             p,
         )
         .label("Attach a photo or file")
-        .on_press_tx(|d: &mut Desk, tx| d.shortcut(Shortcut::Screenshot, tx))
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.shortcut(Shortcut::Screenshot, tx))
         .child(glyph(
             &icons::PAPERCLIP,
             p.icon.size.md,
@@ -390,7 +392,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
                 .radius(p.radius.full)
                 .center()
                 .label(label)
-                .on_press_tx(crate::desk::native_input::done)
+                .on_press(crate::desk::native_input::done)
                 .child(glyph(&icons::KEYBOARD, p.icon.size.md, ink)),
             p,
         );
@@ -413,7 +415,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
             p,
         )
         .label("Done editing")
-        .on_press_tx(crate::desk::native_input::done)
+        .on_press(crate::desk::native_input::done)
         .child(text("Done").font(p.phone.label.medium()).color(ink));
     }
     keyboard_toggle(desk, p)
@@ -432,7 +434,7 @@ fn keyboard_toggle(desk: &Desk, p: &Look) -> El {
         p,
     )
     .label(label)
-    .on_press_tx(Desk::toggle_keyboard)
+    .on_press(Desk::toggle_keyboard)
     .child(glyph(&icons::KEYBOARD, p.icon.size.md, ink));
     super::hosted(
         desk,

@@ -198,7 +198,7 @@ impl Compose {
 
 /// The pane in front, its session and its write lane, while it holds an
 /// endpoint.
-fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>, ReceiptLane)> {
+fn lane(desk: &Desk) -> Option<(String, &super::live::conn::Lane<Write>, ReceiptLane)> {
     let oc = &desk.features.opencode;
     let id = writable_front(desk)?;
     let session = oc.active.clone()?;
@@ -315,7 +315,7 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     dock::morph(desk, tx);
     match shown {
         Some(_) if dock::question::id(desk).is_some() => {
-            dock::question::reveal_focus(desk, tx);
+            tx.focus(dock::question::initial_focus(desk), true);
         }
         Some(_) => tx.focus(permission::PERMISSION_FOCUS, true),
         None => {}

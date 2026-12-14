@@ -20,15 +20,15 @@ const DIR: &str = "/work/phux";
 /// What the fixture server says the session runs with.
 pub(super) fn info(agent: &str, model: &str) -> Incoming {
     Incoming::Info(SessionInfo {
-        id: NATIVE.to_owned(),
-        title: "Embed the timeline".to_owned(),
-        directory: DIR.to_owned(),
-        agent: agent.to_owned(),
-        model: ModelRef {
+        id: NATIVE.into(),
+        title: "Embed the timeline".into(),
+        directory: DIR.into(),
+        agent: opencode_kit::model::intern_agent_opt(agent),
+        model: Some(std::sync::Arc::new(ModelRef {
             id: model.to_owned(),
             provider: "anthropic".to_owned(),
             variant: String::new(),
-        },
+        })),
         ..SessionInfo::default()
     })
 }
@@ -89,11 +89,11 @@ fn the_pickers_show_what_the_session_runs_with_from_its_servers_catalog() {
     let (_replica, rt, _lanes) = picking(true);
     let desk = &rt.state;
     assert_eq!(
-        desk.pickers().agents,
+        desk.pickers().catalog.agents[..],
         ["build", "plan"],
         "subagents aren't picked"
     );
-    assert_eq!(desk.pickers().models.len(), 2);
+    assert_eq!(desk.pickers().catalog.models.len(), 2);
     let words = texts(&rt);
     assert!(words.contains("Build"), "{words}");
     assert!(words.contains("Sonnet"), "{words}");
@@ -193,14 +193,15 @@ fn a_catalog_that_came_incomplete_is_read_again_when_a_picker_opens_or_soon_afte
     assert!(asked.is_empty(), "not again at once");
     let picks = &rt.state.features.opencode.compose.picks;
     assert!(picks.next_retry().is_some(), "but again soon");
-    press(&mut rt, "agent");
+    // No agents listed, so no agent menu: the model picker opens instead.
+    press(&mut rt, "model");
     let (to, asked) = rt.state.features.opencode.live.catalog_lane(URL);
     assert_eq!(asked, [DIR]);
     to.send(catalog()).unwrap();
     settle(&mut rt);
     let picks = &rt.state.features.opencode.compose.picks;
     assert_eq!(picks.next_retry(), None, "a whole catalog is kept");
-    assert_eq!(rt.state.pickers().agents, ["build", "plan"]);
+    assert_eq!(rt.state.pickers().catalog.agents[..], ["build", "plan"]);
 }
 
 /// The agent menu and the model dialog open over the composer, in dark and

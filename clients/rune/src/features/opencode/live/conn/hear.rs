@@ -279,7 +279,7 @@ impl Conn {
                 Heard::Forward
             }
             Incoming::Info(info) => {
-                self.fetching_info.remove(&info.id);
+                self.fetching_info.remove(info.id.as_str());
                 Heard::Forward
             }
             Incoming::Pending {

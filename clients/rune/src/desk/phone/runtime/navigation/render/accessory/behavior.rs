@@ -43,7 +43,7 @@ fn whole_accessory(rt: &Runtime<Desk>, key: &str) {
         control.rect[2] >= 44.0 && control.rect[3] >= 44.0,
         "{control:?}"
     );
-    inside(control.rect, [0.0, 0.0, rt.viewport.0, rt.viewport.1]);
+    inside(control.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
     inside(control.rect, control.visible);
     let children: Vec<_> = rt
         .elements()

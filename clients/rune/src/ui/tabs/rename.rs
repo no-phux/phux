@@ -104,7 +104,7 @@ fn rename_hint(desk: &Desk, t: &Tokens) -> Option<El> {
 fn save_button(button: Button, t: &Tokens) -> El {
     button
         .variant(ButtonVariant::Submit)
-        .on_press_tx(|d: &mut Desk, tx| d.submit_rename(tx))
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.submit_rename(tx))
         .build(&t.kit)
         .key("rename-save")
         .label("Save")

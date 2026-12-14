@@ -44,9 +44,11 @@ pub(super) fn allow() -> Vec<AllowRow> {
             "pane-host-@1/#1/#0",
             EASED,
             "the same frame, a part of a row up while the travel runs and \
-             back to rest when it lands whole",
+             back to rest when it lands whole; Rune measures its vertical \
+             center since rune#5239, and a page's travel carries that frame's \
+             rows a page out and back",
         )
-        .max(2),
+        .max(3),
         AllowRow::new(
             "pop-out",
             "grid-@1/r",

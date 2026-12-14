@@ -267,7 +267,7 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                 .a11y_action("move-down", "Move session down", move |d: &mut Desk, tx| {
                     d.move_session_by(key, 1, tx);
                 })
-                .on_press_tx(move |d: &mut Desk, tx| {
+                .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
                     let tab = d.shown_tab();
                     d.show_session(&name);
                     d.land_tab_change(tab, tx);

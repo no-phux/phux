@@ -25,11 +25,11 @@ impl<'a> Capture<'a> {
 
     fn frame(&mut self, rt: &mut Runtime<Desk>, scale: u32, stage: &str) -> usize {
         settle_animations(rt);
-        let size = (num::sat_u32(rt.viewport.0), num::sat_u32(rt.viewport.1));
+        let size = (num::sat_u32(rt.viewport().0), num::sat_u32(rt.viewport().1));
         let pixels = (size.0 * scale, size.1 * scale);
         let rgba =
             crate::ui::offscreen_as_app_with_renderer(self.gpu, &mut self.renderer, rt, pixels);
-        assert_eq!(rt.env.scale, scale as f32, "true runtime scale");
+        assert_eq!(rt.env().scale, scale as f32, "true runtime scale");
         assert_eq!(rgba.len(), (pixels.0 * pixels.1 * 4) as usize);
         let name = format!("{}-{stage}-{}x{}-{scale}x", self.prefix, size.0, size.1);
         crate::test_support::snap::frame("inbox", &name, rt, pixels, &rgba, &name);

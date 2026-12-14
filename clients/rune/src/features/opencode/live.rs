@@ -34,7 +34,7 @@ use self::conn::{Conn, open};
 use super::why::Why;
 
 pub(super) mod catalog;
-mod conn;
+pub(super) mod conn;
 mod drain;
 mod retire;
 #[cfg(test)]
@@ -475,7 +475,7 @@ impl Live {
     /// Where pane `id` writes to its session: the connection it follows
     /// the session on. Only a pane whose endpoint the phux server handed
     /// out has one, so a window without input on the session never writes.
-    pub(super) fn writer(&self, id: &ResourceId) -> Option<(&Sender<Write>, u64)> {
+    pub(super) fn writer(&self, id: &ResourceId) -> Option<(&conn::Lane<Write>, u64)> {
         let conn = self.conns.get(self.url(id)?)?;
         Some((&conn.write, conn.generation))
     }

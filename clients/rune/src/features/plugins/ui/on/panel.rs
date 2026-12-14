@@ -48,12 +48,12 @@ pub(super) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
     let panel = panel.as_ref()?;
     super::view::ink(running, t);
     let version = super::view::version(running, t);
-    let body = running.script.render_fn::<Desk>(
+    let body = super::view::render(
+        running,
         &format!("panel:{}", panel.id),
         version,
-        t.roles.mode == phux_design::Mode::Dark,
+        t,
         &panel.render,
-        &[],
     );
     let id = &running.found.id;
     let body = col()

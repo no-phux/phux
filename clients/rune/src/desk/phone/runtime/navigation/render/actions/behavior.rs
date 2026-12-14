@@ -28,7 +28,7 @@ fn readable(rt: &Runtime<Desk>, key: &str) {
     );
     assert!(!control.inert && !control.exiting, "{control:?}");
     inside(control.rect, control.visible);
-    inside(control.rect, [0.0, 0.0, rt.viewport.0, rt.viewport.1]);
+    inside(control.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
     for child in rt.elements().into_iter().filter(|e| {
         !e.exiting && e.path.starts_with(&format!("{}/", control.path)) && e.text.is_some()
     }) {
@@ -63,7 +63,7 @@ fn focus(rt: &mut Runtime<Desk>, key: &str) {
     super::super::super::canvas::focus_by_tab(rt, key);
     settle_for_snapshot(rt);
     let control = element(rt, key);
-    println!("{:?} {key}: {:?}", rt.viewport, control.rect);
+    println!("{:?} {key}: {:?}", rt.viewport(), control.rect);
     assert!(control.focused && control.focus_visible, "{control:?}");
     whole(rt, key);
     let ring = phux_design::tokens::SPACE.focus_ring;
@@ -73,7 +73,7 @@ fn focus(rt: &mut Runtime<Desk>, key: &str) {
     let clip = if control.path.starts_with(&format!("{}/", list.path)) {
         list.rect
     } else {
-        [0.0, 0.0, rt.viewport.0, rt.viewport.1]
+        [0.0, 0.0, rt.viewport().0, rt.viewport().1]
     };
     inside([x - pad, y - pad, w + 2.0 * pad, h + 2.0 * pad], clip);
 }

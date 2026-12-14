@@ -1,7 +1,7 @@
 //! `Desk` as session-view's composer and dock host: drafts, sending, Stop,
 //! and each answer, all on the pane's write lane (`lane`).
 
-use opencode_kit::client::Write;
+use opencode_kit::client::{Ticket, TicketKind, Write};
 use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::prompt::Prompt;
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
@@ -102,7 +102,16 @@ impl ComposerHost for Desk {
         if self.features.opencode.compose.stopping(&session) {
             return;
         }
-        if lane.send(Write::Interrupt(session.clone())).is_ok() {
+        // Only a tracked Stop hears back that OpenCode stopped the run.
+        let stop = Write::Tracked {
+            ticket: Ticket {
+                kind: TicketKind::Stop,
+                session: session.clone(),
+                attempt: 0,
+            },
+            write: Box::new(Write::Interrupt(session.clone())),
+        };
+        if lane.send(stop).is_ok() {
             let compose = &mut self.features.opencode.compose;
             compose.note.remove(&session);
             compose.stopping.insert(session, receipt_lane);
@@ -372,7 +381,7 @@ fn phone_action(
         .min_w(touch_min)
         .h(touch_min);
     if enabled {
-        button.focusable(true).on_press_tx(action)
+        button.focusable(true).on_press(action)
     } else {
         button
     }

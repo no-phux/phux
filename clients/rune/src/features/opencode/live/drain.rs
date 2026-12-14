@@ -227,7 +227,7 @@ fn record_confirmation(
             sessions.push((url.to_owned(), generation, session.clone()));
         }
         Incoming::Info(info) => {
-            sessions.push((url.to_owned(), generation, info.id.clone()));
+            sessions.push((url.to_owned(), generation, info.id.to_string()));
         }
         _ => {}
     }

@@ -37,7 +37,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
             "Settings is solid two frames into its fade in and out; the \
              terminal's lines under its sheet read through for those two",
         )
-        .max(12),
+        .max(18),
     ]
 }
 

@@ -114,7 +114,7 @@ pub(super) fn foot(
         .variant(ButtonVariant::GhostMuted)
         .icon(&icons::PLUS)
         .disabled(!up)
-        .on_press_tx(move |d: &mut Desk, tx| {
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
             press(d);
             super::return_from_sidebar(d, tx);
         })

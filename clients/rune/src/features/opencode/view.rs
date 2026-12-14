@@ -2,6 +2,7 @@
 //! sessions each poll, and the pane itself: the timeline, and under it the
 //! composer or a dock when the pane in front may write (`compose`).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use phux_config_core::labs::OPENCODE_TIMELINE;
@@ -227,7 +228,7 @@ pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
 
 /// The palette the timeline paints with: the window's tokens as the `phux`
 /// theme, at the window's device scale.
-fn palette(desk: &Desk, t: &Tokens) -> &'static session_view::palette::Pal {
+fn palette(desk: &Desk, t: &Tokens) -> Arc<session_view::palette::Pal> {
     theme::apply(t, &desk.features.opencode.theme);
     session_view::scroller::set_device_scale(desk.scale.get());
     let phone = desk.phone.is_some();
@@ -266,6 +267,7 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>, writes: bool) -> String {
 
 fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
+    let p = &*p;
     if desk.phone.is_some() {
         return phone::timeline(desk, id, native, seen, p, t);
     }
@@ -507,6 +509,7 @@ pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
         return;
     }
     let p = palette(desk, t);
+    let p = &*p;
     for overlay in session_view::overlays(desk, p, cx) {
         crate::ui::kit_overlay(overlay);
     }

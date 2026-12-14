@@ -81,6 +81,15 @@ pub(super) fn allow() -> Vec<AllowRow> {
         AllowRow::new("pop-in", "/palette-scrim", "switch/palette", AT_ONCE).max(2),
         AllowRow::new("pop-out", "/palette-scrim", "switch/palette", AT_ONCE).max(2),
         AllowRow::new(
+            "pixel-jitter",
+            "select-session-3/",
+            "switch/palette",
+            "the session the palette switches to takes the picked row's look, \
+             and its name lands on the next device pixel as it does; the row \
+             itself holds still (Rune's pixel-jitter check since rune#5320)",
+        )
+        .max(2),
+        AllowRow::new(
             "fade-snap",
             "session-",
             "switch/",

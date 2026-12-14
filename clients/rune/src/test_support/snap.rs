@@ -111,7 +111,7 @@ pub(crate) fn write(
         .state
         .settings
         .theme
-        .map_or(rt.env.system_dark, |theme| theme.dark);
+        .map_or_else(|| rt.env().system_dark, |theme| theme.dark);
     let theme = if dark { "dark" } else { "light" };
     write_tree(path, rt, (size, pixels), scenario, theme);
 }
@@ -143,10 +143,10 @@ pub(crate) fn write_tree<S>(
     let tree = serde_json::json!({
         "schema": 1,
         "projection": "ordered geometry, focus, text and accessibility; not Rune's private trace format",
-        "viewport": [rt.viewport.0, rt.viewport.1],
+        "viewport": [rt.viewport().0, rt.viewport().1],
         "scenario": scenario,
         "theme": theme,
-        "scale": rt.env.scale, "pixels": [size.0, size.1],
+        "scale": rt.env().scale, "pixels": [size.0, size.1],
         "elements": elements, "accessibility": rt.accessibility_json(),
     });
     let json = serde_json::to_vec_pretty(&tree).expect("the projection serializes");

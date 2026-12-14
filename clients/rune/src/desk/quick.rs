@@ -130,7 +130,7 @@ pub(crate) fn add(
         });
     let options = WindowOptions::launcher_panel()
         .macos(|native| native.collection_behavior(ALL_SPACES).corner_radius(12.0));
-    app.window(WindowSpec::from_app("quick", panel).configured_options(options))
+    app.window(WindowSpec::from_app("quick", panel).options(options))
 }
 
 /// The chord: hide the panel while it has the keyboard, else bring it in at

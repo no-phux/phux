@@ -225,12 +225,16 @@ fn terminal_phases() {
         replica.feed(&format!("\x1b[13;1H{letter}"));
         draw(&mut runtime);
     });
-    assert_eq!((sparse.patched, sparse.rows), (FRAMES, FRAMES), "sparse");
+    // The row flips between two contents; Rune keeps the other one's
+    // build, so only the first X is built.
+    assert_eq!((sparse.patched, sparse.rows), (FRAMES, 1), "sparse");
     let ascii = phase("ascii_redraw", FRAMES, |index| {
         replica.feed(&redraw(24, 80, index));
         draw(&mut runtime);
     });
-    assert_eq!((ascii.patched, ascii.rows), (FRAMES, 24 * FRAMES), "ascii");
+    // The redraw pattern comes round again, and Rune keeps the rows it
+    // built for it: only the first rounds build theirs.
+    assert_eq!((ascii.patched, ascii.rows), (FRAMES, 95), "ascii");
     // One line settles the cursor on the bottom row, as in every scroll below.
     replica.feed(&scroll_line(24, 9999));
     draw(&mut runtime);
@@ -251,9 +255,9 @@ fn wide_phases() {
         replica.feed(&redraw(60, 200, index));
         draw(&mut runtime);
     });
-    // The pattern repeats a frame back 27 rows away, and those rows are
-    // kept; the cursor, drawn over the grid, never makes a row new.
-    assert_eq!(redrawn.rows, 1761, "wide_redraw");
+    // The pattern repeats, and Rune keeps every row it built for it; the
+    // cursor, drawn over the grid, never makes a row new.
+    assert_eq!(redrawn.rows, 95, "wide_redraw");
     replica.feed(&scroll_line(60, 9999));
     draw(&mut runtime);
     let scroll = phase("wide_scroll", FRAMES, |index| {

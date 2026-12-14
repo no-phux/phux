@@ -71,10 +71,10 @@ impl Film {
         let dt = run.dt;
         let crop = region();
         run.pixels(move |rt: &mut Runtime<Desk>| {
-            let scale = rt.env.scale;
+            let scale = rt.env().scale;
             let size = (
-                num::sat_u32(rt.viewport.0 * scale),
-                num::sat_u32(rt.viewport.1 * scale),
+                num::sat_u32(rt.viewport().0 * scale),
+                num::sat_u32(rt.viewport().1 * scale),
             );
             let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, &mut renderer, rt, size);
             let small = crop.map_or_else(

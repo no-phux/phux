@@ -173,7 +173,7 @@ fn action(
     IconButton::new(glyph)
         .variant(IconButtonVariant::Ghost)
         .label(name)
-        .on_press_tx(move |d: &mut Desk, tx| {
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
             press(d);
             return_to_terminal_on_click(tx);
         })

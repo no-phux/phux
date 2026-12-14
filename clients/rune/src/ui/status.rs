@@ -169,7 +169,7 @@ fn install_line(t: &Tokens) -> El {
             Button::new("Copy")
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .on_press_tx(|_: &mut Desk, tx| tx.copy(INSTALL.to_owned()))
+                .on_press(|_: &mut Desk, tx: &mut rune::Tx| tx.copy(INSTALL.to_owned()))
                 .build(&t.kit)
                 .key("placeholder-copy"),
         )

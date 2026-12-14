@@ -117,7 +117,7 @@ fn settle(rt: &mut Runtime<Desk>) {
         rt.update(|d, tx| {
             d.poll(t, tx);
         });
-        rt.frame(t);
+        rt.frame(0.25);
     }
 }
 

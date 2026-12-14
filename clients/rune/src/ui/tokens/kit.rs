@@ -184,6 +184,7 @@ pub(super) fn controls(kit: &Kit, roles: &Roles, disabled: bool) -> Kit {
         fill: accent,
         border: accent,
         mark: on_accent,
+        ..rune_kit::CheckboxColors::kit(&k)
     });
     // The off switch track: a hairline ring of the control boundary over
     // its own fill, so the track reads on paper as on ink.

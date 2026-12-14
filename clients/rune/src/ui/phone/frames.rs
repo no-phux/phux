@@ -63,7 +63,7 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
 /// the dock, the content box it covered before, holding everything the
 /// modal shows; what it pins and covers lands there as it did. The region
 /// enters with no effect of its own, so what it holds plays its entrance.
-pub(in crate::ui) fn frame(key: impl Into<String>, region: El) -> El {
+pub(in crate::ui) fn frame(key: impl rune::IntoMemoKey, region: El) -> El {
     col().key(key).cover().paint_order(FRONT).child(
         region
             .w_full()
@@ -141,18 +141,32 @@ pub(super) fn surfaces(desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> (Vec
         .into_iter()
         .chain(settings_frame(desk, top))
         .collect();
+    // Sessions paints over a page leaving as it comes in; a modal opened
+    // over it paints over it in turn, as Rune routes input to the modal
+    // that paints in front.
+    let mut over_sessions = false;
     for surface in desk.surfaces() {
-        if matches!(surface, Surface::PhoneNavigation | Surface::PhonePull) {
+        let navigation = matches!(surface, Surface::PhoneNavigation | Surface::PhonePull);
+        if navigation {
             content.extend(super::navigation::frost(desk));
         }
         let Some(view) = crate::ui::surface_view(surface, desk, p, top, cx) else {
             continue;
         };
-        match surface {
-            Surface::ContextMenu | Surface::Toasts => content.push(view),
-            Surface::Galaxy => frames.push(frame("galaxy-frame", el().child(view))),
-            _ => frames.push(view),
-        }
+        let view = match surface {
+            Surface::ContextMenu | Surface::Toasts => {
+                content.push(view);
+                continue;
+            }
+            Surface::Galaxy => frame("galaxy-frame", el().child(view)),
+            _ => view,
+        };
+        frames.push(if over_sessions {
+            view.paint_order(super::navigation::OVER)
+        } else {
+            view
+        });
+        over_sessions |= navigation;
     }
     (content, frames)
 }

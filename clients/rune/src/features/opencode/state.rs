@@ -222,10 +222,7 @@ impl OpenCode {
             return false;
         }
         let pre_gapped = self.pre_hydration_gapped.remove(&id);
-        let mut transcript = Transcript {
-            session: id.clone(),
-            messages: Vec::new(),
-        };
+        let mut transcript = Transcript::new(id.clone(), Vec::new());
         let mut gapped = HashSet::new();
         if pre_gapped {
             gapped = transcript.open_steps();
@@ -265,9 +262,9 @@ impl OpenCode {
         let (changed, reread) = if session.gapped.is_empty() {
             (session.transcript.apply(ty, data, at), false)
         } else {
-            session
-                .transcript
-                .apply_caught(ty, data, at, &mut session.gapped)
+            let (from, reread) =
+                (session.transcript).apply_caught_from(ty, data, at, &mut session.gapped);
+            (from.is_some(), reread)
         };
         if changed {
             session.version += 1;
@@ -347,10 +344,10 @@ mod tests {
         let msg = &oc.sessions[id].transcript.messages[0];
         let text = match msg {
             Message::Assistant(a) => match a.parts.first() {
-                Some(Part::Text { text }) => text.as_str(),
-                _ => "",
+                Some(Part::Text { text }) => text.as_cow().into_owned(),
+                _ => String::new(),
             },
-            _ => "",
+            _ => String::new(),
         };
         assert_eq!(text, "Hello full world");
         assert!(oc.sessions[id].gapped.is_empty());

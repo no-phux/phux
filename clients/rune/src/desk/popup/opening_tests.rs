@@ -26,12 +26,13 @@ fn the_box_opens_on_the_panes_card_and_its_grid_fades_in() {
         "the empty card, at once"
     );
     assert_eq!(seen(&rt, "popup-opening-words"), Some(0.0), "no words yet");
-    let card = crate::ui::element(&rt, "popup-opening").rect;
     play(&mut rt, 0.5);
     assert!(
         seen(&rt, "popup-opening-words").is_some_and(|o| o > 0.9),
         "a slow start says so"
     );
+    // Where the card settled: it grows in from a touch smaller.
+    let card = crate::ui::element(&rt, "popup-opening").rect;
 
     let request = rt.state.connection.popup.request.expect("a spawn is out");
     let popup = ResourceId::local(2);

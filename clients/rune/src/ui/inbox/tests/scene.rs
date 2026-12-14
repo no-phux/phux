@@ -108,7 +108,7 @@ impl Scene {
                 rt.update(|_, tx| tx.scroll_into_view(&key));
                 settle_layout(rt);
                 let [_, y, _, h] = rt.presented(&key).unwrap().0;
-                assert!(y >= 0.0 && y + h <= rt.viewport.1);
+                assert!(y >= 0.0 && y + h <= rt.viewport().1);
                 assert_eq!(rt.state.inbox_items().len(), 7);
             }
             Self::Inline | Self::InlineNoChoices => {

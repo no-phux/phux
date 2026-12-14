@@ -317,7 +317,7 @@ fn non_custom_and_minimized_questions_refuse_q_input_binding() {
     let custom = custom_question("frm_min", vec![text_field("note", true, &[])]);
     rt.update(|d, _| {
         d.features.opencode.compose.pending = vec![custom];
-        d.dock_mut().minimized = true;
+        minimize(d, "frm_min", true);
         d.dock_mut().typed_mut("frm_min", "note").focused = true;
     });
     rt.frame(0.6);
