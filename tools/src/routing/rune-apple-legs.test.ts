@@ -114,8 +114,19 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   expect(signing.length).toBe(2);
   for (const step of signing) expect(str(step["if"])).toContain("inputs.qualify == 'true'");
   const uploads = host.filter((step) => uses(step).startsWith("actions/upload-artifact@"));
-  expect(uploads.length).toBe(2);
-  for (const step of uploads) expect(str(step["if"])).toContain("inputs.qualify == 'true'");
+  expect(uploads.length).toBe(4);
+  for (const [index, id] of ["evidence", "archive"].entries()) {
+    const first = uploads[index * 2] ?? {};
+    const retry = uploads[index * 2 + 1] ?? {};
+    const gate = `${id === "evidence" ? "always() && " : ""}inputs.qualify == 'true'`;
+    expect(first["id"]).toBe(id);
+    expect(first["if"]).toBe(gate);
+    expect(first["continue-on-error"]).toBe(true);
+    expect(retry["if"]).toBe(`${gate} && steps.${id}.outcome == 'failure'`);
+    expect(retry["continue-on-error"]).toBeUndefined();
+    expect(retry["with"]).toEqual({ ...table(first["with"]), "if-no-files-found": "error" });
+    expect(withInput(retry, "overwrite")).toBeUndefined();
+  }
   const x86 = job(build, "linux-x86_64");
   const arm = job(build, "linux-aarch64");
   expect(str(x86["name"])).toBe("linux-x86_64");
