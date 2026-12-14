@@ -114,6 +114,8 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     if let Some(carry) = carried {
         session.seed_carried_peers(carry.peers);
         session.hold_paint_for_switch();
+    } else {
+        session.adopt_handed_off_visits();
     }
     let _exec_runners = spawn_exec_feed_runners(session.exec_feeds());
     if let Some(exit) = session

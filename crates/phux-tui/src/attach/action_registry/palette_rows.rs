@@ -58,7 +58,7 @@ pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
     "Return to where attention navigation started",
     "" },
     row! { "navigate-back", run::navigate_back, Pane, "Navigate back", [],
-    "Go back to the pane, tab or session visited before this one",
+    "Go back to the pane, tab, session or machine visited before this one",
     "" },
     row! { "navigate-forward", run::navigate_forward, Pane, "Navigate forward", [],
     "Go forward again after navigating back",

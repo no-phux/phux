@@ -1,5 +1,5 @@
-//! `navigate-back` and `navigate-forward`: the panes, tabs and sessions this
-//! client visited, oldest to newest.
+//! `navigate-back` and `navigate-forward`: the panes, tabs, sessions and
+//! machines this client visited, oldest to newest.
 
 use crate::attach::input_dispatch::args::ordered_workspace_panes;
 
@@ -25,5 +25,9 @@ fn navigate(ActionCall { ctx, effects, .. }: ActionCall<'_, '_>, back: bool) {
         effects.bell = true;
         return;
     };
+    if let Some((host, session)) = ctx.focus_history.visits.elsewhere() {
+        effects.switch_host = Some((host.to_owned(), session.to_owned()));
+        return;
+    }
     go_to_pane(ctx, effects, &ordered, target);
 }

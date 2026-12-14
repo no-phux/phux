@@ -110,7 +110,7 @@ fn navigate_back_and_forward_cross_sessions_and_skip_closed_panes() {
             .with_session(Some(SessionId::new(2))),
     ];
     for pane in [1, 2, 3] {
-        f.focus_history.visits.visit(tid(pane));
+        f.focus_history.visits.visit(tid(pane), "work");
     }
     let panes = HashMap::new();
     let switched_to = |effects: &super::effects::ActionEffects| match &effects.reattach {
@@ -139,4 +139,23 @@ fn navigate_back_and_forward_cross_sessions_and_skip_closed_panes() {
     let back = f.run_in(&bare_action("navigate-back"), &panes);
     assert_eq!(back.set_focus, Some(tid(1)));
     assert!(f.run_in(&bare_action("navigate-back"), &panes).bell);
+}
+
+/// A place on another machine, carried over a `switch-host`, is reached by
+/// switching host to its session.
+#[test]
+fn navigate_back_to_another_machine_switches_host() {
+    use super::args::bare_action;
+    use super::test_support::{fx, tid};
+    use crate::attach::focus::Visits;
+    let mut f = fx(crate::layout::ArrangementDoc::single(tid(1)));
+    let mut carried = Visits::default();
+    carried.visit(tid(7), "work");
+    f.focus_history.visits = Visits::from_handoff(&carried.handoff("local"), "mini").unwrap();
+    f.focus_history.visits.visit(tid(1), "phall");
+    let back = f.run_in(&bare_action("navigate-back"), &HashMap::new());
+    assert_eq!(
+        back.switch_host,
+        Some(("local".to_owned(), "work".to_owned()))
+    );
 }

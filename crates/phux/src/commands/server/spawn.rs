@@ -86,9 +86,10 @@ pub(crate) fn maybe_auto_spawn_server(
         .arg("--socket")
         .arg(socket_path)
         .arg("--daemonize")
-        // A `switch-host` successor's hand-off marker describes its own
-        // terminal; the server and every pane it spawns must not inherit it.
-        .env_remove(phux_tui::attach::hosts::ALT_SCREEN_HANDOFF_ENV);
+        // A `switch-host` successor's hand-off markers describe its own
+        // terminal; the server and every pane it spawns must not inherit them.
+        .env_remove(phux_tui::attach::hosts::ALT_SCREEN_HANDOFF_ENV)
+        .env_remove(phux_tui::attach::hosts::VISITS_HANDOFF_ENV);
     // A server started from a non-login environment gets the service marker, so
     // its panes run login shells.
     if login_shell {
