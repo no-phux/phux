@@ -166,6 +166,7 @@ pub(crate) fn supervise(lane: &mut Lane, body: impl FnOnce(&mut Lane) -> Result<
         lane.record_opencode_failure_before_screenshot();
         lane.failure_screenshot();
         lane.record_opencode_failure_after_screenshot();
+        lane.retain_opencode_launch_failure();
     }
     // Shutdown quiesces the writer before capture and simulator deletion.
     let mut teardown = lane.cleanup();

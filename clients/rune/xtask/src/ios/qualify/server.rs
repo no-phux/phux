@@ -50,10 +50,8 @@ struct Pair {
 }
 
 impl Lane {
-    /// Start the isolated, paired dev server: the connection document the
-    /// fresh simulator imports.
-    pub(crate) fn start_server(&mut self) -> Result<Value> {
-        let (socket, address) = (self.scratch.join("s"), text(&self.scratch.join("s")));
+    /// Prepare this lane's private environment, policy and workload authority.
+    fn prepare_server(&mut self) -> Result<Env> {
         let mut env = if let Some(opencode) = &self.opencode_bin {
             super::opencode::environment(&self.scratch, opencode)?
         } else {
@@ -63,6 +61,12 @@ impl Lane {
         let log = "phux=info,warn,phux_server::publication_diagnostics=debug,\
                    phux_server::enrollment_diagnostics=debug,phux_server::native_launch=debug";
         env.insert("RUST_LOG".into(), log.into());
+        if self.opencode_bin.is_some() {
+            // ACP owns a separate OpenCode server even when the direct
+            // service is warm. Its startup logs live in the guardian's PTY;
+            // retain them only as failure evidence, never readiness.
+            env.insert("OPENCODE_PRINT_LOGS".into(), "1".into());
+        }
         let config = self.scratch.join("config/phux");
         fs::create_dir_all(&config)?;
         fs::write(config.join("config.toml"), "[policy]\nmode = \"paired\"\n")?;
@@ -70,6 +74,14 @@ impl Lane {
         // Offline, so not --socket; HOME/config/state are this lane's own.
         let init = strings([&phux, "workload", "authority", "--init"]);
         self.run(&init, 30, Some(&env))?;
+        Ok(env)
+    }
+
+    /// Start the isolated, paired dev server: the connection document the
+    /// fresh simulator imports.
+    pub(crate) fn start_server(&mut self) -> Result<Value> {
+        let (socket, address) = (self.scratch.join("s"), text(&self.scratch.join("s")));
+        let env = self.prepare_server()?;
         let log = File::create(self.out.join("server.log"))?;
         let mut command = Command::new(&self.phux);
         command.args(["--socket", &address, "server", "--session", SESSION]);
@@ -97,9 +109,14 @@ impl Lane {
             ensure!(!late, "isolated dev server never listened");
             self.host.clock.sleep(0.1);
         }
+        self.pair_server(&env, &address)
+    }
+
+    fn pair_server(&mut self, env: &Env, address: &str) -> Result<Value> {
         // Never log the pairing document: only the simulator's Documents see it.
-        let pair = strings([&phux, "--socket", &address, "pair", "--json", "--enroll"]);
-        let (paired, output) = self.quiet(&pair, Some(&env), 30)?;
+        let phux = text(&self.phux);
+        let pair = strings([&phux, "--socket", address, "pair", "--json", "--enroll"]);
+        let (paired, output) = self.quiet(&pair, Some(env), 30)?;
         ensure!(paired, "phux pair failed");
         let pair = serde_json::from_str(&output).context("unexpected phux pair output")?;
         self.connection(&pair)
