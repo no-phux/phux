@@ -33,7 +33,7 @@ Tabs and panes:
   spawn       Create a pane without attaching
   snapshot    Read a pane's screen, or a document, as text or JSON
   send-keys   Send keys to a pane
-  paste       Paste text into a pane
+  paste       Paste text into a pane [aliases: send]
   run         Run a command in a pane and capture its exit code
   wait        Block until a pane meets a condition
   watch       Stream a pane's events as they happen
@@ -5944,8 +5944,11 @@ Delivers the payload as one paste event, so the pane is neither attached nor
 resized. With bracketed paste on, the program receives it as a single block;
 otherwise the bytes arrive as if typed.
 
-A paste inserts; it does not submit. Follow with `phux send-keys TARGET Enter`
-to run what you pasted.
+A paste inserts; it does not submit. With `--submit`, Enter follows the text in
+the same single input: the pane receives the text and then the submit, and no
+other client's keystrokes can land between them. One trailing newline is
+dropped, since Enter takes its place. A server or pane that cannot take both as
+one input refuses it and nothing is sent. `phux send` is this verb.
 
 Omit TEXT to read the payload from stdin.
 
@@ -5966,6 +5969,9 @@ Flags:
                                drop an unsafe payload, such as anything
                                multiline. Without this flag the paste is
                                forwarded verbatim.
+      --submit                 Press Enter after the text, in the same single
+                               input, so nothing can type between them. Drops
+                               one trailing newline from the text.
       --when-quiet <DURATION>  Hold the paste until nobody has typed into the
                                pane for this long and no typed line is pending.
                                A bare number is seconds.
@@ -5985,6 +5991,10 @@ Examples:
     $ git diff | phux paste review
 
     $ phux paste --when-quiet 2 @7 'run the tests'
+
+    $ phux send --submit @7 'run the tests'
+
+    $ cat prompt.md | phux send --submit --when-quiet 2 @7
 ```
 
 ## `phux perf`

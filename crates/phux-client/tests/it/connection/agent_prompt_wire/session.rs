@@ -62,7 +62,7 @@ pub(super) async fn session(stream: UnixStream, script: Script, seen: SeenIds) {
                     Observed::ApplyInput {
                         request_id,
                         operation_id,
-                        events: events.len(),
+                        events,
                     },
                 );
                 seen.lock().expect("ids lock").push(operation_id);

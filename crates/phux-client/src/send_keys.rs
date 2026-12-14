@@ -114,6 +114,49 @@ pub async fn paste_to(
     .await
 }
 
+/// `data` as one paste followed by `Enter`.
+///
+/// The batch `phux agent prompt` and `phux paste --submit` write: `Enter`
+/// last, so a partial write can only drop the submission. Empty `data` is
+/// `Enter` alone. `Enter` comes
+/// from the interactive [`StdinParser`](crate::attach::input::StdinParser),
+/// so it matches `phux send-keys … Enter`.
+#[must_use]
+pub fn submit_events(data: Vec<u8>, trust: PasteTrust) -> Vec<InputEvent> {
+    let mut events = Vec::new();
+    if !data.is_empty() {
+        events.push(InputEvent::Paste(PasteEvent { trust, data }));
+    }
+    events.extend(crate::attach::input::StdinParser::default().feed(b"\r"));
+    events
+}
+
+/// [`paste_to`] and then `Enter`, as one `APPLY_INPUT`.
+///
+/// The pane receives the text and its submission together, and no other
+/// client's input can land between them. One trailing newline in `data` is dropped, since
+/// `Enter` takes its place. With `quiet` (`(quiet, timeout)`), held as
+/// [`paste_when_quiet`]. Never split into separate writes: a server without
+/// `ACKNOWLEDGED_INPUT`, a satellite pane, or a payload over the
+/// `APPLY_INPUT` caps is refused with nothing sent.
+///
+/// # Errors
+///
+/// As [`send_when_quiet`].
+pub async fn paste_submit(
+    socket: &Path,
+    pane: &ResourceId,
+    mut data: Vec<u8>,
+    trust: PasteTrust,
+    quiet: Option<(std::time::Duration, std::time::Duration)>,
+) -> Result<QuietSend, SendFailure> {
+    if data.last() == Some(&b'\n') {
+        data.pop();
+    }
+    let events = submit_events(data, trust);
+    apply_batch(socket, pane, events, quiet).await
+}
+
 /// Deliver each built [`InputEvent`] to `pane` over `conn`, in order.
 pub(crate) async fn route_keys(
     conn: &mut Connection,
@@ -232,7 +275,7 @@ pub async fn send_when_quiet(
     quiet: std::time::Duration,
     timeout: std::time::Duration,
 ) -> Result<QuietSend, SendFailure> {
-    apply_when_quiet(socket, pane, events_for(keys), quiet, timeout).await
+    apply_batch(socket, pane, events_for(keys), Some((quiet, timeout))).await
 }
 
 /// [`paste_to`], held until nobody is typing into `pane`, as
@@ -250,15 +293,16 @@ pub async fn paste_when_quiet(
     timeout: std::time::Duration,
 ) -> Result<QuietSend, SendFailure> {
     let events = vec![InputEvent::Paste(PasteEvent { trust, data })];
-    apply_when_quiet(socket, pane, events, quiet, timeout).await
+    apply_batch(socket, pane, events, Some((quiet, timeout))).await
 }
 
-async fn apply_when_quiet(
+/// `events` as one `APPLY_INPUT`, never split. With `quiet`
+/// (`(quiet, timeout)`), asked again while someone types until `timeout`.
+async fn apply_batch(
     socket: &Path,
     pane: &ResourceId,
     events: Vec<InputEvent>,
-    quiet: std::time::Duration,
-    timeout: std::time::Duration,
+    quiet: Option<(std::time::Duration, std::time::Duration)>,
 ) -> Result<QuietSend, SendFailure> {
     let refused = |message: &str| SendFailure {
         delivered: 0,
@@ -270,22 +314,33 @@ async fn apply_when_quiet(
             delivered: 0,
             error,
         })?;
-    if !conn
-        .server_features_ext2()
-        .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
+    if quiet.is_some()
+        && !conn
+            .server_features_ext2()
+            .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
     {
         return Ok(QuietSend::ServerTooOld);
     }
-    let total = events.len();
-    if phux_client_core::input_replay::validate_apply_input_batch(&events).is_err() {
+    if quiet.is_none()
+        && !conn.negotiated_bootstrap().is_some_and(|negotiated| {
+            negotiated
+                .server_features
+                .contains(ServerFeature::AcknowledgedInput)
+        })
+    {
         return Err(refused(
-            "too much input for one quiet-gated send; nothing was sent",
+            "the server cannot take this input as one write; nothing was sent (upgrade it)",
         ));
     }
-    let quiet_ms = u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX);
-    let deadline = tokio::time::Instant::now() + timeout;
+    let total = events.len();
+    if phux_client_core::input_replay::validate_apply_input_batch(&events).is_err() {
+        return Err(refused("too much input for one send; nothing was sent"));
+    }
+    let quiet_ms = quiet.map(|(quiet, _)| u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX));
+    let deadline =
+        tokio::time::Instant::now() + quiet.map_or_else(Default::default, |(_, timeout)| timeout);
     loop {
-        match apply_whole(&mut conn, pane, events.clone(), Some(quiet_ms)).await {
+        match apply_whole(&mut conn, pane, events.clone(), quiet_ms).await {
             Some(Ok(())) => return Ok(QuietSend::Sent(total)),
             Some(Err(Applied::NotQuiet)) => {}
             Some(Err(error)) => {

@@ -2,7 +2,7 @@
 
 use super::*;
 use phux_client::agent_prompt::PromptQuiet;
-use phux_client::send_keys::{QuietSend, paste_when_quiet, send_when_quiet};
+use phux_client::send_keys::{QuietSend, paste_submit, paste_when_quiet, send_when_quiet};
 use phux_protocol::input::paste::PasteTrust;
 
 const QUIET: PromptQuiet = PromptQuiet {
@@ -93,7 +93,7 @@ async fn a_quiet_paste_times_out_while_typing_continues() {
         .expect("trace")
         .iter()
         .filter_map(|frame| match frame {
-            Observed::ApplyInput { events, .. } => Some(*events),
+            Observed::ApplyInput { events, .. } => Some(events.len()),
             _ => None,
         })
         .collect();
@@ -126,4 +126,39 @@ async fn a_quiet_send_refuses_a_server_without_quiet_input() {
         seen.lock().expect("ids").is_empty(),
         "nothing was submitted"
     );
+}
+
+/// `paste --submit` (`phux send --submit`): the text and its Enter ride one
+/// `APPLY_INPUT`, the batch `agent prompt` sends, so no other client's input
+/// can land between them; one trailing newline is dropped first.
+#[tokio::test]
+async fn a_submitted_paste_is_one_batch_of_text_then_enter() {
+    let trace: WireTrace = Arc::default();
+    let script = Script::new(None).traced(Arc::clone(&trace));
+    let (_server, socket, seen) = serve(script);
+    let sent = paste_submit(
+        &socket,
+        &ResourceId::local(7),
+        b"ship it\n".to_vec(),
+        PasteTrust::Trusted,
+        None,
+    )
+    .await
+    .expect("acknowledged");
+    assert_eq!(sent, QuietSend::Sent(2));
+    let batches: Vec<Vec<InputEvent>> = trace
+        .lock()
+        .expect("trace")
+        .iter()
+        .filter_map(|frame| match frame {
+            Observed::ApplyInput { events, .. } => Some(events.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        batches,
+        [phux_client::agent_prompt::prompt_events("ship it")],
+        "one input: the paste, then Enter"
+    );
+    assert_eq!(seen.lock().expect("ids").len(), 1);
 }

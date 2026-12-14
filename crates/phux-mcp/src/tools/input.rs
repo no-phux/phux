@@ -34,11 +34,11 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
 }
 
 /// `phux_paste` — one paste event into the pane named by the selector;
-/// trusted by default, as `phux paste`.
+/// trusted by default, as `phux paste`; `submit` adds Enter to the same input.
 async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
     strict_object(
         args,
-        &["target", "text", "untrusted", "when_quiet", "timeout", "socket"],
+        &["target", "text", "untrusted", "submit", "when_quiet", "timeout", "socket"],
         &["target", "text"],
     )?;
     let socket = socket_or_default(args);
@@ -55,6 +55,9 @@ async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
     target.require_terminal("phux_paste", Verb::Paste)?;
     let (pane, data) = (&target.id, text.into_bytes());
     let sent = match quiet {
+        _ if bool_arg(args, "submit").unwrap_or(false) => {
+            phux_client::send_keys::paste_submit(&socket, pane, data, trust, quiet).await
+        }
         Some((quiet, timeout)) => {
             phux_client::send_keys::paste_when_quiet(&socket, pane, data, trust, quiet, timeout)
                 .await

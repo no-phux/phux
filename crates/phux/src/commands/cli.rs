@@ -276,6 +276,7 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 98, surface = "extended")]
     Share(super::share::ShareArgs),
 
+    #[usage(alias = "send")]
     #[usage(help_heading = "Tabs and panes", display_order = 33)]
     Paste(PasteArgs),
 

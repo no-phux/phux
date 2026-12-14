@@ -25,6 +25,7 @@ use phux_protocol::caps::{
     select_bootstrap_profile,
 };
 use phux_protocol::ids::{InputOperationId, ResourceId};
+use phux_protocol::input::InputEvent;
 use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, FrameKind, Scope};
 
 /// A frame link speaking the same length-prefixed framing `Connection` does.
@@ -117,7 +118,7 @@ type SeenIds = Arc<Mutex<Vec<InputOperationId>>>;
 type WireTrace = Arc<Mutex<Vec<Observed>>>;
 
 /// A client frame reduced to the fields the staleness bound depends on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Observed {
     Hello,
     SubscribeEvents,
@@ -128,7 +129,7 @@ enum Observed {
     ApplyInput {
         request_id: u32,
         operation_id: InputOperationId,
-        events: usize,
+        events: Vec<InputEvent>,
     },
     Other,
 }
@@ -483,7 +484,7 @@ fn assert_send_keys_frame_order(
                 request_id,
                 operation_id: id,
                 events: n,
-            } => *request_id == 2 && *id == operation_id && *n == events,
+            } => *request_id == 2 && *id == operation_id && n.len() == events,
             Observed::Hello
             | Observed::SubscribeEvents
             | Observed::SubscribeMetadata
@@ -534,7 +535,7 @@ async fn plain_send_keys_writes_text_and_enter_as_one_batch() {
     let batches: Vec<_> = observed
         .iter()
         .filter_map(|frame| match frame {
-            Observed::ApplyInput { events, .. } => Some(*events),
+            Observed::ApplyInput { events, .. } => Some(events.len()),
             _ => None,
         })
         .collect();
