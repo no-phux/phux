@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-14",
+    "title": "Switch OpenCode conversations faster",
+    "body": "Rune keeps OpenCode connections warm while you switch. If a host refuses to reopen a pane after reconnecting, you’ll see the reason instead of a frozen view."
+  },
+  {
     "date": "2026-12-12",
     "title": "Start OpenCode in Phux",
     "body": "Start a conversation from Sessions on phone or the desktop command palette. Return to the same conversation without opening a terminal."

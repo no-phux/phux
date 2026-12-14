@@ -4,6 +4,56 @@ fn operation_id(byte: u8) -> InputOperationId {
     InputOperationId::new([byte; 16]).expect("non-zero operation id")
 }
 
+#[test]
+fn queued_writer_receipt_survives_a_late_waiter_wakeup() -> Result<(), Box<dyn std::error::Error>> {
+    let deadline = Instant::now();
+    let early = deadline
+        .checked_sub(Duration::from_millis(1))
+        .ok_or("no earlier instant")?;
+    for (reported, expected) in [(early, CommandResult::Ok), (deadline, delivery_unknown())] {
+        check_queued_receipt(early, deadline, reported, &expected)?;
+    }
+    Ok(())
+}
+
+fn check_queued_receipt(
+    registered: Instant,
+    deadline: Instant,
+    reported: Instant,
+    expected: &CommandResult,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let admission = Arc::new(AcknowledgedAdmission::default());
+    let cache = SharedOperationCache::default();
+    let id = operation_id(1);
+    let terminal = phux_protocol::ResourceId::local(1);
+    let reservation = AcknowledgedReservation::try_acquire(&admission, &terminal)
+        .ok_or("fresh terminal already reserved")?;
+    let ticket = TicketSource::default().next_ticket();
+    let (reply, result) = oneshot::channel();
+    let (tx, rx) = std::sync::mpsc::channel();
+    assert!(matches!(
+        cache.claim_at(id, [1; 32], registered),
+        CacheClaim::Owner
+    ));
+    let pending = PendingCompletion::new(ticket, id, deadline, reservation, reply);
+    tx.send((registered, WaiterMessage::Registered(Box::new(pending))))?;
+    tx.send((
+        reported,
+        WaiterMessage::Completed {
+            ticket,
+            outcome: WriteCompletion::Delivered,
+        },
+    ))?;
+    tx.send((Instant::now(), WaiterMessage::Shutdown))?;
+    run_waiter(&rx, &cache);
+    assert_eq!(&result.blocking_recv()?, expected);
+    assert!(matches!(
+        cache.claim_at(id, [1; 32], Instant::now()),
+        CacheClaim::Final(cached) if &cached == expected
+    ));
+    Ok(())
+}
+
 /// Deadlines are assigned in registration order, so the waiter's ordered
 /// index must hand back the earliest first regardless of insertion order.
 #[test]
