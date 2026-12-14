@@ -72,6 +72,34 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
   }
 });
 
+test("desktop qualification reuses only the current checkout's simulator server", () => {
+  const host = steps(action("rune-host"));
+  const launch = host.find((step) => str(step["name"])?.startsWith("Launch the packaged app"));
+  const select = run(launch ?? {}).split('archive="$(find')[0];
+  const dir = mkdtempSync(repoPath("tools/.tmp-server-"));
+  try {
+    writeFileSync(join(dir, "phux"), "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+    const choose = (fixture: string) =>
+      Bun.spawnSync(["bash", "-c", `cargo() { echo build; }\n${select}\necho "$phux"`], {
+        cwd: repoPath("."),
+        env: { ...process.env, FIXTURE: fixture },
+        stdout: "pipe",
+      })
+        .stdout.toString()
+        .trim();
+    const local = `build\n${repoPath("target/debug/phux")}`;
+    expect(choose("")).toBe(local);
+    expect(choose(dir)).toBe(local);
+    writeFileSync(join(dir, "phux.commit"), "stale\n");
+    expect(choose(dir)).toBe(local);
+    writeFileSync(join(dir, "phux.commit"), Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout);
+    expect(choose(dir)).toBe(join(dir, "phux"));
+    expect(Bun.spawnSync([join(dir, "phux")]).exitCode).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("macOS tests the final archive's TMD through the ignored library adapter before upload", () => {
   const host = steps(action("rune-host"));
   const launch = host.find((step) => str(step["name"])?.startsWith("Launch the packaged app"));
