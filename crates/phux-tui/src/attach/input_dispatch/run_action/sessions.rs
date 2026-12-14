@@ -127,6 +127,18 @@ fn open_satellite_session(
         effects.bell = true;
         return;
     };
+    open_satellite_pane(ctx, effects, target, format!("{host}/{name}"));
+}
+
+/// Focus the window holding the satellite pane `target`, or attach it
+/// through the hub as a new window named `name` that opens once the attach
+/// answers ([`open_satellite_session`]).
+pub(super) fn open_satellite_pane(
+    ctx: &mut DispatchCtx<'_>,
+    effects: &mut ActionEffects,
+    target: ResourceId,
+    name: String,
+) {
     if let Some(index) = window_holding(ctx.workspace, &target) {
         focus_in_window(ctx, effects, index, target);
         return;
@@ -139,7 +151,7 @@ fn open_satellite_session(
     ctx.pending_windows.insert(
         request_id,
         PendingWindow {
-            name: format!("{host}/{name}"),
+            name,
             adopt: Some(Adopt::Existing {
                 pane: target.clone(),
                 hold: true,
