@@ -39,30 +39,12 @@ fn checked(command: Command) -> Result<()> {
     isolated::checked(command, fail)
 }
 
-/// The columns of the last `pane=N COLSxROWS` a screen reports.
-pub(crate) fn cols(screen: &str) -> Option<String> {
-    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
-    let pane = |line: &str| {
-        // `.*pane=` is greedy: the last `pane=` that fits the pattern wins.
-        line.match_indices("pane=")
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .find_map(|(at, _)| {
-                let rest = &line[at + 5..];
-                let rest = rest[digits(rest)..].strip_prefix(' ')?;
-                let width = &rest[..digits(rest)];
-                rest[width.len()..]
-                    .starts_with('x')
-                    .then(|| width.to_owned())
-            })
-    };
-    screen.lines().filter_map(pane).next_back()
-}
-
-/// Whether a line of `screen` starts with `prefix` (`grep -q '^prefix'`).
-pub(crate) fn shows(screen: &str, prefix: &str) -> bool {
-    screen.lines().any(|line| line.starts_with(prefix))
+/// A piped snapshot has no border or dimensions footer. Read geometry and
+/// right-trimmed viewport rows together, never from terminal-generated text.
+#[derive(Debug, serde::Deserialize)]
+struct Screen {
+    cols: std::num::NonZeroU16,
+    lines: Vec<String>,
 }
 
 /// The `WIDTHxHEIGHT` of every window `sh.phux.rune` has in a sway tree.
@@ -100,16 +82,18 @@ impl Run {
         self.scratch.join(name)
     }
 
-    fn screen(&self) -> String {
+    fn screen(&self) -> Option<Screen> {
         let mut command = self.clean.command(&[path(&self.phux)]);
         command
             .arg("--socket")
             .arg(&self.socket)
-            .args(["snapshot", SESSION])
+            .args(["snapshot", SESSION, "--json"])
             .stderr(Stdio::null());
-        command
-            .output()
-            .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        let output = command.output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        serde_json::from_slice(&output.stdout).ok()
     }
 
     fn has_window(&self) -> bool {
@@ -119,8 +103,8 @@ impl Run {
         serde_json::from_slice(&out.stdout).is_ok_and(|tree| !windows(&tree).is_empty())
     }
 
-    fn cols(&self) -> Option<String> {
-        cols(&self.screen())
+    fn cols(&self) -> Option<u16> {
+        Some(self.screen()?.cols.get())
     }
 
     /// Poll for up to ten seconds: a hosted runner draws slowly.
@@ -143,8 +127,11 @@ impl Run {
         Err(fail(what))
     }
 
-    fn until_shows(&mut self, what: &str, prefix: &str) -> Result<()> {
-        self.until(what, |run| shows(&run.screen(), prefix))
+    fn until_shows(&mut self, what: &str, expected: &str) -> Result<()> {
+        self.until(what, |run| {
+            run.screen()
+                .is_some_and(|screen| screen.lines.iter().any(|line| line == expected))
+        })
     }
 
     /// wtype swaps in its own keymap for each run, and keys sent before a
@@ -204,9 +191,9 @@ impl Run {
     fn typing_and_clipboard(&mut self) -> Result<()> {
         // Typing, and text no ASCII keyboard has.
         self.keys(&["echo wl-typed-$((40+2))", "-k", "Return"])?;
-        self.until_shows("typed text never reached the terminal", "│wl-typed-42")?;
+        self.until_shows("typed text never reached the terminal", "wl-typed-42")?;
         self.keys(&["echo é ü ñ 日本語 ✓", "-k", "Return"])?;
-        self.until_shows("non-ASCII text did not arrive whole", "│é ü ñ 日本語 ✓")?;
+        self.until_shows("non-ASCII text did not arrive whole", "é ü ñ 日本語 ✓")?;
 
         // Paste from the Wayland clipboard (Shift+Insert).
         self.copy("PASTED-123")?;
@@ -215,13 +202,13 @@ impl Run {
         self.keys(&["-k", "Return"])?;
         self.until_shows(
             "paste from the Wayland clipboard did not arrive",
-            "│PASTED-123",
+            "PASTED-123",
         )?;
 
         // Select with the pointer, copy to the Wayland clipboard (Ctrl+Insert).
         self.keys(&["clear", "-k", "Return"])?;
         self.keys(&["echo COPY-FROM-RUNE", "-k", "Return"])?;
-        self.until_shows("the copy line never drew", "│COPY-FROM-RUNE")?;
+        self.until_shows("the copy line never drew", "COPY-FROM-RUNE")?;
         self.copy("stale")?;
         // A drag from the first row down across the pane: it starts wide of
         // the sidebar and below the header whatever their exact sizes are,
@@ -243,8 +230,9 @@ impl Run {
 
     /// Fractional scaling: the window follows the output and keeps working.
     fn scaling(&mut self) -> Result<()> {
-        let before = self.cols().unwrap_or_default();
-        let width: i64 = before.parse().unwrap_or(0);
+        let before = self
+            .cols()
+            .ok_or_else(|| fail("missing initial terminal width"))?;
         self.grim("wayland-scale-1.png")?;
         for scale in ["1.5", "1.25", "1"] {
             checked(
@@ -253,19 +241,15 @@ impl Run {
             )?;
             if scale == "1" {
                 let what = format!("the terminal did not return to {before} columns at scale 1");
-                self.until(&what, |run| run.cols().unwrap_or_default() == before)?;
+                self.until(&what, |run| run.cols() == Some(before))?;
             } else {
                 let what = format!("the terminal did not resize at scale {scale}");
-                self.until(&what, |run| {
-                    run.cols()
-                        .filter(|now| !now.is_empty())
-                        .is_some_and(|now| now.parse::<i64>().unwrap_or(0) < width)
-                })?;
+                self.until(&what, |run| run.cols().is_some_and(|now| now < before))?;
             }
             self.keys(&[&format!("echo scale-{scale}"), "-k", "Return"])?;
             self.until_shows(
                 &format!("typing stopped working at scale {scale}"),
-                &format!("│scale-{scale}"),
+                &format!("scale-{scale}"),
             )?;
             self.grim(&format!("wayland-scale-{scale}.png"))?;
         }
@@ -428,7 +412,7 @@ pub(crate) fn run(binary: &Path, phux: &Path, socket: &Path, scratch: &Path) -> 
     run.app = Owned::spawn(app)?;
 
     run.until("the window never opened on Wayland", Run::has_window)?;
-    run.until_shows("the session's prompt never drew", "│$ ")?;
+    run.until_shows("the session's prompt never drew", "$")?;
     std::thread::sleep(Duration::from_secs(1));
     run.typing_and_clipboard()?;
     run.scaling()?;
@@ -462,17 +446,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cols_reads_the_last_pane_size_as_sed_does() {
-        let screen = "header\n# pane=3 120x40 cursor\nbody pane=1 80x24 and pane=2 90x30\n";
-        assert_eq!(cols(screen).as_deref(), Some("90"));
-        assert_eq!(cols("pane=7 x9\n").as_deref(), Some(""));
-        assert_eq!(cols("no size here\n"), None);
-    }
-
-    #[test]
-    fn shows_matches_line_starts_only() {
-        assert!(shows("x\n│$ \n", "│$ "));
-        assert!(!shows("a │$ \n", "│$ "));
+    fn terminal_output_cannot_spoof_the_snapshot_width() {
+        let screen: Screen =
+            serde_json::from_str(r#"{"cols":120,"rows":2,"lines":["pane=1 90x30","$"]}"#).unwrap();
+        assert_eq!(screen.cols.get(), 120);
+        assert_eq!(screen.lines[1], "$");
+        assert!(serde_json::from_str::<Screen>(r#"{"cols":0,"lines":["$"]}"#).is_err());
     }
 
     #[test]
