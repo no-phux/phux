@@ -1,10 +1,33 @@
 import { describe, expect, test } from "bun:test";
 import { Classifier } from "./classify.ts";
+import { classifyDetection } from "./detect.ts";
 import { reusedMacos, runeMacosPlan } from "./rune-macos.ts";
 
 const classifier = new Classifier();
 
 describe("the Rune iOS simulator leg", () => {
+  test("marketplace releases keep integration checks and qualify both Apple legs", () => {
+    const paths = [
+      ".grok-plugin/marketplace.json",
+      ".release-please-manifest.json",
+      "integrations/grok/.grok-plugin/plugin.json",
+      "integrations/grok/CHANGELOG.md",
+      "integrations/grok/package.json",
+    ];
+    const detection = { kind: "paths", paths } as const;
+    const ci = classifyDetection(detection);
+    expect(ci.needed.has("integrations")).toBe(true);
+    expect(ci.needed.has("rune")).toBe(false);
+    const release = classifyDetection(detection, "qualify-rune");
+    expect(runeMacosPlan(release, "push").coverage).toBe("macos,rune_ios");
+    expect(runeMacosPlan(release, "pull_request").coverage).toBe("");
+    const plugin = classifyDetection(
+      { kind: "paths", paths: ["integrations/grok/package.json"] },
+      "qualify-rune",
+    );
+    expect(runeMacosPlan(plugin, "push").coverage).toBe("");
+  });
+
   const closure = classifier.classify(["crates/phux-protocol/src/lib.rs"]);
   const direct = classifier.classify(["clients/rune/src/main.rs"]);
 

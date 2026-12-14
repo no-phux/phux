@@ -4,6 +4,7 @@
 // fetch is needed. A merge group diffs its queue commit against its base.
 // Missing or invalid history, schedule and dispatch request every surface. A release-please version-field diff requests none.
 import { readFileSync } from "node:fs";
+import { ROOT_TRAIN } from "../cargo/release-orchestration.ts";
 import { describe, Failure } from "../lib/command.ts";
 import { git, show } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
@@ -82,7 +83,15 @@ export function classifyDetection(
   detection: Detection,
   metadata: "skip" | "qualify-rune" = "skip",
 ): Classification {
-  if (detection.kind === "paths") return new Classifier().classify(detection.paths);
+  if (detection.kind === "paths") {
+    const c = new Classifier().classify(detection.paths);
+    // Marketplace manifests and lockfiles keep normal integration checks, but
+    // the release still needs both Apple legs on its own push.
+    if (metadata === "qualify-rune" && detection.paths.includes(ROOT_TRAIN.manifest)) {
+      return { ...c, needed: new Set([...c.needed, "rune"]), runeDirect: true };
+    }
+    return c;
+  }
   if (detection.kind === "full") {
     console.error(`Full validation: ${detection.reason}`);
     return new Classifier().classify([]);
