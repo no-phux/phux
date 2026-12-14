@@ -31,16 +31,18 @@ pub(crate) enum Transport {
     Uds(PathBuf),
     /// Direct QUIC, or a relay route when the plan carries `inner`.
     Quic(Box<QuicDial>),
-    /// `wss://`: TLS and a bearer on the upgrade.
+    /// `wss://` (TLS and a bearer on the upgrade), or in the loopback posture
+    /// plaintext `ws://` with neither.
     Ws(WsDial),
 }
 
 impl Transport {
-    pub(crate) const fn label(&self) -> &'static str {
+    pub(crate) fn label(&self) -> &'static str {
         match self {
             Self::Uds(_) => "uds",
             Self::Quic(d) if d.inner.is_some() => "relay",
             Self::Quic(_) => "quic",
+            Self::Ws(d) if d.url.starts_with("ws://") => "ws",
             Self::Ws(_) => "wss",
         }
     }
@@ -48,12 +50,12 @@ impl Transport {
 
 /// A QUIC plan that presents no client certificate and never reads
 /// `PHUX_WORKLOAD_*` from the environment.
-fn quic(addr: SocketAddr, name: &str, token: Vec<u8>, trust: CertTrust) -> QuicDial {
+fn quic(addr: SocketAddr, name: &str, token: Option<Vec<u8>>, trust: CertTrust) -> QuicDial {
     QuicDial {
         addr,
         alternates: Vec::new(),
         server_name: name.to_owned(),
-        token: Some(token),
+        token,
         trust,
         inner: None,
         identity: Some(TlsClientIdentity::None),
@@ -68,7 +70,7 @@ pub(crate) fn reach_server(
     let Some(remote) = &cfg.connect else {
         let dir = fs::canonicalize(runtime_dir).map_err(|e| e.to_string())?;
         let log = cfg.artifacts.join("server.stderr.log");
-        let child = serve::spawn_local(&dir, cfg.rate, &log)?;
+        let child = serve::spawn_local(&dir, cfg.rate, cfg.loopback, &log)?;
         let transports = local(&child.announce)?;
         return Ok((Some(child), transports));
     };
@@ -78,23 +80,29 @@ pub(crate) fn reach_server(
         .pin
         .clone()
         .map_or(CertTrust::SkipVerify, CertTrust::Pinned);
-    let dial = quic(remote.addr, "localhost", token, trust);
+    let dial = quic(remote.addr, "localhost", Some(token), trust);
     Ok((None, vec![Transport::Quic(Box::new(dial))]))
 }
 
 /// Every transport the local server announced: UDS, QUIC, `wss://` and the
 /// relay route, each remote one with the bearer and a pinned certificate.
+/// In the loopback posture no route offers the bearer, and the WebSocket is
+/// plaintext `ws://`.
 /// A missing one fails setup rather than shrinking the run.
 fn local(a: &Announce) -> Result<Vec<Transport>, String> {
     let missing = |what: &str| format!("the local server announced no {what}");
     let hex = a.token.clone().ok_or_else(|| missing("bearer"))?;
     let token = phux_dial::quic::parse_token_hex(&hex).map_err(|e| e.to_string())?;
+    // The loopback posture takes no bearer on its own listeners: one sent
+    // anyway reads as a stateful frame before HELLO. A relayed consumer is
+    // never local, so the relay route always offers it.
+    let direct = (!a.loopback).then(|| token.clone());
     let pin = CertTrust::Pinned(a.pin.clone());
     let quic_addr = a.quic.ok_or_else(|| missing("QUIC listener"))?;
-    let ws = a.ws.ok_or_else(|| missing("wss listener"))?;
+    let ws = a.ws.ok_or_else(|| missing("WebSocket listener"))?;
     let relay = a.relay.as_ref().ok_or_else(|| missing("relay route"))?;
     let relay_pin = CertTrust::Pinned(relay.pin.clone());
-    let mut routed = quic(relay.addr, serve::ROUTE, token.clone(), relay_pin);
+    let mut routed = quic(relay.addr, serve::ROUTE, Some(token), relay_pin);
     // The relay terminates only the outer TLS; the session runs end to end
     // with the server inside the relayed stream, pinning its certificate.
     routed.inner = Some(InnerTls {
@@ -104,13 +112,23 @@ fn local(a: &Announce) -> Result<Vec<Transport>, String> {
     });
     Ok(vec![
         Transport::Uds(a.socket.clone()),
-        Transport::Quic(Box::new(quic(quic_addr, "localhost", token, pin.clone()))),
-        Transport::Ws(WsDial {
-            url: format!("wss://{ws}/"),
-            token: Some(hex),
-            trust: pin,
-            tls_server_name: Some("localhost".to_owned()),
-            identity: Some(TlsClientIdentity::None),
+        Transport::Quic(Box::new(quic(quic_addr, "localhost", direct, pin.clone()))),
+        Transport::Ws(if a.loopback {
+            WsDial {
+                url: format!("ws://{ws}/"),
+                token: None,
+                trust: CertTrust::SkipVerify,
+                tls_server_name: None,
+                identity: Some(TlsClientIdentity::None),
+            }
+        } else {
+            WsDial {
+                url: format!("wss://{ws}/"),
+                token: Some(hex),
+                trust: pin,
+                tls_server_name: Some("localhost".to_owned()),
+                identity: Some(TlsClientIdentity::None),
+            }
         }),
         Transport::Quic(Box::new(routed)),
     ])
