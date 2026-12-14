@@ -67,3 +67,32 @@ fn send_keys_refuses_a_mistyped_key_name_and_sends_nothing() {
     );
     assert!(!shown.contains("before"), "{shown}");
 }
+
+/// `phux send --submit` with stdin: the pane reads the text as one line
+/// ending in the submit, without the trailing newline `printf` added.
+#[test]
+fn send_submit_reads_stdin_and_submits_it_once() {
+    use std::io::Write as _;
+    let server = ServerGuard::builder("send-submit")
+        .seed_command(r#"exec sh -c 'while IFS= read -r line; do echo "got[$line]"; done'"#)
+        .start();
+    let mut send = server.cmd(&["send", "--submit", "work"]);
+    let mut child = send
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn phux send");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"ship it\n")
+        .expect("write stdin");
+    assert!(child.wait().expect("wait").success());
+    let shown = common::await_value(
+        "the submitted line",
+        Duration::from_secs(20),
+        || screen(&server),
+        |text| text.contains("got[ship it]"),
+    );
+    assert!(!shown.contains("got[]"), "one newline is dropped: {shown}");
+}

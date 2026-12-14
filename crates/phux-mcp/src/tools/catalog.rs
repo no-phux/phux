@@ -112,13 +112,14 @@ fn upload_schema() -> Value {
 fn paste_schema() -> Value {
     json!({
         "name": "phux_paste",
-        "description": "Paste text into a pane as one paste event. The server adds bracketed-paste markers when the pane has DEC mode 2004 on, so multiline text lands intact (no per-character auto-indent). A paste inserts without submitting; follow with phux_send_keys Enter to run it.",
+        "description": "Paste text into a pane as one paste event. The server adds bracketed-paste markers when the pane has DEC mode 2004 on, so multiline text lands intact (no per-character auto-indent). A paste inserts without submitting unless `submit` is set.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "target": { "type": "string", "description": TARGET_DESC },
                 "text": { "type": "string", "description": "The payload to paste, verbatim (newlines included)." },
                 "untrusted": { "type": "boolean", "description": "Mark the payload untrusted: the pane's untrusted-paste policy (reject by default) may silently drop an unsafe payload. Default false — the caller vouches for content it composed." },
+                "submit": { "type": "boolean", "description": "Press Enter after the text in the same single input, so no other client's keystrokes can land between them; one trailing newline is dropped. A pane that cannot take both as one input refuses it and nothing is sent. Default false." },
                 "when_quiet": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane." },
                 "timeout": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60." },
                 "socket": { "type": "string" }

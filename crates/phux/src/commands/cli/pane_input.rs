@@ -102,8 +102,13 @@ pub(crate) struct UploadArgs {
             attached nor resized. With bracketed paste on, the program \
             receives it as a single block; otherwise the bytes arrive as if \
             typed.\n\n\
-            A paste inserts; it does not submit. Follow with \
-            `phux send-keys TARGET Enter` to run what you pasted.\n\n\
+            A paste inserts; it does not submit. With `--submit`, Enter \
+            follows the text in the same single input: the pane receives \
+            the text and then the submit, and no other client's keystrokes \
+            can land between them. One trailing newline is dropped, since \
+            Enter takes its place. A server or pane that cannot take both \
+            as one input refuses it and nothing is sent. `phux send` is \
+            this verb.\n\n\
             Omit TEXT to read the payload from stdin.\n\n\
             With `--when-quiet`, the server holds the paste until no attached \
             client has typed into the pane for that long and no typed line is \
@@ -111,7 +116,9 @@ pub(crate) struct UploadArgs {
             nothing is pasted and it exits 124.",
     example = "phux paste demo 'SELECT count(*) FROM users;'",
     example = "git diff | phux paste review",
-    example = "phux paste --when-quiet 2 @7 'run the tests'"
+    example = "phux paste --when-quiet 2 @7 'run the tests'",
+    example = "phux send --submit @7 'run the tests'",
+    example = "cat prompt.md | phux send --submit --when-quiet 2 @7"
 )]
 pub(crate) struct PasteArgs {
     /// Target selector: session, session:tab, session:tab.pane,
@@ -127,6 +134,11 @@ pub(crate) struct PasteArgs {
     /// multiline. Without this flag the paste is forwarded verbatim.
     #[usage(long)]
     pub(crate) untrusted: bool,
+
+    /// Press Enter after the text, in the same single input, so nothing
+    /// can type between them. Drops one trailing newline from the text.
+    #[usage(long)]
+    pub(crate) submit: bool,
 
     /// Hold the paste until nobody has typed into the pane for this long
     /// and no typed line is pending. A bare number is seconds.
