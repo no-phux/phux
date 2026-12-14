@@ -4,6 +4,9 @@ pub(super) async fn handshake(stream: &mut UnixStream, broker: &Broker) {
     let Some(FrameKind::Hello { client_caps, .. }) = read_frame(stream).await else {
         panic!("HELLO required")
     };
+    if broker.hold_hello.load(Ordering::Acquire) {
+        std::future::pending::<()>().await;
+    }
     let (selected_profile, bootstrap_limits) =
         select_bootstrap_profile(&client_caps, &BootstrapCapabilities::new()).unwrap();
     send(
