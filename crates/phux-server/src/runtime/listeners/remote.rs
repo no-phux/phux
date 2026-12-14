@@ -273,49 +273,6 @@ pub(in crate::runtime) fn build_quic_listener_for(
     }
 }
 
-/// Build the optional WebTransport listener for `addr`: HTTP/3 over QUIC,
-/// with the same certificate, token, and loopback rules as QUIC. Browsers,
-/// which cannot set headers, carry the token as `?token=` inside TLS.
-#[cfg(feature = "webtransport")]
-pub(in crate::runtime) fn build_wt_listener(
-    addr: SocketAddr,
-    workload_mtls: bool,
-    env: &ServerEnv,
-) -> (
-    Option<crate::transport::webtransport::WtListener>,
-    RemoteListenerSlot,
-) {
-    const WT: RemoteListenerTransport = RemoteListenerTransport::Wt;
-    let secure = secure_bind(addr, env);
-    let addr_s = addr.to_string();
-    let Some((cert_path, key_path)) = remote_certificate(addr, "webtransport", env) else {
-        return disabled(WT, addr_s, ListenerDisabledReason::CertProvisionFailed);
-    };
-    let tokens = remote_tokens(secure, "webtransport", env);
-    let token_count = tokens.as_ref().map_or(0, |s| s.len());
-    let paired = workload_mtls;
-    let inner = inner_tls_for(paired, env, &cert_path, &key_path);
-    if paired && inner.is_none() {
-        error!(
-            "webtransport disabled: the end-to-end TLS it needs under `paired` could not be built"
-        );
-        return disabled(WT, addr_s, ListenerDisabledReason::TlsSetupFailed);
-    }
-    match crate::transport::webtransport::WtListener::from_pem(
-        addr, &cert_path, &key_path, tokens, inner,
-    ) {
-        Ok(wt) => {
-            let bound = wt.local_addr().map_or(addr_s, |a| a.to_string());
-            info!(addr = %bound, tokens = token_count, secure, "WebTransport listening");
-            (Some(wt), RemoteListenerSlot::bound(WT, bound))
-        }
-        Err(err) => {
-            warn!(addr = %addr, error = %err, "failed to bind WebTransport; UDS only");
-            disabled(WT, addr_s, ListenerDisabledReason::BindFailed)
-        }
-    }
-}
-
 /// The end-to-end TLS session every bridged consumer runs (ADR-0180):
 /// the server's own certificate and, under `paired`, the workload CA and
 /// registry it requires a certificate from. `None`, after logging, when it

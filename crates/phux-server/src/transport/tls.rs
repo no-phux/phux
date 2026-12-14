@@ -1,6 +1,6 @@
 //! TLS for the remote listeners (ADR-0031).
 //!
-//! The `wss://` acceptor and the QUIC / WebTransport server configs, all on
+//! The `wss://` acceptor and the QUIC server configs, all on
 //! rustls with the `ring` provider selected explicitly. Certificate generation and PEM loading are
 //! [`phux_dial::cert`]'s (shared with `phux_dial::relay`, ADR-0051); what
 //! stays here is the server's configs plus the ADR-0091 name-coverage *reporting*
@@ -341,16 +341,6 @@ pub(crate) fn inner_server_config(
         auth,
         &[QUIC_ALPN, phux_protocol::policy::ENROLL_ALPN],
     )
-}
-
-/// The WebTransport server config: TLS 1.3 with the standard `h3` ALPN,
-/// since browsers offer exactly `h3`.
-#[cfg(feature = "webtransport")]
-pub(crate) fn webtransport_server_config(
-    cert_path: &Path,
-    key_path: &Path,
-) -> Result<ServerConfig, TlsError> {
-    server_config(cert_path, key_path, ClientAuth::None, &[b"h3"])
 }
 
 /// Whether a handshake asks for a workload client certificate.

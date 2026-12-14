@@ -1,4 +1,4 @@
-//! Establishing a connection: WebTransport, WebSocket, hosted, and the redial loop.
+//! Establishing a connection: WebSocket, hosted, and the redial loop.
 
 use super::*;
 
@@ -23,19 +23,13 @@ pub(super) struct AppEstablishment {
 }
 
 pub(super) struct ReconnectConfig {
-    pub(super) wt_url: Option<String>,
     pub(super) ws_url: String,
+    /// The bearer offered on each redial, for a token-authenticated `wss://`.
+    pub(super) token: Option<String>,
     pub(super) canvas: HtmlCanvasElement,
     pub(super) cols: u16,
     pub(super) rows: u16,
     pub(super) input_delivery: Rc<RefCell<crate::session::input_delivery::InputDelivery>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FallbackToken<'a> {
-    Missing,
-    Valid(&'a str),
-    Invalid,
 }
 
 impl<T> Attempt<T> {
@@ -55,15 +49,6 @@ impl Attempt<WebSocket> {
         Self {
             transport: Some(socket),
             close: |socket| drop(socket.close()),
-        }
-    }
-}
-
-impl Attempt<WebTransport> {
-    pub(super) fn webtransport(session: WebTransport) -> Self {
-        Self {
-            transport: Some(session),
-            close: WebTransport::close,
         }
     }
 }
@@ -154,6 +139,26 @@ pub async fn run(
     run_websocket(ws_url, None, canvas, cols, rows, direct, &vt).await
 }
 
+/// [`run`] for a token-authenticated `wss://` listener: the hex bearer
+/// `token` rides `Sec-WebSocket-Protocol` (the browser API cannot set
+/// headers), never the URL. A malformed token fails before any dial.
+pub async fn run_with_token(
+    ws_url: &str,
+    token: &str,
+    canvas: HtmlCanvasElement,
+    cols: u16,
+    rows: u16,
+) -> Result<Client, JsValue> {
+    if !valid_bearer(token) {
+        return Err(JsValue::from_str("the bearer token must be non-empty hex"));
+    }
+    let vt = load_vt().await?;
+    let direct = WsMode::Direct {
+        synthesized_only: false,
+    };
+    run_websocket(ws_url, Some(token), canvas, cols, rows, direct, &vt).await
+}
+
 /// How a WebSocket connection starts: the plain wire, or the hosted
 /// live-demo preamble whose lifecycle events go to a callback.
 enum WsMode {
@@ -207,7 +212,7 @@ async fn run_websocket(
     attempt.get().set_binary_type(BinaryType::Arraybuffer);
 
     let app_socket = attempt.get().clone();
-    let tx = WireTx::Ws(WsTx::new(app_socket.clone()));
+    let tx = WireTx::new(app_socket.clone());
     let synthesized_only = matches!(
         mode,
         WsMode::Direct {
@@ -217,7 +222,6 @@ async fn run_websocket(
     let (app, ready) = build_app(vt, tx, canvas, cols, rows, synthesized_only)?;
     let app_attempt = AppEstablishment::new(Rc::clone(&app));
     attempt.transfer_to_app();
-    install_transport_failure_hook(&app);
 
     match mode {
         WsMode::Direct { .. } => install_websocket_handlers(&app, &app_socket),
@@ -242,112 +246,6 @@ async fn complete_establishment(
     Ok(establishment.complete())
 }
 
-/// Connect over WebTransport (HTTP/3 over QUIC), falling back to the
-/// WebSocket at `ws_url` when the API or the endpoint is unavailable.
-///
-/// `wt_url` is an `https://` session URL; a token-authenticated listener
-/// takes `?token=<hex>` (the JS API cannot set headers). The fallback offers
-/// that token through `Sec-WebSocket-Protocol`, never the WSS URL.
-pub async fn run_with_fallback(
-    wt_url: &str,
-    ws_url: &str,
-    canvas: HtmlCanvasElement,
-    cols: u16,
-    rows: u16,
-) -> Result<Client, JsValue> {
-    let fallback_token = fallback_token_from_webtransport_url(wt_url);
-    if matches!(fallback_token, FallbackToken::Invalid) {
-        return Err(JsValue::from_str(
-            "WebTransport URL contains an invalid or duplicate token",
-        ));
-    }
-    let vt = load_vt().await?;
-    match run_webtransport_loaded(wt_url, canvas.clone(), cols, rows, &vt).await {
-        Ok(client) => Ok(client),
-        Err(_) => {
-            web_sys::console::warn_1(&JsValue::from_str(
-                "phux-web: WebTransport unavailable; falling back to WebSocket",
-            ));
-            let bearer = fallback_token.valid();
-            let direct = WsMode::Direct {
-                synthesized_only: false,
-            };
-            run_websocket(ws_url, bearer, canvas, cols, rows, direct, &vt).await
-        }
-    }
-}
-
-async fn run_webtransport_loaded(
-    wt_url: &str,
-    canvas: HtmlCanvasElement,
-    cols: u16,
-    rows: u16,
-    vt: &Rc<Vt>,
-) -> Result<Client, JsValue> {
-    let deadline = AttemptDeadline::new()?;
-    // `WebTransport::new` throws (rather than returning Err) when the API is
-    // absent from the global scope; the `catch` binding surfaces both cases
-    // as Err so the caller's fallback fires either way.
-    let wt = WebTransport::new(wt_url)
-        .map_err(|_| JsValue::from_str("WebTransport initialization failed"))?;
-    let mut attempt = Attempt::webtransport(wt);
-    if await_js_promise_with_deadline(
-        attempt.get().ready(),
-        "WebTransport readiness",
-        deadline.remaining_ms(),
-    )
-    .await
-    .is_err()
-    {
-        return Err(JsValue::from_str("WebTransport readiness failed"));
-    }
-
-    // One bidirectional stream carries the whole wire, mirroring the QUIC
-    // transport's one-stream-per-connection contract.
-    let stream: web_sys::WebTransportBidirectionalStream = match await_js_promise_with_deadline(
-        attempt.get().create_bidirectional_stream(),
-        "WebTransport stream creation",
-        deadline.remaining_ms(),
-    )
-    .await
-    {
-        Ok(stream) => stream,
-        Err(_) => return Err(JsValue::from_str("WebTransport stream creation failed")),
-    };
-    let writer = WritableStreamDefaultWriter::new(&stream.writable())
-        .map_err(|_| JsValue::from_str("WebTransport writer initialization failed"))?;
-    let reader = ReadableStreamDefaultReader::new(&stream.readable())
-        .map_err(|_| JsValue::from_str("WebTransport reader initialization failed"))?;
-
-    let reader_session = attempt.get().clone();
-    let tx = WireTx::Wt(Rc::new(WtTx::new(writer, attempt.get().clone())));
-    let (app, ready) = build_app(vt, tx, canvas, cols, rows, false)?;
-    let app_attempt = AppEstablishment::new(Rc::clone(&app));
-    attempt.transfer_to_app();
-    install_transport_failure_hook(&app);
-
-    // The session is already established (unlike the WebSocket path there is
-    // no onopen moment): send HELLO now; ATTACH follows HELLO_OK.
-    send_handshake(&app);
-
-    // Read pump: stream chunks land at arbitrary boundaries, so reassemble
-    // complete frames before decoding. `wt` is moved in to keep the session
-    // handle alive for the pump's lifetime.
-    {
-        let (cancel_tx, cancel_rx) = oneshot::channel();
-        app.borrow()
-            .bindings
-            .borrow_mut()
-            .wt_reader_cancel
-            .replace(cancel_tx);
-        let app = Rc::clone(&app);
-        wasm_bindgen_futures::spawn_local(async move {
-            run_webtransport_reader(app, reader, reader_session, cancel_rx).await;
-        });
-    }
-    complete_establishment(app_attempt, ready, &deadline).await
-}
-
 pub(super) fn spawn_reconnect(config: ReconnectConfig) {
     wasm_bindgen_futures::spawn_local(async move {
         TimeoutFuture::new(250).await;
@@ -356,10 +254,9 @@ pub(super) fn spawn_reconnect(config: ReconnectConfig) {
                 super::app::publish_input_report(&config.canvas, delivery_id, &report);
             }
             let canvas = config.canvas.clone();
-            let attempt = match config.wt_url.as_deref() {
-                Some(wt_url) => {
-                    run_with_fallback(wt_url, &config.ws_url, canvas, config.cols, config.rows)
-                        .await
+            let attempt = match config.token.as_deref() {
+                Some(token) => {
+                    run_with_token(&config.ws_url, token, canvas, config.cols, config.rows).await
                 }
                 None => run(&config.ws_url, canvas, config.cols, config.rows).await,
             };
@@ -376,7 +273,7 @@ pub(super) fn spawn_reconnect(config: ReconnectConfig) {
                         }
                         app.request_paint();
                     }
-                    client.enable_auto_reconnect(config.wt_url.as_deref(), &config.ws_url);
+                    client.enable_auto_reconnect(&config.ws_url, config.token.as_deref());
                     return;
                 }
                 Err(error) => {
@@ -425,37 +322,10 @@ pub(super) fn authenticated_websocket_protocols(token: &str) -> [String; 2] {
     ]
 }
 
-impl<'a> FallbackToken<'a> {
-    const fn valid(self) -> Option<&'a str> {
-        match self {
-            Self::Valid(token) => Some(token),
-            Self::Missing | Self::Invalid => None,
-        }
-    }
-}
-
-pub(super) fn fallback_token_from_webtransport_url(url: &str) -> FallbackToken<'_> {
-    let Some(query) = url.split_once('?').map(|(_, rest)| rest) else {
-        return FallbackToken::Missing;
-    };
-    let mut tokens = query
-        .split('#')
-        .next()
-        .unwrap_or_default()
-        .split('&')
-        .filter(|part| *part == "token" || part.starts_with("token="));
-    let Some(carrier) = tokens.next() else {
-        return FallbackToken::Missing;
-    };
-    let Some(token) = carrier.strip_prefix("token=") else {
-        return FallbackToken::Invalid;
-    };
-    if tokens.next().is_some()
-        || token.is_empty()
-        || token.len() % 2 != 0
-        || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        return FallbackToken::Invalid;
-    }
-    FallbackToken::Valid(token)
+/// Whether `token` is a bearer the client may offer: non-empty, even-length
+/// hex, so it cannot smuggle anything into the subprotocol header.
+pub(super) fn valid_bearer(token: &str) -> bool {
+    !token.is_empty()
+        && token.len().is_multiple_of(2)
+        && token.bytes().all(|b| b.is_ascii_hexdigit())
 }

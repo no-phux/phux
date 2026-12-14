@@ -2,10 +2,9 @@
 //!
 //! On load: read the server URL from `?ws=…` (defaulting to
 //! `ws://<host>/session`) and attach the terminal into `#phux-term`. A
-//! `?wt=…` parameter (an `https://` WebTransport session URL, from
-//! `phux server --webtransport`) makes the client try WebTransport first,
-//! falling back to the WebSocket URL. Either way the page reconnects after
-//! the server restarts or the network drops.
+//! `?token=<hex>` parameter offers that bearer to a token-authenticated
+//! `wss://` listener. Either way the page reconnects after the server
+//! restarts or the network drops.
 
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::{JsCast, JsValue};
@@ -25,9 +24,9 @@ async fn auto_start() -> Result<(), JsValue> {
     let search = location.search().unwrap_or_default();
     let ws_url = url_from_query(&search, "ws=")
         .unwrap_or_else(|| format!("ws://{}/session", location.host().unwrap_or_default()));
-    match url_from_query(&search, "wt=") {
-        Some(wt_url) => {
-            phux_web::start_webtransport(wt_url, ws_url, "phux-term".to_owned(), 80, 24).await
+    match url_from_query(&search, "token=") {
+        Some(token) => {
+            phux_web::start_authenticated(ws_url, token, "phux-term".to_owned(), 80, 24).await
         }
         None => {
             let canvas = window
@@ -36,7 +35,7 @@ async fn auto_start() -> Result<(), JsValue> {
                 .ok_or_else(|| JsValue::from_str("canvas element not found"))?
                 .dyn_into()?;
             let client = phux_web::client::run(&ws_url, canvas, 80, 24).await?;
-            client.enable_auto_reconnect(None, &ws_url);
+            client.enable_auto_reconnect(&ws_url, None);
             Ok(())
         }
     }
@@ -67,8 +66,7 @@ fn mirror_title(window: &web_sys::Window) -> Result<(), JsValue> {
 }
 
 /// Extract a URL-valued query parameter, decoding the `:`, `/`, `?`, and `=`
-/// a browser escapes (enough for the `ws=`/`wt=` values, including a
-/// `?token=<hex>` suffix on a WebTransport URL).
+/// a browser escapes (enough for the `ws=` and `token=` values).
 fn url_from_query(search: &str, key: &str) -> Option<String> {
     search
         .trim_start_matches('?')

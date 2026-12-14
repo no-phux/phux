@@ -20,7 +20,7 @@ const socket = join(temp, "runtime", "phux.sock");
 const session = "pi-package-smoke";
 const env = { ...process.env };
 for (const name of [
-  "PHUX_WS_ADDR", "PHUX_QUIC_ADDR", "PHUX_WT_ADDR",
+  "PHUX_WS_ADDR", "PHUX_QUIC_ADDR",
   "PHUX_WS_TLS_CERT", "PHUX_WS_TLS_KEY", "PHUX_WS_TOKENS",
 ]) {
   delete env[name];

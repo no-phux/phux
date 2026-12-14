@@ -15,7 +15,6 @@ fn resume_args_reconstruct_the_served_surface() {
     let every = RuntimeFlags {
         ws_addr: Some("127.0.0.1:8787".parse().unwrap()),
         quic_addr: Some("0.0.0.0:4433".parse().unwrap()),
-        wt_addr: Some("0.0.0.0:4434".parse().unwrap()),
         connect: Some("relay.example:4433".to_owned()),
         hub: true,
         exit_after_idle: Some(Duration::from_secs(90)),
@@ -29,8 +28,6 @@ fn resume_args_reconstruct_the_served_surface() {
         "127.0.0.1:8787",
         "--quic",
         "0.0.0.0:4433",
-        "--webtransport",
-        "0.0.0.0:4434",
         "--connect",
         "relay.example:4433",
         "--hub",

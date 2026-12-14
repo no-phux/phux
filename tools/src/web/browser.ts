@@ -288,7 +288,7 @@ async function browserTests(env: Env, paths: Paths): Promise<void> {
         PHUX_TEST_AGENT_URL: fixture.url,
       };
       await chrome(testEnv, paths, BROWSER_SUITES, REQUIRED_TESTS);
-      // The fallback run overwrites chrome.log; keep the main run's proof.
+      // The auth run overwrites chrome.log; keep the main run's proof.
       copyFileSync(join(paths.logs, "chrome.log"), join(paths.logs, "browser.log"));
     } finally {
       await fixture.close();
@@ -329,43 +329,18 @@ function authEnvironment(directory: string): Env {
   };
 }
 
-/** Bind a loopback UDP port that counts and discards every datagram. */
-export async function udpBlackhole() {
-  let packets = 0;
-  const socket = await Bun.udpSocket({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: {
-      data: () => {
-        packets += 1;
-      },
-    },
-  });
-  return { port: socket.port, packets: () => packets, close: () => socket.close() };
-}
-
-/** A blackholed WebTransport attempt must fall back to authenticated WSS. */
-async function fallbackTests(env: Env, paths: Paths): Promise<void> {
+/** A bearer passed straight to `run_with_token` must authenticate WSS. */
+async function authTests(env: Env, paths: Paths): Promise<void> {
   const serverEnv = { ...env, ...DEMO_SERVER, ...authEnvironment(paths.scratch) };
-  const blackhole = await udpBlackhole();
-  try {
-    await demoServer(serverEnv, paths, "auth-server.log", async (server, port) => {
-      await waitReady(server, port, true, TEST_TOKEN);
-      const testEnv = {
-        ...serverEnv,
-        PHUX_TEST_TOKEN: TEST_TOKEN,
-        PHUX_TEST_WT_URL: `https://127.0.0.1:${blackhole.port}/session?token=${TEST_TOKEN}`,
-        PHUX_TEST_WSS_URL: `wss://127.0.0.1:${port}/`,
-      };
-      await chrome(testEnv, paths, ["--test", "e2e_fallback_auth"], AUTH_REQUIRED_TESTS, true);
-    });
-    if (blackhole.packets() === 0) {
-      throw new Failure("Chrome sent no datagrams to the WebTransport blackhole");
-    }
-    console.log(`WebTransport blackhole verified: ${blackhole.packets()} datagrams discarded`);
-  } finally {
-    blackhole.close();
-  }
+  await demoServer(serverEnv, paths, "auth-server.log", async (server, port) => {
+    await waitReady(server, port, true, TEST_TOKEN);
+    const testEnv = {
+      ...serverEnv,
+      PHUX_TEST_TOKEN: TEST_TOKEN,
+      PHUX_TEST_WSS_URL: `wss://127.0.0.1:${port}/`,
+    };
+    await chrome(testEnv, paths, ["--test", "e2e_wss_auth"], AUTH_REQUIRED_TESTS, true);
+  });
 }
 
 /**
@@ -493,7 +468,7 @@ export async function webBrowser(): Promise<number> {
     });
     const paths = { logs, scratch, target };
     await browserTests({ ...env, TMPDIR: scratch }, paths);
-    await fallbackTests({ ...env, TMPDIR: scratch }, paths);
+    await authTests({ ...env, TMPDIR: scratch }, paths);
     return 0;
   } catch (error) {
     if (error instanceof Interrupted) return 128 + error.signum;

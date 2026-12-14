@@ -419,10 +419,6 @@ fn resume_args(blob_fd: RawFd, socket_path: &Path, flags: RuntimeFlags) -> Vec<O
         args.push(OsString::from("--quic"));
         args.push(OsString::from(addr.to_string()));
     }
-    if let Some(addr) = flags.wt_addr {
-        args.push(OsString::from("--webtransport"));
-        args.push(OsString::from(addr.to_string()));
-    }
     if let Some(relay) = flags.connect {
         args.push(OsString::from("--connect"));
         args.push(OsString::from(relay));

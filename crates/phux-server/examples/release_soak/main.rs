@@ -26,7 +26,7 @@
 //! `--with-rune BIN` (and `--with-rune-phone`) and `--with-browser` add
 //! rendering clients: a headless Phux Rune window and headless Chrome
 //! running the web client, judged by what they show (`participant.rs`).
-//! The browser attaches over WebTransport, the only client that speaks it.
+//! The browser attaches over `wss://`, the certificate pinned.
 //!
 //! `--loopback-posture` runs the server as `phux server` runs on localhost:
 //! no bearer on any listener, and plaintext `ws://` in place of `wss://`
@@ -146,7 +146,7 @@ usage: release_soak [--duration 24h] [--clients 8] [--rate 200] [--stall D]
                     [--resync-limit 15s] [--rss-growth-pct 50]
                     [--connect quic://HOST:PORT --token HEX [--pin SHA256]]
                     [--with-rune BIN [--with-rune-phone]] [--with-browser] [--loopback-posture]
-       release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--wt ADDR] [--relay ADDR]
+       release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--relay ADDR]
                           [--loopback-posture] [--rate 200]
 durations: 1500ms, 60s, 90m, 24h, or bare seconds";
 

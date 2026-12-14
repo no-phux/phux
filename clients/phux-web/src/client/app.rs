@@ -244,8 +244,8 @@ impl App {
     }
 
     /// Paint on the next animation frame. Frames arriving in a burst (a
-    /// flood of output, a WebTransport chunk of many frames) share one
-    /// paint, and a hidden tab paints nothing until it is shown again.
+    /// flood of output) share one paint, and a hidden tab paints nothing
+    /// until it is shown again.
     pub(super) fn request_paint(&self) {
         if let Some(frame) = self.bindings.borrow().frame.as_ref() {
             frame.request();

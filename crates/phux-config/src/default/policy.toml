@@ -8,7 +8,7 @@
 # The overlay listener is auto-bound only under `paired`.
 #
 # `local`: the owner's Unix socket only. A configured remote listener
-# (`--listen`, `--quic`, `--webtransport`, their environment variables,
+# (`--listen`, `--quic`, their environment variables,
 # or a `[[connector]]`) refuses to start the server.
 #
 # `paired`: the owner's Unix socket keeps full authority; every TLS

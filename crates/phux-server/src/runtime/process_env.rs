@@ -18,8 +18,6 @@ pub struct ServerEnv {
     pub ws_addr: Option<SocketAddr>,
     /// `PHUX_QUIC_ADDR`: QUIC listen address when no flag gives one.
     pub quic_addr: Option<SocketAddr>,
-    /// `PHUX_WT_ADDR`: WebTransport listen address when no flag gives one.
-    pub wt_addr: Option<SocketAddr>,
     /// `PHUX_WS_SECURE` (non-empty): force TLS and token auth on loopback.
     pub ws_secure: bool,
     /// `PHUX_WS_ALLOWED_ORIGINS`: browser origins the plaintext loopback
@@ -82,7 +80,6 @@ impl ServerEnv {
         Self {
             ws_addr: socket_addr(&lookup, "PHUX_WS_ADDR"),
             quic_addr: socket_addr(&lookup, "PHUX_QUIC_ADDR"),
-            wt_addr: socket_addr(&lookup, "PHUX_WT_ADDR"),
             ws_secure: non_empty("PHUX_WS_SECURE").is_some(),
             ws_allowed_origins: non_empty("PHUX_WS_ALLOWED_ORIGINS")
                 .map(|value| value.to_string_lossy().into_owned()),

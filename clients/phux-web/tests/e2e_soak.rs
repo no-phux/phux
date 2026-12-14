@@ -1,9 +1,8 @@
 //! The release soak's browser participant (`release_soak --with-browser`,
 //! `crates/phux-server/examples/release_soak/participant.rs`). The harness
 //! builds it with the soak server's routes compiled in, and it connects the
-//! way the shipped page does: WebTransport, then the WebSocket. The harness
-//! makes one of the two dead, so the run proves the other: WebTransport with
-//! the soak's bearer, or (`--loopback-posture`) plaintext `ws://`. It holds
+//! way the shipped page does: `wss://` with the soak's bearer, or
+//! (`--loopback-posture`) plaintext `ws://` with none. It holds
 //! that one connection for the whole run and prints a `phux-soak` JSON line
 //! every second: the newest `SQ<12 digits>.` token on screen and when it
 //! last grew. The harness judges those lines, measures Chrome's memory, and
@@ -25,11 +24,8 @@ wasm_bindgen_test_configure!(run_in_browser);
 mod page;
 
 const WS_URL: Option<&str> = option_env!("PHUX_TEST_SOAK_WS_URL");
-/// The WebTransport session URL, `?token=<hex>` when it needs the bearer.
-const WT_URL: &str = match option_env!("PHUX_TEST_SOAK_WT_URL") {
-    Some(url) => url,
-    None => "",
-};
+/// The hex bearer a `wss://` route needs; unset in the loopback posture.
+const TOKEN: Option<&str> = option_env!("PHUX_TEST_SOAK_TOKEN");
 
 #[wasm_bindgen_test]
 async fn follows_the_soak_producer() {
@@ -37,9 +33,11 @@ async fn follows_the_soak_producer() {
         return;
     };
     let canvas = page::canvas("soak");
-    let client = phux_web::client::run_with_fallback(WT_URL, ws, canvas.clone(), 200, 60)
-        .await
-        .expect("attach to the soak server");
+    let client = match TOKEN {
+        Some(token) => phux_web::client::run_with_token(ws, token, canvas.clone(), 200, 60).await,
+        None => phux_web::client::run(ws, canvas.clone(), 200, 60).await,
+    }
+    .expect("attach to the soak server");
     let performance = web_sys::window().unwrap().performance().unwrap();
     let started = performance.now();
     let (mut high, mut advanced_ms) = (0, 0.0);

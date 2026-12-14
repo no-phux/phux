@@ -166,38 +166,22 @@ fn rune(
     ))
 }
 
-/// Headless Chrome running `e2e_soak` over WebTransport, the certificate
-/// pinned by its key and the bearer in the session URL as the shipped page
-/// offers it. Its WebSocket fallback is a closed port, so the page can only
-/// pass over WebTransport. With `--loopback-posture` it attaches over
-/// `ws://` instead, after a WebTransport attempt that fails.
+/// Headless Chrome running `e2e_soak` over `wss://`, the certificate pinned
+/// by its key and the bearer offered on the upgrade as the shipped page
+/// offers it. With `--loopback-posture` it attaches over plaintext `ws://`
+/// with no bearer.
 fn browser(cfg: &RunConfig, a: &Announce, dir: &Path) -> Result<Participant, String> {
     let missing = |what: &str| format!("--with-browser: the server announced no {what}");
     let ws = a.ws.ok_or_else(|| missing("WebSocket listener"))?;
-    let quic = a.quic.ok_or_else(|| missing("QUIC listener"))?;
-    let token = a.token.as_deref().ok_or_else(|| missing("bearer"))?;
-    let (webtransport, websocket) = if a.loopback {
-        // The QUIC listener speaks no HTTP/3, so the attempt fails. No token:
-        // the page would offer it on the upgrade, which `ws://` never answers.
-        (
-            format!("https://127.0.0.1:{}/", quic.port()),
-            format!("ws://{ws}/"),
-        )
+    let (websocket, token) = if a.loopback {
+        (format!("ws://{ws}/"), None)
     } else {
-        let wt = a.wt.ok_or_else(|| missing("WebTransport listener"))?;
-        (
-            format!("https://127.0.0.1:{}/?token={token}", wt.port()),
-            "wss://127.0.0.1:9/".to_owned(),
-        )
+        let token = a.token.as_deref().ok_or_else(|| missing("bearer"))?;
+        (format!("wss://{ws}/"), Some(token))
     };
     let spki = spki_sha256(&dir.join("creds/cert.pem"))?;
-    // Chrome's QUIC also demands a publicly rooted certificate; developer
-    // mode lifts that for WebTransport, and the pin still applies.
     let mut options = json!({
-        "args": [
-            format!("--ignore-certificate-errors-spki-list={spki}"),
-            "--webtransport-developer-mode",
-        ],
+        "args": [format!("--ignore-certificate-errors-spki-list={spki}")],
     });
     if let Some(chrome) = std::env::var_os("CHROME") {
         options["binary"] = chrome.to_string_lossy().into();
@@ -216,9 +200,11 @@ fn browser(cfg: &RunConfig, a: &Announce, dir: &Path) -> Result<Participant, Str
     // The page cannot read the environment: the routes are compiled in.
     cmd.args(["--locked", "--test", "e2e_soak", "--", "--nocapture"])
         .env("PHUX_TEST_SOAK_WS_URL", websocket)
-        .env("PHUX_TEST_SOAK_WT_URL", webtransport)
         .env("WASM_BINDGEN_TEST_TIMEOUT", lifetime(cfg).to_string())
         .env("WASM_BINDGEN_TEST_WEBDRIVER_JSON", &caps);
+    if let Some(token) = token {
+        cmd.env("PHUX_TEST_SOAK_TOKEN", token);
+    }
     let log = cfg.artifacts.join("browser.log");
     let latest = Arc::new(Mutex::new(None));
     let child = spawn(cmd, &log, Some(Arc::clone(&latest)))?;

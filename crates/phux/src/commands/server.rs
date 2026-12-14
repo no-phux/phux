@@ -187,6 +187,15 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         resume,
         no_seed,
     } = args;
+    if let Some(addr) = webtransport {
+        tracing::warn!("server: WebTransport was removed; ignoring --webtransport {addr}");
+    }
+    if let Some(addr) = std::env::var_os("PHUX_WT_ADDR") {
+        tracing::warn!(
+            "server: WebTransport was removed; ignoring PHUX_WT_ADDR={}",
+            addr.to_string_lossy()
+        );
+    }
     // An upgrade re-execs with the old argv; a supervised server takes the
     // listeners its unit names now (`service install --adopt` rewrote it).
     let (listen, quic) = match (resume, &socket) {
@@ -198,7 +207,6 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         socket,
         listen,
         quic,
-        webtransport,
         connect,
         hub,
         log_level,
