@@ -148,7 +148,7 @@ fn closing_a_held_terminal_again_keeps_undo_whole() -> Result<(), String> {
 /// into another tab, restoring the closed pane must bring back only the
 /// returning pane without duplicating the moved sibling's entry id.
 #[test]
-fn restore_of_gone_group_does_not_duplicate_moved_sibling() {
+fn restore_of_gone_group_does_not_duplicate_moved_sibling() -> Result<(), String> {
     let before = vec![group(1, split(leaf(1), leaf(2))), group(2, leaf(3))];
     // Pane 1 was held-closed, then pane 2 moved into group 2 (dropping group 1).
     let current = arrangement(vec![group(2, split(leaf(3), leaf(2)))]);
@@ -159,7 +159,7 @@ fn restore_of_gone_group_does_not_duplicate_moved_sibling() {
     let restored = arrangement(groups);
     restored
         .validate(&[key(1), key(2), key(3)])
-        .expect("restored arrangement has unique entry ids and valid members");
+        .map_err(|err| format!("invalid restored arrangement: {err:?}"))
 }
 
 /// Escalating an already-held pane close to a session kill (`end_session = true`)
