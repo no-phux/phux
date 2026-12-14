@@ -225,10 +225,14 @@ impl Fake {
             _ => "",
         };
         if !(injected && self.is("empty-snapshot")) {
-            println!("│$ {echo}");
+            if echo.is_empty() {
+                println!("$");
+            } else {
+                println!("$ {echo}");
+            }
             print!(
                 "{}",
-                "│full snapshot row beyond the old four-row truncation\n".repeat(12)
+                "full snapshot row beyond the old four-row truncation\n".repeat(12)
             );
         }
         0

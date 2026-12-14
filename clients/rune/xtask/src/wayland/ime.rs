@@ -23,7 +23,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 const STARTUP: f64 = 9.0;
 /// One composition, candidate included. Control, not Shift (Pinyin to English).
 const KEYS: &str = "wtype -k Control_L -s 500 nihao -s 800 1 -s 500 -k Return";
-const ECHO: &str = r"(?m)^│\$ 你好";
+const ECHO: &str = r"(?m)^\$ 你好$";
 const DBUS: &str = "dbus-send --session --print-reply";
 const BUS: &str = "--dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus";
 const FCITX: &str = "--dest=org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.DebugInfo";
@@ -325,7 +325,7 @@ impl Diagnostic {
         self.wait_for("fresh IME session prompt", |d| {
             let text = d.observe("terminal-before.log")?;
             ensure!(!found(ECHO, &text)?, "echo already there (stale session)");
-            found(r"(?m)^│\$ ", &text)
+            Ok(text.lines().any(|line| line == "$"))
         })?;
         // Activation may cold-load Pinyin addons; it is not a readiness probe.
         // It still shares the startup deadline and is never replayed.
@@ -353,7 +353,7 @@ impl Diagnostic {
         self.command(&argv(KEYS), "wtype.log", 5.0)?;
         self.alive()?;
         self.deadline = self.host.now() + 2.0;
-        self.wait_for("exact server echo ^│\\$ 你好", |d| {
+        self.wait_for("exact server echo $ 你好", |d| {
             found(ECHO, &d.observe("terminal.log")?)
         })?;
         // No assumption about Pinyin preedit spelling or segmentation; the raw
