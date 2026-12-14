@@ -300,7 +300,7 @@ impl super::SessionLoop {
             .active_group()
             .and_then(|group| group.focus.clone());
         if let Some(pane) = focus.filter(|_| !self.paint_held()) {
-            self.focus_history.visits.visit(pane);
+            (self.focus_history.visits).visit(pane, &self.mirror.session_name);
         }
     }
 

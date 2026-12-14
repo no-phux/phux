@@ -143,6 +143,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             phux_resource::handoff_env::LOG_LEVEL_ENV,
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
+            "PHUX_VISITS",
         ],
     },
     EnvGroup {

@@ -80,7 +80,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `find-in-panes` | Pane | `text?` (bare opens an interactive prompt) | Find text in every pane's screen and history, then go to a match in copy mode |
 | `find-jump` | — | `resource` (`@N`); `text`; `nth?` (which match, counting from the newest); `session?` (the pane's session, when it is not this one) | Go to a pane and open copy mode on a match of its text |
 | `return-from-attention` | Pane |  | Return to where attention navigation started |
-| `navigate-back` | Pane |  | Go back to the pane, tab or session visited before this one |
+| `navigate-back` | Pane |  | Go back to the pane, tab, session or machine visited before this one |
 | `navigate-forward` | Pane |  | Go forward again after navigating back |
 | `switch-session` | — | `name`; `tab?` (tab index to select after the switch; `window?` also works); `pane?` (pane number to focus in that tab, counted depth-first); `host?` (a satellite of this hub: opens that session's active pane here through the relay instead of re-attaching) | Re-attach this client to another session |
 | `switch-host` | — | `host` (a registered host name, or `local` for this machine); `name` (the session there) | Re-attach this terminal to a session on another machine |
