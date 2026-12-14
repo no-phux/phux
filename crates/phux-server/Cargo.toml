@@ -129,6 +129,8 @@ tempfile.workspace = true
 rusqlite.workspace = true
 
 [dev-dependencies]
+# `socket`: a test sizes its flood from the consumer socket's send buffer.
+nix = { version = "0.31", default-features = false, features = ["socket"] }
 phux-frozen.workspace = true
 # Terminal fixtures for the host's own tests.
 phux-terminal = { workspace = true, features = ["test-support"] }
