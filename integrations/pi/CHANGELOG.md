@@ -17,6 +17,13 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.12.0](https://github.com/no-phux/phux/compare/pi-extension-v0.11.4...pi-extension-v0.12.0) (2026-12-13)
+
+
+### Features
+
+* **mail:** recover interrupted deliveries and integrate Codex and Rex ([09ba562](https://github.com/no-phux/phux/commit/09ba5620600e6cda430e886a79a0284c64941c80))
+
 ## [0.11.4](https://github.com/no-phux/phux/compare/pi-extension-v0.11.3...pi-extension-v0.11.4) (2026-12-03)
 
 
