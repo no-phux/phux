@@ -391,25 +391,24 @@ mod tests {
     /// to A's machine and lands on A, forward goes to mini again, and each
     /// hand-off carries the history with every place naming its machine.
     #[test]
-    fn visits_cross_a_host_switch_both_ways() {
+    fn visits_cross_a_host_switch_both_ways() -> Result<(), &'static str> {
         let (a, b) = (tid(1), tid(5));
         let any = |_: &ResourceId| true;
         let mut here = Visits::default();
         here.visit(a.clone(), "work");
 
-        let mut mini = Visits::from_handoff(&here.handoff("local"), "mini");
-        let mini = mini.as_mut().expect("parses");
+        let mut mini = Visits::from_handoff(&here.handoff("local"), "mini").ok_or("parses")?;
         mini.visit(b.clone(), "phall");
         assert_eq!(mini.step(true, any), Some(a.clone()));
         assert_eq!(mini.elsewhere(), Some(("local", "work")));
 
-        let mut back = Visits::from_handoff(&mini.handoff("mini"), "local");
-        let back = back.as_mut().expect("parses");
+        let mut back = Visits::from_handoff(&mini.handoff("mini"), "local").ok_or("parses")?;
         assert_eq!((back.here(), back.elsewhere()), (Some(&a), None));
         back.visit(a, "work");
         assert_eq!(back.step(false, any), Some(b));
         assert_eq!(back.elsewhere(), Some(("mini", "phall")));
         assert_eq!(Visits::from_handoff("not json", "local"), None);
+        Ok(())
     }
 
     /// Each move tells the pane left and the pane reached exactly once; the
