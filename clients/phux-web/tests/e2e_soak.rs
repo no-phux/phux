@@ -1,15 +1,16 @@
 //! The release soak's browser participant (`release_soak --with-browser`,
 //! `crates/phux-server/examples/release_soak/participant.rs`). The harness
-//! builds it with the soak server's routes compiled in, so it attaches over
-//! `wss://` with the soak's bearer the way the shipped page does: a
-//! WebTransport attempt that fails, then the authenticated WebSocket. It
-//! holds that one connection for the whole run and prints a `phux-soak`
-//! JSON line every second: the newest `SQ<12 digits>.` token on screen and
-//! when it last grew. The harness judges those lines, measures Chrome's
-//! memory, and stops Chrome at the end. A dropped connection fails it, as it fails
-//! a wire client.
+//! builds it with the soak server's routes compiled in, and it connects the
+//! way the shipped page does: WebTransport, then the WebSocket. The harness
+//! makes one of the two dead, so the run proves the other: WebTransport with
+//! the soak's bearer, or (`--loopback-posture`) plaintext `ws://`. It holds
+//! that one connection for the whole run and prints a `phux-soak` JSON line
+//! every second: the newest `SQ<12 digits>.` token on screen and when it
+//! last grew. The harness judges those lines, measures Chrome's memory, and
+//! stops Chrome at the end. A dropped connection fails it, as it fails a
+//! wire client.
 //!
-//! Without `PHUX_TEST_SOAK_WSS_URL` at build time it returns at once, so it
+//! Without `PHUX_TEST_SOAK_WS_URL` at build time it returns at once, so it
 //! never runs in the browser suites.
 
 use std::time::Duration;
@@ -23,8 +24,8 @@ wasm_bindgen_test_configure!(run_in_browser);
 #[path = "browser_support/page.rs"]
 mod page;
 
-const WSS_URL: Option<&str> = option_env!("PHUX_TEST_SOAK_WSS_URL");
-/// An `https://` URL with `?token=<hex>` that has no WebTransport behind it.
+const WS_URL: Option<&str> = option_env!("PHUX_TEST_SOAK_WS_URL");
+/// The WebTransport session URL, `?token=<hex>` when it needs the bearer.
 const WT_URL: &str = match option_env!("PHUX_TEST_SOAK_WT_URL") {
     Some(url) => url,
     None => "",
@@ -32,11 +33,11 @@ const WT_URL: &str = match option_env!("PHUX_TEST_SOAK_WT_URL") {
 
 #[wasm_bindgen_test]
 async fn follows_the_soak_producer() {
-    let Some(wss) = WSS_URL else {
+    let Some(ws) = WS_URL else {
         return;
     };
     let canvas = page::canvas("soak");
-    let client = phux_web::client::run_with_fallback(WT_URL, wss, canvas.clone(), 200, 60)
+    let client = phux_web::client::run_with_fallback(WT_URL, ws, canvas.clone(), 200, 60)
         .await
         .expect("attach to the soak server");
     let performance = web_sys::window().unwrap().performance().unwrap();

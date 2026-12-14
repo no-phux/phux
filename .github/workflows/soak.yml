@@ -162,6 +162,22 @@ jobs:
             export CHROME="$(command -v chromium)" CHROMEDRIVER="$(command -v chromedriver)"
             just soak-long 1h --artifacts "$0" --with-rune "$1" --with-rune-phone --with-browser
           ' "$out" "$rune"
+      # The hour runs the routable posture (TLS and a bearer everywhere);
+      # this runs the one `phux server` keeps on localhost: no bearer, and
+      # the plaintext `ws://` a local page dials.
+      - name: just soak-long 10m --loopback-posture
+        if: ${{ steps.participants.outputs.on }}
+        run: |
+          set -euo pipefail
+          if ! grep -q -- --loopback-posture crates/phux-server/examples/release_soak/main.rs; then
+            echo "::notice::this release predates the loopback-posture soak"
+            exit
+          fi
+          # shellcheck disable=SC2016 # expanded inside the dev shell
+          nix develop .#browser -c bash -euo pipefail -c '
+            export CHROME="$(command -v chromium)" CHROMEDRIVER="$(command -v chromedriver)"
+            just soak-long 10m --artifacts "$0" --loopback-posture --with-browser
+          ' "$RUNNER_TEMP/release-soak/loopback"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
