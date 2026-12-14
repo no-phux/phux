@@ -29,6 +29,7 @@ const DEADLINE: Duration = Duration::from_secs(5);
 struct Broker {
     generation: AtomicU64,
     advertises_native: AtomicBool,
+    hold_hello: AtomicBool,
     lose_acks: AtomicUsize,
     publishes: Mutex<Vec<(u64, u64, NativeUpdate)>>,
     accepted: Mutex<HashMap<u64, (NativeUpdate, NativePublicationReceipt)>>,
@@ -121,6 +122,7 @@ enum PeerResponse {
 }
 
 mod handshake;
+mod receive;
 use handshake::handshake;
 
 async fn register_response(broker: &Broker) -> CommandResult {
@@ -364,56 +366,6 @@ async fn oversized_payloads_are_local_errors_without_publication_reservations() 
     assert_eq!(receipt.publication_id, 1);
     controller.close().await.unwrap();
     drop(controller);
-}
-
-#[tokio::test]
-async fn held_receive_does_not_block_publish_complete_or_close() {
-    let fixture = Fixture::start(0);
-    let controller = Arc::new(fixture.controller().await);
-    let receiver = {
-        let controller = Arc::clone(&controller);
-        tokio::spawn(async move { controller.receive().await })
-    };
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
-    let receipt = timeout(DEADLINE, controller.publish(notice("draining SDK output")))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(receipt.publication_id, 1);
-    let result = NativeCommandResult {
-        operation_id: 91,
-        disposition: NativeDisposition::Queued,
-        detail: Some("UI sent only".into()),
-    };
-    timeout(DEADLINE, controller.complete(result.clone()))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        fixture.broker.completions.lock().await.as_slice(),
-        &[result]
-    );
-    fixture.broker.release_receive.notify_one();
-    let command = timeout(DEADLINE, receiver).await.unwrap().unwrap().unwrap();
-    assert_eq!(command.operation_id, 91);
-    let receiver = {
-        let controller = Arc::clone(&controller);
-        tokio::spawn(async move { controller.receive().await })
-    };
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
-    timeout(DEADLINE, controller.close())
-        .await
-        .unwrap()
-        .unwrap();
-    drop(controller);
-    assert!(matches!(
-        timeout(DEADLINE, receiver).await.unwrap().unwrap(),
-        Err(ClientError::Closed { .. })
-    ));
 }
 
 #[tokio::test]

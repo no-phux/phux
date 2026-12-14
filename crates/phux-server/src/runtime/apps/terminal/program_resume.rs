@@ -285,10 +285,14 @@ mod tests {
         assert!(settled.program_resume.is_none());
     }
 
-    /// Linux only: macOS hides a platform binary's environment, `sleep`'s too.
+    /// Linux only: macOS hides a platform binary's environment, `/bin/sh`'s too.
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_trusted_report_keeps_only_the_listed_environment_of_its_owner() {
+    fn a_trusted_report_keeps_only_the_listed_environment_of_its_owner()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Read as _;
+        use std::process::Stdio;
+
         let state = SharedState::new();
         let (pane, wire) = state.with_mut(|server| {
             server.config_mut().restore.program_resume = true;
@@ -306,26 +310,36 @@ mod tests {
                 .expect("create");
             (id, server.idspace.intern_resource(id))
         });
-        let mut owner = std::process::Command::new("sleep")
-            .arg("30")
+        // Read /proc only after exec. Keep that same shell blocked in a
+        // builtin so a second exec cannot race the environment snapshot.
+        let mut owner = std::process::Command::new("/bin/sh")
+            .args(["-c", "echo ready; read _"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .env_clear()
             .env("CLAUDE_CONFIG_DIR", "/tmp/x")
             .env("AGENT_PROFILE", "kept")
             .env("UNLISTED_SECRET", "dropped")
-            .spawn()
-            .expect("owner");
+            .spawn()?;
+        let mut ready = [0; 6];
+        owner
+            .stdout
+            .take()
+            .ok_or("missing owner stdout")?
+            .read_exact(&mut ready)?;
+        assert_eq!(&ready, b"ready\n");
         let pid = owner.id();
         let mut report = record(true);
         report.pid = pid;
-        report.started =
-            phux_resource::proc_query::process_start_time(i32::try_from(pid).unwrap()).unwrap();
+        report.started = phux_resource::proc_query::process_start_time(i32::try_from(pid)?)
+            .ok_or("missing owner start time")?;
         state.with_mut(|server| apply(server, &wire, ProgramResumeUpdate::Put(report.clone())));
         let kept = saved(&state, pane).unwrap().env;
         report.trusted = false;
         report.time += 1;
         state.with_mut(|server| apply(server, &wire, ProgramResumeUpdate::Put(report)));
         let untrusted = saved(&state, pane).unwrap().env;
-        let _ = owner.kill();
-        let _ = owner.wait();
+        owner.wait()?;
         assert_eq!(
             kept,
             [
@@ -334,6 +348,7 @@ mod tests {
             ]
         );
         assert!(untrusted.is_empty(), "an untrusted report carries nothing");
+        Ok(())
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub(crate) mod binding;
 mod bootstrap;
 mod events;
 pub(crate) mod failure;
+mod launch_evidence;
 mod model;
 mod proof;
 mod readiness;

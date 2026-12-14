@@ -198,7 +198,14 @@ impl NativeController {
             return Ok(Some(connection));
         }
         match Connection::connect(&self.socket).await {
-            Ok(connection) => Ok(Some(connection)),
+            Ok(mut connection) => {
+                // Receive is a command stream, not a one-shot RPC. Keep the
+                // bounded dial/HELLO, but do not re-register a healthy idle
+                // controller when the CLI's reply deadline passes. Generation
+                // changes, closure and transport loss still end this receive.
+                connection.set_reply_deadline(None);
+                Ok(Some(connection))
+            }
             Err(error) => {
                 let error = transport_error(error);
                 if error.is_retryable() && !*retried {
