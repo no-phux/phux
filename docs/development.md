@@ -76,7 +76,7 @@ enforces it. Rust `E0514` means the toolchain changed under a build: check
 
 ## Forge (developer builds)
 
-`just build`, `build-lean`, `build-release` and `install-dev` (and so `just
+`just build`, `build-release` and `install-dev` (and so `just
 rebuild`) compile with [Forge](https://github.com/0xtlt/forge), a rustc
 backend without LLVM, when `~/.forge/bin/forge` exists. It runs the Cargo on
 PATH, so mbx still applies. On phux, a clean release build takes 78 s instead
@@ -317,15 +317,11 @@ for a slot, so rendering clients join on top of the eight wire clients and
 overfill the pane, the way a phone, a desktop, a browser and agents share one. `--with-browser` runs `clients/phux-web/tests/e2e_soak.rs`
 in headless Chrome through `wasm-pack test` (`CHROME` and `CHROMEDRIVER`
 choose the binaries, as in `nix develop .#browser`). The page connects the
-way the shipped one does, WebTransport first and then the WebSocket, and
-the harness makes one of the two dead so the run proves the other. By
-default the page attaches over WebTransport, with the bearer in the session
-URL; no wire client speaks it. With `--loopback-posture` the WebTransport
-attempt fails and the page attaches over `ws://`. Chrome trusts only the
-server's key (`--ignore-certificate-errors-spki-list`). Its QUIC stack
-also wants a publicly rooted certificate, which
-`--webtransport-developer-mode` waives. The wire fleet's routes are
-unchanged. Both attach to the soak session and stay attached. The browser
+way the shipped one does. By default it attaches over `wss://`, offering
+the bearer on the upgrade (never in the URL); with `--loopback-posture` it
+attaches over plaintext `ws://` with no bearer. Chrome trusts only the
+server's key (`--ignore-certificate-errors-spki-list`). The wire fleet's
+routes are unchanged. Both attach to the soak session and stay attached. The browser
 takes the fleet's 200x60. Rune's windows are smaller, so under the
 default `smallest` policy the pane shrinks to theirs. The producer's
 cursor-addressed rows then clamp to the last row, and the wire fleet,

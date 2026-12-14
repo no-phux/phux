@@ -1,12 +1,10 @@
-//! The phux browser client: speaks the phux wire over WebTransport or a
-//! WebSocket, drives the ghostty-vt engine ([`vt`]) and paints its grid to a
-//! `<canvas>`.
+//! The phux browser client: speaks the phux wire over a WebSocket, drives
+//! the ghostty-vt engine ([`vt`]) and paints its grid to a `<canvas>`.
 
 pub mod bell;
 pub mod canvas;
 pub mod client;
 mod fonts;
-pub mod framing;
 pub use fonts::load as load_terminal_font;
 pub mod ink;
 pub mod input;
@@ -251,26 +249,25 @@ async fn with_abort<T>(
     }
 }
 
-/// JS entry point for the WebTransport-first path: try HTTP/3-over-QUIC at
-/// `wt_url` (an `https://` session URL; append `?token=<hex>` for a
-/// token-authenticated listener) and fall back to the WebSocket at `ws_url`
-/// when the API or the endpoint is unavailable. After initial readiness the
-/// entry point supervises transport loss and repeats the bounded fallback.
+/// JS entry point for a token-authenticated `wss://` listener: [`start`],
+/// offering the hex bearer `token` through `Sec-WebSocket-Protocol` (never
+/// the URL). The entry point supervises transport loss and redials with
+/// the same token.
 ///
 /// # Errors
-/// Fails if the canvas element is missing or both transports fail to
-/// connect.
+/// Fails if the canvas element is missing, the token is not hex, or the
+/// connection can't be set up.
 #[wasm_bindgen]
-pub async fn start_webtransport(
-    wt_url: String,
+pub async fn start_authenticated(
     ws_url: String,
+    token: String,
     canvas_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), JsValue> {
     let canvas = canvas_by_id(&canvas_id)?;
-    let client = client::run_with_fallback(&wt_url, &ws_url, canvas, cols, rows).await?;
-    client.enable_auto_reconnect(Some(&wt_url), &ws_url);
+    let client = client::run_with_token(&ws_url, &token, canvas, cols, rows).await?;
+    client.enable_auto_reconnect(&ws_url, Some(&token));
     Ok(())
 }
 

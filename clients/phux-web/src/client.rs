@@ -1,11 +1,9 @@
 //! Browser glue: the transport, `<canvas>`, and input driving a
 //! [`Connection`](crate::Connection); the protocol logic is [`crate::session`].
-//! WebSocket ([`run`]) carries one frame per message; WebTransport
-//! ([`run_with_fallback`]) one length-prefixed stream, falling back to
-//! WebSocket when unavailable.
+//! The WebSocket ([`run`], or [`run_with_token`] for a bearer) carries one
+//! frame per message.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::Rc;
 #[cfg(test)]
 use std::rc::Weak;
@@ -25,11 +23,9 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     BinaryType, CanvasRenderingContext2d, ClipboardEvent, CompositionEvent, HtmlCanvasElement,
-    HtmlTextAreaElement, KeyboardEvent, MessageEvent, ReadableStreamDefaultReader, WebSocket,
-    WebTransport, WritableStreamDefaultWriter,
+    HtmlTextAreaElement, KeyboardEvent, MessageEvent, WebSocket,
 };
 
-use crate::framing::FrameBuffer;
 use crate::input::WheelAction;
 use crate::search::{Search, find_matches, reveal_row};
 use crate::selection::{Selection, cell_at};
@@ -131,7 +127,6 @@ struct AppBindings {
     blink: Option<BlinkBinding>,
     frame: Option<FrameBinding>,
     bootstrap_expiry: Option<BlinkBinding>,
-    wt_reader_cancel: Option<oneshot::Sender<()>>,
 }
 
 struct App {

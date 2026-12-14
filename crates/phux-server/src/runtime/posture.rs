@@ -113,17 +113,16 @@ pub(in crate::runtime) fn posture_policy_engine(
     Ok(Some(engine))
 }
 
-/// Whether a remote entry point is configured: a WebSocket, QUIC, or
-/// WebTransport listener (flag or environment) or a relay connector. With no
+/// Whether a remote entry point is configured: a WebSocket or QUIC
+/// listener (flag or environment) or a relay connector. With no
 /// mode, or `local`, the server refuses to start beside one
 /// (`docs/remote.md#who-can-connect`).
 pub(in crate::runtime) const fn remote_listener_configured(
     ws_addr: Option<SocketAddr>,
     quic_addr: Option<SocketAddr>,
-    webtransport: bool,
     connectors: bool,
 ) -> bool {
-    ws_addr.is_some() || quic_addr.is_some() || webtransport || connectors
+    ws_addr.is_some() || quic_addr.is_some() || connectors
 }
 
 /// Whether the auto-bound overlay listener may run: some overlay port is

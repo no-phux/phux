@@ -14,10 +14,6 @@ authors.workspace = true
 workspace = true
 
 [features]
-default = ["webtransport"]
-# WebTransport (HTTP/3 over QUIC) listener: the browser's QUIC-class door,
-# which `phux-web` dials before falling back to WebSocket.
-webtransport = ["dep:wtransport-proto", "dep:httlib-huffman"]
 # Builds the `#[ignore]`d `stress` storms. Only `just stress` runs them, so
 # the default test build skips compiling and linking that binary.
 stress = []
@@ -114,12 +110,6 @@ quinn.workspace = true
 # certificate generator with the relay.
 phux-dial = { workspace = true, features = ["provision", "iroh"] }
 iroh.workspace = true
-# WebTransport CONNECT parsing on a phux-owned accept path (duplicate
-# `Authorization` fields are refused before QPACK collapses them). Already in
-# the graph via the test dialer.
-wtransport-proto = { version = "0.7.2", optional = true, features = ["async"] }
-# Decodes Huffman-coded literal header names for that duplicate check.
-httlib-huffman = { version = "0.3.4", optional = true }
 # Upgrade handoff `FD_CLOEXEC` flags, credential store locks, and cwd checks.
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 # The upgrade blob travels in an anonymous temp file.
@@ -150,9 +140,6 @@ phux-server-testkit.workspace = true
 # e2e test runs the production relay. Dev-only: the relay must never depend
 # on phux-server (ADR-0051).
 phux-dial = { workspace = true, features = ["provision", "relay", "testing", "iroh"] }
-# WebTransport test client; `dangerous-configuration` trusts the throwaway
-# self-signed leaf.
-wtransport = { version = "0.7.2", default-features = false, features = ["ring", "dangerous-configuration"] }
 
 [[test]]
 name = "stress"

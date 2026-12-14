@@ -2,16 +2,6 @@
 
 use super::*;
 
-pub(super) fn install_transport_failure_hook(app: &Rc<RefCell<App>>) {
-    let weak = Rc::downgrade(app);
-    let hook = Rc::new(move |message: String| {
-        if let Some(app) = weak.upgrade() {
-            close_with_transport_error(&app, &message);
-        }
-    });
-    app.borrow().tx.install_failure_hook(hook);
-}
-
 pub(super) fn install_websocket_handlers(app: &Rc<RefCell<App>>, ws: &WebSocket) {
     // Engine loading is asynchronous, so a local socket may already be open.
     // The latch also handles a queued open event arriving after the state check.

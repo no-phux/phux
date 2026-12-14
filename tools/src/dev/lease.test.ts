@@ -315,7 +315,6 @@ describe("just wiring", () => {
     "gc",
     "build",
     "build-all",
-    "build-lean",
     "build-release",
     "install-dev",
     "rebuild",

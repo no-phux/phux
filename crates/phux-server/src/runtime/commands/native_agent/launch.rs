@@ -520,6 +520,7 @@ fn launch_native_guardian(
     credential: &str,
 ) -> Result<(), CommandResult> {
     let state = &ctx.state;
+    tracing::debug!(target: "phux_server::native_launch", phase = "guardian_start");
     let launched = terminal::launch_pane_actor_with_failure_policy(
         state,
         resources.parent,

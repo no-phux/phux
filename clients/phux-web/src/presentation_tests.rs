@@ -23,8 +23,7 @@ async fn fixture_with_server(count: u32, server: Option<u8>) -> Client {
         .dyn_into()
         .unwrap();
     let socket = WebSocket::new("ws://127.0.0.1:1/").unwrap();
-    let (app, _ready) =
-        build_app(&vt, WireTx::Ws(WsTx::new(socket)), canvas, 80, 24, false).unwrap();
+    let (app, _ready) = build_app(&vt, WireTx::new(socket), canvas, 80, 24, false).unwrap();
     for mut frame in super::tests::attached_frames(count, b"\x1b[48;2;255;0;0m \x1b[0mreal") {
         if let (
             Some(server),

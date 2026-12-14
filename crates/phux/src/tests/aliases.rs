@@ -98,6 +98,9 @@ fn no_unregistered_hidden_cli_surface() {
         // The auto-spawning client's cwd for the seed pane.
         "phux server --seed-cwd",
         "phux server --resume",
+        // A server from before the WebTransport removal re-execs its
+        // replacement with it on a hot upgrade; parsed and ignored.
+        "phux server --webtransport",
         // `phux new --empty` starts its server unseeded.
         "phux server --no-seed",
         // `phux play`'s in-pane writer half.

@@ -29,8 +29,9 @@ MCP's `phux_ls`, or native `retain_seconds` with MCP's `retain_secs`.
    can hold a secret printed before you looked: read the least you need,
    never repeat a credential you see, and prefer the answer an agent reports
    to you over its scrollback.
-3. Act with `phux_run` for one command, paste plus `phux_send_keys` for
-   multiline interactive input, or `phux_agent_prompt` for an agent turn.
+3. Act with `phux_run` for one command, `phux_paste` with `submit: true`
+   for multiline interactive input (text and Enter as one input), or
+   `phux_agent_prompt` for an agent turn.
 4. Observe with a finite timeout using `phux_wait`, `phux_watch`,
    `phux_agent_wait`, or `phux_resource_wait` for a process's exit (spawn it
    with `retain_secs` so a finished run keeps its status).
@@ -52,7 +53,7 @@ Always use finite timeout values. A `delivery_unknown` result is terminal:
 inspect the pane and do not resend because the first operation may still land.
 Acknowledged input is admitted per pane: prompt different panes in parallel,
 but serialize prompts to one pane.
-A paste inserts text but does not submit it. When a person may be typing in
+A paste inserts text but does not submit it unless you pass `submit: true`. When a person may be typing in
 the pane, pass `when_quiet: 2` to `phux_send_keys` or `phux_paste`: the input
 waits until nobody has typed for two seconds, and a `timed_out` error means
 nothing was sent.

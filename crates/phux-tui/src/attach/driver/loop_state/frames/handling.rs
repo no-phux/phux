@@ -21,13 +21,14 @@ impl super::super::SessionLoop {
         };
         // A held switch defers every pane paint to the hold's release.
         let defer_paint = defer_paint || self.paint_held();
+        let focus_trail = self.focus_history.visits.trail();
         let env = FrameEnv {
             status_bar: self.settings.status_bar.as_mut(),
             sidebar,
             viewport_dims: self.viewport_dims,
             overlay_active: self.overlays.is_active(),
             defer_paint,
-            focus_trail: self.focus_history.visits.trail(),
+            focus_trail: &focus_trail,
         };
         let float_result = self.lua.float_result(&frame);
         let mut outcome = handle_server_frame(&mut self.mirror, env, out, frame)?;

@@ -1,4 +1,4 @@
-//! Receiving: protocol readiness, the WebTransport reader, and applying frames.
+//! Receiving: protocol readiness and applying frames.
 
 use super::*;
 
@@ -6,14 +6,6 @@ use super::*;
 pub(super) enum ReceiveFlow {
     Continue,
     Stop,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WebTransportExit<'a> {
-    CleanEof,
-    PartialEof,
-    ReadError(&'a str),
-    MissingValue,
 }
 
 #[derive(Clone, Copy)]
@@ -52,149 +44,8 @@ pub(super) fn ensure_app_live(app: &Rc<RefCell<App>>) -> Result<(), JsValue> {
     }
 }
 
-pub(super) async fn await_js_promise_with_deadline<
-    T: wasm_bindgen::convert::FromWasmAbi + 'static,
->(
-    promise: js_sys::Promise<T>,
-    stage: &'static str,
-    deadline_ms: u32,
-) -> Result<T, JsValue> {
-    match select(
-        Box::pin(JsFuture::from(promise)),
-        Box::pin(TimeoutFuture::new(deadline_ms)),
-    )
-    .await
-    {
-        Either::Left((result, _)) => result.map_err(|_| JsValue::from_str(stage)),
-        Either::Right(((), _)) => Err(JsValue::from_str(&format!("{stage} timed out"))),
-    }
-}
-
-pub(super) async fn run_webtransport_reader(
-    app: Rc<RefCell<App>>,
-    reader: ReadableStreamDefaultReader,
-    session: WebTransport,
-    mut cancel: oneshot::Receiver<()>,
-) {
-    let _session = session;
-    let mut frames = FrameBuffer::new();
-    loop {
-        let read = Box::pin(JsFuture::from(reader.read()));
-        let result = match select(cancel, read).await {
-            Either::Left(_) => return,
-            Either::Right((result, next_cancel)) => {
-                cancel = next_cancel;
-                result
-            }
-        };
-        let result = match result {
-            Ok(result) => result,
-            Err(_) => {
-                let _ = webtransport_exit_flow(
-                    WebTransportExit::ReadError("WebTransport read failed"),
-                    |message, protocol| close_webtransport_exit(&app, message, protocol),
-                );
-                return;
-            }
-        };
-        let Some(chunk) = webtransport_chunk(&app, &frames, &result) else {
-            return;
-        };
-        if matches!(
-            process_webtransport_chunk(&app, &mut frames, &chunk),
-            ReceiveFlow::Stop
-        ) {
-            return;
-        }
-    }
-}
-
-fn webtransport_chunk(
-    app: &Rc<RefCell<App>>,
-    frames: &FrameBuffer,
-    result: &JsValue,
-) -> Option<Vec<u8>> {
-    let done = js_sys::Reflect::get(result, &JsValue::from_str("done"))
-        .ok()
-        .and_then(|done| done.as_bool())
-        .unwrap_or(true);
-    if done {
-        let exit = webtransport_eof_exit(frames);
-        let _ = webtransport_exit_flow(exit, |message, protocol| {
-            close_webtransport_exit(app, message, protocol);
-        });
-        return None;
-    }
-    let Ok(value) = js_sys::Reflect::get(result, &JsValue::from_str("value")) else {
-        let _ = webtransport_exit_flow(WebTransportExit::MissingValue, |message, protocol| {
-            close_webtransport_exit(app, message, protocol)
-        });
-        return None;
-    };
-    Some(js_sys::Uint8Array::new(&value).to_vec())
-}
-
-pub(super) fn process_webtransport_chunk(
-    app: &Rc<RefCell<App>>,
-    frames: &mut FrameBuffer,
-    chunk: &[u8],
-) -> ReceiveFlow {
-    frames.push(chunk);
-    let mut batch = BatchEffects::default();
-    while let Some(framed) = frames.next_frame() {
-        let frame = match decode_server_frame(app, &framed) {
-            Ok(Some(frame)) => frame,
-            Ok(None) => continue,
-            Err(message) => {
-                close_with_protocol_error(app, &message);
-                return ReceiveFlow::Stop;
-            }
-        };
-        let effects = apply_frame(app, frame);
-        batch.merge(effects);
-        if matches!(effects.flow, ReceiveFlow::Stop) {
-            return ReceiveFlow::Stop;
-        }
-    }
-    batch.paint(app);
-    poisoned_framing_flow(frames, |message| close_with_protocol_error(app, message))
-}
-
-pub(super) fn webtransport_eof_exit(frames: &FrameBuffer) -> WebTransportExit<'static> {
-    if frames.pending_bytes() == 0 {
-        WebTransportExit::CleanEof
-    } else {
-        WebTransportExit::PartialEof
-    }
-}
-
-pub(super) fn webtransport_exit_flow(
-    exit: WebTransportExit<'_>,
-    close: impl FnOnce(&str, bool),
-) -> ReceiveFlow {
-    let (message, protocol) = match exit {
-        WebTransportExit::CleanEof => ("WebTransport stream closed by peer", false),
-        WebTransportExit::PartialEof => {
-            ("WebTransport stream ended in the middle of a frame", true)
-        }
-        WebTransportExit::ReadError(message) => (message, false),
-        WebTransportExit::MissingValue => ("WebTransport read result omitted a chunk value", true),
-    };
-    close(message, protocol);
-    ReceiveFlow::Stop
-}
-
-pub(super) fn poisoned_framing_flow(frames: &FrameBuffer, close: impl FnOnce(&str)) -> ReceiveFlow {
-    if frames.poisoned() {
-        close("WebTransport stream used a zero or oversized frame length");
-        ReceiveFlow::Stop
-    } else {
-        ReceiveFlow::Continue
-    }
-}
-
 /// Drive the session with one decoded server frame: ack and repaint as the
-/// session asks. Shared by both transports' receive paths.
+/// session asks.
 pub(super) fn handle_frame(app: &Rc<RefCell<App>>, frame: FrameKind) -> ReceiveFlow {
     let effects = apply_frame(app, frame);
     effects.paint(app);
@@ -213,15 +64,6 @@ impl Default for BatchEffects {
 }
 
 impl BatchEffects {
-    pub(super) fn merge(&mut self, other: Self) {
-        self.render |= other.render;
-        self.badges |= other.badges;
-        self.bell |= other.bell;
-        if matches!(other.flow, ReceiveFlow::Stop) {
-            self.flow = ReceiveFlow::Stop;
-        }
-    }
-
     pub(super) fn paint(self, app: &Rc<RefCell<App>>) {
         {
             let app = app.borrow();
@@ -233,7 +75,7 @@ impl BatchEffects {
                 app.paint_badges();
             }
         }
-        // One bell per batch: a flood of BELs flashes and announces once.
+        // One bell per frame, however many BELs it carries.
         if self.bell {
             ring_bell(app);
         }
@@ -397,17 +239,6 @@ pub(super) fn close_with_transport_error(app: &Rc<RefCell<App>>, message: &str) 
     web_sys::console::error_1(&JsValue::from_str(&format!(
         "phux-web transport error: {message}"
     )));
-    let mut app = app.borrow_mut();
-    app.fail(message);
-}
-
-fn close_webtransport_exit(app: &Rc<RefCell<App>>, message: &str, protocol: bool) {
-    let kind = if protocol {
-        "protocol error"
-    } else {
-        "transport closed"
-    };
-    web_sys::console::error_1(&JsValue::from_str(&format!("phux-web {kind}: {message}",)));
     let mut app = app.borrow_mut();
     app.fail(message);
 }

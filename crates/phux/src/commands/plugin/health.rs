@@ -78,7 +78,7 @@ fn observe_local(source: &CatalogSnapshot) -> Observation {
     )
 }
 fn remote_transport_selected() -> bool {
-    ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR", "PHUX_WT_ADDR"]
+    ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"]
         .iter()
         .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }

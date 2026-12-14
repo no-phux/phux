@@ -1,6 +1,5 @@
 // Regression checks for fail-closed browser execution and bounded cleanup.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createSocket } from "node:dgram";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +15,6 @@ import {
   scratchBase,
   signalGroup,
   socketPathMax,
-  udpBlackhole,
   webdriverCapabilities,
   websocketReady,
 } from "./browser.ts";
@@ -105,23 +103,6 @@ describe("AgentFixture", () => {
       await fixture.close();
     }
   });
-});
-
-test("the UDP blackhole counts the datagrams it discards", async () => {
-  const blackhole = await udpBlackhole();
-  try {
-    const sender = createSocket("udp4");
-    await new Promise<void>((done, fail) =>
-      sender.send("quic", blackhole.port, "127.0.0.1", (error) => (error ? fail(error) : done())),
-    );
-    sender.close();
-    for (let attempt = 0; attempt < 100 && blackhole.packets() === 0; attempt += 1) {
-      await Bun.sleep(10);
-    }
-    expect(blackhole.packets()).toBeGreaterThan(0);
-  } finally {
-    blackhole.close();
-  }
 });
 
 test.each([

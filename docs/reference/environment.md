@@ -22,7 +22,6 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_WS_TLS_KEY` | auto-provisioned self-signed pair used off-loopback. |
 | `PHUX_WS_TOKENS` | Pairing-token store the server reads and `phux pair` writes. |
 | `PHUX_QUIC_ADDR` | Also accept QUIC clients on HOST:PORT. Equivalent to `phux server --quic`, which overrides it. |
-| `PHUX_WT_ADDR` | Also accept WebTransport (HTTP/3 over QUIC) clients on HOST:PORT. Equivalent to `phux server --webtransport`. |
 | `PHUX_NO_AUTO_LISTEN` | Set (to anything) to keep the server from auto-binding a remote listener on the private network address. |
 | `PHUX_WORKLOAD_CA` | The server's workload CA certificate. Default: workload-ca.pem in the state directory. With this, PHUX_WORKLOAD_CA_KEY, or PHUX_WORKLOAD_KEYS set, `[policy] mode` must be set too. |
 | `PHUX_WORKLOAD_CA_KEY` | Its private key. Default: workload-ca.key in the state directory. |
@@ -93,9 +92,9 @@ One phux process sets these for another: an upgrade handoff, a service manager's
 
 ### Unstable
 
-Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it.
+Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
 
-`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_NO_UPDATE_CHECK`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`
+`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_NO_UPDATE_CHECK`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
 
 ### Read by the installer
 

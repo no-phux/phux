@@ -157,8 +157,6 @@ fn listener_summary(
         let scheme = match slot.transport {
             RemoteListenerTransport::Wss => "ws://",
             RemoteListenerTransport::Quic => "quic://",
-            // WebTransport session URLs are https:// (HTTP/3 CONNECT).
-            RemoteListenerTransport::Wt => "webtransport https://",
             // Relay tunnels are dialed, not bound; `relays` names them.
             RemoteListenerTransport::Relay => continue,
             // An iroh address is its own scheme: `iroh://ENDPOINT-ID`.
@@ -190,15 +188,10 @@ fn listener_summary(
 
 /// Attach the optional network listeners the flags asked for, and the iroh
 /// endpoint when `[iroh] enabled`.
-#[allow(
-    clippy::missing_const_for_fn,
-    reason = "the WebTransport-disabled listener logs a warning and is not const"
-)]
 fn with_network_listeners(
     mut server: ServerRuntime,
     listen: Option<std::net::SocketAddr>,
     quic: Option<std::net::SocketAddr>,
-    webtransport: Option<std::net::SocketAddr>,
     iroh: bool,
 ) -> ServerRuntime {
     if iroh {
@@ -209,9 +202,6 @@ fn with_network_listeners(
     }
     if let Some(addr) = quic {
         server = server.listen_quic(addr);
-    }
-    if let Some(addr) = webtransport {
-        server = server.listen_webtransport(addr);
     }
     server
 }
@@ -263,7 +253,6 @@ pub(crate) fn run_server(
     socket: Option<PathBuf>,
     listen: Option<std::net::SocketAddr>,
     quic: Option<std::net::SocketAddr>,
-    webtransport: Option<std::net::SocketAddr>,
     connect: Option<String>,
     hub: bool,
     log_level: Option<tracing::level_filters::LevelFilter>,
@@ -291,8 +280,8 @@ pub(crate) fn run_server(
     };
     // The administrator's policy overrides the user's config and flags.
     let policy = phux_config::machine_policy::MachinePolicy::read();
-    let ([listen, quic, webtransport], connect) =
-        machine_policy::apply(&policy, &mut config, [listen, quic, webtransport], connect);
+    let ([listen, quic], connect) =
+        machine_policy::apply(&policy, &mut config, [listen, quic], connect);
     // Config hooks plus enabled plugin manifests' events feed the server-side
     // hook dispatcher.
     let hook_catalog =
@@ -361,7 +350,6 @@ pub(crate) fn run_server(
         ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine)),
         listen,
         quic,
-        webtransport,
         config.iroh.enabled,
     )
     .on_listening(move |listeners| {

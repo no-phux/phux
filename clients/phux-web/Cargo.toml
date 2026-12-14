@@ -46,11 +46,6 @@ wasm-bindgen-futures = "0.4"
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 gloo-timers = { version = "0.4", features = ["futures"] }
-# The WebTransport* features are unstable in web-sys (the W3C spec is a
-# draft) and additionally require the `web_sys_unstable_apis` cfg — set for
-# this standalone workspace in `.cargo/config.toml`. The plain stream types
-# (ReadableStream & co.) are stable; they drive the WebTransport read/write
-# pumps in client.rs.
 web-sys = { version = "0.3", features = [
     "AbortSignal",
     "Blob",
@@ -94,14 +89,6 @@ web-sys = { version = "0.3", features = [
     "Clipboard",
     "Performance",
     "console",
-    "WebTransport",
-    "WebTransportBidirectionalStream",
-    "WebTransportReceiveStream",
-    "WebTransportSendStream",
-    "ReadableStream",
-    "ReadableStreamDefaultReader",
-    "WritableStream",
-    "WritableStreamDefaultWriter",
 ] }
 
 [dev-dependencies]

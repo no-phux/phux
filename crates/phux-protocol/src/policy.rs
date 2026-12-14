@@ -86,7 +86,9 @@ pub enum TransportType {
     Quic,
     /// WebSocket upgrade (browser or proxy).
     WebSocket,
-    /// WebTransport session (HTTP/3 over QUIC), the browser's QUIC path.
+    /// WebTransport session (HTTP/3 over QUIC). Legacy: the server no
+    /// longer has a WebTransport listener, so it never stamps this; kept so
+    /// the variant and its encoding stay stable for older peers.
     WebTransport,
     /// Loopback / same-process.
     Localhost,

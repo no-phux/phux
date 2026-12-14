@@ -15,7 +15,8 @@ use crate::commands::{parse_target, resolve_targets_for_input};
 /// as a single `InputEvent::Paste` over `ROUTE_INPUT`, without attaching; the
 /// server picks bracketed or raw delivery from DEC mode 2004. Trusted by
 /// default like `send-keys`; `--untrusted` opts into the server's paste gate.
-/// `--when-quiet` sends it as one quiet-gated `APPLY_INPUT` instead.
+/// `--when-quiet` sends it as one quiet-gated `APPLY_INPUT` instead, and
+/// `--submit` (`phux send --submit`) adds Enter to that one `APPLY_INPUT`.
 pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> ExitCode {
     let json = args.json.json;
     let quiet = args.when_quiet.map(|quiet| {
@@ -44,10 +45,21 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
         ctx.rt.block_on(async {
             // A `#tag` reaches every pane that has it.
             let panes = resolve_targets_for_input(ctx.socket(), &selector, Verb::Paste).await?;
+            let mut events = 1;
             for (reached, pane) in panes.iter().enumerate() {
-                // One event: it either reached the pane or was refused whole.
+                // One input: it either reached the pane or was refused whole.
                 let socket = ctx.socket();
                 let sent = match quiet {
+                    _ if args.submit => {
+                        phux_client::send_keys::paste_submit(
+                            socket,
+                            pane,
+                            data.clone(),
+                            trust,
+                            quiet,
+                        )
+                        .await
+                    }
                     Some((quiet, timeout)) => {
                         phux_client::send_keys::paste_when_quiet(
                             socket,
@@ -74,11 +86,11 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
                     input_failure(ctx, target, "paste", delivered, &failure.error)
                 })?;
                 match sent {
-                    QuietSend::Sent(_) => {}
+                    QuietSend::Sent(sent) => events = sent,
                     other => return Err(not_quiet(other, pane, reached)),
                 }
             }
-            Ok(report_receipt(json, &panes, 1))
+            Ok(report_receipt(json, &panes, events))
         })
     })
 }

@@ -10,6 +10,8 @@ use super::{Desk, NoticeKind};
 
 mod receipts;
 mod spawn;
+#[cfg(test)]
+mod tests;
 pub(super) use receipts::Receipts;
 
 /// What one observed batch did to the window.
@@ -372,7 +374,10 @@ impl Desk {
                     .connection
                     .view_intents
                     .get_mut(&terminal_id)
-                    .is_some_and(|intent| intent.subscription_answer(request_id, error.is_some()));
+                    .is_some_and(|intent| {
+                        intent.subscription_answer(request_id, error.is_some())
+                            || (error.is_some() && intent.stream_refused())
+                    });
                 if answered && let Some(reason) = error {
                     self.abandon_unplaced_split(&terminal_id);
                     self.say(NoticeKind::Error, format!("Couldn't open a pane: {reason}"));

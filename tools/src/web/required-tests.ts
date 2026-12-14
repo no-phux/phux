@@ -23,7 +23,7 @@ export const REQUIRED_TESTS = [
   "exported_start_retains_live_client_until_transport_failure",
   "closed_ws_send_and_repeated_reconnect_teardown_release_every_app",
   "a_version_refusal_marks_the_canvas_and_never_redials",
-  "dropping_polled_establishment_disposes_app_reader_and_transport",
+  "dropping_polled_establishment_disposes_app_and_transport",
   "approval_cards_render_untrusted_text_without_interpreting_html",
   "new_requests_keep_existing_decision_buttons_and_keyboard_focus",
   "uncertain_decisions_survive_connection_ui_replacement",
@@ -35,4 +35,4 @@ export const REQUIRED_TESTS = [
   "pane_borders_are_one_logical_pixel_and_neutral",
   "invalid_dpr_falls_back_to_logical_resolution",
 ] as const;
-export const AUTH_REQUIRED_TESTS = ["blackholed_wt_falls_back_to_authenticated_wss"];
+export const AUTH_REQUIRED_TESTS = ["a_token_authenticates_wss_without_leaking_it"];

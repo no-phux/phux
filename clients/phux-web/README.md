@@ -13,14 +13,11 @@ phux-protocol ── the exact FrameKind wire codec (shared w/ server)  "the wir
 web-sys       ── WebSocket, <canvas>, KeyboardEvent                 "the browser"
 ```
 
-`phux-web` connects to a phux server — over WebTransport (HTTP/3 over QUIC,
-via `phux server --webtransport`; the browser's QUIC-class transport) when a
-session URL is supplied, falling back to a WebSocket after a bounded setup
-and protocol HELLO — decodes each frame with `phux-protocol`, feeds the
-terminal bytes into the engine, paints the grid (with a blinking cursor), and
-sends keystrokes back as `INPUT_KEY` frames. Both transports carry the
-identical wire; the WebTransport stream is length-prefixed frames reassembled
-by `framing::FrameBuffer`, a WebSocket message is one frame.
+`phux-web` connects to a phux server over a WebSocket (one frame per
+message), decodes each frame with `phux-protocol`, feeds the terminal bytes
+into the engine, paints the grid (with a blinking cursor), and sends
+keystrokes back as `INPUT_KEY` frames. A token-authenticated `wss://`
+listener gets its hex bearer in `Sec-WebSocket-Protocol`, never the URL.
 
 After `HELLO_OK` the client picks a session before it attaches. A server
 advertising `ORGANIZATION` is asked for its organization page and the client
@@ -28,9 +25,9 @@ opens the owner's Intake session; any other server is asked for its state and
 the client opens its most recent session. Only a server with no sessions at all
 gets a `default` session created.
 
-The `start_webtransport` entry point supervises post-connect transport loss:
-each replacement attempt has bounded WT and HELLO setup, then retries through
-the authenticated WebSocket fallback after a short delay. Direct `run*` Rust
+The `start_authenticated` entry point supervises post-connect transport loss:
+each replacement attempt has bounded setup and HELLO, then retries with the
+same bearer after a short delay. Direct `run*` Rust
 callers receive a failure-visible `Client` and may reconnect explicitly.
 
 ## The VT engine
@@ -95,15 +92,13 @@ artifact can replace the committed engine.
 `#[wasm_bindgen]` entry points, designed to be driven from JS:
 
 ```js
-import init, { start, start_hosted, start_webtransport } from "./pkg/phux_web.js";
+import init, { start, start_hosted, start_authenticated } from "./pkg/phux_web.js";
 await init();
 // finds <canvas id="…">, connects, attaches, and runs for the connection's life
 await start("wss://host/session", "my-canvas", /*cols*/ 100, /*rows*/ 24);
-// or WebTransport-first (phux server --webtransport), WebSocket fallback;
-// on a token-authenticated listener append ?token=<hex> to the https URL.
-// Fallback carries that token in Sec-WebSocket-Protocol, never the WSS URL:
-await start_webtransport("https://host:4433/session", "wss://host/session",
-                         "my-canvas", 100, 24);
+// or, on a token-authenticated listener, offer the hex bearer; it rides
+// Sec-WebSocket-Protocol, never the URL, and redials reuse it:
+await start_authenticated("wss://host/session", token, "my-canvas", 100, 24);
 // hosted live-demo entry returns a controller
 const client = await start_hosted(url, "my-canvas", 100, 24, onEvent, signal);
 client.split_pane("vertical"); // side-by-side; "horizontal" stacks panes

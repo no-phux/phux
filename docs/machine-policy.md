@@ -68,5 +68,4 @@ file and a profile set it, only origins on both lists are allowed. A policy
 that can't be trusted, or that needs a newer phux, admits no web page.
 Without the key, the anonymous loopback listener admits loopback pages plus
 whatever `PHUX_WS_ALLOWED_ORIGINS` names, and token-gated listeners leave
-browsers to the token. WebTransport is reached only by browsers; turn it off
-with `allow-remote = false`.
+browsers to the token.

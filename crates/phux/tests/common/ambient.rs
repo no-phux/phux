@@ -26,7 +26,6 @@ pub const AMBIENT_PHUX_KEYS: &[&str] = &[
     "PHUX_WS_TLS_CERT",
     "PHUX_WS_TLS_KEY",
     "PHUX_QUIC_ADDR",
-    "PHUX_WT_ADDR",
     "PHUX_SERVICE_MANAGED",
     "PHUX_TAILSCALE",
     "PHUX_LOG",

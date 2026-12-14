@@ -5,18 +5,18 @@ use super::*;
 
 impl Client {
     /// Keep this connection alive past transport loss: after a failure, a
-    /// fresh client redials (WebTransport first when `wt_url` is given,
-    /// else the WebSocket) until one attaches, then supervises itself the
-    /// same way. The client is retained by its own handlers from here on.
-    pub fn enable_auto_reconnect(&self, wt_url: Option<&str>, ws_url: &str) {
+    /// fresh client redials the WebSocket (offering `token` as the bearer
+    /// when given) until one attaches, then supervises itself the same way.
+    /// The client is retained by its own handlers from here on.
+    pub fn enable_auto_reconnect(&self, ws_url: &str, token: Option<&str>) {
         let (canvas, cols, rows) = {
             let app = self.app.borrow();
             let grid = app.session.grid();
             (app.canvas.clone(), grid.cols, grid.rows)
         };
         let config = ReconnectConfig {
-            wt_url: wt_url.map(str::to_owned),
             ws_url: ws_url.to_owned(),
+            token: token.map(str::to_owned),
             canvas,
             cols,
             rows,

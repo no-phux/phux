@@ -41,7 +41,7 @@ async fn new_requests_keep_existing_decision_buttons_and_keyboard_focus() {
         .unwrap();
     parent.append_child(&canvas).unwrap();
     let socket = WebSocket::new("ws://127.0.0.1:1/").unwrap();
-    let (app, _) = build_app(&vt, WireTx::Ws(WsTx::new(socket)), canvas, 80, 24, true).unwrap();
+    let (app, _) = build_app(&vt, WireTx::new(socket), canvas, 80, 24, true).unwrap();
     let list = document.create_element("div").unwrap();
     parent.append_child(&list).unwrap();
     let first: Approval = serde_json::from_str(r#"{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","requester":{"client":2},"method":"SIGNAL_TERMINAL","requested_at_ms":1,"expires_at_ms":9999999999999}"#).unwrap();
@@ -149,7 +149,7 @@ async fn approval_cards_render_untrusted_text_without_interpreting_html() {
         .unwrap();
     parent.append_child(&canvas).unwrap();
     let socket = WebSocket::new("ws://127.0.0.1:1/").unwrap();
-    let (app, _) = build_app(&vt, WireTx::Ws(WsTx::new(socket)), canvas, 80, 24, true).unwrap();
+    let (app, _) = build_app(&vt, WireTx::new(socket), canvas, 80, 24, true).unwrap();
     let record: Approval = serde_json::from_str(r#"{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","requester":{"client":2},"method":"CREDENTIAL_REQUEST","requested_at_ms":1,"expires_at_ms":9999999999999,"credential":{"request":{"provider":"desktop","references":["op://vault/item/field"],"purpose":"<img src=x onerror=alert(1)>"},"provider":{"client":7,"credential_id":"sha256:bound"}}}"#).unwrap();
     let rendered = card(&app.borrow(), &record, &document).unwrap();
     assert!(rendered.query_selector("img").unwrap().is_none());

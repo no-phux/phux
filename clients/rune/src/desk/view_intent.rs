@@ -188,6 +188,18 @@ impl ViewIntent {
         false
     }
 
+    /// A refused stream this request never asked for: the runtime's own
+    /// replay after a reconnect. A request already showing a source would
+    /// keep its last frame for good, so it ends, and the caller says why;
+    /// one still waiting asks again itself.
+    pub(super) fn stream_refused(&mut self) -> bool {
+        if !self.has_source() {
+            return false;
+        }
+        self.phase = SourcePhase::Refused;
+        true
+    }
+
     /// Session selection follows the exact resource in this id space, never
     /// an old session name that may now denote another session. A document
     /// is no pane, so its own inventory row names its session.

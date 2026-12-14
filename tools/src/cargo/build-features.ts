@@ -9,7 +9,7 @@ import { ROOT } from "../lib/repo.ts";
 type FeatureGraph = ReadonlyMap<string, ReadonlySet<string>>;
 
 export type Graphs = Readonly<
-  Record<"full" | "lean" | "mcp" | "protocol" | "server" | "terminalApi" | "config", FeatureGraph>
+  Record<"full" | "mcp" | "protocol" | "server" | "terminalApi" | "config", FeatureGraph>
 >;
 
 /** Parse `cargo tree --prefix none --format {p}|{f}` output. */
@@ -32,7 +32,6 @@ export function readGraphs(root = ROOT): Graphs {
     parseTree(capture([...TREE, ...selection], { cwd: root }));
   return {
     full: tree("-p", "phux"),
-    lean: tree("-p", "phux", "-p", "phux-mcp", "--no-default-features"),
     mcp: tree("-p", "phux-mcp"),
     protocol: tree("-p", "phux-protocol"),
     server: tree("-p", "phux-server"),
@@ -48,30 +47,13 @@ function enables(graph: FeatureGraph, pkg: string, feature: string, label: strin
 }
 
 /** Every violated boundary, as a message; empty when all hold. */
-export function violations({
-  full,
-  lean,
-  mcp,
-  protocol,
-  server,
-  terminalApi,
-  config,
-}: Graphs): string[] {
+export function violations({ full, mcp, protocol, server, terminalApi, config }: Graphs): string[] {
   const expect = new Expectations();
-  expect.that(full.has("wtransport-proto"), "the default executable must retain browser HTTP/3");
-  expect.that(
-    !full.has("wtransport"),
-    "wtransport is the test dialer; production uses wtransport-proto",
-  );
   // ratcn (the TUI overlay toolkit) enables ratatui's layout cache on its
   // own ratatui dependency; nothing else may bring it back.
   expect.that(
     !enables(full, "ratatui-core", "layout-cache", "full") || full.has("ratcn"),
     "layout cache re-enabled without ratcn",
-  );
-  expect.that(
-    !lean.has("wtransport-proto"),
-    "the lean executable must not inherit server defaults",
   );
   expect.that(!mcp.has("ratatui"), "headless MCP must not compile TUI chrome");
   for (const dependency of ["libghostty-vt", "libghostty-vt-sys", "phux-vt"]) {
@@ -84,7 +66,6 @@ export function violations({
   );
   for (const [name, graph] of Object.entries({
     full,
-    lean,
     mcp,
     protocol,
     server,
@@ -96,7 +77,7 @@ export function violations({
       `${name}: production graph reaches dev-only phux-server-testkit`,
     );
   }
-  for (const [name, graph] of Object.entries({ full, lean, mcp })) {
+  for (const [name, graph] of Object.entries({ full, mcp })) {
     expect.that(!graph.has("ratatui-crossterm"), `${name}: unused terminal backend`);
     expect.that(!graph.has("ratatui-macros"), `${name}: unused TUI macros`);
     // iroh's relay client (reqwest) compiles TLS 1.2 in and Cargo cannot

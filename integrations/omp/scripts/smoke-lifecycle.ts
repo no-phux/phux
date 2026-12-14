@@ -21,7 +21,7 @@ if (process.argv[2] !== "--isolated") {
         XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
         XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "runtime"),
         PI_CODING_AGENT_DIR: join(root, "agent"), PHUX_SOCKET: join(root, "server.sock"),
-        PHUX_BIN: binary, NO_COLOR: "1", PHUX_WS_ADDR: "127.0.0.1:0", PHUX_QUIC_ADDR: "127.0.0.1:0", PHUX_WT_ADDR: "127.0.0.1:0",
+        PHUX_BIN: binary, NO_COLOR: "1", PHUX_WS_ADDR: "127.0.0.1:0", PHUX_QUIC_ADDR: "127.0.0.1:0",
       }, stdout: "inherit", stderr: "inherit",
     });
     assert.equal(await child.exited, 0);

@@ -130,10 +130,9 @@ defaults, and the split is saved in your workspace.
 ## Browser
 
 An experimental browser client in the repository draws a session with
-libghostty compiled to WebAssembly over WebTransport or WebSocket. It is not
-shipped and the server's browser listeners are off by default. **A browser
-needs an enrolled client certificate to reach a paired server**, which
-WebTransport can't present, so use WebSocket.
+libghostty compiled to WebAssembly over WebSocket. It is not shipped and the
+server's browser listener is off by default. **A browser needs an enrolled
+client certificate to reach a paired server.**
 
 ## Phones
 

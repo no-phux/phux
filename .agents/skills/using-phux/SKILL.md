@@ -191,11 +191,12 @@ phux kill --yes @7
 cursor and pass `--after CURSOR` to resume observation after a disconnect.
 `evidence_lost` means the journal cannot prove every event was observed.
 
-For multiline input, paste and submit separately:
+For multiline input, `phux paste --submit` (also spelled `send --submit`)
+pastes the text and presses Enter as one input, so nothing typed elsewhere can
+land between them (TEXT, or stdin with one trailing newline dropped):
 
 ```sh
-phux paste @7 "$(cat snippet.py)"
-phux send-keys @7 Enter
+phux paste --submit @7 < snippet.py
 phux wait --until "expected output" --timeout 60 @7
 phux snapshot --json --unwrap @7
 ```

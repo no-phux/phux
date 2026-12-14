@@ -2,8 +2,6 @@
 
 use super::{ListeningHook, ServerRuntime};
 use crate::runtime::config::ServerError;
-#[cfg(feature = "webtransport")]
-use crate::runtime::connections::accept_loop;
 use crate::runtime::connections::socket::{socket_identity, unlink_socket_if_ours};
 use crate::runtime::listeners::{
     ConfiguredListeners, drive_accept_loops, serve_auto_overlay_listeners,
@@ -28,9 +26,6 @@ use std::future::Future;
 use tokio::task::LocalSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
-
-#[cfg(feature = "webtransport")]
-use crate::runtime::listeners::remote::build_wt_listener;
 
 impl ServerRuntime {
     /// Run the server until `shutdown` resolves, on a [`LocalSet`] driven by
@@ -64,18 +59,11 @@ impl ServerRuntime {
         let mut ws_addr = self.ws_addr.or(env.ws_addr);
         let mut quic_addr = self.quic_addr.or(env.quic_addr);
         let mut iroh = self.iroh.clone();
-        #[cfg(feature = "webtransport")]
-        let mut webtransport_addr = self.wt_addr.or(env.wt_addr);
-        #[cfg(feature = "webtransport")]
-        let webtransport = webtransport_addr.is_some();
-        #[cfg(not(feature = "webtransport"))]
-        let webtransport = false;
         let (posture, posture_engine, fallback) = startup_policy(
             &self.cfg,
             remote_listener_configured(
                 ws_addr,
                 quic_addr,
-                webtransport,
                 !self.connectors.is_empty() || iroh.is_some(),
             ),
             self.resume_fd.is_some(),
@@ -105,8 +93,6 @@ impl ServerRuntime {
                 [
                     (RemoteListenerTransport::Wss, ws_addr.take()),
                     (RemoteListenerTransport::Quic, quic_addr.take()),
-                    #[cfg(feature = "webtransport")]
-                    (RemoteListenerTransport::Wt, webtransport_addr.take()),
                 ]
                 .into_iter()
                 .filter_map(|(transport, addr)| addr.map(|addr| (transport, addr))),
@@ -236,14 +222,6 @@ impl ServerRuntime {
                     &root_token,
                 )
                 .await;
-                #[cfg(feature = "webtransport")]
-                let webtransport_listener = webtransport_addr.and_then(|addr| {
-                    let env = state.with(|s| s.config().server_env.clone());
-                    let paired = state.with(|s| s.config().workload_mtls_required());
-                    let (listener, slot) = build_wt_listener(addr, paired, &env);
-                    state.with_mut(|s| s.record_remote_listener(slot));
-                    listener
-                });
                 if let ListeningHook(Some(hook)) = on_listening {
                     hook(&state.with(crate::state::ServerState::remote_listeners));
                 }
@@ -336,15 +314,6 @@ impl ServerRuntime {
                     &root_token,
                     Some(&input_lane_handle),
                 );
-                #[cfg(feature = "webtransport")]
-                if let Some(wt) = &webtransport_listener {
-                    accepts.push(Box::pin(accept_loop(
-                        wt,
-                        state.clone(),
-                        root_token.clone(),
-                        Some(input_lane_handle.clone()),
-                    )));
-                }
                 accepts.push(Box::pin(
                     crate::runtime::connections::SocketGuard {
                         socket_path: guard_socket_path,

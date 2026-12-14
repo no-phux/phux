@@ -29,12 +29,6 @@ build-all: worktree-claim
     cargo build --workspace --all-targets
 
 
-# Build without browser HTTP/3 support; UDS, WebSocket and raw QUIC remain.
-[group('build')]
-build-lean: worktree-claim
-    {{ cargo_build }} build --locked -p phux -p phux-mcp --no-default-features
-
-
 # Release executables with full LTO.
 [group('build')]
 build-release: worktree-claim

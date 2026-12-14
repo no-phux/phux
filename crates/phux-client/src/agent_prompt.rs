@@ -21,7 +21,7 @@ use std::time::Duration;
 use phux_client_core::input_replay::operation_id_hex;
 use phux_protocol::ids::{InputOperationId, ResourceId};
 use phux_protocol::input::InputEvent;
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+use phux_protocol::input::paste::PasteTrust;
 use phux_protocol::wire::frame::{Command, FrameKind, Scope};
 #[cfg(test)]
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
@@ -33,7 +33,6 @@ use crate::agent_wait::{
 };
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::attach::input::StdinParser;
 use crate::watch::subscribe;
 
 mod outcome;
@@ -97,17 +96,12 @@ pub fn backoff_schedule(operation_id: &InputOperationId) -> Vec<Duration> {
 
 /// The events one prompt submits: `[Paste(trusted, text), Key(Enter)]`.
 ///
-/// One batch with `Enter` last, so a partial write can only drop the
-/// submission, never submit a truncated prompt. `Enter` comes from the
-/// interactive [`StdinParser`], so it matches `phux send-keys … Enter`.
+/// One batch with `Enter` last ([`crate::send_keys::submit_events`]), so a
+/// partial write can only drop the submission, never submit a truncated
+/// prompt.
 #[must_use]
 pub fn prompt_events(text: &str) -> Vec<InputEvent> {
-    let mut events = vec![InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Trusted,
-        data: text.as_bytes().to_vec(),
-    })];
-    events.extend(StdinParser::default().feed(b"\r"));
-    events
+    crate::send_keys::submit_events(text.as_bytes().to_vec(), PasteTrust::Trusted)
 }
 
 /// Refuse empty, multi-line, or oversized prompt text before connecting.
