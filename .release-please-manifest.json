@@ -4,5 +4,5 @@
   "integrations/opencode-v2": "0.14.0",
   "integrations/claude": "0.8.2",
   "integrations/omp": "0.8.0",
-  "integrations/grok": "0.5.1"
+  "integrations/grok": "0.5.2"
 }

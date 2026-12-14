@@ -1,6 +1,6 @@
 {
   "name": "@phux/grok-plugin",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Grok Build lifecycle and MCP integration for phux",
   "private": true,
   "type": "module",
