@@ -61,7 +61,7 @@ await_panes() { # count
 }
 await_status() { # pane, row (1-based) the statusline should sit on
   for _ in $(seq 100); do
-    phux snapshot "$1" 2>/dev/null | sed -n "$(($2 + 1))p" | grep -q 'b.txt' && return 0
+    phux snapshot "$1" 2>/dev/null | sed -n "${2}p" | grep -Fq 'b.txt' && return 0
     sleep 0.05
   done
   phux snapshot "$1" >&2 || true
@@ -72,7 +72,7 @@ keys() { local t=$1; shift; phux send-keys "$t" "$@"; }
 printf 'first line\n' >"$dir/a.txt"
 first=$(live | head -1)
 # Wait for a real shell before sending the launch command.
-check "private shell is ready" await '[#$%>] ' "$first"
+check "private shell is ready" await '[#$%>] *$' "$first"
 keys "$first" "cd '$dir' && '$bin' --clean --listen '$dir/nvim' a.txt" Enter
 check "the file opens in the launcher's pane" await 'first line' "$first"
 

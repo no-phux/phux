@@ -8600,9 +8600,10 @@ Global flags:
 ```text
 Read a pane's screen, or a document, as text or JSON
 
-Reads what is on screen as JSON (`--json`) or a boxed text view. The read
-neither attaches nor resizes the pane, so it is safe to poll a pane another
-client is using. Omit TARGET for the most-recently-focused session.
+Reads what is on screen as JSON (`--json`) or a boxed text view; piped, the text
+is the rows alone. The read neither attaches nor resizes the pane, so it is safe
+to poll a pane another client is using. Omit TARGET for the
+most-recently-focused session.
 
 A TARGET naming a document resource (`@N` or `^key`) is read by its kind: an
 accessibility tree prints its JSON, a text document its content, and a pixel
@@ -8615,18 +8616,21 @@ Arguments:
 
 Flags:
       --json            Print JSON instead of text (`phux help json`).
-      --scrollback [N]  Include all retained history above the viewport. Use
-                        `--scrollback=N` for the most recent N rows. Put a
-                        numeric session name before the flag.
+      --scrollback[=N]  Include all retained history above the viewport. Use
+                        `--scrollback=N` for the most recent N rows; a following
+                        word is TARGET, never N.
       --cells           Populate the JSON `cells` array with per-cell styles and
                         the prompt and command marks a shell reports (sparse).
                         No effect on the boxed view.
-      --tail [N]        Return the last N rendered rows, never less than the
-                        viewport. Bare `--tail` returns 80; `--tail 0` returns
-                        all, capped at 10000. `truncated` reports any dropped
-                        rows.
+      --tail [N]        Return the last N rendered rows. Bare `--tail` returns
+                        80; `--tail 0` returns all, capped at 10000. `--json`
+                        keeps the whole viewport, so its row indices still
+                        address the grid; `truncated` reports any dropped rows.
       --unwrap          Join soft-wrapped rows into logical lines. Cannot be
                         combined with `--cells`.
+      --to-cursor       Drop the blank rows below the cursor, so the read ends
+                        at a shell's prompt. `--tail N` then counts its N rows
+                        back from there.
       --since-agent     Read only what the pane printed after its current agent
                         registered: all of it, or what `--scrollback` or
                         `--tail` bounds. Refused when no agent is registered in
@@ -8663,6 +8667,8 @@ Examples:
     $ phux snapshot --scrollback=40 work
 
     $ phux snapshot @7 --tail 40
+
+    $ phux snapshot --to-cursor --tail 5 @7
 
     $ phux snapshot --since-agent --tail 200 @7
 
