@@ -53,7 +53,7 @@ pub(crate) fn environment(scratch: &Path, opencode: &Path) -> Result<Env> {
     let at = |name: &str| text(&scratch.join(name));
     let path = opencode.parent().context("OpenCode has no directory")?;
     let path = format!("{}:/usr/bin:/bin", text(path));
-    let pairs: [(&str, String); 15] = [
+    let pairs: [(&str, String); 16] = [
         ("HOME", at("home")),
         ("XDG_CONFIG_HOME", at("config")),
         ("XDG_STATE_HOME", at("state")),
@@ -73,6 +73,9 @@ pub(crate) fn environment(scratch: &Path, opencode: &Path) -> Result<Env> {
         // 2.5.1 otherwise discovers ancestor project configs and ~/.opencode
         // even with fresh HOME/XDG paths. Only this lane's config may apply.
         ("OPENCODE_DISABLE_PROJECT_CONFIG", "1".into()),
+        // The fixture never edits its project or reloads config. Avoid
+        // starting six filesystem watchers on the ACP launch path.
+        ("OPENCODE_DISABLE_FILEWATCHER", "1".into()),
     ];
     Ok(pairs
         .into_iter()
@@ -383,7 +386,11 @@ mod tests {
     fn the_service_uses_only_the_lane_config_not_ancestor_projects() {
         let root = tempfile::tempdir().unwrap();
         let env = environment(root.path(), Path::new("/fixture/bin/opencode")).unwrap();
-        assert_eq!(env.len(), 15);
+        assert_eq!(env.len(), 16);
+        assert_eq!(
+            env.get(std::ffi::OsStr::new("OPENCODE_DISABLE_FILEWATCHER")),
+            Some(&OsString::from("1"))
+        );
         assert_eq!(
             env.get(std::ffi::OsStr::new("OPENCODE_DISABLE_PROJECT_CONFIG")),
             Some(&OsString::from("1"))
