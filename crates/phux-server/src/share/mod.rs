@@ -459,67 +459,73 @@ pub(super) fn backdate_parked_stages(state_dir: &Path, name: &str) {
     }
 }
 
-/// First chunks wait here after the temp file exists and before the cap insert.
+/// A test gate: the actor whose writers park on the barrier. Other tests
+/// share this process under `cargo test`, so their writers pass straight by.
 #[cfg(test)]
-pub(super) fn wait_stage_cap_gate() {
-    let gate = STAGE_CAP_GATE
+type StageGate = std::sync::Mutex<Option<(String, std::sync::Arc<std::sync::Barrier>)>>;
+
+#[cfg(test)]
+fn wait_gate(gate: &StageGate, actor: &str) {
+    let barrier = gate
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if let Some(gate) = gate {
-        gate.wait();
+        .as_ref()
+        .filter(|(armed, _)| armed == actor)
+        .map(|(_, barrier)| barrier.clone());
+    if let Some(barrier) = barrier {
+        barrier.wait();
     }
 }
 
 #[cfg(test)]
-pub(super) fn arm_stage_cap_gate(parties: usize) {
-    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
-    *STAGE_CAP_GATE
+fn set_gate(gate: &StageGate, armed: Option<(&str, usize)>) {
+    *gate
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = armed.map(|(actor, parties)| {
+        (
+            actor.to_owned(),
+            std::sync::Arc::new(std::sync::Barrier::new(parties)),
+        )
+    });
+}
+
+/// First chunks wait here after the temp file exists and before the cap insert.
+#[cfg(test)]
+pub(super) fn wait_stage_cap_gate(actor: &str) {
+    wait_gate(&STAGE_CAP_GATE, actor);
+}
+
+#[cfg(test)]
+pub(super) fn arm_stage_cap_gate(actor: &str, parties: usize) {
+    set_gate(&STAGE_CAP_GATE, Some((actor, parties)));
 }
 
 #[cfg(test)]
 pub(super) fn clear_stage_cap_gate() {
-    *STAGE_CAP_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    set_gate(&STAGE_CAP_GATE, None);
 }
 
 #[cfg(test)]
-static STAGE_CAP_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
-    std::sync::Mutex::new(None);
+static STAGE_CAP_GATE: StageGate = std::sync::Mutex::new(None);
 
 /// Both writers wait here when a quota test has armed the gate.
 #[cfg(test)]
-pub(super) fn wait_stage_quota_gate() {
-    let gate = STAGE_QUOTA_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    if let Some(gate) = gate {
-        gate.wait();
-    }
+pub(super) fn wait_stage_quota_gate(actor: &str) {
+    wait_gate(&STAGE_QUOTA_GATE, actor);
 }
 
 #[cfg(test)]
-pub(super) fn arm_stage_quota_gate(parties: usize) {
-    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
-    *STAGE_QUOTA_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
+pub(super) fn arm_stage_quota_gate(actor: &str, parties: usize) {
+    set_gate(&STAGE_QUOTA_GATE, Some((actor, parties)));
 }
 
 #[cfg(test)]
 pub(super) fn clear_stage_quota_gate() {
-    *STAGE_QUOTA_GATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    set_gate(&STAGE_QUOTA_GATE, None);
 }
 
 #[cfg(test)]
-static STAGE_QUOTA_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
-    std::sync::Mutex::new(None);
+static STAGE_QUOTA_GATE: StageGate = std::sync::Mutex::new(None);
 
 /// Take the parked store, as a feed wait does, so a test can overlap a chunk.
 #[cfg(test)]
