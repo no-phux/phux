@@ -76,11 +76,10 @@ pub(crate) struct ServerArgs {
     #[usage(long, value_name = "HOST:PORT")]
     pub(crate) quic: Option<std::net::SocketAddr>,
 
-    /// Also accept WebTransport (HTTP/3 over QUIC) clients on this
-    /// `HOST:PORT` (the UDS stays on). Needs `[policy] mode = "paired"`; a
-    /// routable address also requires a `phux pair` token. Overrides
-    /// `$PHUX_WT_ADDR`.
-    #[usage(long, value_name = "HOST:PORT")]
+    /// Removed: the WebTransport listener is gone. Still parsed, and
+    /// ignored with a warning, because a server from before the removal
+    /// re-execs its replacement with this flag on a hot upgrade.
+    #[usage(long, hide, value_name = "HOST:PORT")]
     pub(crate) webtransport: Option<std::net::SocketAddr>,
 
     /// Dial one relay outbound on `HOST:PORT`, using a matching

@@ -20,4 +20,3 @@ mod lagged_attach_terminal_resync;
 mod reattach;
 mod release_bootstrap_milestones;
 mod ws_attach;
-mod wt_attach;

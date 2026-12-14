@@ -150,7 +150,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
                 They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired \
-                and refused with the setting that replaced it.",
+                and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
+                retired with the WebTransport listener and ignored with a warning.",
         names: &[
             "PHUX_AGENT_IDENTIFY_RECHECK_MS",
             "PHUX_AGENT_STARTUP_GRACE_MS",
@@ -174,6 +175,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_WORKLOAD_MTLS",
             "PHUX_WORK_IDLE_EXIT_SECS",
             "PHUX_WSL_DISTRO",
+            "PHUX_WT_ADDR",
         ],
     },
     EnvGroup {

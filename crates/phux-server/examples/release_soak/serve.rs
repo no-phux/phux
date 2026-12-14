@@ -41,8 +41,6 @@ pub(crate) struct ServeConfig {
     dir: PathBuf,
     quic: Option<SocketAddr>,
     ws: Option<SocketAddr>,
-    /// WebTransport (HTTP/3), which only the browser participant dials.
-    wt: Option<SocketAddr>,
     /// The loopback posture `phux server` keeps on localhost: no bearer on
     /// any listener and a plaintext WebSocket (`ws://`). QUIC keeps TLS.
     loopback: bool,
@@ -64,9 +62,8 @@ pub(crate) struct Announce {
     /// plaintext `ws://`.
     #[serde(default)]
     pub(crate) loopback: bool,
-    pub(crate) wt: Option<SocketAddr>,
     pub(crate) relay: Option<RelayRoute>,
-    /// Hex bearer every remote route (QUIC, `wss://`, WebTransport, relay)
+    /// Hex bearer every remote route (QUIC, `wss://`, relay)
     /// requires.
     pub(crate) token: Option<String>,
     /// SHA-256 of the server's self-signed leaf.
@@ -86,7 +83,6 @@ pub(crate) fn parse(args: &[String]) -> Result<ServeConfig, String> {
         dir: PathBuf::new(),
         quic: None,
         ws: None,
-        wt: None,
         loopback: false,
         relay: None,
         rate: 200,
@@ -111,7 +107,6 @@ pub(crate) fn parse(args: &[String]) -> Result<ServeConfig, String> {
             "--dir" => cfg.dir = PathBuf::from(value),
             "--quic" => cfg.quic = Some(addr()?),
             "--ws" => cfg.ws = Some(addr()?),
-            "--wt" => cfg.wt = Some(addr()?),
             "--relay" => cfg.relay = Some(addr()?),
             "--rate" => cfg.rate = value.parse().map_err(|_| "--rate wants a number")?,
             other => return Err(format!("unknown serve flag {other:?}")),
@@ -186,9 +181,6 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
     }
     if let Some(addr) = cfg.ws {
         server = server.listen_ws(addr);
-    }
-    if let Some(addr) = cfg.wt {
-        server = server.listen_webtransport(addr);
     }
     let _log = phux_server::telemetry::init().map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -372,10 +364,9 @@ async fn announce(
             .map(Some)
             .ok_or_else(|| format!("{transport} listener did not bind: {slot:?}"))
     };
-    let (quic, ws, wt) = (
+    let (quic, ws) = (
         bound(RemoteListenerTransport::Quic)?,
         bound(RemoteListenerTransport::Wss)?,
-        bound(RemoteListenerTransport::Wt)?,
     );
     let started = Instant::now();
     while !warm.exists() {
@@ -390,7 +381,6 @@ async fn announce(
         quic,
         ws,
         loopback: routes.loopback,
-        wt,
         relay: routes.relay,
         token: routes.token,
         pin: routes.pin,
@@ -455,9 +445,8 @@ impl Drop for ServerChild {
     }
 }
 
-/// Start `serve` in `dir` with loopback QUIC, `wss://`, WebTransport and
-/// relay routes (in the loopback posture when `loopback`), and wait for its
-/// announce line.
+/// Start `serve` in `dir` with loopback QUIC, `wss://` and relay routes (in
+/// the loopback posture when `loopback`), and wait for its announce line.
 pub(crate) fn spawn_local(
     dir: &Path,
     rate: u32,
@@ -475,8 +464,6 @@ pub(crate) fn spawn_local(
             "--quic",
             "127.0.0.1:0",
             "--ws",
-            "127.0.0.1:0",
-            "--wt",
             "127.0.0.1:0",
             "--relay",
             "127.0.0.1:0",

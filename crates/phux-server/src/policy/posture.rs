@@ -30,14 +30,14 @@ pub enum PostureError {
     RetiredWorkloadMtlsEnv,
     /// `mode = "local"` beside a configured remote listener or connector.
     #[error(
-        "[policy] mode = \"local\" admits the owner socket only, but a remote listener or relay connector is configured: remove it (--listen, --quic, --webtransport, PHUX_WS_ADDR, PHUX_QUIC_ADDR, PHUX_WT_ADDR, [[connector]]) or set mode = \"paired\""
+        "[policy] mode = \"local\" admits the owner socket only, but a remote listener or relay connector is configured: remove it (--listen, --quic, PHUX_WS_ADDR, PHUX_QUIC_ADDR, [[connector]]) or set mode = \"paired\""
     )]
     LocalWithRemoteListener,
     /// No mode beside a configured remote listener or connector: nothing
     /// would authorize the consumers it admits (ADR-0179 retired the owner
     /// grant they once got).
     #[error(
-        "no [policy] mode is set, but a remote listener or relay connector is configured: set [policy] mode = \"paired\" in config.toml to serve enrolled clients, or remove it (--listen, --quic, --webtransport, PHUX_WS_ADDR, PHUX_QUIC_ADDR, PHUX_WT_ADDR, [[connector]])"
+        "no [policy] mode is set, but a remote listener or relay connector is configured: set [policy] mode = \"paired\" in config.toml to serve enrolled clients, or remove it (--listen, --quic, PHUX_WS_ADDR, PHUX_QUIC_ADDR, [[connector]])"
     )]
     UnsetWithRemoteListener,
     /// No mode beside a configured workload CA or registry location: the

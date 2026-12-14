@@ -153,13 +153,6 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
-        name: "PHUX_WT_ADDR",
-        lines: &[
-            "Also accept WebTransport (HTTP/3 over QUIC) clients on",
-            "HOST:PORT. Equivalent to `phux server --webtransport`.",
-        ],
-    },
-    EnvVarSpec {
         name: "PHUX_NO_AUTO_LISTEN",
         lines: &[
             "Set (to anything) to keep the server from auto-binding a",

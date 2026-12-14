@@ -1,28 +1,19 @@
 mod lifetime;
 
-use std::cell::Cell;
 use std::future::Future as _;
 use std::rc::{Rc, Weak};
 use std::task::Poll;
 
-use super::{
-    FallbackToken, FrameBuffer, MAX_OUTBOUND_BYTES, OutboundQueue, ReceiveFlow, WebTransportExit,
-    authenticated_websocket_protocols, await_js_promise_with_deadline,
-    fallback_token_from_webtransport_url, poisoned_framing_flow, webtransport_eof_exit,
-    webtransport_exit_flow,
-};
+use super::{ReceiveFlow, authenticated_websocket_protocols, valid_bearer};
 use crate::vt::Vt;
-use futures_channel::oneshot;
 use gloo_timers::future::TimeoutFuture;
 use phux_protocol::caps::ServerCapabilities;
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
-use phux_protocol::wire::frame::{FrameKind, MAX_FRAME_LEN};
+use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, output};
+use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames};
 use wasm_bindgen::JsCast as _;
-use wasm_bindgen::{JsValue, closure::Closure};
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{HtmlCanvasElement, WebSocket};
 
@@ -45,7 +36,7 @@ async fn renderer_host_picker_is_absent_for_demo_but_preserved_for_native_sessio
         parent.append_child(&canvas).unwrap();
         // No live server: the picker must not perform discovery during install.
         let ws = WebSocket::new("ws://127.0.0.1:1/").unwrap();
-        let tx = super::WireTx::Ws(super::WsTx::new(ws));
+        let tx = super::WireTx::new(ws);
         let (app, _ready) =
             super::build_app(&vt, tx, canvas.clone(), 80, 24, synthesized_only).unwrap();
         let preamble = js_sys::JSON::parse(&format!("{{\"backend\":\"{backend}\"}}")).unwrap();
@@ -73,10 +64,7 @@ async fn renderer_host_picker_is_absent_for_demo_but_preserved_for_native_sessio
 
 fn startup_frames(app: &mut super::App) -> Vec<Vec<u8>> {
     let mut sent = app.session.handshake();
-    let mut inbound = FrameBuffer::new();
-    inbound.push(&attached_chunk(b"ready"));
-    while let Some(bytes) = inbound.next_frame() {
-        let (frame, _) = FrameKind::decode(&bytes).unwrap();
+    for frame in attached_frames(1, b"ready") {
         let outcome = app.session.on_frame(frame);
         assert!(outcome.fatal.is_none());
         sent.extend(outcome.send);
@@ -90,7 +78,7 @@ async fn hosted_edge_policy_omits_only_event_registrations_without_changing_hell
     let subscribe_type = phux_protocol::wire::frame::TYPE_SUBSCRIBE_EVENTS;
     for backend in ["edge", "native", "unknown"] {
         let ws = WebSocket::new("ws://127.0.0.1:1/").unwrap();
-        let tx = super::WireTx::Ws(super::WsTx::new(ws));
+        let tx = super::WireTx::new(ws);
         let (app, _ready) = super::build_app(&vt, tx, test_canvas(), 80, 24, false).unwrap();
         let mut app = app.borrow_mut();
         let hello = app.session.handshake();
@@ -138,126 +126,15 @@ async fn hosted_edge_policy_omits_only_event_registrations_without_changing_hell
 }
 
 #[wasm_bindgen_test]
-fn poisoned_framing_stops_pump_and_invokes_close() {
-    for length in [0, MAX_FRAME_LEN + 1] {
-        let mut frames = FrameBuffer::new();
-        frames.push(&length.to_be_bytes());
-        assert!(frames.next_frame().is_none());
-
-        let mut closed = false;
-        let flow = poisoned_framing_flow(&frames, |_| closed = true);
-        assert_eq!(flow, ReceiveFlow::Stop);
-        assert!(closed, "poisoned framing must close its retained transport");
-    }
-}
-
-#[wasm_bindgen_test]
-async fn every_webtransport_pump_exit_closes_and_disables_the_session() {
-    let vt = Vt::load().await.expect("load engine");
-    let mut partial = FrameBuffer::new();
-    partial.push(&[0, 0, 0, 3, 0xaa]);
-    let empty = FrameBuffer::new();
-    let exits = [
-        webtransport_eof_exit(&empty),
-        webtransport_eof_exit(&partial),
-        WebTransportExit::ReadError("read rejected"),
-        WebTransportExit::MissingValue,
-    ];
-    assert_eq!(exits[0], WebTransportExit::CleanEof);
-    assert_eq!(exits[1], WebTransportExit::PartialEof);
-
-    for exit in exits {
-        let mut session = crate::Connection::new(&vt, 80, 24);
-        for frame in attached_frames(1, b"ready") {
-            assert!(session.on_frame(frame).fatal.is_none());
-        }
-        let key = KeyEvent {
-            action: KeyAction::Press,
-            key: PhysicalKey::A,
-            mods: ModSet::empty(),
-            consumed_mods: ModSet::empty(),
-            composing: false,
-            text: Some("a".to_owned()),
-            unshifted_codepoint: Some(u32::from(b'a')),
-        };
-        assert!(session.key_frame(key.clone()).is_some());
-
-        let mut retained_transport_closed = false;
-        let flow = webtransport_exit_flow(exit, |message, _protocol| {
-            retained_transport_closed = true;
-            session.fail_protocol(message);
-        });
-        assert_eq!(flow, ReceiveFlow::Stop);
-        assert!(retained_transport_closed);
-        assert!(session.is_failed());
-        assert!(session.key_frame(key).is_none());
-
-        let after_exit = session.on_frame(output(&ResourceId::new(1), 1, b"ignored"));
-        assert!(after_exit.send.is_empty());
-        assert!(!after_exit.render);
-    }
-}
-
-#[wasm_bindgen_test]
-fn outbound_queue_is_ordered_and_byte_bounded() {
-    let mut queue = OutboundQueue::default();
-    queue.push(b"first").unwrap();
-    queue.push(b"second").unwrap();
-    assert_eq!(queue.bytes, 11);
-    assert_eq!(queue.pop().as_deref(), Some(b"first".as_slice()));
-    assert_eq!(queue.bytes, 11, "in-flight bytes remain budgeted");
-    queue.complete(5);
-    assert_eq!(queue.pop().as_deref(), Some(b"second".as_slice()));
-    queue.complete(6);
-    assert_eq!(queue.bytes, 0);
-
-    queue.push(&vec![0; MAX_OUTBOUND_BYTES]).unwrap();
-    assert!(queue.push(&[1]).is_err());
-    queue.clear();
-    assert_eq!(queue.bytes, 0);
-    assert!(queue.frames.is_empty());
-}
-
-#[wasm_bindgen_test]
-fn fallback_token_carrier_is_strict_and_fragment_free() {
-    for (url, token) in [
-        (
-            "https://host/session?x=1&token=00aF#ignored",
-            FallbackToken::Valid("00aF"),
-        ),
-        ("https://host/session?token=secret", FallbackToken::Invalid),
-        ("https://host/session#token=00", FallbackToken::Missing),
-        (
-            "https://host/session?token=00&token=00",
-            FallbackToken::Invalid,
-        ),
-        (
-            "https://host/session?token=00&token",
-            FallbackToken::Invalid,
-        ),
-    ] {
-        assert_eq!(fallback_token_from_webtransport_url(url), token, "{url}");
+fn only_a_hex_bearer_is_offered() {
+    assert!(valid_bearer("00aF"));
+    for token in ["", "secret", "0", "00 aF", "00\r\n"] {
+        assert!(!valid_bearer(token), "{token:?}");
     }
     assert_eq!(
         authenticated_websocket_protocols("00aF"),
         ["phux.v1", "phux.bearer.00aF"]
     );
-}
-
-#[wasm_bindgen_test]
-async fn unavailable_transport_promise_has_a_bounded_outcome() {
-    let pending = js_sys::Promise::new(&mut |_, _| {});
-    let result = await_js_promise_with_deadline(pending, "blackholed transport", 1).await;
-    assert!(result.is_err());
-}
-
-#[wasm_bindgen_test]
-async fn cancellation_drops_a_pending_writer_promise() {
-    let pending = js_sys::Promise::new(&mut |_, _| {});
-    let (cancel_tx, cancel_rx) = oneshot::channel();
-    cancel_tx.send(()).unwrap();
-    let outcome = super::await_or_cancel(pending, cancel_rx).await;
-    assert!(matches!(outcome, super::PromiseOutcome::Cancelled));
 }
 
 /// How long a test WebSocket to the demo server may take to open. Chrome
@@ -308,15 +185,8 @@ fn test_canvas() -> HtmlCanvasElement {
 }
 
 #[wasm_bindgen_test]
-async fn malformed_token_fails_closed_before_an_available_ws_fallback() {
-    let result = super::run_with_fallback(
-        "https://127.0.0.1:9/session?token=not-hex",
-        TEST_WS_URL,
-        test_canvas(),
-        80,
-        24,
-    )
-    .await;
+async fn a_malformed_token_fails_closed_before_dialing() {
+    let result = super::run_with_token(TEST_WS_URL, "not-hex", test_canvas(), 80, 24).await;
     assert!(result.is_err());
 }
 
@@ -346,20 +216,11 @@ pub(super) fn attached_frames(count: u32, payload: &'static [u8]) -> Vec<FrameKi
     frames
 }
 
-/// [`attached_frames`] for one terminal, encoded as one transport chunk.
-fn attached_chunk(payload: &'static [u8]) -> Vec<u8> {
-    let mut chunk = bytes::BytesMut::new();
-    for frame in attached_frames(1, payload) {
-        frame.encode(&mut chunk);
-    }
-    chunk.to_vec()
-}
-
 #[wasm_bindgen_test]
 async fn program_title_reaches_the_canvas_and_a_dom_event() {
     let ws = open_websocket().await;
     let vt = Vt::load().await.unwrap();
-    let tx = super::WireTx::Ws(super::WsTx::new(ws));
+    let tx = super::WireTx::new(ws);
     let canvas = test_canvas();
     let (app, _ready) = super::build_app(&vt, tx, canvas.clone(), 80, 24, false).unwrap();
     let seen = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
@@ -374,11 +235,9 @@ async fn program_title_reaches_the_canvas_and_a_dom_event() {
         .add_event_listener_with_callback(super::TITLE_EVENT, listener.as_ref().unchecked_ref())
         .unwrap();
 
-    let chunk = attached_chunk(b"\x1b]2;vim README.md\x07prompt$ ");
-    assert_eq!(
-        super::process_webtransport_chunk(&app, &mut FrameBuffer::new(), &chunk),
-        ReceiveFlow::Continue
-    );
+    for frame in attached_frames(1, b"\x1b]2;vim README.md\x07prompt$ ") {
+        assert_eq!(super::handle_frame(&app, frame), ReceiveFlow::Continue);
+    }
     app.borrow().paint();
     app.borrow().paint();
     assert_eq!(
@@ -394,18 +253,16 @@ async fn program_title_reaches_the_canvas_and_a_dom_event() {
 }
 
 #[wasm_bindgen_test]
-async fn ready_then_malformed_same_chunk_remains_failed() {
+async fn ready_then_malformed_message_remains_failed() {
     let ws = open_websocket().await;
     let vt = Vt::load().await.unwrap();
-    let tx = super::WireTx::Ws(super::WsTx::new(ws));
+    let tx = super::WireTx::new(ws);
     let (app, ready) = super::build_app(&vt, tx, test_canvas(), 80, 24, false).unwrap();
-    let mut chunk = attached_chunk(b"ready");
-    chunk.extend_from_slice(&[0, 0, 0, 1, 0xff]);
-
-    assert_eq!(
-        super::process_webtransport_chunk(&app, &mut FrameBuffer::new(), &chunk),
-        ReceiveFlow::Stop
-    );
+    for frame in attached_frames(1, b"ready") {
+        assert_eq!(super::handle_frame(&app, frame), ReceiveFlow::Continue);
+    }
+    let malformed = super::decode_server_frame(&app, &[0, 0, 0, 1, 0xff]).unwrap_err();
+    super::close_with_protocol_error(&app, &malformed);
     super::await_protocol_ready(&app, ready, 100)
         .await
         .expect("ATTACH_READY signalled first");
@@ -422,7 +279,7 @@ async fn actual_websocket_handoff_waits_for_receipt_and_lost_reply_is_unknown() 
     let canvas = test_canvas();
     let (app, _ready) = super::build_app(
         &vt,
-        super::WireTx::Ws(super::WsTx::new(socket.clone())),
+        super::WireTx::new(socket.clone()),
         canvas.clone(),
         80,
         24,

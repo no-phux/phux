@@ -7646,11 +7646,6 @@ Flags:
                                   "paired"`; a routable address also requires a
                                   `phux pair` token. Overrides
                                   `$PHUX_QUIC_ADDR`.
-      --webtransport <HOST:PORT>  Also accept WebTransport (HTTP/3 over QUIC)
-                                  clients on this `HOST:PORT` (the UDS stays
-                                  on). Needs `[policy] mode = "paired"`; a
-                                  routable address also requires a `phux pair`
-                                  token. Overrides `$PHUX_WT_ADDR`.
       --connect <HOST:PORT>       Dial one relay outbound on `HOST:PORT`, using
                                   a matching `[[connector]]` entry's token file
                                   and certificate pin. Needs `[policy] mode =

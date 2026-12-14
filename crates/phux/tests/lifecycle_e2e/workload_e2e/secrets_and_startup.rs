@@ -95,21 +95,34 @@ fn no_key_nonce_or_signature_bytes_in_argv_env_stdout_stderr_or_trace() {
 
 #[test]
 #[ignore = "runs a real server start; runs in the e2e lane"]
-fn workload_mode_starts_with_webtransport_and_reports_it_bound() {
+/// WebTransport was removed, but a server from before the removal re-execs
+/// its replacement with `--webtransport` on a hot upgrade: the flag is
+/// ignored, and the rest of the surface still binds.
+fn a_removed_webtransport_flag_is_ignored() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
     paired(dir.path());
     init_authority(dir.path());
     let _server = start_server(
         dir.path(),
-        &["--webtransport", listeners::LOOPBACK_ANY_PORT],
+        &[
+            "--webtransport",
+            listeners::LOOPBACK_ANY_PORT,
+            "--quic",
+            listeners::LOOPBACK_ANY_PORT,
+        ],
         &[],
     );
-    let bound = listeners::bound_listener_addr(
-        &dir.path().join("s.sock"),
-        listeners::RemoteListenerTransport::Wt,
+    let socket = dir.path().join("s.sock");
+    listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic);
+    let report = listeners::listener_report(&socket);
+    assert!(
+        report
+            .listeners
+            .iter()
+            .all(|slot| slot.transport != listeners::RemoteListenerTransport::Wt),
+        "{report:?}"
     );
-    assert_ne!(bound.port(), 0, "the WebTransport listener is bound");
 }
 
 #[test]

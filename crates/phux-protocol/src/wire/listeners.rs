@@ -67,7 +67,9 @@ pub enum RemoteListenerTransport {
     Wss,
     /// QUIC (always TLS).
     Quic,
-    /// WebTransport (HTTP/3 over QUIC).
+    /// WebTransport (HTTP/3 over QUIC). Legacy: servers since the
+    /// WebTransport removal never report it; kept so an older server's
+    /// report still decodes.
     Wt,
     /// An outbound `[[connector]]` tunnel to a relay: not a bound socket,
     /// so `addr` is the relay this server dials and `bound` means the tunnel

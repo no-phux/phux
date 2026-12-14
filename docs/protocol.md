@@ -15,8 +15,11 @@ Rust clients use `phux-client-core` and `phux-client-runtime`;
 
 ## Transports
 
-A Unix socket locally; QUIC, WebSocket (one binary message per frame), or
-WebTransport under TLS remotely; `phux stdio-bridge` over SSH stdio.
+A Unix socket locally; QUIC or WebSocket (one binary message per frame)
+under TLS remotely; `phux stdio-bridge` over SSH stdio. Servers before the
+WebTransport removal also served WebTransport; the wire keeps its listener
+kind, policy transport and `auth_route` values so their reports still
+decode, and no server since sends them.
 
 ## Framing
 

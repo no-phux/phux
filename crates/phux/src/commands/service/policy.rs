@@ -6,7 +6,7 @@ use super::ServicePlan;
 
 /// The listener-address variables a supervised server may inherit from the
 /// environment the install runs in (a systemd user manager can import it).
-const LISTENER_ENV: [&str; 3] = ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR", "PHUX_WT_ADDR"];
+const LISTENER_ENV: [&str; 2] = ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"];
 
 /// Whether the installing environment names a listener address the unit's
 /// server could inherit.
@@ -38,7 +38,7 @@ fn remote_entry_point(
         return Some("--quic/--listen");
     }
     if inherited_env {
-        return Some("PHUX_WS_ADDR/PHUX_QUIC_ADDR/PHUX_WT_ADDR");
+        return Some("PHUX_WS_ADDR/PHUX_QUIC_ADDR");
     }
     if config.iroh.enabled {
         return Some("[iroh]");

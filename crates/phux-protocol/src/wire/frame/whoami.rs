@@ -39,6 +39,7 @@ pub const AUTH_ROUTE_BEARER_QUIC: &str = "bearer-quic";
 /// `auth_route` for a TLS WebSocket client admitted by a bearer credential.
 pub const AUTH_ROUTE_BEARER_WSS: &str = "bearer-wss";
 /// `auth_route` for a WebTransport client admitted by a bearer credential.
+/// Legacy: only an older server, which still had the listener, sends it.
 pub const AUTH_ROUTE_BEARER_WEBTRANSPORT: &str = "bearer-webtransport";
 /// `auth_route` for a QUIC client on a loopback listener, which carries no
 /// credential.
@@ -47,7 +48,7 @@ pub const AUTH_ROUTE_LOOPBACK_QUIC: &str = "loopback-quic";
 /// which carries no credential.
 pub const AUTH_ROUTE_LOOPBACK_WS: &str = "loopback-ws";
 /// `auth_route` for a WebTransport client on a loopback listener, which
-/// carries no credential.
+/// carries no credential. Legacy: only an older server sends it.
 pub const AUTH_ROUTE_LOOPBACK_WEBTRANSPORT: &str = "loopback-webtransport";
 
 /// The OS user the server runs as. Every pane is a child of that user, and

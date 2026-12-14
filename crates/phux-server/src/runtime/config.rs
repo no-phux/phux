@@ -134,8 +134,6 @@ pub struct RuntimeFlags {
     pub ws_addr: Option<SocketAddr>,
     /// `--quic` address.
     pub quic_addr: Option<SocketAddr>,
-    /// `--webtransport` address; always `None` without the feature.
-    pub wt_addr: Option<SocketAddr>,
     /// `--connect HOST:PORT`; `[[connector]]` entries are re-read from disk.
     pub connect: Option<String>,
     /// `--hub`; the satellite registry is re-read and re-validated. Also set

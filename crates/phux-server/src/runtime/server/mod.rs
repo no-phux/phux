@@ -8,9 +8,6 @@ use std::net::SocketAddr;
 use std::os::fd::RawFd;
 use tokio::runtime::Builder;
 
-#[cfg(not(feature = "webtransport"))]
-use tracing::warn;
-
 mod serve;
 
 /// Server runtime owning the listener loop and per-client task scaffolding.
@@ -22,10 +19,6 @@ pub struct ServerRuntime {
     ws_addr: Option<SocketAddr>,
     /// QUIC listen address; `None` falls back to [`crate::runtime::ServerEnv::quic_addr`].
     quic_addr: Option<SocketAddr>,
-    /// WebTransport listen address; `None` falls back to
-    /// [`crate::runtime::ServerEnv::wt_addr`].
-    #[cfg(feature = "webtransport")]
-    wt_addr: Option<SocketAddr>,
     /// Inherited handoff-blob descriptor for `--resume` (ADR-0032).
     resume_fd: Option<RawFd>,
     /// Upgrade handoff taken from the environment by [`Self::resume`].
@@ -92,8 +85,6 @@ impl ServerRuntime {
             cfg,
             ws_addr: None,
             quic_addr: None,
-            #[cfg(feature = "webtransport")]
-            wt_addr: None,
             resume_fd: None,
             inherited_upgrade: upgrade::InheritedUpgradeEnv::none(),
             hub: false,
@@ -183,28 +174,6 @@ impl ServerRuntime {
     #[must_use]
     pub const fn listen_quic(mut self, addr: SocketAddr) -> Self {
         self.quic_addr = Some(addr);
-        self
-    }
-
-    /// Also accept WebTransport connections on `addr`, overriding
-    /// `PHUX_WT_ADDR`. A routable address requires a paired bearer token in
-    /// the `CONNECT` request (ADR-0031).
-    #[cfg(feature = "webtransport")]
-    #[must_use]
-    pub const fn listen_webtransport(mut self, addr: SocketAddr) -> Self {
-        self.wt_addr = Some(addr);
-        self
-    }
-
-    /// Built without the `webtransport` feature: the listen address is
-    /// ignored (with a warning) so callers keep one call site.
-    #[cfg(not(feature = "webtransport"))]
-    #[must_use]
-    pub fn listen_webtransport(self, addr: SocketAddr) -> Self {
-        warn!(
-            %addr,
-            "phux-server was built without the `webtransport` feature; ignoring the WebTransport listen address"
-        );
         self
     }
 
@@ -321,10 +290,6 @@ impl ServerRuntime {
         RuntimeFlags {
             ws_addr: self.ws_addr,
             quic_addr: self.quic_addr,
-            #[cfg(feature = "webtransport")]
-            wt_addr: self.wt_addr,
-            #[cfg(not(feature = "webtransport"))]
-            wt_addr: None,
             hub: self.hub,
             connect: self.connect_override.clone(),
             exit_after_idle: self.cfg.exit_after_idle,

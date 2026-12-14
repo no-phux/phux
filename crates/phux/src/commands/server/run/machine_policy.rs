@@ -6,8 +6,8 @@ use std::net::SocketAddr;
 
 use phux_config::machine_policy::{Feature, MachinePolicy};
 
-/// The `--listen`, `--quic` and `--webtransport` addresses.
-pub(super) type Listeners = [Option<SocketAddr>; 3];
+/// The `--listen` and `--quic` addresses.
+pub(super) type Listeners = [Option<SocketAddr>; 2];
 
 fn refused(policy: &MachinePolicy, feature: Feature, what: &str) {
     if let Some(refusal) = policy.refusal(feature) {
@@ -50,10 +50,7 @@ pub(super) fn apply(
     if policy.lock(Feature::Remote).is_none() {
         return (listeners, connect);
     }
-    for (flag, addr) in ["--listen", "--quic", "--webtransport"]
-        .into_iter()
-        .zip(&mut listeners)
-    {
+    for (flag, addr) in ["--listen", "--quic"].into_iter().zip(&mut listeners) {
         if let Some(addr) = addr.take() {
             refused(policy, Feature::Remote, &format!("{flag} {addr}"));
         }
@@ -86,7 +83,6 @@ pub(super) fn apply_env(policy: &MachinePolicy, env: &mut phux_server::ServerEnv
     for (name, addr) in [
         ("PHUX_WS_ADDR", &mut env.ws_addr),
         ("PHUX_QUIC_ADDR", &mut env.quic_addr),
-        ("PHUX_WT_ADDR", &mut env.wt_addr),
     ] {
         if let Some(addr) = addr.take() {
             refused(policy, Feature::Remote, &format!("{name}={addr}"));
@@ -167,7 +163,6 @@ client-key = "/k.pem"
         let listeners = [
             Some("127.0.0.1:8787".parse().unwrap()),
             Some("0.0.0.0:8788".parse().unwrap()),
-            Some("127.0.0.1:8789".parse().unwrap()),
         ];
         apply(
             policy,
@@ -181,7 +176,7 @@ client-key = "/k.pem"
     fn remote_locked_closes_every_entry_point_and_runs_local() {
         let policy = policy("allow-remote = false\n");
         let mut config = paired_config();
-        assert_eq!(run(&policy, &mut config), ([None, None, None], None));
+        assert_eq!(run(&policy, &mut config), ([None, None], None));
         assert!(config.connector.is_empty() && config.uplink.is_empty());
         assert!(!config.iroh.enabled);
         assert_eq!(config.policy.mode, Some(phux_config::PolicyMode::Local));
@@ -192,14 +187,10 @@ client-key = "/k.pem"
         let mut env = phux_server::ServerEnv {
             ws_addr: Some("127.0.0.1:1".parse().unwrap()),
             quic_addr: Some("127.0.0.1:2".parse().unwrap()),
-            wt_addr: Some("127.0.0.1:3".parse().unwrap()),
             ..phux_server::ServerEnv::default()
         };
         apply_env(&policy, &mut env);
-        assert_eq!(
-            (env.ws_addr, env.quic_addr, env.wt_addr),
-            (None, None, None)
-        );
+        assert_eq!((env.ws_addr, env.quic_addr), (None, None));
     }
 
     #[test]
@@ -226,7 +217,7 @@ client-key = "/k.pem"
     fn an_untrusted_policy_locks_everything() {
         let mut config = paired_config();
         let flags = run(&policy("allow-remote = \"maybe\"\n"), &mut config);
-        assert_eq!(flags, ([None, None, None], None));
+        assert_eq!(flags, ([None, None], None));
         assert!(config.connector.is_empty() && !config.forward.tcp);
         assert_eq!(config.policy.mode, Some(phux_config::PolicyMode::Local));
     }

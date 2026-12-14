@@ -8,8 +8,7 @@
 //! against the workload CA, end to end, and the relay forwards ciphertext
 //! (ADR-0180: the relay is blind). The first byte tells a session from
 //! anything else: a TLS record starts `0x16`. The connector refuses every
-//! other first byte; WebTransport still admits a plain stream outside
-//! `paired` for an embedder's server.
+//! other first byte.
 //!
 //! The inner session offers the terminal ALPN and the enrollment ALPN, so a
 //! device behind a relay enrolls the same way.
@@ -101,13 +100,6 @@ impl InnerTls {
             workload: registry,
             enrollment,
         })
-    }
-
-    /// Whether a plain WebTransport stream may still be admitted by its
-    /// bearer: only outside `paired`. A relayed stream never is (ADR-0180).
-    #[must_use]
-    pub(crate) const fn admits_plain(&self) -> bool {
-        self.workload.is_none()
     }
 
     /// Run the inner handshake over `io` and settle what it is for.

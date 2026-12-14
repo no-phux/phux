@@ -1,6 +1,5 @@
-//! Browser end-to-end proof that a blackholed WebTransport attempt falls back
-//! to token-authenticated WSS without placing the bearer in the WebSocket URL
-//! or echoing it as the negotiated subprotocol.
+//! Browser end-to-end proof that a bearer authenticates WSS without being
+//! placed in the WebSocket URL or echoed as the negotiated subprotocol.
 
 use js_sys::{Array, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
@@ -16,10 +15,6 @@ use page::{canvas, wait_for_marker};
 const WSS_URL: &str = match option_env!("PHUX_TEST_WSS_URL") {
     Some(url) => url,
     None => "wss://127.0.0.1:47655/",
-};
-const WT_URL: &str = match option_env!("PHUX_TEST_WT_URL") {
-    Some(url) => url,
-    None => "https://127.0.0.1:47656/session?token=00",
 };
 const TOKEN: &str = match option_env!("PHUX_TEST_TOKEN") {
     Some(token) => token,
@@ -89,28 +84,16 @@ impl Drop for WebSocketCapture {
     }
 }
 
-fn immediate_failed_wt_url(token: Option<&str>) -> String {
-    token.map_or_else(
-        || "ftp://invalid/session".to_owned(),
-        |token| format!("ftp://invalid/session?token={token}"),
-    )
-}
-
 #[wasm_bindgen_test]
-async fn blackholed_wt_falls_back_to_authenticated_wss() {
+async fn a_token_authenticates_wss_without_leaking_it() {
     let capture = WebSocketCapture::install();
-    let client = phux_web::client::run_with_fallback(
-        WT_URL,
-        WSS_URL,
-        canvas("authenticated-fallback-canvas"),
-        80,
-        24,
-    )
-    .await
-    .expect("blackholed WebTransport falls back to authenticated WSS");
+    let client =
+        phux_web::client::run_with_token(WSS_URL, TOKEN, canvas("authenticated-canvas"), 80, 24)
+            .await
+            .expect("the bearer authenticates WSS");
     assert!(
         wait_for_marker(&client).await,
-        "authenticated fallback never rendered marker"
+        "authenticated WSS never rendered marker"
     );
 
     let (url, offered, socket) = capture.first_call();
@@ -141,27 +124,15 @@ async fn blackholed_wt_falls_back_to_authenticated_wss() {
         &TOKEN[2..]
     );
     assert!(
-        phux_web::client::run_with_fallback(
-            &immediate_failed_wt_url(Some(&wrong)),
-            WSS_URL,
-            canvas("wrong-token-canvas"),
-            80,
-            24,
-        )
-        .await
-        .is_err(),
+        phux_web::client::run_with_token(WSS_URL, &wrong, canvas("wrong-token-canvas"), 80, 24)
+            .await
+            .is_err(),
         "wrong browser token authenticated"
     );
     assert!(
-        phux_web::client::run_with_fallback(
-            &immediate_failed_wt_url(None),
-            WSS_URL,
-            canvas("missing-token-canvas"),
-            80,
-            24,
-        )
-        .await
-        .is_err(),
+        phux_web::client::run(WSS_URL, canvas("missing-token-canvas"), 80, 24)
+            .await
+            .is_err(),
         "missing browser token authenticated"
     );
     assert_eq!(

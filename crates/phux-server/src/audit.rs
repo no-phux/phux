@@ -139,7 +139,7 @@ pub enum Outcome {
 pub enum Transport {
     /// The owner Unix socket (or the server itself).
     Local,
-    /// QUIC or WebTransport.
+    /// QUIC (or WebTransport, from an older server).
     Quic,
     /// WebSocket.
     Wss,
