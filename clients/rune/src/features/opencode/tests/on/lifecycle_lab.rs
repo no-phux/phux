@@ -199,26 +199,35 @@ fn synchronous_retirement_on_selection_change_and_connection_replacement() {
         *d.composer_edit_mut() = rune::TextEdit::new("Sync test draft");
     });
 
-    // Selection change away from OpenCode retires live credential synchronously
-    // (before any poll runs), while keeping the same-connection transcript.
+    // Selection change away from OpenCode synchronously revokes front focus
+    // and write access (before any poll runs), while keeping the same-source
+    // connection warm for instant return until WARM_GRACE expires.
     rt.update(|d, _| d.show(&replica.terminal, "work"));
     assert!(
-        !rt.state.features.opencode.live.holds_credential(),
-        "switching away via show() drops credential synchronously before poll"
+        rt.state.features.opencode.live.writer(&agent()).is_none(),
+        "switching away via show() revokes write access synchronously before poll"
     );
     assert!(
         rt.state.features.opencode.front.is_none(),
         "front clears synchronously on selection change"
     );
     assert!(
+        rt.state.features.opencode.live.holds_credential(),
+        "same-source connection stays warm inside grace window"
+    );
+    assert!(
         rt.state.transcript(NATIVE).is_some(),
         "same-connection transcript kept while merely hidden"
     );
 
-    // Re-open, reconnect credential, then replace connection on Retry without polling.
+    // Returning within WARM_GRACE promotes immediately without re-asking,
+    // then replacing connection on Retry drops credential synchronously.
     rt.update(|d, _| d.show(&agent(), "work"));
     settle(&mut rt);
-    connect_credential(&replica, &mut rt, "sync-retry-secret");
+    assert!(
+        rt.state.features.opencode.live.writer(&agent()).is_some(),
+        "returning within WARM_GRACE restores write access without re-asking"
+    );
     let other_same = endpoint_server();
     rt.update(|d, _| d.retry_undialed(other_same.client.clone()));
     assert!(

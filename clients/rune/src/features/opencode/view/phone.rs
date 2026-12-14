@@ -4,7 +4,7 @@ use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
 use session_view::{TimelineHost, palette::Pal};
 
-use super::{Seen, Stream, open_terminal, write_dock};
+use super::{Seen, Stream, open_terminal, reconnecting_dock, write_dock};
 use crate::desk::Desk;
 use crate::features::opencode::compose;
 use crate::ui::Size;
@@ -69,7 +69,13 @@ pub(super) fn timeline(
             Vec::new(),
             Some(header),
         ))
-        .children(writes.then(|| phone_dock(desk, id, p, t)).flatten())
+        .children(if writes {
+            phone_dock(desk, id, p, t)
+        } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
+            Some(reconnecting_dock(t))
+        } else {
+            None
+        })
 }
 
 fn connection(seen: Seen<'_>, writes: bool, held: bool) -> String {

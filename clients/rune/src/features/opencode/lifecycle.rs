@@ -168,11 +168,10 @@ pub(super) fn retire_undrawn(desk: &mut Desk) -> bool {
     retired
 }
 
-/// Synchronously drop live credentials/connections and front focus for panes
-/// that are no longer on screen without starting new endpoint asks. Any
-/// already-arrived write receipts on retiring connections are folded first
-/// (receipt-only, never queueing new reads) and retiring subscriptions are
-/// marked gapped so returning mid-stream reconciles cleanly.
+/// Synchronously revoke front focus and write access for panes that left the
+/// screen, parking same-source open panes warm for fast return while dropping
+/// any pane removed from topology or non-open. Any already-arrived write
+/// receipts on truly retiring connections are folded first.
 fn prune_offscreen(desk: &mut Desk) -> bool {
     let oc = &desk.features.opencode;
     if !oc.live.has_panes() && oc.front.is_none() && oc.active.is_none() {
@@ -180,16 +179,28 @@ fn prune_offscreen(desk: &mut Desk) -> bool {
     }
     let panes = on_screen(desk);
     let shown = desk.shown_resource().cloned();
+    let live_ids: Option<std::collections::HashSet<ResourceId>> = desk
+        .connection
+        .topology
+        .as_ref()
+        .map(|t| t.agent_sessions.iter().map(|a| a.id.clone()).collect());
+    let now = std::time::Instant::now();
     let oc = &mut desk.features.opencode;
-    let (receipts, retiring_sessions) = oc.live.drain_retiring_receipts(&panes);
+    let (pruned, receipts, retiring_sessions) =
+        oc.live.retain_panes(&panes, live_ids.as_ref(), now);
     let drained = oc.fold_retiring_receipts(receipts);
     oc.mark_gapped(&retiring_sessions);
-    let pruned = oc.live.retain_panes(&panes);
     let dropped_front = oc
         .front
         .take_if(|front| shown.as_ref() != Some(front))
         .is_some();
-    let dropped_active = panes.is_empty() && oc.active.take().is_some();
+    let dropped_active = oc
+        .active
+        .take_if(|active| !panes.iter().any(|(_, native)| native == active))
+        .is_some();
+    if dropped_front || oc.front.is_none() {
+        oc.clear_media_fetcher();
+    }
     drained || pruned || dropped_front || dropped_active
 }
 

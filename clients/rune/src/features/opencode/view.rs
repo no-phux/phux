@@ -109,15 +109,28 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     // paced before the empty-panes return below, on the first launch too.
     changed |= super::launch::poll(desk, now, tx);
     let panes = on_screen(desk);
+    let live_ids: Option<std::collections::HashSet<ResourceId>> = desk
+        .connection
+        .topology
+        .as_ref()
+        .map(|t| t.agent_sessions.iter().map(|a| a.id.clone()).collect());
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
-    let (receipts, retiring_sessions) = oc.live.drain_retiring_receipts(&panes);
+    oc.clock = clock;
+    oc.now_ms = wall_ms();
+    let (shown_changed, receipts, retiring_sessions) =
+        oc.live.show_with_topology(&panes, live_ids.as_ref(), now);
+    changed |= shown_changed;
     changed |= oc.fold_retiring_receipts(receipts);
     oc.mark_gapped(&retiring_sessions);
-    changed |= oc.live.show(&panes, now);
     if panes.is_empty() {
         let cleared = oc.active.take().is_some() | oc.front.take().is_some();
+        oc.clear_media_fetcher();
+        changed |= connect::drain(oc, now);
         let recovered_receipts = oc.compose.recover_lost_receipts(&oc.live);
+        if let Some(wait) = oc.live.next(now) {
+            tx.wake_after(wait.max(LEAST_WAKE));
+        }
         let closed_picker = compose::pick::close_stray(desk, false);
         return changed | cleared | recovered_receipts | closed_picker;
     }
@@ -130,24 +143,67 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
             .is_some_and(|s| &s.resource == id)
     });
     let oc = &mut desk.features.opencode;
+    let switched_active = active.is_some() && oc.active != active;
     changed |= oc.active != active || oc.front != front;
     oc.active = active;
     oc.front = front;
-    oc.clock = clock;
-    oc.now_ms = wall_ms();
+    if switched_active && let Some(native) = oc.active.as_deref() {
+        oc.view.ends.reopen(native);
+    }
     // A fresh endpoint answer can replace a connection. Apply any write
     // receipts it has already supplied before dropping its inbox.
     changed |= connect::drain(&mut desk.features.opencode, now);
     changed |= desk.features.opencode.live.due_reads(now);
     changed |= connect::ask(desk, client.as_ref(), now);
     changed |= connect::settle(desk, now);
+    sync_media_fetcher(&mut desk.features.opencode);
     changed |= compose::sync(desk, tx);
+    land_scroll_return(desk, clock, tx);
     let oc = &mut desk.features.opencode;
     changed |= oc.compose.recover_lost_receipts(&oc.live);
     if let Some(wait) = oc.live.next(now) {
         tx.wake_after(wait.max(LEAST_WAKE));
     }
     changed | session_view::poll(desk, clock, tx)
+}
+
+fn land_scroll_return(desk: &mut Desk, clock: f64, tx: &mut Tx) {
+    let Some(native) = desk.features.opencode.active.clone() else {
+        return;
+    };
+    let Some(row) = desk
+        .features
+        .opencode
+        .view
+        .ends
+        .due_row(&native)
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let found = desk
+        .transcript(&native)
+        .is_some_and(|transcript| session_view::timeline::has_row(desk, transcript, &row));
+    if found {
+        desk.features.opencode.view.ends.land(&native, tx);
+    } else if desk.features.opencode.view.ends.wait(&native, clock) {
+        tx.wake_after(Duration::from_millis(250));
+    }
+}
+
+fn sync_media_fetcher(oc: &mut super::state::OpenCode) {
+    let Some(front) = oc.front.as_ref() else {
+        oc.clear_media_fetcher();
+        return;
+    };
+    let Some((generation, fetch)) = oc.live.media_fetcher(front) else {
+        oc.clear_media_fetcher();
+        return;
+    };
+    if oc.media_conn_gen != Some(generation) {
+        oc.view.media.set_fetch(fetch);
+        oc.media_conn_gen = Some(generation);
+    }
 }
 
 /// What the pane of `id` draws, when it draws a timeline: the transcript
@@ -221,7 +277,13 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     } else {
         session_view::read_only(desk, p, native, desk.transcript(native))
     };
-    let dock = writes.then(|| write_dock(desk, id, p, t));
+    let dock = if writes {
+        Some(write_dock(desk, id, p, t))
+    } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
+        Some(reconnecting_dock(t))
+    } else {
+        None
+    };
     let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
     let open = matches!(seen, Seen::Stopped(_))
         .then(|| open_terminal(desk, id, Size::SMALL, t))
@@ -283,6 +345,34 @@ fn drop_hint(t: &Tokens) -> El {
                     text("Drop to attach to the prompt")
                         .font(t.ty.body)
                         .color(t.roles.text.text.paint()),
+                ),
+        )
+}
+
+/// Inert, non-focusable dock placeholder shown while rechecking endpoint
+/// authorization so the timeline geometry does not collapse and jump.
+pub(super) fn reconnecting_dock(t: &Tokens) -> El {
+    col()
+        .key("opencode-reconnecting-dock")
+        .w_full()
+        .items_center()
+        .px(t.space.s3)
+        .pb(t.space.s3)
+        .inert()
+        .child(
+            row()
+                .w_full()
+                .max_w(session_view::style::dock_w())
+                .min_h(t.space.touch_min)
+                .items_center()
+                .px(t.space.s3)
+                .radius(t.radius.md)
+                .fill(t.roles.layer.raised.paint())
+                .child(
+                    text("Reconnecting to OpenCode…")
+                        .role("status")
+                        .font(t.ty.caption)
+                        .color(t.roles.text.dim.paint()),
                 ),
         )
 }

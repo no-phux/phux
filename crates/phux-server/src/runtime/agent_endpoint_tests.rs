@@ -180,6 +180,7 @@ async fn answer(url: &str, alive: bool, listening: bool) -> EndpointAnswer {
         "opencode",
         spec(),
         registration_of(url, Some(7), Some("pw-secret")),
+        None,
         |_| alive,
         |_| async move { listening },
     )
@@ -240,6 +241,7 @@ async fn a_registration_without_a_password_needs_no_auth() {
         "opencode",
         spec(),
         registration_of("http://[::1]:9", Some(7), None),
+        None,
         |_| true,
         |_| async { true },
     )
@@ -300,4 +302,43 @@ fn the_provider_is_read_where_phuxs_acp_host_runs_it() {
     assert_eq!(found(30), 30, "no provider: the leader, as before");
     let none = |_: i32| vec![10, 12];
     assert_eq!(super::provider_process(spec(), 10, none, table), 10);
+}
+
+#[test]
+fn forward_policy_admits_standard_loopback_and_requires_allowlist_for_other_127_aliases() {
+    assert!(super::forward_policy_admits(
+        "http://127.0.0.1:4096",
+        4096,
+        &[]
+    ));
+    assert!(super::forward_policy_admits("http://[::1]:4096", 4096, &[]));
+    assert!(super::forward_policy_admits(
+        "http://localhost:4096",
+        4096,
+        &[]
+    ));
+    assert!(!super::forward_policy_admits(
+        "http://127.0.0.2:4096",
+        4096,
+        &[]
+    ));
+    assert!(super::forward_policy_admits(
+        "http://127.0.0.2:4096",
+        4096,
+        &["127.0.0.2:4096".to_owned()]
+    ));
+}
+
+#[tokio::test]
+async fn disallowed_remote_127_alias_refuses_before_liveness_probe() {
+    let answer = endpoint(
+        "opencode",
+        spec(),
+        registration_of("http://127.0.0.2:4096", Some(7), Some("pw")),
+        Some(&[]),
+        |_| false,
+        |_| async { false },
+    )
+    .await;
+    assert_eq!(refusal(&answer), Code::ForwardDisabled);
 }

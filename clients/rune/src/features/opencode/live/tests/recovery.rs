@@ -306,3 +306,138 @@ fn removing_one_pane_drops_its_queued_credential_while_another_pane_waits() {
         "pane 1's queued credential must drop immediately even while pane 2 still waits"
     );
 }
+
+#[test]
+fn warm_pane_promotes_instantly_on_return_and_caps_or_drops_on_topology_removal() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let p1 = agent(1);
+    live.show(&[(p1.clone(), "ses_1".into())], now);
+    let _ = live.plug(&p1, "http://127.0.0.1:9");
+    let gen_before = live.conn_generation(&p1);
+
+    // Switch away: write access revokes immediately, connection stays warm.
+    live.show(&[], now);
+    assert!(live.writer(&p1).is_none());
+    assert!(live.holds_credential());
+    assert_eq!(live.next(now), Some(WARM_GRACE));
+
+    // Return before WARM_GRACE: promotes back to Open with exact same conn
+    // generation and zero new endpoint asks.
+    live.show(
+        &[(p1.clone(), "ses_1".into())],
+        now + Duration::from_secs(5),
+    );
+    assert_eq!(live.conn_generation(&p1), gen_before);
+    assert!(live.writer(&p1).is_some());
+    assert!(live.due(now + Duration::from_secs(5)).is_empty());
+
+    // Removing the agent session from topology drops warm connection at once.
+    live.show(&[], now + Duration::from_secs(6));
+    let empty_topology = HashSet::new();
+    live.show_with_topology(&[], Some(&empty_topology), now + Duration::from_secs(6));
+    assert!(!live.holds_credential());
+
+    // Cap at MAX_WARM_PANES: 5th warm pane evicts the oldest warm pane AND
+    // harvests already-queued acceptance receipts from the evicted connection.
+    let mut first_said = None;
+    for n in 1..=5u32 {
+        let id = agent(n);
+        let at = now + Duration::from_secs(u64::from(n));
+        live.show(&[(id.clone(), format!("ses_{n}"))], at);
+        let (_, _, said) = live.plug_with_reqs(&id, &format!("http://127.0.0.1:{}", 4100 + n));
+        if n == 1 {
+            first_said = Some(said);
+        }
+    }
+    first_said
+        .unwrap()
+        .send(Incoming::PromptAccepted {
+            session: "ses_1".to_owned(),
+            id: "msg_evicted".to_owned(),
+        })
+        .unwrap();
+    let (_, receipts, retired) = live.show_with_topology(&[], None, now + Duration::from_secs(10));
+    assert_eq!(live.conns.len(), MAX_WARM_PANES);
+    assert!(
+        live.seen(&agent(1)).is_none(),
+        "oldest warm pane evicted by cap"
+    );
+    assert!(retired.contains("ses_1"));
+    assert!(matches!(
+        receipts.as_slice(),
+        [(Incoming::PromptAccepted { id, .. }, _, _)] if id == "msg_evicted"
+    ));
+}
+
+#[test]
+fn warm_pane_does_not_inherit_replacement_credential_at_same_url() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let p1 = agent(1);
+    let p2 = agent(2);
+    let url = "http://127.0.0.1:4096";
+    live.show(
+        &[(p1.clone(), "ses_1".into()), (p2.clone(), "ses_2".into())],
+        now,
+    );
+    live.due(now);
+    let target = |pw: &str| Target {
+        url: url.to_owned(),
+        secret: Some(secret(pw)),
+        remote: false,
+    };
+    live.connect(&p1, target("pw-old"), None);
+    live.connect(&p2, target("pw-old"), None);
+
+    // Hide p1 (parked warm at old generation), then p2 rotates password at same URL.
+    live.show(
+        &[(p2.clone(), "ses_2".into())],
+        now + Duration::from_secs(1),
+    );
+    live.connect(&p2, target("pw-new"), None);
+
+    // Returning to p1 must NOT promote onto p2's newer generation; it must re-ask.
+    live.show(
+        &[(p1.clone(), "ses_1".into()), (p2, "ses_2".into())],
+        now + Duration::from_secs(2),
+    );
+    assert!(
+        live.writer(&p1).is_none(),
+        "warm pane must never inherit a replacement connection generation"
+    );
+    assert_eq!(live.seen(&p1), Some(Seen::Looking));
+}
+
+#[test]
+fn hidden_warm_stream_down_does_not_spin_wakes_and_reschedules_on_promotion() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let p1 = agent(1);
+    live.show(&[(p1.clone(), "ses_1".into())], now);
+    let (_, said) = live.plug(&p1, "http://127.0.0.1:9");
+
+    // Hide p1, then its stream drops while warm.
+    live.show(&[], now);
+    said.send(Incoming::StreamDown(WireError::new(
+        "GET",
+        "/api/event",
+        WireKind::TimedOut,
+    )))
+    .unwrap();
+    live.drain(now + Duration::from_secs(1));
+
+    // Past the 4s recheck time, hidden warm-only conn must wake ONLY for warm
+    // expiry (not 0ms spin) and due() must not consume its recheck.
+    let later = now + Duration::from_secs(10);
+    assert_eq!(
+        live.next(later),
+        Some(WARM_GRACE.saturating_sub(Duration::from_secs(10)))
+    );
+    assert!(live.due(later).is_empty());
+
+    // Returning promotes p1 and immediately exposes its overdue recheck.
+    live.show(&[(p1, "ses_1".into())], later);
+    assert_eq!(live.next(later), Some(Duration::ZERO));
+    assert_eq!(live.due(later).len(), 1);
+}

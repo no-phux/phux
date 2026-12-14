@@ -42,6 +42,7 @@ struct Target {
     /// only through a forward.
     needs_forward: bool,
     forward_tcp: bool,
+    forward_allow: Vec<String>,
 }
 
 /// Answer `AGENT_SESSION_ENDPOINT` for `client`.
@@ -104,6 +105,7 @@ fn resolve(
             .connection_grant(client)
             .is_some_and(crate::policy::ConnectionGrant::is_owner),
         forward_tcp: s.config().forward.tcp,
+        forward_allow: s.config().forward.allow.clone(),
     })
 }
 
@@ -132,7 +134,42 @@ async fn answer(target: Target) -> EndpointAnswer {
             return EndpointAnswer::refused(Code::Malformed, "the registration read failed");
         }
     };
-    endpoint(&target.provider, spec, registration, process_alive, probe).await
+    endpoint(
+        &target.provider,
+        spec,
+        registration,
+        target
+            .needs_forward
+            .then_some(target.forward_allow.as_slice()),
+        process_alive,
+        probe,
+    )
+    .await
+}
+
+/// Whether `forward/mod.rs` admits dialing `url:port` without weakening the
+/// server's `[forward] allow` boundary (`localhost`, `127.0.0.1`, `[::1]` are
+/// always admitted; any other `127/8` alias must be explicitly allowlisted).
+fn forward_policy_admits(url: &str, port: u16, allow: &[String]) -> bool {
+    let Some(authority) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let host = authority.strip_prefix('[').map_or_else(
+        || authority.rsplit_once(':').map(|(h, _)| h),
+        |bracketed| bracketed.split_once(']').map(|(h, _)| h),
+    );
+    let Some(host) = host else {
+        return false;
+    };
+    if phux_protocol::forward::is_localhost_name(host) || host == "127.0.0.1" || host == "::1" {
+        return true;
+    }
+    let literal = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    allow.iter().any(|entry| entry == &literal)
 }
 
 /// The pane's foreground process group leader: the program the user runs
@@ -294,6 +331,7 @@ async fn endpoint<Probe, Fut>(
     provider: &str,
     spec: &EndpointSpec,
     registration: Registration,
+    forward_allow: Option<&[String]>,
     alive: impl Fn(i32) -> bool,
     listening: Probe,
 ) -> EndpointAnswer
@@ -307,6 +345,17 @@ where
             "the registered URL is not plain HTTP on a loopback address",
         );
     };
+    if let Some(allow) = forward_allow
+        && !forward_policy_admits(&url, port, allow)
+    {
+        return EndpointAnswer::refused(
+            Code::ForwardDisabled,
+            format!(
+                "{url} is not admitted by this server's `[forward] allow` policy, so a remote \
+                 client cannot reach it"
+            ),
+        );
+    }
     if registration.pid.is_some_and(|pid| !alive(pid)) {
         return EndpointAnswer::refused(Code::Stale, "the registered service has exited");
     }

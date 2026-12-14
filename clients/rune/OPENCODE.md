@@ -124,11 +124,14 @@ host, another client) reaches the stream only as an inbox delivery, so the
 window reads that session's messages again when one is delivered.
 
 The password stays in memory in phux's redacting `EndpointSecret`, never
-in logs, diagnostics, snapshots or settings. A pane that leaves the screen
-drops its state, a connection no shown pane uses drops, and a new phux
-connection or machine drops every connection, credential and transcript.
-opencode-kit keeps the Basic header in its workers until they notice the
-connection dropped, and doesn't zero it.
+in logs, diagnostics, snapshots or settings. Leaving a pane revokes its
+write access and native input immediately while keeping up to four live
+same-source connections warm for 30 seconds so returning to a conversation
+does not cold-start or reconnect; expired or deleted panes drop their
+connection, and a disconnect, lab toggle, forward stop, or new phux
+connection or machine drops every connection, credential and transcript
+immediately. opencode-kit keeps the Basic header in its workers until they
+notice the connection dropped, and doesn't zero it.
 
 When there is no endpoint, the pane says why in one or two plain
 sentences (`why.rs`) and offers **Open the terminal**. If a transcript is
@@ -239,8 +242,9 @@ away gets its files back.
 **Media.** A prompt's images draw in the timeline as session-view's
 thumbnails, decoded off the window's thread: the frame holds the image's
 place until it is ready, and a press opens the viewer. Any other file
-shows as a card with its name and type. The window asks OpenCode for
-files inline, never by reference, so it fetches no media separately.
+shows as a card with its name and type. Inline images decode directly, and
+`media:` references are fetched through the active, connection-scoped
+OpenCode server (cancelled immediately when the connection drops).
 
 The iOS bridge keeps an explicit `opencode-view` alias
 (`ios/bridge/Cargo.toml`) and inherits the feature from `phux-rune`'s shipping
