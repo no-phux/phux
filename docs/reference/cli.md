@@ -6079,8 +6079,10 @@ Offer a list in the attached client and print the choice
 
 Items are the arguments, else stdin's lines. The list is drawn on this terminal;
 inside a phux pane it is also raised as a `phux-ask` question (at most 16 items)
-that `phux agent answer` can answer. The choice is printed on stdout with exit
-0; Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it exits 2.
+that `phux agent answer` can answer, and an attached TUI with the pane focused
+offers it as a picker that filters as you type. The choice is printed on stdout
+with exit 0; Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it
+exits 2.
 
 Usage: phux pick [--prompt <TEXT>] [ITEMS]…
 

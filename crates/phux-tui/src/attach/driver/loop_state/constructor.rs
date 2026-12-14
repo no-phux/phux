@@ -124,6 +124,7 @@ impl SessionLoop {
             stdin_buf: [0u8; 4096],
             input_events: Vec::new(),
             lua: lua::LuaState::default(),
+            pick_ask: crate::attach::pick_ask::PickAsks::default(),
             plugin_sessions: crate::attach::plugin_session::Sessions::default(),
             sigwinch: signal(SignalKind::window_change()).map_err(AttachError::Io)?,
             sigint: signal(SignalKind::interrupt()).map_err(AttachError::Io)?,

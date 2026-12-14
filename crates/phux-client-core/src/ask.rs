@@ -7,6 +7,10 @@
 /// Literal prefix of the ADR-0035 `phux-ask` terminal-title sentinel.
 const ASK_TITLE_PREFIX: &str = "phux-ask";
 
+/// The id prefix of the ask `phux pick` raises, which a client may offer as
+/// a picker of its suggestions.
+pub const PICK_ID_PREFIX: &str = "pick-";
+
 /// A pending ask, as read out of a pane's terminal title: the client-side
 /// reader of the ADR-0035 grammar the server's own `AskMarker` parses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +29,12 @@ impl AskMarker {
     #[must_use]
     pub const fn is_identified(&self) -> bool {
         !self.id.is_empty()
+    }
+
+    /// Whether `phux pick` raised this ask: its suggestions are the list.
+    #[must_use]
+    pub fn is_pick(&self) -> bool {
+        self.id.starts_with(PICK_ID_PREFIX) && !self.suggestions.is_empty()
     }
 
     /// The 1-based `index`'th suggestion, or `None` when out of range.

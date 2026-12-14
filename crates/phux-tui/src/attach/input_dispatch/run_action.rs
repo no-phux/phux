@@ -19,6 +19,7 @@ mod find;
 mod navigate;
 mod palette;
 mod panes;
+mod pick;
 mod placeholders;
 mod plugins;
 mod popup;
@@ -27,6 +28,7 @@ mod spawn;
 mod unseen;
 mod views;
 mod windows;
+pub(in crate::attach) use pick::{ANSWER_PICK, answer_pick};
 pub(in crate::attach) use popup::popup;
 mod urls;
 pub(in crate::attach) use urls::{
