@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use nix::sys::socket::{getsockopt, sockopt};
 use phux_protocol::ids::{BootstrapId, StreamId};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::TombstoneReason;
@@ -344,17 +345,17 @@ fn a_redial_draws_every_viewer_again() {
     });
 }
 
-/// Prints until told otherwise, in more frames than a stalled consumer's
-/// mailbox, socket and the hub's retention hold, then marks the end.
-/// Anchor the 10ms cadence: relative sleeps accumulate host timer overshoot.
-const FLOOD: &str = r#"read go; python3 -I -B -u -c 'import time
+/// Prints as many 1000-byte lines as it is told, one per frame, then marks
+/// the end. Anchor the 10ms cadence: relative sleeps accumulate host timer
+/// overshoot.
+const FLOOD: &str = r#"read lines; python3 -I -B -u -c 'import sys, time
 start = time.monotonic()
-for i in range(200):
+for i in range(int(sys.argv[1])):
  print(f"{i:0999d}")
  remaining = start + (i + 1) * 0.01 - time.monotonic()
  if remaining > 0:
   time.sleep(remaining)
-print("FLOOD-OVER")'; exec cat"#;
+print("FLOOD-OVER")' "$lines"; exec cat"#;
 
 /// A consumer that stops reading while its pane prints (a phone on a bad
 /// link) overflows, and still ends on the pane as it is once it reads. The
@@ -373,7 +374,12 @@ fn a_consumer_that_stalled_is_drawn_once_it_reads() {
         }
         let before = stalled.drawn();
         let gaps_before = stalled.outbound_gaps;
-        reader.paste("go").await;
+        // More lines than the stalled consumer's socket holds (the hub's end
+        // has the same default send buffer, which on some hosts holds a
+        // fixed-size flood whole), then more frames than the hub's write
+        // batch, mailbox and retention hold.
+        let sndbuf = getsockopt(&stalled.stream, sockopt::SndBuf).unwrap();
+        reader.paste(&(sndbuf / 1000 + 100).to_string()).await;
         reader.see_output("FLOOD-OVER").await;
         let marker_generation = stalled.see_output("FLOOD-OVER").await;
         stalled
