@@ -20,7 +20,7 @@ use crate::ios::qualify::lane::{Lane, text};
 use crate::ios::qualify::reports::OPENCODE_MARKER;
 
 impl Lane {
-    /// Install and launch the simulator app with the lab on and the journey
+    /// Launch the installed simulator app with the lab on and the journey
     /// arguments, capture the service's event stream from before the actor
     /// starts, and wait for its independent receipt.
     pub(crate) fn run_opencode_app(

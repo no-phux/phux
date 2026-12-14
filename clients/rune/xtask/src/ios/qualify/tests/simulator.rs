@@ -229,7 +229,23 @@ fn boot_and_readiness_are_one_owned_operation_before_settling() {
     fixture.lane.create_simulator().unwrap();
     let verbs = fixture.verbs();
     assert_eq!(verbs[..4], ["list", "list", "create", "bootstatus"]);
-    assert!(verbs[4..].iter().all(|verb| verb == "spawn"));
+    assert_eq!(
+        verbs[4..],
+        [
+            "spawn", "spawn", "spawn", "install", "spawn", "spawn", "spawn"
+        ]
+    );
+    assert_eq!(fixture.simctl()[7][1], UDID);
+    assert_eq!(
+        read(&fixture.out("command-008.timing.json"))["deadline_seconds"],
+        120
+    );
+    let boot = read(&fixture.out("settle.json"));
+    let installed = read(&fixture.out("settle-installed.json"));
+    assert_eq!(
+        installed["budget_seconds"].as_f64().unwrap(),
+        SETTLE_BUDGET - boot["elapsed_seconds"].as_f64().unwrap()
+    );
     assert_eq!(fixture.simctl()[3], ["bootstatus", UDID, "-b"]);
     assert_eq!(
         read(&fixture.out("command-004.timing.json"))["deadline_seconds"],
@@ -281,7 +297,7 @@ fn settle_waits_for_consecutive_prompt_answers_after_a_slow_boot() {
         Ok(true)
     });
     fixture.lane.udid = Some(UDID.to_owned());
-    assert!(fixture.lane.settle().unwrap());
+    assert!(fixture.lane.settle(SETTLE_BUDGET, "settle.json").unwrap());
     let record = read(&fixture.out("settle.json"));
     assert_eq!(record["query_seconds"], json!([40.0, 3.0, 1.0, 0.5, 1.5]));
     assert_eq!(record["settled"], true);
@@ -292,7 +308,7 @@ fn settle_waits_for_consecutive_prompt_answers_after_a_slow_boot() {
 fn settle_is_bounded_and_not_fatal_when_the_simulator_stays_slow() {
     let mut fixture = Fixture::new(|_| |_: &[String]| Reply::Stall);
     fixture.lane.udid = Some(UDID.to_owned());
-    assert!(!fixture.lane.settle().unwrap());
+    assert!(!fixture.lane.settle(SETTLE_BUDGET, "settle.json").unwrap());
     let record = read(&fixture.out("settle.json"));
     assert_eq!(record["settled"], false);
     assert!(record["elapsed_seconds"].as_f64().unwrap() <= SETTLE_BUDGET + 31.0);
@@ -306,7 +322,7 @@ fn settle_is_bounded_and_not_fatal_when_the_simulator_stays_slow() {
     // A real failure, not slowness, still propagates.
     let mut fixture = Fixture::new(|_| |_: &[String]| Reply::Fail);
     fixture.lane.udid = Some(UDID.to_owned());
-    assert!(fixture.lane.settle().is_err());
+    assert!(fixture.lane.settle(SETTLE_BUDGET, "settle.json").is_err());
 }
 
 /// A lane whose app container is `container`, or else the fixture's own
@@ -331,12 +347,12 @@ fn launch_arguments_and_live_process_check() {
     let configuration = json!({"pairing_link": "private-never-in-argv"});
     assert_eq!(fixture.lane.launch(&configuration).unwrap(), 123);
     let simctl = fixture.simctl();
-    assert_eq!(simctl[1], ["get_app_container", UDID, BUNDLE_ID, "data"]);
+    assert_eq!(simctl[0], ["get_app_container", UDID, BUNDLE_ID, "data"]);
     assert_eq!(
-        read(&fixture.out("command-002.timing.json"))["deadline_seconds"],
+        read(&fixture.out("command-001.timing.json"))["deadline_seconds"],
         CONTAINER_TIMEOUT
     );
-    let launch = &simctl[2];
+    let launch = &simctl[1];
     for flag in [
         "--qualification-input",
         "--qualification-configuration",
@@ -372,7 +388,7 @@ fn launch_arguments_and_live_process_check() {
         fixture.calls.borrow().last().unwrap(),
         &args(&["/bin/ps", "-o", "comm=", "-p", "123"])
     );
-    assert_eq!(fixture.simctl().len(), 3);
+    assert_eq!(fixture.simctl().len(), 2);
 }
 
 #[test]
@@ -397,9 +413,9 @@ fn opencode_launch_uses_only_its_owned_simulator_and_private_pairing_fixture() {
         .unwrap();
     assert_eq!(pid, 123);
     let simctl = fixture.simctl();
-    assert_eq!(simctl[1], ["get_app_container", UDID, BUNDLE_ID, "data"]);
+    assert_eq!(simctl[0], ["get_app_container", UDID, BUNDLE_ID, "data"]);
     assert_eq!(
-        simctl[2],
+        simctl[1],
         [
             "launch",
             UDID,
@@ -473,7 +489,7 @@ fn container_setup_rejects_empty_relative_and_missing_paths_without_launching() 
     for container in ["", "relative/container", "/nonexistent/container"] {
         let mut fixture = launching(Some(container));
         assert!(error(fixture.lane.launch(&json!({}))).contains("app data container"));
-        assert_eq!(fixture.verbs(), ["install", "get_app_container"]);
+        assert_eq!(fixture.verbs(), ["get_app_container"]);
         assert!(fixture.lane.documents.is_none());
     }
 }
