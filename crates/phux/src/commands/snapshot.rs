@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -6,10 +5,16 @@ use std::process::ExitCode;
 use base64::Engine as _;
 use phux_client::attach::AttachError;
 use phux_client::read::{Route, Verb};
-use phux_client::snapshot::{RenderedFrame, ScreenState};
+use phux_client::snapshot::ScreenState;
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::frame::AttachTarget;
 use phux_tui::attach::run_headless_rendered;
+
+mod text;
+
+use text::{
+    clip_viewport, print_rendered_box, print_screen_box, print_screen_rows, trim_below_cursor,
+};
 
 use crate::commands::{
     SnapshotFormat, cli_runtime, json_err, parse_selector, read_kind, resolve_resource,
@@ -28,6 +33,8 @@ pub(crate) struct ReadOpts {
     pub tail: Option<u32>,
     /// Join soft-wrapped rows into logical lines.
     pub unwrap: bool,
+    /// Drop the blank rows below the cursor.
+    pub to_cursor: crate::commands::ToCursorOpt,
     /// Only what the pane printed after its current agent registered.
     pub since_agent: bool,
     /// Render through the server's libghostty-vt Formatter instead of the
@@ -79,6 +86,7 @@ pub(crate) fn run_snapshot(
     let request_scrollback = history_request(read).or_else(|| since_agent.then_some(0));
     let cells = read.cells;
     let unwrap = read.unwrap;
+    let to_cursor = read.to_cursor.to_cursor;
     let tail = read.tail;
     let format = rendered_format(read);
 
@@ -140,6 +148,12 @@ pub(crate) fn run_snapshot(
                 return ExitCode::FAILURE;
             }
         };
+        // Before unwrapping: the cursor's row indexes the grid.
+        let screen = if to_cursor {
+            trim_below_cursor(screen)
+        } else {
+            screen
+        };
         // ADR-0077's client-side projections, shared with MCP `phux_snapshot`.
         let screen = phux_client::snapshot::project(screen, unwrap, tail);
 
@@ -147,11 +161,14 @@ pub(crate) fn run_snapshot(
             crate::output::json(&screen)
         } else if format.is_some() {
             print_rendered_capture(&screen)
-        } else if unwrap {
-            print_screen_rows(&screen);
-            ExitCode::SUCCESS
         } else {
-            print_screen_box(&screen);
+            let screen = clip_viewport(screen, tail);
+            let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
+            if terminal && !unwrap {
+                print_screen_box(&screen);
+            } else {
+                print_screen_rows(&screen, terminal);
+            }
             ExitCode::SUCCESS
         }
     })
@@ -214,6 +231,7 @@ async fn terminal_or_document(
         ("--cells", read.cells),
         ("--tail", read.tail.is_some()),
         ("--unwrap", read.unwrap),
+        ("--to-cursor", read.to_cursor.to_cursor),
         ("--format", rendered_format(read).is_some()),
         ("--since-agent", read.since_agent),
     ];
@@ -258,7 +276,7 @@ const fn history_request(read: &ReadOpts) -> Option<u32> {
 }
 
 /// `--rendered`: attach headless, compose the client's multi-pane frame, and
-/// emit it as JSON ([`RenderedFrame`]) or a boxed text view (`phux-l5xa`).
+/// emit it as JSON ([`phux_client::snapshot::RenderedFrame`]) or a boxed text view (`phux-l5xa`).
 fn run_rendered(
     session: Option<&str>,
     json: bool,
@@ -324,85 +342,6 @@ async fn rendered_attach_target(
     )
 }
 
-/// Boxed text view of a composited [`RenderedFrame`]; wide-glyph tails are
-/// empty, so a joined row is already `cols` wide.
-pub(crate) fn print_rendered_box(frame: &RenderedFrame) {
-    let bar = "─".repeat(usize::from(frame.cols));
-    outln!("┌{bar}┐");
-    for row in 0..frame.rows {
-        let mut line = String::new();
-        for col in 0..frame.cols {
-            if let Some(cell) = frame.cell(row, col) {
-                line.push_str(&cell.grapheme);
-            }
-        }
-        outln!("│{line}│");
-    }
-    outln!("└{bar}┘");
-    let cursor = frame.cursor.as_ref().map_or_else(
-        || "none".to_owned(),
-        |c| {
-            let vis = if c.visible { "visible" } else { "hidden" };
-            format!("{},{} {vis}", c.x, c.y)
-        },
-    );
-    outln!("{}x{} cursor={cursor}", frame.cols, frame.rows);
-}
-
-/// Boxed rendering of a captured screen, with any scrollback dimmed above a
-/// `╌` rule.
-pub(crate) fn print_screen_box(screen: &ScreenState) {
-    let bar = "─".repeat(usize::from(screen.cols));
-    let pad_line = |line: &str| {
-        let pad = usize::from(screen.cols).saturating_sub(line.chars().count());
-        " ".repeat(pad)
-    };
-    if screen.scrollback.is_empty() {
-        outln!("┌{bar}┐");
-    } else {
-        let rule = "╌".repeat(usize::from(screen.cols));
-        outln!("┌{rule}┐");
-        for line in &screen.scrollback {
-            outln!("┊{line}{}┊", pad_line(line));
-        }
-        outln!("├{bar}┤");
-    }
-    for line in &screen.lines {
-        outln!("│{line}{}│", pad_line(line));
-    }
-    outln!("└{bar}┘");
-    outln!("{}", footer(screen));
-}
-
-/// Plain row-per-line rendering for `--unwrap` (joined lines exceed the box):
-/// history rows, then the viewport.
-pub(crate) fn print_screen_rows(screen: &ScreenState) {
-    for line in screen.rendered_rows() {
-        outln!("{line}");
-    }
-    outln!("{}", footer(screen));
-}
-
-/// The trailing status line shared by both text views.
-fn footer(screen: &ScreenState) -> String {
-    let cursor = screen
-        .cursor
-        .as_ref()
-        .map_or_else(|| "none".to_owned(), |c| format!("{},{}", c.x, c.y));
-    let mut out = format!(
-        "pane={} {}x{} cursor={cursor}",
-        screen.pane, screen.cols, screen.rows
-    );
-    if let Some(title) = screen.title.as_deref() {
-        let _ = write!(out, " title={}", crate::output::quoted(title));
-    }
-    if screen.truncated {
-        let reason = screen.truncated_reason.as_deref().unwrap_or("unknown");
-        let _ = write!(out, " truncated={reason}");
-    }
-    out
-}
-
 /// Run `phux snapshot` as parsed.
 pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::SnapshotArgs {
@@ -412,6 +351,7 @@ pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) 
         cells,
         tail,
         unwrap,
+        to_cursor,
         since,
         rendered,
         format,
@@ -427,6 +367,7 @@ pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) 
             cells,
             tail,
             unwrap,
+            to_cursor,
             since_agent: since.since_agent,
             format,
             out,
@@ -498,6 +439,7 @@ mod tests {
             cells: false,
             tail,
             unwrap: false,
+            to_cursor: crate::commands::ToCursorOpt { to_cursor: false },
             since_agent: false,
             format: None,
             out: None,

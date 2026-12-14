@@ -79,7 +79,7 @@ try {
   assert.match(command.output, new RegExp(marker));
 
   const snapshot = JSON.parse(run(phux, [
-    "snapshot", "--json", "--scrollback", "20", "--socket", socket, target,
+    "snapshot", "--json", "--scrollback=20", "--socket", socket, target,
   ], env).stdout);
   assert.equal(snapshot.pane, created.terminal_id);
   assert.match([...snapshot.scrollback, ...snapshot.lines].join("\n"), new RegExp(marker));

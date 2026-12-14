@@ -6,9 +6,9 @@ use usage::Args;
 
 /// Read a pane's screen, or a document, as text or JSON
 ///
-/// Reads what is on screen as JSON (`--json`) or a boxed text view. The
-/// read neither attaches nor resizes the pane, so it is safe to poll a
-/// pane another client is using. Omit TARGET for the most-recently-focused
+/// Reads what is on screen as JSON (`--json`) or a boxed text view; piped,
+/// the text is the rows alone. The read neither attaches nor resizes the
+/// pane, so it is safe to poll a pane another client is using. Omit TARGET for the most-recently-focused
 /// session.
 ///
 /// A TARGET naming a document resource (`@N` or `^key`) is read by its
@@ -21,6 +21,7 @@ use usage::Args;
     example = "phux snapshot --scrollback @7",
     example = "phux snapshot --scrollback=40 work",
     example = "phux snapshot @7 --tail 40",
+    example = "phux snapshot --to-cursor --tail 5 @7",
     example = "phux snapshot --since-agent --tail 200 @7",
     example = "phux snapshot --json work:1.0"
 )]
@@ -33,8 +34,14 @@ pub(crate) struct SnapshotArgs {
     pub(crate) json: JsonOpt,
 
     /// Include all retained history above the viewport. Use `--scrollback=N`
-    /// for the most recent N rows. Put a numeric session name before the flag.
-    #[usage(long, value_name = "N", num_args = 0..=1, default_missing = "0")]
+    /// for the most recent N rows; a following word is TARGET, never N.
+    #[usage(
+        long,
+        value_name = "N",
+        num_args = 0..=1,
+        default_missing = "0",
+        require_equals
+    )]
     pub(crate) scrollback: Option<u32>,
 
     /// Populate the JSON `cells` array with per-cell styles and the
@@ -43,9 +50,10 @@ pub(crate) struct SnapshotArgs {
     #[usage(long)]
     pub(crate) cells: bool,
 
-    /// Return the last N rendered rows, never less than the viewport. Bare
-    /// `--tail` returns 80; `--tail 0` returns all, capped at 10000.
-    /// `truncated` reports any dropped rows.
+    /// Return the last N rendered rows. Bare `--tail` returns 80; `--tail 0`
+    /// returns all, capped at 10000. `--json` keeps the whole viewport, so
+    /// its row indices still address the grid; `truncated` reports any
+    /// dropped rows.
     // 80 and 10000 are `phux_core::screen::ROW_WINDOW_DEFAULT` and
     // `ROW_WINDOW_MAX`; `commands::snapshot`'s tests pin them together.
     #[usage(long, value_name = "N", num_args = 0..=1, default_missing = "80")]
@@ -57,6 +65,9 @@ pub(crate) struct SnapshotArgs {
     pub(crate) unwrap: bool,
 
     #[usage(flatten)]
+    pub(crate) to_cursor: ToCursorOpt,
+
+    #[usage(flatten)]
     pub(crate) since: SinceAgentOpt,
 
     /// Emit the client's composited multi-pane view (layout, dividers,
@@ -64,7 +75,14 @@ pub(crate) struct SnapshotArgs {
     /// attaches, without resizing; `--cols` / `--rows` size the composite.
     #[usage(
         long,
-        conflicts("--cells", "--scrollback", "--tail", "--unwrap", "--since-agent")
+        conflicts(
+            "--cells",
+            "--scrollback",
+            "--tail",
+            "--unwrap",
+            "--to-cursor",
+            "--since-agent"
+        )
     )]
     pub(crate) rendered: bool,
 
@@ -76,7 +94,7 @@ pub(crate) struct SnapshotArgs {
         long,
         value_enum,
         value_name = "FMT",
-        conflicts("--cells", "--rendered", "--since-agent")
+        conflicts("--cells", "--rendered", "--since-agent", "--to-cursor")
     )]
     pub(crate) format: Option<SnapshotFormat>,
 
@@ -119,6 +137,15 @@ pub(crate) struct SearchArgs {
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
+}
+
+/// `phux snapshot --to-cursor`.
+#[derive(Debug, Clone, Copy, Args)]
+pub(crate) struct ToCursorOpt {
+    /// Drop the blank rows below the cursor, so the read ends at a shell's
+    /// prompt. `--tail N` then counts its N rows back from there.
+    #[usage(long)]
+    pub(crate) to_cursor: bool,
 }
 
 /// `phux snapshot --since-agent`.

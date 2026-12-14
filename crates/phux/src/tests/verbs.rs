@@ -131,14 +131,14 @@ fn spawn_and_launch_placement_flags_validate() {
 }
 
 #[test]
-fn snapshot_scrollback_keeps_numeric_counts_and_accepts_a_following_target() {
+fn snapshot_scrollback_takes_its_count_only_after_equals() {
     for (line, want_target, want_rows) in [
         ("phux snapshot --scrollback @2", Some("@2"), Some(0)),
         ("phux snapshot --scrollback work", Some("work"), Some(0)),
-        ("phux snapshot --scrollback 20 @2", Some("@2"), Some(20)),
+        // A numeric session name is TARGET, not the count.
+        ("phux snapshot --scrollback 7", Some("7"), Some(0)),
         ("phux snapshot --scrollback=20 @2", Some("@2"), Some(20)),
         ("phux snapshot @2 --scrollback", Some("@2"), Some(0)),
-        ("phux snapshot --scrollback 20", None, Some(20)),
         ("phux snapshot @2", Some("@2"), None),
     ] {
         let cli = parse(line).expect(line);
@@ -158,8 +158,9 @@ fn snapshot_scrollback_keeps_numeric_counts_and_accepts_a_following_target() {
     }
     assert_parses(&[
         ("phux snapshot --scrollback=oops", false),
-        ("phux snapshot --scrollback 4294967296", false),
+        ("phux snapshot --scrollback=4294967296", false),
         ("phux snapshot --scrollback @2 @3", false),
+        ("phux snapshot --scrollback 20 @2", false),
     ]);
 }
 

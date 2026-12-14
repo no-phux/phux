@@ -488,7 +488,7 @@ export class PhuxCli {
     if (options.scrollback === true) args.push("--scrollback");
     else if (typeof options.scrollback === "number") {
       requireNonNegativeInteger(options.scrollback, "scrollback");
-      args.push("--scrollback", String(options.scrollback));
+      args.push(`--scrollback=${options.scrollback}`);
     }
     if (options.cells === true) args.push("--cells");
     if (options.tail !== undefined) {

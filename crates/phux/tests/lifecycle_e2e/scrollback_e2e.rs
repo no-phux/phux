@@ -28,6 +28,40 @@ fn snapshot_reads_a_piped_spawn_selector_after_the_scrollback_flag() {
     assert_eq!(screen["pane"], pane);
 }
 
+/// A script reads the rows alone: no frame or footer on a pipe, `--tail N`
+/// is N rows, and `--to-cursor` ends at the cursor instead of the blank rows
+/// under it.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn piped_snapshot_prints_plain_rows_for_scripts() {
+    let server = common::ServerGuard::builder("snapshot-plain")
+        .seed_command("printf 'one\\ntwo\\nthree'; exec sleep 60")
+        .start();
+    server.success(&["wait", "--until", "three", "--timeout", "10", "work"]);
+
+    let plain = server.success(&["snapshot", "work"]);
+    assert!(plain.starts_with("one\ntwo\nthree\n"), "{plain:?}");
+    assert!(
+        !plain.contains('┌') && !plain.contains("pane="),
+        "{plain:?}"
+    );
+    assert_eq!(
+        server
+            .success(&["snapshot", "--tail", "2", "work"])
+            .lines()
+            .count(),
+        2
+    );
+    assert_eq!(
+        server.success(&["snapshot", "--to-cursor", "work"]),
+        "one\ntwo\nthree\n"
+    );
+    assert_eq!(
+        server.success(&["snapshot", "--to-cursor", "--tail", "2", "work"]),
+        "two\nthree\n"
+    );
+}
+
 fn start(dir: &Path) -> hermetic::Server {
     let socket = dir.join("s.sock");
     let server = hermetic::start_server(
