@@ -79,3 +79,39 @@ fn the_session_footer_does_not_scroll_the_list() {
         "wheel browsing must not type, create a session, or send commands: {outbound:?}"
     );
 }
+
+/// A trackpad's or wheel's scroll over Sessions, as the iPhone's host hands
+/// it over (began, moved, ended, in points): the list moves with it.
+#[test]
+fn a_hosts_trackpad_scroll_moves_the_session_list() {
+    use rune::GesturePhase::{Began, Ended, Moved};
+    let (client, mut rt) = detailed();
+    rt.set_viewport((320.0, 568.0), 2.0);
+    rt.update(|d, _| d.open_phone_sessions());
+    rt.settle_all();
+    rt.frame(0.51);
+    rt.frame(0.0);
+    let list = element(&rt, "phone-session-list").rect;
+    let at = [list[0] + list[2] / 2.0, list[1] + 20.0];
+    let first = first_row_y(&rt);
+    let _ = client.take_outbound();
+    crate::mobile::scroll(&mut rt, Began, [0.0, 0.0], at);
+    for _ in 0..4 {
+        crate::mobile::scroll(&mut rt, Moved, [0.0, -10.0], at);
+        rt.frame(1.0 / 60.0);
+    }
+    crate::mobile::scroll(&mut rt, Ended, [0.0, 0.0], at);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(
+        first_row_y(&rt) < first - 20.0,
+        "the list moved: {} from {first}",
+        first_row_y(&rt)
+    );
+    // The phone's deferred refit may still size the terminal; nothing else.
+    let sent: Vec<_> = (client.take_outbound().into_iter())
+        .map(|bytes| FrameKind::decode(&bytes).expect("decode outbound").0)
+        .filter(|frame| !matches!(frame, FrameKind::ResizeTerminal { .. }))
+        .collect();
+    assert!(sent.is_empty(), "nothing typed or sent: {sent:?}");
+}
