@@ -59,6 +59,29 @@ fn lua_keys_join_the_global_table_and_config_wins() {
 }
 
 #[test]
+fn config_unbinds_only_the_named_table_even_with_lua_aliases() {
+    let mut kb = phux_config::parse_with_defaults(
+        "[keybindings.prefix-table]\n'C-M-8'='none'\n[keybindings.global]\n'M-C-9'='none'\n[keybindings.modes.pick]\n'M-C-8'='none'",
+        Path::new("config.toml"),
+    ).unwrap().keybindings;
+    let file = loaded(
+        r#"
+        rex.mode("pick")
+        rex.bind("ctrl+alt+8", "global")
+        rex.bind("ctrl+alt+9", "blocked")
+        rex.bind("pick/ctrl+alt+8", "blocked")
+        rex.bind("pick/ctrl+alt+9", "local_action")
+    "#,
+    );
+    assert!(file.error.is_none(), "{:?}", file.error);
+    merge_bindings(&mut kb, &file);
+    assert!(kb.global.contains_key("C-M-8"));
+    assert!(!kb.global.contains_key("C-M-9"));
+    assert!(!kb.modes["pick"].contains_key("C-M-8"));
+    assert!(kb.modes["pick"].contains_key("C-M-9"));
+}
+
+#[test]
 fn questions_answer_once_and_cancel_on_drop() {
     let (reply, answers) = std::sync::mpsc::channel();
     let n = ask(reply);

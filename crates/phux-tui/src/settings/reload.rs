@@ -21,11 +21,11 @@ impl TuiSettings {
 
     fn prepare_reload(&mut self, path: &Path) -> Result<Self, String> {
         let source = super::source::load(path).map_err(|error| error.to_string())?;
-        let mut catalog = crate::attach::plugin_catalog::snapshot(&source.cfg, path);
+        let mut catalog = crate::attach::plugin_catalog::snapshot(&source, path);
         catalog.generation = self.health.configured.generation.saturating_add(1);
         self.health.configured = catalog.clone();
         // Strict validation, native builders and retained-source evidence all
         // use this SAME parsed declaration/root; no diagnostic-side reread.
-        Self::strict_catalog(&source.cfg, path, catalog, &source.global_unbound)
+        Self::strict_catalog(&source, path, catalog)
     }
 }

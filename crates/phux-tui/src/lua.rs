@@ -15,7 +15,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use phux_config::keybind::{ResolvedAction, Resolver, parse_chord_sequence};
-use phux_config::plugin::actions::{PLUGIN_ACTION_NAME, PluginActionEntry};
+use phux_config::plugin::actions::{PluginActionEntry, plugin_action};
 use phux_config::{Action, Config, KeybindingsCfg, ParamAction};
 use phux_lua::worker::{Job, Loaded};
 mod owner;
@@ -100,18 +100,12 @@ fn to_json(value: &toml::Value) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
-fn plugin_action(id: String, input: Option<toml::Value>) -> Action {
-    let mut args = BTreeMap::from([
-        ("plugin".to_owned(), toml::Value::String(PLUGIN.to_owned())),
-        ("id".to_owned(), toml::Value::String(id)),
-    ]);
+fn lua_action(id: String, input: Option<toml::Value>) -> ParamAction {
+    let mut action = plugin_action(PLUGIN.to_owned(), id);
     if let Some(input) = input {
-        args.insert("input".to_owned(), input);
+        action.args.insert("input".to_owned(), input);
     }
-    Action::Parameterized(ParamAction {
-        action: PLUGIN_ACTION_NAME.to_owned(),
-        args,
-    })
+    action
 }
 
 /// Rex's `client.mode.enter { name }` and `client.mode.exit` as phux's own
@@ -164,28 +158,32 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
             });
     }
     unbind_defaults(kb, loaded);
-    let mut claimed = std::collections::HashSet::new();
+    let mut claimed = kb.unbound_direct.clone();
     for binding in loaded.bindings.iter().rev() {
         let keys = binding.key.to_phux();
-        let mode = binding.key.mode.clone();
-        if !claimed.insert((mode.clone(), keys.clone())) {
-            continue;
-        }
-        if parse_chord_sequence(&keys).is_ok_and(|sequence| kb.unbound.contains(&sequence)) {
+        let mode = &binding.key.mode;
+        let sequence = match parse_chord_sequence(&keys) {
+            Ok(sequence) => sequence,
+            Err(error) => {
+                tracing::warn!(keys, %error, "lua: binding rejected");
+                continue;
+            }
+        };
+        if !claimed.insert((mode.clone(), sequence)) {
             continue;
         }
         let action = binding.action.as_ref().map_or_else(
-            || plugin_action(format!("{KEY_PREFIX}{}", binding.key), None),
+            || Action::Parameterized(lua_action(format!("{KEY_PREFIX}{}", binding.key), None)),
             |name| {
                 mode_action(name, binding.args.as_ref()).unwrap_or_else(|| {
-                    plugin_action(name.clone(), binding.args.as_ref().and_then(to_toml))
+                    Action::Parameterized(lua_action(
+                        name.clone(),
+                        binding.args.as_ref().and_then(to_toml),
+                    ))
                 })
             },
         );
-        let table = match &mode {
-            Some(mode) => kb.modes.entry(mode.clone()).or_default(),
-            None => &mut kb.global,
-        };
+        let table = binding_table(kb, mode.as_deref());
         if let Some(existing) = table.get(&keys) {
             tracing::info!(
                 keys,
@@ -196,13 +194,19 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
         }
         table.insert(keys.clone(), action);
         if let Err(error) = Resolver::new(kb) {
-            let table = match &mode {
-                Some(mode) => kb.modes.entry(mode.clone()).or_default(),
-                None => &mut kb.global,
-            };
-            table.remove(&keys);
+            binding_table(kb, mode.as_deref()).remove(&keys);
             tracing::warn!(keys, %error, "lua: binding rejected");
         }
+    }
+}
+
+fn binding_table<'a>(
+    kb: &'a mut KeybindingsCfg,
+    mode: Option<&str>,
+) -> &'a mut BTreeMap<String, Action> {
+    match mode {
+        Some(mode) => kb.modes.entry(mode.to_owned()).or_default(),
+        None => &mut kb.global,
     }
 }
 
@@ -302,17 +306,11 @@ fn answer_question(n: u64, answer: Answer) {
 /// The commit of a question's row or field.
 #[must_use]
 pub(crate) fn answer_action(n: u64, input: Option<String>) -> ResolvedAction {
-    let mut args = BTreeMap::from([
-        ("plugin".to_owned(), toml::Value::String(PLUGIN.to_owned())),
-        (
-            "id".to_owned(),
-            toml::Value::String(format!("{ANSWER_PREFIX}{n}")),
-        ),
-    ]);
-    if let Some(input) = input {
-        args.insert("input".to_owned(), toml::Value::String(input));
-    }
-    crate::attach::resolved(PLUGIN_ACTION_NAME, args)
+    let ParamAction { action, args } = lua_action(
+        format!("{ANSWER_PREFIX}{n}"),
+        input.map(toml::Value::String),
+    );
+    ResolvedAction { action, args }
 }
 
 /// The fixed args a text field commits with, besides `text`.

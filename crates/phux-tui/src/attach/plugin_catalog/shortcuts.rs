@@ -3,45 +3,26 @@ use phux_config::{
     Action, KeybindingsCfg,
     keybind::{KeyChord, Resolver, parse_chord_sequence},
 };
-use phux_plugin::catalog::{CatalogSnapshot, Contribution};
+use phux_plugin::catalog::CatalogSnapshot;
 use std::collections::BTreeSet;
 
 pub(crate) fn merge_shortcuts(
     kb: &mut KeybindingsCfg,
     catalog: &CatalogSnapshot,
-    unbound: &BTreeSet<KeyChord>,
+    lua: Option<&phux_lua::worker::Loaded>,
 ) {
-    let mut occupied = unbound.clone();
+    let mut occupied = global_unbindings(kb, lua);
     occupied.extend(kb.global.keys().filter_map(|key| single_chord(key)));
-    let canonical = catalog
-        .entries
-        .iter()
-        .filter_map(|entry| {
-            let Contribution::Action(action) = &entry.contribution else {
-                return None;
-            };
-            let shortcut = action.shortcut.as_ref()?;
-            let chord = single_chord(&tui_chord(shortcut))?;
-            occupied.contains(&chord).then(|| shortcut.clone())
-        })
-        .collect();
-    for binding in catalog.effective_shortcuts(&canonical) {
+    for binding in catalog.effective_shortcuts(&BTreeSet::new()) {
         let key = tui_chord(&binding.shortcut);
-        let action = phux_config::plugin::actions::PluginActionEntry {
-            plugin_id: binding.action.plugin,
-            plugin_name: String::new(),
-            action_id: binding.action.local,
-            title: String::new(),
-            keys: None,
+        if single_chord(&key).is_some_and(|chord| !occupied.insert(chord)) {
+            continue;
         }
-        .resolved_action();
-        kb.global.insert(
-            key.clone(),
-            Action::Parameterized(phux_config::ParamAction {
-                action: action.action,
-                args: action.args,
-            }),
+        let action = phux_config::plugin::actions::plugin_action(
+            binding.action.plugin,
+            binding.action.local,
         );
+        kb.global.insert(key.clone(), Action::Parameterized(action));
         if Resolver::new(kb).is_err() {
             kb.global.remove(&key);
         }
@@ -50,11 +31,18 @@ pub(crate) fn merge_shortcuts(
 
 /// Bindings and explicit global `none` were captured from the SAME shared
 /// layer fold. Never reopen mutable config while installing portable defaults.
-pub(crate) fn global_unbindings(
-    configured: &BTreeSet<KeyChord>,
+fn global_unbindings(
+    kb: &KeybindingsCfg,
     lua: Option<&phux_lua::worker::Loaded>,
 ) -> BTreeSet<KeyChord> {
-    let mut blocked = configured.clone();
+    let mut blocked: BTreeSet<_> = kb
+        .unbound_direct
+        .iter()
+        .filter_map(|(mode, keys)| match (mode, keys.as_slice()) {
+            (None, [key]) => Some(*key),
+            _ => None,
+        })
+        .collect();
     if let Some(lua) = lua {
         blocked.extend(
             lua.unbound
@@ -66,21 +54,6 @@ pub(crate) fn global_unbindings(
     blocked
 }
 
-pub(crate) fn raw_unbindings(table: &toml::Table) -> BTreeSet<KeyChord> {
-    let Some(global) = table
-        .get("keybindings")
-        .and_then(toml::Value::as_table)
-        .and_then(|table| table.get("global"))
-        .and_then(toml::Value::as_table)
-    else {
-        return BTreeSet::new();
-    };
-    global
-        .iter()
-        .filter(|(_, value)| value.as_str() == Some("none"))
-        .filter_map(|(key, _)| single_chord(key))
-        .collect()
-}
 fn single_chord(key: &str) -> Option<KeyChord> {
     let sequence = parse_chord_sequence(key).ok()?;
     (sequence.len() == 1).then(|| sequence[0])

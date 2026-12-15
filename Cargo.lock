@@ -4159,7 +4159,6 @@ dependencies = [
  "phux-client",
  "phux-client-core",
  "phux-config",
- "phux-config-core",
  "phux-core",
  "phux-crash",
  "phux-design",

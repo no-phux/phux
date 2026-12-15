@@ -1,32 +1,14 @@
-//! One ordinary shared layer fold, retaining global unbindings that the typed
-//! Config otherwise discards. No config/layer/manifest reread in native builders.
-use phux_config::{Config, ConfigError, keybind::KeyChord};
-use std::{collections::BTreeSet, path::Path};
+//! Resolve each config layer once, before snapshotting the plugin catalog.
+use phux_config::{Config, ConfigError};
+use std::path::Path;
 
-pub(super) struct Source {
-    pub cfg: Config,
-    pub global_unbound: BTreeSet<KeyChord>,
-}
-pub(super) fn load(path: &Path) -> Result<Source, ConfigError> {
+pub(super) fn load(path: &Path) -> Result<Config, ConfigError> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(ConfigError::Io(error)),
     };
-    let (mut table, mut provenance) =
-        phux_config_core::layer::merged_layers(phux_config::DEFAULT_CONFIG_TOML, &text, path)?;
-    let global_unbound = crate::attach::plugin_catalog::raw_unbindings(&table);
-    let prefix_unbound = phux_config::keybind::settle_bindings(&mut table, &mut provenance);
-    // Use the native schema deserializer on the already-settled full table.
-    // parse_with_defaults here would resurrect default bindings removed by none.
-    let normalized = toml::to_string(&table)
-        .map_err(|error| ConfigError::parse(path, &text, None, error.to_string()))?;
-    let mut cfg = phux_config::parse_str(&normalized, path)?;
-    cfg.keybindings.unbound = prefix_unbound;
-    Ok(Source {
-        cfg,
-        global_unbound,
-    })
+    phux_config::parse_with_defaults(&text, path)
 }
 
 #[cfg(test)]
@@ -54,8 +36,8 @@ mod tests {
         let path = files(temp.path());
         let expected = phux_config::loader::load_from(&path).unwrap();
         let source = load(&path).unwrap();
-        assert_eq!(source.cfg.keybindings, expected.keybindings);
-        let catalog = crate::attach::plugin_catalog::snapshot(&source.cfg, &path);
+        assert_eq!(source.keybindings, expected.keybindings);
+        let catalog = crate::attach::plugin_catalog::snapshot(&source, &path);
         for file in [
             &path,
             &temp.path().join("layer.toml"),
@@ -63,13 +45,8 @@ mod tests {
         ] {
             std::fs::remove_file(file).unwrap();
         }
-        let mut settings = super::super::TuiSettings::strict_catalog(
-            &source.cfg,
-            &path,
-            catalog,
-            &source.global_unbound,
-        )
-        .unwrap();
+        let mut settings =
+            super::super::TuiSettings::strict_catalog(&source, &path, catalog).unwrap();
         assert!(matches!(
             settings.resolver.feed(parse_chord("C-M-9").unwrap()),
             Feed::NoMatch
@@ -98,7 +75,7 @@ mod tests {
         )
         .unwrap();
         let expected = phux_config::loader::load_from(&path).unwrap();
-        assert_eq!(load(&path).unwrap().cfg.keybindings, expected.keybindings);
+        assert_eq!(load(&path).unwrap().keybindings, expected.keybindings);
         let mut settings = super::super::TuiSettings::load_strict(&path).unwrap();
         let Feed::Resolved(action) = settings.resolver.feed(parse_chord("C-M-9").unwrap()) else {
             panic!("native alias binding")

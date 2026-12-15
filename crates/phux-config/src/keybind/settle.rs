@@ -32,9 +32,22 @@ pub fn settle_bindings(
     merged: &mut toml::Table,
     provenance: &mut crate::ConfigProvenance,
 ) -> BTreeSet<Vec<KeyChord>> {
-    let mut unbound_prefix_keys = BTreeSet::new();
+    settle_all(merged, provenance).prefix
+}
+
+#[derive(Default)]
+pub(crate) struct Unbound {
+    pub prefix: BTreeSet<Vec<KeyChord>>,
+    pub direct: BTreeSet<(Option<String>, Vec<KeyChord>)>,
+}
+
+pub(crate) fn settle_all(
+    merged: &mut toml::Table,
+    provenance: &mut crate::ConfigProvenance,
+) -> Unbound {
+    let mut removed = Unbound::default();
     let Some(toml::Value::Table(keybindings)) = merged.get_mut("keybindings") else {
-        return unbound_prefix_keys;
+        return removed;
     };
     for name in BINDING_TABLES {
         let Some(toml::Value::Table(table)) = keybindings.get_mut(name) else {
@@ -42,8 +55,9 @@ pub fn settle_bindings(
         };
         let unbound = settle_table(table, &format!("keybindings.{name}"), provenance);
         if name == PREFIX_TABLE {
-            let sequences = unbound.iter().map(|b| parse_chord_sequence(b));
-            unbound_prefix_keys.extend(sequences.filter_map(Result::ok));
+            removed.prefix = unbound.collect();
+        } else {
+            removed.direct.extend(unbound.map(|seq| (None, seq)));
         }
     }
     // Each key mode's table settles on its own: a mode's `"none"` unbinds
@@ -52,14 +66,17 @@ pub fn settle_bindings(
         for (mode, table) in modes.iter_mut() {
             if let toml::Value::Table(table) = table {
                 let table_path = crate::layer::child_path(&format!("keybindings.{MODES}"), mode);
-                settle_table(table, &table_path, provenance);
+                let unbound = settle_table(table, &table_path, provenance);
+                removed
+                    .direct
+                    .extend(unbound.map(|seq| (Some(mode.clone()), seq)));
             }
         }
     }
     if keybindings.get("defaults").and_then(toml::Value::as_bool) == Some(false) {
         drop_shipped(keybindings, provenance);
     }
-    unbound_prefix_keys
+    removed
 }
 
 /// The layer the embedded defaults merge at.
@@ -136,7 +153,7 @@ fn settle_table(
     table: &mut toml::Table,
     table_path: &str,
     provenance: &mut crate::ConfigProvenance,
-) -> Vec<String> {
+) -> impl Iterator<Item = Vec<KeyChord>> + use<> {
     let shadowed = shadowed_spellings(table, table_path, provenance);
     // A `"none"` another layer's spelling replaced unbinds nothing.
     let unbound: Vec<String> = table
@@ -148,6 +165,8 @@ fn settle_table(
         remove_binding(table, table_path, binding, provenance);
     }
     unbound
+        .into_iter()
+        .filter_map(|key| parse_chord_sequence(&key).ok())
 }
 
 /// Drop `binding` from `table` and every provenance entry under it.

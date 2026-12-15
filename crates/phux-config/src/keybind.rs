@@ -23,6 +23,7 @@ use phux_protocol::input::key::{ModSet, PhysicalKey, PhysicalKey as K};
 use crate::schema::Action;
 
 mod settle;
+pub(crate) use settle::settle_all;
 pub use settle::{UNBIND_ACTION, binding_layer, settle_bindings};
 
 /// Errors produced by chord parsing and resolver construction.

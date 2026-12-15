@@ -143,7 +143,7 @@ impl TuiSettings {
     pub(crate) fn load_tolerant() -> Self {
         let path = phux_config::loader::config_path();
         match source::load(&path) {
-            Ok(source) => Self::tolerant_at(&source.cfg, Some(&path), &source.global_unbound),
+            Ok(cfg) => Self::tolerant_at(&cfg, Some(&path)),
             Err(err) => Self::without_config(&err),
         }
     }
@@ -156,8 +156,8 @@ impl TuiSettings {
     /// A single-problem message for a toast; never a partial result.
     pub fn load_strict(path: &Path) -> Result<Self, String> {
         let source = source::load(path).map_err(|err| err.to_string())?;
-        let catalog = crate::attach::plugin_catalog::snapshot(&source.cfg, path);
-        Self::strict_catalog(&source.cfg, path, catalog, &source.global_unbound)
+        let catalog = crate::attach::plugin_catalog::snapshot(&source, path);
+        Self::strict_catalog(&source, path, catalog)
     }
 
     /// A cache-cold sidebar painter carrying everything the config gives it.
@@ -217,14 +217,10 @@ impl TuiSettings {
     /// config error already does.
     #[must_use]
     pub(crate) fn tolerant_from(cfg: &Config) -> Self {
-        Self::tolerant_at(cfg, None, &std::collections::BTreeSet::new())
+        Self::tolerant_at(cfg, None)
     }
 
-    fn tolerant_at(
-        cfg: &Config,
-        path: Option<&Path>,
-        unbound: &std::collections::BTreeSet<phux_config::keybind::KeyChord>,
-    ) -> Self {
+    fn tolerant_at(cfg: &Config, path: Option<&Path>) -> Self {
         let source = path.map_or_else(phux_config::loader::config_path, Path::to_path_buf);
         let catalog = crate::attach::plugin_catalog::snapshot(cfg, &source);
         let manifests = crate::attach::plugin_catalog::manifests(&catalog);
@@ -240,8 +236,7 @@ impl TuiSettings {
         plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let mut keybindings =
-            merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
+        let mut keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog);
         let (resolver, diagnostics) = build_resolver_from(&mut keybindings);
         if !diagnostics.is_empty()
             && !status_bar
@@ -279,14 +274,13 @@ impl TuiSettings {
     #[cfg(test)]
     fn strict_at(cfg: &Config, path: &Path) -> Result<Self, String> {
         let catalog = crate::attach::plugin_catalog::snapshot(cfg, path);
-        Self::strict_catalog(cfg, path, catalog, &std::collections::BTreeSet::new())
+        Self::strict_catalog(cfg, path, catalog)
     }
 
     fn strict_catalog(
         cfg: &Config,
         path: &Path,
         catalog: phux_plugin::catalog::CatalogSnapshot,
-        unbound: &std::collections::BTreeSet<phux_config::keybind::KeyChord>,
     ) -> Result<Self, String> {
         crate::attach::plugin_catalog::validate(&catalog)?;
         let manifests = crate::attach::plugin_catalog::manifests(&catalog);
@@ -298,7 +292,7 @@ impl TuiSettings {
         plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
+        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog);
         // Strict on purpose: reload is all-or-nothing. The refusal names the
         // binding, so the toast says which line of the file to fix.
         let (resolver, diagnostics) = Resolver::new_lenient(&keybindings);

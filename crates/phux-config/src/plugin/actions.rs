@@ -34,10 +34,7 @@ impl PluginActionEntry {
     }
 
     fn parameterized_action(&self) -> ParamAction {
-        ParamAction {
-            action: PLUGIN_ACTION_NAME.to_owned(),
-            args: plugin_args(&self.plugin_id, &self.action_id),
-        }
+        plugin_action(self.plugin_id.clone(), self.action_id.clone())
     }
 }
 
@@ -53,17 +50,19 @@ const PLUGIN_ACTION_ID_ARG: &str = "id";
 /// callers that build the args directly.
 const LEGACY_PLUGIN_ACTION_ID_ARG: &str = "action";
 
-fn plugin_args(plugin_id: &str, action_id: &str) -> BTreeMap<String, toml::Value> {
-    BTreeMap::from([
-        (
-            PLUGIN_ARG.to_owned(),
-            toml::Value::String(plugin_id.to_owned()),
-        ),
-        (
-            PLUGIN_ACTION_ID_ARG.to_owned(),
-            toml::Value::String(action_id.to_owned()),
-        ),
-    ])
+/// Build the same invocation for manifest, portable, and Lua bindings.
+#[must_use]
+pub fn plugin_action(plugin_id: String, action_id: String) -> ParamAction {
+    ParamAction {
+        action: PLUGIN_ACTION_NAME.to_owned(),
+        args: BTreeMap::from([
+            (PLUGIN_ARG.to_owned(), toml::Value::String(plugin_id)),
+            (
+                PLUGIN_ACTION_ID_ARG.to_owned(),
+                toml::Value::String(action_id),
+            ),
+        ]),
+    }
 }
 
 /// The `(plugin, action id)` a [`PLUGIN_ACTION_NAME`] invocation names:

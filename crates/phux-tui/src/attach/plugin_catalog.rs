@@ -2,7 +2,7 @@
 use phux_config::Config;
 use phux_plugin::catalog::{CatalogSnapshot, CatalogStatus};
 mod shortcuts;
-pub(crate) use shortcuts::{global_unbindings, merge_shortcuts, raw_unbindings};
+pub(crate) use shortcuts::merge_shortcuts;
 pub(in crate::attach) mod health;
 mod presentation;
 pub(in crate::attach) use presentation::show_diagnostics;

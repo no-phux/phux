@@ -227,9 +227,10 @@ fn parse_layers(
     user_input: &str,
     path: &Path,
 ) -> Result<(Config, ConfigProvenance), ConfigError> {
-    let unbound = keybind::settle_bindings(&mut merged, &mut provenance);
+    let unbound = keybind::settle_all(&mut merged, &mut provenance);
     let mut config = deserialize_merged(merged, user_input, path)?;
-    config.keybindings.unbound = unbound;
+    config.keybindings.unbound = unbound.prefix;
+    config.keybindings.unbound_direct = unbound.direct;
     Ok((config, provenance))
 }
 

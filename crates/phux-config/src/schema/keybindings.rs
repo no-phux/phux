@@ -47,6 +47,10 @@ pub struct KeybindingsCfg {
     /// unbound.
     #[serde(skip)]
     pub unbound: BTreeSet<Vec<KeyChord>>,
+    /// Global (`None`) and mode keys explicitly unbound before Lua and
+    /// portable shortcuts are installed. Prefix bindings are independent.
+    #[serde(skip)]
+    pub unbound_direct: BTreeSet<(Option<String>, Vec<KeyChord>)>,
 }
 
 impl Default for KeybindingsCfg {
@@ -62,6 +66,7 @@ impl Default for KeybindingsCfg {
             which_key_delay_ms: 400,
             copy_mode_stay: false,
             unbound: BTreeSet::new(),
+            unbound_direct: BTreeSet::new(),
         }
     }
 }
