@@ -46,46 +46,25 @@ pub(super) fn local_session_rows(
     let mut rows: Vec<Row> = Vec::new();
     for session in sessions {
         let row = phux_client::session_list::session_json(snapshot, organization, session);
-        let key = organization
-            .and_then(|inventory| inventory.session_by_live(session.id))
+        let record = organization.and_then(|inventory| inventory.session_by_live(session.id));
+        let key = record
             .zip(names.as_ref())
             .map(|(record, names)| names.display(*record.key.as_bytes()));
         rows.push(Row::Cells(detail_cells(&row, key.as_deref())));
         rows.extend(pane_rows(sources, session, names.as_ref()));
-        rows.extend(resume_rows(organization, session, resumes));
+        if resumes.is_empty() {
+            continue;
+        }
+        let (Some(inventory), Some(record), Some(names)) = (organization, record, &names) else {
+            continue;
+        };
+        rows.extend(inventory.members(&record.key).filter_map(|member| {
+            let line = resumes.get(&member.key.to_string())?;
+            let address = names.display(*member.key.as_bytes());
+            Some(Row::line(format!("{address}  {}", line.display())).indented(1))
+        }));
     }
     rows
-}
-
-/// Escaped OSC 7577 commands for panes in `session`.
-fn resume_rows(
-    organization: Option<&OrgInventory>,
-    session: &SessionInfo,
-    resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
-) -> Vec<Row> {
-    let Some(inventory) = organization else {
-        return Vec::new();
-    };
-    let Some(record) = inventory.session_by_live(session.id) else {
-        return Vec::new();
-    };
-    let names = phux_client::org::KeyNames::of_inventory(inventory);
-    inventory
-        .resources
-        .iter()
-        .filter(|resource| resource.session == record.key)
-        .filter_map(|resource| {
-            let line = resumes.get(&resource.key.to_string())?;
-            Some(
-                Row::line(format!(
-                    "{}  {}",
-                    names.display(*resource.key.as_bytes()),
-                    line.display()
-                ))
-                .indented(1),
-            )
-        })
-        .collect()
 }
 
 /// The host-grouped listing: a [`LOCAL_HOST_LABEL`] heading over this

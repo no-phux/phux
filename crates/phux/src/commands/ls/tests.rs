@@ -8,6 +8,26 @@ use crate::human::Row;
 use super::lines::detail_cells;
 use super::session_lines;
 
+#[test]
+fn resume_line_follows_only_its_session_with_the_inventory_prefix() {
+    use phux_protocol::wire::frame::SessionLifetime;
+    let mut fixture = phux_client::testkit::OrgFixture::new();
+    let work = fixture.session("work", SessionLifetime::Persistent);
+    let pane = fixture.shell(work);
+    fixture.session("other", SessionLifetime::Persistent);
+    let inventory = fixture.inventory();
+    let address = phux_client::org::KeyNames::of_inventory(&inventory).display(*pane.as_bytes());
+    let line = crate::commands::program_resume::ResumeLine {
+        command: "echo hello".into(),
+        trusted: true,
+        tried: false,
+    };
+    let resumes = [(pane.to_string(), line)].into();
+    let rows = session_lines(&fixture.snapshot(), Some(&inventory), &resumes);
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[4], format!("  {address}  resume: echo hello"));
+}
+
 /// `rows` as compact text for assertions on content rather than layout: a
 /// cell row's cells joined by ` | ` with trailing blanks dropped, a free
 /// line as is. The layout itself is pinned by [`crate::human`]'s tests and
