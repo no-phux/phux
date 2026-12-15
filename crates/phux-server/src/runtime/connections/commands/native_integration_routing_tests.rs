@@ -33,20 +33,25 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio_util::sync::CancellationToken;
 
-fn native_cmd(request: NativeRequest) -> Command {
-    Command::NativeAgent {
-        request: NativeRequestPayload::new(request).expect("valid native request"),
-    }
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn native_cmd(request: NativeRequest) -> TestResult<Command> {
+    Ok(Command::NativeAgent {
+        request: NativeRequestPayload::new(request)?,
+    })
 }
 
-fn alpha_session_key(state: &crate::state::SharedState) -> SessionKey {
+fn alpha_session_key(state: &crate::state::SharedState) -> TestResult<SessionKey> {
     state.with(|s| {
-        crate::org_wire::session_key(
-            s.registry()
-                .session_key(s.sessions().find_by_name("alpha").expect("alpha session"))
-                .expect("alpha session key"),
-        )
-        .expect("wire session key")
+        let session = s
+            .sessions()
+            .find_by_name("alpha")
+            .ok_or("missing alpha session")?;
+        let key = s
+            .registry()
+            .session_key(session)
+            .ok_or("missing alpha session key")?;
+        crate::org_wire::session_key(key).ok_or_else(|| "invalid wire session key".into())
     })
 }
 
@@ -95,11 +100,11 @@ fn open_owner_connection(
     )
 }
 
-fn human_native_requests(agent: &WireResourceId) -> Vec<NativeRequest> {
-    let session = SessionKey::new([0x11; 16]).expect("session key");
-    let operation = OperationId::new([0x22; 16]).expect("operation id");
-    let resource = ResourceKey::new([0x33; 16]).expect("resource key");
-    let authority = AuthorityId::new([0x44; 16]).expect("authority id");
+fn human_native_requests(agent: &WireResourceId) -> TestResult<Vec<NativeRequest>> {
+    let session = SessionKey::new([0x11; 16]).ok_or("invalid session key")?;
+    let operation = OperationId::new([0x22; 16]).ok_or("invalid operation id")?;
+    let resource = ResourceKey::new([0x33; 16]).ok_or("invalid resource key")?;
+    let authority = AuthorityId::new([0x44; 16]).ok_or("invalid authority id")?;
     let question = QuestionRef {
         authority,
         conversation: resource,
@@ -107,9 +112,9 @@ fn human_native_requests(agent: &WireResourceId) -> Vec<NativeRequest> {
         id: "q-1".into(),
         revision: "a".repeat(64),
     };
-    let question_op = QuestionOperationId::new(1).expect("question op");
+    let question_op = QuestionOperationId::new(1).ok_or("invalid question op")?;
 
-    vec![
+    Ok(vec![
         NativeRequest::ListIntegrations {},
         NativeRequest::LaunchIntegration {
             integration: "opencode".into(),
@@ -159,7 +164,7 @@ fn human_native_requests(agent: &WireResourceId) -> Vec<NativeRequest> {
                 intent: NativeIntent::Prompt { text: "hi".into() },
             },
         },
-    ]
+    ])
 }
 
 fn guardian_native_requests(agent: &WireResourceId) -> Vec<NativeRequest> {
@@ -206,17 +211,17 @@ fn guardian_native_requests(agent: &WireResourceId) -> Vec<NativeRequest> {
     ]
 }
 
-fn all_native_requests() -> Vec<NativeRequest> {
+fn all_native_requests() -> TestResult<Vec<NativeRequest>> {
     let agent = WireResourceId::local(7);
-    let mut requests = human_native_requests(&agent);
+    let mut requests = human_native_requests(&agent)?;
     requests.extend(guardian_native_requests(&agent));
-    requests
+    Ok(requests)
 }
 
 #[test]
-fn only_human_async_native_integration_requests_route_detached() {
-    let running = spawn_input_lane(crate::state::SharedState::new()).expect("input lane");
-    for request in all_native_requests() {
+fn only_human_async_native_integration_requests_route_detached() -> TestResult {
+    let running = spawn_input_lane(crate::state::SharedState::new())?;
+    for request in all_native_requests()? {
         // Exhaustive classification so new NativeRequest variants cannot silently drift.
         let expected = match &request {
             NativeRequest::ListIntegrations {} | NativeRequest::LaunchIntegration { .. } => {
@@ -235,15 +240,16 @@ fn only_human_async_native_integration_requests_route_detached() {
             | NativeRequest::Publish { .. }
             | NativeRequest::Close { .. } => Route::Handler,
         };
-        let cmd = native_cmd(request);
+        let cmd = native_cmd(request)?;
         for lane in [None, Some(running.handle())] {
             assert_eq!(route(&cmd, lane.as_ref()), expected, "{cmd:?}");
         }
     }
+    Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn detached_native_integration_requests_cannot_be_held_under_any_valid_scope() {
+async fn detached_native_integration_requests_cannot_be_held_under_any_valid_scope() -> TestResult {
     local(async {
         // Scope grammar restricts `?input` to control selectors only, never sessions or global.
         assert_eq!(
@@ -257,46 +263,42 @@ async fn detached_native_integration_requests_cannot_be_held_under_any_valid_sco
 
         let root = CancellationToken::new();
         let (state, _, _) = alpha_world(owner_policy(), &root);
-        let session = alpha_session_key(&state);
+        let session = alpha_session_key(&state)?;
+        let scopes =
+            TerminalScopeSet::parse_all(&["inventory,create,bind,input@global", "?input@display"])
+                .map_err(|err| format!("valid scoped grant: {err:?}"))?;
+        let grant = ConnectionGrant::scoped(scopes, Some("scoped-human".to_owned()))?;
         let client = state.with_mut(|s| {
             let id = s.clients_mut().new_client_id();
             s.clients_mut()
                 .set_connection_identity(id, owner_identity());
-            let scopes = TerminalScopeSet::parse_all(&[
-                "inventory,create,bind,input@global",
-                "?input@display",
-            ])
-            .expect("valid scoped grant");
-            s.set_connection_grant(
-                id,
-                ConnectionGrant::scoped(scopes, Some("scoped-human".to_owned()))
-                    .expect("scoped grant"),
-            );
+            s.set_connection_grant(id, grant);
             id
         });
 
         for cmd in [
-            native_cmd(NativeRequest::ListIntegrations {}),
+            native_cmd(NativeRequest::ListIntegrations {})?,
             native_cmd(NativeRequest::LaunchIntegration {
                 integration: "opencode".into(),
                 session,
                 cwd: "/".into(),
-            }),
+            })?,
         ] {
             let admission = state.with(|s| crate::policy::authorize_command(s, client, &cmd));
             assert_eq!(admission, Ok(Admission::Run), "{cmd:?}");
         }
         root.cancel();
+        Ok(())
     })
-    .await;
+    .await
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn dispatch_guard_refuses_unauthorized_native_integration_before_detaching() {
+async fn dispatch_guard_refuses_unauthorized_native_integration_before_detaching() -> TestResult {
     local(async {
         let root = CancellationToken::new();
         let (state, _, _) = alpha_world(owner_policy(), &root);
-        let session = alpha_session_key(&state);
+        let session = alpha_session_key(&state)?;
         let entered = Arc::new(AtomicBool::new(false));
         let entered_flag = Arc::clone(&entered);
 
@@ -307,7 +309,7 @@ async fn dispatch_guard_refuses_unauthorized_native_integration_before_detaching
                 "hook must never run for refused viewer",
             ))
         })
-        .await;
+        .await?;
 
         // Viewer attached to alpha: dispatch_guard must refuse LaunchIntegration before detaching.
         let conn = connect_as(&state, &root, owner_identity());
@@ -323,7 +325,7 @@ async fn dispatch_guard_refuses_unauthorized_native_integration_before_detaching
                     integration: "opencode".into(),
                     session,
                     cwd: "/".into(),
-                }),
+                })?,
             )
             .await;
         assert!(
@@ -343,12 +345,13 @@ async fn dispatch_guard_refuses_unauthorized_native_integration_before_detaching
 
         conn.finish().await;
         root.cancel();
+        Ok(())
     })
-    .await;
+    .await
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn detached_native_requests_respect_global_64_task_bound() {
+async fn detached_native_requests_respect_global_64_task_bound() -> TestResult {
     local(async {
         let root = CancellationToken::new();
         let (state, _, _) = alpha_world(owner_policy(), &root);
@@ -356,7 +359,7 @@ async fn detached_native_requests_respect_global_64_task_bound() {
         state.with_mut(|s| {
             s.config_mut().detached_command_slots = Some(Arc::clone(&private_pool));
         });
-        let session = alpha_session_key(&state);
+        let session = alpha_session_key(&state)?;
         let entered = Arc::new(AtomicBool::new(false));
         let entered_flag = Arc::clone(&entered);
 
@@ -366,18 +369,15 @@ async fn detached_native_requests_respect_global_64_task_bound() {
                 integrations: Vec::new(),
             })
         })
-        .await;
+        .await?;
 
         let conn = open_owner_connection(&state, &root, false);
         conn.hello().await;
 
-        let permits = private_pool
-            .clone()
-            .try_acquire_many_owned(64)
-            .expect("acquire all 64 private detached permits");
+        let permits = private_pool.clone().try_acquire_many_owned(64)?;
 
         let list_reply = conn
-            .command(6, native_cmd(NativeRequest::ListIntegrations {}))
+            .command(6, native_cmd(NativeRequest::ListIntegrations {})?)
             .await;
         assert!(
             matches!(
@@ -397,7 +397,7 @@ async fn detached_native_requests_respect_global_64_task_bound() {
                     integration: "opencode".into(),
                     session,
                     cwd: "/".into(),
-                }),
+                })?,
             )
             .await;
         assert!(
@@ -419,7 +419,7 @@ async fn detached_native_requests_respect_global_64_task_bound() {
         let other_conn = open_owner_connection(&other_state, &root, false);
         other_conn.hello().await;
         let other_reply = other_conn
-            .command(8, native_cmd(NativeRequest::ListIntegrations {}))
+            .command(8, native_cmd(NativeRequest::ListIntegrations {})?)
             .await;
         assert!(
             matches!(other_reply, CommandResult::OkWith(CommandValue::Json(_))),
@@ -431,6 +431,7 @@ async fn detached_native_requests_respect_global_64_task_bound() {
         other_conn.finish().await;
         conn.finish().await;
         root.cancel();
+        Ok(())
     })
-    .await;
+    .await
 }

@@ -34,34 +34,36 @@ impl Drop for HookGuard {
     }
 }
 
-async fn acquire_serial() -> OwnedSemaphorePermit {
+async fn acquire_serial() -> Result<OwnedSemaphorePermit, String> {
     let semaphore = SERIAL.get_or_init(|| Arc::new(Semaphore::new(1))).clone();
     tokio::time::timeout(HOOK_ACQUIRE_TIMEOUT, semaphore.acquire_owned())
         .await
-        .expect("timed out waiting for native integration test hook lock")
-        .expect("test hook semaphore stays open")
+        .map_err(|elapsed| {
+            format!("timed out waiting for native integration test hook lock: {elapsed}")
+        })?
+        .map_err(|closed| format!("test hook semaphore closed: {closed}"))
 }
 
 pub(in crate::runtime) async fn override_list(
     hook: impl Fn() -> Result<NativeIntegrationCatalog, CommandResult> + Send + Sync + 'static,
-) -> HookGuard {
-    let permit = acquire_serial().await;
+) -> Result<HookGuard, String> {
+    let permit = acquire_serial().await?;
     *LIST_HOOK
         .get_or_init(|| Mutex::new(None))
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(hook));
-    HookGuard { _permit: permit }
+    Ok(HookGuard { _permit: permit })
 }
 
 pub(in crate::runtime) async fn override_launch(
     hook: impl Fn(&str, &str) -> Result<SpawnNativeAgent, CommandResult> + Send + Sync + 'static,
-) -> HookGuard {
-    let permit = acquire_serial().await;
+) -> Result<HookGuard, String> {
+    let permit = acquire_serial().await?;
     *LAUNCH_HOOK
         .get_or_init(|| Mutex::new(None))
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(hook));
-    HookGuard { _permit: permit }
+    Ok(HookGuard { _permit: permit })
 }
 
 pub(super) fn run_list() -> Option<Result<NativeIntegrationCatalog, CommandResult>> {
