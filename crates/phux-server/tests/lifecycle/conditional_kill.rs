@@ -2,56 +2,16 @@
 //! when its id still names the same incarnation. The other preconditions are
 //! unit-tested in `state::conditional_kill`.
 
-use phux_protocol::ids::{ResourceId, ServerInstance};
-use phux_protocol::wire::frame::{
-    Command, CommandResult, ErrorCode, KillPrecondition, SpawnResource, SpawnResult,
-};
-use phux_server_testkit::{Spawn, command, spawn_resource};
+use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::{CommandResult, ErrorCode};
+use phux_server_testkit::{assert_command_error, kill_if, spawn_bound};
 use tokio::net::UnixStream;
 
 const SESSION: &str = "main";
 
-async fn spawn_bound(stream: &mut UnixStream, request_id: u32) -> (ResourceId, ServerInstance) {
-    let spawn = Spawn {
-        resource: Some(Box::new(SpawnResource::default().with_bind_instance(true))),
-        ..Spawn::command(&["/bin/cat"])
-    };
-    match spawn_resource(stream, request_id, spawn).await {
-        SpawnResult::OkBound { id, instance } => (id, instance),
-        other => panic!("a bind request must be answered bound: {other:?}"),
-    }
-}
-
-async fn kill_if(
-    stream: &mut UnixStream,
-    request_id: u32,
-    pane: &ResourceId,
-    instance: ServerInstance,
-) -> CommandResult {
-    let kill = Command::KillResourceIf {
-        terminal_id: pane.clone(),
-        precondition: KillPrecondition::spawned_and_unattached(instance),
-        operation_id: None,
-    };
-    command(stream, request_id, kill).await
-}
-
 async fn is_alive(stream: &mut UnixStream, request_id: u32, pane: &ResourceId) -> bool {
     let snapshot = crate::common::state(stream, request_id).await;
     crate::common::find(&snapshot, pane).is_some()
-}
-
-fn assert_refused(result: &CommandResult, what: &str) {
-    assert!(
-        matches!(
-            result,
-            CommandResult::Error {
-                code: ErrorCode::PreconditionFailed,
-                ..
-            }
-        ),
-        "{what}: {result:?}"
-    );
 }
 
 /// A cold restart reissues pane ids under a new instance token, so a kill
@@ -66,18 +26,18 @@ fn conditional_kill_refuses_a_reissued_id_after_a_cold_restart() {
         let socket = tmp.path().join("phux.sock");
         let (shutdown, handle) = spawn_server(socket.clone(), Some(SESSION));
         let mut before = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        let (old_pane, old_instance) = spawn_bound(&mut before, 1).await;
+        let (old_pane, old_instance) = spawn_bound(&mut before, 1, None).await;
         drop(before);
         join_after_shutdown(shutdown, handle).await;
 
         let (shutdown, handle) = spawn_server(socket.clone(), Some(SESSION));
         let mut after = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        let (new_pane, new_instance) = spawn_bound(&mut after, 1).await;
+        let (new_pane, new_instance) = spawn_bound(&mut after, 1, None).await;
         assert_eq!(new_pane, old_pane, "a cold start reissues pane ids");
         assert_ne!(new_instance, old_instance, "under a new token");
-        assert_refused(
+        assert_command_error(
             &kill_if(&mut after, 2, &old_pane, old_instance).await,
-            "stale incarnation",
+            ErrorCode::PreconditionFailed,
         );
         assert!(is_alive(&mut after, 3, &new_pane).await);
         assert_eq!(

@@ -1,12 +1,14 @@
 //! Constructors for the frames and commands the suites send most.
 
-use phux_protocol::ids::ResourceId;
+use phux_protocol::ids::{ResourceId, SatelliteHost, ServerInstance};
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::KeyEvent;
-use phux_protocol::wire::frame::{Command, FrameKind, Scope};
+use phux_protocol::wire::frame::{
+    Command, CommandResult, FrameKind, KillPrecondition, Scope, SpawnResource, SpawnResult,
+};
 use tokio::net::UnixStream;
 
-use crate::send_frame;
+use crate::{Spawn, command, send_frame, spawn_resource};
 
 /// Send `COMMAND { request_id, command }` without awaiting its reply.
 pub async fn send_command(stream: &mut UnixStream, request_id: u32, command: Command) {
@@ -29,6 +31,38 @@ pub const fn get_screen(terminal_id: ResourceId) -> Command {
         cells: false,
         format: 0,
     }
+}
+
+/// Spawn a bound `/bin/cat`, through the hub to `satellite` or locally.
+pub async fn spawn_bound(
+    stream: &mut UnixStream,
+    request_id: u32,
+    satellite: Option<&str>,
+) -> (ResourceId, ServerInstance) {
+    let spawn = Spawn {
+        satellite: satellite.map(SatelliteHost::new),
+        resource: Some(Box::new(SpawnResource::default().with_bind_instance(true))),
+        ..Spawn::command(&["/bin/cat"])
+    };
+    match spawn_resource(stream, request_id, spawn).await {
+        SpawnResult::OkBound { id, instance } => (id, instance),
+        other => panic!("a bind request must be answered bound: {other:?}"),
+    }
+}
+
+/// Ask the spawning instance to kill a pane only while it remains unattached.
+pub async fn kill_if(
+    stream: &mut UnixStream,
+    request_id: u32,
+    pane: &ResourceId,
+    instance: ServerInstance,
+) -> CommandResult {
+    let kill = Command::KillResourceIf {
+        terminal_id: pane.clone(),
+        precondition: KillPrecondition::spawned_and_unattached(instance),
+        operation_id: None,
+    };
+    command(stream, request_id, kill).await
 }
 
 /// `KILL_RESOURCE` of `terminal_id` with no operation id.

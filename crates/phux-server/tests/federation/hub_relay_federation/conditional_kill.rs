@@ -7,39 +7,7 @@
 use super::*;
 use phux_protocol::ids::ServerInstance;
 use phux_protocol::wire::frame::{KillConditions, KillPrecondition};
-use phux_server_testkit::command;
-
-/// Spawn a bound `/bin/cat`, through the hub to `satellite` or locally.
-async fn spawn_bound(
-    stream: &mut UnixStream,
-    request_id: u32,
-    satellite: Option<&str>,
-) -> (ResourceId, ServerInstance) {
-    let spawn = Spawn {
-        satellite: satellite.map(SatelliteHost::new),
-        resource: Some(Box::new(SpawnResource::default().with_bind_instance(true))),
-        ..Spawn::command(&["/bin/cat"])
-    };
-    let result = spawn_resource(stream, request_id, spawn).await;
-    let SpawnResult::OkBound { id, instance } = result else {
-        panic!("a bind request must be answered bound: {result:?}");
-    };
-    (id, instance)
-}
-
-async fn kill_if(
-    stream: &mut UnixStream,
-    request_id: u32,
-    pane: &ResourceId,
-    instance: ServerInstance,
-) -> CommandResult {
-    let kill = Command::KillResourceIf {
-        terminal_id: pane.clone(),
-        precondition: KillPrecondition::spawned_and_unattached(instance),
-        operation_id: None,
-    };
-    command(stream, request_id, kill).await
-}
+use phux_server_testkit::{command, kill_if, spawn_bound};
 
 /// The `PRECONDITION_FAILED` refusal's message.
 fn refusal_message(result: CommandResult) -> String {
