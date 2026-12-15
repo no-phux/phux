@@ -41,6 +41,16 @@ impl Host for Fake {
             .unwrap_or_else(|| Answer::none("cancelled"))
     }
 
+    fn listen(&self, _: &crate::Listen, events: crate::EventSink) -> Result<(), ApiError> {
+        assert!(events.send(crate::HostEvent {
+            name: "block_closed".into(),
+            session_id: None,
+            block_id: Some("block:7".into()),
+            fields: Args::new(),
+        }));
+        Ok(())
+    }
+
     fn log(&self, level: Level, message: &str) {
         self.logs
             .borrow_mut()
@@ -365,6 +375,23 @@ return 'caught'
 ",
     );
     assert_eq!(end.result, json!("caught"), "{:?}", end.error);
+}
+
+#[test]
+fn callback_failures_name_the_hook_and_allow_later_handlers() {
+    let (end, fake) = script(
+        r"
+rex.after(0, function() error('tick', 0) end)
+rex.on('block_closed', function() error('closed', 0) end)
+rex.on('block_closed', function(ctx) rex.stop(ctx.block_id == 'block:7' and 7 or 1) end)
+rex.after(1, function() rex.stop(2) end)
+",
+    );
+    assert_eq!(end.code, 7);
+    assert_eq!(
+        *fake.logs.borrow(),
+        ["error timer: tick", "error block_closed: closed"]
+    );
 }
 
 #[test]

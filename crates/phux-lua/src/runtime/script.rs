@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{Function, RegistryKey, Value as LuaValue};
+use mlua::{Function, Value as LuaValue};
 use serde_json::Value;
 
 use super::{Inbox, Runtime, ScriptEnd};
@@ -83,13 +83,14 @@ impl Runtime {
             if end.is_some_and(|end| Instant::now() >= end) {
                 return 0;
             }
-            if self.state.handlers.borrow().is_empty() && self.state.timers.borrow().is_empty() {
-                return 0;
-            }
             if let Some(code) = self.run_due_timers() {
                 return code;
             }
-            let wake = [self.next_timer(), end].into_iter().flatten().min();
+            let next = self.next_timer();
+            if next.is_none() && self.state.handlers.borrow().is_empty() {
+                return 0;
+            }
+            let wake = [next, end].into_iter().flatten().min();
             match self.next_message(wake) {
                 Some(Inbox::Event(event)) => {
                     if self.ends_listening(&event) {
@@ -148,37 +149,26 @@ impl Runtime {
 
     fn run_due_timers(&self) -> Option<i32> {
         let now = Instant::now();
-        let due: Vec<(u64, Rc<RegistryKey>)> = {
-            let mut timers = self.state.timers.borrow_mut();
-            let fired: Vec<_> = timers
-                .iter()
-                .filter(|t| t.due <= now)
-                .map(|t| (t.id, Rc::clone(&t.func)))
-                .collect();
-            for timer in timers.iter_mut().filter(|t| t.due <= now) {
-                if let Some(every) = timer.every {
-                    // Missed ticks are dropped: the next one is a period from now.
-                    timer.due = now + every;
-                }
+        let mut due = Vec::new();
+        self.state.timers.borrow_mut().retain_mut(|timer| {
+            if timer.due > now {
+                return true;
             }
-            timers.retain(|t| t.every.is_some() || t.due > now);
-            fired
-        };
-        for (_, key) in due {
-            let Ok(func) = self.lua.registry_value::<Function>(&key) else {
-                continue;
+            due.push(Rc::clone(&timer.func));
+            let Some(every) = timer.every else {
+                return false;
             };
+            // Drop missed ticks.
+            timer.due = now + every;
+            true
+        });
+        due.into_iter().find_map(|key| {
+            let func = self.lua.registry_value(&key).ok()?;
             let mut scope = Scope::new(Origin::Timer);
             scope.session_id.clone_from(&self.state.options.session_id);
             scope.block_id.clone_from(&self.state.options.block_id);
-            if let Some(code) = self.call_handler(&func, scope, None) {
-                return Some(code);
-            }
-            if let Some(code) = self.state.stop.get() {
-                return Some(code);
-            }
-        }
-        None
+            self.call_handler(&func, scope, None)
+        })
     }
 
     fn dispatch(&self, event: &HostEvent) -> Option<i32> {
@@ -190,37 +180,40 @@ impl Runtime {
             .filter(|h| h.event == event.name)
             .filter_map(|h| self.lua.registry_value(&h.func).ok())
             .collect();
-        for func in matching {
+        matching.iter().find_map(|func| {
             let mut scope = Scope::new(Origin::Event);
             scope.session_id.clone_from(&event.session_id);
             scope.block_id.clone_from(&event.block_id);
-            let ev = json::to_lua(&self.lua, &Value::Object(event.fields.clone()));
-            let code = self.call_handler(&func, scope, ev.ok());
-            if code.is_some() || self.state.stop.get().is_some() {
-                return code.or_else(|| self.state.stop.get());
-            }
-        }
-        None
+            self.call_handler(func, scope, Some(event))
+        })
     }
 
     /// Calls a timer or handler; reports a failure and returns an exit code
     /// when the script must stop.
-    fn call_handler(&self, func: &Function, scope: Scope, ev: Option<LuaValue>) -> Option<i32> {
-        let ctx = crate::api::ctx_table(&self.lua, &scope).ok()?;
+    fn call_handler(
+        &self,
+        func: &Function,
+        scope: Scope,
+        event: Option<&HostEvent>,
+    ) -> Option<i32> {
+        let ctx = crate::api::ctx_table(&self.lua, &scope);
         self.push_frame(scope, None, false);
-        let result = match ev {
-            Some(ev) => func.call::<()>((ctx, ev)),
+        let result = ctx.and_then(|ctx| match event {
+            Some(event) => {
+                let ev = json::to_lua(&self.lua, &Value::Object(event.fields.clone()))?;
+                func.call::<()>((ctx, ev))
+            }
             None => func.call::<()>(ctx),
-        };
+        });
         self.pop_frame();
         if let Some(code) = self.state.stop.get() {
             return Some(code);
         }
         if let Err(e) = result {
-            self.state.host.log(Level::Error, &self.state.describe(&e));
-            if self.state.options.fail_fast {
-                return Some(1);
-            }
+            let hook = event.map_or("timer", |ev| ev.name.as_str());
+            let message = format!("{hook}: {}", self.state.describe(&e));
+            self.state.host.log(Level::Error, &message);
+            return self.state.options.fail_fast.then_some(1);
         }
         None
     }
