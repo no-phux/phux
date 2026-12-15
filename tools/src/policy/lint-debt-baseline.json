@@ -80,7 +80,7 @@
     "expect": 0
   },
   "phux-lua": {
-    "allow": 15,
+    "allow": 14,
     "unwrap": 48,
     "expect": 6
   },
@@ -167,6 +167,6 @@
   "phux": {
     "allow": 64,
     "unwrap": 953,
-    "expect": 784
+    "expect": 782
   }
 }

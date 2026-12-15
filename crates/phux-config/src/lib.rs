@@ -130,8 +130,20 @@ pub fn parse_str(input: &str, path: &Path) -> Result<Config, ConfigError> {
 /// [`ConfigError::LayerRead`], [`ConfigError::LayerCycle`], or
 /// [`ConfigError::Layer`] for layer-resolution failures.
 pub fn parse_with_defaults(user_input: &str, path: &Path) -> Result<Config, ConfigError> {
-    let settled = settled(layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?);
-    settled.into_config(user_input, path)
+    parse_with_provenance(user_input, path).map(|(config, _)| config)
+}
+
+/// Parse the config and attribute its keys from the same read of each layer.
+///
+/// # Errors
+///
+/// As [`parse_with_defaults`].
+pub fn parse_with_provenance(
+    user_input: &str,
+    path: &Path,
+) -> Result<(Config, ConfigProvenance), ConfigError> {
+    let layers = layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?;
+    parse_layers(layers, user_input, path)
 }
 
 /// Deserialize an already-merged layer table into a [`Config`].
@@ -181,8 +193,9 @@ pub fn merged_config_with_provenance(
     user_input: &str,
     path: &Path,
 ) -> Result<(toml::Table, ConfigProvenance), ConfigError> {
-    let settled = settled(layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?);
-    Ok((settled.merged, settled.provenance))
+    let (mut merged, mut provenance) = layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?;
+    keybind::settle_bindings(&mut merged, &mut provenance);
+    Ok((merged, provenance))
 }
 
 /// [`parse_with_defaults`] that also caps each `extends` file.
@@ -198,42 +211,26 @@ pub fn parse_with_defaults_file_cap(
     path: &Path,
     max_file_bytes: u64,
 ) -> Result<Config, ConfigError> {
-    let settled = settled(layer::merged_with_budget(
+    let layers = layer::merged_with_budget(
         DEFAULT_CONFIG_TOML,
         user_input,
         path,
         None,
         Some(max_file_bytes),
-    )?);
-    settled.into_config(user_input, path)
+    )?;
+    parse_layers(layers, user_input, path).map(|(config, _)| config)
 }
 
-/// A merged layer stack with its binding tables settled.
-struct Settled {
-    merged: toml::Table,
-    provenance: ConfigProvenance,
-    /// The prefix-table keys `"none"` removed, for
-    /// [`KeybindingsCfg::unbound`].
-    unbound: std::collections::BTreeSet<Vec<keybind::KeyChord>>,
-}
-
-impl Settled {
-    /// Deserialize the stack, carrying the unbound keys into the config.
-    fn into_config(self, user_input: &str, path: &Path) -> Result<Config, ConfigError> {
-        let mut config = deserialize_merged(self.merged, user_input, path)?;
-        config.keybindings.unbound = self.unbound;
-        Ok(config)
-    }
-}
-
-/// Apply [`keybind::settle_bindings`] to a freshly merged stack.
-fn settled((mut merged, mut provenance): (toml::Table, ConfigProvenance)) -> Settled {
+/// Keep the unbound keys so a plugin cannot rebind a key the user removed.
+fn parse_layers(
+    (mut merged, mut provenance): (toml::Table, ConfigProvenance),
+    user_input: &str,
+    path: &Path,
+) -> Result<(Config, ConfigProvenance), ConfigError> {
     let unbound = keybind::settle_bindings(&mut merged, &mut provenance);
-    Settled {
-        merged,
-        provenance,
-        unbound,
-    }
+    let mut config = deserialize_merged(merged, user_input, path)?;
+    config.keybindings.unbound = unbound;
+    Ok((config, provenance))
 }
 
 #[cfg(test)]

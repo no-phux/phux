@@ -98,11 +98,7 @@ pub(super) fn run_config_keys(filter: Option<&str>, json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let loaded = phux_config::parse_with_defaults(&user_input, &path).and_then(|cfg| {
-        phux_config::merged_config_with_provenance(&user_input, &path)
-            .map(|(_, provenance)| (cfg, provenance))
-    });
-    let (cfg, provenance) = match loaded {
+    let (cfg, provenance) = match phux_config::parse_with_provenance(&user_input, &path) {
         Ok(loaded) => loaded,
         Err(err) => {
             error!("{err}");
@@ -302,9 +298,7 @@ mod tests {
 
     fn rows_for(user: &str) -> Vec<Row> {
         let path = std::path::Path::new("/tmp/phux-keys-test/config.toml");
-        let cfg = phux_config::parse_with_defaults(user, path).expect("parses");
-        let (_, provenance) =
-            phux_config::merged_config_with_provenance(user, path).expect("merges");
+        let (cfg, provenance) = phux_config::parse_with_provenance(user, path).expect("parses");
         rows(
             &cfg.keybindings,
             &provenance,
@@ -405,9 +399,7 @@ mod tests {
     /// `run_config_keys` merges enabled manifests.
     fn rows_with_plugin_key(user: &str, keys: &str) -> Vec<Row> {
         let path = std::path::Path::new("/tmp/phux-keys-test/config.toml");
-        let cfg = phux_config::parse_with_defaults(user, path).expect("parses");
-        let (_, provenance) =
-            phux_config::merged_config_with_provenance(user, path).expect("merges");
+        let (cfg, provenance) = phux_config::parse_with_provenance(user, path).expect("parses");
         let mut keybindings = cfg.keybindings;
         plugin_actions::merge_plugin_bindings(
             &mut keybindings,
