@@ -31,6 +31,7 @@ pub(in crate::runtime) fn install_hub_table(
             info!(satellite = %host, target = %entry.target, "hub satellite registered");
         }
         state.with_mut(|s| s.federation_mut().set_table(table.clone()));
+        crate::hub::publish_hub(state);
     }
     Ok(table)
 }

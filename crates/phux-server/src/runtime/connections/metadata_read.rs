@@ -107,4 +107,5 @@ fn is_server_owned_key(key: &str) -> bool {
         || key == phux_protocol::wire::frame::RESTORE_PLAN_KEY
         || key.starts_with(APPROVAL_KEY_PREFIX)
         || key == phux_config::KeepAwake::STATUS_KEY
+        || key == crate::hub::HUB_STATUS_KEY
 }

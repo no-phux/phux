@@ -66,3 +66,31 @@ fn sigterm_unlinks_the_socket_instead_of_leaving_a_stale_entry() {
         socket.display()
     );
 }
+
+/// SIGHUP is a config reload, not an exit: the default disposition killed the
+/// server and every pane process with it.
+#[test]
+fn sighup_reloads_instead_of_killing_the_server() {
+    let (dir, socket) = LiveServer::cold();
+
+    let out = phux_on(&socket, &["new", "--session", "hup", "--json"]);
+    assert!(
+        out.status.success(),
+        "phux new must start a server.\nstderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(common::wait_until_accepting(&socket), "server must be up");
+    let mut server = LiveServer::guard(dir, socket.clone());
+    let pid = server.pid();
+
+    common::signal(pid, libc::SIGHUP).expect("SIGHUP test server");
+    std::thread::sleep(Duration::from_millis(500));
+
+    let listed = phux_on(&socket, &["ls", "--json"]);
+    assert!(
+        listed.status.success(),
+        "server must survive SIGHUP.\nstderr: {}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    assert_eq!(server.pid(), pid, "SIGHUP must not replace the server");
+}

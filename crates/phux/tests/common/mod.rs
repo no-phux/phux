@@ -275,10 +275,10 @@ pub fn process_exists(pid: u32) -> bool {
     result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-fn signal(pid: u32, signal: libc::c_int) -> Result<(), String> {
+pub fn signal(pid: u32, signal: libc::c_int) -> Result<(), String> {
     let pid = i32::try_from(pid).map_err(|err| format!("invalid server pid {pid}: {err}"))?;
     // SAFETY: the PID was obtained from this test's server over its private
-    // socket, and signal is one of SIGTERM/SIGKILL.
+    // socket, and signal is one of SIGTERM/SIGKILL/SIGHUP.
     let result = unsafe { libc::kill(pid, signal) };
     let error = std::io::Error::last_os_error();
     if result == 0 || error.raw_os_error() == Some(libc::ESRCH) {

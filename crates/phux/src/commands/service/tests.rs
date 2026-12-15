@@ -1,3 +1,4 @@
+use super::installed::inherit_unit_tls;
 use super::policy::ensure_paired_policy;
 use super::reconcile::tests::{LEGACY_PLIST, LEGACY_UNIT, patched};
 use super::unit::tests::plan;
@@ -484,6 +485,39 @@ fn only_the_unit_that_owns_this_socket_completes_an_adoption() {
         assert!(
             !unit_supervises(manager, &body, &overridden),
             "{manager:?}: a default-socket unit must not claim an overridden socket"
+        );
+    }
+}
+
+/// A reinstall without `PHUX_WS_TLS_*` in its environment keeps the installed
+/// unit's pair (phux-x1vce); an operator-supplied half still wins outright.
+#[test]
+fn reinstall_keeps_the_installed_tls_pair() {
+    let mut installed = plan();
+    installed.cert = Some(PathBuf::from("/etc/phux/leaf.pem"));
+    installed.key = Some(PathBuf::from("/etc/phux/leaf.key"));
+    for manager in [Manager::Launchd, Manager::Systemd] {
+        let body = render_unit(manager, &installed);
+
+        let kept = inherit_unit_tls(plan(), manager, &body);
+        assert_eq!(kept.cert, installed.cert, "{manager:?}");
+        assert_eq!(kept.key, installed.key, "{manager:?}");
+
+        let mut explicit = plan();
+        explicit.cert = Some(PathBuf::from("/new/leaf.pem"));
+        let explicit = inherit_unit_tls(explicit, manager, &body);
+        assert_eq!(
+            explicit.cert,
+            Some(PathBuf::from("/new/leaf.pem")),
+            "{manager:?}"
+        );
+        assert_eq!(explicit.key, None, "{manager:?}: never mix halves");
+
+        let bare = render_unit(manager, &plan());
+        assert_eq!(
+            inherit_unit_tls(plan(), manager, &bare).cert,
+            None,
+            "{manager:?}"
         );
     }
 }
