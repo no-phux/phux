@@ -84,7 +84,7 @@ pub(crate) async fn absent_phone(url: &str, key: &str) -> (SpawnedServer, Resour
 
 #[test]
 fn a_screen_detected_block_pushes_an_absent_phone() {
-    crate::agent_detect::shorten_detector_timers();
+    let _env = crate::agent_detect::shorten_detector_timers();
     let (url, posted) = gateway();
     run_local(async move {
         let (server, terminal) = absent_phone(&url, "phux.push/v1/phone").await;

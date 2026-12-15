@@ -36,9 +36,8 @@ fn refused(result: &CommandResult, needle: &str) {
 #[test]
 fn perf_control_writes_a_trace_and_switches_heap_accounting() {
     let state = TempDir::new().unwrap();
-    // SAFETY: nextest runs each test in its own process, and this runs before
-    // any server thread exists; the trace must land in scratch state.
-    unsafe { std::env::set_var("XDG_STATE_HOME", state.path()) };
+    // The trace must land in scratch state.
+    let _env = phux_server_testkit::EnvGuard::lock().set("XDG_STATE_HOME", state.path());
     run_local(async {
         let cmd = phux_server::LaunchCommand::new("/bin/sh");
         let server = SpawnedServer::seeded("perf-control", cmd);

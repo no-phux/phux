@@ -56,10 +56,9 @@ fn stalled_disk_upload_does_not_block_a_new_connection() {
         let gate = tmp.path().join("upload-hold");
         std::fs::create_dir(&gate).unwrap();
         let upload_root = tmp.path().join("uploads");
-        // SAFETY: nextest runs this test in its own process on a
-        // current-thread runtime, and the server that reads this variable
-        // has not started yet, so nothing reads the environment concurrently.
-        unsafe { std::env::set_var("PHUX_TEST_UPLOAD_HOLD", &gate) };
+        // Every upload reads this, so it is set only while `BULK_TEST_LOCK`
+        // keeps the other upload tests out, and restored after `stop` below.
+        let _env = phux_server_testkit::EnvGuard::lock().set("PHUX_TEST_UPLOAD_HOLD", &gate);
 
         let (server, mut stream, terminal_id) = cat_server(tmp, |cfg| {
             cfg.env.upload_dir = Some(upload_root);
@@ -89,8 +88,5 @@ fn stalled_disk_upload_does_not_block_a_new_connection() {
 
         drop(stream);
         server.stop().await;
-        // SAFETY: `stop` joined the server, so its worker threads no longer
-        // read the environment; see the `set_var` above.
-        unsafe { std::env::remove_var("PHUX_TEST_UPLOAD_HOLD") };
     });
 }
