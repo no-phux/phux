@@ -1,9 +1,9 @@
 use super::{
     CellColor, CellInfo, CellIteration, CellIterator, CellSemanticContent, CellStyle, CellWide,
-    CursorState, GRAPHEME_INLINE, GhosttyTerminal, GridRef, Point, PointCoordinate, RenderWalk,
-    RowIteration, SCHEMA_VERSION, SCROLLBACK_ALL, ScreenState, ScrollbackWindow, SemanticContent,
-    SnapshotSynthesizer, SoftWrap, SynthesisError, TRUNCATED_ROW_WINDOW, ViewportProjection,
-    grid_dims, viewport_row_is_wrapped, walk_viewport_rows,
+    CursorState, Extras, Formatter, GhosttyTerminal, Point, PointCoordinate, RenderWalk,
+    RowIteration, SCHEMA_VERSION, SCROLLBACK_ALL, ScreenState, ScrollbackWindow, Selection,
+    SemanticContent, SnapshotSynthesizer, SoftWrap, SynthesisError, TRUNCATED_ROW_WINDOW,
+    ViewportProjection, grid_dims, viewport_row_is_wrapped, walk_viewport_rows,
 };
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
@@ -145,19 +145,17 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         let cols = terminal.cols()?;
         let start = history_window_start(total, want);
 
-        let mut out: Vec<String> = Vec::with_capacity(total - start);
         let mut wrapped: Vec<u32> = Vec::new();
-        for y in start..total {
+        for (index, y) in (start..total).enumerate() {
             // `total` came from a C count; clamp rather than truncate.
             let y = u32::try_from(y).unwrap_or(u32::MAX);
             // Wrap indices are into the returned window, not into history.
             if cols > 0 && history_row_is_wrapped(terminal, y)? {
-                wrapped.push(u32::try_from(out.len()).unwrap_or(u32::MAX));
+                wrapped.push(u32::try_from(index).unwrap_or(u32::MAX));
             }
-            out.push(history_row_text(terminal, cols, y)?);
         }
         Ok(ScrollbackWindow {
-            lines: out,
+            lines: history_text(terminal, cols, start, total)?,
             wrapped,
             truncated: start > 0,
         })
@@ -236,40 +234,35 @@ fn history_row_is_wrapped(
     Ok(terminal.grid_ref(head)?.row()?.is_wrapped()?)
 }
 
-/// Read one history row into right-trimmed plain text, skipping wide-cell
-/// tails (their base glyph already claimed both columns).
-fn history_row_text(
+/// Format physical rows in batches to bound scratch space on long histories.
+fn history_text(
     terminal: &GhosttyTerminal<'_, '_>,
     cols: u16,
-    y: u32,
-) -> Result<String, SynthesisError> {
-    let mut buf = String::with_capacity(usize::from(cols));
-    for x in 0..cols {
-        let point = Point::History(PointCoordinate { x, y });
-        let grid_ref = terminal.grid_ref(point)?;
-        if matches!(grid_ref.cell()?.wide()?, CellWide::SpacerTail) {
-            continue;
-        }
-        append_history_grapheme(&mut buf, &grid_ref)?;
+    start: usize,
+    total: usize,
+) -> Result<Vec<String>, SynthesisError> {
+    const BATCH: usize = 128;
+    let at = |x, y| {
+        terminal.grid_ref(Point::History(PointCoordinate {
+            x,
+            y: u32::try_from(y).unwrap_or(u32::MAX),
+        }))
+    };
+    let mut lines = Vec::with_capacity(total - start);
+    for first in (start..total).step_by(BATCH) {
+        let end = first.saturating_add(BATCH).min(total);
+        let selection = Selection::new(at(0, first)?, at(cols.saturating_sub(1), end - 1)?, false);
+        let mut formatter = Formatter::new_with_selection(terminal, &selection)?;
+        // Default plain, unjoined rows. Trim in Rust: the formatter can
+        // discard clusters based on a space.
+        formatter.set_trim(false)?.set_extras(Extras::NONE)?;
+        let bytes = formatter.format_alloc(None)?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| SynthesisError::Buffer)?;
+        lines.extend(text.split('\n').map(|line| line.trim_end().to_owned()));
+        // Plain output omits trailing blank rows even with trimming disabled.
+        lines.resize_with(end - start, String::new);
     }
-    Ok(buf.trim_end().to_owned())
-}
-
-/// Append a history cell's grapheme cluster (a space for a blank cell),
-/// retrying on the heap for clusters deeper than the inline buffer.
-fn append_history_grapheme(buf: &mut String, grid_ref: &GridRef<'_>) -> Result<(), SynthesisError> {
-    let mut inline = [char::from(0u8); GRAPHEME_INLINE];
-    match grid_ref.graphemes(&mut inline) {
-        Ok(0) => buf.push(' '),
-        Ok(n) => buf.extend(&inline[..n]),
-        Err(libghostty_vt::Error::OutOfSpace { required }) => {
-            let mut heap = vec![char::from(0u8); required];
-            let n = grid_ref.graphemes(&mut heap)?;
-            buf.extend(&heap[..n]);
-        }
-        Err(err) => return Err(err.into()),
-    }
-    Ok(())
+    Ok(lines)
 }
 
 /// Project a viewport cell into a [`CellInfo`], or `None` for a plain cell

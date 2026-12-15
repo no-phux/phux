@@ -167,6 +167,23 @@ fn screen_state_with_scrollback_windows_history() {
     assert!(plain.scrollback.is_empty());
 }
 
+#[test]
+fn history_preserves_blank_batch_tails_and_space_based_clusters() {
+    let mut t = fresh(20, 2);
+    t.set_scrollback_max_lines(Some(500)).expect("history");
+    let mut rows = vec![""; 132];
+    rows[0] = "older";
+    rows[1] = "  \u{200d}界";
+    rows[129] = "e\u{301} end";
+    t.vt_write(format!("{}\r\nlive\r\nend", rows.join("\r\n")).as_bytes());
+    let state = SnapshotSynthesizer::new()
+        .expect("synth")
+        .screen_state_with_scrollback(&t, 1, Some(131), false)
+        .expect("projection");
+    assert_eq!(state.scrollback, rows[1..]);
+    assert!(state.truncated);
+}
+
 /// A long line soft-wraps; unwrapping joins it back into the written
 /// text, which no single painted row contains.
 #[test]
