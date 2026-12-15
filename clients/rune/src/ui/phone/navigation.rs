@@ -221,7 +221,6 @@ fn note(words: impl Into<String>, p: &Look) -> El {
 
 fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
-    let ink = p.roles.text.text.paint();
     let search = search(phone, p);
     let query = phone.query.text.trim();
     let inventory = session_list(desk, p).key("phone-session-inventory");
@@ -235,26 +234,24 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .child(connections(desk, p))
     });
     let list = col().w_full().gap(grid::block_gap(p));
-    // At accessibility sizes the host and folder can fill the viewport.
-    // Lead with the work, then keep the launch context beside creation.
     let large_text = p.large_text();
     let starter = crate::features::starter(desk);
-    let actions = crate::features::session_actions(desk, p)
-        .filter(|_| !phone.query.focused || !query.is_empty());
+    // A paired dock owns its launch feedback. Search keeps actions with
+    // the results; at large text lead with the inventory before Connections.
     let list = if !query.is_empty() {
-        list.children(actions)
+        list.children(crate::features::session_actions(desk, p))
             .child(inventory)
             .children(destinations)
-    } else if large_text && starter.is_some() {
-        list.child(inventory)
-            .children(destinations)
-            .children(actions)
-    } else {
+    } else if starter.is_none() && !phone.query.focused {
         list.children(destinations)
-            .children(actions)
+            .children(crate::features::session_actions(desk, p))
             .child(inventory)
+    } else if large_text {
+        list.child(inventory).children(destinations)
+    } else {
+        list.children(destinations).child(inventory)
     };
-    let footer = dock::footer(desk, query, starter, ink, p);
+    let footer = dock::footer(desk, query, starter, p);
     let margin = grid::margin();
     // The scroller spans the page and its content keeps the margin, so a
     // keyboard ring around a card-wide row is never cut by the viewport.

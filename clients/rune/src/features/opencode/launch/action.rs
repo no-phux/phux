@@ -90,7 +90,7 @@ pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
     }
     let actions = rune::col().w_full().gap(t.space.s2);
     let actions = if desk.phone.is_some() {
-        actions
+        actions.items_center()
     } else {
         actions.px(t.space.s2)
     };
@@ -135,14 +135,13 @@ fn status_el(desk: &Desk, t: &Tokens) -> El {
     let line = rune::text(words)
         .key("opencode-launch-status")
         .role("status")
-        .w_full()
         .font(font)
         .color(t.roles.text.dim.paint());
     // A long unbroken leaf must still break on a phone; desktop keeps one line.
     let line = if phone {
         line.wrap_anywhere()
     } else {
-        line.truncate()
+        line.w_full().truncate()
     };
     if let Some(full) = full {
         line.description(full)

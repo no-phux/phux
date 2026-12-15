@@ -17,9 +17,6 @@ struct Dock {
     label: String,
     /// The words on the capsule.
     title: &'static str,
-    icon: &'static rune::Icon,
-    /// The SF Symbol the native glass control draws.
-    symbol: &'static str,
     enabled: bool,
 }
 
@@ -29,7 +26,6 @@ pub(super) fn footer(
     desk: &Desk,
     name: &str,
     starter: Option<crate::features::Starter>,
-    ink: Color,
     p: &Look,
 ) -> El {
     let large_text = p.large_text();
@@ -44,12 +40,10 @@ pub(super) fn footer(
         key: "phone-session-new",
         label,
         title,
-        icon: &icons::PLUS,
-        symbol: "plus",
         // Nothing can run it until a connection can.
         enabled: desk.connection.client.is_some(),
     };
-    let terminal = capsule(desk, &dock, ink, large_text, p, |d, _| {
+    let terminal = capsule(desk, &dock, p, |d, _| {
         d.phone_create_session();
     });
     let Some(starter) = starter else {
@@ -60,27 +54,47 @@ pub(super) fn footer(
         label: starter.label.to_owned(),
         title: starter.title,
         enabled: starter.enabled,
-        ..dock
     };
-    let agent = capsule(desk, &other, ink, large_text, p, move |d, _| {
+    let agent = capsule(desk, &other, p, move |d, _| {
         (starter.start)(d);
     });
     let pair = if large_text { rune::col() } else { row() };
-    pair.w_full()
-        .center()
+    let context = rune::col()
+        .w_full()
+        .children(crate::features::session_actions(desk, p));
+    // An unusually long folder must not push the buttons off a small phone.
+    let context = if large_text {
+        context
+    } else {
+        context
+            .key("phone-session-context")
+            .max_h(p.phone.caption.line_px() * 3.0)
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
+    };
+    rune::col()
+        .w_full()
+        .items_center()
         .gap(p.space.s2)
-        .child(terminal)
-        .child(agent)
+        .child(context)
+        .child(
+            pair.center()
+                .gap(p.space.s2)
+                .child(terminal)
+                .child(agent)
+                .w_full(),
+        )
 }
 
 fn capsule(
     desk: &Desk,
     dock: &Dock,
-    ink: Color,
-    large_text: bool,
     p: &Look,
     action: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
 ) -> El {
+    let ink = p.roles.text.text.paint();
+    let large_text = p.large_text();
     // A disabled action's words take the faint ink as well as being inert.
     let words = if dock.enabled {
         ink
@@ -96,7 +110,7 @@ fn capsule(
         let control = Control {
             title: Some(dock.title.to_owned()),
             enabled: dock.enabled,
-            ..Control::glass(dock.key, &dock.label, dock.symbol, p.dark(), ink)
+            ..Control::glass(dock.key, &dock.label, "plus", p.dark(), ink)
         };
         // Measure the label without painting it or covering the native hit box.
         phone::hosted(
@@ -131,7 +145,11 @@ fn content(dock: &Dock, ink: Color, p: &Look) -> El {
         .shrink()
         .gap(p.space.s2)
         .center()
-        .child(rune::icon(dock.icon, p.icon.grid).color(ink).a11y_hidden())
+        .child(
+            rune::icon(&icons::PLUS, p.icon.grid)
+                .color(ink)
+                .a11y_hidden(),
+        )
         .child(
             text(dock.title)
                 .key(format!("{}-label", dock.key))

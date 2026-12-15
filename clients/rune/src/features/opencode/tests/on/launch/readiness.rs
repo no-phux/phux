@@ -379,6 +379,12 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     );
     let button = crate::ui::element(&rt, "opencode-new-session");
     assert!(button.rect[3] >= 44.0, "{button:?}");
+    let list = crate::ui::element(&rt, "phone-session-list");
+    assert!(list.rect[1] + list.rect[3] <= status.rect[1], "{status:?}");
+    assert!(
+        status.rect[1] + status.rect[3] <= button.rect[1],
+        "{button:?}"
+    );
     let label_h = (rt.elements().into_iter())
         .find(|element| element.text.as_deref() == Some("OpenCode"))
         .and_then(|element| element.text_size)
