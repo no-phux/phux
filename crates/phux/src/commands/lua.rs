@@ -13,6 +13,7 @@ use phux_lua::{ApiError, Args, Host, Kind, Level, Options, Origin, Runtime, Scop
 use serde_json::{Value, json};
 
 use crate::commands::{LuaAction, LuaArgs};
+use crate::human::Table;
 
 mod plugin_script;
 mod types;
@@ -31,9 +32,9 @@ pub(crate) const fn socketless(action: &LuaAction) -> Option<&'static str> {
 /// Dispatch `phux lua <action>`.
 pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
     match args.action {
-        LuaAction::Check { config, json } => check(config, json),
-        LuaAction::Actions { config, json } => actions(config, json),
-        LuaAction::Keymap { config, json } => keymap(config, json),
+        LuaAction::Check { config, json } => inspect(config, json, None),
+        LuaAction::Actions { config, json } => inspect(config, json, Some(actions)),
+        LuaAction::Keymap { config, json } => inspect(config, json, Some(keymap)),
         LuaAction::Types { check } => types::run(check.as_deref()),
         LuaAction::Script { path, capabilities } => {
             plugin_script::run(&path, capabilities.as_deref(), socket)
@@ -88,24 +89,27 @@ fn config_file(flag: Option<PathBuf>) -> Option<PathBuf> {
     lua.init_path(&dir)
 }
 
-fn load(config: Option<PathBuf>) -> Result<Loaded, ExitCode> {
+fn inspect(config: Option<PathBuf>, json: bool, list: Option<fn(&Loaded, bool)>) -> ExitCode {
     let Some(path) = config_file(config) else {
         error!("no Lua configuration: set [lua] init in config.toml, or pass --config FILE");
-        return Err(ExitCode::from(2));
+        return ExitCode::from(2);
     };
-    Ok(phux_lua::worker::inspect(&path))
+    let loaded = phux_lua::worker::inspect(&path);
+    let ok = loaded.error.is_none() && !loaded.diagnostics.iter().any(|d| d.level == Level::Error);
+    match list {
+        None => check(&loaded, json, ok),
+        Some(show) if ok => show(&loaded, json),
+        Some(_) => report_errors(&loaded),
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
-fn check(config: Option<PathBuf>, json: bool) -> ExitCode {
-    let loaded = match load(config) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
+fn check(loaded: &Loaded, json: bool, ok: bool) {
     let diagnostics = &loaded.diagnostics;
-    let errors = diagnostics
-        .iter()
-        .filter(|d| d.level == Level::Error)
-        .count();
     if json {
         let doc = json!({
             "file": loaded.path,
@@ -120,7 +124,7 @@ fn check(config: Option<PathBuf>, json: bool) -> ExitCode {
                 "source": d.source,
                 "message": d.message,
             })).collect::<Vec<_>>(),
-            "ok": errors == 0,
+            "ok": ok,
         });
         outln!("{doc:#}");
     } else {
@@ -138,21 +142,9 @@ fn check(config: Option<PathBuf>, json: bool) -> ExitCode {
             outln!("error: {e}");
         }
     }
-    if errors == 0 && loaded.error.is_none() {
-        ExitCode::SUCCESS
-    } else {
-        if !json {
-            error!("the Lua configuration has errors");
-        }
-        ExitCode::FAILURE
-    }
 }
 
-fn actions(config: Option<PathBuf>, json: bool) -> ExitCode {
-    let loaded = match load(config) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
+fn actions(loaded: &Loaded, json: bool) {
     let actions = &loaded.actions;
     if json {
         let doc: Vec<Value> = actions
@@ -169,59 +161,61 @@ fn actions(config: Option<PathBuf>, json: bool) -> ExitCode {
             })
             .collect();
         outln!("{:#}", Value::Array(doc));
-        return ExitCode::SUCCESS;
+        return;
     }
-    let width = actions
-        .iter()
-        .map(|a| a.name.len())
-        .max()
-        .unwrap_or(4)
-        .max(4);
-    outln!("{:width$}  {:32}  ARGS", "NAME", "TITLE");
+    let mut table = Table::new(&["NAME", "TITLE", "ARGS"]);
     for a in actions {
         let args = a.args.as_ref().map_or_default(phux_lua::args::describe);
-        outln!("{:width$}  {:32}  {args}", a.name, a.title);
+        table.row([a.name.clone(), a.title.clone(), args]);
     }
-    ExitCode::SUCCESS
+    if table.is_empty() {
+        table.line("No Lua actions. Define one with rex.action.");
+    }
+    table.print();
 }
 
-fn keymap(config: Option<PathBuf>, json: bool) -> ExitCode {
-    let loaded = match load(config) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
-    let rows: Vec<Value> = loaded
-        .bindings
-        .iter()
-        .map(|b| {
-            json!({
-                "key": b.key.to_string(),
-                "phux": b.key.to_phux(),
-                "action": b.action,
-                "args": b.args,
-                "source": b.source,
-            })
-        })
-        .collect();
+fn report_errors(loaded: &Loaded) {
+    for d in &loaded.diagnostics {
+        if d.level == Level::Error {
+            error!("{}: {d}", loaded.path.display());
+        }
+    }
+    if let Some(e) = &loaded.error {
+        error!("{}: {e}", loaded.path.display());
+    }
+}
+
+fn keymap(loaded: &Loaded, json: bool) {
     if json {
+        let rows: Vec<Value> = loaded
+            .bindings
+            .iter()
+            .map(|b| {
+                json!({
+                    "key": b.key.to_string(),
+                    "phux": b.key.to_phux(),
+                    "action": b.action,
+                    "args": b.args,
+                    "source": b.source,
+                })
+            })
+            .collect();
         outln!("{:#}", Value::Array(rows));
-        return ExitCode::SUCCESS;
+        return;
     }
-    outln!("{:28}  {:14}  {:28}  SOURCE", "KEY", "PHUX", "ACTION");
-    for row in &rows {
-        let text = |k: &str| row[k].as_str().unwrap_or("-").to_owned();
-        let action = row["action"]
-            .as_str()
-            .map_or_else(|| "(function)".to_owned(), str::to_owned);
-        outln!(
-            "{:28}  {:14}  {:28}  {}",
-            text("key"),
-            row["phux"].as_str().unwrap_or("-"),
-            action,
-            text("source")
-        );
+    let mut table = Table::new(&["KEY", "PHUX", "ACTION", "SOURCE"]);
+    for b in &loaded.bindings {
+        table.row([
+            b.key.to_string(),
+            b.key.to_phux(),
+            b.action.as_deref().unwrap_or("(function)").to_owned(),
+            b.source.clone().unwrap_or_default(),
+        ]);
     }
-    ExitCode::SUCCESS
+    if table.is_empty() {
+        table.line("No Lua bindings. Use rex.bind or see `phux config keys` for defaults.");
+    }
+    table.print();
 }
 
 struct DoRequest {
@@ -328,14 +322,10 @@ impl Host for CliHost {
             let path = config_file(self.config.clone()).ok_or_else(|| {
                 ApiError::not_found(format!("unknown action {}", crate::output::quoted(name)))
             })?;
-            let runtime = Runtime::new(
-                Kind::Config,
+            *loaded = Some(load_config(
+                &path,
                 Rc::new(Forward(Rc::clone(&self.server))),
-                Options::default().with_rex_bin(),
-            )
-            .map_err(|e| ApiError::new("internal", e.to_string()))?;
-            let _ = runtime.load_file(&path);
-            *loaded = Some(runtime);
+            )?);
         }
         let runtime = loaded.as_ref().ok_or_else(|| ApiError::not_found(name))?;
         runtime
@@ -423,6 +413,15 @@ fn do_inner(request: &DoRequest, socket: Option<PathBuf>) -> Result<ScriptEnd, S
     }
 }
 
+fn load_config(path: &Path, host: Rc<dyn Host>) -> Result<Runtime, ApiError> {
+    let runtime = Runtime::new(Kind::Config, host, Options::default().with_rex_bin())
+        .map_err(|e| ApiError::new("internal", e.to_string()))?;
+    runtime
+        .load_file(path)
+        .map_err(|e| ApiError::new("config", format!("{}: {e}", path.display())))?;
+    Ok(runtime)
+}
+
 fn run_config_action(
     request: &DoRequest,
     host: &Rc<CliHost>,
@@ -432,27 +431,31 @@ fn run_config_action(
     let path = config_file(request.config.clone()).ok_or_else(|| {
         "no Lua configuration: set [lua] init in config.toml, or pass --config FILE".to_owned()
     })?;
-    let runtime = Runtime::new(
-        Kind::Config,
-        Rc::clone(host) as Rc<dyn Host>,
-        Options::default().with_rex_bin(),
-    )
-    .map_err(|e| e.to_string())?;
-    if let Err(e) = runtime.load_file(&path) {
-        warn!("{}: {e}", path.display());
-    }
-    let schema = runtime
+    let runtime = load_config(&path, Rc::clone(host) as Rc<dyn Host>).map_err(|e| e.message)?;
+    perform(&runtime, request, name, scope)
+}
+
+fn perform(
+    runtime: &Runtime,
+    request: &DoRequest,
+    name: &str,
+    scope: &Scope,
+) -> Result<ScriptEnd, String> {
+    let action = runtime
         .actions()
         .into_iter()
         .find(|a| a.name == name)
-        .and_then(|a| a.args);
-    if schema.is_none() && !runtime.actions().iter().any(|a| a.name == name) {
-        return Err(format!(
-            "unknown action {}; `phux lua actions` lists them",
-            crate::output::quoted(name)
-        ));
-    }
-    let args = arguments(request, schema.as_ref())?;
+        .ok_or_else(|| match &request.action {
+            Some(_) => format!(
+                "script did not define action {}",
+                crate::output::quoted(name)
+            ),
+            None => format!(
+                "unknown action {}; `phux lua actions` lists them",
+                crate::output::quoted(name)
+            ),
+        })?;
+    let args = arguments(request, action.args.as_ref())?;
     let result = runtime
         .run_action(name, args, scope)
         .map_err(|e| e.to_string())?;
@@ -472,7 +475,6 @@ fn run_script(
     block: Option<String>,
 ) -> Result<ScriptEnd, String> {
     let options = Options {
-        search: Vec::new(),
         args: arguments(request, None)?,
         session_id: session,
         block_id: block,
@@ -482,10 +484,7 @@ fn run_script(
             .filter(|s| *s > 0.0)
             .map(Duration::from_secs_f64),
         fail_fast: request.fail_fast,
-        load_budget: None,
-        rex_bin: phux_lua::shim::install(),
-        budget: phux_lua::Budget::default(),
-        capabilities: phux_lua::Capabilities::ALL,
+        ..Options::default().with_rex_bin()
     };
     let runtime = Runtime::new(Kind::Script, Rc::clone(host) as Rc<dyn Host>, options)
         .map_err(|e| e.to_string())?;
@@ -507,22 +506,9 @@ fn run_script(
     let Some(action) = &request.action else {
         return Ok(end);
     };
-    let schema = runtime
-        .actions()
-        .into_iter()
-        .find(|a| &a.name == action)
-        .and_then(|a| a.args);
-    let args = arguments(request, schema.as_ref())?;
     let mut scope = Scope::new(Origin::Cli);
     scope.session_id = runtime.session_id();
-    let result = runtime
-        .run_action(action, args, &scope)
-        .map_err(|e| e.to_string())?;
-    Ok(ScriptEnd {
-        code: 0,
-        result,
-        error: None,
-    })
+    perform(&runtime, request, action, &scope)
 }
 
 fn finish(end: &ScriptEnd, json: bool) -> ExitCode {

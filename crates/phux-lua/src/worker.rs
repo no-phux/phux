@@ -62,7 +62,7 @@ pub struct Loaded {
     pub modes: Vec<Mode>,
     /// What `rex.set` set.
     pub settings: Args,
-    /// Problems, with the line that caused each.
+    /// Problems reported before the fatal `error`, with their source lines.
     pub diagnostics: Vec<Diagnostic>,
     /// The error that stopped the file, if one did.
     pub error: Option<String>,
@@ -436,6 +436,11 @@ fn load(host: &Rc<dyn Host>, path: &Path, options: Options) -> (Loaded, Option<R
     loaded.modes = runtime.modes();
     loaded.settings = runtime.settings();
     loaded.diagnostics = runtime.diagnostics();
+    // Runtime::report also records the fatal error as the final diagnostic.
+    // Clients already display it through `error`; keep all earlier reports.
+    if let Some(error) = &loaded.error {
+        let _ = loaded.diagnostics.pop_if(|last| last.message == *error);
+    }
     (loaded, Some(runtime))
 }
 

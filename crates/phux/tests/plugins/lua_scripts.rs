@@ -10,6 +10,39 @@ use crate::support::{PrivateServer, TestHome, repo_root};
 
 const ID: &str = "com.phux.example.lua-journal";
 
+#[test]
+fn failed_config_does_not_publish_partial_lists() {
+    let home = TestHome::new();
+    std::fs::write(
+        home.scratch.join("init.lua"),
+        "rex.bind('cmd+d', 'pane.split')\nrex.host(false)\nerror('broken config', 0)",
+    )
+    .unwrap();
+    for verb in ["actions", "keymap"] {
+        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua", "--json"]);
+        assert_eq!(code, 1, "{verb}: {out} {err}");
+        assert!(
+            out.is_empty() && err.contains("broken config"),
+            "{out} {err}"
+        );
+    }
+    let (code, out, err) = home.run(&["lua", "check", "--config", "init.lua"]);
+    assert_eq!(code, 1);
+    assert_eq!(format!("{out}{err}").matches("broken config").count(), 1);
+    let (code, out, _) = home.run(&["lua", "check", "--config", "init.lua", "--json"]);
+    assert_eq!(code, 1);
+    let check: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(check["ok"], false);
+    assert_eq!(check["error"], "broken config");
+    assert_eq!(check["diagnostics"].as_array().unwrap().len(), 1);
+    assert!(
+        check["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("rex.host")
+    );
+}
+
 fn example() -> PathBuf {
     repo_root().join("examples/plugins/lua-journal")
 }
