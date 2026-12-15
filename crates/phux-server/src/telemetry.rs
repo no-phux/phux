@@ -339,18 +339,18 @@ mod tests {
     use super::rotation::LOG_ROTATE_THRESHOLD_BYTES;
     use super::*;
 
-    /// Run `f` with `key` set (or removed), then restore it. Process-global
-    /// env: nextest isolates tests.
+    /// Run `f` with `key` set (or removed), then restore it, holding the
+    /// shared lib-test environment lock throughout.
     fn with_env<R>(key: &str, value: Option<&std::ffi::OsStr>, f: impl FnOnce() -> R) -> R {
+        let _lock = crate::test_support::env_lock();
         let prev = std::env::var_os(key);
-        // Both arms change the process-global environment. Nextest runs each
-        // test in its own process, and every caller's `f` runs synchronously
-        // on this thread and starts no threads, so nothing reads it
-        // concurrently.
+        // Both arms change the process-global environment. Every lib test
+        // that does so holds `env_lock`, and every caller's `f` runs
+        // synchronously on this thread and starts no threads.
         let set = |value: Option<&std::ffi::OsStr>| match value {
-            // SAFETY: single-threaded test process; see above.
+            // SAFETY: `env_lock` is held; see above.
             Some(v) => unsafe { std::env::set_var(key, v) },
-            // SAFETY: single-threaded test process; see above.
+            // SAFETY: `env_lock` is held; see above.
             None => unsafe { std::env::remove_var(key) },
         };
         set(value);

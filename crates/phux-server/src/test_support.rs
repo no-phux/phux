@@ -59,6 +59,15 @@ pub(crate) fn peer(
     }
 }
 
+/// Hold the lock every lib test that changes the process environment takes.
+/// Plain `cargo test` runs tests as threads of one process.
+#[cfg(test)]
+pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Hold `$XDG_STATE_HOME` on `home` until drop. Share commands and the scan
 /// both read [`crate::telemetry::state_dir`], so two tests must not change it
 /// at once.
@@ -70,14 +79,11 @@ pub(crate) struct StateHome {
 
 #[cfg(test)]
 pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let lock = LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let lock = env_lock();
     let prev = std::env::var_os("XDG_STATE_HOME");
-    // SAFETY: `LOCK`, not test isolation, makes this sound: plain `cargo test`
-    // runs these fixtures as threads of one process, and every test that sets
-    // `XDG_STATE_HOME` holds `LOCK` through this guard. std serializes its own
+    // SAFETY: `env_lock`, not test isolation, makes this sound: plain `cargo
+    // test` runs these fixtures as threads of one process, and every lib test
+    // that changes the environment holds that lock. std serializes its own
     // environment access, and the server reads this variable only through
     // `std::env`. Callers install the guard before starting workers and drop
     // it after they stop.
@@ -88,7 +94,7 @@ pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
 #[cfg(test)]
 impl Drop for StateHome {
     fn drop(&mut self) {
-        // SAFETY: as in `hold_state_home`; this guard still holds `LOCK`, and
+        // SAFETY: as in `hold_state_home`; this guard still holds the lock, and
         // callers have stopped their workers before dropping it.
         unsafe {
             match self.prev.take() {
