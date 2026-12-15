@@ -134,11 +134,14 @@ impl Desk {
             };
             let transfer =
                 client.with_control(|control| control.put_private_image(&capture.destination, png));
-            self.connection.uploads.push((
-                transfer,
-                capture.terminal.clone(),
-                Some(capture.destination.clone()),
-            ));
+            self.connection
+                .uploads
+                .push(crate::desk::connection::Upload {
+                    transfer,
+                    terminal: capture.terminal.clone(),
+                    destination: Some(capture.destination.clone()),
+                    origin_server: self.server_identity(),
+                });
             self.say(NoticeKind::Info, "Uploading image…");
         }
     }

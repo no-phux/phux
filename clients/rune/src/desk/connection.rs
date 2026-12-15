@@ -20,6 +20,16 @@ use super::{
     local_forward, mouse, palette, popup, quick, reorder, resources, screenshot, splits, tabs,
 };
 
+/// One upload on its way from this window to a server.
+#[derive(Debug)]
+pub(super) struct Upload {
+    pub transfer: u64,
+    pub terminal: ResourceId,
+    pub destination: Option<PrivateUploadDestination>,
+    /// The server incarnation whose numeric terminal id this upload names.
+    pub origin_server: Option<Vec<u8>>,
+}
+
 #[derive(Debug)]
 pub struct Connection {
     /// Monotonic within this window, even if an embedded client is reused.
@@ -88,7 +98,7 @@ pub struct Connection {
     pub(super) capture: Option<screenshot::Capture>,
     /// Image uploads on their way, and each upload's destination: a private
     /// image also carries the execution it was captured for.
-    pub(super) uploads: Vec<(u64, ResourceId, Option<PrivateUploadDestination>)>,
+    pub(super) uploads: Vec<Upload>,
     /// User pastes whose delivery has not settled.
     pub(super) pastes: HashSet<u64>,
     /// The input method's composition at the terminal cursor.

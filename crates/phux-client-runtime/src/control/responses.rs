@@ -40,6 +40,7 @@ impl ControlPlane {
             .server
             .as_ref()
             .is_some_and(|previous| previous.id != info.id);
+        self.fence_upload_incarnation(&info.id);
         if new_incarnation {
             // Spawn keys are only remembered by the original incarnation.
             // Replaying against recycled terminal/session ids can launch work

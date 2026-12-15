@@ -34,6 +34,8 @@ pub use types::{
 
 struct PendingUpload {
     destination: Option<PrivateUploadDestination>,
+    /// The server incarnation whose numeric terminal id this upload names.
+    origin_server: Option<Vec<u8>>,
     upload_id: FileUploadId,
     terminal_id: ResourceId,
     extension: String,
@@ -104,6 +106,7 @@ impl ControlPlane {
             transfer_id,
             PendingUpload {
                 destination,
+                origin_server: self.server.as_ref().map(|server| server.id.clone()),
                 upload_id,
                 terminal_id,
                 extension,

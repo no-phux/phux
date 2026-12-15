@@ -155,9 +155,15 @@ impl Desk {
         extension: &str,
         transfer: u64,
     ) {
+        let origin_server = self.server_identity();
         self.connection
             .uploads
-            .push((transfer, terminal.clone(), None));
+            .push(crate::desk::connection::Upload {
+                transfer,
+                terminal: terminal.clone(),
+                destination: None,
+                origin_server,
+            });
         let image = ["png", "jpg", "jpeg", "gif", "webp"].contains(&extension);
         self.say(
             NoticeKind::Info,
@@ -195,24 +201,32 @@ impl Desk {
                 .connection
                 .uploads
                 .iter()
-                .position(|(transfer, _, _)| *transfer == receipt.transfer_id)
+                .position(|upload| upload.transfer == receipt.transfer_id)
             else {
                 continue;
             };
-            let (_, terminal, destination) = self.connection.uploads.remove(at);
+            let upload = self.connection.uploads.remove(at);
             match (receipt.outcome, receipt.path) {
                 (FileUploadOutcome::Completed, Some(path)) => {
                     self.end_uploading_notice();
                     let line = format!("{} ", quoted(Path::new(&path)));
-                    let sent = match destination {
+                    let current_server = self.server_identity();
+                    let same_server = upload
+                        .origin_server
+                        .as_deref()
+                        .is_some_and(|origin| Some(origin) == current_server.as_deref());
+                    let ordinary = upload.destination.is_none();
+                    let sent = match upload.destination {
                         Some(destination) => self.deliver_private_image(&destination, &line),
-                        None => self.deliver_paste(&terminal, &line).is_ok(),
+                        None => same_server && self.deliver_paste(&upload.terminal, &line).is_ok(),
                     };
                     if !sent {
-                        self.say(
-                            NoticeKind::Error,
-                            format!("Uploaded to {path}; not pasted."),
-                        );
+                        let why = if ordinary && !same_server {
+                            format!("Uploaded to {path}; not pasted because the server changed.")
+                        } else {
+                            format!("Uploaded to {path}; not pasted.")
+                        };
+                        self.say(NoticeKind::Error, why);
                     }
                 }
                 _ => self.say(NoticeKind::Error, not_sent(&receipt.message)),
@@ -333,13 +347,75 @@ mod tests {
         let mut desk = desk();
         desk.connection
             .uploads
-            .push((2, ResourceId::local(1), None));
+            .push(crate::desk::connection::Upload {
+                transfer: 2,
+                terminal: ResourceId::local(1),
+                destination: None,
+                origin_server: None,
+            });
         desk.say(NoticeKind::Info, "Uploading image…");
         desk.end_uploading_notice();
         assert!(desk.notice.is_some(), "one is still on its way");
         desk.connection.uploads.clear();
         desk.end_uploading_notice();
         assert!(desk.notice.is_none());
+    }
+
+    #[test]
+    fn an_ordinary_upload_path_is_not_pasted_after_the_server_restarts() {
+        use crate::test_support::terminal::{Replica, organized};
+        use phux_protocol::caps::{ServerCapabilities, ServerFeature, ServerFeatureSet};
+        use phux_protocol::wire::frame::{
+            Command, CommandResult, CommandValue, FileUploadAck, FrameKind,
+        };
+
+        let caps = ServerCapabilities::new()
+            .with_features(ServerFeatureSet::with(&[ServerFeature::FileUpload]));
+        let replica = Replica::with_capabilities(80, 24, 1, organized(caps));
+        let mut desk = replica.window();
+        desk.upload(&ResourceId::local(1), "png", vec![7]);
+        let client = desk.connection.client.clone().unwrap();
+        let request = client
+            .take_outbound()
+            .iter()
+            .find_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
+                FrameKind::Command {
+                    request_id,
+                    command: Command::PutFile { .. },
+                } => Some(request_id),
+                _ => None,
+            })
+            .unwrap();
+        client
+            .feed(FrameKind::CommandResult {
+                request_id: request,
+                result: CommandResult::OkWith(CommandValue::FileUpload(FileUploadAck {
+                    next_offset: 1,
+                    path: Some("/tmp/upload.png".into()),
+                })),
+            })
+            .unwrap();
+
+        replica.replace_server(2);
+        let _ = client.take_outbound();
+        assert!(desk.finish_uploads(&client));
+        let frames: Vec<_> = client
+            .take_outbound()
+            .iter()
+            .map(|bytes| FrameKind::decode(bytes).unwrap().0)
+            .collect();
+        assert!(
+            !frames
+                .iter()
+                .any(|frame| matches!(frame, FrameKind::InputPaste { .. })),
+            "a recycled terminal id is not pasted after the server restarts"
+        );
+        assert!(desk.connection.uploads.is_empty());
+        let notice = &desk.notice.as_ref().unwrap().text;
+        assert!(
+            notice.contains("not pasted because the server changed"),
+            "{notice}"
+        );
     }
 
     #[test]

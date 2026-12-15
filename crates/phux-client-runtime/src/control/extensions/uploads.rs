@@ -11,6 +11,9 @@ use super::{
     PendingUpload, TranscribeOutcome, TranscribeReceipt, UPLOAD_CHUNK_BYTES,
 };
 
+const UPLOAD_INCARNATION_CHANGED: &str =
+    "the server restarted before the file upload completed; send it again";
+
 impl std::fmt::Debug for PendingUpload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PendingUpload")
@@ -78,6 +81,46 @@ impl ControlPlane {
         }
     }
 
+    /// Bind ordinary uploads to their originating server incarnation. A
+    /// restarted server recycles numeric terminal ids, so a queued upload must
+    /// not replay against it; a same-incarnation reconnect keeps its retry.
+    pub(in crate::control) fn fence_upload_incarnation(&mut self, server_id: &[u8]) {
+        let ids: Vec<_> = self.extensions.upload_order.iter().copied().collect();
+        for transfer_id in ids {
+            let Some(upload) = self.extensions.uploads.get(&transfer_id) else {
+                continue;
+            };
+            if upload.destination.is_some() {
+                continue;
+            }
+            let Some(origin) = upload.origin_server.as_deref() else {
+                if let Some(upload) = self.extensions.uploads.get_mut(&transfer_id) {
+                    upload.origin_server = Some(server_id.to_vec());
+                }
+                continue;
+            };
+            if origin == server_id {
+                continue;
+            }
+            self.finish_upload(
+                transfer_id,
+                self.upload_failure_outcome(transfer_id),
+                None,
+                None,
+                UPLOAD_INCARNATION_CHANGED,
+            );
+        }
+    }
+
+    fn upload_origin_matches(&self, upload: &PendingUpload) -> bool {
+        let current = self.server.as_ref().map(|server| server.id.as_slice());
+        upload.destination.is_some()
+            || upload
+                .origin_server
+                .as_deref()
+                .is_none_or(|origin| current.is_some_and(|current| origin == current))
+    }
+
     pub(in crate::control) fn queue_next_upload(&mut self) {
         if !self.handshake_ready
             || self
@@ -121,6 +164,17 @@ impl ControlPlane {
                     None,
                     None,
                     "private image destination is no longer verified",
+                );
+                continue;
+            }
+            let wrong_server = !self.upload_origin_matches(upload);
+            if wrong_server {
+                self.finish_upload(
+                    transfer_id,
+                    self.upload_failure_outcome(transfer_id),
+                    None,
+                    None,
+                    UPLOAD_INCARNATION_CHANGED,
                 );
                 continue;
             }

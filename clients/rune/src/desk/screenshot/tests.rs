@@ -103,7 +103,7 @@ fn a_screenshot_uploads_for_the_terminal_it_was_taken_for() {
     assert!(desk.finish_screenshot());
     assert!(desk.connection.capture.is_none());
     assert_eq!(desk.connection.uploads.len(), 1);
-    assert_eq!(desk.connection.uploads[0].1, ResourceId::local(3));
+    assert_eq!(desk.connection.uploads[0].terminal, ResourceId::local(3));
 }
 
 #[test]

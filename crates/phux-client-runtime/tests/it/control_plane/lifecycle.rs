@@ -178,3 +178,93 @@ fn file_upload_replays_the_same_chunk_after_a_reconnect() {
         }]
     );
 }
+
+fn hello_ok_from(server: [u8; 16], features: &[ServerFeature]) -> FrameKind {
+    phux_wire_fixtures::HelloOk::new(server, phux_wire_fixtures::l3_caps())
+        .features(ServerFeatureSet::with(features))
+        .build()
+}
+
+fn put_file_commands(plane: &mut ControlPlane) -> Vec<Command> {
+    commands(plane)
+        .into_iter()
+        .filter_map(|(_, command)| match command {
+            command @ Command::PutFile { .. } => Some(command),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_ordinary_upload_replays_on_the_same_server_incarnation_only() {
+    let features = [ServerFeature::FileUpload];
+    let mut plane = opened(ControlOptions::default(), hello_ok_from([1; 16], &features));
+    plane.take_outbound();
+    let transfer_id = plane.put_file(terminal(), "png".to_owned(), b"image".to_vec());
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+
+    plane.connection_lost(Some("reset".to_owned()));
+    reopen(&mut plane, hello_ok_from([1; 16], &features));
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+    assert!(plane.take_file_upload_receipts().is_empty());
+    assert_ne!(transfer_id, 0);
+}
+
+#[test]
+fn an_ordinary_upload_never_replays_against_a_restarted_server() {
+    let features = [ServerFeature::FileUpload];
+    let mut plane = opened(ControlOptions::default(), hello_ok_from([1; 16], &features));
+    plane.take_outbound();
+    let transfer_id = plane.put_file(terminal(), "png".to_owned(), b"image".to_vec());
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+
+    plane.connection_lost(Some("reset".to_owned()));
+    reopen(&mut plane, hello_ok_from([2; 16], &features));
+    assert!(
+        put_file_commands(&mut plane).is_empty(),
+        "a recycled terminal id on another incarnation is not the upload destination"
+    );
+    let receipts = plane.take_file_upload_receipts();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].transfer_id, transfer_id);
+    assert_eq!(receipts[0].outcome, FileUploadOutcome::Unknown);
+    assert!(receipts[0].path.is_none());
+    assert!(receipts[0].message.contains("server restarted"));
+
+    plane.put_file(terminal(), "png".to_owned(), b"new".to_vec());
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+}
+
+#[test]
+fn an_unsent_upload_is_refused_when_the_server_restarts() {
+    let features = [ServerFeature::FileUpload];
+    let mut plane = opened(ControlOptions::default(), hello_ok_from([1; 16], &features));
+    plane.take_outbound();
+    plane.connection_lost(Some("reset".to_owned()));
+    let transfer_id = plane.put_file(terminal(), "png".to_owned(), b"image".to_vec());
+    assert!(put_file_commands(&mut plane).is_empty());
+
+    reopen(&mut plane, hello_ok_from([2; 16], &features));
+    assert!(put_file_commands(&mut plane).is_empty());
+    let receipts = plane.take_file_upload_receipts();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].transfer_id, transfer_id);
+    assert_eq!(receipts[0].outcome, FileUploadOutcome::Refused);
+    assert!(receipts[0].path.is_none());
+}
+
+#[test]
+fn an_upload_admitted_before_the_first_hello_binds_to_the_first_server() {
+    let features = [ServerFeature::FileUpload];
+    let mut plane = ControlPlane::new(std::time::Instant::now(), ControlOptions::default());
+    plane.connection_opened();
+    plane.take_outbound();
+    plane.put_file(terminal(), "png".to_owned(), b"image".to_vec());
+    assert!(put_file_commands(&mut plane).is_empty());
+
+    plane.feed(hello_ok_from([3; 16], &features)).unwrap();
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+    plane.connection_lost(Some("reset".to_owned()));
+    reopen(&mut plane, hello_ok_from([3; 16], &features));
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+}

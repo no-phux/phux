@@ -73,7 +73,7 @@ fn ask(desk: &mut Desk) -> u64 {
 
 fn targets(desk: &Desk) -> Vec<ResourceId> {
     let uploads = desk.connection.uploads.iter();
-    uploads.map(|(_, terminal, _)| terminal.clone()).collect()
+    uploads.map(|upload| upload.terminal.clone()).collect()
 }
 
 #[test]
