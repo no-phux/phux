@@ -247,6 +247,12 @@ fn responsive_journeys() {
         let (_writes, said) = plug(&mut rt);
         session_info(&mut rt, &said);
         transcript(&mut rt, &said);
+        let header = crate::ui::element(&rt, "opencode-phone-header").rect;
+        let scroll = crate::ui::element(&rt, &format!("scroll-{NATIVE}")).rect;
+        assert!(
+            scroll[1] >= header[1] + header[3] && scroll[3] > 0.0,
+            "{tag}: transcript {scroll:?} must start below the header {header:?}"
+        );
         snap_at(
             &mut rt,
             &format!("timeline-live-{tag}"),

@@ -289,6 +289,23 @@ fn caption(desk: &Desk, title: Option<String>, seen: Seen<'_>, writes: bool) -> 
     words
 }
 
+/// Only the transcript is cached. Both shells measure their own header
+/// above the scroll viewport, including wrapped connection states.
+fn transcript_area(
+    desk: &Desk,
+    native: &str,
+    writes: bool,
+    p: &session_view::palette::Pal,
+    t: &Tokens,
+) -> El {
+    let stamp = timeline_stamp(desk, native, writes, p, t);
+    let body = rune::region_with(format!("opencode-body-{native}"), stamp, || {
+        session_view::diagram::prepare(desk);
+        session_view::timeline_area(desk, p, native, desk.transcript(native), Vec::new(), None)
+    });
+    el().w_full().grow(1.0).min_h(0.0).child(body)
+}
+
 fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
     let p = &*p;
@@ -297,15 +314,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     }
     let focused = id.clone();
     let writes = compose::writable(desk, id);
-    let stamp = timeline_stamp(desk, native, writes, p, t);
-    let body = rune::region_with(format!("opencode-body-{native}"), stamp, || {
-        if writes {
-            session_view::diagram::prepare(desk);
-            session_view::timeline_area(desk, p, native, desk.transcript(native), Vec::new(), None)
-        } else {
-            session_view::read_only(desk, p, native, desk.transcript(native))
-        }
-    });
+    let body = transcript_area(desk, native, writes, p, t);
     let dock = if writes {
         Some(write_dock(desk, id, p, t))
     } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
@@ -344,7 +353,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .cursor(rune::Cursor::Default)
         .on_press(move |d: &mut Desk| d.focus_pane(&focused))
         .child(head)
-        .child(el().w_full().grow(1.0).min_h(0.0).child(body))
+        .child(body)
         .children(dock)
         .children(drop_hint);
     if !writes {

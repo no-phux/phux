@@ -4,7 +4,7 @@ use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
 use session_view::{TimelineHost, palette::Pal};
 
-use super::{Seen, Stream, open_terminal, reconnecting_dock, timeline_stamp, write_dock};
+use super::{Seen, Stream, open_terminal, reconnecting_dock, transcript_area, write_dock};
 use crate::desk::Desk;
 use crate::features::opencode::compose;
 use crate::ui::Size;
@@ -23,36 +23,15 @@ pub(super) fn timeline(
     let writes = compose::writable(desk, id);
     let held = desk.transcript(native).is_some();
     let status_words = connection(seen, writes, held);
-    let terminal = open_terminal(desk, id, Size::SMALL, t);
-    let stamp = (
-        timeline_stamp(desk, native, writes, p, t),
-        status_words.clone(),
-        terminal.is_some(),
-    );
-    let area = rune::region_with(format!("opencode-phone-body-{native}"), stamp, || {
-        let header = row()
-            .key("opencode-phone-header")
-            .w_full()
-            .min_h(session_view::style::HEADER_H)
-            .items_center()
-            .px(page_margin())
-            .gap(t.space.s2)
-            .child(status(&status_words, t).grow(1.0).min_w(0.0))
-            .children(terminal);
-        session_view::diagram::prepare(desk);
-        rune::el()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(session_view::timeline_area(
-                desk,
-                p,
-                native,
-                desk.transcript(native),
-                Vec::new(),
-                Some(header),
-            ))
-    });
+    let header = row()
+        .key("opencode-phone-header")
+        .w_full()
+        .min_h(session_view::style::HEADER_H)
+        .items_center()
+        .px(page_margin())
+        .gap(t.space.s2)
+        .child(status(&status_words, t).grow(1.0).min_w(0.0))
+        .children(open_terminal(desk, id, Size::SMALL, t));
     col()
         .key(format!("opencode-{id}"))
         .role("region")
@@ -62,8 +41,8 @@ pub(super) fn timeline(
         .min_h(0.0)
         .fill(t.roles.layer.ground.paint())
         .children(refusal(desk, seen, t))
-        // Stationary top-pinned header overlay keeps scroll-{id} sticky-free for PoseOnly.
-        .child(area)
+        .child(header)
+        .child(transcript_area(desk, native, writes, p, t))
         .children(if writes {
             phone_dock(desk, id, p, t)
         } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
