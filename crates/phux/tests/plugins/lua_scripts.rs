@@ -109,6 +109,8 @@ fn failed_config_does_not_publish_partial_lists() {
             out.is_empty() && err.contains("broken config"),
             "{out} {err}"
         );
+        assert!(err.contains("init.lua:2: rex.host"), "{err}");
+        assert!(!err.contains("error init.lua"), "{err}");
     }
     let (code, out, err) = home.run(&["lua", "check", "--config", "init.lua"]);
     assert_eq!(code, 1);
@@ -125,6 +127,24 @@ fn failed_config_does_not_publish_partial_lists() {
             .unwrap()
             .contains("rex.host")
     );
+}
+
+#[test]
+fn lua_list_errors_locate_each_file_once() {
+    let home = TestHome::new();
+    std::fs::write(home.scratch.join("more.lua"), "rex.mode('Bad')").unwrap();
+    std::fs::write(
+        home.scratch.join("init.lua"),
+        "require('more')\nerror('oops')",
+    )
+    .unwrap();
+    for verb in ["actions", "keymap"] {
+        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua"]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert!(err.contains("more.lua:1: invalid key mode"), "{err}");
+        assert!(err.contains("init.lua:2: oops"), "{err}");
+        assert_eq!(err.matches("init.lua").count(), 1, "{err}");
+    }
 }
 
 fn example() -> PathBuf {

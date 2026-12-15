@@ -31,6 +31,8 @@ phux lua keymap           # its keys, and each in phux's key syntax
 Every flag is in the [CLI reference](./reference/cli.md#phux-lua).
 `check`, `actions` and `keymap` exit nonzero on configuration errors.
 Use `check --json` for diagnostics; a broken file never prints a partial list.
+With `--json`, Lua `print`, `io.write` and `io.stdout:write` are discarded
+so you can pipe the result to a JSON reader. This includes `lua do`.
 
 ## Try the examples
 
@@ -95,7 +97,9 @@ keys work as keys bound in `config.toml` do:
   not keep the key for itself.
 - A key may name one of Rex's own actions, such as
   `rex.bind("cmd+d", "pane.split", { direction = "down" })`.
-- `rex.mode` declares a phux key mode. `client.mode.enter { name = ... }`
+- `rex.mode` declares a phux key mode. Use lowercase ASCII letters, digits,
+  `-` and `_` in its name. Binding `resize/h` creates `resize` even without
+  a declaration. `client.mode.enter { name = ... }`
   is phux's `enter-mode`, and `client.mode.exit` is `exit-mode`.
 - `rex.unbind` removes a key phux binds by default.
 - `config.toml` wins within each table. Unbinding a prefix key leaves

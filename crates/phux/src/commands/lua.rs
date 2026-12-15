@@ -194,14 +194,35 @@ fn actions(loaded: &Loaded, json: bool) {
 }
 
 fn report_errors(loaded: &Loaded) {
+    let path = loaded.path.to_string_lossy();
     for d in &loaded.diagnostics {
         if d.level == Level::Error {
-            error!("{}: {d}", loaded.path.display());
+            let source = d.source.as_deref().unwrap_or(&path);
+            let full = config_location(&path, source);
+            error!("{}: {}", full.as_deref().unwrap_or(source), d.message);
         }
     }
     if let Some(e) = &loaded.error {
-        error!("{}: {e}", loaded.path.display());
+        if let Some((source, message)) = e.split_once(": ")
+            && let Some(full) = config_location(&path, source)
+        {
+            error!("{full}: {message}");
+        } else {
+            error!("{path}: {e}");
+        }
     }
+}
+
+// Diagnostics use basenames; Lua runtime errors abbreviate long paths with `...`.
+fn config_location(path: &str, source: &str) -> Option<String> {
+    let (file, line) = source.rsplit_once(':')?;
+    line.parse::<u32>().ok()?;
+    let local = file == path
+        || Path::new(path).file_name().is_some_and(|name| name == file)
+        || file
+            .strip_prefix("...")
+            .is_some_and(|tail| path.ends_with(tail));
+    local.then(|| format!("{path}:{line}"))
 }
 
 fn keymap(loaded: &Loaded, json: bool) {
