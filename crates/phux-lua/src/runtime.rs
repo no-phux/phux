@@ -275,10 +275,10 @@ impl Runtime {
         self.state.unbound.borrow().clone()
     }
 
-    /// The modes declared so far.
+    /// Declared modes followed by modes implied by bindings, as in `rex.modes`.
     #[must_use]
     pub fn modes(&self) -> Vec<Mode> {
-        self.state.modes.borrow().clone()
+        self.state.all_modes()
     }
 
     /// Settings from `rex.set`, by dotted name.

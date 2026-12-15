@@ -31,7 +31,7 @@
 ---@field repeats? boolean
 
 ---@class Rex.BindingFilter
----@field key? string
+---@field key? string Chords only, e.g. "ctrl+h". Filter the mode separately.
 ---@field mode? string
 ---@field action? string
 

@@ -98,7 +98,10 @@ keys work as keys bound in `config.toml` do:
 - `rex.mode` declares a phux key mode. `client.mode.enter { name = ... }`
   is phux's `enter-mode`, and `client.mode.exit` is `exit-mode`.
 - `rex.unbind` removes a key phux binds by default.
-- `config.toml` wins: a key it binds or unbinds keeps its meaning there.
+- `config.toml` wins within each table. Unbinding a prefix key leaves
+  the same chord available globally and in modes.
+- To find `resize/h`, use `rex.bindings{mode="resize", key="h"}`.
+  An invalid `key` reports an error and matches nothing.
 - `phux config reload` reloads the Lua file too.
 - The client reads the file's keys on its own thread and gives it 3
   seconds: a file that runs longer, or waits on a slow `rex.exec` at load,

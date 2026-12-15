@@ -269,56 +269,80 @@ fn later_error(state: &State, what: &str) -> mlua::Result<()> {
 
 fn bindings(lua: &Lua, state: &State, filter: Option<&Table>) -> mlua::Result<Table> {
     later_error(state, "bindings")?;
-    let out = lua.create_table()?;
     let get = |field: &str| -> mlua::Result<Option<String>> {
         filter.map_or(Ok(None), |f| f.get::<Option<String>>(field))
     };
     let (key, mode, action) = (get("key")?, get("mode")?, get("action")?);
-    let key = key.and_then(|k| KeySpec::parse(&k).ok().map(|k| k.key()));
-    for binding in state.bindings.borrow().iter() {
-        let (name, args, func) = match &binding.target {
-            Target::Action { name, args } => (Some(name.clone()), args.clone(), None),
-            Target::Function(f) => (None, None, Some(lua.registry_value::<Function>(f)?)),
-        };
-        let keep = key.as_ref().is_none_or(|k| *k == binding.key.key())
-            && mode
-                .as_ref()
-                .is_none_or(|m| Some(m) == binding.key.mode.as_ref())
-            && action.as_ref().is_none_or(|a| Some(a) == name.as_ref());
-        if !keep {
-            continue;
+    let key = match key.as_deref().map(filter_key).transpose() {
+        Ok(key) => key,
+        Err(message) => {
+            error(state, caller(lua), format!("rex.bindings: {message}"));
+            return lua.create_table();
         }
-        let row = lua.create_table()?;
-        row.set("key", binding.key.key())?;
-        row.set("mode", binding.key.mode.as_deref())?;
-        row.set("action", name)?;
-        row.set("fn", func)?;
-        if let Some(args) = args {
-            row.set("args", crate::json::to_lua(lua, &args)?)?;
-        }
-        row.set("source", binding.source.as_deref())?;
-        row.set("_id", binding.id)?;
-        out.raw_push(row)?;
+    };
+    let bindings = state.bindings.borrow();
+    let matches = bindings.iter().filter(|binding| {
+        matches_filter(binding, key.as_ref(), mode.as_deref(), action.as_deref())
+    });
+    let out = lua.create_table()?;
+    for binding in matches {
+        out.raw_push(binding_row(lua, binding)?)?;
     }
     Ok(out)
+}
+
+fn matches_filter(
+    binding: &Binding,
+    key: Option<&KeySpec>,
+    mode: Option<&str>,
+    action: Option<&str>,
+) -> bool {
+    let name = match &binding.target {
+        Target::Action { name, .. } => Some(name.as_str()),
+        Target::Function(_) => None,
+    };
+    key.is_none_or(|k| k.chords == binding.key.chords)
+        && mode.is_none_or(|m| Some(m) == binding.key.mode.as_deref())
+        && action.is_none_or(|a| Some(a) == name)
+}
+
+fn filter_key(text: &str) -> Result<KeySpec, String> {
+    let key = KeySpec::parse(text).map_err(|e| e.to_string())?;
+    if let Some(mode) = &key.mode {
+        return Err(format!(
+            "put mode {mode:?} in the `mode` field, not in `key`"
+        ));
+    }
+    Ok(key)
+}
+
+fn binding_row(lua: &Lua, binding: &Binding) -> mlua::Result<Table> {
+    let row = lua.create_table()?;
+    row.set("key", binding.key.key())?;
+    row.set("mode", binding.key.mode.as_deref())?;
+    set_target(lua, &row, &binding.target)?;
+    row.set("source", binding.source.as_deref())?;
+    row.set("_id", binding.id)?;
+    Ok(row)
+}
+
+fn set_target(lua: &Lua, row: &Table, target: &Target) -> mlua::Result<()> {
+    match target {
+        Target::Action { name, args } => {
+            row.set("action", name.as_str())?;
+            if let Some(args) = args {
+                row.set("args", crate::json::to_lua(lua, args)?)?;
+            }
+        }
+        Target::Function(f) => row.set("fn", lua.registry_value::<Function>(f)?)?,
+    }
+    Ok(())
 }
 
 fn modes(lua: &Lua, state: &State) -> mlua::Result<Table> {
     later_error(state, "modes")?;
     let out = lua.create_table()?;
-    let mut seen: Vec<Mode> = state.modes.borrow().clone();
-    for binding in state.bindings.borrow().iter() {
-        if let Some(mode) = &binding.key.mode
-            && !seen.iter().any(|m| &m.name == mode)
-        {
-            seen.push(Mode {
-                name: mode.clone(),
-                exclusive: false,
-                source: binding.source.clone(),
-            });
-        }
-    }
-    for mode in seen {
+    for mode in state.all_modes() {
         let row = lua.create_table()?;
         row.set("name", mode.name)?;
         row.set("exclusive", mode.exclusive)?;

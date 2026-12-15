@@ -259,6 +259,22 @@ impl std::fmt::Debug for State {
 }
 
 impl State {
+    pub(crate) fn all_modes(&self) -> Vec<Mode> {
+        let mut modes = self.modes.borrow().clone();
+        for binding in self.bindings.borrow().iter() {
+            if let Some(name) = &binding.key.mode
+                && !modes.iter().any(|mode| &mode.name == name)
+            {
+                modes.push(Mode {
+                    name: name.clone(),
+                    exclusive: false,
+                    source: binding.source.clone(),
+                });
+            }
+        }
+        modes
+    }
+
     pub(crate) fn next_id(&self) -> u64 {
         let id = self.next_id.get() + 1;
         self.next_id.set(id);

@@ -79,6 +79,26 @@ fn scope() -> Scope {
 }
 
 #[test]
+fn bad_filters_cannot_select_every_binding() {
+    let (rt, _) = config(
+        r#"
+rex.bind("ctrl+h", function() end)
+rex.bind("pick/ctrl+h", "pane.split", {direction="down"})
+assert(#rex.bindings({key="control+h"}) == 2)
+local rows = rex.bindings({key="ctrl+h", mode="pick", action="pane.split"})
+assert(#rows == 1 and rows[1].args.direction == "down")
+for _,key in ipairs({"", "ctrl+", "pick/ctrl+h"}) do
+    for _,row in ipairs(rex.bindings({key=key})) do rex.unbind(row) end
+end
+assert(#rex.modes() == 1)
+"#,
+    );
+    assert_eq!(rt.bindings().len(), 2);
+    assert_eq!(rt.modes()[0].name, "pick");
+    assert_eq!(rt.diagnostics().len(), 3);
+}
+
+#[test]
 fn bindings_record_keys_and_sources() {
     let (rt, _) = config(
         r#"
