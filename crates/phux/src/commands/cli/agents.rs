@@ -359,11 +359,13 @@ pub(crate) struct DenyArgs {
 )]
 pub(crate) struct AskArgs {
     /// Target selector: session, session:tab, session:tab.pane,
-    /// @id, or `.` (focused). `=` is unsupported by headless commands.
+    /// @id, or `.`: the pane this runs in, else the focused pane. `=` is
+    /// unsupported by headless commands.
     #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
-    /// Stable question id for answer correlation.
+    /// Stable question id for answer correlation. Default: a fresh
+    /// `ask-<pid>`, printed on success.
     #[usage(long, default = "")]
     pub(crate) id: String,
 
