@@ -2,7 +2,9 @@
 
 Python 3.11+. Single lifecycle samples, 11-run medians for echo and queries,
 in milliseconds to observable output, not GPU presentation. Use a private
-server and home per run. RSS includes the server's allocator and caches.
+server and home per run. cached-create repeats cold-create with a new home
+and socket but the same private runtime directory (including phux's cached
+pane launcher). RSS includes the server's allocator and caches.
 """
 
 import json
@@ -33,11 +35,31 @@ def until(fd, marker):
             data = data.replace(b"\x1b[c", b"")
 
 
-def bench(binary, home):
+def queries(tmux, run, measure):
+    snapshot = ["capture-pane", "-p"] if tmux else ["snapshot", "test"]
+    if b"FINISHED" not in run(*snapshot):
+        raise RuntimeError("missing output")
+    measure("snapshot", lambda: run(*snapshot))
+    history = (["capture-pane", "-p", "-S", "-1000"] if tmux else
+               ["snapshot", "--scrollback=1000", "--unwrap", "test"])
+    if run(*history).count(b"building ") < 1000:
+        raise RuntimeError("missing history")
+    measure("history-1k", lambda: run(*history))
+    for panes in (1, 16):
+        for _ in range(panes - 1):
+            run(*(["new-window", "-d"] if tmux else ["spawn", "--session", "test", "--"]),
+                "/bin/cat")
+        listing = ["list-panes", "-a", "-F", "#{pane_id}"] if tmux else ["ls", "-q", "test"]
+        if len(run(*listing).splitlines()) != panes:
+            raise RuntimeError("incorrect pane count")
+        measure(f"ls-{panes}", lambda: run(*listing))
+
+
+def bench(binary, home, cached_runtime=None):
     tmux = os.path.basename(binary) == "tmux"
     env = dict(
         HOME=home, PATH="/usr/bin:/bin", SHELL="/bin/sh",
-        TERM="xterm-256color", LANG="en_US.UTF-8", XDG_RUNTIME_DIR=home,
+        TERM="xterm-256color", LANG="en_US.UTF-8", XDG_RUNTIME_DIR=cached_runtime or home,
     )
     cmd = [os.path.abspath(shutil.which(binary)), "-S" if tmux else "--socket", home + "/s"]
 
@@ -56,10 +78,21 @@ def bench(binary, home):
         # Fit both the full tmux window and phux's narrower default pane.
         log.write((b"building " + b"x" * 40 + b"\n") * 42000)
     script = "stty -echo; echo READY; read x; cat log && echo FINISHED; exec cat"
-    new = ["new-session", "-d", "-s", "test"] if tmux else ["new", "--json", "-s", "test", "--"]
+    if tmux:
+        new = ["new-session", "-d", "-s", "test"]
+        attach = ["attach", "-t", "test"]
+        detach = ["detach-client", "-s", "test"]
+        stop = ["kill-server"]
+    else:
+        new = ["new", "--json", "-s", "test", "--"]
+        attach = ["attach", "test"]
+        detach = ["detach", "--yes", "test"]
+        stop = ["kill", "--server"]
     try:
-        measure("cold-create", lambda: run(*new, "/bin/sh", "-c", script), 1)
-        attach = ["attach", "-t", "test"] if tmux else ["attach", "test"]
+        label = "cached-create" if cached_runtime else "cold-create"
+        measure(label, lambda: run(*new, "/bin/sh", "-c", script), 1)
+        if cached_runtime:
+            return
 
         def connect(marker):
             nonlocal client, master, slave
@@ -104,33 +137,19 @@ def bench(binary, home):
                 until(master, marker)
 
             measure("echo", echo)
-            run(*(["detach-client", "-s", "test"] if tmux else ["detach", "--yes", "test"]))
+            run(*detach)
             disconnect()
             measure("reattach", lambda: connect(b"FINISHED"), 1)
-            snapshot = ["capture-pane", "-p"] if tmux else ["snapshot", "test"]
-            if b"FINISHED" not in run(*snapshot):
-                raise RuntimeError("missing output")
-            measure("snapshot", lambda: run(*snapshot))
-            history = (["capture-pane", "-p", "-S", "-1000"] if tmux else
-                       ["snapshot", "--scrollback=1000", "--unwrap", "test"])
-            if run(*history).count(b"building ") < 1000:
-                raise RuntimeError("missing history")
-            measure("history-1k", lambda: run(*history))
-            for panes in (1, 16):
-                for _ in range(panes - 1):
-                    run(*(["new-window", "-d"] if tmux else ["spawn", "--session", "test", "--"]),
-                        "/bin/cat")
-                listing = ["list-panes", "-a", "-F", "#{pane_id}"] if tmux else ["ls", "-q", "test"]
-                if len(run(*listing).splitlines()) != panes:
-                    raise RuntimeError("incorrect pane count")
-                measure(f"ls-{panes}", lambda: run(*listing))
+            queries(tmux, run, measure)
         finally:
             disconnect()
     finally:
         if os.path.exists(home + "/s"):
-            run(*(["kill-server"] if tmux else ["kill", "--server"]))
+            run(*stop)
 
 
 for name in sys.argv[1:]:
     with tempfile.TemporaryDirectory() as root:
         bench(name, root)
+        with tempfile.TemporaryDirectory() as fresh:
+            bench(name, fresh, cached_runtime=root)
