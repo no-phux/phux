@@ -171,7 +171,9 @@ pub fn session_of(snapshot: &SessionSnapshot, id: &ResourceId) -> Option<Session
 #[must_use]
 pub fn recent_terminal(snapshot: &SessionSnapshot, session: &SessionInfo) -> Option<ResourceId> {
     let in_session = |id: &ResourceId| {
-        find(snapshot, id).is_some_and(is_terminal) && session_of(snapshot, id) == Some(session.id)
+        find(snapshot, id).is_some_and(|info| {
+            is_terminal(info) && session_of_info(snapshot, info) == Some(session.id)
+        })
     };
     session
         .recent_input

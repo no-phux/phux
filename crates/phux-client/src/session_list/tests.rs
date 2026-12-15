@@ -248,7 +248,8 @@ fn json_rows_carry_full_record_keys() {
 #[test]
 fn json_hosts_group_by_host_and_leave_sessions_alone() {
     let snapshot = federated_snapshot();
-    let groups = host_groups(&snapshot);
+    let doc = document(&snapshot, None, &Degradation::default());
+    let groups = &doc.hosts;
 
     assert_eq!(groups.len(), 3);
     assert_eq!(groups[0].host, None);
@@ -273,7 +274,6 @@ fn json_hosts_group_by_host_and_leave_sessions_alone() {
         "the hub's diagnostic rides with the degraded host"
     );
 
-    let doc = document(&snapshot, None, &Degradation::default());
     let sessions: Vec<String> = serde_json::to_value(&doc).expect("serialize")["sessions"]
         .as_array()
         .expect("sessions")

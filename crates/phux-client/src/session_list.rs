@@ -12,7 +12,6 @@ use phux_core::session_list::{
     ExecCounts, HostJson, HostSessionJson, ResourceExitJson, ResourceJson, SessionJson,
     SessionListJson,
 };
-use phux_protocol::SessionId;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
     OrgFilter, RESOURCE_PARENT_KEY, ResourceLifecycle, Scope, SessionLifetime, decode_pane_parent,
@@ -268,6 +267,7 @@ pub fn document(
 ) -> SessionListJson {
     let mut sessions: Vec<_> = snapshot.sessions.iter().collect();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
+    let hosts = host_groups(snapshot, &sessions);
     let entries = sessions
         .into_iter()
         .map(|s| session_json(snapshot, organization, s))
@@ -299,7 +299,7 @@ pub fn document(
     SessionListJson::new(entries)
         .with_terminals(terminals)
         .with_resources(resources)
-        .with_hosts(host_groups(snapshot))
+        .with_hosts(hosts)
         .with_hosts_complete(true)
         .with_unreachable(degradation.notices().to_vec())
 }
@@ -398,53 +398,47 @@ fn resource_exit_json(exit: &ExitFacet) -> ResourceExitJson {
 /// The `hosts` grouping: this host first, then every satellite the hub
 /// reported, reachable or not. Always emitted, so a consumer reads the
 /// grouping positively instead of inferring it from a missing key.
-fn host_groups(snapshot: &SessionSnapshot) -> Vec<HostJson> {
-    let mut groups = vec![local_host_group(snapshot)];
-    groups.extend(snapshot.hosts().iter().map(satellite_host_group));
-    groups
-}
-
-fn local_host_group(snapshot: &SessionSnapshot) -> HostJson {
-    let mut sessions: Vec<_> = snapshot.sessions.iter().collect();
-    sessions.sort_by(|a, b| a.name.cmp(&b.name));
-    HostJson {
+fn host_groups(snapshot: &SessionSnapshot, sessions: &[&SessionInfo]) -> Vec<HostJson> {
+    // Preserve the first Terminal in snapshot order as the fallback when
+    // neither recent input nor the legacy window names a live Terminal.
+    let mut panes = std::collections::HashMap::new();
+    for pane in resource::terminals(snapshot) {
+        if let Some(id) = resource::session_of_info(snapshot, pane) {
+            let (count, _) = panes.entry(id).or_insert((0_u16, &pane.id));
+            *count = count.saturating_add(1);
+        }
+    }
+    let mut groups = vec![HostJson {
         host: None,
         local: true,
         reachable: true,
         unreachable: None,
         sessions: sessions
-            .into_iter()
-            .map(|s| local_host_session(snapshot, s))
+            .iter()
+            .map(|s| local_host_session(snapshot, s, panes.get(&s.id).copied()))
             .collect(),
-    }
+    }];
+    groups.extend(snapshot.hosts().iter().map(satellite_host_group));
+    groups
 }
 
-fn local_host_session(snapshot: &SessionSnapshot, s: &SessionInfo) -> HostSessionJson {
+fn local_host_session(
+    snapshot: &SessionSnapshot,
+    s: &SessionInfo,
+    panes: Option<(u16, &ResourceId)>,
+) -> HostSessionJson {
     HostSessionJson {
         name: s.name.clone(),
         id: s.id.get(),
         windows: s.window_count,
-        panes: local_pane_count(snapshot, s.id),
+        panes: panes.map_or(0, |(count, _)| count),
         attached: s.attached_client_count > 0,
         attached_clients: s.attached_client_count,
-        active_terminal: local_active_terminal(snapshot, s),
+        active_terminal: panes.map(|(_, first)| {
+            let recent = resource::recent_terminal(snapshot, s);
+            format_terminal_id(recent.as_ref().unwrap_or(first))
+        }),
     }
-}
-
-/// Terminal-kind resources in one local session.
-fn local_pane_count(snapshot: &SessionSnapshot, session: SessionId) -> u16 {
-    u16::try_from(resource::terminals_in(snapshot, session).count()).unwrap_or(u16::MAX)
-}
-
-/// A local session's most recent input target as a canonical selector
-/// ([`resource::recent_terminal`]), falling back to its first Terminal.
-fn local_active_terminal(snapshot: &SessionSnapshot, s: &SessionInfo) -> Option<String> {
-    let id = resource::recent_terminal(snapshot, s).or_else(|| {
-        resource::terminals_in(snapshot, s.id)
-            .next()
-            .map(|pane| pane.id.clone())
-    })?;
-    Some(format_terminal_id(&id))
 }
 
 fn satellite_host_group(host: &HostInventory) -> HostJson {
