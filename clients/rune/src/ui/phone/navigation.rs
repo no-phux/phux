@@ -235,17 +235,26 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .child(connections(desk, p))
     });
     let list = col().w_full().gap(grid::block_gap(p));
-    let list = if query.is_empty() {
-        list.children(destinations)
-            .children(crate::features::session_actions(desk, p).filter(|_| !phone.query.focused))
-            .child(inventory)
-    } else {
-        list.children(crate::features::session_actions(desk, p))
+    // At accessibility sizes the host and folder can fill the viewport.
+    // Lead with the work, then keep the launch context beside creation.
+    let large_text = p.large_text();
+    let starter = crate::features::starter(desk);
+    let actions = crate::features::session_actions(desk, p)
+        .filter(|_| !phone.query.focused || !query.is_empty());
+    let list = if !query.is_empty() {
+        list.children(actions)
             .child(inventory)
             .children(destinations)
+    } else if large_text && starter.is_some() {
+        list.child(inventory)
+            .children(destinations)
+            .children(actions)
+    } else {
+        list.children(destinations)
+            .children(actions)
+            .child(inventory)
     };
-    let large_text = p.large_text();
-    let footer = dock::footer(desk, query, ink, large_text, p);
+    let footer = dock::footer(desk, query, starter, ink, p);
     let margin = grid::margin();
     // The scroller spans the page and its content keeps the margin, so a
     // keyboard ring around a card-wide row is never cut by the viewport.

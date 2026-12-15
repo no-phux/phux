@@ -99,17 +99,27 @@ final class QualificationOpenCodeLaunch {
     private func pressNew(_ surface: RuneView) throws {
         noteStatus(surface)
         let current = Set(QualificationOpenCodeView.rows(surface))
-        guard current.contains(original),
-              let button = QualificationOpenCodeView.element(surface, "opencode-new-session"),
-              button.item?.role == "button",
-              button.item?.states.contains("disabled") != true else { return }
-        if before.isEmpty {
-            before = current
+        guard current.contains(original), presses == 0 else { return }
+        let key = "opencode-new-session"
+        let pressed: Bool
+        switch surface.nativeControlAvailability(key) {
+        case .ready:
+            guard let button = surface.controls?.buttons[key] as? UIButton,
+                  button.accessibilityLabel == "New OpenCode session",
+                  button.bounds.height >= 44 else { return }
+            pressed = surface.tapNativeControl(key) == .queued
+        case .missing:
+            guard let button = QualificationOpenCodeView.element(surface, key),
+                  button.item?.role == "button",
+                  button.item?.states.contains("disabled") != true else { return }
+            pressed = button.accessibilityActivate()
+        case .disabled, .noWindow:
+            return
         }
-        guard presses == 0 else { return }
-        guard button.accessibilityActivate() else {
+        guard pressed else {
             throw NativeFailure.message("Rune refused the New OpenCode session button.")
         }
+        before = current
         presses = 1
         enter(.launchTimeline)
     }

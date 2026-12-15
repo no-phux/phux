@@ -410,6 +410,40 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
 }
 
 #[test]
+fn native_creation_controls_share_one_dock_and_keep_their_accessible_names() {
+    let (replica, mut rt) = phone(server(), None);
+    graph(&replica, DEEP, &[arrived_agent()]);
+    rt.update(|d, _| {
+        d.native = Some(crate::mobile::Platform::test());
+        d.open_phone_sessions();
+    });
+    settle(&mut rt);
+    let controls = crate::mobile::controls(&rt);
+    let buttons = controls.as_array().expect("native controls");
+    for (id, title, label) in [
+        ("phone-session-new", "Terminal", "New session"),
+        ("opencode-new-session", "OpenCode", "New OpenCode session"),
+    ] {
+        let button = buttons
+            .iter()
+            .find(|c| c["id"] == id)
+            .expect("glass action");
+        assert_eq!(button["title"], title);
+        assert_eq!(button["label"], label);
+        assert_eq!(button["enabled"], true);
+    }
+    rt.update(|d, _| {
+        assert!(d.set_accessibility(false, "AccessibilityXXXL"));
+    });
+    settle(&mut rt);
+    let key = format!("phone-session-pane-{}", ResourceId::local(AGENT));
+    let row = crate::ui::element(&rt, &key);
+    let target = crate::ui::element(&rt, "opencode-launch-status");
+    assert!(row.rect[1] + row.rect[3] <= target.rect[1]);
+    assert!(row.visible[3] >= 44.0, "{row:?}");
+}
+
+#[test]
 fn the_phone_launch_status_is_a_live_stop_with_its_full_path() {
     let replica = server();
     let (replica, mut rt) = phone(replica, None);

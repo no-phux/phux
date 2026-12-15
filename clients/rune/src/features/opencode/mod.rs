@@ -80,10 +80,25 @@ pub(crate) use view::{
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
-    NativeField, OpenCode, before_poll, command_result, key, launch_action,
-    launch_action as starter, launch_items, launch_run, listen, on_rest, overlays, owns_keys, pane,
-    poll, set_display_hz, shows, shutdown, sync_view_env,
+    NativeField, OpenCode, before_poll, command_result, key, launch_action, launch_items,
+    launch_run, listen, on_rest, overlays, owns_keys, pane, poll, set_display_hz, shows, shutdown,
+    sync_view_env,
 };
+
+/// Both shells draw their own creation controls. A pending launch stays
+/// visible but cannot be pressed again.
+pub(crate) struct Starter {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub label: &'static str,
+    pub enabled: bool,
+    pub start: fn(&mut Desk),
+}
+
+#[cfg(not(feature = "opencode-view"))]
+pub(crate) const fn starter(_desk: &Desk) -> Option<Starter> {
+    None
+}
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
 /// composer or a dock has it, and following its sessions each poll.

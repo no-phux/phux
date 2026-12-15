@@ -3,6 +3,7 @@
 use rune::El;
 use rune_kit::ButtonVariant;
 
+use super::super::Starter;
 use super::{Status, compact_cwd, launchable, opted_out, target};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
@@ -43,36 +44,41 @@ fn paired(desk: &Desk) -> bool {
         .is_none_or(|phone| phone.query.text.trim().is_empty())
 }
 
-pub(crate) fn starter(desk: &Desk, t: &Tokens) -> Option<El> {
-    (paired(desk) && !opted_out(desk) && launchable(desk)).then(|| control(desk, t))
+pub(crate) fn starter(desk: &Desk) -> Option<Starter> {
+    (paired(desk) && !opted_out(desk) && launchable(desk)).then(|| new_session(desk))
 }
 
-fn control(desk: &Desk, t: &Tokens) -> El {
-    // A phone sheet action is a body-size touch target; a desktop sidebar
-    // keeps the compact row size.
-    let size = if desk.phone.is_some() {
-        Size::LARGE.touch(true)
-    } else {
-        Size::SMALL
-    };
-    let label = if paired(desk) {
-        "OpenCode"
-    } else if desk.phone.is_some() && t.large_text() {
+fn new_session(desk: &Desk) -> Starter {
+    Starter {
+        key: "opencode-new-session",
+        title: "OpenCode",
+        label: "New OpenCode session",
+        enabled: desk.features.opencode.launch.pending.is_none(),
+        start: super::start,
+    }
+}
+
+fn search_action(desk: &Desk, t: &Tokens) -> El {
+    let action = new_session(desk);
+    let label = if t.large_text() {
         "New OpenCode"
     } else {
-        "New OpenCode session"
+        action.label
     };
-    let pending = desk.features.opencode.launch.pending.is_some();
-    let new = Button::new("opencode-new-session", label, ButtonVariant::Outline, size)
-        .disabled(pending)
-        .build(t)
-        .label("New OpenCode session")
-        .radius(t.radius.full);
-    // A held button keeps the single-flight guard visible and never runs.
-    if pending {
-        new
+    let new = Button::new(
+        action.key,
+        label,
+        ButtonVariant::Outline,
+        Size::LARGE.touch(true),
+    )
+    .disabled(!action.enabled)
+    .build(t)
+    .label(action.label)
+    .radius(t.radius.full);
+    if action.enabled {
+        new.on_press(action.start)
     } else {
-        new.on_press(|desk: &mut Desk| super::start(desk))
+        new
     }
 }
 
@@ -90,7 +96,7 @@ pub(crate) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
     };
     Some(
         actions
-            .children((!paired(desk)).then(|| control(desk, t)))
+            .children((!paired(desk)).then(|| search_action(desk, t)))
             .child(status_el(desk, t)),
     )
 }

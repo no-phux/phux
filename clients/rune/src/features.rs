@@ -500,7 +500,7 @@ pub(crate) fn sheet_command(desk: &mut Desk, action: Shortcut, tx: &mut Tx) {
     }
 }
 
-pub(crate) use opencode::starter;
+pub(crate) use opencode::{Starter, starter};
 
 pub(crate) fn session_actions(desk: &Desk, t: &Tokens) -> impl Iterator<Item = El> {
     ALL.iter()

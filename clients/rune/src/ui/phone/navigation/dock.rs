@@ -25,8 +25,14 @@ struct Dock {
 
 /// New session, or Open or create `name` while a search names one; inert
 /// until a connection can run it. At large text sizes it scrolls with the list.
-pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &Look) -> El {
-    let starter = crate::features::starter(desk, p);
+pub(super) fn footer(
+    desk: &Desk,
+    name: &str,
+    starter: Option<crate::features::Starter>,
+    ink: Color,
+    p: &Look,
+) -> El {
+    let large_text = p.large_text();
     let (label, title) = if starter.is_some() {
         ("New session".to_owned(), "Terminal")
     } else if name.is_empty() {
@@ -46,9 +52,19 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
     let terminal = capsule(desk, &dock, ink, large_text, p, |d, _| {
         d.phone_create_session();
     });
-    let Some(agent) = starter else {
+    let Some(starter) = starter else {
         return terminal;
     };
+    let other = Dock {
+        key: starter.key,
+        label: starter.label.to_owned(),
+        title: starter.title,
+        enabled: starter.enabled,
+        ..dock
+    };
+    let agent = capsule(desk, &other, ink, large_text, p, move |d, _| {
+        (starter.start)(d);
+    });
     let pair = if large_text { rune::col() } else { row() };
     pair.w_full()
         .center()
@@ -72,7 +88,7 @@ fn capsule(
         p.roles.text.faint.paint()
     };
     let capsule = control(dock.key, &dock.label, p, action)
-        .px(p.space.s4)
+        .px(p.space.s3)
         .center()
         .radius(p.radius.full);
     let label = content(dock, words, p);
@@ -104,7 +120,7 @@ fn capsule(
     if dock.enabled {
         capsule
     } else {
-        capsule.inert()
+        capsule.disabled(true).focusable(false).inert()
     }
 }
 

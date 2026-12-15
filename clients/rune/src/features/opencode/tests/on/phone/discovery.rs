@@ -16,6 +16,10 @@ fn first_use_opens_the_current_conversation_and_respects_opt_out() {
         defaults(&mut rt);
         sessions(&mut rt);
         let at = agent_row(&rt).expect("visible without setup");
+        let tree = rt.accessibility_json();
+        let row = crate::ui::keyed(&tree, &phone_row()).expect("conversation stop");
+        let name = row["name"].as_str().expect("spoken identity");
+        assert_eq!(name, format!("{TITLE} · work · OpenCode"));
         tap(&mut rt, at);
         assert_eq!(rt.state.shown_resource(), Some(&agent()));
         assert!(rt.state.phone_page().is_none());

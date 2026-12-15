@@ -65,18 +65,22 @@ impl Addressable {
             .program
             .as_ref()
             .map_or_else(|| self.label.clone(), |p| p.name.clone());
-        let detail = if self.agent.is_some() {
-            self.mirror.to_owned()
-        } else if self.kind.is_terminal() {
-            self.program.as_ref().map_or_default(|p| p.folder.clone())
-        } else {
-            desk.connection
+        let detail = match &self.agent {
+            Some(agent) => agent
+                .provider
+                .as_deref()
+                .map_or_else(|| self.mirror.to_owned(), crate::onboarding::agent_name),
+            None if self.kind.is_terminal() => {
+                self.program.as_ref().map_or_default(|p| p.folder.clone())
+            }
+            None => desk
+                .connection
                 .resources
                 .entries
                 .get(&self.id)
                 .and_then(|d| d.detail.as_deref())
                 .unwrap_or(self.mirror)
-                .to_owned()
+                .to_owned(),
         };
         Presentation {
             caption: desk

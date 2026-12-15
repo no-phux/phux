@@ -17,7 +17,7 @@ pub(super) fn rule(t: &Tokens) -> El {
         .a11y_hidden()
 }
 
-pub(super) fn creation(desk: &Desk, t: &Tokens, agent: Option<El>) -> El {
+pub(super) fn creation(desk: &Desk, t: &Tokens, agent: Option<crate::features::Starter>) -> El {
     let session = foot(
         desk,
         "Session",
@@ -44,7 +44,8 @@ pub(super) fn creation(desk: &Desk, t: &Tokens, agent: Option<El>) -> El {
             ))
             .child(session);
     };
-    pair.child(session).child(agent.grow(1.0).min_w(0.0))
+    let button = plus(agent.title, agent.key, agent.enabled, agent.start, t).label(agent.label);
+    pair.child(session).child(button)
 }
 
 pub(super) fn add_pane(desk: &Desk, t: &Tokens) -> El {
@@ -164,7 +165,15 @@ fn foot(
     } else {
         label
     };
-    let button = Button::new(title)
+    let button = plus(title, key, up, press, t).label(format!("New {label}"));
+    if !up {
+        return button.help("Connecting…");
+    }
+    tip(&desk.features.keys, button, format!("New {label}"), action)
+}
+
+fn plus(title: &'static str, key: &'static str, up: bool, press: fn(&mut Desk), t: &Tokens) -> El {
+    Button::new(title)
         .variant(ButtonVariant::GhostMuted)
         .icon(&icons::PLUS)
         .disabled(!up)
@@ -177,9 +186,6 @@ fn foot(
         .radius(t.radius.sm)
         .grow(1.0)
         .min_w(0.0)
-        .label(format!("New {label}"));
-    if !up {
-        return button.help("Connecting…");
-    }
-    tip(&desk.features.keys, button, format!("New {label}"), action)
+        .disabled(!up)
+        .focusable(up)
 }

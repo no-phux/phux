@@ -47,7 +47,14 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         .shown
         .as_ref()
         .is_some_and(|s| s.resource == resource.id);
-    let detail = resource_detail(desk, resource, mark, presentation.detail, p);
+    let detail = resource_detail(
+        desk,
+        resource,
+        mark,
+        &presentation.name,
+        presentation.detail,
+        p,
+    );
     let label = [
         presentation.name.as_str(),
         &resource.session,
@@ -193,16 +200,18 @@ fn resource_detail(
     desk: &Desk,
     resource: &Addressable,
     mark: Mark,
+    name: &str,
     fallback: String,
     p: &Look,
 ) -> String {
-    let agent = resource
-        .agent
-        .as_ref()
-        .map(|_| resource.mirror)
-        .or_else(|| desk.activities.agent_name(&resource.id));
-    match crate::ui::sidebar::doing(agent, mark, p) {
-        Some((words, _)) => words,
-        None => fallback,
+    let agent = if resource.agent.is_some() {
+        Some(fallback.as_str())
+    } else {
+        desk.activities.agent_name(&resource.id)
+    };
+    let words = crate::ui::sidebar::doing(agent, mark, p).map_or(fallback, |(words, _)| words);
+    if resource.kind.is_terminal() && words == name {
+        return String::new();
     }
+    words
 }
