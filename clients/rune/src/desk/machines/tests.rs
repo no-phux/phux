@@ -119,12 +119,31 @@ fn an_add_finishing_behind_a_closed_sheet_stays_put_and_offers() {
     desk.landed("mini");
     assert_eq!(desk.machines.current, None);
     assert_eq!(desk.views.fold("host:mini"), Some(false), "its group opens");
-    assert_eq!(
-        desk.machines.outcome,
-        Some(Ok("mini is set up.".to_owned()))
-    );
+    let words = "mini is set up. Its sessions are in the sidebar.";
+    assert_eq!(desk.machines.outcome, Some(Ok(words.to_owned())));
     let notice = desk.notice.as_ref().map(|notice| notice.text.as_str());
-    assert_eq!(notice, Some("mini is set up. Switch to it from Hosts."));
+    assert_eq!(notice, Some(words));
+}
+
+/// Adding from the open sheet (Settings, Remote hosts) leaves the window on
+/// its own sessions too: the new host's sessions join the sidebar, one
+/// click away, and none of them is opened for you (phux-kw8z8.21).
+#[test]
+fn an_add_from_the_open_sheet_keeps_the_window_here() -> Result<(), String> {
+    let mut desk = desk();
+    desk.machines.open = true;
+    desk.landed("fr-host");
+    if desk.machines.current.is_some() {
+        return Err(format!("the window moved to {:?}", desk.machines.current));
+    }
+    if !desk.machines.open || desk.views.fold("host:fr-host") != Some(false) {
+        return Err("the sheet stays and the host's group opens".into());
+    }
+    let words = "fr-host is set up. Its sessions are in the sidebar.";
+    if desk.machines.outcome != Some(Ok(words.to_owned())) {
+        return Err(format!("outcome {:?}", desk.machines.outcome));
+    }
+    Ok(())
 }
 
 const LINK: &str = "phux://connect?quic=quic://relay.example:4433&sni=mini-route\
