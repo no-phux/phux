@@ -5,21 +5,28 @@
 import { existsSync, lstatSync, mkdirSync, readlinkSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** Recreate `root/target`'s missing mbx destination; false when that fails. */
+/** A root claim also covers recipes that change into standalone Cargo workspaces. */
 export function healMbxTarget(root: string): boolean {
+  let ok = true;
+  for (const dir of [".", "clients/phux-web", "clients/rune", "plugins/nvim"]) {
+    if (!healTarget(resolve(root, dir))) ok = false;
+  }
+  return ok;
+}
+
+function healTarget(root: string): boolean {
   const link = `${root}/target`;
   let dest: string;
   try {
     if (!lstatSync(link).isSymbolicLink()) return true;
-    dest = readlinkSync(link);
+    dest = resolve(root, readlinkSync(link));
   } catch {
     return true;
   }
-  // A relative link names a path from the link's own directory.
-  if (dest === "" || existsSync(resolve(root, dest))) return true;
+  if (existsSync(dest)) return true;
   if (!/\/mbx\/targets\//.test(dest)) return true;
   try {
-    mkdirSync(resolve(root, dest), { recursive: true });
+    mkdirSync(dest, { recursive: true });
     return true;
   } catch {
     return false;

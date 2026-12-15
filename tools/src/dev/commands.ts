@@ -72,8 +72,7 @@ export const commands: Record<string, Command> = {
         case "claim": {
           const code = claim(dir, label);
           if (code !== 0) return code;
-          // mbx GC can delete the cache directory this symlink names. Cargo
-          // then fails with "Not a directory". Recreate that directory only.
+          // Repair pruned mbx links before recipes enter their Cargo workspace.
           healMbxTarget(dir);
           return 0;
         }

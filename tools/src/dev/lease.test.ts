@@ -270,12 +270,35 @@ describe("mbx target heal", () => {
     expect(lstatSync(join(wt, "target")).isDirectory()).toBe(true);
   });
 
-  test("claim heals a dangling mbx target", () => {
-    const mbx = join(work, "Caches/mbx/targets/v1/claimed");
-    symlinkSync(mbx, join(sibling, "target"));
+  test("a failed repair does not skip later targets or recreate paths outside mbx", () => {
+    const wt = join(work, "partial");
+    const cache = join(wt, "mbx/targets");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "blocked"), "");
+    symlinkSync("mbx/targets/blocked/child", join(wt, "target"));
+    mkdirSync(join(wt, "clients/phux-web"), { recursive: true });
+    mkdirSync(join(wt, "clients/rune"));
+    symlinkSync("../../mbx/targets/../../outside", join(wt, "clients/phux-web/target"));
+    symlinkSync("../../mbx/targets/rune", join(wt, "clients/rune/target"));
+    expect(healMbxTarget(wt)).toBe(false);
+    expect(existsSync(join(wt, "outside"))).toBe(false);
+    expect(existsSync(join(cache, "rune"))).toBe(true);
+  });
+
+  test("one claim heals pruned targets in the root and independent Cargo workspaces", () => {
+    const targets = ["", "clients/phux-web", "clients/rune", "plugins/nvim"].map((dir, i) => {
+      const root = join(sibling, dir);
+      mkdirSync(root, { recursive: true });
+      const mbx = join(work, `Caches/mbx/targets/v1/claimed-${i}`);
+      const link = join(root, "target");
+      symlinkSync(mbx, link);
+      return { mbx, link };
+    });
     expect(lease("claim", "", sibling).code).toBe(0);
-    expect(existsSync(mbx)).toBe(true);
-    rmSync(join(sibling, "target"));
+    for (const { mbx, link } of targets) {
+      expect(existsSync(mbx)).toBe(true);
+      rmSync(link);
+    }
   });
 });
 
@@ -311,6 +334,8 @@ describe("just wiring", () => {
   // it through crate-check). A new one belongs here and on worktree-claim.
   test.each([
     "check",
+    "rune-check",
+    "ui-test",
     "rust-lint",
     "gc",
     "build",
