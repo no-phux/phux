@@ -319,9 +319,21 @@ pub fn bounded_document(
     screen: &ScreenState,
     limit: usize,
 ) -> Result<serde_json::Value, SnapshotDocumentError> {
-    let size = serde_json::to_string_pretty(screen)?
-        .len()
-        .saturating_add(1);
+    // Count even over-limit captures exactly without buffering their JSON.
+    struct Size(usize);
+    impl std::io::Write for Size {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(bytes.len());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Size(1); // trailing newline
+    serde_json::to_writer_pretty(&mut count, screen)?;
+    let Size(size) = count;
     if size > limit {
         return Err(SnapshotDocumentError::TooLarge { size, limit });
     }
