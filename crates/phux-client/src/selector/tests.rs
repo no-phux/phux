@@ -203,6 +203,21 @@ fn ids(locals: &[u32]) -> Vec<ResourceId> {
 }
 
 #[test]
+fn scoped_label_uses_session_facets_before_legacy_windows() -> Result<(), AgentResolveError> {
+    let mut snap = fixture();
+    snap.resources[0].title = Some("logs".into());
+    snap.resources[3].title = Some("logs".into());
+    let work = Selector::Group("work".into(), GroupRef::Tag("logs".into()));
+    assert_eq!(resolve_label(&work, &snap)?, ids(&[100]));
+    snap.resources[3].session = Some(snap.focused_session);
+    assert!(matches!(
+        resolve_label(&work, &snap),
+        Err(AgentResolveError::AmbiguousLabel { candidates, .. }) if candidates == ids(&[100, 200])
+    ));
+    Ok(())
+}
+
+#[test]
 fn resolve_maps_each_form_against_the_snapshot() {
     let mut snap = fixture();
     snap.resources.push(ResourceInfo::new(

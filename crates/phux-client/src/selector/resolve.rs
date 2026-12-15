@@ -36,7 +36,7 @@ pub(crate) fn resolve_label(
         .filter(|pane| pane.title.as_ref() == Some(label))
         .filter(|pane| {
             session.is_none_or(|session| {
-                crate::resource::session_of(snapshot, &pane.id) == Some(session)
+                crate::resource::session_of_info(snapshot, pane) == Some(session)
             })
         })
         .map(|pane| pane.id.clone())
