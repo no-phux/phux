@@ -15,6 +15,9 @@ mod controls;
 mod entries;
 
 pub(super) use controls::{Toggle, toggle};
+pub(crate) use entries::{
+    palette_aliases as setting_aliases, palette_items as setting_items, palette_run as run_setting,
+};
 
 /// Primary copy: a row's title. A touch form reads a size up, `lead` for
 /// `body`.

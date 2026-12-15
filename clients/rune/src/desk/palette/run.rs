@@ -115,6 +115,7 @@ impl Desk {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Target::Extension(action, generation) => self.run_plugin_action(action, generation),
             Target::Feature(id) => crate::features::palette_run(self, &id, tx),
+            Target::Setting(title) => crate::ui::run_setting(self, title),
             Target::MoveToTab => self.move_to_tab(),
             Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),
             Target::NewSession(name) => self.create_session(name),

@@ -62,6 +62,9 @@ pub enum Target {
     ForwardPort(ResourceId, u16),
     /// A feature's own row, by the id its `Feature::palette` gave it.
     Feature(String),
+    /// A Settings row, by its title: a switch flips, anything else opens
+    /// Settings at it.
+    Setting(&'static str),
 }
 
 /// What the palette lists.
@@ -408,10 +411,11 @@ fn scored(item: &Item, query: &str) -> Option<(i32, Vec<usize>)> {
         .map(|hit| (hit.score, hit.title_positions))
 }
 
-/// Other words an action answers to.
-const fn aliases(target: &Target) -> &'static [&'static str] {
+/// Other words an action or a setting answers to.
+fn aliases(target: &Target) -> &'static [&'static str] {
     match target {
         Target::Action(Shortcut::ReopenClosedTab) => &["reopen closed tab pane session"],
+        Target::Setting(title) => crate::ui::setting_aliases(title),
         _ => &[],
     }
 }

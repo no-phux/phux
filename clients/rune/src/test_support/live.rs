@@ -34,6 +34,7 @@ pub(crate) fn live(desk: Desk, size: (f32, f32), env: Env) -> Runtime<Desk> {
         ..crate::app_spec(size, size)
     };
     let mut rt = rune::App::new(spec)
+        .tab_visits_controls(crate::TAB_VISITS_CONTROLS)
         .init(move || desk)
         .headless_runtime(size, env);
     rt.frame(0.0);

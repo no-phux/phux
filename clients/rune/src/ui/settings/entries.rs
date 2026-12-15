@@ -16,6 +16,7 @@ mod developer;
 mod ergonomics;
 mod keyboard;
 mod mac;
+mod palette;
 mod pointer;
 mod reading;
 mod terminal;
@@ -28,6 +29,7 @@ use ergonomics::{
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
 use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE, SECURE_INPUT};
+pub(crate) use palette::{palette_aliases, palette_items, palette_run};
 use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
 use reading::READ_OUTPUT;
 use terminal::{

@@ -48,6 +48,7 @@ mod popup;
 pub(crate) mod questions;
 pub(crate) mod rows;
 pub(crate) use rows::{ListRow, Rhythm};
+pub(crate) use settings::{run_setting, setting_aliases, setting_items};
 mod settings;
 mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;

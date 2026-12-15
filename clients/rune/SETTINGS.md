@@ -10,6 +10,12 @@ drilldown on phone. Search Settings matches names, descriptions, categories
 and current values across all sections, including useful aliases such as
 **font**, **zoom**, and **colours**.
 
+Every setting is reachable from the keyboard, with macOS Keyboard navigation
+on or off: Tab visits each switch, menu and stepper. The command palette lists
+each setting by name with its value beside it: Return flips a
+switch or steps a value in place, and opens Settings at a setting that has
+more to choose.
+
 - **Theme** opens the existing live-preview palette; Return keeps a choice and
   Escape restores the old theme, both returning to Settings.
 - **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up

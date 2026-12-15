@@ -199,6 +199,10 @@ pub fn run_desktop() {
     run_app(app, &options, screen);
 }
 
+/// Tab reaches every control, Settings' switches and menus too, with macOS
+/// Keyboard navigation (Full Keyboard Access) off, as it does on Linux.
+pub(crate) const TAB_VISITS_CONTROLS: bool = true;
+
 /// What every ordinary window has, the main one and each New Window opens:
 /// its frame and chrome, and its focus, close and quit hooks.
 fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Desk> {
@@ -225,6 +229,7 @@ fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Des
         })
         // Rune's native host drops on_modifiers; keep logical events.
         .modifier_keys()
+        .tab_visits_controls(TAB_VISITS_CONTROLS)
         .on_ime(|desk: &mut Desk, event, tx| desk.runtime_ime(event, tx))
         .on_focus(|desk: &mut Desk, focused, _| desk.window_focus(focused))
         .on_placement(|desk: &mut Desk, placement, _| desk.window_placed(placement))
