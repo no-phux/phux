@@ -460,20 +460,16 @@ fn perform(
     name: &str,
     scope: &Scope,
 ) -> Result<ScriptEnd, String> {
-    let action = runtime
-        .actions()
-        .into_iter()
-        .find(|a| a.name == name)
-        .ok_or_else(|| match &request.action {
-            Some(_) => format!(
-                "script did not define action {}",
-                crate::output::quoted(name)
-            ),
-            None => format!(
-                "unknown action {}; `phux lua actions` lists them",
-                crate::output::quoted(name)
-            ),
-        })?;
+    let action = runtime.action(name).ok_or_else(|| match &request.action {
+        Some(_) => format!(
+            "script did not define action {}",
+            crate::output::quoted(name)
+        ),
+        None => format!(
+            "unknown action {}; `phux lua actions` lists them",
+            crate::output::quoted(name)
+        ),
+    })?;
     let args = arguments(request, action.args.as_ref())?;
     let result = runtime
         .run_action(name, args, scope)

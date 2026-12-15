@@ -130,22 +130,7 @@ pub struct Mode {
 /// One `rex.action`.
 #[derive(Debug)]
 pub(crate) struct Action {
-    /// How it is referred to.
-    pub name: String,
-    /// The palette title.
-    pub title: String,
-    /// A longer explanation.
-    pub description: Option<String>,
-    /// The palette group; `Actions` by default.
-    pub category: String,
-    /// Extra search words.
-    pub keywords: Option<String>,
-    /// Its arguments as a JSON Schema, when it declared any.
-    pub args: Option<Value>,
-    /// Run again while the key is held.
-    pub repeats: bool,
-    /// Where it was defined.
-    pub source: Option<String>,
+    pub info: super::ActionInfo,
     pub(crate) run: RegistryKey,
 }
 
@@ -261,6 +246,13 @@ impl std::fmt::Debug for State {
 }
 
 impl State {
+    pub(crate) fn action(&self, name: &str) -> Option<std::cell::Ref<'_, Action>> {
+        std::cell::Ref::filter_map(self.actions.borrow(), |actions| {
+            actions.iter().rev().find(|a| a.info.name == name)
+        })
+        .ok()
+    }
+
     pub(crate) fn all_modes(&self) -> Vec<Mode> {
         let mut modes = self.modes.borrow().clone();
         for binding in self.bindings.borrow().iter() {

@@ -346,11 +346,8 @@ fn run(connect: Connect, jobs: &Receiver<Job>, outbox: Outbox) {
             Job::Action { name, args, scope } => {
                 // A key bound to one of Rex's own actions (`pane.split`) is the
                 // client's to perform; the file's actions run here.
-                let own = runtime
-                    .as_ref()
-                    .is_some_and(|rt| rt.actions().iter().any(|a| a.name == name));
                 let result = match runtime.as_ref() {
-                    Some(rt) if own => rt
+                    Some(rt) if rt.has_action(&name) => rt
                         .run_action(&name, args, &scope)
                         .map_err(|e| e.to_string()),
                     _ => host.perform(&name, args, &scope).map_err(|e| e.to_string()),

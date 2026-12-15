@@ -240,17 +240,18 @@ impl Runtime {
             .actions
             .borrow()
             .iter()
-            .map(|a| ActionInfo {
-                name: a.name.clone(),
-                title: a.title.clone(),
-                description: a.description.clone(),
-                category: a.category.clone(),
-                keywords: a.keywords.clone(),
-                args: a.args.clone(),
-                repeats: a.repeats,
-                source: a.source.clone(),
-            })
+            .map(|a| a.info.clone())
             .collect()
+    }
+
+    /// Look up one declaration without copying the rest of the palette.
+    #[must_use]
+    pub fn action(&self, name: &str) -> Option<ActionInfo> {
+        self.state.action(name).map(|a| a.info.clone())
+    }
+
+    pub(crate) fn has_action(&self, name: &str) -> bool {
+        self.state.action(name).is_some()
     }
 
     /// The bindings made so far, in order. The newest binding for a key wins.
@@ -404,6 +405,17 @@ pub(crate) fn pop_frame(state: &State) -> Option<Frame> {
     Some(frame)
 }
 
+fn checked_action(lua: &Lua, state: &State, name: &str, args: &Args) -> Result<Function, RunError> {
+    let action = state
+        .action(name)
+        .ok_or_else(|| RunError::UnknownAction(name.to_owned()))?;
+    if let Some(schema) = &action.info.args {
+        crate::args::check(schema, args).map_err(RunError::BadArgs)?;
+    }
+    lua.registry_value(&action.run)
+        .map_err(|e| RunError::Lua(lua_message(&e)))
+}
+
 /// Runs a defined action; shared by [`Runtime::run_action`] and `rex.invoke`.
 pub(crate) fn run_action(
     lua: &Lua,
@@ -412,21 +424,7 @@ pub(crate) fn run_action(
     args: Args,
     scope: &Scope,
 ) -> Result<Value, RunError> {
-    let (run, schema) = {
-        let actions = state.actions.borrow();
-        let action = actions
-            .iter()
-            .rev()
-            .find(|a| a.name == name)
-            .ok_or_else(|| RunError::UnknownAction(name.to_owned()))?;
-        let run: Function = lua
-            .registry_value(&action.run)
-            .map_err(|e| RunError::Lua(lua_message(&e)))?;
-        (run, action.args.clone())
-    };
-    if let Some(schema) = &schema {
-        crate::args::check(schema, &args).map_err(RunError::BadArgs)?;
-    }
+    let run = checked_action(lua, state, name, &args)?;
     let depth = state.depth.get();
     if depth >= 16 {
         return Err(RunError::Lua(format!(

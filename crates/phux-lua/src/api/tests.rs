@@ -135,6 +135,18 @@ assert(#rex.bindings{ action = "c" } == 1)
 }
 
 #[test]
+fn rejected_replacement_keeps_the_original_action() {
+    let (rt, _) = config(
+        r#"
+rex.action{name="go", title="Good", run=function() return 5 end}
+assert(not pcall(rex.action, {name="go", title="Bad", category={}, run=function() end}))
+"#,
+    );
+    assert!(rt.diagnostics().is_empty());
+    assert_eq!(rt.run_action("go", Args::new(), &scope()), Ok(json!(5)));
+}
+
+#[test]
 fn actions_run_with_ctx_and_queue_client_actions() {
     let (rt, fake) = config(
         r#"

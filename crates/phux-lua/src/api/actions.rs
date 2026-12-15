@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
 use super::{args_json, at_load, fail};
-use crate::runtime::{Action, Kind, RunError, State, caller, run_action};
+use crate::runtime::{Action, ActionInfo, Kind, RunError, State, caller, run_action};
 
 pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result<()> {
     let st = Rc::clone(state);
@@ -49,6 +49,20 @@ fn define(lua: &Lua, state: &State, spec: LuaValue) -> mlua::Result<()> {
             spec.type_name()
         )));
     };
+    let action = parse_action(lua, &spec)?;
+    let name = &action.info.name;
+    if state.action(name).is_some() {
+        state.warn(
+            action.info.source.clone(),
+            format!("action {name:?} is defined twice; the later definition wins"),
+        );
+        state.actions.borrow_mut().retain(|a| a.info.name != *name);
+    }
+    state.actions.borrow_mut().push(action);
+    Ok(())
+}
+
+fn action_name(spec: &Table) -> mlua::Result<String> {
     let name: String = spec
         .get::<Option<String>>("name")?
         .ok_or_else(|| mlua::Error::runtime("rex.action: name is required"))?;
@@ -57,31 +71,34 @@ fn define(lua: &Lua, state: &State, spec: LuaValue) -> mlua::Result<()> {
             "action name {name:?} must match [a-z0-9_]+"
         )));
     }
+    Ok(name)
+}
+
+fn parse_action(lua: &Lua, spec: &Table) -> mlua::Result<Action> {
+    let name = action_name(spec)?;
     let title: String = spec
         .get::<Option<String>>("title")?
         .ok_or_else(|| mlua::Error::runtime(format!("rex.action {name:?}: title is required")))?;
     let run: Function = spec.get::<Option<Function>>("run")?.ok_or_else(|| {
         mlua::Error::runtime(format!("rex.action {name:?}: run must be a function"))
     })?;
-    let args = match spec.get::<LuaValue>("args")? {
-        LuaValue::Nil => None,
-        declared => {
+    let info = action_info(lua, spec, name, title)?;
+    Ok(Action {
+        info,
+        run: lua.create_registry_value(run)?,
+    })
+}
+
+fn action_info(lua: &Lua, spec: &Table, name: String, title: String) -> mlua::Result<ActionInfo> {
+    let args = spec
+        .get::<Option<LuaValue>>("args")?
+        .map(|declared| {
             let declared = crate::json::to_json(&declared).map_err(mlua::Error::external)?;
-            Some(
-                crate::args::schema(&declared)
-                    .map_err(|e| mlua::Error::runtime(format!("rex.action {name:?}: {e}")))?,
-            )
-        }
-    };
-    let source = caller(lua);
-    if state.actions.borrow().iter().any(|a| a.name == name) {
-        state.warn(
-            source.clone(),
-            format!("action {name:?} is defined twice; the later definition wins"),
-        );
-        state.actions.borrow_mut().retain(|a| a.name != name);
-    }
-    let action = Action {
+            crate::args::schema(&declared)
+                .map_err(|e| mlua::Error::runtime(format!("rex.action {name:?}: {e}")))
+        })
+        .transpose()?;
+    Ok(ActionInfo {
         name,
         title,
         description: spec.get("description")?,
@@ -91,11 +108,8 @@ fn define(lua: &Lua, state: &State, spec: LuaValue) -> mlua::Result<()> {
         keywords: spec.get("keywords")?,
         args,
         repeats: spec.get::<Option<bool>>("repeats")?.unwrap_or(false),
-        source,
-        run: lua.create_registry_value(run)?,
-    };
-    state.actions.borrow_mut().push(action);
-    Ok(())
+        source: caller(lua),
+    })
 }
 
 fn invoke(lua: &Lua, state: &State, name: &str, args: &LuaValue) -> mlua::Result<MultiValue> {
@@ -107,7 +121,7 @@ fn invoke(lua: &Lua, state: &State, name: &str, args: &LuaValue) -> mlua::Result
     }
     let args = args_json(args)?;
     let scope = state.scope();
-    let own = state.actions.borrow().iter().any(|a| a.name == name);
+    let own = state.action(name).is_some();
     let result = if own {
         run_action(lua, state, name, args, &scope)
     } else if state.kind == Kind::Script {
