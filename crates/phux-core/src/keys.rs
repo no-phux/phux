@@ -139,13 +139,19 @@ pub trait Key16: Copy + Eq + Ord + fmt::Display {
         Self: 'a,
         I: IntoIterator<Item = &'a Self>,
     {
-        let full = encode_base32(&self.to_bytes());
-        let texts: Vec<String> = among
+        // Base32 consumes five bits per symbol, most significant first.
+        // Only the displayed key needs encoding.
+        let key = u128::from_be_bytes(self.to_bytes());
+        let shared = among
             .into_iter()
-            .map(|k| encode_base32(&k.to_bytes()))
-            .collect();
-        let len = unique_prefix_len(&full, texts.iter().map(String::as_str));
-        full.chars().take(len).collect()
+            .map(|k| key ^ u128::from_be_bytes(k.to_bytes()))
+            .filter(|&diff| diff != 0)
+            .map(u128::leading_zeros)
+            .max()
+            .unwrap_or(0);
+        let mut full = encode_base32(&self.to_bytes());
+        full.truncate(MIN_DISPLAY_PREFIX.max(shared as usize / 5 + 1));
+        full
     }
 
     /// Whether this key's text starts with `prefix` (case-insensitive).
@@ -393,6 +399,18 @@ mod tests {
         assert!(c.matches_prefix("777777"));
         assert!(c.matches_prefix("7777"));
         assert!(!a.matches_prefix("777777"));
+    }
+
+    #[test]
+    fn short_matches_text_prefixes_at_every_bit_boundary() {
+        let key = ResourceKey::from_bytes([0x5a; 16]);
+        let full = key.to_string();
+        for bit in 0..128 {
+            let other = u128::from_be_bytes(key.to_bytes()) ^ (1_u128 << bit);
+            let peer = ResourceKey::from_bytes(other.to_be_bytes());
+            let len = unique_prefix_len(&full, [peer.to_string().as_str()]);
+            assert_eq!(key.short(&[key, peer, key]), &full[..len]);
+        }
     }
 
     #[test]
