@@ -155,12 +155,12 @@ pub(crate) async fn handle_get_terminal_state(
     max_scrollback_lines: u16,
 ) -> CommandResult {
     let scrollback = include_scrollback.then_some(u32::from(max_scrollback_lines));
-    // Cells are always requested for their semantic marks; no rendering.
+    // This verb builds its dense cells from text, not GET_SCREEN's sparse styles.
     let (terminal, reply) = match request_screen(
         state,
         terminal_id,
         scrollback,
-        true,
+        false,
         0,
         "GET_TERMINAL_STATE",
     )
@@ -177,14 +177,6 @@ pub(crate) async fn handle_get_terminal_state(
         );
     };
 
-    let viewport_cells = viewport_cells_json(&screen_state);
-    let cursor = screen_state.cursor.map(|cs| {
-        serde_json::json!({
-            "x": cs.x,
-            "y": cs.y,
-            "visible": cs.visible,
-        })
-    });
     #[allow(clippy::cast_possible_truncation)]
     let scrollback_count_total = screen_state.scrollback.len() as u32;
     let scrollback_lines: Vec<_> = if include_scrollback {
@@ -199,28 +191,26 @@ pub(crate) async fn handle_get_terminal_state(
 
     let mut process = query_process_facet(&terminal).await;
     reconcile_process_exit(state, terminal_id, process.as_mut());
-    let shell_state = process
-        .as_ref()
-        .and_then(|process| serde_json::to_value(process.prompt).ok());
     let timestamp_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
 
-    let terminal_state_json = serde_json::json!({
+    let mut terminal_state_json = serde_json::json!({
         "schema_version": phux_core::process::TERMINAL_STATE_SCHEMA_VERSION,
         "process": process,
         "cols": screen_state.cols,
         "rows": screen_state.rows,
-        "cells": viewport_cells,
-        "cursor": cursor,
-        "scrollback": scrollback_lines,
+        "cursor": screen_state.cursor,
         "scrollback_count_total": scrollback_count_total,
-        "shell_state": shell_state,
+        "shell_state": process.as_ref().map(|p| p.prompt),
         "pending_command": serde_json::Value::Null,
         "timestamp_secs": timestamp_secs,
         // No per-terminal logical clock exists yet.
         "seq": 0u64,
     });
+    // Move the arrays in directly: json! would rebuild every cell and history row.
+    terminal_state_json["cells"] = serde_json::Value::Array(viewport_cells_json(&screen_state));
+    terminal_state_json["scrollback"] = serde_json::Value::Array(scrollback_lines);
     match serde_json::to_string(&terminal_state_json) {
         Ok(json) => CommandResult::OkWith(CommandValue::Json(json)),
         Err(err) => CommandResult::error(
