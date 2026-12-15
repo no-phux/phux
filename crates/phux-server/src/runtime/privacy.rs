@@ -9,8 +9,13 @@
 //! endpoint-security agent holding `TCC.db`, a wedged `tccd`), so they run
 //! off the event loop under a deadline. A stalled file open has its own
 //! single slot so the other two services can still report their status.
+//!
+//! macOS gives a process, and every program it starts, the answers it had
+//! when the process started; a grant given later reaches only a new server.
+//! So the report carries each status at start too (`at_start`).
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tokio::sync::Semaphore;
@@ -73,6 +78,38 @@ async fn bounded<T: Send + 'static>(
     }
 }
 
+/// The statuses this process started with; `execve` keeps the process, so
+/// an upgrade hands them on (`PHUX_UPGRADE_PRIVACY_AT_START`).
+static AT_START: OnceLock<[&'static str; 3]> = OnceLock::new();
+
+/// Record [`AT_START`]: `inherited` from the image an upgrade replaced, or
+/// probed now on a thread of its own (the probes can block).
+pub(super) fn remember_start(inherited: Option<&str>) {
+    if let Some(statuses) = inherited.and_then(parse_statuses) {
+        let _ = AT_START.set(statuses);
+    } else if cfg!(target_os = "macos") {
+        let _ = std::thread::Builder::new()
+            .name("phux-privacy-start".into())
+            .spawn(|| AT_START.get_or_init(probe::statuses));
+    }
+}
+
+/// [`AT_START`] as the upgrade's environment carries it.
+pub(super) fn at_start_env() -> Option<String> {
+    AT_START.get().map(|statuses| statuses.join(","))
+}
+
+fn parse_statuses(value: &str) -> Option<[&'static str; 3]> {
+    let known = |status: &str| {
+        ["granted", "denied", "not_determined"]
+            .into_iter()
+            .find(|known| *known == status)
+            .unwrap_or("unknown")
+    };
+    let statuses: Vec<_> = value.split(',').map(known).collect();
+    statuses.try_into().ok()
+}
+
 fn from_local_socket(state: &ServerState, client_id: ClientId) -> bool {
     matches!(
         state
@@ -84,19 +121,26 @@ fn from_local_socket(state: &ServerState, client_id: ClientId) -> bool {
 }
 
 /// The answer: `{"executable", "responsible_path", "permissions": [{"service",
-/// "status"}]}`, status one of `granted`, `denied`, `not_determined`,
-/// `unknown`.
+/// "status", "at_start"}]}`, a status one of `granted`, `denied`,
+/// `not_determined`, `unknown`; `at_start` is null until recorded.
 fn report() -> serde_json::Value {
     let executable = phux_config::instance::running_executable().ok();
-    let [fda, screen, accessibility] = probe::statuses();
+    let services = ["full_disk_access", "screen_recording", "accessibility"];
+    let now = probe::statuses();
+    let at_start = AT_START.get();
+    let permissions: Vec<_> = (0..services.len())
+        .map(|i| {
+            serde_json::json!({
+                "service": services[i],
+                "status": now[i],
+                "at_start": at_start.map(|statuses| statuses[i]),
+            })
+        })
+        .collect();
     serde_json::json!({
         "executable": executable,
         "responsible_path": probe::responsible_path().map(|path| enclosing_app(&path)),
-        "permissions": [
-            {"service": "full_disk_access", "status": fda},
-            {"service": "screen_recording", "status": screen},
-            {"service": "accessibility", "status": accessibility},
-        ],
+        "permissions": permissions,
     })
 }
 
@@ -359,6 +403,20 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(rt.block_on(bounded(quick, Duration::from_secs(1))), Ok(2));
         Ok(())
+    }
+
+    #[test]
+    fn the_start_statuses_survive_the_upgrade_env() {
+        let carried = ["granted", "denied", "not_determined"].join(",");
+        assert_eq!(
+            parse_statuses(&carried),
+            Some(["granted", "denied", "not_determined"])
+        );
+        assert_eq!(
+            parse_statuses("granted,bogus,denied"),
+            Some(["granted", "unknown", "denied"])
+        );
+        assert_eq!(parse_statuses("granted"), None);
     }
 
     #[test]

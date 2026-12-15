@@ -85,6 +85,14 @@ pub(crate) fn status_label(status: &str) -> String {
     status.replace('_', " ")
 }
 
+/// Whether a `PRIVACY_STATUS` row was granted after the server started.
+/// macOS gives the server, and every program in its panes, the answers it
+/// had at start, so such a grant applies only once a new server runs.
+pub(crate) fn granted_after_start(row: &serde_json::Value) -> bool {
+    row["status"] == "granted"
+        && matches!(row["at_start"].as_str(), Some("denied" | "not_determined"))
+}
+
 /// `phux server permissions [--json] [--open SERVICE]`. Does not start a
 /// server; `--open` works without one.
 pub(crate) fn run(socket: Option<PathBuf>, json: bool, open: Option<PrivacyService>) -> ExitCode {
@@ -150,9 +158,13 @@ fn print_report(json: bool, mut report: serde_json::Value, bundle: Option<&Path>
         fields.push(("Bundle".to_owned(), app.display().to_string()));
     }
     for row in report["permissions"].as_array().into_iter().flatten() {
+        let mut status = status_label(row["status"].as_str().unwrap_or("unknown"));
+        if granted_after_start(row) {
+            status.push_str(" after the server started; `phux doctor` says how to apply it");
+        }
         fields.push((
             service_label(row["service"].as_str().unwrap_or("?")).to_owned(),
-            status_label(row["status"].as_str().unwrap_or("unknown")),
+            status,
         ));
     }
     crate::human::print_key_values(&fields);
