@@ -3,21 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use phux_config::widget::kinds::session_name::{SessionNameOpts, parse};
+pub use phux_config::widget::kinds::session_name::SessionNameOpts as SessionNameWidget;
+use phux_config::widget::kinds::session_name::parse;
 
 use super::{StatusWidget, WidgetCells, WidgetContext, WidgetError};
-
-/// `session-name` widget: `prefix + format` with `{name}` replaced by the
-/// session name truncated to `max_len` characters.
-#[derive(Debug, Clone)]
-pub struct SessionNameWidget {
-    /// Literal prefix prepended to the formatted name.
-    pub prefix: Option<String>,
-    /// Maximum `char` count of the name itself; `None` is unbounded.
-    pub max_len: Option<usize>,
-    /// Render template (`{name}`).
-    pub format: String,
-}
 
 impl StatusWidget for SessionNameWidget {
     #[allow(
@@ -25,26 +14,37 @@ impl StatusWidget for SessionNameWidget {
         reason = "`{name}` is this widget's TOML placeholder"
     )]
     fn render(&self, ctx: &WidgetContext<'_>) -> WidgetCells {
-        let name: String = self.max_len.map_or_else(
-            || ctx.session_name.to_owned(),
-            |n| ctx.session_name.chars().take(n).collect(),
-        );
+        let name = ctx.session_name;
+        let name = self
+            .max_len
+            .and_then(|n| name.char_indices().nth(n))
+            .map_or(name, |(end, _)| &name[..end]);
         let prefix = self.prefix.as_deref().unwrap_or("");
-        WidgetCells::from_text(&format!("{prefix}{}", self.format.replace("{name}", &name)))
+        if prefix.is_empty() && self.format == "{name}" {
+            return WidgetCells::from_text(name);
+        }
+        WidgetCells::from_text(&format!("{prefix}{}", self.format.replace("{name}", name)))
     }
 }
 
 pub(super) fn factory(
     opts: &BTreeMap<String, toml::Value>,
 ) -> Result<Box<dyn StatusWidget>, WidgetError> {
-    let SessionNameOpts {
-        prefix,
-        max_len,
-        format,
-    } = parse(opts)?;
-    Ok(Box::new(SessionNameWidget {
-        prefix,
-        max_len,
-        format,
-    }))
+    Ok(Box::new(parse(opts)?))
+}
+
+#[test]
+fn session_name_truncates_before_formatting_and_clips_by_columns() {
+    let ctx = WidgetContext::new(std::time::UNIX_EPOCH, "e\u{301}界x", "", &[]);
+    let mut widget = SessionNameWidget {
+        prefix: None,
+        max_len: Some(3),
+        format: "{name}".into(),
+    };
+    let strip = widget.render(&ctx);
+    assert_eq!(strip, WidgetCells::from_text("e\u{301}界"));
+    assert_eq!(strip.clipped(2), WidgetCells::from_text("…"));
+    widget.prefix = Some("#".into());
+    widget.format = "[{name}]".into();
+    assert_eq!(widget.render(&ctx), WidgetCells::from_text("#[e\u{301}界]"));
 }
