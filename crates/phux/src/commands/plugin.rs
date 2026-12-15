@@ -287,7 +287,15 @@ fn run_validate(manifest_arg: Option<&Path>, json: bool) -> ExitCode {
 fn validate_manifest(path: &Path, json: bool) -> ExitCode {
     let manifest = match plugin::load_plugin_manifest(path) {
         Ok(manifest) => manifest,
-        Err(err) => return fail(json, &format!("could not load {}: {err}", path.display())),
+        Err(err) => {
+            return crate::commands::json_err::Refusal::new(
+                crate::commands::json_err::codes::REGISTRY,
+                format!("could not load {}: {err}", path.display()),
+                "check the path and phux-plugin.toml; `phux plugin new NAME` creates a valid example",
+                1,
+            )
+            .emit(json);
+        }
     };
     let entry = RegistryEntry {
         key: "plugins",
