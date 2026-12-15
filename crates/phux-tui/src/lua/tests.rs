@@ -59,6 +59,26 @@ fn lua_keys_join_the_global_table_and_config_wins() {
 }
 
 #[test]
+fn a_bad_mode_and_conflicting_sequence_leave_newer_and_unrelated_keys_working() {
+    let file = loaded(
+        r#"
+        rex.bind("ctrl+g", "older")
+        rex.bind("ctrl+g>h", "newer")
+        rex.bind("Bad/h", "invalid")
+        rex.bind("ctrl+k", "other")
+    "#,
+    );
+    assert!(file.error.is_none(), "{:?}", file.error);
+    let mut kb = KeybindingsCfg::default();
+    merge_bindings(&mut kb, &file);
+    assert!(!kb.modes.contains_key("Bad"));
+    assert!(!kb.global.contains_key("C-g"));
+    assert_eq!(args_of(&kb.global["C-g h"])["id"].as_str(), Some("newer"));
+    assert!(kb.global.contains_key("C-k"));
+    assert!(Resolver::new(&kb).is_ok());
+}
+
+#[test]
 fn config_unbinds_only_the_named_table_even_with_lua_aliases() {
     let mut kb = phux_config::parse_with_defaults(
         "[keybindings.prefix-table]\n'C-M-8'='none'\n[keybindings.global]\n'M-C-9'='none'\n[keybindings.modes.pick]\n'M-C-8'='none'",
@@ -136,8 +156,8 @@ fn modes_and_unbinds_map_onto_phux_keys() {
     let file = loaded(
         r#"
         rex.mode("repeat", { exclusive = true })
-        rex.bind("ctrl+r", "client.mode.enter", { name = "repeat" })
         rex.bind("repeat/escape", "client.mode.exit")
+        rex.bind("ctrl+r", "client.mode.enter", { name = "repeat" })
         rex.unbind("resize/h")
         rex.unbind("resize/j")
         "#,

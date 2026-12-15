@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use phux_config::keybind::{ResolvedAction, Resolver, parse_chord_sequence};
+use phux_config::keybind::{ResolvedAction, Resolver, is_valid_mode_name, parse_chord_sequence};
 use phux_config::plugin::actions::{PluginActionEntry, plugin_action};
 use phux_config::{Action, Config, KeybindingsCfg, ParamAction};
 use phux_lua::worker::{Job, Loaded};
@@ -150,7 +150,9 @@ fn unbind_defaults(kb: &mut KeybindingsCfg, loaded: &Loaded) {
 /// table, a `mode/key` into that mode. `config.toml` wins: a key it binds or
 /// unbinds stays as it is. The newest Lua binding for a key wins, as in Rex.
 pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
-    for mode in &loaded.modes {
+    // A mode can be entered before its first binding is visited.
+    for mode in loaded.modes.iter().filter(|m| is_valid_mode_name(&m.name)) {
+        kb.modes.entry(mode.name.clone()).or_default();
         kb.mode_options
             .entry(mode.name.clone())
             .or_insert(phux_config::ModeOptions {
@@ -158,10 +160,28 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
             });
     }
     unbind_defaults(kb, loaded);
+    // Validate a clean keymap once. On conflict, replay newest first so
+    // only the offending bindings are dropped.
+    if loaded.bindings.len() > 1 {
+        let mut candidate = kb.clone();
+        apply_bindings(&mut candidate, loaded, false);
+        if Resolver::new(&candidate).is_ok() {
+            *kb = candidate;
+            return;
+        }
+    }
+    apply_bindings(kb, loaded, true);
+}
+
+fn apply_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded, validate_each: bool) {
     let mut claimed = kb.unbound_direct.clone();
     for binding in loaded.bindings.iter().rev() {
         let keys = binding.key.to_phux();
         let mode = &binding.key.mode;
+        let Some(table) = binding_table(kb, mode.as_deref()) else {
+            tracing::warn!(?mode, "lua: invalid key mode");
+            continue;
+        };
         let sequence = match parse_chord_sequence(&keys) {
             Ok(sequence) => sequence,
             Err(error) => {
@@ -172,18 +192,6 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
         if !claimed.insert((mode.clone(), sequence)) {
             continue;
         }
-        let action = binding.action.as_ref().map_or_else(
-            || Action::Parameterized(lua_action(format!("{KEY_PREFIX}{}", binding.key), None)),
-            |name| {
-                mode_action(name, binding.args.as_ref()).unwrap_or_else(|| {
-                    Action::Parameterized(lua_action(
-                        name.clone(),
-                        binding.args.as_ref().and_then(to_toml),
-                    ))
-                })
-            },
-        );
-        let table = binding_table(kb, mode.as_deref());
         if let Some(existing) = table.get(&keys) {
             tracing::info!(
                 keys,
@@ -192,9 +200,11 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
             );
             continue;
         }
-        table.insert(keys.clone(), action);
-        if let Err(error) = Resolver::new(kb) {
-            binding_table(kb, mode.as_deref()).remove(&keys);
+        table.insert(keys.clone(), binding_action(binding));
+        if validate_each && let Err(error) = Resolver::new(kb) {
+            if let Some(table) = binding_table(kb, mode.as_deref()) {
+                table.remove(&keys);
+            }
             tracing::warn!(keys, %error, "lua: binding rejected");
         }
     }
@@ -203,11 +213,23 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
 fn binding_table<'a>(
     kb: &'a mut KeybindingsCfg,
     mode: Option<&str>,
-) -> &'a mut BTreeMap<String, Action> {
+) -> Option<&'a mut BTreeMap<String, Action>> {
     match mode {
-        Some(mode) => kb.modes.entry(mode.to_owned()).or_default(),
-        None => &mut kb.global,
+        Some(mode) => kb.modes.get_mut(mode),
+        None => Some(&mut kb.global),
     }
+}
+
+fn binding_action(binding: &phux_lua::BindingInfo) -> Action {
+    let Some(name) = &binding.action else {
+        return Action::Parameterized(lua_action(format!("{KEY_PREFIX}{}", binding.key), None));
+    };
+    mode_action(name, binding.args.as_ref()).unwrap_or_else(|| {
+        Action::Parameterized(lua_action(
+            name.clone(),
+            binding.args.as_ref().and_then(to_toml),
+        ))
+    })
 }
 
 /// Where a Lua action applies: the attached session and the focused pane,
