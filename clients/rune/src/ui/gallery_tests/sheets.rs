@@ -26,6 +26,7 @@ const SHEETS: [Page; 5] = [
 
 #[test]
 fn ui_cycle_sheets() {
+    use crate::test_support::drive::{settle_animations, settle_ticks};
     assert_eq!(
         SHEETS.map(|(name, _)| name),
         ["machines", "news", "chief", "grant", "raw-relaunch"]
@@ -34,11 +35,7 @@ fn ui_cycle_sheets() {
         let mut rt = window_on(size, true, None, Locale::En, phone);
         for &(name, open) in sheets {
             rt.update(|d, tx| {
-                d.close_machines();
-                d.close_news();
-                d.close_chief();
                 d.onboarding.open = false;
-                d.onboarding.grant_sheet = false;
                 // Opening Machines normally refreshes ~/.ssh/config.
                 if name == "machines" {
                     d.machines.open = true;
@@ -47,8 +44,17 @@ fn ui_cycle_sheets() {
                 }
                 tx.instant();
             });
-            crate::test_support::drive::settle_ticks(&mut rt);
-            assert!(rt.find(sheet_key(name)).is_some(), "{name}, phone={phone}");
+            settle_ticks(&mut rt);
+            let panel = sheet_key(name);
+            let scrim = format!("{panel}-scrim");
+            assert!(rt.find(panel).is_some(), "{name}, phone={phone}");
+            assert!(rt.find(&scrim).is_some(), "{scrim}, phone={phone}");
+            rt.key(crate::keys::plain(rune::Key::Escape));
+            settle_animations(&mut rt);
+            assert!(rt.find(panel).is_none(), "{name}, phone={phone}");
+            assert!(rt.find(&scrim).is_none(), "{scrim}, phone={phone}");
+            assert_eq!(rt.state.onboarding.open, name == "grant");
+            assert_eq!(rt.state.modal().is_some(), name == "grant");
         }
     }
 }
