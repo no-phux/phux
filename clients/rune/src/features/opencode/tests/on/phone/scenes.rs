@@ -467,6 +467,12 @@ fn refused_with_history() {
     });
     settle(&mut rt);
     assert!(phone_stopped(&rt.state));
+    let words = texts(&rt);
+    assert!(
+        words.contains("Read-only") && words.contains("stopped"),
+        "{words}"
+    );
+    assert!(!words.contains("Not connected"), "{words}");
     snap_at(
         &mut rt,
         "refused-held-dark-393x852-2x",

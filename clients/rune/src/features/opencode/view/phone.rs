@@ -2,11 +2,10 @@
 
 use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
-use session_view::{TimelineHost, palette::Pal};
+use session_view::palette::Pal;
 
-use super::{Seen, Stream, open_terminal, reconnecting_dock, transcript_area, write_dock};
+use super::{Seen, connection, open_terminal, timeline_dock, write_dock};
 use crate::desk::Desk;
-use crate::features::opencode::compose;
 use crate::ui::Size;
 use crate::ui::tokens::{Paint, Tokens, phone::page_margin};
 
@@ -15,14 +14,12 @@ mod approval;
 pub(super) fn timeline(
     desk: &Desk,
     id: &ResourceId,
-    native: &str,
     seen: Seen<'_>,
+    writes: bool,
+    body: El,
     p: &Pal,
     t: &Tokens,
 ) -> El {
-    let writes = compose::writable(desk, id);
-    let held = desk.transcript(native).is_some();
-    let status_words = connection(seen, writes, held);
     let header = row()
         .key("opencode-phone-header")
         .w_full()
@@ -30,8 +27,14 @@ pub(super) fn timeline(
         .items_center()
         .px(page_margin())
         .gap(t.space.s2)
-        .child(status(&status_words, t).grow(1.0).min_w(0.0))
+        .child(status(connection(seen, writes), t).grow(1.0).min_w(0.0))
         .children(open_terminal(desk, id, Size::SMALL, t));
+    let dock = timeline_dock(desk, id, writes, t, || {
+        let phone = desk.phone.as_ref()?;
+        let dock =
+            approval::panel(desk, t, phone.stage[1]).unwrap_or_else(|| write_dock(desk, id, p, t));
+        Some(dock.live_offset(phone.ride.lag()))
+    });
     col()
         .key(format!("opencode-{id}"))
         .role("region")
@@ -42,36 +45,8 @@ pub(super) fn timeline(
         .fill(t.roles.layer.ground.paint())
         .children(refusal(desk, seen, t))
         .child(header)
-        .child(transcript_area(desk, native, writes, p, t))
-        .children(if writes {
-            phone_dock(desk, id, p, t)
-        } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
-            Some(reconnecting_dock(t))
-        } else {
-            None
-        })
-}
-
-fn connection(seen: Seen<'_>, writes: bool, held: bool) -> String {
-    let state = match seen {
-        Seen::Looking if held => "Reconnecting…",
-        Seen::Looking | Seen::Open(Stream::Connecting) => "Connecting…",
-        Seen::Open(Stream::Live) => "Live",
-        Seen::Open(Stream::Down) => "Reconnecting…",
-        Seen::Stopped(_) => "Not connected",
-    };
-    if writes || matches!(seen, Seen::Looking) {
-        state.to_owned()
-    } else {
-        format!("Read-only · {state}")
-    }
-}
-
-fn phone_dock(desk: &Desk, id: &ResourceId, p: &Pal, t: &Tokens) -> Option<El> {
-    let phone = desk.phone.as_ref()?;
-    let dock =
-        approval::panel(desk, t, phone.stage[1]).unwrap_or_else(|| write_dock(desk, id, p, t));
-    Some(dock.live_offset(phone.ride.lag()))
+        .child(body)
+        .children(dock)
 }
 
 fn status(words: &str, t: &Tokens) -> El {

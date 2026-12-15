@@ -266,27 +266,18 @@ fn palette(desk: &Desk, t: &Tokens) -> Arc<session_view::palette::Pal> {
     session_view::palette::pal(t.dark())
 }
 
-/// The words over the timeline: its title, what it is, and the stream or
-/// why it isn't live.
-fn caption(desk: &Desk, title: Option<String>, seen: Seen<'_>, writes: bool) -> String {
-    let state = match seen {
-        Seen::Open(Stream::Connecting) => Some("connecting".to_owned()),
-        Seen::Open(Stream::Live) => Some("live".to_owned()),
-        Seen::Open(Stream::Down) => Some("reconnecting".to_owned()),
-        Seen::Looking => None,
-        Seen::Stopped(why) => Some(why.sentence(desk.machines.label())),
-    };
-    let mut words = title.map_or_else(String::new, |title| format!("{title} · "));
-    words.push_str(if writes {
-        "OpenCode timeline"
-    } else {
-        "OpenCode timeline · read-only"
-    });
-    if let Some(state) = state {
-        words.push_str(" · ");
-        words.push_str(&state);
+/// Looking reaches a timeline only when there is history to reconnect.
+/// A stopped stream has a full explanation instead of a second status.
+const fn connection(seen: Seen<'_>, writes: bool) -> &'static str {
+    match (seen, writes) {
+        (Seen::Looking | Seen::Open(Stream::Down), false) => "Reconnecting… · read-only",
+        (Seen::Looking | Seen::Open(Stream::Down), true) => "Reconnecting…",
+        (Seen::Open(Stream::Connecting), false) => "Connecting… · read-only",
+        (Seen::Open(Stream::Connecting), true) => "Connecting…",
+        (Seen::Open(Stream::Live), false) => "Live · read-only",
+        (Seen::Open(Stream::Live), true) => "Live",
+        (Seen::Stopped(_), _) => "Read-only",
     }
-    words
 }
 
 /// Only the transcript is cached. Both shells measure their own header
@@ -306,43 +297,30 @@ fn transcript_area(
     el().w_full().grow(1.0).min_h(0.0).child(body)
 }
 
+fn timeline_dock(
+    desk: &Desk,
+    id: &ResourceId,
+    writes: bool,
+    t: &Tokens,
+    composer: impl FnOnce() -> Option<El>,
+) -> Option<El> {
+    if writes {
+        return composer();
+    }
+    (desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id))
+        .then(|| reconnecting_dock(t))
+}
+
 fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
-    let p = &*p;
-    if desk.phone.is_some() {
-        return phone::timeline(desk, id, native, seen, p, t);
-    }
-    let focused = id.clone();
     let writes = compose::writable(desk, id);
-    let body = transcript_area(desk, native, writes, p, t);
-    let dock = if writes {
-        Some(write_dock(desk, id, p, t))
-    } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
-        Some(reconnecting_dock(t))
-    } else {
-        None
-    };
+    let body = transcript_area(desk, native, writes, &p, t);
+    if desk.phone.is_some() {
+        return phone::timeline(desk, id, seen, writes, body, &p, t);
+    }
+    let dock = timeline_dock(desk, id, writes, t, || Some(write_dock(desk, id, &p, t)));
+    let focused = id.clone();
     let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
-    let open = open_terminal(desk, id, Size::SMALL, t);
-    let title = (!super::entry::in_title_bar(desk, id))
-        .then(|| desk.addressable_of(id).map(|row| row.label))
-        .flatten();
-    let head = row()
-        .w_full()
-        .items_center()
-        .gap(t.space.s2)
-        .px(crate::ui::PAD)
-        .pt(t.space.s2)
-        .pb(t.space.s1)
-        .child(
-            text(caption(desk, title, seen, writes))
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .wrap()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .children(open);
     let pane = col()
         .key(format!("opencode-{id}"))
         .w_full()
@@ -352,7 +330,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .fill(t.roles.layer.ground.paint())
         .cursor(rune::Cursor::Default)
         .on_press(move |d: &mut Desk| d.focus_pane(&focused))
-        .child(head)
+        .child(header(desk, id, seen, connection(seen, writes), t))
         .child(body)
         .children(dock)
         .children(drop_hint);
@@ -365,6 +343,38 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         compose::attach::paths(d, paths);
     })
     .on_drop_hover(|d: &mut Desk, over, _| d.features.opencode.compose.drop_over = over)
+}
+
+fn header(desk: &Desk, id: &ResourceId, seen: Seen<'_>, status: &str, t: &Tokens) -> El {
+    let mut caption = String::new();
+    if !super::entry::in_title_bar(desk, id)
+        && let Some(row) = desk.addressable_of(id)
+    {
+        caption.push_str(&row.label);
+        caption.push_str(" · ");
+    }
+    caption.push_str("OpenCode · ");
+    caption.push_str(status);
+    if let Seen::Stopped(why) = seen {
+        caption.push_str(" · ");
+        caption.push_str(&why.sentence(desk.machines.label()));
+    }
+    row()
+        .w_full()
+        .items_center()
+        .gap(t.space.s2)
+        .px(crate::ui::PAD)
+        .pt(t.space.s2)
+        .pb(t.space.s1)
+        .child(
+            text(caption)
+                .font(t.ty.caption)
+                .color(t.roles.text.dim.paint())
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .children(open_terminal(desk, id, Size::SMALL, t))
 }
 
 /// What sits under the timeline of a pane that writes: phux's own question
