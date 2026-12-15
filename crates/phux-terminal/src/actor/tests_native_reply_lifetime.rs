@@ -198,3 +198,52 @@ async fn cancelled_queued_activation_cannot_withdraw_its_published_successor() {
     retire_cancelled(&mut actor).await;
     assert_released(&actor, &cursor);
 }
+
+/// A full pane of idle history cursors does not lock a ninth viewer out for
+/// the whole TTL: its capture expires the cursor idle longest (phux-a6wjr).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_full_pane_of_idle_cursors_makes_room_for_a_ninth_viewer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut actor = TerminalActor::new(20, 5)?.actor;
+    let mut held = Vec::new();
+    for owner in 1..=8 {
+        let (reply, response) = oneshot::channel();
+        actor.handle_native_bootstrap(bootstrap(owner, owner, 1, reply));
+        drain_captures(&mut actor);
+        held.push(response);
+        tokio::time::advance(std::time::Duration::from_millis(100)).await;
+    }
+    let held = held
+        .iter_mut()
+        .map(|response| Ok(response.try_recv()??))
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    assert_eq!(actor.publication.native_cursor_owners.len(), 8);
+
+    // Freshly issued cursors keep their slots.
+    let (reply, mut refused) = oneshot::channel();
+    actor.handle_native_bootstrap(bootstrap(9, 9, 1, reply));
+    assert!(matches!(
+        refused.try_recv(),
+        Ok(Err(NativeStateError::Saturated))
+    ));
+
+    tokio::time::advance(std::time::Duration::from_secs(3)).await;
+    let (reply, mut admitted) = oneshot::channel();
+    actor.handle_native_bootstrap(bootstrap(9, 9, 2, reply));
+    drain_captures(&mut actor);
+    assert!(admitted.try_recv()?.is_ok());
+    let owners: Vec<u64> = actor
+        .publication
+        .native_cursor_owners
+        .keys()
+        .map(|key| key.owner)
+        .collect();
+    assert_eq!(owners.len(), 8);
+    assert!(
+        !owners.contains(&1),
+        "the oldest idle cursor gave up its slot"
+    );
+    assert!(owners.contains(&9));
+    drop(held);
+    Ok(())
+}

@@ -151,6 +151,9 @@ const PANE_KILL_POLL: std::time::Duration = std::time::Duration::from_millis(20)
 /// descriptor closes.
 const PANE_KILL_REAP_BUDGET: std::time::Duration = std::time::Duration::from_millis(500);
 const NATIVE_HISTORY_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a history cursor sits untouched before a viewer that finds the
+/// pane full may expire it early to take its slot.
+const NATIVE_EVICT_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
 const NATIVE_CAPTURE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(30);
 /// The Terminal engine: one per-pane actor.
 ///
