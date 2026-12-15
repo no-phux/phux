@@ -40,38 +40,49 @@ async fn listing_counts_windows_from_each_arrangement_with_one_inventory() {
     );
     let headless = fixture.session("headless", SessionLifetime::Persistent);
     fixture.shell(headless);
-    let dir = tempfile::tempdir().expect("temp dir");
-    let spec = ScriptSpec::new().organization(fixture);
-    let (socket, server) = serve_one(dir.path(), spec);
-    let mut conn = Connection::connect(&socket).await.expect("connect");
+    for (full, expected_metadata) in [(false, 0), (true, 6)] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let spec = ScriptSpec::new().organization(fixture.clone());
+        let (socket, server) = serve_one(dir.path(), spec);
+        let mut conn = Connection::connect(&socket).await.expect("connect");
 
-    let view = listing_view(&mut conn).await.expect("listing");
-    drop(conn);
-    let seen = server.await.expect("scripted server task");
-    let mut counts: Vec<(&str, u16)> = view
-        .snapshot()
-        .sessions
-        .iter()
-        .map(|s| (s.name.as_str(), s.window_count))
-        .collect();
-    counts.sort_unstable();
-    assert_eq!(counts, [("headless", 1), ("tabbed", 2)]);
-    let commands: Vec<&Command> = seen
-        .iter()
-        .filter_map(|frame| match frame {
-            FrameKind::Command { command, .. } => Some(command),
-            _ => None,
-        })
-        .collect();
-    let inventories = commands
-        .iter()
-        .filter(|c| matches!(c, Command::GetOrganization { .. }))
-        .count();
-    let arrangements = commands
-        .iter()
-        .filter(|c| matches!(c, Command::ArrangementGet { .. }))
-        .count();
-    assert_eq!((inventories, arrangements), (1, 1), "{commands:?}");
+        let view = if full {
+            listing_view(&mut conn).await
+        } else {
+            window_view(&mut conn).await
+        }
+        .expect("listing");
+        drop(conn);
+        let seen = server.await.expect("scripted server task");
+        let mut counts: Vec<(&str, u16)> = view
+            .snapshot()
+            .sessions
+            .iter()
+            .map(|s| (s.name.as_str(), s.window_count))
+            .collect();
+        counts.sort_unstable();
+        assert_eq!(counts, [("headless", 1), ("tabbed", 2)]);
+        let (mut inventories, mut arrangements, mut metadata) = (0, 0, 0);
+        for frame in &seen {
+            match frame {
+                FrameKind::Command {
+                    command: Command::GetOrganization { .. },
+                    ..
+                } => inventories += 1,
+                FrameKind::Command {
+                    command: Command::ArrangementGet { .. },
+                    ..
+                } => arrangements += 1,
+                FrameKind::GetMetadata { .. } => metadata += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(
+            (inventories, arrangements, metadata),
+            (1, 1, expected_metadata),
+            "{seen:?}"
+        );
+    }
 }
 
 /// A snapshot from a hub: one local session, a live satellite with one

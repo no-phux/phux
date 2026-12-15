@@ -126,7 +126,7 @@ async fn collect(socket_path: &Path) -> Result<StatusReport, AttachError> {
     let features = phux_client::state::probe_hello_features(&mut conn)
         .await?
         .unwrap_or_default();
-    let view = phux_client::session_list::listing_view(&mut conn).await?;
+    let view = phux_client::session_list::window_view(&mut conn).await?;
     let mut published = phux_client::global_metadata::read(
         &mut conn,
         &[

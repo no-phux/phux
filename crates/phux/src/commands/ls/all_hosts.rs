@@ -128,17 +128,16 @@ impl HostProbe {
         };
         let listing = async {
             let mut conn = target.connect().await?;
-            phux_client::session_list::listing_view(&mut conn).await
+            phux_client::session_list::window_view(&mut conn).await
         };
         match tokio::time::timeout(HOST_DEADLINE, listing).await {
             Ok(Ok(view)) => {
-                let organization = view.organization().cloned();
-                let (snapshot, _) = view.into_parts();
+                let snapshot = view.snapshot();
                 let mut sessions: Vec<_> = snapshot
                     .sessions
                     .iter()
                     .map(|s| {
-                        phux_client::session_list::session_json(&snapshot, organization.as_ref(), s)
+                        phux_client::session_list::session_json(snapshot, view.organization(), s)
                     })
                     .collect();
                 sessions.sort_by(|a, b| a.name.cmp(&b.name));
@@ -231,35 +230,33 @@ pub(super) fn host_list_rows(doc: &HostListJson, on_terminal: bool) -> Vec<Row> 
 pub(super) fn render_listing(
     json: bool,
     depth: &Depth,
-    view: StateView,
+    view: &StateView,
     agents: &HashMap<ResourceId, AgentRecord>,
     resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
     processes: super::Processes,
 ) -> ExitCode {
     if json {
         // Not stderr: a `--json` consumer's channel is the document.
-        return print_sessions_json(&view, depth, processes);
+        return print_sessions_json(view, depth, processes);
     }
-    let organization = view.organization().cloned();
-    let (snapshot, degradation) = view.into_parts();
     let sources = Sources {
-        snapshot: &snapshot,
-        organization: organization.as_ref(),
+        snapshot: view.snapshot(),
+        organization: view.organization(),
         agents,
     };
     if let Some(name) = depth.session.as_deref() {
         let code = print_one_session(sources, name, depth.detail);
-        partial::warn_partial_view("ls", &degradation);
+        partial::warn_partial_view("ls", view.degradation());
         return code;
     }
     if depth.detail {
-        print_sessions(&snapshot, organization.as_ref(), resumes);
+        print_sessions(sources.snapshot, sources.organization, resumes);
     } else {
         print_table(
             glance_table(),
             glance_rows(sources, super::stdout_is_terminal()),
         );
     }
-    partial::warn_partial_view("ls", &degradation);
+    partial::warn_partial_view("ls", view.degradation());
     ExitCode::SUCCESS
 }

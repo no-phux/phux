@@ -30,22 +30,32 @@ use crate::state::{Degradation, StateView};
 
 pub mod unseen;
 
-/// The `GET_STATE` view a session listing (`phux ls -l`, `phux status`, MCP
-/// `phux_ls`) is built from.
+/// The full `phux ls --json` and MCP `phux_ls` listing, including pane
+/// parents and unseen marks.
 ///
-/// It carries window counts as a TUI shows them ([`count_layout_windows`])
-/// and the organization records ([`StateView::organization`]).
+/// Use [`window_view`] when only the session columns are needed.
 ///
 /// # Errors
 ///
 /// [`crate::state::get_state_on`]'s errors, or a transport failure while
 /// reading layouts or records.
 pub async fn listing_view(conn: &mut Connection) -> Result<StateView, AttachError> {
-    let mut view = glance_view(conn).await?;
-    count_layout_windows(conn, &mut view).await?;
+    let mut view = window_view(conn).await?;
     read_pane_parents(conn, view.snapshot_mut()).await?;
     let marks = unseen::read(conn, view.snapshot()).await?;
     Ok(view.with_unseen(marks))
+}
+
+/// The organization and TUI window counts for `ls -l`, `ls --all`, and
+/// `status`, without two metadata reads per local pane.
+///
+/// # Errors
+///
+/// [`glance_view`]'s errors or a transport failure reading layouts.
+pub async fn window_view(conn: &mut Connection) -> Result<StateView, AttachError> {
+    let mut view = glance_view(conn).await?;
+    count_layout_windows(conn, &mut view).await?;
+    Ok(view)
 }
 
 /// First request id [`read_pane_parents`] reads with, clear of the layout
@@ -132,7 +142,7 @@ pub fn with_processes(list: &mut SessionListJson, mut processes: Processes) {
     }
 }
 
-/// [`listing_view`] without the window counts, which the glance never
+/// [`window_view`] without the window counts, which the glance never
 /// prints and which cost a read per session: one `GET_STATE` and the
 /// organization records, whatever the fleet's size.
 pub async fn glance_view(conn: &mut Connection) -> Result<StateView, AttachError> {

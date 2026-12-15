@@ -44,10 +44,22 @@ impl Depth {
         Self { session, detail }
     }
 
-    /// Whether the text needs each pane's agent record. The detail
-    /// listing of every session prints none, so it skips the reads.
-    const fn reads_agents(&self) -> bool {
-        self.session.is_some() || !self.detail
+    async fn view(
+        &self,
+        conn: &mut phux_client::attach::connection::Connection,
+        json: bool,
+        quiet: bool,
+    ) -> Result<phux_client::state::StateView, phux_client::attach::AttachError> {
+        if json {
+            phux_client::session_list::listing_view(conn).await
+        } else if self.detail {
+            phux_client::session_list::window_view(conn).await
+        } else if quiet && self.session.is_none() {
+            // Names need only GET_STATE. A named session also lists finished panes.
+            phux_client::state::get_state_on(conn).await
+        } else {
+            phux_client::session_list::glance_view(conn).await
+        }
     }
 }
 
@@ -73,34 +85,25 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
     };
     let listing = rt.block_on(async {
         let mut conn = target.connect().await?;
-        // The glance prints no tab counts, so it skips their reads.
-        let view = if json || depth.detail {
-            phux_client::session_list::listing_view(&mut conn).await?
-        } else if quiet && depth.session.is_none() {
-            // Names need only GET_STATE. A named session also lists finished panes.
-            phux_client::state::get_state_on(&mut conn).await?
-        } else {
-            phux_client::session_list::glance_view(&mut conn).await?
-        };
-        let resumes = if !json && depth.detail {
-            crate::commands::program_resume::fetch(&mut conn).await
-        } else {
-            std::collections::BTreeMap::new()
-        };
-        let agents = if json || quiet || !depth.reads_agents() {
-            HashMap::new()
-        } else {
-            let panes = agent_panes(view.snapshot(), depth.session.as_deref());
-            // The listing already warns about a partial view; a record a
-            // degraded hub could not read only leaves its agent unnamed.
-            phux_client::agent_record::fetch_index_on(
-                &mut conn,
-                &panes,
-                AGENT_READ_FIRST_REQUEST_ID,
-                &mut Vec::new(),
-            )
-            .await
-        };
+        let view = depth.view(&mut conn, json, quiet).await?;
+        let mut resumes = std::collections::BTreeMap::new();
+        let mut agents = HashMap::new();
+        if !json && !quiet {
+            if depth.detail && depth.session.is_none() {
+                resumes = crate::commands::program_resume::fetch(&mut conn).await;
+            } else {
+                let panes = agent_panes(view.snapshot(), depth.session.as_deref());
+                // The listing already warns about a partial view; a record a
+                // degraded hub could not read only leaves its agent unnamed.
+                agents = phux_client::agent_record::fetch_index_on(
+                    &mut conn,
+                    &panes,
+                    AGENT_READ_FIRST_REQUEST_ID,
+                    &mut Vec::new(),
+                )
+                .await;
+            }
+        }
         let processes = if args.process {
             read_processes(&mut conn, view.snapshot(), depth.session.as_deref()).await?
         } else {
@@ -112,7 +115,7 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
     match listing {
         Ok((view, _, _, _)) if quiet => print_quiet(&view, depth.session.as_deref()),
         Ok((view, agents, resumes, processes)) => {
-            render_listing(json, depth, view, &agents, &resumes, processes)
+            render_listing(json, depth, &view, &agents, &resumes, processes)
         }
         Err(err) => target.report_unreachable(json, &err, "ls"),
     }
