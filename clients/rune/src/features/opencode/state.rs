@@ -165,35 +165,22 @@ impl OpenCode {
             || self.compose.has_connection_state()
     }
 
+    pub(super) const fn view_mut(&mut self) -> &mut session_view::ViewState {
+        self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
+        &mut self.view
+    }
+
     /// Drop every transcript and title: they came through another phux
     /// connection on the same machine, so unsent drafts stay.
     pub(super) fn forget(&mut self) {
-        let ids: Vec<String> = self.sessions.keys().cloned().collect();
-        session_view::forget_sessions(&ids);
-        self.sessions = rune::Tracked::default();
-        self.pre_hydration_gapped.clear();
-        self.titles.clear();
-        self.code_wrap.clear();
-        self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
-        self.active = None;
-        self.front = None;
-        self.reset_view();
+        self.forget_transcripts();
         self.compose.forget();
     }
 
     /// Drop every transcript, title, draft, and attachment: the window moved
     /// to another machine or is shutting down.
     pub(super) fn forget_machine(&mut self) {
-        let ids: Vec<String> = self.sessions.keys().cloned().collect();
-        session_view::forget_sessions(&ids);
-        self.sessions = rune::Tracked::default();
-        self.pre_hydration_gapped.clear();
-        self.titles.clear();
-        self.code_wrap.clear();
-        self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
-        self.active = None;
-        self.front = None;
-        self.reset_view();
+        self.forget_transcripts();
         self.compose.forget_machine();
         #[cfg(feature = "opencode-view")]
         {
@@ -201,10 +188,18 @@ impl OpenCode {
         }
     }
 
-    fn reset_view(&mut self) {
-        self.media_conn_gen = None;
+    fn forget_transcripts(&mut self) {
+        let ids: Vec<String> = self.sessions.keys().cloned().collect();
+        session_view::forget_sessions(&ids);
+        self.sessions = rune::Tracked::default();
+        self.pre_hydration_gapped.clear();
+        self.titles.clear();
+        self.code_wrap.clear();
         self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
-        self.view = session_view::ViewState::default();
+        self.active = None;
+        self.front = None;
+        self.media_conn_gen = None;
+        *self.view_mut() = session_view::ViewState::default();
         if let Some(waker) = &self.waker {
             self.view.setup(waker.clone(), false);
         }

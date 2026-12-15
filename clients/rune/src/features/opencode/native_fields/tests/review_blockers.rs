@@ -10,22 +10,9 @@ use super::*;
 use crate::desk::native_input::{Action, Bridge, done, field_focused};
 use crate::desk::phone::Soft;
 
-fn durable_endpoint_server() -> Replica {
-    use phux_protocol::caps::{
-        ServerCapabilities, ServerFeatureExt, ServerFeatureExt2, ServerFeatureExt2Set,
-        ServerFeatureExtSet,
-    };
-    let capabilities = ServerCapabilities::new()
-        .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]))
-        .with_features_ext2(ServerFeatureExt2Set::with(&[
-            ServerFeatureExt2::AgentSessionEndpoint,
-        ]));
-    Replica::with_capabilities(120, 40, 1, capabilities)
-}
-
 fn durable_fixture() -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
     let replica = durable_endpoint_server();
-    list_agents(&replica, &[(agent(), NATIVE)]);
+    list_native_agent(&replica);
     let mut desk = replica.window().with_phone(true);
     desk.settings_open = false;
     replica.show(&mut desk);

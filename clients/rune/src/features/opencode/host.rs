@@ -195,57 +195,43 @@ impl TimelineHost for Desk {
         &self.features.opencode.view.expanded
     }
     fn expanded_mut(&mut self) -> &mut disclosure::Disclosures {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.expanded
+        &mut self.features.opencode.view_mut().expanded
     }
     fn copied_state(&self) -> &copied::Copied {
         &self.features.opencode.view.copied
     }
     fn copied_state_mut(&mut self) -> &mut copied::Copied {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.copied
+        &mut self.features.opencode.view_mut().copied
     }
     fn working_state(&self) -> &working::Working {
         &self.features.opencode.view.working
     }
     fn working_state_mut(&mut self) -> &mut working::Working {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.working
+        &mut self.features.opencode.view_mut().working
     }
     fn diagrams(&self) -> &diagram::Diagrams {
         &self.features.opencode.view.diagram
     }
     fn diagrams_mut(&mut self) -> &mut diagram::Diagrams {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.diagram
+        &mut self.features.opencode.view_mut().diagram
     }
     fn media_store(&self) -> &images::MediaStore {
         &self.features.opencode.view.media
     }
     fn media_store_mut(&mut self) -> &mut images::MediaStore {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.media
+        &mut self.features.opencode.view_mut().media
     }
     fn line_hold(&self) -> &line_reveal::Hold {
         &self.features.opencode.view.line_hold
     }
     fn line_hold_mut(&mut self) -> &mut line_reveal::Hold {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.line_hold
+        &mut self.features.opencode.view_mut().line_hold
     }
     fn ends(&self) -> &jump::Ends {
         &self.features.opencode.view.ends
     }
     fn ends_mut(&mut self) -> &mut jump::Ends {
-        let oc = &mut self.features.opencode;
-        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
-        &mut oc.view.ends
+        &mut self.features.opencode.view_mut().ends
     }
     fn math_client(&self) -> Option<&rune_kit::math::Client> {
         Some(&self.features.opencode.view.math)

@@ -5,37 +5,12 @@
 use std::time::Instant;
 
 use opencode_kit::model::{Message, Pending};
-use phux_protocol::agent_endpoint::{
-    EndpointAnswer, EndpointAuth, EndpointSecret, ProviderEndpoint,
-};
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::CommandValue;
-use phux_wire_fixtures::command_value;
 use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost as _;
 
 use super::*;
 use crate::features::opencode::compose::Outgoing;
 use crate::test_support::PHONE;
-
-fn basic_endpoint(password: &str) -> EndpointAnswer {
-    EndpointAnswer::Endpoint(ProviderEndpoint {
-        provider: "opencode".to_owned(),
-        url: "http://127.0.0.1:9".to_owned(),
-        port: 9,
-        auth: EndpointAuth::Basic {
-            username: "opencode".to_owned(),
-            password: EndpointSecret::new(password.to_owned()),
-        },
-    })
-}
-
-fn connect_credential(replica: &Replica, rt: &mut Runtime<Desk>, password: &str) {
-    let request = asked(replica)[0];
-    let value = CommandValue::AgentEndpoint(Box::new(basic_endpoint(password)));
-    replica.client.feed(command_value(request, value)).unwrap();
-    until(rt, |d| d.features.opencode.live.holds_credential());
-}
 
 fn seed_compose_state(rt: &mut Runtime<Desk>, draft: &str) {
     rt.update(|d, _| {

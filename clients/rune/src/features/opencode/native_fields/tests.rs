@@ -2,19 +2,14 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::{Field, FieldKind, FieldOption, Pending};
-use phux_client_runtime::control::ControlPlane;
 use phux_config_core::labs::OPENCODE_TIMELINE;
-use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt2, ServerFeatureExt2Set};
-use phux_protocol::ids::{ResourceId, ResourceKind, SessionId, WindowId};
-use phux_protocol::wire::frame::CommandValue;
-use phux_protocol::wire::info::{
-    AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo,
-};
+use phux_protocol::ids::ResourceId;
 use rune::accesskit::Action as Accessibility;
 use rune::{El, Runtime, col, el};
 use serde_json::json;
 use session_view::dock;
 
+use super::super::tests::{agent, durable_endpoint_server, endpoint_server, list_agents_titled};
 use super::*;
 use crate::desk::native_input::{
     Action, Bridge, Operation, Snapshot, editing, feature_field_focused, field_focused,
@@ -30,47 +25,13 @@ mod review_blockers_forms;
 const NATIVE: &str = "ses_native_input";
 const URL: &str = "http://127.0.0.1:9";
 
-fn agent() -> ResourceId {
-    ResourceId::local(40)
-}
-
-fn endpoint_server() -> Replica {
-    let capabilities = ServerCapabilities::new().with_features_ext2(ServerFeatureExt2Set::with(&[
-        ServerFeatureExt2::AgentSessionEndpoint,
-    ]));
-    Replica::with_capabilities(120, 40, 1, capabilities)
-}
-
-fn list_agents(replica: &Replica, agents: &[(ResourceId, &str)]) {
-    use phux_wire_fixtures::command_value;
-    let window = WindowId::new(1);
-    let session = SessionId::new(1);
-    let mut resources = vec![
-        ResourceInfo::new(replica.terminal.clone(), window, 120, 40).with_session(Some(session)),
-    ];
-    for (id, native) in agents {
-        let facet =
-            AgentFacet::new("opencode", "working").with_native_id(Some((*native).to_owned()));
-        resources.push(
-            ResourceInfo::resource(id.clone(), ResourceKind::AgentSession)
-                .with_session(Some(session))
-                .with_title(Some("OpenCode native input".to_owned()))
-                .with_parent(Some(replica.terminal.clone()))
-                .with_agent(Some(facet)),
-        );
-    }
-    let snapshot = SessionSnapshot::new(session, window, replica.terminal.clone())
-        .with_sessions(vec![SessionInfo::new(session, "work")])
-        .with_windows(vec![WindowInfo::new(window, session, "shell")])
-        .with_resources(resources);
-    let request = replica
-        .client
-        .with_control(ControlPlane::refresh_topology)
-        .expect("topology request");
-    replica
-        .client
-        .feed(command_value(request, CommandValue::State(snapshot)))
-        .expect("topology snapshot");
+fn list_native_agent(replica: &Replica) {
+    list_agents_titled(
+        &replica.client,
+        &replica.terminal,
+        &[(agent(), "opencode", NATIVE)],
+        "OpenCode native input",
+    );
 }
 
 /// Isolate the upstream controls in field-contract tests. The phone case
@@ -94,7 +55,7 @@ fn fixture(
     native: bool,
 ) -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
     let replica = endpoint_server();
-    list_agents(&replica, &[(agent(), NATIVE)]);
+    list_native_agent(&replica);
     let mut desk = replica.window().with_phone(phone);
     desk.settings_open = false;
     replica.show(&mut desk);

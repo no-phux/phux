@@ -3,41 +3,11 @@
 //! timeline is on screen.
 
 use opencode_kit::model::{Attachment, Message};
-use phux_protocol::agent_endpoint::{
-    EndpointAnswer, EndpointAuth, EndpointSecret, ProviderEndpoint,
-};
-use phux_protocol::ids::{ResourceId, ResourceKind, SessionId, WindowId};
-use phux_protocol::wire::frame::CommandValue;
-use phux_protocol::wire::info::{
-    AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo,
-};
-use phux_wire_fixtures::command_value;
 use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost as _;
 
 use super::*;
 use crate::test_support::PHONE;
-
-fn basic_endpoint(password: &str) -> EndpointAnswer {
-    EndpointAnswer::Endpoint(ProviderEndpoint {
-        provider: "opencode".to_owned(),
-        url: "http://127.0.0.1:9".to_owned(),
-        port: 9,
-        auth: EndpointAuth::Basic {
-            username: "opencode".to_owned(),
-            password: EndpointSecret::new(password.to_owned()),
-        },
-    })
-}
-
-/// Answer the pending `AGENT_SESSION_ENDPOINT` ask with a live credential
-/// and wait until `Live` holds it.
-fn connect_credential(replica: &Replica, rt: &mut Runtime<Desk>, password: &str) {
-    let request = asked(replica)[0];
-    let value = CommandValue::AgentEndpoint(Box::new(basic_endpoint(password)));
-    replica.client.feed(command_value(request, value)).unwrap();
-    until(rt, |d| d.features.opencode.live.holds_credential());
-}
 
 fn phone_on(replica: Replica) -> (Replica, Runtime<Desk>) {
     list_agent(&replica.client, &replica.terminal, "opencode");
@@ -111,19 +81,6 @@ fn window_shutdown_retires_credentials_transcripts_and_queued_answers() {
     assert!(!oc.live.holds_credential());
     assert!(oc.sessions.is_empty());
     assert_eq!(oc.live.drain_queued_answers(), 0);
-}
-
-fn durable_endpoint_server() -> Replica {
-    use phux_protocol::caps::{
-        ServerCapabilities, ServerFeatureExt, ServerFeatureExt2, ServerFeatureExt2Set,
-        ServerFeatureExtSet,
-    };
-    let capabilities = ServerCapabilities::new()
-        .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]))
-        .with_features_ext2(ServerFeatureExt2Set::with(&[
-            ServerFeatureExt2::AgentSessionEndpoint,
-        ]));
-    Replica::with_capabilities(120, 40, 1, capabilities)
 }
 
 #[test]

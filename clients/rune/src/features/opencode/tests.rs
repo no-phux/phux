@@ -14,7 +14,7 @@ use crate::desk::Desk;
 use crate::test_support::{SCALE, SIZE, terminal::Replica};
 
 /// The `AgentSession` resource the fixture server lists beside terminal 1.
-fn agent() -> ResourceId {
+pub(super) fn agent() -> ResourceId {
     ResourceId::local(40)
 }
 
@@ -39,7 +39,7 @@ fn list_agents_on(client: &Client, terminal: &ResourceId, agents: &[(ResourceId,
 }
 
 /// [`list_agents_on`] with the resource title each agent is listed under.
-fn list_agents_titled(
+pub(super) fn list_agents_titled(
     client: &Client,
     terminal: &ResourceId,
     agents: &[(ResourceId, &str, &str)],
@@ -80,16 +80,25 @@ fn window(provider: &str, lab: bool, dark: bool) -> (Replica, Runtime<Desk>) {
     window_on(Replica::new(120, 40, 1), provider, lab, dark)
 }
 
-/// A server that answers `AGENT_SESSION_ENDPOINT`.
-#[cfg_attr(
-    not(feature = "opencode-view"),
-    expect(dead_code, reason = "only a timeline asks")
-)]
-fn endpoint_server() -> Replica {
+#[cfg(feature = "opencode-view")]
+fn endpoint_caps() -> phux_protocol::caps::ServerCapabilities {
     use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt2, ServerFeatureExt2Set};
-    let capabilities = ServerCapabilities::new().with_features_ext2(ServerFeatureExt2Set::with(&[
+    ServerCapabilities::new().with_features_ext2(ServerFeatureExt2Set::with(&[
         ServerFeatureExt2::AgentSessionEndpoint,
-    ]));
+    ]))
+}
+
+/// A server that answers `AGENT_SESSION_ENDPOINT`.
+#[cfg(feature = "opencode-view")]
+pub(super) fn endpoint_server() -> Replica {
+    Replica::with_capabilities(120, 40, 1, endpoint_caps())
+}
+
+#[cfg(feature = "opencode-view")]
+pub(super) fn durable_endpoint_server() -> Replica {
+    use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExtSet};
+    let capabilities = endpoint_caps()
+        .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]));
     Replica::with_capabilities(120, 40, 1, capabilities)
 }
 
@@ -387,23 +396,31 @@ mod on {
         }
     }
 
-    #[test]
-    fn the_credential_stays_in_memory_unprinted_and_drops_with_the_pane() {
-        let (replica, mut rt) = shown(endpoint_server());
-        let request = asked(&replica)[0];
-        let endpoint = EndpointAnswer::Endpoint(ProviderEndpoint {
+    fn basic_endpoint(password: &str) -> EndpointAnswer {
+        EndpointAnswer::Endpoint(ProviderEndpoint {
             provider: "opencode".to_owned(),
             // Nothing listens on the discard port: the connection just fails.
             url: "http://127.0.0.1:9".to_owned(),
             port: 9,
             auth: EndpointAuth::Basic {
                 username: "opencode".to_owned(),
-                password: EndpointSecret::new("hunter2-secret".to_owned()),
+                password: EndpointSecret::new(password.to_owned()),
             },
-        });
-        let value = CommandValue::AgentEndpoint(Box::new(endpoint));
+        })
+    }
+
+    /// Answer the pending endpoint request and wait until `Live` holds the credential.
+    fn connect_credential(replica: &Replica, rt: &mut Runtime<Desk>, password: &str) {
+        let request = asked(replica)[0];
+        let value = CommandValue::AgentEndpoint(Box::new(basic_endpoint(password)));
         replica.client.feed(command_value(request, value)).unwrap();
-        until(&mut rt, |d| d.features.opencode.live.holds_credential());
+        until(rt, |d| d.features.opencode.live.holds_credential());
+    }
+
+    #[test]
+    fn the_credential_stays_in_memory_unprinted_and_drops_with_the_pane() {
+        let (replica, mut rt) = shown(endpoint_server());
+        connect_credential(&replica, &mut rt, "hunter2-secret");
         let printed = format!("{:?} {:#?}", rt.state.features, rt.state.features);
         assert!(!printed.contains("hunter2"), "{printed}");
         assert!(rt.find(&format!("opencode-{}", agent())).is_some());

@@ -12,16 +12,12 @@ use opencode_kit::model::Attachment;
 use phux_client_runtime::Client;
 use phux_client_runtime::Runtime as PhuxRuntime;
 use phux_client_runtime::control::{ControlOptions, ControlPlane, SessionRecovery, Status};
-use phux_protocol::agent_endpoint::{
-    EndpointAnswer, EndpointAuth, EndpointSecret, ProviderEndpoint,
-};
-use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt2, ServerFeatureExt2Set};
 use phux_protocol::ids::{ResourceId, ResourceKind, SessionId, WindowId};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 use phux_protocol::wire::info::{
     AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo,
 };
-use phux_wire_fixtures::{HelloOk, command_value};
+use phux_wire_fixtures::HelloOk;
 use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost;
 use session_view::dock::DockHost as _;
@@ -29,31 +25,6 @@ use session_view::dock::DockHost as _;
 use super::*;
 use crate::features::opencode::compose;
 use crate::wire_fixture::{answer, bootstrap, outbound, request};
-
-fn basic_endpoint(password: &str) -> EndpointAnswer {
-    EndpointAnswer::Endpoint(ProviderEndpoint {
-        provider: "opencode".to_owned(),
-        url: "http://127.0.0.1:9".to_owned(),
-        port: 9,
-        auth: EndpointAuth::Basic {
-            username: "opencode".to_owned(),
-            password: EndpointSecret::new(password.to_owned()),
-        },
-    })
-}
-
-fn connect_credential(replica: &Replica, rt: &mut Runtime<Desk>, password: &str) {
-    let request = asked(replica)[0];
-    let value = CommandValue::AgentEndpoint(Box::new(basic_endpoint(password)));
-    replica.client.feed(command_value(request, value)).unwrap();
-    until(rt, |d| d.features.opencode.live.holds_credential());
-}
-
-fn endpoint_caps() -> ServerCapabilities {
-    ServerCapabilities::new().with_features_ext2(ServerFeatureExt2Set::with(&[
-        ServerFeatureExt2::AgentSessionEndpoint,
-    ]))
-}
 
 /// What an incarnation lists: its terminal, and optionally the OpenCode agent
 /// session bound to it.
