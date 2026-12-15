@@ -148,12 +148,21 @@ fn addressable_cpu_us(desk: &Desk) -> f64 {
 }
 
 /// What each idle terminal of the fleet may add to a streamed frame, in
-/// CPU microseconds. Measured at about 45 (`crowd_1` 2.3 ms, `crowd_1024`
-/// 48.8 ms per frame, this crate unoptimized as the test build has it);
-/// the headroom is for slower hosts. A frame whose cost a terminal
-/// tripled breaks it; a list rebuilt per frame, too small a share to
-/// show here, the counters catch.
-const FRAME_US_PER_TERMINAL: f64 = 150.0;
+/// CPU microseconds, this crate unoptimized as the test build has it.
+/// Held where it is enforced, CI's `rune / linux-x86_64` runner, which
+/// measures every phase about four times an M-series Mac. Measured
+/// 2026-12-15 (`crowd_1` / `crowd_1024` frame, per terminal), the same
+/// before and after the Rune pin d1bc809:
+///
+/// - M-series Mac: 2.3 / 42.8 ms, 39.6 us (fd4e8ec); 2.8 / 41.7 ms, 38.0 us.
+/// - Linux arm64, lavapipe: 3.4 / 52.4 ms, 47.8 us (fd4e8ec); 3.1-3.7 /
+///   52.4-54.1 ms, 48.2-49.3 us.
+/// - CI linux-x86_64: 12.3-12.9 / 173-181 ms, 151-164 us, past the 150 this
+///   was before (set from a Mac's 45, too close to the runner's own cost).
+///
+/// A frame whose cost a terminal doubles on that runner breaks it; a list
+/// rebuilt per frame, too small a share to show here, the counters catch.
+const FRAME_US_PER_TERMINAL: f64 = 300.0;
 
 pub(super) fn phases() {
     let one = stream("crowd_1", 1, 1, false);
