@@ -138,7 +138,8 @@ phux agent list --json
 One row per pane, agent or not (`agent.kind` is `unknown` for no agent).
 `terminal` is the address every other command takes. `state` is one of the
 [agent states](./agents.md#agent-states); sort by `attention`. Show
-`explanation`, which `phux agent explain` also prints. `address` is the
+`explanation`, which `phux agent explain` also prints. `title` is the title
+the program set, else the pane's `phux rename` label. `address` is the
 `%name` that reaches this pane, else `null` with `address_refusal` saying
 why. `phux agent show --json @1` prints one pane; `--state blocked` keeps
 only agents waiting on a person.

@@ -397,3 +397,27 @@ fn an_unaddressable_name_prints_the_command_that_names_the_pane() {
     report.set_address(Some(Ok("%opencode-2".to_owned())));
     assert_eq!(report.address_column(), "%opencode-2");
 }
+
+/// #3517: a pane labelled with `phux rename` reports that label as its
+/// title when the program set none, with or without a record; a program
+/// title still wins, and the label is never identity evidence.
+#[test]
+fn a_pane_label_is_the_title_only_when_the_program_set_none() {
+    for declared in [
+        None,
+        Some(record("worker", "claude", AgentMetaState::Working)),
+    ] {
+        let mut evidence = PaneEvidence::for_test("@6", None, &[]);
+        evidence.label = Some("codex login fix".to_owned());
+        evidence.record.clone_from(&declared);
+        let report = infer_agent_state(&evidence, &[]);
+        assert_eq!(report.title.as_deref(), Some("codex login fix"));
+        if declared.is_none() {
+            assert_eq!(report.agent.kind, AgentKind::UNKNOWN);
+        }
+
+        evidence.title = Some("live program title".to_owned());
+        let report = infer_agent_state(&evidence, &[]);
+        assert_eq!(report.title.as_deref(), Some("live program title"));
+    }
+}

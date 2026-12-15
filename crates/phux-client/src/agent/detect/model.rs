@@ -21,7 +21,7 @@ pub struct AgentStateReport {
     pub confidence: f32,
     /// How urgently the pane wants a human.
     pub attention: AgentAttention,
-    /// The pane's live OSC title.
+    /// The pane's live OSC title, else its user-set label (`phux rename`).
     pub title: Option<String>,
     /// The pane's working directory, when the server knows it.
     pub cwd: Option<String>,
@@ -222,6 +222,9 @@ pub struct PaneEvidence {
     pub window: String,
     /// The pane's live OSC title.
     pub title: Option<String>,
+    /// The pane's user-set label (`phux rename`), shown as the report's
+    /// title when the program set none; never detection evidence.
+    pub label: Option<String>,
     /// The pane's working directory.
     pub cwd: Option<String>,
     /// ADR-0040: the pane's decoded `phux.agent/v1` record, when declared.
@@ -275,6 +278,7 @@ impl PaneEvidence {
             session: "test".to_owned(),
             window: "window-0".to_owned(),
             title: title.map(str::to_owned),
+            label: None,
             cwd: None,
             record: None,
             agent_session: None,

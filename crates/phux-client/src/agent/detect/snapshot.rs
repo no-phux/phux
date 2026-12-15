@@ -61,6 +61,7 @@ pub async fn pane_evidence(
         // The live OSC title from `GET_SCREEN`, the one the server's detector
         // evaluates. `pane.title` is the user-set title and is not it.
         title: screen.as_ref().and_then(|s| s.title.clone()),
+        label: pane.title.clone(),
         cwd: pane.cwd.clone(),
         record: None,
         agent_session: sole_agent_session(snapshot, pane),
