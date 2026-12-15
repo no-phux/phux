@@ -388,6 +388,18 @@ impl CommandDispatch<'_> {
 static DETACHED_COMMANDS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(64)));
 
+#[cfg(test)]
+fn detached_command_slots(state: &SharedState) -> std::sync::Arc<tokio::sync::Semaphore> {
+    state
+        .with(|s| s.config().detached_command_slots.clone())
+        .unwrap_or_else(|| DETACHED_COMMANDS.clone())
+}
+
+#[cfg(not(test))]
+fn detached_command_slots(_state: &SharedState) -> std::sync::Arc<tokio::sync::Semaphore> {
+    DETACHED_COMMANDS.clone()
+}
+
 impl CommandDispatch<'_> {
     /// Run `command` on its own task so the dispatcher keeps reading. The
     /// connection's cancellation ends it; its result is still correlated by
@@ -398,7 +410,7 @@ impl CommandDispatch<'_> {
         command: Command,
         command_started: std::time::Instant,
     ) {
-        let Ok(slot) = DETACHED_COMMANDS.clone().try_acquire_owned() else {
+        let Ok(slot) = detached_command_slots(self.state).try_acquire_owned() else {
             let result = CommandResult::error(
                 ErrorCode::ResourceExhausted,
                 "too many long-running commands in flight; retry",

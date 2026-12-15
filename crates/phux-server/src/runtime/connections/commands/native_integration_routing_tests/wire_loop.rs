@@ -2,14 +2,14 @@
 //! `ListIntegrations` and `LaunchIntegration`.
 
 use super::{
-    DETACHED_COMMANDS, alpha_session_key, native_cmd, open_owner_connection, owner_policy,
-    sample_spawn_spec,
+    alpha_session_key, native_cmd, open_owner_connection, owner_policy, sample_spawn_spec,
 };
 use crate::runtime::commands::native_agent::tests::integration_test_hooks;
-use crate::runtime::test_support::{Connection, alpha_world, command, local, wait_until};
+use crate::runtime::test_support::{Connection, PATIENCE, alpha_world, command, local, wait_until};
 use phux_protocol::native_agent::{NativeIntegration, NativeIntegrationCatalog, NativeRequest};
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode, FrameKind};
 use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -20,6 +20,14 @@ fn signal_once(slot: &std::sync::Mutex<Option<oneshot::Sender<()>>>) {
     let sender = slot.lock().expect("signal mutex").take();
     if let Some(tx) = sender {
         let _ = tx.send(());
+    }
+}
+
+async fn await_signal(rx: oneshot::Receiver<()>, what: &str) {
+    match tokio::time::timeout(PATIENCE, rx).await {
+        Ok(Ok(())) => {}
+        Ok(Err(closed)) => panic!("{what} sender dropped before signaling ({closed})"),
+        Err(elapsed) => panic!("{what} did not signal within {PATIENCE:?} ({elapsed})"),
     }
 }
 
@@ -66,7 +74,7 @@ async fn slow_list_integrations_does_not_starve_wire_ping_and_correlates_reply_o
         let conn = open_owner_connection(&state, &root, false);
         conn.hello().await;
         conn.send(&command(1, native_cmd(NativeRequest::ListIntegrations {})));
-        entered_rx.await.expect("list resolver entered");
+        await_signal(entered_rx, "list resolver entered").await;
 
         let nonce = 0x1111_u64;
         conn.send(&FrameKind::Ping { nonce });
@@ -130,7 +138,7 @@ async fn slow_launch_integration_does_not_starve_wire_ping_and_correlates_reply_
                 cwd: "/".into(),
             }),
         ));
-        entered_rx.await.expect("launch resolver entered");
+        await_signal(entered_rx, "launch resolver entered").await;
 
         let nonce = 0x2222_u64;
         conn.send(&FrameKind::Ping { nonce });
@@ -199,7 +207,7 @@ async fn detached_launch_rechecks_authority_after_yield_before_spawn() {
                 cwd: "/".into(),
             }),
         ));
-        entered_rx.await.expect("launch resolver entered");
+        await_signal(entered_rx, "launch resolver entered").await;
 
         // Seal upgrade cut while resolver is yielded; post-yield recheck must refuse before spawn.
         state.with_mut(|s| s.native_agents_mut().sealed = true);
@@ -242,9 +250,11 @@ async fn closing_connection_before_resolver_finishes_cancels_launch_without_spaw
         .expect("write sentinel");
         std::fs::set_permissions(&sentinel, std::fs::Permissions::from_mode(0o700))
             .expect("chmod sentinel");
+        let private_pool = Arc::new(tokio::sync::Semaphore::new(64));
         state.with_mut(|s| {
             s.config_mut().server_socket_path = Some(dir.path().join("isolated.sock"));
             s.config_mut().native_host_executable = Some(sentinel);
+            s.config_mut().detached_command_slots = Some(Arc::clone(&private_pool));
         });
 
         let session = alpha_session_key(&state);
@@ -275,7 +285,12 @@ async fn closing_connection_before_resolver_finishes_cancels_launch_without_spaw
                 cwd: dir.path().to_str().unwrap().into(),
             }),
         ));
-        entered_rx.await.expect("launch resolver entered");
+        await_signal(entered_rx, "launch resolver entered").await;
+        assert_eq!(
+            private_pool.available_permits(),
+            63,
+            "held detached LaunchIntegration must occupy one slot of the fixture pool"
+        );
 
         // Peer closes while resolver is still held.
         conn.disconnect();
@@ -289,13 +304,13 @@ async fn closing_connection_before_resolver_finishes_cancels_launch_without_spaw
         );
         // Wait for the cancelled detached task to drop before releasing the blocking closure.
         wait_until("detached task released after cancel", || {
-            DETACHED_COMMANDS.available_permits() == 64
+            private_pool.available_permits() == 64
         })
         .await;
 
         // Releasing the OS blocking thread afterward must never resume launch or spawn an agent.
         release_tx.send(()).expect("release launch resolver");
-        done_rx.await.expect("blocking resolver finished cleanly");
+        await_signal(done_rx, "blocking resolver finished").await;
         tokio::time::sleep(Duration::from_millis(30)).await;
 
         assert_eq!(

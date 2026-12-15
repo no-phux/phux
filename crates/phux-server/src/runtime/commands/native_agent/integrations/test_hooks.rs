@@ -5,7 +5,10 @@
 use super::{NativeIntegrationCatalog, SpawnNativeAgent};
 use phux_protocol::wire::frame::CommandResult;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+const HOOK_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
 
 type ListHook = Arc<dyn Fn() -> Result<NativeIntegrationCatalog, CommandResult> + Send + Sync>;
 type LaunchHook = Arc<dyn Fn(&str, &str) -> Result<SpawnNativeAgent, CommandResult> + Send + Sync>;
@@ -32,11 +35,10 @@ impl Drop for HookGuard {
 }
 
 async fn acquire_serial() -> OwnedSemaphorePermit {
-    SERIAL
-        .get_or_init(|| Arc::new(Semaphore::new(1)))
-        .clone()
-        .acquire_owned()
+    let semaphore = SERIAL.get_or_init(|| Arc::new(Semaphore::new(1))).clone();
+    tokio::time::timeout(HOOK_ACQUIRE_TIMEOUT, semaphore.acquire_owned())
         .await
+        .expect("timed out waiting for native integration test hook lock")
         .expect("test hook semaphore stays open")
 }
 

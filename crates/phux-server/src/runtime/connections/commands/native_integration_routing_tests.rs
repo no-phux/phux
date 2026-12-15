@@ -6,7 +6,7 @@
 
 mod wire_loop;
 
-use super::{DETACHED_COMMANDS, Route, route};
+use super::{Route, route};
 use crate::auth::ConnectionIdentity;
 use crate::policy::testing::FnPolicy;
 use crate::policy::{Admission, ConnectionGrant};
@@ -27,7 +27,7 @@ use phux_protocol::native_agent::{
 };
 use phux_protocol::policy::TransportType;
 use phux_protocol::scope::{ScopeGrammarError, ScopeGrant, TerminalScopeSet};
-use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -352,6 +352,10 @@ async fn detached_native_requests_respect_global_64_task_bound() {
     local(async {
         let root = CancellationToken::new();
         let (state, _, _) = alpha_world(owner_policy(), &root);
+        let private_pool = Arc::new(tokio::sync::Semaphore::new(64));
+        state.with_mut(|s| {
+            s.config_mut().detached_command_slots = Some(Arc::clone(&private_pool));
+        });
         let session = alpha_session_key(&state);
         let entered = Arc::new(AtomicBool::new(false));
         let entered_flag = Arc::clone(&entered);
@@ -367,10 +371,10 @@ async fn detached_native_requests_respect_global_64_task_bound() {
         let conn = open_owner_connection(&state, &root, false);
         conn.hello().await;
 
-        let permits = DETACHED_COMMANDS
+        let permits = private_pool
             .clone()
             .try_acquire_many_owned(64)
-            .expect("acquire all 64 detached permits");
+            .expect("acquire all 64 private detached permits");
 
         let list_reply = conn
             .command(6, native_cmd(NativeRequest::ListIntegrations {}))
@@ -408,7 +412,23 @@ async fn detached_native_requests_respect_global_64_task_bound() {
         );
         assert!(!entered.load(Ordering::SeqCst));
 
+        // Positive isolation control: an unrelated default state (using the
+        // production process-global pool) stays completely unaffected while
+        // this fixture's private pool is saturated.
+        let (other_state, _, _) = alpha_world(owner_policy(), &root);
+        let other_conn = open_owner_connection(&other_state, &root, false);
+        other_conn.hello().await;
+        let other_reply = other_conn
+            .command(8, native_cmd(NativeRequest::ListIntegrations {}))
+            .await;
+        assert!(
+            matches!(other_reply, CommandResult::OkWith(CommandValue::Json(_))),
+            "unrelated default state must not be starved by a fixture-private pool: {other_reply:?}"
+        );
+        assert!(entered.load(Ordering::SeqCst));
+
         drop(permits);
+        other_conn.finish().await;
         conn.finish().await;
         root.cancel();
     })

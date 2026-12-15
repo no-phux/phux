@@ -122,6 +122,10 @@ pub(crate) struct StateConfig {
     pub(crate) journal_bounds: JournalBounds,
     /// Approval bounds; the approval table is built with them.
     pub(crate) approval_limits: ApprovalLimits,
+    /// Test-only per-state override for the detached-command concurrency pool
+    /// (`None` uses the production process-global 64-slot pool).
+    #[cfg(test)]
+    pub(crate) detached_command_slots: Option<std::sync::Arc<tokio::sync::Semaphore>>,
 }
 
 impl Default for StateConfig {
@@ -152,6 +156,8 @@ impl Default for StateConfig {
             server_env: std::sync::Arc::default(),
             journal_bounds: JournalBounds::default(),
             approval_limits: ApprovalLimits::default(),
+            #[cfg(test)]
+            detached_command_slots: None,
         }
     }
 }
@@ -209,6 +215,8 @@ impl StateConfig {
                 max_pending: cfg.approval_max_pending,
                 max_total: cfg.approval_max_pending_total,
             },
+            #[cfg(test)]
+            detached_command_slots: None,
         }
     }
 
