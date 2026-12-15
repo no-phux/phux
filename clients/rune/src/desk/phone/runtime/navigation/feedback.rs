@@ -1,5 +1,6 @@
 //! No-match feedback must not turn an editable query into a second long document.
 use super::*;
+use crate::test_support::ui_cycle::session_panes;
 use crate::ui::element;
 
 #[test]
@@ -19,8 +20,18 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
             });
             settle_ticks(&mut rt);
             tap(&mut rt, "phone-session-query", 0.1);
+            let panes = [1, 2, 3, 4, 5].map(|id| format!("phone-session-pane-@{id}"));
+            assert_eq!(session_panes(&rt), panes);
             let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
             let session = client.selected_session();
+            let check_query = |rt: &Runtime<Desk>, query: &str| {
+                let phone = rt.state.phone.as_ref().unwrap();
+                assert_eq!(phone.query.text, query);
+                assert!(phone.query.focused);
+                assert!(!phone.keyboard, "terminal keyboard preference is unchanged");
+                assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
+                assert_eq!(client.selected_session(), session);
+            };
             let mut heights = Vec::new();
             for query in [
                 "nothing matches".to_owned(),
@@ -45,18 +56,16 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
                     .filter_map(|e| e.text)
                     .collect();
                 assert_eq!(words, ["No matches", "Show all sessions"]);
+                assert!(session_panes(&rt).is_empty());
                 heights.push(feedback.rect[3]);
-                let phone = rt.state.phone.as_ref().unwrap();
-                assert_eq!(phone.query.text, query);
-                assert!(phone.query.focused);
-                assert!(!phone.keyboard, "terminal keyboard preference is unchanged");
-                assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
-                assert_eq!(client.selected_session(), session);
+                check_query(&rt, &query);
             }
             assert!((heights[0] - heights[1]).abs() < 0.5, "{heights:?}");
             tap(&mut rt, "phone-session-clear", 0.3);
             assert!(rt.find("phone-session-empty").is_none());
             assert!(rt.find("phone-session-1").is_some());
+            assert_eq!(session_panes(&rt), panes);
+            check_query(&rt, "");
             no_terminal_input(&client);
         }
     }

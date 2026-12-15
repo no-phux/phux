@@ -24,6 +24,10 @@ fn keys(rt: &Runtime<Desk>, prefix: &str) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn session_panes(rt: &Runtime<Desk>) -> Vec<String> {
+    keys(rt, "phone-session-pane-@")
+}
+
 pub(crate) fn creation_rows(rt: &Runtime<Desk>, query: &str) {
     let labels: Vec<_> = rt
         .elements()
@@ -157,7 +161,7 @@ fn replay(inputs: &[Input]) -> Vec<Frame> {
             request = Some(id);
         }
         frames.push(Frame {
-            rows: keys(&rt, "phone-session-pane-@"),
+            rows: session_panes(&rt),
             menu: effects["menu"]["title"].clone(),
             haptics: effects["haptics"].clone(),
             accepted,
