@@ -118,12 +118,11 @@ impl<R> TerminalState<R> {
             return Err(KernelError::ChunkAfterEngineReady);
         }
         let admission = chunk_admission(
+            frame,
             staging.next_chunk_seq,
-            frame.chunk_seq,
             staging.clock,
-            staging.accepted_bytes.saturating_add(frame.payload.len()),
+            staging.accepted_bytes,
             cx.now_ms,
-            frame.usage_allowed,
         );
         if let Err(error) = admission {
             // A sequence fault leaves the cut staged; only a limit retires it.

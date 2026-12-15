@@ -113,20 +113,14 @@ impl DocumentStream {
         Ok(())
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "wire chunk identity plus connection budget, clock and retirement effects stay explicit"
-    )]
     fn accept_chunk<E>(
         &mut self,
         resource_id: &ResourceId,
-        generation: GenerationId,
-        chunk_seq: u32,
-        payload: &[u8],
-        usage_allowed: bool,
+        frame: &ChunkFrame<'_>,
         now_ms: u64,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E>> {
+        let generation = frame.generation;
         self.retired.reject(resource_id, generation)?;
         let cut = self
             .staging
@@ -134,20 +128,19 @@ impl DocumentStream {
             .filter(|cut| cut.generation == generation)
             .ok_or_else(|| mismatch_error(resource_id, generation))?;
         let admission = chunk_admission(
+            frame,
             cut.next_chunk_seq,
-            chunk_seq,
             cut.clock,
-            cut.buffer.len().saturating_add(payload.len()),
+            cut.buffer.len(),
             now_ms,
-            usage_allowed,
         );
         if let Err(error) = admission {
             let base_seq = cut.base_seq;
             self.retire_generation(resource_id, generation, base_seq, effects);
             return Err(error);
         }
-        cut.buffer.extend_from_slice(payload);
-        cut.next_chunk_seq = chunk_seq.checked_add(1);
+        cut.buffer.extend_from_slice(frame.payload);
+        cut.next_chunk_seq = frame.chunk_seq.checked_add(1);
         cut.accepted_chunks += 1;
         cut.clock.progress(now_ms);
         Ok(())
@@ -290,15 +283,7 @@ impl DocumentStream {
         frame: &ChunkFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        self.accept_chunk(
-            cx.resource_id,
-            frame.generation,
-            frame.chunk_seq,
-            frame.payload,
-            frame.usage_allowed,
-            cx.now_ms,
-            effects,
-        )
+        self.accept_chunk(cx.resource_id, frame, cx.now_ms, effects)
     }
 
     pub(super) fn on_ready<E: EngineAdapter>(

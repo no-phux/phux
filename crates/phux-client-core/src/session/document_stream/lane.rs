@@ -11,6 +11,7 @@ use std::convert::Infallible;
 #[cfg(doc)]
 use super::super::SessionKernel;
 use super::super::deadlines::MAX_BENIGN_DROPS;
+use super::super::lane::ChunkFrame;
 use super::super::staging_rules::within_staging_ceilings;
 use super::super::{
     BootstrapId, BootstrapStreamProfile, DocumentPublication, EffectBuffer, GenerationId,
@@ -134,16 +135,16 @@ impl DocumentLane {
         let usage_allowed = bytes
             .checked_add(payload.len())
             .is_some_and(|bytes| within_staging_ceilings(bytes, chunks.saturating_add(1)));
-        self.scratch.clear();
-        let result = self.stream.accept_chunk(
-            &self.resource_id,
-            generation(stream_id, bootstrap_id),
+        let frame = ChunkFrame {
+            generation: generation(stream_id, bootstrap_id),
             chunk_seq,
             payload,
             usage_allowed,
-            now_ms,
-            &mut self.scratch,
-        );
+        };
+        self.scratch.clear();
+        let result = self
+            .stream
+            .accept_chunk(&self.resource_id, &frame, now_ms, &mut self.scratch);
         self.tally(result)
     }
 

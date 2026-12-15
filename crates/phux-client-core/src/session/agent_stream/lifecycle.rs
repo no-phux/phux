@@ -5,8 +5,9 @@
 //! and the publication a successful commit returns.
 
 use phux_protocol::wire::frame::TombstoneReason;
-use phux_protocol::{BootstrapId, BootstrapStreamProfile, ResourceId, StreamId};
+use phux_protocol::{BootstrapStreamProfile, ResourceId};
 
+use super::super::lane::{BeginFrame, ChunkFrame};
 use super::super::staging_rules::{GenerationFence, StagingClock, chunk_admission};
 use super::super::{
     AgentSessionDeclaration, AgentStreamInfo, EffectBuffer, GenerationId, KernelError, ReplicaKey,
@@ -119,58 +120,39 @@ impl AgentStream {
     pub(in crate::session) fn begin<E>(
         &mut self,
         resource_id: &ResourceId,
-        stream_id: StreamId,
-        bootstrap_id: BootstrapId,
-        profile: BootstrapStreamProfile,
-        base_seq: u64,
+        frame: &BeginFrame,
         started_at_ms: u64,
     ) -> Result<(), KernelError<E>> {
-        let generation = GenerationId {
-            stream_id,
-            bootstrap_id,
-        };
+        let generation = frame.generation;
         self.retired.reject(resource_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
             return Err(KernelError::DuplicateGeneration {
                 terminal_id: resource_id.clone(),
-                stream_id,
-                bootstrap_id,
+                stream_id: generation.stream_id,
+                bootstrap_id: generation.bootstrap_id,
             });
         }
-        if let BootstrapStreamProfile::AgentEventsJsonlResumeV1 { after_seq } = profile {
+        if let BootstrapStreamProfile::AgentEventsJsonlResumeV1 { after_seq } = frame.profile {
             self.require_resume_anchor(resource_id, after_seq)?;
-            if base_seq < after_seq {
+            if frame.base_seq < after_seq {
                 return Err(KernelError::DuplicateSequence {
                     expected: after_seq,
-                    actual: base_seq,
+                    actual: frame.base_seq,
                 });
             }
         }
-        self.open_staging(
-            resource_id,
-            stream_id,
-            bootstrap_id,
-            profile,
-            base_seq,
-            started_at_ms,
-        );
+        self.open_staging(resource_id, frame, started_at_ms);
         Ok(())
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "wire chunk identity plus connection budget, clock and retirement effects stay explicit"
-    )]
     pub(in crate::session) fn accept_chunk<E>(
         &mut self,
         resource_id: &ResourceId,
-        generation: GenerationId,
-        chunk_seq: u32,
-        payload: &[u8],
-        usage_allowed: bool,
+        frame: &ChunkFrame<'_>,
         now_ms: u64,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E>> {
+        let generation = frame.generation;
         self.retired.reject(resource_id, generation)?;
         let staging = self
             .staging
@@ -179,22 +161,21 @@ impl AgentStream {
             .ok_or_else(|| mismatch_error(resource_id, generation))?;
         let base_seq = staging.base_seq;
         let admission = chunk_admission(
+            frame,
             staging.next_chunk_seq,
-            chunk_seq,
             staging.clock,
-            staging.accepted_bytes.saturating_add(payload.len()),
+            staging.accepted_bytes,
             now_ms,
-            usage_allowed,
         );
         if let Err(error) = admission {
             self.retire_generation(resource_id, generation, base_seq, effects);
             return Err(error);
         }
-        match staging.decoder.push(payload) {
+        match staging.decoder.push(frame.payload) {
             Ok(records) => {
                 staging.records.extend(records);
-                staging.next_chunk_seq = chunk_seq.checked_add(1);
-                staging.accepted_bytes += payload.len();
+                staging.next_chunk_seq = frame.chunk_seq.checked_add(1);
+                staging.accepted_bytes += frame.payload.len();
                 staging.accepted_chunks += 1;
                 staging.clock.progress(now_ms);
                 Ok(())
@@ -507,23 +488,15 @@ impl AgentStream {
     }
 
     /// Open a staging generation; one already open is replaced and fenced.
-    fn open_staging(
-        &mut self,
-        resource_id: &ResourceId,
-        stream_id: StreamId,
-        bootstrap_id: BootstrapId,
-        profile: BootstrapStreamProfile,
-        base_seq: u64,
-        started_at_ms: u64,
-    ) {
+    fn open_staging(&mut self, resource_id: &ResourceId, frame: &BeginFrame, started_at_ms: u64) {
         let replaced = self.staging.replace(AgentStaging {
             key: ReplicaKey {
                 terminal_id: resource_id.clone(),
-                stream_id,
-                bootstrap_id,
-                profile,
+                stream_id: frame.generation.stream_id,
+                bootstrap_id: frame.generation.bootstrap_id,
+                profile: frame.profile,
             },
-            base_seq,
+            base_seq: frame.base_seq,
             next_chunk_seq: Some(0),
             records: Vec::new(),
             accepted_bytes: 0,

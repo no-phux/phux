@@ -22,14 +22,7 @@ impl AgentStream {
         cx: &LaneCx<'_, E>,
         frame: &BeginFrame,
     ) -> Result<(), KernelError<E::Error>> {
-        self.begin(
-            cx.resource_id,
-            frame.generation.stream_id,
-            frame.generation.bootstrap_id,
-            frame.profile,
-            frame.base_seq,
-            cx.now_ms,
-        )
+        self.begin(cx.resource_id, frame, cx.now_ms)
     }
 
     pub(super) fn on_chunk<E: EngineAdapter>(
@@ -38,15 +31,7 @@ impl AgentStream {
         frame: &ChunkFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        self.accept_chunk(
-            cx.resource_id,
-            frame.generation,
-            frame.chunk_seq,
-            frame.payload,
-            frame.usage_allowed,
-            cx.now_ms,
-            effects,
-        )
+        self.accept_chunk(cx.resource_id, frame, cx.now_ms, effects)
     }
 
     pub(super) fn on_ready<E: EngineAdapter>(

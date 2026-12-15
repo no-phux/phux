@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use phux_protocol::ResourceId;
 use phux_protocol::wire::frame::TombstoneReason;
 
+use super::lane::ChunkFrame;
 use super::{
     EffectBuffer, GenerationId, KernelEffect, KernelError, KernelStatus,
     MAX_BOOTSTRAP_STAGING_BYTES, MAX_BOOTSTRAP_STAGING_CHUNKS, MAX_BOOTSTRAP_STAGING_IDLE_MS,
@@ -69,16 +70,16 @@ pub(super) const fn within_staging_ceilings(bytes: usize, chunks: usize) -> bool
 }
 
 /// Contiguous `chunk_seq`, then the connection budget and staging clock.
-/// `staged_bytes` counts the chunk being admitted: its own transfer is
-/// progress.
+/// Include the incoming payload in the clock check: its transfer is progress.
 pub(super) fn chunk_admission<E>(
+    frame: &ChunkFrame<'_>,
     next_chunk_seq: Option<u32>,
-    chunk_seq: u32,
     clock: StagingClock,
     staged_bytes: usize,
     now_ms: u64,
-    usage_allowed: bool,
 ) -> Result<(), KernelError<E>> {
+    let chunk_seq = frame.chunk_seq;
+    let total = staged_bytes.saturating_add(frame.payload.len());
     match next_chunk_seq {
         None => Err(KernelError::ChunkSequenceExhausted),
         Some(expected) if chunk_seq < expected => Err(KernelError::DuplicateChunk {
@@ -89,7 +90,7 @@ pub(super) fn chunk_admission<E>(
             expected,
             actual: chunk_seq,
         }),
-        Some(_) if !usage_allowed || clock.expired(staged_bytes, now_ms) => {
+        Some(_) if !frame.usage_allowed || clock.expired(total, now_ms) => {
             Err(KernelError::BootstrapStagingLimitExceeded)
         }
         Some(_) => Ok(()),

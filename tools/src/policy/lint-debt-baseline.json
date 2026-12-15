@@ -20,7 +20,7 @@
     "expect": 0
   },
   "phux-client-core": {
-    "allow": 30,
+    "allow": 28,
     "unwrap": 396,
     "expect": 230
   },
