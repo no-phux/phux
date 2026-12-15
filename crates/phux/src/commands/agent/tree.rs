@@ -233,7 +233,7 @@ pub(super) async fn resolve(
     verb: &str,
     json: bool,
 ) -> Result<phux_protocol::ids::ResourceId, ExitCode> {
-    let selector = parse_selector(Some(target))?;
+    let selector = parse_selector(Some(target), json)?;
     resolve_target(socket_path, &selector, verb)
         .await
         .map_err(|refusal| refusal.emit(json))

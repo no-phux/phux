@@ -84,7 +84,7 @@ impl SpatialOp {
                     SpatialRefusal::new(
                         codes::INVALID_SELECTOR,
                         format!("invalid {role} selector {raw:?}: {err}"),
-                        "selector grammar: session, session:group, session:group.pane, @id, `.`",
+                        "selector grammar: session, session:tab, session:tab.pane, @id, `.` (`phux help targets`)",
                         2,
                     )
                 })
@@ -140,11 +140,11 @@ async fn resolve_roles(
     selectors: &[Selector],
 ) -> Result<Vec<ResourceId>, SpatialRefusal> {
     let mut terminals = Vec::with_capacity(selectors.len());
-    for ((role, _), selector) in operation.raw_selectors().iter().zip(selectors) {
+    for ((role, raw), selector) in operation.raw_selectors().iter().zip(selectors) {
         let candidates = crate::state::resolve_targets(socket, selector, snapshot)
             .await
             .map_err(|err| agent_refusal(role, &err))?;
-        terminals.push(exactly_one_local(role, &candidates)?);
+        terminals.push(exactly_one_local(role, raw, &candidates)?);
     }
     Ok(terminals)
 }
@@ -272,10 +272,11 @@ pub(super) fn validate_ratio(ratio: f32) -> Result<(), SpatialRefusal> {
 
 pub(super) fn exactly_one_local(
     role: &str,
+    raw: &str,
     candidates: &[ResourceId],
 ) -> Result<ResourceId, SpatialRefusal> {
     let [terminal] = candidates else {
-        return Err(selector_count_error(role, candidates.len()));
+        return Err(selector_count_error(role, raw, candidates.len()));
     };
     match terminal {
         ResourceId::Local { .. } => Ok(terminal.clone()),
@@ -299,11 +300,11 @@ fn agent_refusal(role: &str, err: &selector::AgentResolveError) -> SpatialRefusa
     )
 }
 
-fn selector_count_error(role: &str, matched: usize) -> SpatialRefusal {
+fn selector_count_error(role: &str, raw: &str, matched: usize) -> SpatialRefusal {
     if matched == 0 {
         return SpatialRefusal::new(
             codes::SELECTOR_MISS,
-            format!("{role} selector matched no panes"),
+            format!("{role} selector '{raw}' matched no panes"),
             "run `phux ls` to see live sessions and panes",
             1,
         );
@@ -311,7 +312,7 @@ fn selector_count_error(role: &str, matched: usize) -> SpatialRefusal {
     SpatialRefusal::new(
         codes::SELECTOR_NOT_SINGLE,
         format!("{role} selector matched {matched} panes; use an exact pane selector"),
-        "address exactly one pane, e.g. @N or session:group.pane",
+        "address exactly one pane, e.g. @N or session:tab.pane",
         2,
     )
 }

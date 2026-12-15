@@ -99,7 +99,7 @@ async fn supervise(socket: &Path, args: &OnArgs) -> ExitCode {
 }
 
 async fn listen(socket: &Path, args: &OnArgs) -> ExitCode {
-    let selector = match parse_selector(args.target.as_deref()) {
+    let selector = match parse_selector(args.target.as_deref(), false) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

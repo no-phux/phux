@@ -15,6 +15,9 @@ impl PlacedSpawnError {
         if let Self::AwaitingRestore(session) = self {
             return (contract::awaiting_restore(target, session), 1);
         }
+        if let Some(missing) = self.missing_session_refusal() {
+            return missing;
+        }
         let (code, remedy, exit) = match self {
             Self::Invalid(_) => (
                 codes::USAGE_ERROR,
@@ -87,30 +90,68 @@ impl PlacedSpawnError {
             _ => self.to_string(),
         };
         let mut error = contract::Refusal::new(code, message, remedy);
-        let recovery = match self {
+        if let Some(recovery) = self.recovery() {
+            error = error.with_recovery(recovery);
+        }
+        (error, exit)
+    }
+
+    fn recovery(&self) -> Option<Recovery> {
+        let (authority, operation, certainty) = match self {
             Self::Unknown {
                 authority,
                 operation,
                 ..
-            } => Some((authority, operation, EffectCertainty::Unknown)),
+            } => (authority, operation, EffectCertainty::Unknown),
             Self::NoHandle {
                 authority,
                 operation,
                 ..
-            } => Some((authority, operation, EffectCertainty::Applied)),
-            _ => None,
+            } => (authority, operation, EffectCertainty::Applied),
+            _ => return None,
         };
-        if let Some((authority, operation, certainty)) = recovery {
-            error = error.with_recovery(
-                Recovery::new(
-                    ScopeKind::OrganizationAuthority,
-                    Some(operation.to_hex()),
-                    certainty,
-                    NextAction::Reconcile,
-                )
-                .with_scope_id(Some(&authority.to_string())),
-            );
-        }
-        (error, exit)
+        Some(
+            Recovery::new(
+                ScopeKind::OrganizationAuthority,
+                Some(operation.to_hex()),
+                certainty,
+                NextAction::Reconcile,
+            )
+            .with_scope_id(Some(&authority.to_string())),
+        )
+    }
+
+    fn missing_session_refusal(&self) -> Option<(contract::Refusal, u8)> {
+        let Self::Organization(OrgError::NotFound(what)) = self else {
+            return None;
+        };
+        let session = what.strip_prefix("session ")?;
+        Some((
+            contract::Refusal::new(
+                codes::NO_SUCH_TARGET,
+                format!("no such session: {session}"),
+                "run `phux ls` to see sessions, or create one with `phux new -s NAME`",
+            ),
+            1,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_session_reads_as_no_such_session_with_create_hint() {
+        let err = PlacedSpawnError::Organization(OrgError::NotFound("session ghost".to_owned()));
+        let (refusal, exit) = err.refusal("ghost");
+        assert_eq!(exit, 1);
+        assert_eq!(refusal.code, codes::NO_SUCH_TARGET);
+        assert_eq!(refusal.message, "no such session: ghost");
+        assert!(
+            refusal.remedy.contains("phux new -s NAME"),
+            "{}",
+            refusal.remedy
+        );
     }
 }

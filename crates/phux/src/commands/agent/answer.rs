@@ -285,7 +285,7 @@ pub(super) fn run_agent_answer(
     if choice.is_none() && text.is_none() {
         return no_answer_refusal().emit(json);
     }
-    let selector = match parse_selector(Some(target)) {
+    let selector = match parse_selector(Some(target), json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

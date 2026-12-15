@@ -96,3 +96,30 @@ fn the_dry_run_reads_the_servers_plan_and_names_a_refusal() {
     assert!(!plan.contains_key("c"));
     assert!(super::restore_report::parse_plan(b"not json").is_empty());
 }
+
+#[test]
+fn rm_refusals_point_at_phux_kill() {
+    use phux_protocol::wire::frame::Refusal as WireRefusal;
+    let running = OrgError::Refused(WireRefusal::InvalidArgument {
+        field: "resource".into(),
+        reason: "execution is current; terminate it first".into(),
+    });
+    let pane_refusal = raw_relaunch::refusal("rm", "@2", &running);
+    assert_eq!(pane_refusal.exit, 2);
+    assert_eq!(
+        pane_refusal.err.remedy,
+        "stop it first with `phux kill -- '@2'`"
+    );
+
+    let non_empty = OrgError::Refused(WireRefusal::NotEmpty { members: 2 });
+    let session_refusal = raw_relaunch::refusal("rm", "work; echo hi", &non_empty);
+    assert_eq!(session_refusal.exit, 2);
+    assert!(
+        session_refusal
+            .err
+            .remedy
+            .contains("`phux kill -- 'work; echo hi'`"),
+        "{}",
+        session_refusal.err.remedy
+    );
+}

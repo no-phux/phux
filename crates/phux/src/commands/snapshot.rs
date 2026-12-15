@@ -77,7 +77,7 @@ pub(crate) fn run_snapshot(
         return run_rendered(session, json, rendered, &socket_path, &rt);
     }
 
-    let selector = match parse_selector(session) {
+    let selector = match parse_selector(session, json) {
         Ok(sel) => sel,
         Err(code) => return code,
     };
@@ -327,7 +327,7 @@ async fn rendered_attach_target(
     let Some(raw) = session else {
         return Ok(AttachTarget::Last);
     };
-    let selector = parse_selector(Some(raw))?;
+    let selector = parse_selector(Some(raw), json)?;
     if let Selector::Session(name) = selector {
         return Ok(AttachTarget::ByName(name));
     }

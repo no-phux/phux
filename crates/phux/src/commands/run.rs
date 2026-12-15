@@ -34,7 +34,7 @@ pub(crate) fn run_run(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let selector = match parse_selector(Some(target)) {
+    let selector = match parse_selector(Some(target), json) {
         Ok(sel) => sel,
         Err(code) => return code,
     };

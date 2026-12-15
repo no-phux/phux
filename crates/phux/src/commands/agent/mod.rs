@@ -194,7 +194,7 @@ fn run_agent_one(
     view: AgentView,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let selector = match parse_selector(target) {
+    let selector = match parse_selector(target, json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

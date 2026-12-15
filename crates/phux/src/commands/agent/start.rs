@@ -233,7 +233,7 @@ pub(super) fn start(req: &StartRequest<'_>, socket: Option<PathBuf>) -> ExitCode
         Ok(plan) => plan,
         Err(refusal) => return refusal.emit(req.json),
     };
-    let selector = match parse_selector(Some(req.target)) {
+    let selector = match parse_selector(Some(req.target), req.json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

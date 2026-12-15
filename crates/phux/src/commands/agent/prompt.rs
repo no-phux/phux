@@ -82,7 +82,7 @@ pub(super) fn run_agent_prompt(
         .emit(json);
     };
 
-    let selector = match parse_selector(Some(target)) {
+    let selector = match parse_selector(Some(target), json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

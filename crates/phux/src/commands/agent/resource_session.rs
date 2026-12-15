@@ -281,7 +281,7 @@ fn with_scope(
     socket: Option<PathBuf>,
     action: impl AsyncFnOnce(Scope, ResourceId, &Path) -> ExitCode,
 ) -> ExitCode {
-    let selector = match parse_selector(Some(target)) {
+    let selector = match parse_selector(Some(target), json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

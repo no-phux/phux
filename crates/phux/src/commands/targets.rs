@@ -11,28 +11,36 @@ use phux_protocol::ids::ResourceId;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::{partial, read_kind};
 
+/// Shared next-step hint for an invalid selector.
+const SELECTOR_FORMS_REMEDY: &str = "selector forms: NAME, NAME:TAB, NAME:TAB.PANE, @ID, host/@ID, ^KEY, #TAG, %NAME, `.`; run `phux help targets`";
+
+pub(crate) const SESSION_NAME_REMEDY: &str = "pick a non-empty name of at most 256 bytes, without \
+    control characters, `:`, `/@`, or a leading `@`, `#`, `%`, or `^`; `.` and `=` are reserved";
+
 /// Parse an optional target string into a [`Selector`], defaulting to the
-/// focused session when absent. On a parse error, prints a diagnostic and
+/// focused session when absent. On a parse error, reports it on the verb's
+/// channel (JSON when `--json` was requested, prose plus hint otherwise) and
 /// returns the failure exit code for the caller to bubble.
-pub(crate) fn parse_selector(session: Option<&str>) -> Result<Selector, ExitCode> {
-    parse_target(session).map_err(|refusal| refusal.emit(false))
+pub(crate) fn parse_selector(session: Option<&str>, json: bool) -> Result<Selector, ExitCode> {
+    parse_target(session).map_err(|refusal| refusal.emit(json))
 }
 
-/// [`parse_selector`] as a refusal: `invalid_selector`, exit 1. A human
-/// reads the one line [`parse_selector`] has always printed.
+/// [`parse_selector`] as a refusal: `invalid_selector`, exit 1.
 pub(crate) fn parse_target(session: Option<&str>) -> Result<Selector, Refusal> {
     let Some(target) = session else {
         return Ok(Selector::Current);
     };
     phux_client::selector::parse(target).map_err(|err| {
         let message = format!("invalid target '{target}': {err}");
+        let human = message.replace(char::is_control, " ");
+        let hint = format!("{human}; see `phux help targets`");
         Refusal::new(
             codes::INVALID_SELECTOR,
-            message.clone(),
-            "selector forms: NAME, NAME:WIN, NAME:WIN.PANE, @ID, `.`, #TAG, %NAME",
+            message,
+            SELECTOR_FORMS_REMEDY,
             crate::exit_codes::EXIT_FAILURE,
         )
-        .with_human(vec![message])
+        .with_human(vec![hint])
     })
 }
 

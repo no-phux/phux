@@ -118,7 +118,7 @@ pub(super) async fn resolve(
     verb: &str,
     json: bool,
 ) -> Result<ResourceId, ExitCode> {
-    let selector = parse_selector(target)?;
+    let selector = parse_selector(target, json)?;
     if let Some(id) = selector.explicit_id() {
         return Ok(id);
     }

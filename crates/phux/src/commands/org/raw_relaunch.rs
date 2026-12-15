@@ -21,22 +21,46 @@ pub(super) fn review_command(target: &str) -> String {
     format!("phux relaunch {target} --approve-raw")
 }
 
-/// [`Refusal::org`], naming the review command when only a review can admit
-/// `target`.
+/// [`Refusal::org`], naming the next-step command when the refusal has a
+/// concrete CLI remedy (`relaunch --approve-raw`, or `phux kill` before `rm`).
 pub(super) fn refusal(verb: &str, target: &str, err: &OrgError) -> Refusal {
-    if !needs_review(err) {
-        return Refusal::org(verb, err);
+    if needs_review(err) {
+        return Refusal::new(
+            err.code(),
+            format!("{verb}: {err}"),
+            format!(
+                "see what it runs and approve it at a terminal: `{}`",
+                review_command(target)
+            ),
+            2,
+        )
+        .with_recovery(err.recovery());
     }
-    Refusal::new(
-        err.code(),
-        format!("{verb}: {err}"),
-        format!(
-            "see what it runs and approve it at a terminal: `{}`",
-            review_command(target)
-        ),
-        2,
-    )
-    .with_recovery(err.recovery())
+    if verb == "rm"
+        && let Some(remedy) = rm_remedy(target, err)
+    {
+        return Refusal::new(err.code(), format!("{verb}: {err}"), remedy, 2)
+            .with_recovery(err.recovery());
+    }
+    Refusal::org(verb, err)
+}
+
+/// Concrete next-step hint when `phux rm` refuses a running pane or a
+/// session that still holds panes.
+fn rm_remedy(target: &str, err: &OrgError) -> Option<String> {
+    use phux_protocol::wire::frame::Refusal as WireRefusal;
+    let target = crate::commands::sh_quote(target);
+    match err {
+        OrgError::Refused(WireRefusal::NotEmpty { .. }) => Some(format!(
+            "stop the session and its panes with `phux kill -- {target}`, or remove its panes first"
+        )),
+        OrgError::Refused(WireRefusal::InvalidArgument { field, reason })
+            if field == "resource" && reason.contains("terminate it first") =>
+        {
+            Some(format!("stop it first with `phux kill -- {target}`"))
+        }
+        _ => None,
+    }
 }
 
 /// `phux restore`'s lines for one refused pane: the refusal, then the review

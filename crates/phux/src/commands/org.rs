@@ -88,6 +88,9 @@ where
 /// `phux rm TARGET`: remove a resource whose execution has ended, or delete
 /// a session with no members. Asks first unless `yes`.
 pub(crate) fn run_rm(target: &str, yes: bool, json: bool, socket: Option<PathBuf>) -> ExitCode {
+    if let Err(refusal) = crate::commands::targets::parse_target(Some(target)) {
+        return refusal.emit(json);
+    }
     if let Err(code) = confirm::confirmed_for(json, yes, &format!("remove {target}")) {
         return code;
     }

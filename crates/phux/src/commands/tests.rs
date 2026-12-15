@@ -320,6 +320,10 @@ fn assert_stop_recovery(text: &str, pid: Option<i32>) {
 /// door adds only the absent-target default.
 #[test]
 fn parse_selector_defaults_to_the_focused_session() {
-    assert_eq!(parse_selector(None).unwrap(), Selector::Current);
-    assert!(parse_selector(Some("")).is_err());
+    assert_eq!(parse_selector(None, false).unwrap(), Selector::Current);
+    assert!(parse_selector(Some(""), false).is_err());
+    let refusal = crate::commands::parse_target(Some("=")).unwrap_err();
+    assert_eq!(refusal.err.code, "invalid_selector");
+    assert!(refusal.err.remedy.contains("NAME:TAB.PANE"), "{refusal:?}");
+    assert!(!refusal.err.remedy.contains("WIN"), "{refusal:?}");
 }

@@ -135,23 +135,55 @@ fn ratio_must_be_finite_and_strictly_inside_unit_interval() {
 #[test]
 fn selectors_must_resolve_to_exactly_one_local_terminal() {
     assert_eq!(
-        exactly_one_local("target", &[]).unwrap_err().code,
+        exactly_one_local("target", "@9", &[]).unwrap_err().code,
         "selector_miss"
     );
-    assert_eq!(
-        exactly_one_local("target", &[ResourceId::local(1), ResourceId::local(2)])
-            .unwrap_err()
-            .code,
-        "selector_not_single"
-    );
+    let multi = exactly_one_local(
+        "target",
+        "work",
+        &[ResourceId::local(1), ResourceId::local(2)],
+    )
+    .unwrap_err();
+    assert_eq!(multi.code, "selector_not_single");
+    assert!(multi.remedy.contains("session:tab.pane"), "{multi:?}");
     let satellite = ResourceId::satellite(SatelliteHost::new("edge"), 7);
     assert_eq!(
-        exactly_one_local("target", &[satellite]).unwrap_err().code,
+        exactly_one_local("target", "edge/@7", &[satellite])
+            .unwrap_err()
+            .code,
         "satellite_target"
     );
     assert_eq!(
-        exactly_one_local("target", &[ResourceId::local(7)]).unwrap(),
+        exactly_one_local("target", "@7", &[ResourceId::local(7)]).unwrap(),
         ResourceId::local(7)
+    );
+}
+
+#[tokio::test]
+async fn spatial_selector_errors_use_tab_wording_and_name_the_missed_target() {
+    let empty = SpatialOp::Move {
+        source: String::new(),
+        target: "one".to_owned(),
+        direction: Direction::Horizontal,
+        ratio: 0.5,
+    };
+    let bad = empty.parse_selectors().unwrap_err();
+    assert_eq!(bad.code, "invalid_selector");
+    assert!(bad.remedy.contains("session:tab.pane"), "{bad:?}");
+    assert!(!bad.remedy.contains("group"), "{bad:?}");
+
+    let missed = plan(SpatialOp::Move {
+        source: "@1".to_owned(),
+        target: "nonexistent".to_owned(),
+        direction: Direction::Horizontal,
+        ratio: 0.5,
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(missed.code, "selector_miss");
+    assert!(
+        missed.message.contains("'nonexistent'"),
+        "expected missed target name in {missed:?}"
     );
 }
 

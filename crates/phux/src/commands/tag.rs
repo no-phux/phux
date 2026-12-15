@@ -23,14 +23,7 @@ pub(crate) fn run(args: crate::commands::TagArgs, socket: Option<PathBuf>) -> Ex
         | TagAction::Rm { target, json, .. } => (target, json.json),
     };
     ctx::run_local(socket, json, |ctx| {
-        let selector = selector::parse(target).map_err(|err| {
-            Refusal::new(
-                codes::INVALID_SELECTOR,
-                format!("invalid target '{target}': {err}"),
-                "selector forms: NAME, NAME:WIN, NAME:WIN.PANE, @ID, `.`, #TAG",
-                EXIT_FAILURE,
-            )
-        })?;
+        let selector = crate::commands::targets::parse_target(Some(target))?;
         let op = match &action {
             TagAction::Ls { .. } => phux_client::tags::TagOp::List,
             TagAction::Add { tags, .. } => phux_client::tags::TagOp::Add(tags),

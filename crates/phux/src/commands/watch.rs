@@ -211,7 +211,7 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
     if all {
         return watch_all(&socket_path, until, deadline, after, json);
     }
-    let selector = match parse_selector(session) {
+    let selector = match parse_selector(session, json) {
         Ok(sel) => sel,
         Err(code) => return code,
     };

@@ -230,18 +230,9 @@ pub(in crate::commands::agent) fn with_targets<F>(
 where
     F: for<'c> FnOnce(&'c mut Connection, Vec<ResourceId>) -> TargetBody<'c>,
 {
-    let selector = match target.map(phux_client::selector::parse).transpose() {
-        Ok(selector) => selector.unwrap_or(phux_client::selector::Selector::Current),
-        Err(err) => {
-            let raw = target.unwrap_or_default();
-            return json_err::Refusal::new(
-                codes::INVALID_SELECTOR,
-                format!("invalid target '{raw}': {err}"),
-                "selector forms: NAME, NAME:WIN, NAME:WIN.PANE, @ID, `.`, #TAG, %NAME",
-                EXIT_FAILURE,
-            )
-            .emit(json);
-        }
+    let selector = match crate::commands::parse_selector(target, json) {
+        Ok(selector) => selector,
+        Err(code) => return code,
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
     super::block_on(async move {

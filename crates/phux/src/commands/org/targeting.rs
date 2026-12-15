@@ -1,7 +1,7 @@
 //! Resolve organization targets and project their typed refusals.
 use super::{
     Connection, KeyMatch, KeyNames, OrgError, OrgFilter, OrgInventory, Refusal, Selector, Target,
-    codes, org, selector,
+    codes, org,
 };
 
 impl Refusal {
@@ -44,14 +44,7 @@ pub(crate) async fn resolve(
     text: &str,
     verb: &str,
 ) -> Result<Target, Refusal> {
-    let parsed = selector::parse(text).map_err(|err| {
-        Refusal::new(
-            codes::INVALID_SELECTOR,
-            format!("invalid target '{text}': {err}"),
-            "run `phux help targets` for the selector grammar",
-            1,
-        )
-    })?;
+    let parsed = crate::commands::targets::parse_target(Some(text))?;
     if let Some(id) = parsed.explicit_id()
         && let Some(record) = inventory
             .resources

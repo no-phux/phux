@@ -85,7 +85,7 @@ pub(super) fn run_agent_wait(
         Err(err) => return json_err::emit(json, &err, crate::exit_codes::EXIT_USAGE),
     };
 
-    let selector = match parse_selector(target) {
+    let selector = match parse_selector(target, json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

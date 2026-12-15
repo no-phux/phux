@@ -75,7 +75,7 @@ pub(super) fn run_agent_send_keys(
         .emit(json);
     }
 
-    let selector = match parse_selector(Some(target)) {
+    let selector = match parse_selector(Some(target), json) {
         Ok(selector) => selector,
         Err(code) => return code,
     };

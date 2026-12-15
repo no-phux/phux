@@ -79,6 +79,14 @@ fn rename_refusal(target: &ServerTarget, session: &str, err: RenameError) -> Ref
         );
     }
     let session = crate::output::quoted(session);
+    if matches!(err, RenameError::InvalidName(_)) {
+        return Refusal::new(
+            codes::INVALID_SESSION_NAME,
+            format!("rename refused for session {session}: {}", err.reason()),
+            crate::commands::targets::SESSION_NAME_REMEDY,
+            EXIT_USAGE,
+        );
+    }
     Refusal::new(
         "server_error",
         format!("rename refused for session {session}: {}", err.reason()),
@@ -99,4 +107,40 @@ pub(crate) fn run(
         remote,
     } = args;
     run_rename(&target, &new_name, json.json, remote.with_socket(socket))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rename_refusal_gives_naming_remedy_for_invalid_name() {
+        let target = ServerTarget::local(std::path::Path::new("/tmp/phux-unused.sock"));
+        let invalid = rename_refusal(
+            &target,
+            "work",
+            RenameError::InvalidName(phux_client::rename::SessionNameError::Empty),
+        );
+        assert_eq!(invalid.err.code, codes::INVALID_SESSION_NAME);
+        assert_eq!(invalid.exit, EXIT_USAGE);
+        assert!(
+            invalid.err.remedy.contains("pick a non-empty name"),
+            "{}",
+            invalid.err.remedy
+        );
+
+        let collision = rename_refusal(
+            &target,
+            "work",
+            RenameError::AlreadyExists {
+                new_name: "seed".to_owned(),
+            },
+        );
+        assert_eq!(collision.err.code, "server_error");
+        assert!(
+            collision.err.remedy.contains("phux ls"),
+            "{}",
+            collision.err.remedy
+        );
+    }
 }

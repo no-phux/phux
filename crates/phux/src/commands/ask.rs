@@ -11,7 +11,7 @@ use crate::commands::{ctx, parse_selector, resolve_terminal_target};
 
 pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, json) = (args.target.as_str(), args.json.json);
-    let selector = match parse_selector(Some(target)) {
+    let selector = match parse_selector(Some(target), json) {
         Ok(sel) => sel,
         Err(code) => return code,
     };

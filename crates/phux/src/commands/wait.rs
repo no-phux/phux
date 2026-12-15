@@ -65,7 +65,7 @@ const NO_MARKS_NOTE: &str = "wait --output-only: this pane reports no OSC-133 sh
 pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
     use phux_client::wait::{DEFAULT_POLL_INTERVAL, WaitOutcome, WaitResult};
 
-    let selector = match parse_selector(args.session) {
+    let selector = match parse_selector(args.session, args.json) {
         Ok(sel) => sel,
         Err(code) => return code,
     };

@@ -30,7 +30,7 @@ pub(super) fn capture(
     json: bool,
     idle_limit: Option<f64>,
 ) -> Result<(CastHeader, Vec<CastEvent>), ExitCode> {
-    let selector = parse_selector(target)?;
+    let selector = parse_selector(target, json)?;
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let rt = cli_runtime()?;
 

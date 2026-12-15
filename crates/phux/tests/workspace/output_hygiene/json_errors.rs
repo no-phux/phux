@@ -85,6 +85,9 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
     let bad = "work:1.x";
     for args in [
         &["resize", bad, "80x24", "--json", "--socket", sock][..],
+        &["snapshot", bad, "--json", "--socket", sock],
+        &["run", "--json", "--socket", sock, bad, "echo"],
+        &["rm", bad, "--json", "--socket", sock],
         &["send-keys", "--json", "--socket", sock, bad, "x"],
         &["paste", bad, "text", "--json", "--socket", sock],
         &["take", bad, "--json", "--socket", sock],
@@ -99,6 +102,18 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
     ] {
         let _ = assert_json_error_contract(args, None, "usage_error", 2);
     }
+}
+
+#[test]
+fn literal_json_argument_keeps_the_selector_error_on_one_human_line() {
+    let tmp = TempDir::new().expect("tempdir");
+    let sock = &abandoned_socket(tmp.path());
+    let (code, out, err) = run(&["run", "--socket", sock, "work:1.\nx", "--", "echo", "--json"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.starts_with("phux: error: invalid target"), "{err}");
+    assert!(err.contains("phux help targets"), "{err}");
 }
 
 /// `phux pair --json` reports a mint it refuses (here: no server to ask
