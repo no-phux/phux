@@ -1,8 +1,8 @@
-//! What an OpenCode server offers the composer's pickers: its providers,
-//! models, agents and configured model, read for one session's directory
-//! on a thread of its own, as OpenCode's desktop app reads them
-//! (`/api/provider`, `/api/model`, `/api/agent`, `/api/config`, each with
-//! `location[directory]`).
+//! What an OpenCode server offers the composer's pickers and slash menu: its
+//! providers, models, agents, configured model, and slash commands, read for
+//! one session's directory on a thread of its own, as OpenCode's desktop app
+//! reads them (`/api/provider`, `/api/model`, `/api/agent`, `/api/config`,
+//! `/api/command`, each with `location[directory]`).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +23,7 @@ pub(in crate::features::opencode) struct Catalog {
     pub(in crate::features::opencode) models: Option<Value>,
     pub(in crate::features::opencode) agents: Option<Value>,
     pub(in crate::features::opencode) config: Option<Value>,
+    pub(in crate::features::opencode) commands: Option<Value>,
 }
 
 impl Catalog {
@@ -120,6 +121,7 @@ pub(in crate::features::opencode) fn read_cancellable(
         let providers = scope.spawn(|| get("/api/provider").and_then(list));
         let models = scope.spawn(|| get("/api/model").and_then(list));
         let agents = scope.spawn(|| get("/api/agent").and_then(list));
+        let commands = scope.spawn(|| get("/api/command").and_then(list));
         let config = get("/api/config");
         Catalog {
             directory: directory.to_owned(),
@@ -128,6 +130,7 @@ pub(in crate::features::opencode) fn read_cancellable(
             agents: agents.join().ok().flatten(),
             // `load_config` reads the whole reply.
             config,
+            commands: commands.join().ok().flatten(),
         }
     })
 }
@@ -234,6 +237,7 @@ mod tests {
             paths,
             [
                 format!("/api/agent{q}"),
+                format!("/api/command{q}"),
                 format!("/api/config{q}"),
                 format!("/api/model{q}"),
                 format!("/api/provider{q}"),
@@ -255,6 +259,10 @@ mod tests {
             Some(serde_json::json!([{ "id": "sonnet" }]))
         );
         assert_eq!(catalog.agents, None, "a list that didn't come");
+        assert_eq!(
+            catalog.commands,
+            Some(serde_json::json!([{ "id": "/api/command" }]))
+        );
         assert_eq!(catalog.config.unwrap()["model"], "anthropic/sonnet");
         assert!(!read(&server, "/work").complete());
     }

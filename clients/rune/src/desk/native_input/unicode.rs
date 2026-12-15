@@ -30,11 +30,7 @@ pub(super) fn edit(edit: &mut TextEdit, action: Action) -> Result<(), String> {
                 return Err("Native text context is stale.".into());
             }
             let (a, f) = (byte(&text, anchor)?, byte(&text, focus)?);
-            // Use Rune's own paste sanitizer and line policy, including its
-            // CRLF handling. Map selection through the same prefix sanitizer.
-            let normalized = sanitize(edit, &text);
-            let a = sanitize(edit, &text[..a]).len();
-            let f = sanitize(edit, &text[..f]).len();
+            let (normalized, a, f) = normalize_for_edit(edit, text, a, f);
             edit.undo_group(|edit| {
                 edit.cancel_composition();
                 if edit.text != normalized {
@@ -67,10 +63,45 @@ pub(super) fn edit(edit: &mut TextEdit, action: Action) -> Result<(), String> {
     Ok(())
 }
 
-fn sanitize(template: &TextEdit, text: &str) -> String {
-    let mut probe = template.clone();
-    probe.cancel_composition();
-    probe.set_selection(0, probe.text.len());
+/// Fast-path text normalization: ordinary typed characters (no `\r`, no NUL or
+/// unusual control characters, and no `\n` in single-line fields) need no
+/// `TextEdit` cloning at all. Anything else falls back to Rune's own paste
+/// sanitizer on a minimal fresh probe without cloning undo history.
+fn normalize_for_edit(
+    edit: &TextEdit,
+    text: String,
+    orig_a: usize,
+    orig_f: usize,
+) -> (String, usize, usize) {
+    let single_line = edit.is_single_line();
+    let clean = text
+        .bytes()
+        .all(|b| (b >= 0x20 && b != 0x7f) || (!single_line && b == b'\n') || b == b'\t')
+        && (!single_line || !text.contains(['\u{2028}', '\u{2029}']));
+    if clean {
+        return (text, orig_a, orig_f);
+    }
+    let normalized = sanitize(single_line, &text);
+    let a = if orig_a == text.len() {
+        normalized.len()
+    } else {
+        sanitize(single_line, &text[..orig_a]).len()
+    };
+    let f = if orig_f == orig_a {
+        a
+    } else if orig_f == text.len() {
+        normalized.len()
+    } else {
+        sanitize(single_line, &text[..orig_f]).len()
+    };
+    (normalized, a, f)
+}
+
+fn sanitize(single_line: bool, text: &str) -> String {
+    let mut probe = TextEdit::default();
+    if single_line {
+        probe.set_single_line(true);
+    }
     probe.paste(text);
     std::mem::take(&mut probe.text)
 }

@@ -1,5 +1,6 @@
 //! Connection inbox draining, confirmation tracking, and catalog delivery.
 
+#[cfg(test)]
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -14,6 +15,31 @@ use super::{Delivery, Live};
 use crate::features::opencode::why::Why;
 
 impl Live {
+    /// Active connection generation for `id` when it is the sole distinct
+    /// OpenCode URL open across shown panes (cheap pre-check avoiding per-poll
+    /// `Server` clones and `Arc` allocations).
+    pub(in crate::features::opencode) fn media_conn_generation(
+        &self,
+        id: &ResourceId,
+    ) -> Option<u64> {
+        let mut sole: Option<&str> = None;
+        for pane in self.panes.values() {
+            if let super::Reach::Open { url } = &pane.reach {
+                match sole {
+                    None => sole = Some(url.as_str()),
+                    Some(prev) if prev == url.as_str() => {}
+                    Some(_) => return None,
+                }
+            }
+        }
+        let url = sole?;
+        if self.url(id) != Some(url) {
+            return None;
+        }
+        let conn = self.conns.get(url)?;
+        conn.has_server().then_some(conn.generation)
+    }
+
     /// Connection-scoped media ref fetcher for `id`, tagged with its
     /// connection generation so `ViewState::media` installs it once per conn.
     /// Returns `None` when multiple distinct OpenCode URLs are open at once so
@@ -22,20 +48,10 @@ impl Live {
         &self,
         id: &ResourceId,
     ) -> Option<(u64, session_view::images::Fetch)> {
-        let urls: HashSet<&str> = self
-            .panes
-            .values()
-            .filter_map(|pane| match &pane.reach {
-                super::Reach::Open { url } => Some(url.as_str()),
-                _ => None,
-            })
-            .collect();
-        if urls.len() != 1 {
-            return None;
-        }
+        let generation = self.media_conn_generation(id)?;
         let url = self.url(id)?;
         let conn = self.conns.get(url)?;
-        Some((conn.generation, conn.media_fetcher()?))
+        Some((generation, conn.media_fetcher()?))
     }
 
     /// Read the pickers' catalog for `directory` on pane `id`'s connection,

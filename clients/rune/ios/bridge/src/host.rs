@@ -225,7 +225,27 @@ pub unsafe extern "C" fn phux_rune_ios_resize(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn phux_rune_ios_display_hz(hz: f64) {
+    attempt(|| {
+        mobile::set_display_hz(hz);
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_frame(pointer: *mut c_void) -> *mut c_char {
+    unsafe { frame_inner(pointer, 0.0) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_frame_at(
+    pointer: *mut c_void,
+    lead_secs: f64,
+) -> *mut c_char {
+    unsafe { frame_inner(pointer, lead_secs) }
+}
+
+unsafe fn frame_inner(pointer: *mut c_void, lead_secs: f64) -> *mut c_char {
     attempt(|| {
         let host = unsafe { host(pointer)? };
         if host
@@ -240,7 +260,12 @@ pub unsafe extern "C" fn phux_rune_ios_frame(pointer: *mut c_void) -> *mut c_cha
         }
         host.poisoned = true;
         mobile::before_frame(host.layer.runtime_mut());
-        let frame = host.layer.frame();
+        let frame = if lead_secs.is_finite() && lead_secs > 0.0 {
+            let lead = std::time::Duration::from_secs_f64(lead_secs.min(0.05));
+            host.layer.frame_at(std::time::Instant::now() + lead)
+        } else {
+            host.layer.frame()
+        };
         host.poisoned = false;
         if frame.drew {
             host.frames += 1;
@@ -271,7 +296,12 @@ pub unsafe extern "C" fn phux_rune_ios_input(
         let host = unsafe { host(pointer)? };
         let operation = match unsafe { parse_input(operation) } {
             Ok(operation) => operation,
-            Err(error) => return input_response(host, false, Some(error)),
+            Err(error) => {
+                // Malformed/oversized input skips `apply`; retire its previous owner
+                // before an authoritative snapshot can adopt a different document.
+                host.input.reconcile(host.layer.runtime_mut());
+                return input_response(host, false, Some(error));
+            }
         };
         // Invalid/stale edits are recoverable, not renderer failures. Return
         // the authoritative document before UIKit's next synchronous key.
@@ -295,9 +325,6 @@ fn input_response(
     accepted: bool,
     error: Option<String>,
 ) -> Result<*mut c_char, String> {
-    // Malformed/oversized input skips `apply`; retire its previous owner
-    // before an authoritative snapshot can adopt a different document.
-    host.input.reconcile(host.layer.runtime_mut());
     string(
         json!({"accepted":accepted,"input":host.input.snapshot(host.layer.runtime()),
         "error":error}),

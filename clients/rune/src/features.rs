@@ -23,8 +23,11 @@ pub(crate) mod lua;
 pub(crate) mod opencode;
 pub(crate) mod opened;
 pub(crate) mod plugins;
+mod runtime;
 pub(crate) mod secure_input;
 pub(crate) mod status_item;
+
+pub(crate) use runtime::{on_rest, set_display_hz, sync_view_env};
 
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
@@ -87,6 +90,11 @@ pub(crate) trait Feature {
 
     /// Overlays above the whole window.
     fn overlays(&self, _desk: &Desk, _t: &Tokens, _cx: &mut Cx<Desk>) {}
+    fn display_hz(&self, _hz: f64) {}
+    fn sync_view_env(&self, _desk: &Desk, _reduced_motion: bool, _cx: &Cx<Desk>) {}
+    fn on_rest(&self, _desk: &mut Desk) -> bool {
+        false
+    }
 
     /// Whether a field of the feature's own, inside its pane, has the
     /// keyboard (`Modal::FeatureField`).

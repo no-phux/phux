@@ -142,6 +142,10 @@ impl Conn {
         started
     }
 
+    pub(super) const fn has_server(&self) -> bool {
+        self.server.is_some()
+    }
+
     /// Authenticated, cancellation-aware `media:` ref fetcher backed by this
     /// connection's OpenCode server. Flags `auth_rejected` on HTTP 401/403.
     pub(super) fn media_fetcher(&self) -> Option<session_view::images::Fetch> {

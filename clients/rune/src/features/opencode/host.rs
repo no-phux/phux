@@ -8,6 +8,7 @@ use opencode_kit::model::Transcript;
 use rune::Tx;
 use rune_knobs::Knobs;
 use session_view::TimelineHost;
+use session_view::pickers::{Kind, PickerHost as _};
 use session_view::{copied, diagram, disclosure, images, jump, line_reveal, working};
 
 use crate::desk::Desk;
@@ -30,12 +31,47 @@ impl TimelineHost for Desk {
         self.features.opencode.clock
     }
 
+    fn display_hz(&self) -> Option<f64> {
+        super::state::display_hz()
+    }
+
+    fn render_tier(&self) -> Option<rune::RenderTier> {
+        self.features.opencode.render_tier.get()
+    }
+
     fn now_ms(&self) -> i64 {
         self.features.opencode.now_ms
     }
 
+    fn reduced_motion(&self) -> bool {
+        self.features.opencode.reduced_motion.get()
+    }
+
+    fn smooth_timeline(&self) -> bool {
+        !self.reduced_motion() && !self.is_settled_software()
+    }
+
+    fn smooth_scroll(&self) -> bool {
+        !self.reduced_motion()
+    }
+
+    fn assistive(&self) -> bool {
+        self.assistive_reading()
+    }
+
     fn active_session_id(&self) -> Option<&str> {
         self.features.opencode.active.as_deref()
+    }
+
+    fn is_timeline_visible(&self) -> bool {
+        !self.settings_open
+            && !self.inbox.open
+            && !self.galaxy.open
+            && !self.onboarding.open
+            && !self
+                .phone
+                .as_ref()
+                .is_some_and(|p| p.page.is_some() || p.switcher.is_some() || p.picker)
     }
 
     fn transcript(&self, session: &str) -> Option<&Transcript> {
@@ -47,12 +83,42 @@ impl TimelineHost for Desk {
         Some(self.features.opencode.sessions.get(session)?.version)
     }
 
+    fn transcript_changed_from(&self, session: &str, since: u64) -> Option<usize> {
+        self.features
+            .opencode
+            .sessions
+            .get(session)?
+            .changed_from(since)
+    }
+
     fn transcript_source_id(&self) -> u64 {
         rune::Tracked::id(&self.features.opencode.sessions)
     }
 
+    fn session_directory(&self, session: &str) -> Option<&str> {
+        self.features.opencode.compose.picks.directory(session)
+    }
+
     fn session_title(&self, session: &str) -> Option<String> {
         self.features.opencode.titles.get(session).cloned()
+    }
+
+    fn model_name(&self, model: &opencode_kit::model::ModelRef) -> String {
+        self.pickers().model_name(model)
+    }
+
+    fn can_switch_model(&self) -> bool {
+        self.phone.is_none() && super::compose::writable_front(self).is_some()
+    }
+
+    fn switch_model(&mut self, _tx: &mut Tx) {
+        if self.can_switch_model() && self.pickers().open() != Some(Kind::Model) {
+            self.open_picker(Kind::Model);
+        }
+    }
+
+    fn composer_rim_card(&self) -> bool {
+        self.phone.is_none() && super::compose::writable_front(self).is_some()
     }
 
     fn user_menu(
@@ -81,11 +147,13 @@ impl TimelineHost for Desk {
     }
 
     fn set_code_wrap_override(&mut self, key: String, wrap: Option<bool>) {
-        let overrides = &mut self.features.opencode.code_wrap;
-        if let Some(wrap) = wrap {
-            overrides.insert(key, wrap);
-        } else {
-            overrides.remove(&key);
+        let oc = &mut self.features.opencode;
+        let changed = match wrap {
+            Some(wrap) => oc.code_wrap.insert(key, wrap) != Some(wrap),
+            None => oc.code_wrap.remove(&key).is_some(),
+        };
+        if changed {
+            oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
         }
     }
 
@@ -127,43 +195,57 @@ impl TimelineHost for Desk {
         &self.features.opencode.view.expanded
     }
     fn expanded_mut(&mut self) -> &mut disclosure::Disclosures {
-        &mut self.features.opencode.view.expanded
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.expanded
     }
     fn copied_state(&self) -> &copied::Copied {
         &self.features.opencode.view.copied
     }
     fn copied_state_mut(&mut self) -> &mut copied::Copied {
-        &mut self.features.opencode.view.copied
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.copied
     }
     fn working_state(&self) -> &working::Working {
         &self.features.opencode.view.working
     }
     fn working_state_mut(&mut self) -> &mut working::Working {
-        &mut self.features.opencode.view.working
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.working
     }
     fn diagrams(&self) -> &diagram::Diagrams {
         &self.features.opencode.view.diagram
     }
     fn diagrams_mut(&mut self) -> &mut diagram::Diagrams {
-        &mut self.features.opencode.view.diagram
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.diagram
     }
     fn media_store(&self) -> &images::MediaStore {
         &self.features.opencode.view.media
     }
     fn media_store_mut(&mut self) -> &mut images::MediaStore {
-        &mut self.features.opencode.view.media
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.media
     }
     fn line_hold(&self) -> &line_reveal::Hold {
         &self.features.opencode.view.line_hold
     }
     fn line_hold_mut(&mut self) -> &mut line_reveal::Hold {
-        &mut self.features.opencode.view.line_hold
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.line_hold
     }
     fn ends(&self) -> &jump::Ends {
         &self.features.opencode.view.ends
     }
     fn ends_mut(&mut self) -> &mut jump::Ends {
-        &mut self.features.opencode.view.ends
+        let oc = &mut self.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+        &mut oc.view.ends
     }
     fn math_client(&self) -> Option<&rune_kit::math::Client> {
         Some(&self.features.opencode.view.math)

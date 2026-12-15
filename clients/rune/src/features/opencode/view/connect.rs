@@ -140,8 +140,12 @@ fn fold(
     on: &HashSet<String>,
     generation: u64,
 ) -> (bool, Option<String>) {
+    let exclude_msg = match &heard {
+        Incoming::PromptAccepted { id, .. } => Some(id.as_str()),
+        _ => None,
+    };
     let sessions = &oc.sessions;
-    let busy = |id: &str| sessions.get(id).is_some_and(|s| s.transcript.busy());
+    let busy = |id: &str| OpenCode::transcript_busy_excluding(sessions, id, exclude_msg);
     let wrote = oc.compose.hear(&heard, generation, busy);
     let mut reread = None;
     let changed = match heard {
@@ -157,6 +161,15 @@ fn fold(
             let (applied, needs_reread) = oc.apply(&ty, &data, on);
             reread = needs_reread;
             applied
+        }
+        Incoming::SendFailed { session, id, .. } => wrote && oc.remove_local_user(&session, &id),
+        Incoming::Status(message) => {
+            if let Some(active) = oc.active.clone() {
+                oc.compose.status.insert(active, message);
+                true
+            } else {
+                false
+            }
         }
         Incoming::StreamDown(_) | Incoming::Unanswered(_) => {
             oc.mark_gapped(on);

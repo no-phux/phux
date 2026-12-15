@@ -59,6 +59,7 @@ pub(super) fn catalog() -> Catalog {
             { "id": "explore", "mode": "subagent" },
         ])),
         config: None,
+        commands: None,
     }
 }
 

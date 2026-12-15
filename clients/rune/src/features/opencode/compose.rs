@@ -39,6 +39,7 @@ pub(super) mod attach;
 mod hear;
 mod host;
 pub(super) mod pick;
+pub(super) mod slash;
 
 /// How a session's last prompt stands until it lands in the timeline.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +87,12 @@ pub(super) struct Compose {
     shown: Option<String>,
     /// Why an answer, a Stop or a file didn't go, by session.
     pub(super) note: HashMap<String, String>,
+    /// Muted status feedback for slash commands and config reloads, by session.
+    pub(super) status: HashMap<String, String>,
+    /// In-flight server `/command` executions, keyed by client-minted request id.
+    pub(super) running_commands: HashMap<String, slash::RunningCommand>,
+    /// Inline `/` slash command popover state.
+    pub(super) slash: slash::Slash,
     /// The agent and model pickers and what they list.
     pub(super) picks: pick::Picks,
     /// Each session's files for its next prompt (session-view's own
@@ -181,12 +188,14 @@ impl Compose {
 
     pub(super) fn has_connection_state(&self) -> bool {
         !self.outgoing.is_empty()
+            || !self.running_commands.is_empty()
             || !self.pending.is_empty()
             || !self.parents.is_empty()
             || !self.replying.is_empty()
             || !self.stopping.is_empty()
             || self.shown.is_some()
             || !self.note.is_empty()
+            || !self.status.is_empty()
             || self.drop_over
     }
 
@@ -330,6 +339,9 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
 pub(super) fn key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if desk.pickers().open().is_some() {
         return desk.picker_key(ev, tx);
+    }
+    if slash::is_open(desk) && slash::on_key(desk, ev, tx) {
+        return true;
     }
     if dock::question::id(desk).is_some() {
         return dock::question::key(desk, ev, tx);

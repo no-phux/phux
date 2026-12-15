@@ -125,6 +125,7 @@ final class RuneView: UIView {
                 }
             }
             bridge?.resize(bounds.size, scale: window?.screen.scale ?? 1)
+            bridge?.displayHz(Double(window?.screen.maximumFramesPerSecond ?? 60))
             bridge?.traits(dark: systemDark, reducedMotion: UIAccessibility.isReduceMotionEnabled,
                            increasedContrast: traitCollection.accessibilityContrast == .high,
                            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled,
@@ -218,7 +219,7 @@ final class RuneView: UIView {
         wake()
     }
 
-    func drawFrame() {
+    func drawFrame(targetTimestamp: CFTimeInterval? = nil) {
         guard active, !drawing, let bridge else { return }
         guard window != nil, !isHidden, bounds.width > 0, bounds.height > 0 else {
             timer?.cancel(); timer = nil
@@ -234,7 +235,8 @@ final class RuneView: UIView {
             let keyboard = keyboardEdge.overlap(of: bounds.height)
             bridge.keyboard(target: keyboard.target, presented: keyboard.presented)
             keyboardMoving = abs(keyboard.target - keyboard.presented) >= 0.5
-            let frame = try bridge.frame()
+            let lead = targetTimestamp.map { max(0, min($0 - CACurrentMediaTime(), 0.05)) } ?? 0
+            let frame = try bridge.frame(leadSeconds: lead)
             synchronizeInput(frame)
             // Not on an undrawn frame: the controls stay where it last drew.
             if let specs = frame["controls"] as? [[String: Any]] { nativeControls().update(specs) }
@@ -358,7 +360,7 @@ final class RuneView: UIView {
 
     private func send(_ operation: [String: Any], context: InputContext) -> [String: Any]? {
         guard active, let bridge else { return nil }
-        do { let result = try bridge.input(operation, context: context); wake(); return result }
+        do { let result = try bridge.input(operation, context: context); runtimeWake(); return result }
         catch { fail(error); return nil }
     }
 

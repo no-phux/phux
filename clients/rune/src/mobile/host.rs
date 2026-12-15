@@ -257,6 +257,12 @@ pub fn set_accessibility(
     });
 }
 
+/// Report the platform display's maximum refresh rate in Hz (e.g. 120 Hz on
+/// `ProMotion` iPhones) so OpenCode streaming text paces at native cadence.
+pub fn set_display_hz(hz: f64) {
+    crate::features::set_display_hz(hz);
+}
+
 /// Whether `VoiceOver` or Switch Control reads the phone: the terminal's
 /// screen is built as words only then (`grid::Reader`).
 pub fn set_assistive(rt: &mut rune::Runtime<State>, on: bool) {

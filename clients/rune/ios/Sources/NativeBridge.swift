@@ -108,7 +108,15 @@ final class NativeBridge {
         phux_rune_ios_resize(pointer, size.width, size.height, scale)
     }
 
-    func frame() throws -> [String: Any] { try Self.object(phux_rune_ios_frame(pointer)) }
+    func displayHz(_ hz: Double) {
+        phux_rune_ios_display_hz(hz)
+    }
+
+    func frame(leadSeconds: Double = 0) throws -> [String: Any] {
+        try Self.object(leadSeconds > 0
+            ? phux_rune_ios_frame_at(pointer, leadSeconds)
+            : phux_rune_ios_frame(pointer))
+    }
     func report(marker: String) throws -> [String: Any] {
         try marker.withCString { try Self.object(phux_rune_ios_report(pointer, $0)) }
     }

@@ -11,7 +11,9 @@ use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
 use session_view::pickers::PickerHost;
 
-use super::{Outgoing, UNCONFIRMED, acp_holds, attach, guard_approval, lane, writable_front};
+use super::{
+    Outgoing, UNCONFIRMED, acp_holds, attach, guard_approval, lane, slash, writable_front,
+};
 use crate::desk::Desk;
 
 impl ComposerHost for Desk {
@@ -33,7 +35,7 @@ impl ComposerHost for Desk {
         }
     }
 
-    fn composer_send(&mut self, _tx: &mut Tx) {
+    fn composer_send(&mut self, tx: &mut Tx) {
         if !ready_to_send(self) {
             return;
         }
@@ -41,6 +43,9 @@ impl ComposerHost for Desk {
         let Some((session, _, receipt_lane)) = lane(self) else {
             return;
         };
+        if slash::try_dispatch(self, &session, &text, tx) {
+            return;
+        }
         if self.features.opencode.compose.sending(&session) {
             return;
         }
@@ -67,6 +72,7 @@ impl ComposerHost for Desk {
         });
         let compose = &mut self.features.opencode.compose;
         compose.note.remove(&session);
+        compose.status.remove(&session);
         compose.unconfirmed.remove(&session);
         if !went {
             compose.attached.restore(&session, kept, Vec::new());
@@ -76,23 +82,43 @@ impl ComposerHost for Desk {
             compose.outgoing.insert(session, Outgoing::Failed { why });
             return;
         }
+        if !sent.is_empty() {
+            compose
+                .attached
+                .history
+                .add(composer::history::Entry::of(&TextEdit::new(&sent)), false);
+        }
         compose
             .picks
             .send(&id, &session, choice.0.as_deref(), choice.1.as_ref());
+        if !busy && !kept.is_empty() {
+            opencode_kit::model::set_user_files(&id, kept.clone());
+        }
         compose.outgoing.insert(
-            session,
+            session.clone(),
             Outgoing::Sending {
-                id,
+                id: id.clone(),
                 lane: receipt_lane,
-                text: sent,
+                text: sent.clone(),
                 files: kept,
                 busy,
             },
         );
+        if !busy {
+            self.features
+                .opencode
+                .push_local_user(&session, id.clone(), sent);
+            composer::land(self, &session, &id, "prompt", tx);
+        } else if self.smooth_timeline() && !self.reduced_motion() {
+            tx.animated();
+            tx.motion(session_view::roll::SLIDE);
+            tx.follow_edge();
+        }
         let edit = self.composer_edit_mut();
         let focused = edit.focused;
         *edit = TextEdit::default();
         edit.focused = focused;
+        self.features.opencode.compose.slash.reset();
     }
 
     fn composer_stop(&mut self, tx: &mut Tx) {
@@ -117,6 +143,14 @@ impl ComposerHost for Desk {
             compose.stopping.insert(session, receipt_lane);
             tx.instant();
         }
+    }
+
+    fn composer_active_option(&self) -> Option<String> {
+        slash::active_option_key(self)
+    }
+
+    fn composer_border_underlay(&self) -> bool {
+        self.phone.is_none()
     }
 
     fn composer_placeholder(&self) -> String {
@@ -219,12 +253,16 @@ impl ComposerHost for Desk {
             ),
             (None, None) if compose.unconfirmed(session) => (UNCONFIRMED.to_owned(), p.danger),
             (None, None) => {
-                return self.phone.as_ref().map(|_| {
-                    rune::el()
-                        .h(phux_design::tokens::SPACE.s2)
-                        .inert()
-                        .a11y_hidden()
-                });
+                if let Some(status) = compose.status.get(session) {
+                    (status.clone(), p.muted)
+                } else {
+                    return self.phone.as_ref().map(|_| {
+                        rune::el()
+                            .h(phux_design::tokens::SPACE.s2)
+                            .inert()
+                            .a11y_hidden()
+                    });
+                }
             }
         };
         Some(
@@ -250,18 +288,27 @@ impl ComposerHost for Desk {
 
     fn composer_on_change(&mut self, _tx: &mut Tx) {
         // A new draft replaces what the failed one said.
-        let Some(session) = self.features.opencode.active.as_ref() else {
+        let Some(session) = self.features.opencode.active.clone() else {
             return;
         };
+        let draft = self.composer_edit().text.clone();
         let compose = &mut self.features.opencode.compose;
-        if matches!(compose.outgoing.get(session), Some(Outgoing::Failed { .. })) {
-            compose.outgoing.remove(session);
+        if matches!(
+            compose.outgoing.get(&session),
+            Some(Outgoing::Failed { .. })
+        ) {
+            compose.outgoing.remove(&session);
         }
-        compose.note.remove(session);
+        compose.note.remove(&session);
+        compose.status.remove(&session);
+        compose.slash.on_edit(&draft);
     }
 
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if self.pickers().open().is_some() && self.picker_key(ev, tx) {
+            return true;
+        }
+        if slash::on_key(self, ev, tx) {
             return true;
         }
         if self.composer_busy() && session_view::composer::is_stop_shortcut_tx(ev, tx) {
@@ -274,6 +321,17 @@ impl ComposerHost for Desk {
             self.composer_edit_mut().focused = false;
             tx.blur();
             return true;
+        }
+        if self.phone.is_none()
+            && let Some(up) = composer::history::arrow_up(ev)
+            && let Some(session) = self.features.opencode.active.clone()
+        {
+            let oc = &mut self.features.opencode;
+            let edit = oc.compose.drafts.entry(session.clone()).or_default();
+            if oc.compose.attached.history.step(edit, &session, false, up) {
+                self.composer_on_change(tx);
+                return true;
+            }
         }
         if self.phone.is_some() && ev.key == Key::Enter {
             let edit = self.composer_edit_mut();

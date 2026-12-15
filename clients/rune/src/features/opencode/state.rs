@@ -3,9 +3,31 @@
 //! writes (`compose`).
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use opencode_kit::model::{Message, Transcript};
+
+/// Maximum per-session `(version, changed_from)` records retained for
+/// `TimelineHost::transcript_changed_from`.
+const EDIT_LOG_CAP: usize = 64;
+
+/// Display refresh rate reported by the host (`FrameEncoded::refresh_hz` on
+/// desktop, `UIScreen.maximumFramesPerSecond` on iOS), stored as `f64::to_bits`.
+static DISPLAY_HZ: AtomicU64 = AtomicU64::new(0);
+
+/// Record the active display refresh rate in Hz (ignored if invalid).
+pub(crate) fn set_display_hz(hz: f64) {
+    if hz.is_finite() && (15.0..=480.0).contains(&hz) {
+        DISPLAY_HZ.store(hz.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// Active display refresh rate in Hz, when reported by the window/platform host.
+pub(super) fn display_hz() -> Option<f64> {
+    let bits = DISPLAY_HZ.load(Ordering::Relaxed);
+    (bits != 0).then(|| f64::from_bits(bits))
+}
 
 /// One OpenCode session a pane shows, by OpenCode's own id.
 #[derive(Debug)]
@@ -14,6 +36,9 @@ pub(super) struct Session {
     /// Moves whenever `transcript` may have changed, so the timeline keeps
     /// its projection while it holds (`TimelineHost::transcript_version`).
     pub(super) version: u64,
+    /// Bounded `(version, changed_from)` edit log so `session-view` narrows
+    /// streaming delta invalidation to `O(1)` instead of wiping caches.
+    edits: VecDeque<(u64, usize)>,
     /// Assistant steps open across a stream drop (`Transcript::open_steps`):
     /// while non-empty, deltas use `apply_caught` and pages use `merge_caught`.
     pub(super) gapped: HashSet<String>,
@@ -24,8 +49,39 @@ impl Session {
         Self {
             transcript,
             version: 1,
+            edits: VecDeque::new(),
             gapped: HashSet::new(),
         }
+    }
+
+    pub(super) fn record_edit(&mut self, from: usize) {
+        self.version += 1;
+        if self.edits.len() >= EDIT_LOG_CAP {
+            self.edits.pop_front();
+        }
+        self.edits.push_back((self.version, from));
+    }
+
+    /// Earliest message index that may have changed since `since`, or `None`
+    /// when `since` predates the retained edit window.
+    pub(super) fn changed_from(&self, since: u64) -> Option<usize> {
+        if since == self.version {
+            return Some(self.transcript.messages.len());
+        }
+        if since == 0 || since > self.version {
+            return None;
+        }
+        let first = self.edits.front()?;
+        if first.0 > since + 1 {
+            return None;
+        }
+        let mut min_from = self.transcript.messages.len();
+        for &(ver, from) in &self.edits {
+            if ver > since {
+                min_from = min_from.min(from);
+            }
+        }
+        Some(min_from)
     }
 }
 
@@ -57,6 +113,10 @@ pub(crate) struct OpenCode {
     pub(super) titles: HashMap<String, String>,
     /// Overrides for individual code blocks of this transcript source.
     pub(super) code_wrap: HashMap<String, bool>,
+    /// Monotonic revision bumped when `code_wrap` or `ViewState` mutates,
+    /// so `rune::region_with` around the timeline skips composer keystrokes
+    /// without ever serving a stale disclosure, copy, media, or math frame.
+    pub(super) view_fx_rev: u64,
     /// The live connection, when there is one (`live`).
     pub(super) live: super::live::Live,
     /// The machine identity (`link.server`, `machines.current`) the current
@@ -64,6 +124,10 @@ pub(crate) struct OpenCode {
     pub(super) machine: Option<(u64, Option<String>)>,
     /// The window tokens' version the `phux` theme was last registered for.
     pub(super) theme: Cell<Option<u64>>,
+    /// Reduced-motion state snapshotted during view build for `TimelineHost`.
+    pub(super) reduced_motion: Cell<bool>,
+    /// Window rendering tier snapshotted during view build for `TimelineHost`.
+    pub(super) render_tier: Cell<Option<rune::RenderTier>>,
     /// The window's waker, for the live connection.
     pub(super) waker: Option<rune::Waker>,
     /// Whether the Phux client was attached on the previous poll, so a
@@ -104,10 +168,13 @@ impl OpenCode {
     /// Drop every transcript and title: they came through another phux
     /// connection on the same machine, so unsent drafts stay.
     pub(super) fn forget(&mut self) {
+        let ids: Vec<String> = self.sessions.keys().cloned().collect();
+        session_view::forget_sessions(&ids);
         self.sessions = rune::Tracked::default();
         self.pre_hydration_gapped.clear();
         self.titles.clear();
         self.code_wrap.clear();
+        self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
         self.active = None;
         self.front = None;
         self.reset_view();
@@ -117,10 +184,13 @@ impl OpenCode {
     /// Drop every transcript, title, draft, and attachment: the window moved
     /// to another machine or is shutting down.
     pub(super) fn forget_machine(&mut self) {
+        let ids: Vec<String> = self.sessions.keys().cloned().collect();
+        session_view::forget_sessions(&ids);
         self.sessions = rune::Tracked::default();
         self.pre_hydration_gapped.clear();
         self.titles.clear();
         self.code_wrap.clear();
+        self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
         self.active = None;
         self.front = None;
         self.reset_view();
@@ -133,6 +203,7 @@ impl OpenCode {
 
     fn reset_view(&mut self) {
         self.media_conn_gen = None;
+        self.view_fx_rev = self.view_fx_rev.wrapping_add(1);
         self.view = session_view::ViewState::default();
         if let Some(waker) = &self.waker {
             self.view.setup(waker.clone(), false);
@@ -160,9 +231,13 @@ impl OpenCode {
         )>,
     ) -> bool {
         let sessions = &self.sessions;
-        let busy = |id: &str| sessions.get(id).is_some_and(|s| s.transcript.busy());
         let mut changed = false;
         for (heard, _, generation) in receipts {
+            let exclude = match &heard {
+                opencode_kit::client::Incoming::PromptAccepted { id, .. } => Some(id.as_str()),
+                _ => None,
+            };
+            let busy = |id: &str| Self::transcript_busy_excluding(sessions, id, exclude);
             changed |= self.compose.hear(&heard, generation, busy);
         }
         changed
@@ -204,6 +279,67 @@ impl OpenCode {
         }
     }
 
+    /// Whether `id` is busy with a turn other than an optimistic local user
+    /// message `exclude_msg` that we just sent.
+    pub(super) fn transcript_busy_excluding(
+        sessions: &HashMap<String, Session>,
+        id: &str,
+        exclude_msg: Option<&str>,
+    ) -> bool {
+        let Some(session) = sessions.get(id) else {
+            return false;
+        };
+        let last = session
+            .transcript
+            .messages
+            .iter()
+            .rev()
+            .find(|m| !matches!(m, Message::Notice(_)));
+        match last {
+            Some(Message::User { id, .. }) if exclude_msg == Some(id.as_str()) => false,
+            _ => session.transcript.busy(),
+        }
+    }
+
+    /// Append an optimistic local user message before the server echoes it
+    /// back under the same client-minted `msg_id`.
+    pub(super) fn push_local_user(&mut self, id: &str, msg_id: String, text: String) {
+        let Some(session) = self.sessions.get_mut(id) else {
+            return;
+        };
+        let at = session.transcript.messages.len();
+        session.transcript.messages.push(Message::User {
+            id: msg_id,
+            text: text.into(),
+        });
+        session.transcript.bump_structural_rev();
+        session.record_edit(at);
+    }
+
+    /// Remove a previously inserted optimistic local user message when its send
+    /// failed before the server admitted it.
+    pub(super) fn remove_local_user(&mut self, id: &str, msg_id: &str) -> bool {
+        let Some(session) = self.sessions.get_mut(id) else {
+            return false;
+        };
+        let Some(at) = session
+            .transcript
+            .messages
+            .iter()
+            .position(|m| matches!(m, Message::User { id, .. } if id == msg_id))
+        else {
+            return false;
+        };
+        // Only remove if no assistant reply or later server message followed it.
+        if at + 1 != session.transcript.messages.len() {
+            return false;
+        }
+        session.transcript.messages.remove(at);
+        session.transcript.bump_structural_rev();
+        session.record_edit(at);
+        true
+    }
+
     /// `messages` as session `id`'s, merged into what is held. True when the
     /// transcript changed or was inserted for the first time.
     pub(super) fn merge(&mut self, id: String, messages: Vec<Message>) -> bool {
@@ -212,11 +348,12 @@ impl OpenCode {
                 session
                     .transcript
                     .merge_caught(messages, &mut session.gapped);
-                session.version += 1;
+                session.record_edit(0);
                 return true;
             }
-            if session.transcript.merge_from(messages) != usize::MAX {
-                session.version += 1;
+            let from = session.transcript.merge_from(messages);
+            if from != usize::MAX {
+                session.record_edit(from);
                 return true;
             }
             return false;
@@ -259,125 +396,18 @@ impl OpenCode {
         let Some(session) = self.sessions.get_mut(session_id) else {
             return (false, None);
         };
-        let (changed, reread) = if session.gapped.is_empty() {
-            (session.transcript.apply(ty, data, at), false)
+        let (from, reread) = if session.gapped.is_empty() {
+            (session.transcript.apply_from(ty, data, at), false)
         } else {
-            let (from, reread) =
-                (session.transcript).apply_caught_from(ty, data, at, &mut session.gapped);
-            (from.is_some(), reread)
+            (session.transcript).apply_caught_from(ty, data, at, &mut session.gapped)
         };
-        if changed {
-            session.version += 1;
-        }
-        (changed, reread.then(|| session_id.to_owned()))
+        let Some(changed_from) = from else {
+            return (false, reread.then(|| session_id.to_owned()));
+        };
+        session.record_edit(changed_from);
+        (true, reread.then(|| session_id.to_owned()))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use opencode_kit::model::{Part, parse_messages};
-    use serde_json::json;
-
-    #[test]
-    fn an_inbox_refresh_keeps_the_first_live_reply_delta() {
-        let id = "ses_stream_after_inbox_refresh";
-        let reply = "msg_stream_after_inbox_refresh";
-        let on = HashSet::from([id.to_owned()]);
-        let data = json!({"sessionID": id, "assistantMessageID": reply, "ordinal": 0});
-        let mut oc = OpenCode::default();
-        oc.merge(id.to_owned(), Vec::new());
-        assert!(oc.apply("session.step.started", &data, &on).0);
-        assert!(oc.apply("session.text.started", &data, &on).0);
-
-        // The inbox-delivered page returns the empty persisted part before
-        // the first SSE delta. It must not turn a followed step into a gap.
-        oc.merge(
-            id.to_owned(),
-            parse_messages(&json!({"data": [{
-                "id": reply, "type": "assistant", "time": {"created": 1},
-                "content": [{"type": "text", "text": ""}],
-            }]})),
-        );
-        let mut delta = data;
-        delta["delta"] = json!("Still working; you can stop this turn.");
-        assert!(oc.apply("session.text.delta", &delta, &on).0);
-        let transcript = &oc.sessions[id].transcript;
-        let body = transcript.open_reply().unwrap().parts.first().unwrap();
-        assert!(matches!(body, Part::Text { text } if text == delta["delta"].as_str().unwrap()));
-    }
-
-    #[test]
-    fn stream_drop_gap_holds_back_mid_gap_deltas_and_requests_reread_on_step_end() {
-        let id = "ses_gap_test";
-        let reply = "msg_gap_test";
-        let on = HashSet::from([id.to_owned()]);
-        let data = json!({"sessionID": id, "assistantMessageID": reply, "ordinal": 0});
-        let mut oc = OpenCode::default();
-        assert!(oc.merge(id.to_owned(), Vec::new()));
-        assert!(oc.apply("session.step.started", &data, &on).0);
-        assert!(oc.apply("session.text.started", &data, &on).0);
-        let mut d1 = data.clone();
-        d1["delta"] = json!("Hello ");
-        assert!(oc.apply("session.text.delta", &d1, &on).0);
-
-        // Stream drops mid-reply: mark open steps gapped.
-        oc.mark_gapped(&on);
-        let mut d2 = data.clone();
-        d2["delta"] = json!("missed-middle world");
-        let (changed, reread) = oc.apply("session.text.delta", &d2, &on);
-        assert!(!changed, "mid-gap delta must be held back");
-        assert_eq!(reread, None);
-
-        // Step ends without full text: requests a page reread.
-        let (_, reread) = oc.apply("session.step.ended", &data, &on);
-        assert_eq!(reread.as_deref(), Some(id));
-
-        // Authoritative page reconciles through merge_caught.
-        assert!(oc.merge(
-            id.to_owned(),
-            parse_messages(&json!({"data": [{
-                "id": reply, "type": "assistant", "time": {"created": 1, "completed": 2},
-                "content": [{"type": "text", "text": "Hello full world"}],
-            }]})),
-        ));
-        let msg = &oc.sessions[id].transcript.messages[0];
-        let text = match msg {
-            Message::Assistant(a) => match a.parts.first() {
-                Some(Part::Text { text }) => text.as_cow().into_owned(),
-                _ => String::new(),
-            },
-            _ => String::new(),
-        };
-        assert_eq!(text, "Hello full world");
-        assert!(oc.sessions[id].gapped.is_empty());
-    }
-
-    #[test]
-    fn stream_drop_before_initial_hydration_arms_gap_barrier_for_first_page() {
-        let id = "ses_pre_gap";
-        let reply = "msg_pre_gap";
-        let on = HashSet::from([id.to_owned()]);
-        let mut oc = OpenCode::default();
-        // Stream drops before any Messages page ever arrived.
-        oc.mark_gapped(&on);
-        assert!(oc.merge(
-            id.to_owned(),
-            parse_messages(&json!({"data": [{
-                "id": reply, "type": "assistant", "time": {"created": 1},
-                "content": [{"type": "text", "text": "partial"}],
-            }]})),
-        ));
-        // An open step from that first post-drop page must join the gap barrier.
-        let delta = json!({
-            "sessionID": id,
-            "assistantMessageID": reply,
-            "ordinal": 0,
-            "delta": " stray-middle",
-        });
-        assert!(
-            !oc.apply("session.text.delta", &delta, &on).0,
-            "delta for an open step discovered after a pre-hydration drop must be held back"
-        );
-    }
-}
+mod tests;

@@ -69,16 +69,19 @@ pub(crate) use lifecycle::{before_poll, shutdown};
 #[cfg(feature = "opencode-view")]
 pub(crate) use native_fields::NativeField;
 #[cfg(feature = "opencode-view")]
-pub(crate) use state::OpenCode;
+pub(crate) use state::{OpenCode, set_display_hz};
 #[cfg(feature = "opencode-view")]
-pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
+pub(crate) use view::{
+    key, listen, on_rest, overlays, owns_keys, pane, poll, shows, sync_view_env,
+};
 
 #[cfg(not(feature = "opencode-view"))]
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
     NativeField, OpenCode, before_poll, command_result, key, launch_action, launch_items,
-    launch_run, listen, overlays, owns_keys, pane, poll, shows, shutdown,
+    launch_run, listen, on_rest, overlays, owns_keys, pane, poll, set_display_hz, shows, shutdown,
+    sync_view_env,
 };
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
@@ -159,6 +162,18 @@ impl crate::features::Feature for Hooks {
 
     fn overlays(&self, desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
         overlays(desk, t, cx);
+    }
+
+    fn display_hz(&self, hz: f64) {
+        set_display_hz(hz);
+    }
+
+    fn sync_view_env(&self, desk: &Desk, reduced_motion: bool, cx: &Cx<Desk>) {
+        sync_view_env(desk, reduced_motion, cx);
+    }
+
+    fn on_rest(&self, desk: &mut Desk) -> bool {
+        on_rest(desk)
     }
 
     fn owns_keys(&self, desk: &Desk) -> bool {

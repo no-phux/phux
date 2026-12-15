@@ -1,8 +1,6 @@
-//! The OpenCode pane in a real window: an `AgentSession` that names its
-//! OpenCode session is listed and drawn as a timeline only with the lab on
-//! in an `opencode-view` build, and the window behaves as before otherwise.
-//! `opencode_timeline_visual_review_frames` paints session-view's fixture
-//! transcript on the phux palette as `gallery/opencode-timeline-LOOK`.
+//! The OpenCode pane in a real window: an `AgentSession` naming its OpenCode
+//! session is drawn as a timeline when the lab is on in an `opencode-view`
+//! build; otherwise the window behaves as before.
 
 use phux_client_runtime::Client;
 use phux_config_core::labs::OPENCODE_TIMELINE;
@@ -175,6 +173,7 @@ mod on {
     mod phone;
     mod pickers;
     mod recovery;
+    mod slash;
     mod source_identity;
     mod writes;
 

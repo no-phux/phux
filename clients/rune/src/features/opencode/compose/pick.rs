@@ -47,6 +47,8 @@ const STALE_CATALOG: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(in crate::features::opencode) struct Picks {
     pub(in crate::features::opencode) pickers: Pickers,
+    /// Server-advertised slash commands for the currently loaded catalog.
+    commands: Vec<super::slash::ServerCommand>,
     running: HashMap<String, Running>,
     /// Catalogs read, by where, paired with when they landed.
     catalogs: HashMap<Place, (Catalog, Instant)>,
@@ -72,6 +74,31 @@ impl std::fmt::Debug for Picks {
 }
 
 impl Picks {
+    /// Server-advertised slash commands loaded for the active session's catalog.
+    pub(in crate::features::opencode) fn commands(&self) -> &[super::slash::ServerCommand] {
+        &self.commands
+    }
+
+    /// Directory reported by OpenCode for `session`, if known.
+    pub(in crate::features::opencode) fn directory(&self, session: &str) -> Option<&str> {
+        self.running
+            .get(session)
+            .map(|r| r.directory.as_str())
+            .filter(|dir| !dir.is_empty())
+    }
+
+    /// Drop cached catalog(s) when `command.updated` / `agent.updated` /
+    /// `model.updated` / `provider.updated` arrives so the next poll refreshes.
+    pub(in crate::features::opencode) fn invalidate_catalog(&mut self, directory: Option<&str>) {
+        if let Some(dir) = directory.filter(|d| !d.is_empty()) {
+            self.catalogs.retain(|(_, _, d), _| d != dir);
+            self.incomplete.retain(|(_, _, d), _| d != dir);
+        } else {
+            self.catalogs.clear();
+            self.incomplete.clear();
+        }
+    }
+
     /// A session's info: what it runs with and where.
     pub(in crate::features::opencode) fn info(&mut self, info: &SessionInfo) -> bool {
         let running = Running {
@@ -200,7 +227,7 @@ impl Picks {
         let place = (url.to_owned(), generation, directory);
         let Some((catalog, landed_at)) = self.catalogs.get(&place) else {
             if self.loaded.as_ref().is_some_and(|cur| cur != &place) {
-                clear_lists(&mut self.pickers);
+                clear_lists(&mut self.pickers, &mut self.commands);
                 self.loaded = None;
             }
             return Some(place.2);
@@ -209,8 +236,8 @@ impl Picks {
         let stale = again && landed_at.elapsed() >= STALE_CATALOG;
         let reread = ((again || due) && !catalog.complete()) || stale;
         if self.loaded.as_ref() != Some(&place) {
-            clear_lists(&mut self.pickers);
-            load(&mut self.pickers, catalog);
+            clear_lists(&mut self.pickers, &mut self.commands);
+            load(&mut self.pickers, &mut self.commands, catalog);
             self.loaded = Some(place.clone());
         }
         reread.then_some(place.2)
@@ -239,20 +266,21 @@ impl Picks {
     }
 }
 
-/// Clear catalog-derived provider/model/agent lists when switching places so
-/// stale entries from a previous endpoint or generation cannot leak into the
-/// next prompt, while preserving per-session user selections.
-fn clear_lists(pk: &mut Pickers) {
+/// Clear catalog-derived provider/model/agent/command lists when switching
+/// places so stale entries from a previous endpoint or generation cannot leak
+/// into the next prompt, while preserving per-session user selections.
+fn clear_lists(pk: &mut Pickers, commands: &mut Vec<super::slash::ServerCommand>) {
     let empty = Value::Array(Vec::new());
     pk.load_providers(&empty);
     pk.load_models(&empty);
     pk.load_agents(&empty);
     pk.load_config(&Value::Object(serde_json::Map::new()));
+    commands.clear();
 }
 
-/// `catalog` into the pickers' lists: the providers first, so the models'
-/// groups take their names.
-fn load(pk: &mut Pickers, catalog: &Catalog) {
+/// `catalog` into the pickers' and slash menu's lists: the providers first, so
+/// the models' groups take their names.
+fn load(pk: &mut Pickers, commands: &mut Vec<super::slash::ServerCommand>, catalog: &Catalog) {
     if let Some(providers) = &catalog.providers {
         pk.load_providers(providers);
     }
@@ -265,11 +293,14 @@ fn load(pk: &mut Pickers, catalog: &Catalog) {
     if let Some(config) = &catalog.config {
         pk.load_config(config);
     }
+    if let Some(listed) = &catalog.commands {
+        *commands = super::slash::parse_catalog(listed);
+    }
 }
 
-/// Each poll: the pickers list the catalog for the pane in front, read
-/// once its session says where it runs, and again a few times while it
-/// comes back incomplete (a server that has only just started may not
+/// Each poll: the pickers and slash menu list the catalog for the pane in
+/// front, read once its session says where it runs, and again a few times while
+/// it comes back incomplete (a server that has only just started may not
 /// answer in time). True when anything was read in.
 pub(in crate::features::opencode) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     let oc = &mut desk.features.opencode;
@@ -279,8 +310,7 @@ pub(in crate::features::opencode) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool 
         changed = true;
     }
     changed |= read_for_front(desk, false);
-    if desk.phone.is_none()
-        && super::writable_front(desk).is_some()
+    if super::writable_front(desk).is_some()
         && let Some(wait) = desk.features.opencode.compose.picks.next_retry()
     {
         tx.wake_after(wait.max(Duration::from_millis(100)));
@@ -301,9 +331,6 @@ pub(in crate::features::opencode) fn close_stray(desk: &mut Desk, writes: bool) 
 /// `again`, when the last read came incomplete. True when the pickers'
 /// lists changed.
 fn read_for_front(desk: &mut Desk, again: bool) -> bool {
-    if desk.phone.is_some() {
-        return false;
-    }
     let Some(front) = super::writable_front(desk).cloned() else {
         return false;
     };

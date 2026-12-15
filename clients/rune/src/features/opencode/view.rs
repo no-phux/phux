@@ -8,7 +8,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_protocol::ids::ResourceId;
 use rune::{Cx, El, KeyEvent, Tx, Waker, col, el, row, text};
-use rune_kit::ButtonVariant;
 use session_view::TimelineHost;
 
 use super::compose;
@@ -16,11 +15,14 @@ use super::live::{Seen, Stream};
 use super::theme;
 use super::why::Why;
 use crate::desk::Desk;
+use crate::ui::Size;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Size, button, delay, empty_state};
 
+mod chrome;
 mod connect;
 mod phone;
+
+use chrome::{drop_hint, looking, open_terminal, quiet, reconnecting_dock, timeline_stamp};
 
 /// OpenCode's id for the session the resource `id` is, when this window
 /// draws it as a timeline: the lab is on and `id` is an OpenCode agent
@@ -45,6 +47,23 @@ pub(crate) fn listen(desk: &mut Desk, waker: &Waker) {
     let oc = &mut desk.features.opencode;
     oc.view.setup(waker.clone(), false);
     oc.waker = Some(waker.clone());
+}
+
+/// Snapshot reduced-motion and renderer tier from `cx` so `TimelineHost` reads
+/// accurate values without threading `Cx` through `session-view`.
+pub(crate) fn sync_view_env(desk: &Desk, reduced_motion: bool, cx: &Cx<Desk>) {
+    let oc = &desk.features.opencode;
+    oc.reduced_motion.set(reduced_motion);
+    oc.render_tier.set(cx.render_tier());
+}
+
+/// Trim `session-view`'s thread-local timeline and tool caches while the window
+/// rests, keeping the active session warm for 0 ms resume.
+pub(crate) fn on_rest(desk: &Desk) -> bool {
+    let active = desk.features.opencode.active.as_deref();
+    let keep = active.map(|id| [id]);
+    session_view::trim_caches_at_rest(keep.as_ref().map(|a| &a[..]), true);
+    false
 }
 
 fn wall_ms() -> i64 {
@@ -165,7 +184,12 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     if let Some(wait) = oc.live.next(now) {
         tx.wake_after(wait.max(LEAST_WAKE));
     }
-    changed | session_view::poll(desk, clock, tx)
+    let view_changed = session_view::poll(desk, clock, tx);
+    if view_changed {
+        let oc = &mut desk.features.opencode;
+        oc.view_fx_rev = oc.view_fx_rev.wrapping_add(1);
+    }
+    changed | view_changed
 }
 
 fn land_scroll_return(desk: &mut Desk, clock: f64, tx: &mut Tx) {
@@ -197,14 +221,19 @@ fn sync_media_fetcher(oc: &mut super::state::OpenCode) {
         oc.clear_media_fetcher();
         return;
     };
+    let Some(generation) = oc.live.media_conn_generation(front) else {
+        oc.clear_media_fetcher();
+        return;
+    };
+    if oc.media_conn_gen == Some(generation) {
+        return;
+    }
     let Some((generation, fetch)) = oc.live.media_fetcher(front) else {
         oc.clear_media_fetcher();
         return;
     };
-    if oc.media_conn_gen != Some(generation) {
-        oc.view.media.set_fetch(fetch);
-        oc.media_conn_gen = Some(generation);
-    }
+    oc.view.media.set_fetch(fetch);
+    oc.media_conn_gen = Some(generation);
 }
 
 /// What the pane of `id` draws, when it draws a timeline: the transcript
@@ -273,12 +302,15 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     }
     let focused = id.clone();
     let writes = compose::writable(desk, id);
-    let body = if writes {
-        session_view::diagram::prepare(desk);
-        session_view::timeline_area(desk, p, native, desk.transcript(native), Vec::new(), None)
-    } else {
-        session_view::read_only(desk, p, native, desk.transcript(native))
-    };
+    let stamp = timeline_stamp(desk, native, writes, p, t);
+    let body = rune::region_with(format!("opencode-body-{native}"), stamp, || {
+        if writes {
+            session_view::diagram::prepare(desk);
+            session_view::timeline_area(desk, p, native, desk.transcript(native), Vec::new(), None)
+        } else {
+            session_view::read_only(desk, p, native, desk.transcript(native))
+        }
+    });
     let dock = if writes {
         Some(write_dock(desk, id, p, t))
     } else if desk.shown_resource() == Some(id) && desk.features.opencode.live.rechecking(id) {
@@ -313,6 +345,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .min_w(0.0)
         .min_h(0.0)
         .fill(t.roles.layer.ground.paint())
+        .cursor(rune::Cursor::Default)
         .on_press(move |d: &mut Desk| d.focus_pane(&focused))
         .child(head)
         .child(el().w_full().grow(1.0).min_h(0.0).child(body))
@@ -327,56 +360,6 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         compose::attach::paths(d, paths);
     })
     .on_drop_hover(|d: &mut Desk, over, _| d.features.opencode.compose.drop_over = over)
-}
-
-/// Over the pane while files are dragged onto it: where they go.
-fn drop_hint(t: &Tokens) -> El {
-    col()
-        .key("opencode-drop")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(t.roles.layer.scrim.paint())
-        .inert()
-        .items_center()
-        .justify_center()
-        .child(
-            el().padding(t.space.s3)
-                .radius(t.radius.md)
-                .fill(t.roles.layer.overlay.paint())
-                .border(t.space.hairline, t.roles.border.focus.paint())
-                .child(
-                    text("Drop to attach to the prompt")
-                        .font(t.ty.body)
-                        .color(t.roles.text.text.paint()),
-                ),
-        )
-}
-
-/// Inert, non-focusable dock placeholder shown while rechecking endpoint
-/// authorization so the timeline geometry does not collapse and jump.
-pub(super) fn reconnecting_dock(t: &Tokens) -> El {
-    col()
-        .key("opencode-reconnecting-dock")
-        .w_full()
-        .items_center()
-        .px(t.space.s3)
-        .pb(t.space.s3)
-        .inert()
-        .child(
-            row()
-                .w_full()
-                .max_w(session_view::style::dock_w())
-                .min_h(t.space.touch_min)
-                .items_center()
-                .px(t.space.s3)
-                .radius(t.radius.md)
-                .fill(t.roles.layer.raised.paint())
-                .child(
-                    text("Reconnecting to OpenCode…")
-                        .role("status")
-                        .font(t.ty.caption)
-                        .color(t.roles.text.dim.paint()),
-                ),
-        )
 }
 
 /// What sits under the timeline of a pane that writes: phux's own question
@@ -419,6 +402,7 @@ pub(crate) fn owns_keys(desk: &Desk) -> bool {
     };
     compose::writable(desk, front)
         && (desk.composer_edit().focused
+            || compose::slash::is_open(desk)
             || session_view::dock::shown(desk).is_some()
             || session_view::pickers::PickerHost::pickers(desk)
                 .open()
@@ -429,77 +413,6 @@ pub(crate) fn owns_keys(desk: &Desk) -> bool {
 /// ([`owns_keys`]): its dock's, or nothing.
 pub(crate) fn key(desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
     owns_keys(desk) && compose::key(desk, event, tx)
-}
-
-/// The button that shows the session's terminal instead, when it has one.
-fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option<El> {
-    let terminal = desk
-        .connection
-        .topology
-        .as_ref()
-        .and_then(|topology| topology.agent_sessions.iter().find(|a| &a.id == id))
-        .and_then(|agent| agent.parent.clone())?;
-    let phone = desk.phone.is_some();
-    let (label, variant) = if phone {
-        ("Open terminal", ButtonVariant::Ghost)
-    } else {
-        ("Open its pane", ButtonVariant::Outline)
-    };
-    Some(
-        button(
-            "opencode-open-terminal",
-            label,
-            variant,
-            size.touch(phone),
-            t,
-        )
-        .on_press(move |d: &mut Desk| {
-            let session = d.session_of_terminal(&terminal).unwrap_or_default();
-            d.show(&terminal, &session);
-        }),
-    )
-}
-
-/// No transcript to draw: say what the connection waits on, and offer the
-/// session's terminal.
-fn quiet(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
-    ground(id)
-        .fill(t.roles.layer.ground.paint())
-        .child(said(desk, id, words, t))
-}
-
-/// The pane before its server is found: the timeline's ground, and the
-/// search said only once it takes long enough to notice. Most finds land
-/// first, and the transcript then draws on the ground already there.
-fn looking(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
-    let words = "Looking for this session's OpenCode server.";
-    let said = said(desk, id, words, t).key(format!("opencode-{id}-looking"));
-    ground(id)
-        .fill(t.roles.layer.ground.paint())
-        .child(delay::after(said, delay::LIST_AFTER, &desk.waits, t))
-}
-
-fn ground(id: &ResourceId) -> El {
-    col()
-        .key(format!("opencode-{id}"))
-        .w_full()
-        .h_full()
-        .items_center()
-        .justify_center()
-}
-
-fn said(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
-    col()
-        .w_full()
-        .items_center()
-        .child(empty_state(
-            None,
-            "OpenCode session",
-            Some(words.to_owned()),
-            &t.ty,
-            t,
-        ))
-        .children(open_terminal(desk, id, Size::LARGE, t))
 }
 
 /// The timeline's image viewer, diagram lightbox and code dialog, above
@@ -521,6 +434,9 @@ pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
         .as_ref()
         .is_some_and(|front| compose::writable(desk, front));
     if writes {
+        for overlay in compose::slash::layer(desk, p, cx) {
+            crate::ui::kit_overlay(overlay);
+        }
         for overlay in session_view::pickers::view::layer(desk, p) {
             crate::ui::kit_overlay(overlay);
         }

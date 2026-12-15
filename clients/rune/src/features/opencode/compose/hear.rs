@@ -1,14 +1,13 @@
 //! What a connection's news means for the writing state: prompts taken or
 //! refused, requests raised and settled, Stop answered.
 
-use std::collections::HashMap;
-
 use opencode_kit::client::{Incoming, TicketKind};
-use opencode_kit::model::{Attachment, Pending};
-use opencode_kit::wire_error::{WireError, WireKind};
-use rune::TextEdit;
+use opencode_kit::model::Pending;
+use opencode_kit::wire_error::WireError;
 use serde_json::Value;
-use session_view::composer::ComposerState;
+
+mod failure;
+use failure::{failed_prompt, reason, restore};
 
 use super::{Compose, Outgoing};
 
@@ -21,6 +20,7 @@ impl Compose {
     ) -> bool {
         let before = (
             self.outgoing.len(),
+            self.running_commands.len(),
             self.stopping.len(),
             self.replying.len(),
         );
@@ -49,11 +49,28 @@ impl Compose {
             self.unconfirmed.insert(session.clone());
             false
         });
+        self.running_commands.retain(|id, cmd| {
+            if live.has_receipt_lane(&cmd.lane) {
+                return true;
+            }
+            restore(
+                &mut self.drafts,
+                &mut self.attached,
+                &cmd.session,
+                &cmd.text,
+                std::mem::take(&mut cmd.files),
+            );
+            self.picks.failed(id);
+            self.status.remove(&cmd.session);
+            self.unconfirmed.insert(cmd.session.clone());
+            false
+        });
         self.stopping.retain(|_, lane| live.has_receipt_lane(lane));
         self.replying.retain(|_, lane| live.has_receipt_lane(lane));
         before
             != (
                 self.outgoing.len(),
+                self.running_commands.len(),
                 self.stopping.len(),
                 self.replying.len(),
             )
@@ -76,6 +93,16 @@ impl Compose {
             };
             restore(&mut drafts, &mut attached, &session, &text, files);
             unconfirmed.insert(session);
+        }
+        for (_, cmd) in std::mem::take(&mut self.running_commands) {
+            restore(
+                &mut drafts,
+                &mut attached,
+                &cmd.session,
+                &cmd.text,
+                cmd.files,
+            );
+            unconfirmed.insert(cmd.session);
         }
         *self = Self {
             drafts,
@@ -168,7 +195,8 @@ impl Compose {
                     info.id.to_string(),
                     info.parent.as_deref().map(str::to_owned),
                 );
-                self.picks.info(info)
+                let cleared = self.status.remove(info.id.as_str()).is_some();
+                self.picks.info(info) | cleared
             }
             Incoming::Pending {
                 session,
@@ -179,10 +207,36 @@ impl Compose {
             Incoming::Event { ty, data } => self.event(ty, data, generation),
             Incoming::PromptAccepted { session, id } => {
                 self.picks.accepted(id);
-                self.accepted(session, id, generation, busy(session))
+                let cleared_cmd = self
+                    .running_commands
+                    .get(id)
+                    .is_some_and(|c| c.lane.generation == generation)
+                    && self.running_commands.remove(id).is_some();
+                if cleared_cmd {
+                    self.status.remove(session);
+                }
+                self.accepted(session, id, generation, busy(session)) | cleared_cmd
             }
             Incoming::SendFailed { session, id, error } => {
                 self.picks.failed(id);
+                if self
+                    .running_commands
+                    .get(id)
+                    .is_some_and(|c| c.lane.generation == generation)
+                    && let Some(cmd) = self.running_commands.remove(id)
+                {
+                    self.status.remove(&cmd.session);
+                    let back = restore(
+                        &mut self.drafts,
+                        &mut self.attached,
+                        &cmd.session,
+                        &cmd.text,
+                        cmd.files,
+                    );
+                    let why = failed_prompt(error, back);
+                    self.outgoing.insert(cmd.session, Outgoing::Failed { why });
+                    return true;
+                }
                 self.send_failed(session, id, generation, error)
             }
             Incoming::RequestReplied(id) => self.request_replied(id, generation),
@@ -245,6 +299,18 @@ impl Compose {
                 id.is_some_and(|id| self.settle(id))
             }
             "session.agent.selected" | "session.model.selected" => self.picks.selected(ty, data),
+            "command.updated" | "agent.updated" | "model.updated" | "provider.updated" => {
+                let dir = data["location"]["directory"]
+                    .as_str()
+                    .or_else(|| data["directory"].as_str());
+                self.picks.invalidate_catalog(dir);
+                true
+            }
+            "session.compaction.started" | "session.compaction.succeeded" | "session.updated" => {
+                data["sessionID"]
+                    .as_str()
+                    .is_some_and(|id| self.status.remove(id).is_some())
+            }
             "session.inbox.enqueued" => self.inbox(data, true, generation),
             "session.inbox.delivered" | "session.inbox.cancelled" => {
                 self.inbox(data, false, generation)
@@ -344,6 +410,31 @@ impl Compose {
             self.note.insert(session, why);
             return true;
         }
+        if let Some(rest) = error.path.strip_prefix("/api/session/")
+            && let Some(session) = rest.split(['/', '?']).next().filter(|s| !s.is_empty())
+            && (error.path.contains("/compact") || error.method == "PATCH")
+        {
+            self.status.remove(session);
+            let what = if error.path.contains("/compact") {
+                "compact the session"
+            } else {
+                "update the session"
+            };
+            self.note.insert(
+                session.to_owned(),
+                format!("OpenCode couldn't {what}: {}.", reason(error)),
+            );
+            return true;
+        }
+        if error.path.contains("/api/location/reload") {
+            let targets: Vec<String> = self.status.keys().cloned().collect();
+            let why = format!("OpenCode couldn't reload configuration: {}.", reason(error));
+            for session in targets {
+                self.status.remove(&session);
+                self.note.insert(session, why.clone());
+            }
+            return true;
+        }
         let Some(id) = self
             .replying
             .iter()
@@ -388,76 +479,4 @@ impl Compose {
         }
         false
     }
-}
-
-/// What went wrong with a call, in a few plain words.
-fn reason(error: &WireError) -> String {
-    match &error.kind {
-        WireKind::Unreachable(_) => "it isn't answering".to_owned(),
-        WireKind::TimedOut | WireKind::Dropped(_) => "the connection dropped".to_owned(),
-        WireKind::Status {
-            status: 401 | 403, ..
-        } => "it turned the password away".to_owned(),
-        WireKind::Status { status: 404, .. } => "it no longer has that request".to_owned(),
-        WireKind::Status {
-            message: Some(m), ..
-        } if !m.trim().is_empty() && m.len() <= 120 => m.trim().trim_end_matches('.').to_owned(),
-        _ => "it couldn't take it".to_owned(),
-    }
-}
-
-/// Why a prompt didn't go, and what became of it: `back` says whether its
-/// words and files returned to the field.
-fn failed_prompt(error: &WireError, back: bool) -> String {
-    if error.failed_for_sure() {
-        return if back {
-            format!(
-                "Not sent: {}. Your prompt is back in the field.",
-                reason(error)
-            )
-        } else {
-            format!("Not sent: {}.", reason(error))
-        };
-    }
-    // The request may have arrived: never send it again unasked, and never
-    // add it to the words or files typed since.
-    if back {
-        "Delivery unconfirmed: it may have arrived. Your prompt is back in the field; check the \
-         timeline before sending again."
-            .to_owned()
-    } else {
-        "Delivery unconfirmed: it may have arrived. Your newer input was left as it is; check the \
-         timeline."
-            .to_owned()
-    }
-}
-
-/// Whether `session`'s composer still has no new words, composition or files.
-fn clear(draft: &TextEdit, attached: &ComposerState, session: &str) -> bool {
-    draft.text.is_empty()
-        && !draft.is_composing()
-        && attached.files(session).is_empty()
-        && attached.paths(session).is_empty()
-        && attached.uploading(session).is_empty()
-}
-
-/// A prompt that may not have gone, back where it came from, unless the
-/// person has typed or attached something since. Never beside newer input,
-/// never replayed, and its focused state stays as the field has it.
-fn restore(
-    drafts: &mut HashMap<String, TextEdit>,
-    attached: &mut ComposerState,
-    session: &str,
-    text: &str,
-    files: Vec<Attachment>,
-) -> bool {
-    let draft = drafts.entry(session.to_owned()).or_default();
-    if !clear(draft, attached, session) {
-        return false;
-    }
-    let focused = draft.focused;
-    *draft = TextEdit::new(text);
-    draft.focused = focused;
-    attached.restore(session, files, Vec::new());
-    true
 }

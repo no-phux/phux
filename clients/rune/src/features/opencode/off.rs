@@ -55,6 +55,14 @@ pub(crate) const fn pane(_desk: &Desk, _id: &ResourceId, _t: &Tokens) -> Option<
 
 pub(crate) const fn overlays(_desk: &Desk, _t: &Tokens, _cx: &mut Cx<Desk>) {}
 
+pub(crate) const fn sync_view_env(_desk: &Desk, _reduced_motion: bool, _cx: &Cx<Desk>) {}
+
+pub(crate) const fn set_display_hz(_hz: f64) {}
+
+pub(crate) const fn on_rest(_desk: &Desk) -> bool {
+    false
+}
+
 pub(crate) const fn owns_keys(_desk: &Desk) -> bool {
     false
 }

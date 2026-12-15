@@ -6,7 +6,7 @@ import SafariServices
 @MainActor
 final class DisplayTick: NSObject {
     weak var owner: RuneView?
-    @objc func tick(_ link: CADisplayLink) { owner?.drawFrame() }
+    @objc func tick(_ link: CADisplayLink) { owner?.drawFrame(targetTimestamp: link.targetTimestamp) }
 }
 
 extension RuneView {

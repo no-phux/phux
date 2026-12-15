@@ -175,7 +175,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .children(owned)
         .child(behind)
         .children(idle);
-    if desk.modal().is_none() {
+    if crate::desk::native_input::feature_input_allowed(desk) {
         crate::features::overlays(desk, &drawn, cx);
     }
     riding::room(root, phone, fill)

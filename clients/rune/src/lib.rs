@@ -229,6 +229,7 @@ fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Des
         .on_focus(|desk: &mut Desk, focused, _| desk.window_focus(focused))
         .on_placement(|desk: &mut Desk, placement, _| desk.window_placed(placement))
         .on_frame_drawn(|rt: &rune::Runtime<Desk>| rt.state.drawn())
+        .on_rest(|desk: &mut Desk, _| crate::features::on_rest(desk))
 }
 
 /// A window New Window opens, at `size` points and `position` pixels, its
@@ -272,10 +273,15 @@ fn run_app(app: rune::App<Desk>, options: &launch::Options, screen: NewWindowScr
             desk::window_frame::place(window, screen);
         }
     };
-    let app = match perf::frame_hook() {
-        Some(record) => app.on_frame_encoded(record),
-        None => app,
-    };
+    let mut perf_hook = perf::frame_hook();
+    let app = app.on_frame_encoded(move |frame| {
+        if let Some(hz) = frame.refresh_hz() {
+            crate::features::set_display_hz(hz);
+        }
+        if let Some(record) = &mut perf_hook {
+            record(frame);
+        }
+    });
     #[cfg(feature = "native-qualification")]
     qualification::run(app, options, opened);
     #[cfg(not(feature = "native-qualification"))]

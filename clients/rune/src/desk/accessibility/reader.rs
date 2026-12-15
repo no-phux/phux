@@ -60,7 +60,13 @@ impl Reading {
 impl Desk {
     /// How the terminal grids speak to a screen reader now.
     pub(crate) const fn grid_reader(&self) -> Reader {
-        Reader::of(self.accessibility.reading.on, self.phone.is_some())
+        Reader::of(self.assistive_reading(), self.phone.is_some())
+    }
+
+    /// Whether assistive technology (`VoiceOver`, Switch Control, or desktop
+    /// screen reader) is currently reading the window.
+    pub(crate) const fn assistive_reading(&self) -> bool {
+        self.accessibility.reading.on
     }
 
     /// Whether "Read new output aloud" is on.

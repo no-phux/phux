@@ -43,7 +43,12 @@ char *phux_rune_ios_enrollment_validate(const char *configuration);
 char *phux_rune_ios_enroll(const char *configuration, const char *ticket, void *identity);
 void phux_rune_ios_destroy(void *host);
 void phux_rune_ios_resize(void *host, double width, double height, double scale);
+// Report the display's maximum refresh rate in Hz (e.g. 120 Hz on ProMotion).
+void phux_rune_ios_display_hz(double hz);
 char *phux_rune_ios_frame(void *host);
+// Like phux_rune_ios_frame, evaluating animations/scroll physics at now + lead_secs
+// (e.g. CADisplayLink.targetTimestamp - CACurrentMediaTime()).
+char *phux_rune_ios_frame_at(void *host, double lead_secs);
 char *phux_rune_ios_input(void *host, const char *operation);
 void phux_rune_ios_touch(void *host, uint64_t identity, uint32_t phase,
                          double x, double y, double seconds);
