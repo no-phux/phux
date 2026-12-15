@@ -500,14 +500,24 @@ pub(crate) fn client_config(
     let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(crypto)
         .map_err(|err| DialError::Connect(format!("build QUIC crypto: {err}")))?;
     let mut config = quinn::ClientConfig::new(Arc::new(quic_crypto));
+    config.transport_config(Arc::new(client_transport()));
+    Ok((config, refusal))
+}
 
+/// The client's transport: the server's idle / keep-alive timings, and no
+/// segmentation offload. quinn-udp learns that a path cannot take GSO only
+/// by a send failing (EIO on Android's VPN interface), and drops that batch:
+/// the handshake's first flight. Every dial binds a new socket, so every dial
+/// paid a probe timeout (~1 s) before its first reply; a client sends little
+/// enough that one datagram per send costs nothing.
+fn client_transport() -> quinn::TransportConfig {
     let mut transport = quinn::TransportConfig::default();
+    transport.enable_segmentation_offload(false);
     transport.keep_alive_interval(Some(KEEP_ALIVE));
     if let Ok(idle) = IDLE_TIMEOUT.try_into() {
         transport.max_idle_timeout(Some(idle));
     }
-    config.transport_config(Arc::new(transport));
-    Ok((config, refusal))
+    transport
 }
 
 #[cfg(test)]

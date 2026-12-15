@@ -13,6 +13,20 @@ fn parse_token_hex_roundtrips_and_rejects_garbage() {
 }
 
 #[test]
+fn a_client_dial_never_sends_its_first_flight_as_one_offloaded_batch() -> Result<(), String> {
+    // A path that refuses GSO (Android's VPN interface) loses the whole batch
+    // before quinn-udp falls back, which cost every phone dial a probe timeout.
+    let transport = format!("{:?}", client_transport());
+    if transport.contains("enable_segmentation_offload: false") {
+        Ok(())
+    } else {
+        Err(format!(
+            "client transport offloads segmentation: {transport}"
+        ))
+    }
+}
+
+#[test]
 fn handshake_errors_classify_timeout_as_unreachable() {
     let addr: SocketAddr = "127.0.0.1:4433".parse().expect("addr");
     let err = handshake_error(addr, &quinn::ConnectionError::TimedOut);
