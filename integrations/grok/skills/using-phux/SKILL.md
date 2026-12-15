@@ -22,6 +22,14 @@ The `phux` MCP server from this plugin is the tool catalog. When
 5. Verify the same agent is still registered before reading again. If it
    changed, stop: `--since-agent` now refers to the replacement.
 
+## Naming your pane
+
+Only when your user asks, in the prompt or standing instructions such as
+AGENTS.md, label your own pane with a few words for your task:
+`phux rename @$PHUX_TERMINAL_ID "fix login test"`. Skip it when
+`phux ls --json` already shows a `name` you did not set on your pane. Never
+rename a session or a pane you do not run in.
+
 `phux --skill=quick` prints the same guide from the installed binary. Trust
 that copy when it disagrees with this file.
 

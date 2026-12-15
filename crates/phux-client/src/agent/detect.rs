@@ -33,10 +33,16 @@ pub use self::snapshot::{agents_document, classify_snapshot, pane_evidence};
 /// declarations and evidence that stand in for it.
 #[must_use]
 pub fn infer_agent_state(evidence: &PaneEvidence, plugins: &[PluginAgent]) -> AgentStateReport {
-    if let Some(record) = &evidence.record {
-        return report_from_record(evidence, plugins, record);
+    let mut report = evidence.record.as_ref().map_or_else(
+        || report_without_record(evidence, plugins),
+        |record| report_from_record(evidence, plugins, record),
+    );
+    // A pane labelled with `phux rename` shows that label when its program
+    // set no title. Display only: detection still reads the OSC title alone.
+    if report.title.is_none() {
+        report.title.clone_from(&evidence.label);
     }
-    report_without_record(evidence, plugins)
+    report
 }
 
 /// Report the pane's published `phux.agent/v1` record, with the detector's
