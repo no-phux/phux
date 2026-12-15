@@ -160,7 +160,7 @@ fn replay(inputs: &[Input]) -> Vec<Frame> {
             request = Some(id);
         }
         frames.push(Frame {
-            rows: keys(&rt, "phone-session-pane-"),
+            rows: keys(&rt, "phone-session-pane-@"),
             menu: effects["menu"]["title"].clone(),
             haptics: effects["haptics"].clone(),
             accepted,
@@ -179,18 +179,14 @@ fn native_menu() {
     assert_eq!(frames[0].haptics, serde_json::json!(["medium"]));
     assert!(frames[1].menu.is_null());
     assert_eq!(frames[2].accepted, Some(true));
-    let pane = "phone-session-pane-@1".to_owned();
-    assert!(frames[1].rows.contains(&pane));
-    assert!(!frames[2].rows.contains(&pane));
-    assert!(
-        frames[2]
-            .rows
-            .iter()
-            .any(|key| key == "phone-session-pane-@6")
-    );
+    // Reverse session groups, not panes within them, then fold just the original.
+    let pane = |id: u32| format!("phone-session-pane-@{id}");
+    assert_eq!(frames[0].rows, [1, 2, 3, 4, 5, 6, 7].map(pane));
+    assert_eq!(frames[1].rows, [6, 7, 4, 5, 1, 2, 3].map(pane));
+    assert_eq!(frames[2].rows, [6, 7, 4, 5].map(pane));
 
     let stale = replay(&[Hold(1), Remove(1), Fold]);
-    assert!(!stale[1].rows.contains(&pane));
+    assert_eq!(stale[1].rows, [4, 5, 6, 7].map(pane));
     assert_eq!(stale[2].accepted, Some(false));
     assert_eq!(stale[2].rows, stale[1].rows);
 }

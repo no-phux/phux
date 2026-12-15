@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 11 exact cases on two threads. A renamed,
+library tests once and runs 12 exact cases on two threads. A renamed,
 ignored or missing case fails the recipe. For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 These are ordinary tests in `just rune-check` too.
@@ -19,8 +19,9 @@ reads ordered element keys before GPU paint and answers the native menu
 request from that run. It compares rows, haptics and decisions, not request
 numbers. Machines starts open to avoid reading the host's SSH config.
 
-The 62 entries below overlap across catalogs. Two additional native menu
-traces check fold after reorder and a stale reply after removal.
+The 62 entries below overlap across catalogs. Three native menu traces
+check exact pane order after reorder and fold, rejection after removal,
+and a second hold on the same row that supersedes the first request.
 
 | Catalog | States checked |
 | --- | --- |

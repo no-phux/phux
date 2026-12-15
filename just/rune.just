@@ -28,6 +28,7 @@ ui-test: worktree-claim
         test_support::ui_cycle::settings
         test_support::ui_cycle::phone_pages
         test_support::ui_cycle::native_menu
+        desk::phone::runtime::navigation::organize::native::native_menu_can_dismiss_without_selection_and_a_new_hold_gets_new_identity
         ui::overlay::tests::ui_cycle_overlays
         ui::gallery_tests::sheets::ui_cycle_sheets
         ui::gallery_tests::palette::ui_cycle_palette
@@ -38,7 +39,7 @@ ui-test: worktree-claim
         features::opencode::tests::on::phone::a_phone_follows_the_live_connection_without_a_terminal_view
     )
     # One invocation. libtest accepts missing names and even zero matches.
-    [[ ${#cases[@]} == 11 ]] || { echo "ui-test: expected 11 cases" >&2; exit 1; }
+    [[ ${#cases[@]} == 12 ]] || { echo "ui-test: expected 12 cases" >&2; exit 1; }
     result=$(cargo test --locked --all-features --lib -- --exact --test-threads=2 "${cases[@]}") || { echo "$result"; exit 1; }
     echo "$result"
     [[ "$result" == *"test result: ok. ${#cases[@]} passed;"* ]]
