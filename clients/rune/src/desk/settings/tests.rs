@@ -154,7 +154,7 @@ fn the_animation_style_is_saved_copied_and_the_file_wins() {
     let mut desk = crate::test_support::settings_window();
     assert_eq!(desk.settings.motion, MotionStyle::Natural);
     assert!(!desk.config_table().to_toml().contains("motion"));
-    desk.next_motion();
+    desk.set_motion(MotionStyle::Snappy);
     assert_eq!(desk.motion_label(), "Snappy");
     assert_eq!(
         super::Settings::load(&desk.prefs).motion,
@@ -164,16 +164,16 @@ fn the_animation_style_is_saved_copied_and_the_file_wins() {
     assert!(copied.contains("motion = \"snappy\""), "{copied}");
     let parsed = phux_config_core::loader::parse_client(&copied, std::path::Path::new("c.toml"));
     assert_eq!(parsed.unwrap().rune.motion, Some(MotionStyle::Snappy));
-    desk.next_motion();
+    desk.set_motion(MotionStyle::Off);
     assert_eq!(super::Settings::load(&desk.prefs).motion, MotionStyle::Off);
-    desk.next_motion();
+    desk.set_motion(MotionStyle::Natural);
     assert_eq!(desk.settings.motion, MotionStyle::Natural);
 
     desk.file.motion = Some(MotionStyle::Off);
     let settings = super::Settings::load(&desk.prefs).over(&desk.file);
     assert_eq!(settings.motion, MotionStyle::Off);
     desk.settings.motion = MotionStyle::Off;
-    desk.next_motion();
+    desk.set_motion(MotionStyle::Natural);
     assert_eq!(desk.settings.motion, MotionStyle::Off, "the file holds it");
 }
 
