@@ -65,10 +65,14 @@ fn a_bad_mode_and_conflicting_sequence_leave_newer_and_unrelated_keys_working() 
         rex.bind("ctrl+g", "older")
         rex.bind("ctrl+g>h", "newer")
         rex.bind("Bad/h", "invalid")
+        rex.bind("Bad/j", "also_invalid")
         rex.bind("ctrl+k", "other")
     "#,
     );
     assert!(file.error.is_none(), "{:?}", file.error);
+    assert_eq!(file.diagnostics.len(), 1);
+    assert_eq!(file.diagnostics[0].source.as_deref(), Some("init.lua:4"));
+    assert!(file.diagnostics[0].message.contains("Bad"));
     let mut kb = KeybindingsCfg::default();
     merge_bindings(&mut kb, &file);
     assert!(!kb.modes.contains_key("Bad"));

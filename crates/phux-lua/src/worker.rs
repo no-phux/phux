@@ -442,6 +442,19 @@ fn load(host: &Rc<dyn Host>, path: &Path, options: Options) -> (Loaded, Option<R
     if let Some(error) = &loaded.error {
         let _ = loaded.diagnostics.pop_if(|last| last.message == *error);
     }
+    // The terminal resolver accepts a narrower set of mode names than Rex.
+    // Report each mode once, at its declaration or first binding.
+    #[cfg(feature = "phux")]
+    for mode in &loaded.modes {
+        if !phux_config::keybind::is_valid_mode_name(&mode.name) {
+            loaded.diagnostics.push(Diagnostic {
+                level: Level::Error,
+                source: mode.source.clone(),
+                message: phux_config::keybind::KeybindError::BadModeName(mode.name.clone())
+                    .to_string(),
+            });
+        }
+    }
     (loaded, Some(runtime))
 }
 
