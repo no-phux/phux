@@ -337,32 +337,35 @@ impl Runtime {
     ///
     /// The error a function raised; older functions are not tried then.
     pub fn press(&self, id: u64, scope: &Scope, prefix: &[String]) -> Result<bool, RunError> {
-        let Some(spec) = self
-            .state
-            .bindings
-            .borrow()
-            .iter()
-            .find(|b| b.id == id)
-            .map(|b| b.key.clone())
-        else {
+        self.press_matching(|b| b.id == id, scope, prefix)
+    }
+
+    pub(crate) fn press_matching(
+        &self,
+        matches: impl Fn(&Binding) -> bool,
+        scope: &Scope,
+        prefix: &[String],
+    ) -> Result<bool, RunError> {
+        let bindings = self.state.bindings.borrow();
+        let Some(binding) = bindings.iter().rev().find(|b| matches(b)) else {
             return Ok(false);
         };
-        let funcs: Vec<Function> = self
-            .state
-            .bindings
-            .borrow()
+        let key = binding.key.key();
+        let funcs: Vec<Function> = bindings
             .iter()
             .rev()
-            .filter(|b| b.key == spec)
+            .filter(|b| b.key == binding.key)
             .filter_map(|b| match &b.target {
                 Target::Function(key) => self.lua.registry_value(key).ok(),
                 Target::Action { .. } => None,
             })
             .collect();
+        // A callback may unbind itself or register its replacement.
+        drop(bindings);
         for func in funcs {
             let ctx = crate::api::ctx_table(&self.lua, scope).map_err(|e| self.report(&e))?;
             let ev = self.lua.create_table().map_err(|e| self.report(&e))?;
-            let _ = ev.set("keybinding", spec.key());
+            let _ = ev.set("keybinding", key.as_str());
             if !prefix.is_empty() {
                 let _ = ev.set("prefix", prefix.to_vec());
             }

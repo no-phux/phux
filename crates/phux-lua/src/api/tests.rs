@@ -353,11 +353,17 @@ fn key_functions_fall_through_until_handled() {
         r#"
 seen = {}
 rex.bind("ctrl+g", function(ctx, ev) seen[#seen + 1] = "old " .. ev.keybinding return true end)
-rex.bind("ctrl+g", function(ctx, ev) seen[#seen + 1] = "new" return false end)
+local function once()
+    seen[#seen + 1] = "new"
+    rex.unbind("ctrl+g", once)
+    return false
+end
+rex.bind("ctrl+g", once)
 "#,
     );
     let id = rt.bindings()[1].id;
     assert_eq!(rt.press(id, &scope(), &[]), Ok(true));
+    assert_eq!(rt.press(id, &scope(), &[]), Ok(false));
     let seen: Vec<String> = rt.lua().load("return seen").eval().unwrap_or_default();
     assert_eq!(seen, vec!["new".to_owned(), "old ctrl+g".to_owned()]);
 }

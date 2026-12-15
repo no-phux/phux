@@ -20,7 +20,7 @@ use crate::host::{
     Answer, ApiError, Args, EventSink, Host, Level, Listen, Prompt, PromptText, Scope,
 };
 use crate::keys::{Chord, KeySpec};
-use crate::runtime::{ActionInfo, BindingInfo, Diagnostic, Kind, Mode, Options, Runtime};
+use crate::runtime::{ActionInfo, BindingInfo, Diagnostic, Kind, Mode, Options, Runtime, Target};
 
 /// Work for the Lua thread.
 #[derive(Debug)]
@@ -359,15 +359,13 @@ fn run(connect: Connect, jobs: &Receiver<Job>, outbox: Outbox) {
             }
             Job::Press { key, scope, prefix } => {
                 let result = runtime.as_ref().map_or(Ok(Value::Bool(false)), |rt| {
-                    let id = rt
-                        .bindings()
-                        .iter()
-                        .rev()
-                        .find(|b| b.action.is_none() && b.key.to_string() == key)
-                        .map(|b| b.id);
-                    id.map_or(Ok(false), |id| rt.press(id, &scope, &prefix))
-                        .map(Value::Bool)
-                        .map_err(|e| e.to_string())
+                    rt.press_matching(
+                        |b| matches!(b.target, Target::Function(_)) && b.key.to_string() == key,
+                        &scope,
+                        &prefix,
+                    )
+                    .map(Value::Bool)
+                    .map_err(|e| e.to_string())
                 });
                 outbox.send(Request::Done {
                     name: "key".to_owned(),
