@@ -7,12 +7,10 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, ErrorCode, FrameKind, MirrorOp,
-};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, MirrorOp};
 use tokio::sync::oneshot;
 
-use super::{ControlPlane, Pending};
+use super::ControlPlane;
 
 /// Why a `MIRROR` has no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -87,14 +85,7 @@ impl ControlPlane {
         if !self.method_advertised("MIRROR") {
             return Err(MirrorError::Unsupported);
         }
-        let request_id = self.next_request_id();
-        let (answer_tx, answer) = oneshot::channel();
-        self.pending.insert(request_id, Pending::Call);
-        self.extensions.calls.insert(request_id, answer_tx);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::Mirror { host, op },
-        });
+        let answer = self.queue_call(Command::Mirror { host, op });
         Ok(MirrorCall(answer))
     }
 }

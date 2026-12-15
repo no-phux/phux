@@ -8,8 +8,7 @@ use phux_protocol::native_agent::{
 };
 
 use super::{
-    Command, CommandResult, CommandValue, ControlPlane, ErrorCode, Event, FrameKind, Pending,
-    ResourceId,
+    Command, CommandResult, CommandValue, ControlPlane, ErrorCode, Event, Pending, ResourceId,
 };
 
 impl ControlPlane {
@@ -55,18 +54,13 @@ impl ControlPlane {
         };
         // The transport bounds the entire request, not just the inner intent.
         let request = NativeRequestPayload::new(request).ok()?;
-        let request_id = self.next_request_id();
-        self.pending.insert(
-            request_id,
+        self.queue_command(
+            Command::NativeAgent { request },
             Pending::NativeAgent {
                 agent_session_id: agent_session_id.clone(),
                 operation_id,
             },
         );
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::NativeAgent { request },
-        });
         Some(operation_id)
     }
 
@@ -99,14 +93,10 @@ impl ControlPlane {
             return None;
         }
         let request = NativeRequestPayload::new(NativeRequest::ListIntegrations {}).ok()?;
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::NativeListIntegrations);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::NativeAgent { request },
-        });
-        Some(request_id)
+        Some(self.queue_command(
+            Command::NativeAgent { request },
+            Pending::NativeListIntegrations,
+        ))
     }
 
     /// Ask the executing host to launch `integration` in `session`'s durable
@@ -140,14 +130,10 @@ impl ControlPlane {
             cwd: cwd.to_owned(),
         })
         .ok()?;
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::NativeLaunchIntegration);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::NativeAgent { request },
-        });
-        Some(request_id)
+        Some(self.queue_command(
+            Command::NativeAgent { request },
+            Pending::NativeLaunchIntegration,
+        ))
     }
 
     /// Forget the runtime's local correlation for one exact native catalog or

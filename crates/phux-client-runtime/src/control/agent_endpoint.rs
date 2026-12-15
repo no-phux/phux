@@ -7,10 +7,10 @@
 
 use phux_protocol::agent_endpoint::EndpointAnswer;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
 use tokio::sync::oneshot;
 
-use super::{ControlPlane, Pending};
+use super::ControlPlane;
 
 /// Why an `AGENT_SESSION_ENDPOINT` has no answer. A typed "no endpoint" is
 /// not an error: it is [`EndpointAnswer::Refused`].
@@ -68,14 +68,7 @@ impl ControlPlane {
         if !self.method_advertised("AGENT_SESSION_ENDPOINT") {
             return Err(EndpointError::Unsupported);
         }
-        let request_id = self.next_request_id();
-        let (answer_tx, answer) = oneshot::channel();
-        self.pending.insert(request_id, Pending::Call);
-        self.extensions.calls.insert(request_id, answer_tx);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::AgentSessionEndpoint { agent_session_id },
-        });
+        let answer = self.queue_call(Command::AgentSessionEndpoint { agent_session_id });
         Ok(async move { decode(answer.await) })
     }
 }

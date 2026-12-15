@@ -145,7 +145,7 @@ impl ControlPlane {
                 | Pending::PutFile(_)
                 | Pending::Transcribe(_)
                 | Pending::Checkout(_)
-                | Pending::Call
+                | Pending::Call(_)
                 | Pending::AgentSubscription(_)
                 | Pending::AgentRelease => {}
                 Pending::Extension => {

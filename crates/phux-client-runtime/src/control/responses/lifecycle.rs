@@ -171,6 +171,7 @@ impl ControlPlane {
             Pending::AttachTerminal(_)
             | Pending::DetachTerminal { .. }
             | Pending::AgentSubscription(_)
+            | Pending::Call(None)
             | Pending::AgentRelease => {}
             Pending::Extension => {
                 self.push_event(Event::CommandResult { request_id, result });
@@ -178,7 +179,7 @@ impl ControlPlane {
             Pending::Checkout(terminal_id) => {
                 self.resolve_checkout(request_id, terminal_id, result);
             }
-            Pending::Call => self.resolve_call(request_id, result),
+            Pending::Call(Some(answer)) => self.resolve_call(answer, result),
             pending @ (Pending::PutFile(_) | Pending::Transcribe(_)) => {
                 self.resolve_extension_result(&pending, request_id, result);
             }

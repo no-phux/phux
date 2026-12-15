@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 
-use super::{ControlPlane, Pending};
+use super::ControlPlane;
 use crate::runtime::Client;
 
 mod registry;
@@ -195,14 +195,7 @@ impl ControlPlane {
         if !op_fits(&op) {
             return Err(ForwardError::Invalid);
         }
-        let request_id = self.next_request_id();
-        let (answer_tx, answer) = oneshot::channel();
-        self.pending.insert(request_id, Pending::Call);
-        self.extensions.calls.insert(request_id, answer_tx);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::Forward { op },
-        });
+        let answer = self.queue_call(Command::Forward { op });
         Ok(ForwardCall { answer, decode })
     }
 }

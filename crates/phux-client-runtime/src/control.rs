@@ -145,7 +145,7 @@ pub struct ProjectionFence {
 
 /// What one outstanding `COMMAND` asked for, so its reply resolves to the
 /// right event.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 enum Pending {
     Spawn {
         replay: Option<FrameKind>,
@@ -178,8 +178,8 @@ enum Pending {
     Transcribe(u64),
     /// A checkout method on this Terminal's checkout.
     Checkout(ResourceId),
-    /// A correlated command whose answer resolves a waiting call.
-    Call,
+    /// Dropping the request disconnects its waiter. Cleanup calls have no waiter.
+    Call(Option<tokio::sync::oneshot::Sender<CommandResult>>),
     /// The runtime's own subscription to an `AgentSession` stream.
     AgentSubscription(ResourceId),
     /// The runtime's release of an `AgentSession` stream whose pane it

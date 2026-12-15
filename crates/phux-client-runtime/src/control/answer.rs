@@ -1,7 +1,7 @@
 //! Answering a pane's ask: typed only into the question it names, and
 //! withdrawn once delivered or once the asker is gone.
 
-use super::{ControlPlane, FrameKind, Pending, ResourceId};
+use super::{Command, ControlPlane, Pending, ResourceId};
 
 impl ControlPlane {
     /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
@@ -61,17 +61,15 @@ impl ControlPlane {
     /// question took its place. A title ask closes itself; this is a no-op
     /// for it. The reply resolves nothing.
     pub(super) fn withdraw_ask(&mut self, terminal_id: &ResourceId, question_id: &str) {
-        let request_id = self.next_request_id();
-        self.pending.insert(request_id, Pending::Call);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: phux_protocol::wire::frame::Command::ReportAsked {
+        self.queue_command(
+            Command::ReportAsked {
                 terminal_id: terminal_id.clone(),
                 id: question_id.to_owned(),
                 question: String::new(),
                 suggestions: Vec::new(),
                 elapsed_seconds: None,
             },
-        });
+            Pending::Call(None),
+        );
     }
 }
