@@ -26,8 +26,8 @@ pub(super) fn merged_keybindings(
 }
 
 /// A bad chord disables only itself; reload remains strict.
-pub(crate) fn build_resolver_from(kb: &KeybindingsCfg) -> (Resolver, Vec<BindingDiagnostic>) {
-    let (resolver, diagnostics) = Resolver::new_lenient(kb);
+pub(crate) fn build_resolver_from(kb: &mut KeybindingsCfg) -> (Resolver, Vec<BindingDiagnostic>) {
+    let (resolver, diagnostics) = Resolver::new_effective(kb);
     for diag in &diagnostics {
         tracing::warn!(binding = %diag.binding, error = %diag.error, "keybinding disabled");
     }

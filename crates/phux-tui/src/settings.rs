@@ -240,8 +240,9 @@ impl TuiSettings {
         plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
-        let (resolver, diagnostics) = build_resolver_from(&keybindings);
+        let mut keybindings =
+            merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
+        let (resolver, diagnostics) = build_resolver_from(&mut keybindings);
         if !diagnostics.is_empty()
             && !status_bar
                 .as_ref()

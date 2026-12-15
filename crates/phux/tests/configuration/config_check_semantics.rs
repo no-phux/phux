@@ -83,7 +83,8 @@ fn key_mode_mistakes_are_located() {
     let tmp = TempDir::new().expect("tempdir");
     let (code, stdout) = run_check(
         &tmp,
-        "[keybindings.prefix-table]\nr = { action = \"enter-mode\", name = \"resise\" }\n\
+        "[keybindings.global]\nr = \"detach\"\n\
+         [keybindings.prefix-table]\nr = { action = \"enter-mode\", name = \"resise\" }\n\
          [keybindings.modes.resize]\nx = \"kill-pain\"\n\
          [keybindings.mode-options.nope]\nexclusive = true\n",
         false,

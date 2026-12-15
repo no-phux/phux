@@ -310,8 +310,8 @@ fn keybinding_findings(
 
     // From the resolver: ambiguity and key-mode problems. Per-binding syntax
     // and action-name errors were reported above.
-    let (_, diagnostics) = Resolver::new_lenient(kb);
-    for diagnostic in diagnostics {
+    let (_, diagnostics) = Resolver::build(kb);
+    for (path, diagnostic) in diagnostics {
         let fault = match diagnostic.error {
             KeybindError::AmbiguousPrefix(_) => Fault::BadChord,
             KeybindError::BadModeName(_) | KeybindError::MissingModeName => Fault::BadValue,
@@ -321,7 +321,7 @@ fn keybinding_findings(
         push_semantic(
             findings,
             provenance,
-            diagnostic_path(kb, &diagnostic.binding),
+            path,
             fault,
             diagnostic.error.to_string(),
         );
@@ -454,29 +454,6 @@ fn status_widget_findings(
 /// Dotted path for a binding key, quoted the way provenance records it.
 fn binding_path(table: &str, binding: &str) -> String {
     crate::layer::child_path(&format!("keybindings.{table}"), binding)
-}
-
-/// Locate a resolver diagnostic's binding. A key mode's reads
-/// `mode:<name> <key>` (`mode:<name>` for the mode itself). The
-/// prefix-conflict case reports the global binding that can never fire, so
-/// `global` is checked first; a match in neither table is the prefix itself.
-fn diagnostic_path(kb: &KeybindingsCfg, binding: &str) -> String {
-    if let Some(rest) = binding.strip_prefix("mode:") {
-        let modes = "keybindings.modes";
-        return match rest.split_once(' ') {
-            Some((mode, key)) => {
-                crate::layer::child_path(&crate::layer::child_path(modes, mode), key)
-            }
-            None => crate::layer::child_path(modes, rest),
-        };
-    }
-    if kb.global.contains_key(binding) {
-        binding_path("global", binding)
-    } else if kb.prefix_table.contains_key(binding) {
-        binding_path("prefix-table", binding)
-    } else {
-        "keybindings.prefix".to_owned()
-    }
 }
 
 /// `[theme]` is a free-form `slot -> color` map, so a misspelt slot or a

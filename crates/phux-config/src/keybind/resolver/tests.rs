@@ -20,6 +20,26 @@ fn action(resolver: &mut Resolver, chord: &str) -> Option<String> {
 }
 
 #[test]
+fn effective_bindings_keep_the_right_table_and_use_the_runtime_prefix() {
+    let mut keys = layered(
+        "[keybindings]\nprefix = \"bad key\"\n\
+         [keybindings.global]\nx = \"detach\"\n\"C-a\" = \"detach\"\n\
+         [keybindings.prefix-table]\nx = \"bogus\"\n\
+         [keybindings.modes.nav]\nx = \"toggle-zoom\"\ny = \"bogus\"\n",
+    )
+    .keybindings;
+    let (_, skipped) = Resolver::new_effective(&mut keys);
+    assert_eq!(skipped.len(), 4);
+    assert_eq!(keys.prefix, "C-a");
+    assert!(keys.global.contains_key("x"));
+    assert!(!keys.global.contains_key("C-a"));
+    assert!(!keys.prefix_table.contains_key("x"));
+    assert!(keys.modes["nav"].contains_key("x"));
+    assert!(!keys.modes["nav"].contains_key("y"));
+    assert!(Resolver::new(&keys).is_ok());
+}
+
+#[test]
 fn the_shipped_resize_mode_resizes_without_the_prefix_until_esc() {
     let mut r = resolver("");
     assert_eq!(r.feed(ck("C-a")), Feed::Partial);

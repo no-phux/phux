@@ -9,6 +9,7 @@ use phux_protocol::input::key::{ModSet, PhysicalKey};
 use super::{
     KeyChord, KeybindError, ResolvedAction, known_action, parse_chord, parse_chord_sequence,
 };
+use crate::layer::child_path;
 use crate::schema::{Action, KeybindingsCfg};
 
 /// The action that makes a key mode active: `{ action = "enter-mode",
@@ -55,13 +56,48 @@ struct TrieNode {
     children: BTreeMap<KeyChord, Arc<Self>>,
 }
 
-/// Where one table's bindings go and what they may name.
-struct TableCtx<'a> {
-    /// `Some(name)` for a key mode's table: diagnostics read
-    /// `mode:<name> <key>`.
-    mode: Option<&'a str>,
-    /// The key modes `enter-mode` may name.
-    modes: &'a [&'a str],
+/// The same key can appear in several tables. Keep its origin until
+/// diagnostics have been attributed and rejected bindings removed.
+#[derive(Clone, Copy)]
+enum Table<'a> {
+    Global,
+    Prefix,
+    Mode(&'a str),
+}
+
+impl Table<'_> {
+    fn path(self) -> String {
+        match self {
+            Self::Global => "keybindings.global".into(),
+            Self::Prefix => "keybindings.prefix-table".into(),
+            Self::Mode(name) => child_path("keybindings.modes", name),
+        }
+    }
+}
+
+/// The winning global may spell the chord differently from the prefix,
+/// especially when the prefix fell back to C-a.
+fn prefix_conflict(
+    cfg: &KeybindingsCfg,
+    prefix: KeyChord,
+    skipped: &[(String, BindingDiagnostic)],
+) -> (String, BindingDiagnostic) {
+    let key = cfg
+        .global
+        .keys()
+        .find(|key| {
+            if !parse_chord_sequence(key).is_ok_and(|seq| seq == [prefix]) {
+                return false;
+            }
+            let path = child_path("keybindings.global", key);
+            !skipped.iter().any(|(rejected, _)| rejected == &path)
+        })
+        .unwrap_or(&cfg.prefix);
+    let diagnostic = BindingDiagnostic {
+        binding: key.clone(),
+        error: KeybindError::AmbiguousPrefix(key.clone()),
+    };
+    (child_path("keybindings.global", key), diagnostic)
 }
 
 impl TrieNode {
@@ -91,24 +127,29 @@ impl TrieNode {
     fn insert_table(
         &mut self,
         table: &BTreeMap<String, Action>,
-        ctx: &TableCtx<'_>,
-        diagnostics: &mut Vec<BindingDiagnostic>,
+        source: Table<'_>,
+        modes: &[&str],
+        diagnostics: &mut Vec<(String, BindingDiagnostic)>,
     ) {
         for (binding, action) in table {
-            let label = ctx
-                .mode
-                .map_or_else(|| binding.clone(), |mode| format!("mode:{mode} {binding}"));
+            let label = match source {
+                Table::Mode(mode) => format!("mode:{mode} {binding}"),
+                _ => binding.clone(),
+            };
             let action = ResolvedAction::from(action);
             let result = parse_chord_sequence(binding).and_then(|seq| {
                 known_action(&action.action)?;
-                known_mode_target(&action, ctx.modes)?;
+                known_mode_target(&action, modes)?;
                 self.insert(&seq, action, &label)
             });
             if let Err(error) = result {
-                diagnostics.push(BindingDiagnostic {
-                    binding: label,
-                    error,
-                });
+                diagnostics.push((
+                    child_path(&source.path(), binding),
+                    BindingDiagnostic {
+                        binding: label,
+                        error,
+                    },
+                ));
             }
         }
     }
@@ -228,12 +269,52 @@ impl Resolver {
     ///    bindings then follow rules 2, 4, and 5.
     #[must_use]
     pub fn new_lenient(cfg: &KeybindingsCfg) -> (Self, Vec<BindingDiagnostic>) {
+        let (resolver, skipped) = Self::build(cfg);
+        (
+            resolver,
+            skipped
+                .into_iter()
+                .map(|(_, diagnostic)| diagnostic)
+                .collect(),
+        )
+    }
+
+    /// Like [`Self::new_lenient`], but update the keymap shown in help and
+    /// menus to match the accepted bindings and the actual prefix.
+    #[must_use]
+    pub fn new_effective(cfg: &mut KeybindingsCfg) -> (Self, Vec<BindingDiagnostic>) {
+        let (resolver, skipped) = Self::build(cfg);
+        if skipped.is_empty() {
+            return (resolver, Vec::new());
+        }
+        let (paths, diagnostics): (std::collections::BTreeSet<_>, Vec<_>) =
+            skipped.into_iter().unzip();
+        if paths.contains("keybindings.prefix") {
+            cfg.prefix = KeybindingsCfg::default().prefix;
+        }
+        let retain = |source: Table<'_>, table: &mut BTreeMap<String, Action>| {
+            let path = source.path();
+            table.retain(|key, _| !paths.contains(&child_path(&path, key)));
+        };
+        retain(Table::Global, &mut cfg.global);
+        retain(Table::Prefix, &mut cfg.prefix_table);
+        cfg.modes.retain(|name, table| {
+            retain(Table::Mode(name), table);
+            is_valid_mode_name(name)
+        });
+        (resolver, diagnostics)
+    }
+
+    pub(crate) fn build(cfg: &KeybindingsCfg) -> (Self, Vec<(String, BindingDiagnostic)>) {
         let mut diagnostics = Vec::new();
         let prefix = parse_chord(&cfg.prefix).unwrap_or_else(|error| {
-            diagnostics.push(BindingDiagnostic {
-                binding: cfg.prefix.clone(),
-                error,
-            });
+            diagnostics.push((
+                "keybindings.prefix".into(),
+                BindingDiagnostic {
+                    binding: cfg.prefix.clone(),
+                    error,
+                },
+            ));
             KeyChord {
                 modifiers: ModSet::CTRL,
                 key: PhysicalKey::A,
@@ -245,39 +326,35 @@ impl Resolver {
             .map(String::as_str)
             .filter(|name| is_valid_mode_name(name))
             .collect();
-        let top = TableCtx {
-            mode: None,
-            modes: &mode_names,
-        };
-
         let mut root = TrieNode::default();
-        root.insert_table(&cfg.global, &top, &mut diagnostics);
+        root.insert_table(&cfg.global, Table::Global, &mode_names, &mut diagnostics);
         if !cfg.prefix_table.is_empty() {
             let prefix_child = Arc::make_mut(root.children.entry(prefix).or_default());
             if prefix_child.action.take().is_some() {
-                diagnostics.push(BindingDiagnostic {
-                    binding: cfg.prefix.clone(),
-                    error: KeybindError::AmbiguousPrefix(cfg.prefix.clone()),
-                });
+                diagnostics.push(prefix_conflict(cfg, prefix, &diagnostics));
             }
-            prefix_child.insert_table(&cfg.prefix_table, &top, &mut diagnostics);
+            prefix_child.insert_table(
+                &cfg.prefix_table,
+                Table::Prefix,
+                &mode_names,
+                &mut diagnostics,
+            );
         }
 
         let mut modes = BTreeMap::new();
         for (name, table) in &cfg.modes {
             if !is_valid_mode_name(name) {
-                diagnostics.push(BindingDiagnostic {
-                    binding: format!("mode:{name}"),
-                    error: KeybindError::BadModeName(name.clone()),
-                });
+                diagnostics.push((
+                    Table::Mode(name).path(),
+                    BindingDiagnostic {
+                        binding: format!("mode:{name}"),
+                        error: KeybindError::BadModeName(name.clone()),
+                    },
+                ));
                 continue;
             }
-            let ctx = TableCtx {
-                mode: Some(name),
-                modes: &mode_names,
-            };
             let mut mode_root = TrieNode::default();
-            mode_root.insert_table(table, &ctx, &mut diagnostics);
+            mode_root.insert_table(table, Table::Mode(name), &mode_names, &mut diagnostics);
             let exclusive = cfg.mode_options.get(name).is_some_and(|o| o.exclusive);
             modes.insert(
                 name.clone(),

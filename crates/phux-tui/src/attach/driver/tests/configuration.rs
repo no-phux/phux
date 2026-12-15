@@ -6,12 +6,13 @@ use super::*;
 /// One malformed chord disables only itself; detach survives.
 #[test]
 fn attach_resolver_survives_one_bad_chord_and_keeps_detach() {
-    let cfg = phux_config::parse_str(
+    let mut cfg = phux_config::parse_str(
         "[keybindings.prefix-table]\n\"q-\" = \"kill-pane\"\nd = \"detach\"\n",
         Path::new("test.toml"),
     )
     .expect("parses");
-    let (mut resolver, diags) = build_resolver_from(&cfg.keybindings);
+    let (mut resolver, diags) = build_resolver_from(&mut cfg.keybindings);
+    assert!(!cfg.keybindings.prefix_table.contains_key("q-"));
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].binding, "q-");
     let prefix = phux_config::keybind::parse_chord(&cfg.keybindings.prefix).expect("prefix");
@@ -27,8 +28,8 @@ fn attach_resolver_survives_one_bad_chord_and_keeps_detach() {
 #[test]
 fn config_error_lines_name_the_problem_and_point_at_config_check() {
     let diags = |toml: &str| {
-        let cfg = phux_config::parse_str(toml, Path::new("test.toml")).expect("parses");
-        build_resolver_from(&cfg.keybindings).1
+        let mut cfg = phux_config::parse_str(toml, Path::new("test.toml")).expect("parses");
+        build_resolver_from(&mut cfg.keybindings).1
     };
     let one = keybind_error_line(&diags(
         "[keybindings.prefix-table]\n\"q-\" = \"kill-pane\"\n",

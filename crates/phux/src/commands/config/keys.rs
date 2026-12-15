@@ -113,11 +113,14 @@ pub(super) fn run_config_keys(filter: Option<&str>, json: bool) -> ExitCode {
         &mut keybindings,
         &plugin_actions::entries_from_manifests(&manifests),
     );
-    let (_, skipped) = Resolver::new_lenient(&keybindings);
-
     let mut files = LayerFiles::new(&path, &user_input);
-    let (prefix_source, prefix_line) =
-        binding_source(&provenance, "keybindings", "prefix", None, &mut files);
+    let prefix = keybindings.prefix.clone();
+    let (_, skipped) = Resolver::new_effective(&mut keybindings);
+    let (prefix_source, prefix_line) = if keybindings.prefix == prefix {
+        binding_source(&provenance, "keybindings", "prefix", None, &mut files)
+    } else {
+        ("defaults".to_owned(), None)
+    };
     // `new-window` finds the bindings of `new-tab`, the name it stands for.
     let filter = filter.map(phux_config::vocab::canonical_action);
     let rows = bound_to(rows(&keybindings, &provenance, &mut files), filter);
