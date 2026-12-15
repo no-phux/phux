@@ -61,6 +61,7 @@ fn a_paged_seed_installs_records_and_the_handle_map() {
         vec![],
     )
     .with_next_cursor(Some(vec![1]));
+    let name = first.sessions[0].name.as_ptr();
     let ReplicaAction::NextPage(Command::GetOrganization { cursor, .. }) =
         replica.apply_page(first)
     else {
@@ -76,6 +77,11 @@ fn a_paged_seed_installs_records_and_the_handle_map() {
         }
     );
     assert!(replica.is_live());
+    assert_eq!(
+        replica.sessions()[0].name.as_ptr(),
+        name,
+        "move the decoded name"
+    );
     assert_eq!(replica.journal_seq(), 5, "the first page's cut");
     assert_eq!(replica.authority(), Some(authority()));
     assert_eq!(

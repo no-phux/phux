@@ -96,8 +96,6 @@ impl IntakeView {
 struct Seed {
     filter: OrgFilter,
     page: Option<OrganizationPage>,
-    sessions: Vec<SessionRecord>,
-    resources: Vec<ResourceRecord>,
 }
 
 /// The replica. See the module docs.

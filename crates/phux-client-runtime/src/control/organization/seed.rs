@@ -2,8 +2,7 @@
 
 use super::{
     ArrangementKey, ArrangementOwner, ArrangementValue, Command, HandleMap, HashSet, ORG_PAGE_SIZE,
-    OrgFilter, OrganizationPage, OrganizationReplica, ReplicaAction, ReplicaState, ResourceRecord,
-    Seed, SessionRecord,
+    OrgFilter, OrganizationPage, OrganizationReplica, ReplicaAction, ReplicaState, Seed,
 };
 
 impl OrganizationReplica {
@@ -19,12 +18,7 @@ impl OrganizationReplica {
     /// Returns the first page request.
     pub(crate) fn begin_seed(&mut self, filter: OrgFilter) -> Command {
         self.state = ReplicaState::Seeding;
-        self.seed = Some(Seed {
-            filter,
-            page: None,
-            sessions: Vec::new(),
-            resources: Vec::new(),
-        });
+        self.seed = Some(Seed { filter, page: None });
         Command::GetOrganization {
             filter,
             page_size: ORG_PAGE_SIZE,
@@ -41,14 +35,15 @@ impl OrganizationReplica {
     /// Feed one page of the seed. Returns the next page request, or, on the
     /// last page, installs the records and replays buffered events past the
     /// cut.
-    pub(crate) fn apply_page(&mut self, page: OrganizationPage) -> ReplicaAction {
+    pub(crate) fn apply_page(&mut self, mut page: OrganizationPage) -> ReplicaAction {
         let Some(seed) = self.seed.as_mut() else {
             return ReplicaAction::None;
         };
-        seed.sessions.extend(page.sessions.iter().cloned());
-        seed.resources.extend(page.resources.iter().cloned());
-        let next = page.next_cursor.clone();
-        if seed.page.is_none() {
+        let next = page.next_cursor.take();
+        if let Some(first) = &mut seed.page {
+            first.sessions.extend(page.sessions);
+            first.resources.extend(page.resources);
+        } else {
             seed.page = Some(page);
         }
         if let Some(cursor) = next {
@@ -64,7 +59,7 @@ impl OrganizationReplica {
         let Some(first) = seed.page else {
             return ReplicaAction::None;
         };
-        self.install(seed.filter, &first, seed.sessions, seed.resources);
+        self.install(seed.filter, first);
         let buffered = std::mem::take(&mut self.buffered);
         let mut arrangements = HashSet::new();
         for (seq, event) in buffered {
@@ -91,13 +86,7 @@ impl OrganizationReplica {
         self.state = ReplicaState::Stale;
     }
 
-    fn install(
-        &mut self,
-        filter: OrgFilter,
-        first: &OrganizationPage,
-        sessions: Vec<SessionRecord>,
-        resources: Vec<ResourceRecord>,
-    ) {
+    fn install(&mut self, filter: OrgFilter, first: OrganizationPage) {
         if self
             .authority
             .is_some_and(|authority| authority != first.authority)
@@ -108,16 +97,16 @@ impl OrganizationReplica {
         if let OrgFilter::Session(key) = filter {
             let previous = self.session(&key).and_then(|session| session.arrangement);
             self.sessions.retain(|s| s.key != key);
-            self.sessions.extend(sessions);
+            self.sessions.extend(first.sessions);
             self.forget_members(key);
-            self.resources.extend(resources);
+            self.resources.extend(first.resources);
             self.retire_superseded_arrangement(previous);
         } else {
             self.intake = first.intake();
             self.snapshot_revision = first.snapshot_revision;
             self.journal_seq = first.journal_seq;
-            self.sessions = sessions;
-            self.resources = resources;
+            self.sessions = first.sessions;
+            self.resources = first.resources;
             self.handles = HandleMap::new();
             let known: HashSet<ArrangementKey> =
                 self.sessions.iter().filter_map(|s| s.arrangement).collect();
