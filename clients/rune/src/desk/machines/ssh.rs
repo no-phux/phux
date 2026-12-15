@@ -154,27 +154,29 @@ impl Desk {
         });
     }
 
-    /// An add finished. With the sheet still open that's a wish to go there,
-    /// and the sheet says so. With it closed the person has gone back to
-    /// work, so the window stays and only offers, and the sidebar opens the
-    /// machine to show its sessions: moving the window would send their
-    /// next keys to another computer.
+    /// An add finished. The window stays where it is, and the sidebar opens
+    /// the machine to show its sessions beside this one's, a click away:
+    /// moving the window would open some session there and send the next
+    /// keys to another computer. Only the machine the window is on, set up
+    /// again with new credentials, reconnects.
     pub(super) fn landed(&mut self, host: &str) {
-        if !self.machines.open {
-            self.machines.outcome = Some(Ok(format!("{host} is set up.")));
-            let group = format!("host:{host}");
-            if self.views.fold(&group) != Some(false) {
-                self.toggle_fold(&group, true);
-            }
-            // The registry may not list it yet; its group lists it now.
-            self.machines.peek(Some(host.to_owned()), self.clock);
-            let offer = format!("{host} is set up. Switch to it from Hosts.");
-            return self.say(NoticeKind::Info, offer);
-        }
-        self.rebuild(Some(host.to_owned()), None);
-        self.machines.open = true;
         if self.machines.current.as_deref() == Some(host) {
+            let open = self.machines.open;
+            self.rebuild(Some(host.to_owned()), None);
+            self.machines.open = open;
             self.machines.outcome = Some(Ok(format!("{host} is set up.")));
+            return;
+        }
+        let words = format!("{host} is set up. Its sessions are in the sidebar.");
+        self.machines.outcome = Some(Ok(words.clone()));
+        let group = format!("host:{host}");
+        if self.views.fold(&group) != Some(false) {
+            self.toggle_fold(&group, true);
+        }
+        // The registry may not list it yet; its group lists it now.
+        self.machines.peek(Some(host.to_owned()), self.clock);
+        if !self.machines.open {
+            self.say(NoticeKind::Info, words);
         }
     }
 }

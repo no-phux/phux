@@ -36,13 +36,15 @@ session (or `--session NAME`). It never creates a session on its own.
   `phux host add --install` over the ssh access you already have.
   **Set up** waits for an address or SSH alias, and stays unavailable while
   another setup is running; the address field remains editable.
-  Onboarding offers the same hosts to tick and sets them up one by one. A
+  Onboarding offers the same hosts to tick and sets them up one by one. An
+  added host's sessions join the sidebar beside this computer's, and the
+  window stays where it is until you open one. A
   window shows one host at a time. On a new computer the local server is
   empty, so sessions living elsewhere appear only once that host is added.
   Opening a `phux://connect?...` or
   `https://phux.sh/connect?...` link from `phux pair` (relay links too)
   opens Hosts asking to pair with where it dials; **Pair** runs
-  `phux host add NAME --code -` and moves the window there, and a bad or
+  `phux host add NAME --code -` and lists its sessions in the sidebar, and a bad or
   spent link says why. On Linux a later plain launch, or one a link
   starts, goes to the running window instead of opening another; runs
   given `--session`, `--socket` or `--phux` still open their own.
