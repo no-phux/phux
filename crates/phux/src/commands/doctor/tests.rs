@@ -283,3 +283,32 @@ fn a_supervised_server_passes_only_with_linger() {
         "unverifiable is a warning, never a pass"
     );
 }
+
+/// Under a machine policy, doctor shows who manages it and what it turns
+/// off, and a hint never offers a command the policy refuses.
+#[test]
+fn a_machine_policy_shows_and_its_refused_fixes_are_not_offered() -> std::io::Result<()> {
+    let policy = crate::commands::policy::policy_from(
+        "allow-remote = false\nmanaged-by = \"Example IT\"\n",
+    )?;
+    let row = check_machine_policy(&policy);
+    assert!(row.as_ref().is_some_and(|row| row.status == Status::Pass
+        && row.detail
+            == "managed by Example IT; turns off remote access, pairing and relaying (`phux policy`)"));
+    let mut checks = vec![
+        Check::warn("remote-cert", "no certificate", "then run `phux pair`"),
+        Check::warn("logs", "x", "run `phux upgrade`"),
+    ];
+    respect_policy(&mut checks, &policy);
+    assert!(checks[0].hint.as_deref().is_some_and(|hint| {
+        hint.starts_with("pairing is turned off by the machine policy that Example IT manages")
+            && hint.contains("ask whoever manages it")
+    }));
+    assert_eq!(checks[1].hint.as_deref(), Some("run `phux upgrade`"));
+    let none = phux_config::machine_policy::MachinePolicy::read_from(
+        std::path::Path::new("/nonexistent/phux/policy.toml"),
+        0,
+    );
+    assert!(check_machine_policy(&none).is_none());
+    Ok(())
+}

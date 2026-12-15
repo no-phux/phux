@@ -167,6 +167,34 @@ fn no_listener_points_at_pairing() {
     assert_eq!(item.fix_command.as_deref(), Some("phux pair --enable"));
 }
 
+/// Under a policy that turns remote access off, the item says so and offers
+/// no `phux pair`, which would refuse.
+#[test]
+fn a_policy_that_refuses_pairing_drops_the_pair_fix() -> std::io::Result<()> {
+    let policy = crate::commands::policy::policy_from(
+        "allow-remote = false\nmanaged-by = \"Example IT\"\n",
+    )?;
+    let mut items = vec![remote_reach(Some(&server(Vec::new(), Vec::new())), None)];
+    respect_policy(&mut items, &policy);
+    assert_eq!(items[0].verdict, Verdict::Off);
+    assert_eq!(items[0].fix_command, None);
+    assert!(
+        items[0].reason.starts_with(
+            "no remote listener, so only this machine can reach it; pairing is turned off by \
+             the machine policy that Example IT manages on this machine: allow-remote is false"
+        ),
+        "{}",
+        items[0].reason
+    );
+    let mut allowed = vec![remote_reach(Some(&server(Vec::new(), Vec::new())), None)];
+    respect_policy(&mut allowed, &crate::commands::policy::policy_from("")?);
+    assert_eq!(
+        allowed[0].fix_command.as_deref(),
+        Some("phux pair --enable")
+    );
+    Ok(())
+}
+
 #[test]
 fn a_missing_skill_points_at_skill_setup() {
     let check = Check {

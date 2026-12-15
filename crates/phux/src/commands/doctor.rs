@@ -141,7 +141,11 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     ]);
     checks.extend(check_remote_replies(&socket_path));
     checks.extend(check_remote_cert_chain());
-    let checklist = checklist::items(&checklist::gather(&socket_path, &checks));
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    checks.extend(check_machine_policy(&policy));
+    respect_policy(&mut checks, &policy);
+    let mut checklist = checklist::items(&checklist::gather(&socket_path, &checks));
+    checklist::respect_policy(&mut checklist, &policy);
 
     if json {
         return report_json(&checks, &checklist);
@@ -152,6 +156,38 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
 // ---------------------------------------------------------------------------
 // checks
 // ---------------------------------------------------------------------------
+
+/// Who manages this machine and what its policy turns off; no row when no
+/// policy is set.
+fn check_machine_policy(policy: &phux_config::machine_policy::MachinePolicy) -> Option<Check> {
+    let summary = crate::commands::policy::summary(policy)?;
+    Some(if policy.untrusted() {
+        Check::warn(
+            "machine-policy",
+            summary,
+            phux_config::machine_policy::REMEDY,
+        )
+    } else {
+        Check::pass("machine-policy", summary)
+    })
+}
+
+/// A hint whose command the machine policy refuses names the refusal and
+/// who to ask instead.
+fn respect_policy(checks: &mut [Check], policy: &phux_config::machine_policy::MachinePolicy) {
+    for check in checks {
+        if let Some(refusal) = check
+            .hint
+            .as_deref()
+            .and_then(|hint| crate::commands::policy::refuses(policy, hint))
+        {
+            check.hint = Some(format!(
+                "{refusal}; {}",
+                phux_config::machine_policy::REMEDY
+            ));
+        }
+    }
+}
 
 /// Does the config parse, and does every key exist in the schema? Reuses
 /// `phux config check`.

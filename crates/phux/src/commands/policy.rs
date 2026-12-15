@@ -21,6 +21,49 @@ fn refusal(policy: &MachinePolicy, feature: Feature) -> Option<CliError> {
         .map(|message| CliError::new(codes::PERMISSION_DENIED, message, REMEDY))
 }
 
+/// Who manages this machine and what its policy turns off, for `phux
+/// status` and `phux doctor`; `None` when no policy is set.
+pub(crate) fn summary(policy: &MachinePolicy) -> Option<String> {
+    if policy
+        .sources()
+        .all(|source| matches!(source.store, Store::Absent))
+    {
+        return None;
+    }
+    let head = if policy.untrusted() {
+        "cannot be trusted".to_owned()
+    } else {
+        policy.managed_by().map_or_else(
+            || "set on this machine".to_owned(),
+            |who| format!("managed by {who}"),
+        )
+    };
+    let off: Vec<&str> = Feature::ALL
+        .into_iter()
+        .filter(|feature| policy.lock(*feature).is_some())
+        .map(Feature::name)
+        .collect();
+    let off = match off.split_last() {
+        None => "turns nothing off".to_owned(),
+        Some((last, [])) => format!("turns off {last}"),
+        Some((last, rest)) => format!("turns off {} and {last}", rest.join(", ")),
+    };
+    Some(format!("{head}; {off} (`phux policy`)"))
+}
+
+/// The refusal for the command `fix` suggests, when the machine policy
+/// locks the feature it needs, so no hint offers a command that refuses.
+pub(crate) fn refuses(policy: &MachinePolicy, fix: &str) -> Option<String> {
+    [
+        (Feature::Pairing, "phux pair"),
+        (Feature::Relay, "phux relay"),
+        (Feature::Forwarding, "phux forward"),
+    ]
+    .into_iter()
+    .filter(|(_, command)| fix.contains(command))
+    .find_map(|(feature, _)| policy.refusal(feature))
+}
+
 pub(crate) fn run(args: &crate::commands::PolicyArgs) -> ExitCode {
     let policy = MachinePolicy::read();
     for warning in policy.warnings() {
@@ -111,7 +154,7 @@ fn source_document(source: &Source) -> Value {
 /// `phux policy --json`. The top-level `path`/`store`/`reason`/`fix` are
 /// the file's; `profile` is the macOS configuration profile (null
 /// elsewhere).
-fn document(policy: &MachinePolicy) -> Value {
+pub(crate) fn document(policy: &MachinePolicy) -> Value {
     let features: serde_json::Map<String, Value> = Feature::ALL
         .into_iter()
         .map(|feature| {
@@ -149,11 +192,24 @@ fn document(policy: &MachinePolicy) -> Value {
     })
 }
 
+/// A policy read from `text` in a trusted temporary file, for tests.
+#[cfg(test)]
+pub(crate) fn policy_from(text: &str) -> std::io::Result<MachinePolicy> {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let dir = tempfile::tempdir()?;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))?;
+    let path = dir.path().join("policy.toml");
+    std::fs::write(&path, text)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+    let owner = std::fs::metadata(&path)?.uid();
+    Ok(MachinePolicy::read_from(&path, owner))
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
-    use super::{Feature, MachinePolicy, document, lines, refusal};
+    use super::{Feature, MachinePolicy, document, lines, refusal, refuses, summary};
 
     fn read(text: &str, mode: u32) -> MachinePolicy {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -303,5 +359,47 @@ mod tests {
             Some("web pages      only https://a.example")
         );
         assert!(document(&read("", 0o644))["websocket_origins"].is_null());
+    }
+
+    #[test]
+    fn summary_names_who_and_what_is_off() {
+        assert_eq!(
+            summary(&read("", 0o644)).as_deref(),
+            Some("set on this machine; turns nothing off (`phux policy`)")
+        );
+        assert_eq!(
+            summary(&read(
+                "allow-remote = false\nmanaged-by = \"Example IT\"\n",
+                0o644
+            ))
+            .as_deref(),
+            Some(
+                "managed by Example IT; turns off remote access, pairing and relaying (`phux policy`)"
+            )
+        );
+        assert_eq!(
+            summary(&read("allow-forwarding = false\n", 0o644)).as_deref(),
+            Some("set on this machine; turns off forwarding (`phux policy`)")
+        );
+        assert_eq!(
+            summary(&read("", 0o666)).as_deref(),
+            Some(
+                "cannot be trusted; turns off remote access, pairing, relaying and forwarding (`phux policy`)"
+            )
+        );
+        let none =
+            MachinePolicy::read_from(std::path::Path::new("/nonexistent/phux/policy.toml"), 0);
+        assert_eq!(summary(&none), None);
+    }
+
+    #[test]
+    fn a_fix_the_policy_refuses_is_named() {
+        let policy = read("allow-remote = false\n", 0o644);
+        assert!(
+            refuses(&policy, "phux pair --enable")
+                .is_some_and(|r| r.starts_with("pairing is turned off"))
+        );
+        assert!(refuses(&policy, "phux upgrade").is_none());
+        assert!(refuses(&read("", 0o644), "phux pair --enable").is_none());
     }
 }

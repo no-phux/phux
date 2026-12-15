@@ -51,6 +51,10 @@ exits 1 and prints the `chown` or `chmod` that fixes it. A key this phux
 doesn't know only warns, so a policy written for a newer phux still
 applies.
 
+`phux status` and `phux doctor` also name who manages the machine and what
+its policy turns off (`machine_policy` in `phux status --json`), and
+`phux doctor` never offers a fix the policy refuses.
+
 ## Web pages
 
 `websocket-origins` names the only browser origins a phux WebSocket
