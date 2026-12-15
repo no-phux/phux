@@ -323,3 +323,40 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
                 .px(s.s4),
         )
 }
+
+/// The terminal as these settings draw it: a few lines at its own text
+/// size and line height, on its own colours, ending in its cursor with the
+/// shape, thickness and corners chosen here. It changes as they do.
+pub(super) fn terminal_preview(desk: &Desk, t: &Tokens) -> El {
+    use phux_client_runtime::publication::{CursorStyle, Rgb};
+    let s = &t.space;
+    let m = desk.metrics();
+    let theme = desk.terminal_theme();
+    let rgb = |[r, g, b]: [u8; 3]| crate::grid::color(Rgb { r, g, b });
+    let (ground, ink) = (rgb(theme.background), rgb(theme.foreground));
+    let face = primary(t).machine().regular().at(m.font_size).lh(m.cell_h);
+    let line = |words: &'static str| {
+        row()
+            .h(m.cell_h)
+            .items_center()
+            .child(text(words).font(face).color(ink))
+    };
+    let shape = (desk.settings.terminal.forced_cursor()).unwrap_or(CursorStyle::Block);
+    let cursor = crate::grid::sample_cursor(&m, shape, rgb(theme.cursor), desk.grid_ink(t));
+    col()
+        .key("settings-terminal-preview")
+        .w_full()
+        .px(s.s4)
+        .child(
+            col()
+                .w_full()
+                .padding(s.s4)
+                .radius(t.radius.md)
+                .continuous_corners()
+                .fill(ground)
+                .label("Terminal preview")
+                .child(line("❯ ls"))
+                .child(line("README.md  src  tests"))
+                .child(line("❯ ").child(cursor)),
+        )
+}

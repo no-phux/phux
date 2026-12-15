@@ -121,3 +121,15 @@ fn the_terminal_keys_parse_and_round_trip() {
     let parsed = crate::loader::parse_client(&round.to_toml(), std::path::Path::new("c.toml"));
     assert_eq!(parsed.expect("parses").rune, round);
 }
+
+#[test]
+fn the_cursor_look_keys_parse() -> Result<(), Box<dyn std::error::Error>> {
+    let text = "[rune]\ncursor-thickness = 2.5\ncursor-rounded = true\ncursor-smooth = true\n";
+    let rune = crate::loader::parse_client(text, std::path::Path::new("config.toml"))?.rune;
+    assert_eq!(rune.cursor_thickness, Some(2.5));
+    assert_eq!(
+        (rune.cursor_rounded, rune.cursor_smooth),
+        (Some(true), Some(true))
+    );
+    Ok(())
+}

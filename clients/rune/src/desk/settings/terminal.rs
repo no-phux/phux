@@ -18,6 +18,11 @@ pub(crate) const CONTRAST_ON: f32 = 3.0;
 /// The line heights Settings steps by.
 const LINE_STEP: f32 = 0.05;
 
+/// The bar and underline thicknesses Settings' Cursor thickness row steps
+/// through, in points; `None` is two of the display's pixels.
+pub(crate) const CURSOR_THICKNESSES: [(Option<f32>, &str); 3] =
+    [(None, "Thin"), (Some(2.0), "Medium"), (Some(3.0), "Thick")];
+
 /// The weights Settings' Font weight row steps through.
 pub(crate) const FONT_WEIGHTS: [(u16, &str); 5] = [
     (300, "Light"),
@@ -29,6 +34,10 @@ pub(crate) const FONT_WEIGHTS: [(u16, &str); 5] = [
 
 /// The terminal's look, as stored.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches in Settings, not states of one machine"
+)]
 pub struct Terminal {
     /// Text's least contrast on its background; 1 is off.
     pub min_contrast: f32,
@@ -36,6 +45,11 @@ pub struct Terminal {
     pub extended_palette: bool,
     pub cursor_style: CursorShape,
     pub cursor_blink: CursorBlink,
+    /// A bar or underline's points, 0.5 to 4; `None` is two pixels.
+    pub cursor_thickness: Option<f32>,
+    pub cursor_rounded: bool,
+    /// The cursor glides where it moves (never under Reduce Motion).
+    pub cursor_smooth: bool,
     /// Line height and cell width; the features are `Settings`' own.
     pub line_height: f32,
     pub cell_width: f32,
@@ -54,6 +68,9 @@ impl Terminal {
             cursor_blink: prefs
                 .get("cursor_blink")
                 .unwrap_or(CursorBlink::Speed(BlinkSpeed::Program)),
+            cursor_thickness: prefs.get("cursor_thickness"),
+            cursor_rounded: prefs.get("cursor_rounded").unwrap_or(false),
+            cursor_smooth: prefs.get("cursor_smooth").unwrap_or(false),
             line_height: prefs
                 .get("line_height")
                 .unwrap_or(grid::DEFAULT_LINE_HEIGHT),
@@ -74,6 +91,9 @@ impl Terminal {
             extended_palette: file.extended_palette.unwrap_or(self.extended_palette),
             cursor_style: file.cursor_style.unwrap_or(self.cursor_style),
             cursor_blink: file.cursor_blink.unwrap_or(self.cursor_blink),
+            cursor_thickness: file.cursor_thickness.or(self.cursor_thickness),
+            cursor_rounded: file.cursor_rounded.unwrap_or(self.cursor_rounded),
+            cursor_smooth: file.cursor_smooth.unwrap_or(self.cursor_smooth),
             line_height: file.line_height.unwrap_or(self.line_height),
             cell_width: file.cell_width.unwrap_or(self.cell_width),
             font_weight: file.font_weight.unwrap_or(self.font_weight),
@@ -89,6 +109,9 @@ impl Terminal {
             line_height: typography.line_height,
             cell_width: typography.cell_width,
             font_weight: typography.weight,
+            cursor_thickness: (self.cursor_thickness)
+                .filter(|points| points.is_finite())
+                .map(|points| points.clamp(0.5, 4.0)),
             ..self
         }
     }
@@ -142,6 +165,9 @@ impl Terminal {
             changed(self.cursor_style != default.cursor_style).map(|()| self.cursor_style);
         table.cursor_blink =
             changed(self.cursor_blink != default.cursor_blink).map(|()| self.cursor_blink);
+        table.cursor_thickness = self.cursor_thickness;
+        table.cursor_rounded = changed(self.cursor_rounded).map(|()| true);
+        table.cursor_smooth = changed(self.cursor_smooth).map(|()| true);
         table.line_height = changed((self.line_height - default.line_height).abs() > 1e-4)
             .map(|()| self.line_height);
         table.cell_width = changed(self.cell_width.abs() > 1e-4).map(|()| self.cell_width);
@@ -159,6 +185,9 @@ impl Default for Terminal {
             extended_palette: true,
             cursor_style: CursorShape::Program,
             cursor_blink: CursorBlink::Speed(BlinkSpeed::Program),
+            cursor_thickness: None,
+            cursor_rounded: false,
+            cursor_smooth: false,
             line_height: grid::DEFAULT_LINE_HEIGHT,
             cell_width: 0.0,
             font_weight: 400,
@@ -210,6 +239,8 @@ impl Desk {
             min_contrast: self.min_contrast(t.increased_contrast),
             cursor_text: theme.and_then(|theme| theme.cursor_text),
             cursor_style: self.settings.terminal.forced_cursor(),
+            cursor_thickness: self.settings.terminal.cursor_thickness,
+            cursor_rounded: self.settings.terminal.cursor_rounded,
         }
     }
 
@@ -295,6 +326,37 @@ impl Desk {
         terminal.cursor_blink = CursorBlink::Speed(next);
         let _ = self.prefs.set("cursor_blink", &terminal.cursor_blink);
         self.restart_blink();
+    }
+
+    pub fn next_cursor_thickness(&mut self) {
+        if self.file_managed(self.file.cursor_thickness.is_some()) {
+            return;
+        }
+        let terminal = &mut self.settings.terminal;
+        let at = (CURSOR_THICKNESSES.iter()).position(|(t, _)| *t == terminal.cursor_thickness);
+        let next = at.map_or(0, |i| (i + 1) % CURSOR_THICKNESSES.len());
+        terminal.cursor_thickness = CURSOR_THICKNESSES[next].0;
+        let _ = self
+            .prefs
+            .set("cursor_thickness", &terminal.cursor_thickness);
+    }
+
+    pub fn toggle_cursor_rounded(&mut self) {
+        if self.file_managed(self.file.cursor_rounded.is_some()) {
+            return;
+        }
+        let terminal = &mut self.settings.terminal;
+        terminal.cursor_rounded = !terminal.cursor_rounded;
+        let _ = self.prefs.set("cursor_rounded", &terminal.cursor_rounded);
+    }
+
+    pub fn toggle_cursor_smooth(&mut self) {
+        if self.file_managed(self.file.cursor_smooth.is_some()) {
+            return;
+        }
+        let terminal = &mut self.settings.terminal;
+        terminal.cursor_smooth = !terminal.cursor_smooth;
+        let _ = self.prefs.set("cursor_smooth", &terminal.cursor_smooth);
     }
 
     /// Step the line height by `steps` of 0.05; the panes refit.

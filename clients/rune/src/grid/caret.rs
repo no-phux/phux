@@ -21,11 +21,16 @@ use rune::{Color, El, el};
 
 use super::{Ink, Metrics, glyphs};
 
-/// The cursor's shape on its row.
-fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
+/// The cursor's shape on its row: a bar or underline `thickness` points
+/// (two pixels when `None`), its corners rounded when `rounded`.
+fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>, ink: Ink) -> El {
     let width = f32::from(cursor.width.max(1)) * m.cell_w;
     let x = f32::from(cursor.col) * m.cell_w;
-    let thin = (2.0 / m.scale).max(1.0 / m.scale);
+    let thin = ink
+        .cursor_thickness
+        .unwrap_or(2.0 / m.scale)
+        .min(width)
+        .min(m.cell_h);
     let shape = match (cursor.solid, cursor.style) {
         (true, _) | (false, CursorStyle::Block) => el()
             .absolute(x, 0.0)
@@ -44,7 +49,45 @@ fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
             .size(width, m.cell_h)
             .border(1.0 / m.scale, cursor.color),
     };
+    // A bar or underline comes out a pill; a block rounds a quarter of
+    // its short side, keeping its shape.
+    let radius = match (cursor.solid, cursor.style) {
+        (false, CursorStyle::Bar | CursorStyle::Underline) => thin / 2.0,
+        _ => width.min(m.cell_h) / 4.0,
+    };
+    let shape = if ink.cursor_rounded {
+        shape.radius(radius)
+    } else {
+        shape
+    };
     shape.key("cursor")
+}
+
+/// The spring a smooth cursor (`[rune] cursor-smooth`) glides to its
+/// next cell on: the press spring's, quick and without a bounce. `None`
+/// when it is off or under Reduce Motion: the cursor jumps.
+pub(crate) const fn glide(on: bool, t: &crate::ui::Tokens) -> Option<rune::Spring> {
+    if on && !t.motion.reduced {
+        Some(t.motion.press.enter)
+    } else {
+        None
+    }
+}
+
+/// A cursor of `style` in `color` filling one cell box, as a pane would
+/// draw it with `ink`'s thickness and corners: Settings' live sample.
+pub(crate) fn sample_cursor(m: &Metrics, style: CursorStyle, color: Color, ink: Ink) -> El {
+    let cursor = CursorPaint {
+        row: 0,
+        col: 0,
+        width: 1,
+        style,
+        color,
+        solid: false,
+    };
+    el().size(m.cell_w, m.cell_h)
+        .a11y_hidden()
+        .child(cursor_shape(m, &cursor, ink).key("sample-cursor"))
 }
 
 /// The blink phase `frame`'s grid draws in: `blink_on`'s when a cell
@@ -80,13 +123,15 @@ const fn fades(frame: &GridFrame) -> bool {
 }
 
 /// `frame`'s cursor over its grid, a blinking one at `glow`'s opacity, or
-/// `None` when it is hidden.
+/// `None` when it is hidden. With `glide`, it moves to a new cell on that
+/// curve instead of jumping there.
 pub(crate) fn caret(
     frame: &GridFrame,
     focused: bool,
     m: &Metrics,
     ink: Ink,
     glow: Binding<f32>,
+    glide: Option<rune::Spring>,
 ) -> Option<El> {
     let theme = ink.theme();
     let shown = Visibility {
@@ -102,11 +147,15 @@ pub(crate) fn caret(
         .size(f32::from(frame.cols) * m.cell_w, m.cell_h)
         .inert()
         .a11y_hidden()
+        .transition(rune::Transition::none());
+    let shape = cursor_shape(m, &cursor, ink);
+    let row = match glide {
+        // It glides between cells, row and column alike.
+        Some(spring) => row.frame_motion(spring).child(shape.frame_motion(spring)),
         // It jumps with the cursor and comes and goes with it, as the
         // grid's rows do; only the blink fades.
-        .instant_changes()
-        .transition(rune::Transition::none())
-        .child(cursor_shape(m, &cursor));
+        None => row.instant_changes().child(shape),
+    };
     let row = if fades(frame) {
         row.live_opacity(glow)
     } else {

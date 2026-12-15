@@ -44,6 +44,9 @@ pub(crate) trait Voice {
     fn host(self, name: &str) -> Self;
     /// The role with tabular figures, for numbers that change in place.
     fn figures(self) -> Self;
+    /// The role at `size` points: a sample of a pane's own text, which
+    /// follows the terminal's text size rather than the interface's.
+    fn at(self, size: f32) -> Self;
 }
 
 thread_local! {
@@ -99,6 +102,10 @@ impl Voice for TextStyle {
 
     fn machine(self) -> Self {
         self.family(MONO)
+    }
+
+    fn at(self, size: f32) -> Self {
+        Self { size, ..self }
     }
 
     fn host(self, name: &str) -> Self {

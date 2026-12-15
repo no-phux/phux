@@ -303,6 +303,8 @@ impl Desk {
 
 #[cfg(test)]
 mod blink_tests;
+#[cfg(test)]
+mod caret_look_tests;
 pub(crate) mod coalesce;
 
 #[cfg(test)]

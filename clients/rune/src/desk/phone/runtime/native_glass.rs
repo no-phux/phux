@@ -324,3 +324,43 @@ fn a_toast_is_native_glass_that_opens_into_its_full_card_on_a_tap() {
     settle_ticks(&mut rt);
     assert!(!rt.state.settings.notifications);
 }
+
+/// Terminal settings show the terminal as they draw it, and the sample
+/// follows each change: the line height, and the cursor's shape,
+/// thickness and corners.
+#[test]
+fn terminal_settings_preview_the_line_height_and_cursor_live() {
+    let (_client, mut rt) = native();
+    rt.update(|d, tx| {
+        d.toggle_settings();
+        d.settings_category(crate::desk::SettingsCategory::Terminal);
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    let tall = |rt: &Runtime<Desk>| element(rt, "settings-terminal-preview").rect[3];
+    let before = (tall(&rt), element(&rt, "sample-cursor").rect);
+    rt.update(|d, tx| {
+        d.set_line_height(2.0);
+        d.next_cursor_style();
+        d.next_cursor_style();
+        d.next_cursor_thickness();
+        d.next_cursor_thickness();
+        d.toggle_cursor_rounded();
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    assert!(
+        tall(&rt) > before.0 + 10.0,
+        "taller lines: {} vs {}",
+        tall(&rt),
+        before.0
+    );
+    let bar = element(&rt, "sample-cursor");
+    assert!(
+        (bar.rect[2] - 3.0).abs() < 1e-3,
+        "a thick bar: {:?} from {:?}",
+        bar.rect,
+        before.1
+    );
+    assert!(bar.radius > 1.0, "rounded");
+}

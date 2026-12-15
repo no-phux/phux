@@ -67,7 +67,7 @@ pub(crate) use category::Category;
 pub(super) use file::load_file;
 pub(crate) use keyboard::KeyboardUi;
 pub(crate) use login::{can_change as login_can_change, detail as login_detail};
-pub(crate) use terminal::{FONT_WEIGHTS, Terminal, display_p3_at_launch};
+pub(crate) use terminal::{CURSOR_THICKNESSES, FONT_WEIGHTS, Terminal, display_p3_at_launch};
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {

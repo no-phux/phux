@@ -100,7 +100,9 @@ pub(crate) use palette::CONTEXT_MENU;
 pub(crate) use palette::{MenuBar, MenuEntry, MenuFor, MenuRow, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
-pub(crate) use settings::{FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch};
+pub(crate) use settings::{
+    CURSOR_THICKNESSES, FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch,
+};
 pub(crate) use settings::{login_can_change, login_detail};
 pub(crate) use tabs::{RENAME_TAB_HINT, Renaming, Tab, UNDO_CLOSE_SECS};
 
