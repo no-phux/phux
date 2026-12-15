@@ -168,20 +168,19 @@ fn screen_state_with_scrollback_windows_history() {
 }
 
 #[test]
-fn history_preserves_blank_batch_tails_and_space_based_clusters() {
+fn history_preserves_blank_batch_tails_and_space_based_clusters() -> Result<(), SynthesisError> {
     let mut t = fresh(20, 2);
-    t.set_scrollback_max_lines(Some(500)).expect("history");
+    t.set_scrollback_max_lines(Some(500))?;
     let mut rows = vec![""; 132];
     rows[0] = "older";
     rows[1] = "  \u{200d}界";
     rows[129] = "e\u{301} end";
     t.vt_write(format!("{}\r\nlive\r\nend", rows.join("\r\n")).as_bytes());
-    let state = SnapshotSynthesizer::new()
-        .expect("synth")
-        .screen_state_with_scrollback(&t, 1, Some(131), false)
-        .expect("projection");
+    let state =
+        SnapshotSynthesizer::new()?.screen_state_with_scrollback(&t, 1, Some(131), false)?;
     assert_eq!(state.scrollback, rows[1..]);
     assert!(state.truncated);
+    Ok(())
 }
 
 /// A long line soft-wraps; unwrapping joins it back into the written

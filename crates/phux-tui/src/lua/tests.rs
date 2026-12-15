@@ -79,11 +79,11 @@ fn a_bad_mode_and_conflicting_sequence_leave_newer_and_unrelated_keys_working() 
 }
 
 #[test]
-fn config_unbinds_only_the_named_table_even_with_lua_aliases() {
+fn lua_aliases_respect_table_scoped_unbinds() -> Result<(), phux_config::ConfigError> {
     let mut kb = phux_config::parse_with_defaults(
         "[keybindings.prefix-table]\n'C-M-8'='none'\n[keybindings.global]\n'M-C-9'='none'\n[keybindings.modes.pick]\n'M-C-8'='none'",
         Path::new("config.toml"),
-    ).unwrap().keybindings;
+    )?.keybindings;
     let file = loaded(
         r#"
         rex.mode("pick")
@@ -99,6 +99,7 @@ fn config_unbinds_only_the_named_table_even_with_lua_aliases() {
     assert!(!kb.global.contains_key("C-M-9"));
     assert!(!kb.modes["pick"].contains_key("C-M-8"));
     assert!(kb.modes["pick"].contains_key("C-M-9"));
+    Ok(())
 }
 
 #[test]
