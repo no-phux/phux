@@ -261,7 +261,7 @@ mod tests {
             ("PHUX_WS_TLS_CERT".into(), "certificate".into()),
             ("PHUX_WS_TLS_KEY".into(), "key".into()),
             ("PHUX_SOCKET".into(), "delegated".into()),
-            ("OSC7577_TOKEN".into(), "leaked-by-a-rex-pane".into()),
+            ("OSC7577_TOKEN".into(), "leaked-by-an-outer-pane".into()),
         ]);
         worker_env(&mut command, &env);
         let output = command.output().unwrap();
