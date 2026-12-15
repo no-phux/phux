@@ -10,7 +10,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-#[derive(PartialEq, Eq)]
 struct Binding {
     path: Option<PathBuf>,
     socket: Option<PathBuf>,
@@ -18,22 +17,14 @@ struct Binding {
     generation: u64,
 }
 
+#[derive(Default)]
 pub(crate) struct Owner {
     binding: Option<Binding>,
     worker: Option<Worker>,
     alive: Arc<AtomicBool>,
     notify: Arc<tokio::sync::Notify>,
 }
-impl Default for Owner {
-    fn default() -> Self {
-        Self {
-            binding: None,
-            worker: None,
-            alive: Arc::new(AtomicBool::new(false)),
-            notify: Arc::new(tokio::sync::Notify::new()),
-        }
-    }
-}
+
 impl Owner {
     pub(crate) fn ensure(
         &mut self,
@@ -42,18 +33,30 @@ impl Owner {
         server: Option<&[u8]>,
         generation: u64,
     ) -> bool {
-        let binding = Binding {
+        // Every attach step checks the route, even when Lua is disabled.
+        if let Some(binding) = &self.binding
+            && binding.generation == generation
+            && binding.path.as_deref() == path
+            && binding.socket.as_deref() == socket
+            && binding.server.as_deref() == server
+            && (self.worker.is_some() || path.is_none())
+        {
+            return false;
+        }
+        self.retire();
+        self.binding = Some(Binding {
             path: path.map(Path::to_path_buf),
             socket: socket.map(Path::to_path_buf),
             server: server.map(<[u8]>::to_vec),
             generation,
-        };
-        if self.binding.as_ref() == Some(&binding) && (self.worker.is_some() || path.is_none()) {
-            return false;
+        });
+        if let Some(path) = path {
+            self.start(path, socket, server);
         }
-        self.retire();
-        self.binding = Some(binding);
-        let Some(path) = path else { return true };
+        true
+    }
+
+    fn start(&mut self, path: &Path, socket: Option<&Path>, server: Option<&[u8]>) {
         self.alive = Arc::new(AtomicBool::new(true));
         let alive = self.alive.clone();
         let socket = socket.map(Path::to_path_buf);
@@ -76,7 +79,6 @@ impl Owner {
             self.alive.store(false, Ordering::Release);
         }
         self.worker = Some(worker);
-        true
     }
     pub(crate) fn current(&self, generation: u64) -> bool {
         self.alive.load(Ordering::Acquire)
