@@ -47,12 +47,66 @@ fn phux_cmd_disables_the_release_check() {
 
 #[test]
 fn server_spawn_keeps_the_release_check_off_after_env_clear() {
-    let (cmd, socket, _xdg, _home) = ServerSpawn::new("notice").env_clear().into_command(|cmd| {
-        cmd.env_clear();
-        cmd.env("PATH", "/usr/bin:/bin");
-    });
-    let _ = std::fs::remove_file(&socket);
+    let socket = std::path::Path::new("unused.sock");
+    let (cmd, _xdg, _home) = ServerSpawn::new("notice")
+        .env_clear()
+        .into_command(socket, |cmd| {
+            cmd.env_clear();
+            cmd.env("PATH", "/usr/bin:/bin");
+        });
     assert_release_check_off(&cmd);
+}
+
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`"]
+fn server_guard_removes_its_private_socket_and_lock() {
+    let server = ServerSpawn::new("lock-cleanup").start();
+    let dir = server
+        .socket
+        .parent()
+        .expect("socket directory")
+        .to_path_buf();
+    assert!(phux_config::socket::server_lock_path(&server.socket).is_file());
+    drop(server);
+    assert!(!dir.exists());
+}
+
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`"]
+fn resync_logging_is_opt_in_and_reloads_in_place() {
+    let home = tempfile::tempdir().expect("log directory");
+    let log = home.path().join("stderr");
+    let server = ServerSpawn::new("resync-logs")
+        .isolated_home()
+        .start_with(|cmd| {
+            cmd.env_remove("RUST_LOG");
+            cmd.stderr(std::fs::File::create(&log).expect("server stderr"));
+        });
+    let pid = server.pid();
+    let changes = || {
+        std::fs::read_to_string(&log)
+            .expect("read stderr")
+            .matches("terminal resync logging changed")
+            .count()
+    };
+    assert_eq!(changes(), 0);
+    for (setting, count) in [("on", 1), ("off", 2)] {
+        let mut edit = phux_cmd(crate::runner::phux_bin());
+        edit.envs(server.isolated_home().env()).args([
+            "config",
+            "labs",
+            "set",
+            "resync-logs",
+            setting,
+        ]);
+        crate::common::Out::of(&mut edit).ok();
+        server.success(&["config", "reload"]);
+        assert!(crate::common::eventually(
+            std::time::Duration::from_secs(10),
+            || changes() == count
+        ));
+        assert_eq!(server.json(&["status", "--json"])["pid"], pid);
+    }
 }
 
 fn assert_release_check_off(cmd: &std::process::Command) {

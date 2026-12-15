@@ -77,7 +77,7 @@ pub(crate) fn page() -> Page {
          ├── server.log.1..4     # older generations, rotated while live\n\
          ├── server-starts.log   # one line per server start (crash-loop check)\n\
          ├── audit/              # signed audit log, its rotations, and its key (0700)\n\
-         ├── client-<pid>.log    # per-pid interactive-client log\n\
+         ├── client-<pid>.log    # opt-in interactive-client log\n\
          ├── onboarding.json     # versioned first-use journey progress\n\
          ├── onboarding.lock     # serializes first-use moment delivery\n\
          ├── plugin-runs.jsonl   # recent plugin action/hook/startup runs (phux plugin log)\n\
@@ -132,10 +132,13 @@ pub(crate) fn page() -> Page {
            crash-loop, and compares the newest version against the \
            running binary's to detect an upgrade the server has not \
            picked up.\n\
-         - `client-<pid>.log` is where an interactive client writes its \
-           trace — the TUI owns the alt screen, so the client never \
-           logs to stderr. `PHUX_LOG` redirects it. Log files are \
-           created mode `0600`.\n\
+         - Interactive clients write no log by default. `RUST_LOG=phux=debug phux attach` \
+           creates `client-<pid>.log`; `PHUX_LOG` selects an explicit path instead. \
+           Client logs are mode `0600`, never stderr.\n\
+         - Routine full-queue terminal resyncs stay at debug level. To see them \
+           in the server log, run `phux config labs set resync-logs on` then \
+           `phux config reload`. Repeat with `off` to quiet them without a restart. \
+           Dropped broadcasts and unanswered resyncs still warn.\n\
          - `onboarding.json` records only the versioned first-use journey \
            stage. `onboarding.lock` serializes delivery within that profile. \
            State is best-effort: missing state starts the guidance, while \

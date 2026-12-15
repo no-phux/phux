@@ -62,13 +62,13 @@ mod ambient;
 pub use ambient::*;
 
 mod server_guard;
-#[allow(unused_imports, reason = "not every suite spawns a ServerGuard")]
-pub use server_guard::ServerGuard;
 #[allow(
     unused_imports,
     reason = "only the service suite tests the shared spawn contract"
 )]
 pub use server_guard::ServerSpawn;
+#[allow(unused_imports, reason = "not every suite spawns a ServerGuard")]
+pub use server_guard::{ServerGuard, socket_dir};
 
 mod pty;
 #[allow(

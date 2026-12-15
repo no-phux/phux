@@ -126,6 +126,7 @@ fn prepare_process(
 /// behind a normal banner is worse than refusing to start.
 fn load_config() -> Result<phux_config::Config, ExitCode> {
     crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
+        .inspect(phux_server::telemetry::configure_resync_logs)
 }
 
 fn load_config_once() -> Result<phux_config::Config, ExitCode> {
@@ -401,7 +402,10 @@ fn with_config_reload(
     // the links when enrollment adds the first satellite,
     // without restarting panes.
     let server = server.hub_reload(phux_server::SatelliteSource::new(|| {
+        // This is the first synchronous config read on every reload, even
+        // without satellites. Reuse it; a failed read preserves the switch.
         config_loader::load()
+            .inspect(phux_server::telemetry::configure_resync_logs)
             .map(|config| config.satellites)
             .map_err(|err| err.to_string())
     }));

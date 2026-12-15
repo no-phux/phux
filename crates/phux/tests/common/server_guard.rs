@@ -17,21 +17,27 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{POLL, SERVER_DEADLINE, SERVER_IDLE_LIMIT_SECS, ServerProcess};
 
-/// Monotonic counter so two suites in one process never collide on a path.
-static SOCKET_COUNTER: AtomicU32 = AtomicU32::new(0);
+/// Keep the path short even with Darwin's long `TMPDIR` and 104-byte `sun_path`.
+/// The server deliberately leaves a lock next to its socket. Own the whole
+/// directory until the child is reaped, not just the socket pathname.
+pub fn socket_dir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .expect("private socket directory")
+}
 
 /// A running `phux server` child on a private UDS, killed and unlinked on drop.
-///
-/// Socket paths live at the root of `/tmp` so macOS's 104-byte `sun_path`
-/// cap is never in play even when tests run from a deep worktree. The path is
-/// prefix-, pid-, and counter-qualified, and unlinked by [`ServerProcess`].
 pub struct ServerGuard {
     process: ServerProcess,
+    // Fields drop in order: reap the process before removing its lock.
+    _socket_dir: tempfile::TempDir,
     pub socket: PathBuf,
     /// The server's private `XDG_STATE_HOME` and `XDG_CONFIG_HOME`, which
     /// [`Self::cmd`] and [`Self::cmd_global`] reuse so a client verb sees the
@@ -336,11 +342,14 @@ impl ServerSpawn {
     /// `Command` (isolation tables, extra flags).
     #[must_use]
     pub fn start_with(self, configure: impl FnOnce(&mut Command)) -> ServerGuard {
-        let (mut cmd, socket, xdg, home) = self.into_command(configure);
+        let socket_dir = socket_dir();
+        let socket = socket_dir.path().join("phux.sock");
+        let (mut cmd, xdg, home) = self.into_command(&socket, configure);
         let child = cmd.spawn().expect("spawn phux server");
         let spawned_at = Instant::now();
         let guard = ServerGuard {
             process: ServerProcess::from_child(child, socket.clone()),
+            _socket_dir: socket_dir,
             socket,
             xdg,
             spawned_at,
@@ -354,14 +363,9 @@ impl ServerSpawn {
     /// exists. The release-check opt-out is applied after `configure`.
     pub fn into_command(
         self,
+        socket: &Path,
         configure: impl FnOnce(&mut Command),
-    ) -> (
-        Command,
-        PathBuf,
-        super::ambient::XdgDirs,
-        Option<IsolatedHome>,
-    ) {
-        let socket = unique_socket(&self.prefix);
+    ) -> (Command, super::ambient::XdgDirs, Option<IsolatedHome>) {
         let mut xdg = self.home.as_ref().map_or_else(
             || super::ambient::XdgDirs::fresh(&self.prefix),
             IsolatedHome::xdg,
@@ -383,7 +387,7 @@ impl ServerSpawn {
             }
         }
         cmd.args(["server", "--session", &self.session, "--socket"])
-            .arg(&socket);
+            .arg(socket);
         if let Some(seed) = &self.seed_command {
             cmd.arg("--seed-command").arg(seed);
         }
@@ -395,18 +399,8 @@ impl ServerSpawn {
         // After configure: `env_clear` on the builder or in the closure must
         // not reopen the release check for this process or a client it spawns.
         super::ambient::disable_update_check(&mut cmd);
-        (cmd, socket, xdg, self.home)
+        (cmd, xdg, self.home)
     }
-}
-
-fn unique_socket(prefix: &str) -> PathBuf {
-    let n = SOCKET_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let socket = PathBuf::from(format!(
-        "/tmp/phux-{prefix}-{}-{n}.sock",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&socket);
-    socket
 }
 
 fn wait_for_socket(socket: &std::path::Path) {

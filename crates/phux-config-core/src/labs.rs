@@ -71,6 +71,9 @@ pub const PLUGIN_UI: &str = "plugin-ui";
 /// `[labs] bypane-companion`: Rune phone navigation between bypane and its launch pane.
 pub const BYPANE_COMPANION: &str = "bypane-companion";
 
+/// `[labs] resync-logs`: log routine terminal backpressure recovery.
+pub const RESYNC_LOGS: &str = "resync-logs";
+
 /// Every lab, in display order.
 pub const LABS: &[Lab] = &[
     Lab {
@@ -105,6 +108,14 @@ pub const LABS: &[Lab] = &[
         detail: "On a phone, adds a shortcut between bypane and the pane that opened \
                  it. Needs a bypane version that knows phux. Off by default.",
         scope: LabScope::Client,
+        default: Some(false),
+    },
+    Lab {
+        id: RESYNC_LOGS,
+        title: "Terminal resync logs",
+        detail: "Log each full terminal output queue that triggers a resync. Off by default; \
+                 failed recoveries still warn. Apply with phux config reload.",
+        scope: LabScope::Server,
         default: Some(false),
     },
 ];

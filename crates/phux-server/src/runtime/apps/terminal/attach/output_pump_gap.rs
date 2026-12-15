@@ -41,7 +41,14 @@ impl OutputPumpContext {
                 self.lag_label,
             );
             return ControlFlow::Continue(());
-        } else if matches!(cause, GapCause::Stale(_)) {
+        }
+        self.log_gap(cause);
+        crate::perf::PUMP_GAP_RESYNC.incr();
+        self.send_gap_resync(generation).await
+    }
+
+    fn log_gap(&self, cause: GapCause) {
+        if matches!(cause, GapCause::Stale(_)) {
             // A slow link goes stale every cycle by design; `pump.lagged`
             // counts it.
             debug!(
@@ -49,6 +56,16 @@ impl OutputPumpContext {
                 terminal_id = ?self.wire_terminal_id,
                 %cause,
                 "{} fell behind; skipping to a fresh checkpoint",
+                self.lag_label,
+            );
+        } else if matches!(cause, GapCause::Backpressure)
+            && !crate::telemetry::resync_logs_enabled()
+        {
+            debug!(
+                target: LOG_TARGET,
+                terminal_id = ?self.wire_terminal_id,
+                %cause,
+                "{} lagged; requesting in-band resync",
                 self.lag_label,
             );
         } else {
@@ -59,8 +76,6 @@ impl OutputPumpContext {
                 self.lag_label,
             );
         }
-        crate::perf::PUMP_GAP_RESYNC.incr();
-        self.send_gap_resync(generation).await
     }
 
     /// Ask the actor for this pump's resync. A gone actor ends the pump

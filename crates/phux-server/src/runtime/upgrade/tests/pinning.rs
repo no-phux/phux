@@ -10,17 +10,19 @@ use super::support::*;
 #[test]
 fn upgrade_execs_the_installed_path_only_while_it_matches_the_snapshot() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("phux");
-    install("/usr/bin/true", &path);
+    let path = write_stub_phux(dir.path(), "#!/bin/sh\nexit 0\n");
     let pinned = PinnedExecutable::open(&path).unwrap();
     assert_ne!(pinned.path, pinned.source_path);
     assert_eq!(pinned.exec_path().unwrap(), pinned.source_path.as_path());
 
-    let replacement = dir.path().join("replacement");
-    install("/usr/bin/false", &replacement);
+    // Swapping copied system binaries can trigger macOS code-signing kills
+    // and crash reports. Require evidence that our replacement actually ran.
+    let staging = tempfile::tempdir_in(dir.path()).unwrap();
+    let replacement = write_stub_phux(staging.path(), "#!/bin/sh\necho swapped >&2\nexit 1\n");
     std::fs::rename(&replacement, &path).unwrap();
     validate_binary(&pinned.path).expect("the pinned image remains the validated one");
-    assert!(validate_binary(&path).is_err());
+    let error = validate_binary(&path).expect_err("the replacement rejects the probe");
+    assert!(error.to_string().contains("swapped"), "{error}");
     assert!(
         pinned.exec_path().is_err(),
         "a swapped install path must abort rather than re-exec the tempfile"

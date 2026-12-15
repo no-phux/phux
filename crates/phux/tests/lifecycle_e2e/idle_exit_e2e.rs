@@ -9,7 +9,6 @@ use crate::common;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 const SESSION: &str = "work";
@@ -39,9 +38,6 @@ const HEARTBEAT_TICK: &str = "0.2";
 /// How long to watch the heartbeat after the server is gone: many ticks, so
 /// "unchanged" is a strong statement.
 const HEARTBEAT_SETTLE: Duration = Duration::from_secs(2);
-
-/// Monotonic counter so concurrent tests never collide on a socket path.
-static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 /// A [`common::ServerGuard`] whose seed pane ticks a heartbeat file in a
 /// scratch dir; `Drop` still kills it so a failed assertion cannot leak a
@@ -178,13 +174,8 @@ impl AutoSpawned {
     /// Trigger an auto-spawn with `phux new`, optionally setting the
     /// environment variable that gives the daemon an idle limit.
     fn start(idle_secs: Option<u64>) -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let socket = PathBuf::from(format!(
-            "/tmp/phux-idle-auto-{}-{n}.sock",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&socket);
-        let dir = tempfile::tempdir().expect("create temp dir");
+        let dir = common::socket_dir();
+        let socket = dir.path().join("phux.sock");
 
         // `--json` because a bare `phux new` attaches, and attaching refuses
         // without a tty on both ends. The document is unread here; what

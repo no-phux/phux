@@ -63,7 +63,7 @@ pub(crate) fn run_logs(
         };
         let missing = format!(
             "logs: no client log at {} yet.\n\
-             An interactive client (naked `phux`, `phux attach`) writes one per pid;\n\
+             Start a client with `RUST_LOG=phux=debug phux attach` to record one;\n\
              bare `phux logs` lists the ones that exist.",
             log.display()
         );
@@ -115,7 +115,7 @@ fn client_log_target(dir: &Path, pid: Option<u32>) -> Result<PathBuf, String> {
         .ok_or_else(|| {
             format!(
                 "logs: no client logs in {} yet.\n\
-             An interactive client (naked `phux`, `phux attach`) writes one per pid.",
+             Start a client with `RUST_LOG=phux=debug phux attach` to record one.",
                 dir.display()
             )
         })
@@ -241,7 +241,7 @@ fn render_human(inventory: &Inventory) -> String {
     if inventory.clients.is_empty() {
         let _ = writeln!(
             out,
-            "  none yet (an interactive client writes client-<pid>.log in the state dir)"
+            "  none yet (opt in with RUST_LOG=phux=debug phux attach)"
         );
     } else {
         for facts in inventory.clients.iter().take(SHOWN_CLIENT_LOGS) {

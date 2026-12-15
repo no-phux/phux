@@ -4,7 +4,7 @@
 //!   protocol/PTY bytes), plus a non-blocking tee to `PHUX_LOG` when set.
 //!   The returned [`WorkerGuard`] must live for the process.
 //! * [`init_client`]: TUI. Never stderr (the alt screen owns it); a file
-//!   at `PHUX_LOG` or a per-pid default, written synchronously
+//!   only on request (`PHUX_LOG` or `RUST_LOG`), written synchronously
 //!   (`std::process::exit` would lose a buffered tail).
 //!
 //! `RUST_LOG` filters (default `phux=info,quictun=info,warn`); `PHUX_LOG_FORMAT` picks
@@ -13,6 +13,7 @@
 //! the server runs ([`run_log_rotation_task`]).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use phux_config::instance::server_log_path;
 use phux_plugin::startup_log::generation_path;
@@ -26,10 +27,12 @@ use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{EnvFilter, fmt};
 
-/// Default filters, `RUST_LOG` unset; stderr has no dialing. `quictun` is
+mod client;
+pub use client::init_client;
+
+/// Default filter, `RUST_LOG` unset; stderr has no dialing. `quictun` is
 /// the relay `phux relay run` serves: its tunnels and bridged consumers are
 /// the relay's whole story.
-const DEFAULT_FILTER: &str = "phux=info,quictun=info,warn";
 const STDERR_FILTER: &str = "phux=info,quictun=info,phux_client_runtime=warn,warn";
 
 /// Explicit log file path: a server tee, or the client's file instead of
@@ -38,6 +41,22 @@ const ENV_LOG_PATH: &str = "PHUX_LOG";
 
 /// Log format: `text` (default) or `json`.
 const ENV_LOG_FORMAT: &str = "PHUX_LOG_FORMAT";
+
+// Like the tracing subscriber, this switch belongs to the server process.
+// Existing pumps see reloads without watching or reading the config file.
+static RESYNC_LOGS: AtomicBool = AtomicBool::new(false);
+
+/// Apply the server's routine backpressure logging choice at start and reload.
+pub fn configure_resync_logs(config: &phux_config::Config) {
+    let enabled = config.labs.enabled(phux_config::labs::RESYNC_LOGS);
+    if RESYNC_LOGS.swap(enabled, Ordering::Relaxed) != enabled {
+        tracing::info!(enabled, "terminal resync logging changed");
+    }
+}
+
+pub(crate) fn resync_logs_enabled() -> bool {
+    RESYNC_LOGS.load(Ordering::Relaxed)
+}
 
 /// Output encoding for a fmt layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +78,7 @@ impl LogFormat {
     }
 }
 
-/// Build the env filter from `RUST_LOG`, falling back to [`DEFAULT_FILTER`].
+/// Build the env filter from `RUST_LOG`, falling back to the supplied default.
 fn env_filter(default: &str) -> EnvFilter {
     EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default))
 }
@@ -243,32 +262,6 @@ pub fn init_with_level(
         .try_init()?;
 
     Ok(guard)
-}
-
-/// Install the subscriber for a client/TUI process, before raw mode.
-///
-/// File only (`PHUX_LOG` or [`default_client_log_path`]); honors the same
-/// format and filter as [`init`]. The client's own panic hook logs before
-/// restoring the terminal.
-///
-/// # Errors
-///
-/// A subscriber is already installed, or the log file cannot be opened.
-pub fn init_client() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let format = LogFormat::from_env();
-    let path = std::env::var_os(ENV_LOG_PATH)
-        .filter(|v| !v.is_empty())
-        .map_or_else(default_client_log_path, PathBuf::from);
-
-    // Synchronous writer: `std::process::exit` skips guard flushes.
-    let file_layer = fmt_layer(format, appender(&path)?, false);
-
-    tracing_subscriber::registry()
-        .with(env_filter(DEFAULT_FILTER))
-        .with(file_layer)
-        .try_init()?;
-
-    Ok(())
 }
 
 /// Whether the server panic hook is installed (re-install would chain).
