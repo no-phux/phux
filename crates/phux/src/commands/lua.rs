@@ -105,7 +105,7 @@ fn config_file(flag: Option<PathBuf>, invoked: Option<&str>) -> Result<PathBuf, 
     })
 }
 
-fn inspect(config: Option<PathBuf>, json: bool, list: Option<fn(&Loaded, bool)>) -> ExitCode {
+fn inspect(config: Option<PathBuf>, json: bool, list: Option<fn(Loaded, bool)>) -> ExitCode {
     let path = match config_file(config, None) {
         Ok(path) => path,
         Err(e) => {
@@ -117,7 +117,7 @@ fn inspect(config: Option<PathBuf>, json: bool, list: Option<fn(&Loaded, bool)>)
     let ok = loaded.error.is_none() && !loaded.diagnostics.iter().any(|d| d.level == Level::Error);
     match list {
         None => check(&loaded, json, ok),
-        Some(show) if ok => show(&loaded, json),
+        Some(show) if ok => show(loaded, json),
         Some(_) => report_errors(&loaded),
     }
     if ok {
@@ -163,10 +163,10 @@ fn check(loaded: &Loaded, json: bool, ok: bool) {
     }
 }
 
-fn actions(loaded: &Loaded, json: bool) {
-    let actions = &loaded.actions;
+fn actions(loaded: Loaded, json: bool) {
     if json {
-        let doc: Vec<Value> = actions
+        let doc: Value = loaded
+            .actions
             .iter()
             .map(|a| {
                 json!({
@@ -179,13 +179,13 @@ fn actions(loaded: &Loaded, json: bool) {
                 })
             })
             .collect();
-        outln!("{:#}", Value::Array(doc));
+        outln!("{doc:#}");
         return;
     }
     let mut table = Table::new(&["NAME", "TITLE", "ARGS"]);
-    for a in actions {
+    for a in loaded.actions {
         let args = a.args.as_ref().map_or_default(phux_lua::args::describe);
-        table.row([a.name.clone(), a.title.clone(), args]);
+        table.row([a.name, a.title, args]);
     }
     if table.is_empty() {
         table.line("No Lua actions. Define one with rex.action.");
@@ -225,9 +225,9 @@ fn config_location(path: &str, source: &str) -> Option<String> {
     local.then(|| format!("{path}:{line}"))
 }
 
-fn keymap(loaded: &Loaded, json: bool) {
+fn keymap(loaded: Loaded, json: bool) {
     // Match the order in which the client tries a key's bindings.
-    let bindings = loaded.bindings.iter().rev();
+    let bindings = loaded.bindings.into_iter().rev();
     if json {
         let rows: Value = bindings
             .map(|b| {
@@ -248,8 +248,8 @@ fn keymap(loaded: &Loaded, json: bool) {
         table.row([
             b.key.to_string(),
             b.key.to_phux(),
-            b.action.as_deref().unwrap_or("(function)").to_owned(),
-            b.source.clone().unwrap_or_default(),
+            b.action.unwrap_or_else(|| "(function)".to_owned()),
+            b.source.unwrap_or_default(),
         ]);
     }
     if table.is_empty() {
@@ -257,11 +257,11 @@ fn keymap(loaded: &Loaded, json: bool) {
     }
     table.print();
     let mut modes = Table::new(&["MODE", "EXCLUSIVE", "SOURCE"]);
-    for mode in &loaded.modes {
+    for mode in loaded.modes {
         modes.row([
-            mode.name.clone(),
+            mode.name,
             mode.exclusive.to_string(),
-            mode.source.clone().unwrap_or_default(),
+            mode.source.unwrap_or_default(),
         ]);
     }
     modes.print();
