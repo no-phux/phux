@@ -55,6 +55,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
                     .min_h(0.0)
                     .child(card(desk, session, p)),
             ))
+            .children(tabs(desk, p))
             .child(pager(desk, session, index, count, p)),
         None => col()
             .w_full()
@@ -183,6 +184,61 @@ fn card(desk: &Desk, session: &SessionDescriptor, p: &Look) -> El {
         .child(card)
         .child(caption);
     motion::turn(page_el, p)
+}
+
+/// The tabs of the session you are in, every one by name, when it has
+/// more than one: the card shows the tab on screen, a tap here opens
+/// another.
+fn tabs(desk: &Desk, p: &Look) -> Option<El> {
+    let list = &desk.connection.tabs.list;
+    if list.len() < 2 || !desk.switcher_on_current() {
+        return None;
+    }
+    let s = &p.space;
+    let r = &p.roles;
+    let resources = desk.addressable();
+    let all = resources.iter().map(|r| (&r.id, r)).collect();
+    let count = list.len();
+    let chips = list.iter().enumerate().map(|(index, tab)| {
+        let name = crate::ui::tabs::navigation_label(desk, tab, &all);
+        let (ink, font) = if tab.active {
+            (r.text.text, p.phone.caption.semibold())
+        } else {
+            (r.text.dim, p.phone.caption.medium())
+        };
+        let chip = row()
+            .h(s.s6)
+            .max_w(crate::ui::tokens::layout::PHONE.tab_max_w)
+            .px(s.s3)
+            .radius(p.radius.full)
+            .items_center()
+            .child(text(name.clone()).font(font).color(ink.paint()).truncate());
+        let chip = if tab.active { surface(chip, p) } else { chip };
+        let label = format!("{name}, tab {} of {count}", index + 1);
+        let pill = el()
+            .key(format!("phone-switcher-tab-{index}"))
+            .h(s.touch_min)
+            .min_w(s.touch_min)
+            .center()
+            .role("tab")
+            .label(label)
+            .on_press(move |d: &mut Desk| {
+                d.select_tab(index);
+                d.close_phone_navigation();
+            })
+            .child(chip);
+        touchable(pill, p)
+    });
+    Some(
+        row()
+            .key("phone-switcher-tabs")
+            .w_full()
+            .gap(s.s1)
+            .items_center()
+            .scroll_x()
+            .scroll_edge_fade(s.s5)
+            .children(chips),
+    )
 }
 
 fn preview_status(message: &'static str, p: &Look) -> El {

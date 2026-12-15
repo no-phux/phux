@@ -260,7 +260,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
     let terminal = desk
         .shown_resource()
         .is_some_and(|id| crate::features::draws(desk, id).is_none());
-    if desk.phone_typing() || (!several && !terminal) {
+    if desk.phone_tabs_tucked() || (!several && !terminal) {
         return None;
     }
     let s = &p.space;

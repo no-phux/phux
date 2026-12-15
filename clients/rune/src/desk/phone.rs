@@ -379,6 +379,27 @@ impl Desk {
             || super::native_input::feature_field_focused(self)
     }
 
+    /// Whether the tab chips step aside while typing. A session's several
+    /// tabs keep theirs beside a hardware keyboard, which takes no rows; a
+    /// lone tab's New pane still gives its row to the terminal.
+    pub fn phone_tabs_tucked(&self) -> bool {
+        let several = self.connection.tabs.list.len() > 1;
+        self.phone_typing() && !(several && self.hardware_keys_only())
+    }
+
+    /// A hardware keyboard types with no on-screen keyboard up: at most
+    /// iOS's short shortcuts strip sits at the bottom.
+    pub(crate) fn hardware_keys_only(&self) -> bool {
+        let on_screen = crate::ui::tokens::phone::on_screen_keyboard();
+        self.native
+            .as_ref()
+            .is_some_and(|native| native.hardware_keyboard)
+            && self
+                .phone
+                .as_ref()
+                .is_some_and(|phone| phone.ride.inset() < on_screen)
+    }
+
     pub fn toggle_keyboard(&mut self, tx: &mut Tx) {
         if self.modal() == Some(Modal::PhoneNavigation) {
             self.blur_phone_search(tx);
