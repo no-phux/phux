@@ -7635,6 +7635,7 @@ Usage: phux server [FLAGS] [SUBCOMMAND]
 
 Commands:
   permissions  Show the macOS privacy grants the running server holds
+  restart      Stop the server and start it again, then relaunch its panes
   help         Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -7723,6 +7724,29 @@ Flags:
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>    Colour: auto (default), always, never
+```
+
+## `phux server restart`
+
+```text
+Stop the server and start it again, then relaunch its panes
+
+Restarts through the `phux service` unit when one supervises the server, so it
+keeps the unit's arguments (`--hub`, listeners); otherwise starts it the way any
+`phux` command would. The new server relaunches every pane the stop ended
+(`restore.on-start`; with it off, this runs `phux restore`). The panes' programs
+start again, which is what applies a macOS permission granted while the server
+ran.
+
+Usage: phux server restart [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux service`

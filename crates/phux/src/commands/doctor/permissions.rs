@@ -120,9 +120,10 @@ fn permissions_check(report: &serde_json::Value) -> Check {
         hints.insert(
             0,
             "programs in panes are charged to the server, and macOS keeps the answer it had \
-             when it started (`phux upgrade` keeps the process, so it does not help). Restart \
-             the server to apply the grant: `phux kill --server` ends the programs in panes, \
-             then `phux restore` relaunches them"
+             when it started (`phux upgrade` keeps the process, so it does not help). Panes \
+             opened before the grant keep the old answer until they are reopened: \
+             `phux server restart` restarts the server (through its service unit when one is \
+             installed) and reopens them"
                 .to_owned(),
         );
     }
@@ -196,7 +197,7 @@ mod tests {
              Screen Recording granted after the server started"
         );
         let hint = check.hint.unwrap_or_default();
-        assert!(hint.contains("`phux kill --server`"), "{hint}");
+        assert!(hint.contains("`phux server restart`"), "{hint}");
         assert!(hint.contains("--open full-disk-access"), "{hint}");
 
         let at_start_unknown = serde_json::json!({
