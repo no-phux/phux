@@ -133,19 +133,30 @@ async fn a_quiet_send_refuses_a_server_without_quiet_input() {
 /// can land between them; one trailing newline is dropped first.
 #[tokio::test]
 async fn a_submitted_paste_is_one_batch_of_text_then_enter() {
+    for (input, expected) in [
+        ("ship it\n", "ship it"),
+        ("one\r\ntwo\r\n\r\n", "one\r\ntwo\r\n"),
+        ("\r\n", ""),
+    ] {
+        assert_submission(input, expected).await;
+    }
+}
+
+async fn assert_submission(input: &str, expected: &str) {
     let trace: WireTrace = Arc::default();
     let script = Script::new(None).traced(Arc::clone(&trace));
     let (_server, socket, seen) = serve(script);
     let sent = paste_submit(
         &socket,
         &ResourceId::local(7),
-        b"ship it\n".to_vec(),
+        input.as_bytes().to_vec(),
         PasteTrust::Trusted,
         None,
     )
     .await
     .expect("acknowledged");
-    assert_eq!(sent, QuietSend::Sent(2));
+    let events = phux_client::agent_prompt::prompt_events(expected);
+    assert_eq!(sent, QuietSend::Sent(events.len()));
     let batches: Vec<Vec<InputEvent>> = trace
         .lock()
         .expect("trace")
@@ -155,10 +166,6 @@ async fn a_submitted_paste_is_one_batch_of_text_then_enter() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        batches,
-        [phux_client::agent_prompt::prompt_events("ship it")],
-        "one input: the paste, then Enter"
-    );
+    assert_eq!(batches, [events], "one input: the paste, then Enter");
     assert_eq!(seen.lock().expect("ids").len(), 1);
 }
