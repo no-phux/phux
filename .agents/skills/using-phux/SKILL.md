@@ -116,6 +116,20 @@ has typed for two seconds and no typed line is left unsubmitted, so you never
 land in the middle of their message. `--timeout` caps the hold; running out
 sends nothing and exits 124 (`timed_out`).
 
+## Naming your pane
+
+Only when your user asks, in the prompt or in standing instructions such as
+AGENTS.md, label the pane you run in with a few words for your task, so its
+tab reads as the task rather than the program name:
+
+```sh
+phux rename @$PHUX_TERMINAL_ID "fix login test"
+```
+
+Skip it when `phux ls --json` already shows a `name` you did not set on
+your pane's resource: someone chose it. Never rename a session, or a pane
+you do not run in.
+
 ## Coordinating with other agents
 
 Talk to another agent with mail, not by typing into its pane. `mail send`

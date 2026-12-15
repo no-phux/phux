@@ -122,6 +122,11 @@ pane, unless the plugin or shim already registers one. A `phux` skill phux
 did not write is reported as `conflict` and left alone. Flags and the
 `phux.skill-setup/v1` document are in the [CLI reference](./reference/cli.md#phux-skill-setup).
 
+To have agents label their pane after the task they are on, so their tabs
+read as tasks rather than program names, ask for it in your standing agent
+instructions (for example, "label your phux pane after your task" in
+AGENTS.md). The guide tells an agent how, and to do it only when asked.
+
 ## MCP
 
 `phux mcp` serves phux as MCP tools over stdio. The plugins above register
