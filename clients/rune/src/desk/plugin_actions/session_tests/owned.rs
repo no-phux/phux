@@ -222,9 +222,19 @@ fn native_unknown_window_handoff_is_bounded_and_recoverable_without_live_pins() 
     // host executes NO queued command, and only the test owns that ground truth.
     let deadline = Instant::now() + Duration::from_secs(9);
     let latest = loop {
-        let receipt = store
-            .entries()
-            .unwrap()
+        // Publication can still hold the store lock during inspection, before
+        // we even get to the pin check in resolve. Share the handoff deadline.
+        let entries = match store.entries() {
+            Ok(entries) => entries,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            Err(error) => panic!("handoff receipt inspection failed: {error}"),
+        };
+        let receipt = entries
             .into_iter()
             .find(|entry| entry.id == id)
             .and_then(|entry| entry.receipt)
