@@ -26,21 +26,22 @@ pub(in crate::ui::sidebar) struct Painter<'a, 'm> {
 }
 
 impl Painter<'_, '_> {
-    pub(in crate::ui::sidebar) fn nodes(&self, nodes: &[Node], out: &mut Vec<El>) {
+    /// Draws `nodes` at outline `depth`, 1 at the top.
+    pub(in crate::ui::sidebar) fn nodes(&self, nodes: &[Node], depth: u32, out: &mut Vec<El>) {
         for node in nodes {
             match node {
-                Node::Leaf(leaf) => out.push(self.leaf(*leaf, None)),
-                Node::Session(session) => out.extend(self.session(*session, None)),
-                Node::Group(group) => self.group(group, out),
+                Node::Leaf(leaf) => out.push(self.leaf(*leaf, None, depth)),
+                Node::Session(session) => out.extend(self.session(*session, None, depth)),
+                Node::Group(group) => self.group(group, depth, out),
             }
         }
     }
 
-    fn group(&self, group: &Group, out: &mut Vec<El>) {
+    fn group(&self, group: &Group, depth: u32, out: &mut Vec<El>) {
         match group.level {
             Level::Session => {
                 if let Some(session) = group.session {
-                    out.extend(self.session(session, Some(group)));
+                    out.extend(self.session(session, Some(group), depth));
                 }
             }
             Level::Host => {
@@ -50,7 +51,7 @@ impl Painter<'_, '_> {
                 if !here {
                     out.push(self.slot(self.host_heading(group), None, None, false));
                 }
-                self.nodes(&group.children, out);
+                self.nodes(&group.children, depth + u32::from(!here), out);
                 if !group.folded && group.children.is_empty() {
                     out.extend(
                         self.host_note(group)
@@ -59,8 +60,8 @@ impl Painter<'_, '_> {
                 }
             }
             Level::Project | Level::State | Level::Kind => {
-                out.push(self.slot(self.heading(group), None, None, false));
-                self.nodes(&group.children, out);
+                out.push(self.slot(self.heading(group).level(depth), None, None, false));
+                self.nodes(&group.children, depth + 1, out);
             }
         }
     }
@@ -170,7 +171,7 @@ impl Painter<'_, '_> {
     /// A session: its header and rows, its one row when merged, or another
     /// machine's listing. `group` is `None` where the view does not nest by
     /// session.
-    fn session(&self, index: usize, group: Option<&Group>) -> Vec<El> {
+    fn session(&self, index: usize, group: Option<&Group>, depth: u32) -> Vec<El> {
         let (desk, t) = (self.desk, self.t);
         let session = &self.model.sessions[index];
         let host = &self.model.hosts[session.host];
@@ -194,7 +195,7 @@ impl Painter<'_, '_> {
             }
             Source::Satellite => {
                 let name = format!("{} · {}", host.name, session.name);
-                let header = Header::satellite(
+                let mut header = Header::satellite(
                     index,
                     &name,
                     &session.name,
@@ -202,6 +203,7 @@ impl Painter<'_, '_> {
                     self.shows_any_of(index),
                     group,
                 );
+                header.level = depth;
                 let header = memo(header.element_key(), (&header, t.version), || {
                     session_header(&header, t)
                 });
@@ -209,15 +211,15 @@ impl Painter<'_, '_> {
                 // A satellite session keeps its `host · session` header over
                 // even one row: the row alone would not say whose it is.
                 if let Some(merged) = group.and_then(|g| g.merged) {
-                    out.push(self.leaf(merged, None));
+                    out.push(self.leaf(merged, None, depth + 1));
                 } else if let Some(group) = group {
-                    self.nodes(&group.children, &mut out);
+                    self.nodes(&group.children, depth + 1, &mut out);
                 }
                 out
             }
             Source::Local(descriptor) => {
                 let counts = self.model.counts.get(&descriptor.id).copied();
-                let header = Header::local(
+                let mut header = Header::local(
                     desk,
                     descriptor,
                     counts.unwrap_or_default(),
@@ -229,9 +231,10 @@ impl Painter<'_, '_> {
                     session.linked,
                     group,
                 );
+                header.level = depth;
                 let merged = group.and_then(|g| g.merged);
                 if let Some(merged) = merged.filter(|l| !self.split(*l)) {
-                    return vec![self.leaf(merged, Some(&header))];
+                    return vec![self.leaf(merged, Some(&header), depth)];
                 }
                 let key = descriptor.key;
                 let header = memo(header.element_key(), (&header, t.version), || {
@@ -241,8 +244,10 @@ impl Painter<'_, '_> {
                 // A split tab keeps its session's header over its row: the
                 // row has no room for the session's name, close and fold.
                 match (group, merged) {
-                    (Some(group), Some(split)) if !group.folded => out.push(self.leaf(split, None)),
-                    (Some(group), _) => self.nodes(&group.children, &mut out),
+                    (Some(group), Some(split)) if !group.folded => {
+                        out.push(self.leaf(split, None, depth + 1));
+                    }
+                    (Some(group), _) => self.nodes(&group.children, depth + 1, &mut out),
                     (None, _) => {}
                 }
                 out
@@ -251,10 +256,10 @@ impl Painter<'_, '_> {
     }
 
     /// One row. `merged` is its session's header, drawn on the row's line.
-    fn leaf(&self, index: usize, merged: Option<&Header<'_>>) -> El {
+    fn leaf(&self, index: usize, merged: Option<&Header<'_>>, depth: u32) -> El {
         let (desk, t) = (self.desk, self.t);
         let session = self.model.leaves[index].session;
-        let row = match &self.model.units[index] {
+        let mut row = match &self.model.units[index] {
             Unit::Local(item) => {
                 let owner = merged.map_or_else(|| self.owner(session), Header::owner);
                 Row::for_item(desk, item, owner, self.twin(index, item))
@@ -264,6 +269,7 @@ impl Painter<'_, '_> {
                 Row::for_satellite(desk, satellite, host)
             }
         };
+        row.level = depth;
         let owner = row.key;
         let grab = (row.id.local_id())
             .zip(owner)

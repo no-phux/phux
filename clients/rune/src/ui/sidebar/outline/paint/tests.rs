@@ -80,3 +80,27 @@ fn under_reduce_motion_a_first_listing_is_quiet_as_long() {
     crate::test_support::play_polled(&mut rt, clock, 0.5);
     assert_eq!(seen(&rt, note), Some(1.0), "then it says so");
 }
+
+/// `VoiceOver` steps from a session into its rows: each row says how deep in
+/// the outline it sits, a session's header one above its rows.
+#[test]
+fn rows_tell_a_screen_reader_how_deep_they_sit() {
+    let rt = listed(true);
+    let items: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| e.role == "treeitem")
+        .map(|e| (e.label.unwrap_or_default(), e.level))
+        .collect();
+    let level = |name: &str| {
+        (items.iter())
+            .find(|(label, _)| label.starts_with(name))
+            .and_then(|(_, level)| *level)
+    };
+    assert_eq!(
+        level("Session work"),
+        Some(1),
+        "the session heads the outline"
+    );
+    for pane in 1..=4 {
+        assert_eq!(level(&format!("pane {pane}")), Some(2), "{items:?}");
+    }
+}
