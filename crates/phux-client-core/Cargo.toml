@@ -17,7 +17,7 @@ default = []
 # Safe native libghostty checkpoint host. The target-qualified optional
 # dependency below keeps wasm builds, including `--all-features`, off the
 # native C/Zig linkage graph.
-native-engine = ["dep:bytes", "dep:libghostty-vt", "dep:phux-vt"]
+native-engine = ["dep:libghostty-vt", "dep:phux-vt"]
 
 [dependencies]
 # Stable IDs, ungated wire/input atoms, bootstrap profiles, and layout records.
@@ -41,7 +41,6 @@ thiserror.workspace = true
 sha2 = "0.11"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bytes = { workspace = true, optional = true }
 libghostty-vt = { workspace = true, optional = true }
 # Shared libghostty glue: the GHOSTSNP codec, render pool, bounded Kitty
 # storage and PNG setup. A leaf, so it never depends back on this crate.

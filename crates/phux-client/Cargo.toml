@@ -70,7 +70,6 @@ libghostty-vt.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 # The scripted QUIC and WebSocket servers in `tests/connection`.
-quinn = { workspace = true }
 rustls = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

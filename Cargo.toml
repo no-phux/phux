@@ -112,7 +112,7 @@ bytes = "1"
 slotmap = "1"
 smallvec = "1.16"
 proptest = "1"
-insta = { version = "1", features = ["yaml"] }
+insta = "1"
 tempfile = "3"
 # Bundle SQLite rather than depending on the host's version and features.
 rusqlite = { version = "0.41", features = ["bundled"] }
@@ -129,7 +129,7 @@ portable-pty = "0.9"
 qrcode = { version = "0.14", default-features = false }
 # Only phux-tui links ratatui, for chrome; phux emits pane VT itself.
 # Recheck Paragraph::line_count on upgrades: its feature is semver-exempt.
-ratatui = { version = "0.30", default-features = false, features = ["std", "underline-color", "unstable-rendered-line-info"] }
+ratatui = { version = "0.30", default-features = false, features = ["std", "unstable-rendered-line-info"] }
 # ratcn: themeable components + interaction runtime over the same ratatui,
 # for TUI overlays. No backend feature: phux feeds it protocol input itself.
 ratcn = { version = "0.1", default-features = false }

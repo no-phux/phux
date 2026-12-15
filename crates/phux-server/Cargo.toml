@@ -139,7 +139,7 @@ phux-server-testkit.workspace = true
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay
 # e2e test runs the production relay. Dev-only: the relay must never depend
 # on phux-server (ADR-0051).
-phux-dial = { workspace = true, features = ["provision", "relay", "testing", "iroh"] }
+phux-dial = { workspace = true, features = ["relay", "testing"] }
 
 [[test]]
 name = "stress"

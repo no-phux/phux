@@ -121,11 +121,11 @@ futures-lite = { version = "2", default-features = false, features = ["std"] }
 # taskbar badge still retains destroyed windows (see src/dock.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSGeometry"] }
 
 # Asking CoreText which face covers a character (grid/missing.rs).
 [target.'cfg(target_vendor = "apple")'.dependencies]
-objc2-core-foundation = "0.3"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFString"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont"] }
 skrifa = "0.44"
 

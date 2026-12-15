@@ -32,7 +32,6 @@ phux-agent-session.workspace = true
 phux-agent-rules.workspace = true
 phux-config-core.workspace = true
 base64.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tokio.workspace = true
@@ -44,7 +43,6 @@ nix = { version = "0.31", default-features = false, features = [
     "feature",
     "process",
     "user",
-    "hostname",
     # epoll on Linux, kqueue on macOS: one poller for quiet PTY masters.
     "event",
 ] }
@@ -52,12 +50,11 @@ libc = "0.2"
 bytes.workspace = true
 memchr.workspace = true
 phux-perf.workspace = true
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 portable-pty.workspace = true
 # `MasterPty` methods return `anyhow::Error`; `pty_adopt` implements the trait.
 anyhow = "1"
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
-tempfile.workspace = true
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
 libghostty-vt.workspace = true
 sha2 = "0.11"
 
@@ -67,6 +64,8 @@ phux-terminal-api = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 # Manifests under test are inline TOML.
 toml.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
 # Tests drive the native engine the client kernel uses.
 phux-client-core = { workspace = true, features = ["native-engine"] }
 # Instruction-count guard. Not a default feature: `cargo test` does not build benches.

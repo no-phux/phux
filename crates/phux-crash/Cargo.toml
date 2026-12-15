@@ -35,9 +35,8 @@ publish = false
 libc = "0.2"
 
 [target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"
 # Proves the handler coexists with a running runtime's own signal handlers.
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "signal", "io-util", "net"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 # Not `workspace = true`: pedantic and nursery fire on the raw pointer casts
 # of derived signal-handler code that stays close to its upstream shape.

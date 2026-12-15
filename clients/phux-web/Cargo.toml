@@ -39,7 +39,6 @@ phux-client-core = { path = "../../crates/phux-client-core" }
 # The design tokens, the theme solver and the status vocabulary.
 phux-design = { path = "../../crates/phux-design" }
 bytes = "1"
-serde_json = "1"
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4"
@@ -59,7 +58,6 @@ web-sys = { version = "0.3", features = [
     "HtmlCanvasElement",
     "HtmlInputElement",
     "CanvasRenderingContext2d",
-    "ImageData",
     "TextMetrics",
     "FontFace",
     "FontFaceSet",
@@ -92,11 +90,13 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
+serde_json = "1"
 wasm-bindgen-test = "0.3"
 # Frame builders the session transcripts feed; pure Rust and wasm-safe.
 phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }
-# Event constructors the browser tests dispatch; the library needs none.
+# Event constructors and canvas pixel readback the browser tests use; the library needs none.
 web-sys = { version = "0.3", features = [
+    "ImageData",
     "RequestInit",
     "Response",
     "ClipboardEventInit",
