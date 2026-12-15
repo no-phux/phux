@@ -8,16 +8,12 @@ use rune::Runtime;
 use crate::desk::Desk;
 use crate::test_support::drive::run_frames;
 use crate::test_support::scene::Scene;
-use crate::test_support::{GALLERY, SCALE};
 
 /// The gallery's split, two terminals side by side, before the server has
 /// described either: the panes are laid out, their resources unknown.
 /// The second has said where it is.
 fn undescribed() -> Runtime<Desk> {
-    let scene = Scene::new(str::to_owned, true);
-    let mut rt = crate::test_support::app(scene.desk, GALLERY, SCALE);
-    rt.frame(0.0);
-    rt.update(Scene::arrive(scene.topology, scene.agents));
+    let mut rt = Scene::new(str::to_owned, true).window(false);
     run_frames(&mut rt, 3);
     rt.update(|d, _| {
         let topology = d.connection.topology.as_mut().expect("a topology");

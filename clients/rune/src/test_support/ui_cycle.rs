@@ -3,21 +3,13 @@
 
 use super::drive::settle_ticks;
 use super::scene::Scene;
-use super::{GALLERY, PHONE, SCALE, app};
 use crate::desk::phone::navigation::{Held, Page};
 use crate::desk::{Desk, SettingsCategory as Category};
 use crate::mobile;
 use rune::Runtime;
 
 fn window(phone: bool) -> Runtime<Desk> {
-    let scene = Scene::new(str::to_owned, false);
-    let mut rt = app(
-        scene.desk.with_phone(phone),
-        if phone { PHONE } else { GALLERY },
-        SCALE,
-    );
-    rt.frame(0.0);
-    rt.update(Scene::arrive(scene.topology, scene.agents));
+    let mut rt = Scene::new(str::to_owned, false).window(phone);
     settle_ticks(&mut rt);
     rt
 }

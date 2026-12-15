@@ -8,19 +8,15 @@ use crate::desk::Desk;
 use crate::test_support::drive::run_frames;
 use crate::test_support::scene::Scene;
 use crate::test_support::server::agent;
-use crate::test_support::{GALLERY, SCALE};
 
 /// The gallery's split: two terminals side by side, the first focused,
 /// with an agent in the second asking for you when `asking`.
 fn split(asking: bool) -> Runtime<Desk> {
-    let scene = Scene::new(str::to_owned, true);
-    let mut rt = crate::test_support::app(scene.desk, GALLERY, SCALE);
-    rt.frame(0.0);
-    let mut agents = scene.agents;
+    let mut scene = Scene::new(str::to_owned, true);
     if asking {
-        agents.push(agent(2, "codex", "blocked"));
+        scene.agents.push(agent(2, "codex", "blocked"));
     }
-    rt.update(Scene::arrive(scene.topology, agents));
+    let mut rt = scene.window(false);
     run_frames(&mut rt, 3);
     rt
 }
