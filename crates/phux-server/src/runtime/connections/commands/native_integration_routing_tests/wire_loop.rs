@@ -1,0 +1,319 @@
+//! Production `handle_client` wire-loop tests with barrier-held resolvers for
+//! `ListIntegrations` and `LaunchIntegration`.
+
+use super::{
+    DETACHED_COMMANDS, alpha_session_key, native_cmd, open_owner_connection, owner_policy,
+    sample_spawn_spec,
+};
+use crate::runtime::commands::native_agent::tests::integration_test_hooks;
+use crate::runtime::test_support::{Connection, alpha_world, command, local, wait_until};
+use phux_protocol::native_agent::{NativeIntegration, NativeIntegrationCatalog, NativeRequest};
+use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode, FrameKind};
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+const PROBE_WAIT: Duration = Duration::from_millis(500);
+
+fn signal_once(slot: &std::sync::Mutex<Option<oneshot::Sender<()>>>) {
+    let sender = slot.lock().expect("signal mutex").take();
+    if let Some(tx) = sender {
+        let _ = tx.send(());
+    }
+}
+
+async fn wait_for_pong(conn: &Connection, nonce: u64, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        if conn
+            .frames()
+            .iter()
+            .any(|frame| matches!(frame, FrameKind::Pong { nonce: seen } if *seen == nonce))
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    false
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn slow_list_integrations_does_not_starve_wire_ping_and_correlates_reply_once() {
+    local(async {
+        let root = CancellationToken::new();
+        let (state, _, _) = alpha_world(owner_policy(), &root);
+        let (entered_tx, entered_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let entered_tx = std::sync::Mutex::new(Some(entered_tx));
+        let release_rx = std::sync::Mutex::new(release_rx);
+
+        let _hook = integration_test_hooks::override_list(move || {
+            signal_once(&entered_tx);
+            let _ = release_rx.lock().unwrap().recv();
+            Ok(NativeIntegrationCatalog {
+                integrations: vec![NativeIntegration {
+                    integration: "opencode".into(),
+                    display_name: Some("OpenCode".into()),
+                    native_available: true,
+                    auth_command: None,
+                    native_detail: None,
+                }],
+            })
+        })
+        .await;
+
+        let conn = open_owner_connection(&state, &root, false);
+        conn.hello().await;
+        conn.send(&command(1, native_cmd(NativeRequest::ListIntegrations {})));
+        entered_rx.await.expect("list resolver entered");
+
+        let nonce = 0x1111_u64;
+        conn.send(&FrameKind::Ping { nonce });
+        assert!(
+            wait_for_pong(&conn, nonce, PROBE_WAIT).await,
+            "expected PONG while ListIntegrations resolver is held; handle_client frame loop was starved"
+        );
+        assert!(
+            conn.results(1).is_empty(),
+            "ListIntegrations must not reply before resolver finishes"
+        );
+
+        release_tx.send(()).expect("release list resolver");
+        let reply = conn.result(1).await;
+        let CommandResult::OkWith(CommandValue::Json(body)) = reply else {
+            panic!("expected catalog json reply, got {reply:?}");
+        };
+        let catalog: NativeIntegrationCatalog =
+            serde_json::from_str(&body).expect("parse catalog json");
+        assert_eq!(catalog.integrations.len(), 1);
+        assert_eq!(catalog.integrations[0].integration, "opencode");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(conn.results(1).len(), 1, "reply must be correlated once");
+
+        conn.finish().await;
+        root.cancel();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn slow_launch_integration_does_not_starve_wire_ping_and_correlates_reply_once() {
+    local(async {
+        let root = CancellationToken::new();
+        let (state, _, _) = alpha_world(owner_policy(), &root);
+        let session = alpha_session_key(&state);
+        let initial_resources = state.with(|s| s.registry().resources().count());
+
+        let (entered_tx, entered_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let entered_tx = std::sync::Mutex::new(Some(entered_tx));
+        let release_rx = std::sync::Mutex::new(release_rx);
+
+        let _hook = integration_test_hooks::override_launch(move |_integration, _cwd| {
+            signal_once(&entered_tx);
+            let _ = release_rx.lock().unwrap().recv();
+            Err(CommandResult::error(
+                ErrorCode::InvalidCommand,
+                "held-resolver-finished",
+            ))
+        })
+        .await;
+
+        let conn = open_owner_connection(&state, &root, false);
+        conn.hello().await;
+        conn.send(&command(
+            2,
+            native_cmd(NativeRequest::LaunchIntegration {
+                integration: "opencode".into(),
+                session,
+                cwd: "/".into(),
+            }),
+        ));
+        entered_rx.await.expect("launch resolver entered");
+
+        let nonce = 0x2222_u64;
+        conn.send(&FrameKind::Ping { nonce });
+        assert!(
+            wait_for_pong(&conn, nonce, PROBE_WAIT).await,
+            "expected PONG while LaunchIntegration resolver is held; handle_client frame loop was starved"
+        );
+        assert!(
+            conn.results(2).is_empty(),
+            "LaunchIntegration must not reply before resolver finishes"
+        );
+
+        release_tx.send(()).expect("release launch resolver");
+        let reply = conn.result(2).await;
+        assert!(
+            matches!(
+                reply,
+                CommandResult::Error {
+                    code: ErrorCode::InvalidCommand,
+                    ref message,
+                } if message == "held-resolver-finished"
+            ),
+            "unexpected reply: {reply:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(conn.results(2).len(), 1, "reply must be correlated once");
+        assert_eq!(
+            state.with(|s| s.registry().resources().count()),
+            initial_resources,
+            "failed resolution must not spawn resources"
+        );
+
+        conn.finish().await;
+        root.cancel();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn detached_launch_rechecks_authority_after_yield_before_spawn() {
+    local(async {
+        let root = CancellationToken::new();
+        let (state, _, _) = alpha_world(owner_policy(), &root);
+        let session = alpha_session_key(&state);
+        let initial_resources = state.with(|s| s.registry().resources().count());
+
+        let (entered_tx, entered_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let entered_tx = std::sync::Mutex::new(Some(entered_tx));
+        let release_rx = std::sync::Mutex::new(release_rx);
+
+        let _hook = integration_test_hooks::override_launch(move |_integration, cwd| {
+            signal_once(&entered_tx);
+            let _ = release_rx.lock().unwrap().recv();
+            Ok(sample_spawn_spec(cwd))
+        })
+        .await;
+
+        let conn = open_owner_connection(&state, &root, false);
+        conn.hello().await;
+        conn.send(&command(
+            3,
+            native_cmd(NativeRequest::LaunchIntegration {
+                integration: "opencode".into(),
+                session,
+                cwd: "/".into(),
+            }),
+        ));
+        entered_rx.await.expect("launch resolver entered");
+
+        // Seal upgrade cut while resolver is yielded; post-yield recheck must refuse before spawn.
+        state.with_mut(|s| s.native_agents_mut().sealed = true);
+        release_tx.send(()).expect("release launch resolver");
+
+        let reply = conn.result(3).await;
+        assert!(
+            matches!(
+                reply,
+                CommandResult::Error {
+                    code: ErrorCode::Overflow,
+                    ref message,
+                } if message.contains("no agent was started")
+            ),
+            "expected post-yield seal refusal, got {reply:?}"
+        );
+        assert_eq!(
+            state.with(|s| s.registry().resources().count()),
+            initial_resources
+        );
+
+        conn.finish().await;
+        root.cancel();
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn closing_connection_before_resolver_finishes_cancels_launch_without_spawning() {
+    local(async {
+        let root = CancellationToken::new();
+        let (state, _, _) = alpha_world(owner_policy(), &root);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let marker = dir.path().join("sentinel-ran");
+        let sentinel = dir.path().join("guardian-sentinel");
+        std::fs::write(
+            &sentinel,
+            format!("#!/bin/sh\n: > {:?}\n", marker.to_str().unwrap()),
+        )
+        .expect("write sentinel");
+        std::fs::set_permissions(&sentinel, std::fs::Permissions::from_mode(0o700))
+            .expect("chmod sentinel");
+        state.with_mut(|s| {
+            s.config_mut().server_socket_path = Some(dir.path().join("isolated.sock"));
+            s.config_mut().native_host_executable = Some(sentinel);
+        });
+
+        let session = alpha_session_key(&state);
+        let initial_resources = state.with(|s| s.registry().resources().count());
+
+        let (entered_tx, entered_rx) = oneshot::channel::<()>();
+        let (done_tx, done_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let entered_tx = std::sync::Mutex::new(Some(entered_tx));
+        let done_tx = std::sync::Mutex::new(Some(done_tx));
+        let release_rx = std::sync::Mutex::new(release_rx);
+
+        let _hook = integration_test_hooks::override_launch(move |_integration, cwd| {
+            signal_once(&entered_tx);
+            let _ = release_rx.lock().unwrap().recv();
+            signal_once(&done_tx);
+            Ok(sample_spawn_spec(cwd))
+        })
+        .await;
+
+        let mut conn = open_owner_connection(&state, &root, true);
+        conn.hello().await;
+        conn.send(&command(
+            4,
+            native_cmd(NativeRequest::LaunchIntegration {
+                integration: "opencode".into(),
+                session,
+                cwd: dir.path().to_str().unwrap().into(),
+            }),
+        ));
+        entered_rx.await.expect("launch resolver entered");
+
+        // Peer closes while resolver is still held.
+        conn.disconnect();
+        let closed_deadline = Instant::now() + PROBE_WAIT;
+        while !conn.token.is_cancelled() && Instant::now() < closed_deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(
+            conn.token.is_cancelled(),
+            "closing connection must exit handle_client and cancel token even while LaunchIntegration resolver is held"
+        );
+        // Wait for the cancelled detached task to drop before releasing the blocking closure.
+        wait_until("detached task released after cancel", || {
+            DETACHED_COMMANDS.available_permits() == 64
+        })
+        .await;
+
+        // Releasing the OS blocking thread afterward must never resume launch or spawn an agent.
+        release_tx.send(()).expect("release launch resolver");
+        done_rx.await.expect("blocking resolver finished cleanly");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+
+        assert_eq!(
+            state.with(|s| s.registry().resources().count()),
+            initial_resources,
+            "cancelled launch must not create guardian or native agent resources"
+        );
+        assert!(
+            !marker.exists(),
+            "cancelled launch must not execute native host binary"
+        );
+        assert!(
+            conn.results(4).is_empty(),
+            "closed connection must not receive a late launch result"
+        );
+
+        conn.finish().await;
+        root.cancel();
+    })
+    .await;
+}

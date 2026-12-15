@@ -15,6 +15,8 @@ use std::path::Path;
 const MAX_INTEGRATIONS: usize = 64;
 
 #[cfg(test)]
+pub(in crate::runtime) mod test_hooks;
+#[cfg(test)]
 mod tests;
 
 pub(super) async fn list() -> CommandResult {
@@ -26,6 +28,10 @@ pub(super) async fn list() -> CommandResult {
 }
 
 fn catalog() -> Result<NativeIntegrationCatalog, CommandResult> {
+    #[cfg(test)]
+    if let Some(result) = test_hooks::run_list() {
+        return result;
+    }
     let config = phux_config::loader::config_path();
     catalog_at(&config)
 }
@@ -81,10 +87,8 @@ pub(super) async fn launch(
     if let Err(error) = authorize_launch(ctx, &request, &session) {
         return error;
     }
-    let resolved = tokio::task::spawn_blocking(move || {
-        resolve(&phux_config::loader::config_path(), &integration, &cwd)
-    })
-    .await;
+    let resolved =
+        tokio::task::spawn_blocking(move || resolve_configured(&integration, &cwd)).await;
     let mut spec = match resolved {
         Ok(Ok(spec)) => spec,
         Ok(Err(error)) => return error,
@@ -141,6 +145,14 @@ fn valid_directory(cwd: &Path) -> Result<(), CommandResult> {
         ));
     }
     Ok(())
+}
+
+fn resolve_configured(integration: &str, cwd: &str) -> Result<SpawnNativeAgent, CommandResult> {
+    #[cfg(test)]
+    if let Some(result) = test_hooks::run_launch(integration, cwd) {
+        return result;
+    }
+    resolve(&phux_config::loader::config_path(), integration, cwd)
 }
 
 fn resolve(config: &Path, integration: &str, cwd: &str) -> Result<SpawnNativeAgent, CommandResult> {

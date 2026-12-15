@@ -143,6 +143,22 @@ pub(in crate::runtime) enum Route {
     ShareFeed,
 }
 
+/// Host-local native integration listing and launch resolve profiles off the
+/// event loop; detaching them keeps control frames and liveness `PING` probes
+/// flowing while leaving every other `NativeRequest` (including strict guardian
+/// `Register`/`Publish`/`Complete`/`Receive` order) on the inline handler.
+fn is_detached_native_request(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::NativeAgent { request }
+            if matches!(
+                request.request(),
+                phux_protocol::native_agent::NativeRequest::ListIntegrations {}
+                    | phux_protocol::native_agent::NativeRequest::LaunchIntegration { .. }
+            )
+    )
+}
+
 /// The route an admitted command takes. An approved held command asks the
 /// same question (ADR-0128), so it routes as it would have unheld.
 pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane>) -> Route {
@@ -160,7 +176,8 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
         return Route::ShareFeed;
     }
     // A copy or paste waits on the producer's clipboard, a mirror start for
-    // its surface, and an endpoint on its port probe; nothing else on the
+    // its surface, an endpoint on its port probe, and native integration
+    // listing/launch on host profile resolution; nothing else on the
     // connection should wait.
     if matches!(
         command,
@@ -178,7 +195,8 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
                     | phux_protocol::wire::frame::DocumentInput::Paste { .. },
                 ..
             }
-    ) {
+    ) || is_detached_native_request(command)
+    {
         return Route::Detached;
     }
     if crate::runtime::forward::is_forward(command) {
@@ -445,6 +463,8 @@ async fn run_handler(
 
 #[cfg(test)]
 mod input_receipt_capacity_tests;
+#[cfg(test)]
+mod native_integration_routing_tests;
 
 #[cfg(test)]
 mod route_tests {

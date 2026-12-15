@@ -43,6 +43,7 @@ mod append_effects;
 mod closure;
 mod command_admission;
 pub(in crate::runtime) mod fixture;
+pub(in crate::runtime) use super::integrations::test_hooks as integration_test_hooks;
 mod integrations;
 mod publication_recovery;
 mod questions;
