@@ -30,14 +30,7 @@ impl super::super::SessionLoop {
     ) -> bool {
         match request {
             Request::Loaded(loaded) => {
-                notices.extend(loaded.error.into_iter().map(lua_notice));
-                notices.extend(
-                    loaded
-                        .diagnostics
-                        .iter()
-                        .filter(|diagnostic| diagnostic.level == Level::Error)
-                        .map(|diagnostic| lua_notice(diagnostic.to_string())),
-                );
+                notices.extend(crate::lua::load_errors(&loaded).map(lua_notice));
             }
             Request::Log(Level::Error | Level::Warn, line) => notices.push(lua_notice(line)),
             Request::Log(_, line) => tracing::info!("lua: {line}"),

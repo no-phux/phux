@@ -49,7 +49,7 @@ pub(crate) fn snapshot_at(cfg: &Config, config: &Path) -> Option<Loaded> {
     let path = cfg
         .lua
         .init_path(config.parent().unwrap_or_else(|| Path::new("")))?;
-    let loaded = phux_lua::worker::inspect(&path);
+    let loaded = phux_lua::worker::inspect_for_report(&path, true);
     if let Some(error) = &loaded.error {
         tracing::warn!(file = %path.display(), %error, "lua: the file stopped with an error");
     }
@@ -57,6 +57,16 @@ pub(crate) fn snapshot_at(cfg: &Config, config: &Path) -> Option<Loaded> {
         tracing::warn!(file = %path.display(), "lua: {diagnostic}");
     }
     Some(loaded)
+}
+
+pub(crate) fn load_errors(loaded: &Loaded) -> impl Iterator<Item = String> {
+    loaded.error.iter().cloned().chain(
+        loaded
+            .diagnostics
+            .iter()
+            .filter(|d| d.level == phux_lua::Level::Error)
+            .map(ToString::to_string),
+    )
 }
 
 /// Palette rows for the file's actions.

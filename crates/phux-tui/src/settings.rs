@@ -284,10 +284,11 @@ impl TuiSettings {
     ) -> Result<Self, String> {
         crate::attach::plugin_catalog::validate(&catalog)?;
         let manifests = crate::attach::plugin_catalog::manifests(&catalog);
-        // Widget composition is the one post-parse validation step that can
-        // still reject the config.
         let status_bar = compose_status_bar(cfg, &manifests).map_err(|err| err.to_string())?;
         let lua = crate::lua::snapshot_at(cfg, path);
+        if let Some(error) = lua.iter().flat_map(crate::lua::load_errors).next() {
+            return Err(format!("Lua: {error}"));
+        }
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
         plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);

@@ -81,7 +81,7 @@ pub(super) fn adopt_config_reload(
                 vec![
                     msg,
                     String::new(),
-                    "Previous config kept. Fix the file and reload again (run: phux config check)."
+                    "Previous config kept. Check TOML with `phux config check`, Lua with `phux lua check`."
                         .to_owned(),
                 ],
                 &settings.theme,

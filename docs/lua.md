@@ -106,7 +106,8 @@ keys work as keys bound in `config.toml` do:
   the same chord available globally and in modes.
 - To find `resize/h`, use `rex.bindings{mode="resize", key="h"}`.
   An invalid `key` reports an error and matches nothing.
-- `phux config reload` reloads the Lua file too.
+- `phux config reload` also checks the Lua file. If key discovery fails,
+  the previous settings stay active. Run `phux lua check` for details.
 - The client reads the file's keys on its own thread and gives it 3
   seconds: a file that runs longer, or waits on a slow `rex.exec` at load,
   loses the keys after that point. The Lua thread allows 30 seconds.

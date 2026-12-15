@@ -92,6 +92,32 @@ fn strict_load_reads_which_key_and_sidebar_knobs() {
 }
 
 #[test]
+fn reload_keeps_lua_bindings_until_the_whole_file_loads() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (dir, path) = config_file("");
+    let init = dir.path().join("init.lua");
+    std::fs::write(&init, "rex.bind('ctrl+g', 'pane.zoom')")?;
+    let mut settings = TuiSettings::load_strict(&path)?;
+    let generation = settings.catalog.generation;
+    assert!(settings.keybindings.global.contains_key("C-g"));
+    for broken in ["error('stopped', 0)", "rex.mode('Bad')"] {
+        std::fs::write(&init, broken)?;
+        let err = settings
+            .reload_in_place(&path)
+            .err()
+            .ok_or("accepted broken Lua")?;
+        assert!(err.starts_with("Lua:"), "{err}");
+        assert_eq!(settings.catalog.generation, generation);
+        assert!(settings.keybindings.global.contains_key("C-g"));
+    }
+    std::fs::write(&init, "rex.bind('ctrl+h', 'pane.zoom')")?;
+    settings.reload_in_place(&path)?;
+    assert!(settings.keybindings.global.contains_key("C-h"));
+    assert!(!settings.keybindings.global.contains_key("C-g"));
+    Ok(())
+}
+
+#[test]
 fn failed_reload_keeps_previous_settings() {
     // Seed "previous" state clearly distinguishable from defaults.
     let mut settings = TuiSettings::tolerant_from(&parse(

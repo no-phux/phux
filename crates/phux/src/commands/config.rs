@@ -328,7 +328,7 @@ fn run_config_reload(socket: Option<PathBuf>) -> ExitCode {
     let config_path = config_loader::config_path();
     if let Some(err) = reload_refusal(&config_path) {
         error!("config invalid, not signalling reload: {err}");
-        hint!("run `phux config check` to list every problem");
+        hint!("check TOML with `phux config check` and Lua with `phux lua check`");
         return ExitCode::FAILURE;
     }
 
