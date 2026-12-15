@@ -386,6 +386,9 @@ impl UpgradePlan {
         if let Some(level) = self.flags.log_level {
             command.env(phux_resource::handoff_env::LOG_LEVEL_ENV, level.to_string());
         }
+        if let Some(statuses) = crate::runtime::privacy::at_start_env() {
+            command.env(phux_resource::handoff_env::PRIVACY_AT_START_ENV, statuses);
+        }
         command
             .env(UPGRADE_SOURCE_EXE, &self.executable.source_path)
             .env(UPGRADE_SNAPSHOT_DIR, self.executable.dir.path())

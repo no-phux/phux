@@ -69,9 +69,12 @@ fn bundle_check(report: &serde_json::Value, bundle: Option<&Path>) -> Check {
 /// The three statuses, and what macOS charges them to. Every grant not
 /// given yet gets a hint naming the command that opens its System Settings
 /// pane; only a denied one warns, since one not asked for yet (or unknown)
-/// is not a problem until a feature needs it.
+/// is not a problem until a feature needs it. A grant given after the
+/// server started warns too: the programs in its panes still get "no".
 fn permissions_check(report: &serde_json::Value) -> Check {
-    use crate::commands::server::permissions::{service_cli_name, service_label, status_label};
+    use crate::commands::server::permissions::{
+        granted_after_start, service_cli_name, service_label, status_label,
+    };
     let rows: Vec<(&str, &str)> = report["permissions"]
         .as_array()
         .into_iter()
@@ -91,7 +94,14 @@ fn permissions_check(report: &serde_json::Value) -> Check {
     if let Some(charged) = report["responsible_path"].as_str() {
         detail = format!("{detail} (charged to {charged})");
     }
-    let hints: Vec<String> = rows
+    let late: Vec<&str> = report["permissions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| granted_after_start(row))
+        .map(|row| service_label(row["service"].as_str().unwrap_or("?")))
+        .collect();
+    let mut hints: Vec<String> = rows
         .iter()
         .filter(|(_, status)| *status != "granted")
         .map(|(service, _)| {
@@ -102,7 +112,21 @@ fn permissions_check(report: &serde_json::Value) -> Check {
             )
         })
         .collect();
-    if rows.iter().any(|(_, status)| *status == "denied") {
+    if !late.is_empty() {
+        detail = format!(
+            "{detail}; {} granted after the server started",
+            late.join(" and ")
+        );
+        hints.insert(
+            0,
+            "programs in panes are charged to the server, and macOS keeps the answer it had \
+             when it started (`phux upgrade` keeps the process, so it does not help). Restart \
+             the server to apply the grant: `phux kill --server` ends the programs in panes, \
+             then `phux restore` relaunches them"
+                .to_owned(),
+        );
+    }
+    if !late.is_empty() || rows.iter().any(|(_, status)| *status == "denied") {
         return Check::warn("permissions", detail, hints.join("\n"));
     }
     Check {
@@ -150,6 +174,38 @@ mod tests {
                 "grant Screen Recording with `phux server permissions --open screen-recording`\n\
                  grant Accessibility with `phux server permissions --open accessibility`"
             )
+        );
+    }
+
+    /// macOS keeps a process's answers for its lifetime: a grant given
+    /// while the server runs still fails in its panes, so doctor says so.
+    #[test]
+    fn a_grant_given_after_the_server_started_warns() {
+        let report = serde_json::json!({
+            "permissions": [
+                {"service": "full_disk_access", "status": "denied", "at_start": "denied"},
+                {"service": "screen_recording", "status": "granted", "at_start": "denied"},
+                {"service": "accessibility", "status": "granted", "at_start": "granted"},
+            ],
+        });
+        let check = permissions_check(&report);
+        assert_eq!(check.status, Status::Warn);
+        assert_eq!(
+            check.detail,
+            "Full Disk Access denied, Screen Recording granted, Accessibility granted; \
+             Screen Recording granted after the server started"
+        );
+        let hint = check.hint.unwrap_or_default();
+        assert!(hint.contains("`phux kill --server`"), "{hint}");
+        assert!(hint.contains("--open full-disk-access"), "{hint}");
+
+        let at_start_unknown = serde_json::json!({
+            "permissions": [{"service": "screen_recording", "status": "granted"}],
+        });
+        assert_eq!(
+            permissions_check(&at_start_unknown).status,
+            Status::Pass,
+            "a server that predates at_start is not flagged"
         );
     }
 

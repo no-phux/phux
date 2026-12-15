@@ -115,6 +115,7 @@ impl ServerRuntime {
             iroh_consumer_tokens(iroh.is_some(), connector_consumer_tokens.as_ref(), env);
 
         let resume_blob = read_resume_blob(self.resume_fd, &self.inherited_upgrade)?;
+        crate::runtime::privacy::remember_start(self.inherited_upgrade.privacy_at_start.as_deref());
         // Held until `serve` returns: one server per socket path.
         let (listener, _socket_lock) = adopt_or_bind_listener(
             &socket_path,

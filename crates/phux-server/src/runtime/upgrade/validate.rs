@@ -162,6 +162,8 @@ pub(crate) struct InheritedUpgradeEnv {
     pub(crate) source_exe: Option<PathBuf>,
     /// The previous image's private executable snapshot directory.
     pub(crate) snapshot_dir: Option<PathBuf>,
+    /// The privacy statuses this process started with, before any re-exec.
+    pub(crate) privacy_at_start: Option<String>,
 }
 
 impl InheritedUpgradeEnv {
@@ -170,6 +172,7 @@ impl InheritedUpgradeEnv {
         Self {
             source_exe: None,
             snapshot_dir: None,
+            privacy_at_start: None,
         }
     }
 
@@ -179,6 +182,7 @@ impl InheritedUpgradeEnv {
         let inherited = Self {
             source_exe: std::env::var_os(UPGRADE_SOURCE_EXE).map(PathBuf::from),
             snapshot_dir: std::env::var_os(UPGRADE_SNAPSHOT_DIR).map(PathBuf::from),
+            privacy_at_start: std::env::var(phux_resource::handoff_env::PRIVACY_AT_START_ENV).ok(),
         };
         for key in crate::upgrade::HANDOFF_ENV_VARS {
             if std::env::var_os(key).is_some() {

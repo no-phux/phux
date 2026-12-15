@@ -7,6 +7,13 @@ pub const SOURCE_EXE_ENV: &str = "PHUX_UPGRADE_SOURCE_EXE";
 pub const SNAPSHOT_DIR_ENV: &str = "PHUX_UPGRADE_SNAPSHOT_DIR";
 /// The server's explicit log level, consumed by the resumed CLI image.
 pub const LOG_LEVEL_ENV: &str = "PHUX_UPGRADE_LOG_LEVEL";
+/// The macOS privacy statuses the process started with, which `execve` keeps.
+pub const PRIVACY_AT_START_ENV: &str = "PHUX_UPGRADE_PRIVACY_AT_START";
 
 /// Every environment variable of the upgrade handoff.
-pub const HANDOFF_ENV_VARS: [&str; 3] = [SOURCE_EXE_ENV, SNAPSHOT_DIR_ENV, LOG_LEVEL_ENV];
+pub const HANDOFF_ENV_VARS: [&str; 4] = [
+    SOURCE_EXE_ENV,
+    SNAPSHOT_DIR_ENV,
+    LOG_LEVEL_ENV,
+    PRIVACY_AT_START_ENV,
+];
