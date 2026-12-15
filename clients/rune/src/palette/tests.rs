@@ -46,7 +46,7 @@ fn matched_positions_are_title_chars() {
 
 #[test]
 fn ranking_puts_the_best_title_first_and_falls_back_to_details() {
-    let hits = rank(items(None, &[], &[]), "new tab");
+    let hits = rank(items(None, &[], &[], |_| None), "new tab");
     assert_eq!(hits[0].item.target, Target::Action(Shortcut::NewTerminal));
 }
 
@@ -61,9 +61,9 @@ fn the_shortcut_list_fits_and_shows_only_bound_commands() {
 
 #[test]
 fn every_theme_is_a_row_and_its_name_finds_it() {
-    let hits = rank(items(None, &[], &[]), "nord");
+    let hits = rank(items(None, &[], &[], |_| None), "nord");
     assert_eq!(hits[0].item.target, Target::Theme(Some("nord")));
-    let themes = items(None, &[], &[])
+    let themes = items(None, &[], &[], |_| None)
         .iter()
         .filter(|i| matches!(i.target, Target::Theme(_)))
         .count();
@@ -141,7 +141,7 @@ fn sessions_group_by_project_with_linked_worktrees_marked() {
 
 #[test]
 fn an_empty_query_keeps_list_order() {
-    let items = items(None, &[], &[]);
+    let items = items(None, &[], &[], |_| None);
     let hits = rank(items.clone(), "");
     assert_eq!(hits.len(), items.len());
     assert_eq!(hits[0].item, items[0]);

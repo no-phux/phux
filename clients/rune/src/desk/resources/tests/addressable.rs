@@ -38,7 +38,7 @@ fn a_local_document_has_a_sidebar_row_a_palette_row_a_cycle_stop_and_a_title() {
     assert_eq!(
         rows,
         [
-            row("terminal", "Mirror 1", "work · @1"),
+            row("terminal", "Mirror 1", "work · tab 1"),
             row("document", "Mirror 2", "work · @2 · Read-only mirror"),
         ]
     );

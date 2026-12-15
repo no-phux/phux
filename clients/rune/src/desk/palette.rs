@@ -144,6 +144,21 @@ impl Desk {
         }
     }
 
+    /// Which tab of its session `resource` is in, and which pane of a
+    /// split: `tab 3`, `tab 3, pane 2`.
+    fn tab_place(&self, resource: &crate::addressable::Addressable) -> Option<String> {
+        let tabs = self.connection.tabs.by_session.get(&resource.session_id)?;
+        tabs.iter().enumerate().find_map(|(index, tab)| {
+            let pane = tab.resources.iter().position(|id| id == &resource.id)?;
+            let tab_n = index + 1;
+            Some(if tab.resources.len() > 1 {
+                format!("tab {tab_n}, pane {}", pane + 1)
+            } else {
+                format!("tab {tab_n}")
+            })
+        })
+    }
+
     /// The tabs of every session that has two or more, for the palette's
     /// headings; a session whose arrangement hasn't arrived has none.
     fn palette_tabs(&self, listed: &[phux_protocol::ids::ResourceId]) -> Vec<palette::TabGroup> {
@@ -201,6 +216,7 @@ impl Desk {
                     topology,
                     &shown,
                     self.connection.reorder.order(),
+                    |resource| self.tab_place(resource),
                 ));
                 if !self.developer_mode {
                     items.retain(|item| {
