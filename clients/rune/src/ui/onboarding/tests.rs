@@ -100,6 +100,25 @@ fn has_all(rt: &Runtime<Desk>, keys: &[&str]) {
     }
 }
 
+#[test]
+fn ui_cycle_onboarding() {
+    let mut rt = window(Step::Welcome);
+    let mut seen = Vec::new();
+    for step in std::iter::successors(Some(Step::Welcome), |s| s.next(true)) {
+        rt.update(|d, tx| {
+            d.onboarding.step = step;
+            tx.instant();
+        });
+        crate::test_support::drive::settle_ticks(&mut rt);
+        assert!(has(&rt, &format!("onboarding-{}", step.id())), "{step:?}");
+        seen.push(step.id());
+    }
+    assert_eq!(
+        seen,
+        ["welcome", "look", "agents", "migrate", "machines", "done"]
+    );
+}
+
 /// Every step renders its parts.
 #[test]
 fn onboarding_steps_visual_review_frames() {

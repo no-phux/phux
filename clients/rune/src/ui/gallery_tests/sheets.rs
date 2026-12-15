@@ -4,35 +4,62 @@ use super::fixture::{Locale, Look};
 use super::{GALLERY, PHONE, Page, paint, settle, window, window_on};
 use crate::desk::Desk;
 
-/// Every sheet over the window, in the one Sheet's frame: Machines, What's
-/// new, the chief's composer, the permissions sheet over onboarding's
-/// Agents step and a raw recipe's review, on the desktop in both house
-/// looks; Machines and What's new also in the phone's bottom form. Each
-/// paints as `sheet-NAME-LOOK` (`sheet-NAME-phone` on the phone).
+const SHEETS: [Page; 5] = [
+    ("machines", Desk::toggle_machines),
+    ("news", Desk::toggle_news),
+    ("chief", |d| {
+        d.file.chief = Some("staff".into());
+        d.open_chief();
+    }),
+    ("grant", |d| {
+        d.onboarding.open = true;
+        d.onboarding.step = crate::onboarding::Step::Agents;
+        d.onboarding.grant_sheet = true;
+    }),
+    ("raw-relaunch", |d| {
+        d.raw_relaunch.document = Some(
+            "{\"operation\":\"exact\",\"recipe\":{\"argv\":[\"claude\",\"--resume\"]}}".into(),
+        );
+        d.raw_relaunch.summary = vec!["command: claude --resume".into(), "folder: ~/w5".into()];
+    }),
+];
+
+#[test]
+fn ui_cycle_sheets() {
+    assert_eq!(
+        SHEETS.map(|(name, _)| name),
+        ["machines", "news", "chief", "grant", "raw-relaunch"]
+    );
+    for (phone, size, sheets) in [(false, GALLERY, &SHEETS[..]), (true, PHONE, &SHEETS[..2])] {
+        let mut rt = window_on(size, true, None, Locale::En, phone);
+        for &(name, open) in sheets {
+            rt.update(|d, tx| {
+                d.close_machines();
+                d.close_news();
+                d.close_chief();
+                d.onboarding.open = false;
+                d.onboarding.grant_sheet = false;
+                // Opening Machines normally refreshes ~/.ssh/config.
+                if name == "machines" {
+                    d.machines.open = true;
+                } else {
+                    open(d);
+                }
+                tx.instant();
+            });
+            crate::test_support::drive::settle_ticks(&mut rt);
+            assert!(rt.find(sheet_key(name)).is_some(), "{name}, phone={phone}");
+        }
+    }
+}
+
+/// Every sheet over the window, in both house looks; Machines and What's
+/// new also in the phone's bottom form.
 #[test]
 fn gallery_sheets_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    let sheets: [Page; 5] = [
-        ("machines", Desk::toggle_machines),
-        ("news", Desk::toggle_news),
-        ("chief", |d| {
-            d.file.chief = Some("staff".into());
-            d.open_chief();
-        }),
-        ("grant", |d| {
-            d.onboarding.open = true;
-            d.onboarding.step = crate::onboarding::Step::Agents;
-            d.onboarding.grant_sheet = true;
-        }),
-        ("raw-relaunch", |d| {
-            d.raw_relaunch.document = Some(
-                "{\"operation\":\"exact\",\"recipe\":{\"argv\":[\"claude\",\"--resume\"]}}".into(),
-            );
-            d.raw_relaunch.summary = vec!["command: claude --resume".into(), "folder: ~/w5".into()];
-        }),
-    ];
     for look in [Look::HouseDark, Look::HouseLight] {
-        for (name, open) in sheets {
+        for (name, open) in SHEETS {
             let mut rt = window(GALLERY, look.dark(), look.theme(), Locale::En);
             settle(&mut rt);
             rt.update(|d, _| open(d));
@@ -47,7 +74,7 @@ fn gallery_sheets_visual_review_frames() {
             );
         }
     }
-    for (name, open) in &sheets[..2] {
+    for (name, open) in &SHEETS[..2] {
         let mut rt = window_on(PHONE, true, None, Locale::En, true);
         settle(&mut rt);
         rt.update(|d, _| open(d));

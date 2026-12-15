@@ -79,6 +79,42 @@ fn snap(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (f32, f32), name:
 }
 
 #[test]
+fn ui_cycle_palette() {
+    assert_eq!(STATES, ["empty", "typed", "no-match", "themes", "sessions"]);
+    for (size, phone) in [WINDOWS[0], WINDOWS[2]] {
+        let mut rt = window_on(size, true, None, Locale::En, phone);
+        rt.set_system_reduced_motion(true);
+        for state in STATES {
+            rt.update(|d, tx| {
+                d.close_palette();
+                d.close_phone_navigation();
+                arrange(d, state, tx);
+                tx.instant();
+            });
+            crate::test_support::drive::settle_ticks(&mut rt);
+            if phone && state == "sessions" {
+                assert!(rt.find("phone-session-query").is_some());
+                assert!(rt.find("palette-query").is_none());
+                continue;
+            }
+            assert!(rt.find("palette-query").is_some(), "{state}");
+            if state == "no-match" {
+                crate::test_support::ui_cycle::creation_rows(&rt, "deploy staging");
+            }
+            assert_eq!(
+                rt.state.palette_mode,
+                match state {
+                    "themes" => crate::palette::Mode::Themes,
+                    "sessions" => crate::palette::Mode::Sessions,
+                    "empty" | "typed" | "no-match" => crate::palette::Mode::All,
+                    _ => panic!("unmapped {state}"),
+                }
+            );
+        }
+    }
+}
+
+#[test]
 fn palette_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (size, phone) in WINDOWS {

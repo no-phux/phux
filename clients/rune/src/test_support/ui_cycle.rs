@@ -1,0 +1,196 @@
+//! Replay stable inputs against the real view. Never persist runtime request
+//! numbers: each replay answers the effect that its own host received.
+
+use super::drive::settle_ticks;
+use super::scene::Scene;
+use super::{GALLERY, PHONE, SCALE, app};
+use crate::desk::phone::navigation::{Held, Page};
+use crate::desk::{Desk, SettingsCategory as Category};
+use crate::mobile;
+use rune::Runtime;
+
+fn window(phone: bool) -> Runtime<Desk> {
+    let scene = Scene::new(str::to_owned, false);
+    let mut rt = app(
+        scene.desk.with_phone(phone),
+        if phone { PHONE } else { GALLERY },
+        SCALE,
+    );
+    rt.frame(0.0);
+    rt.update(Scene::arrive(scene.topology, scene.agents));
+    settle_ticks(&mut rt);
+    rt
+}
+
+/// Tree order, not a set: a move, duplicate or disappearing row matters.
+fn keys(rt: &Runtime<Desk>, prefix: &str) -> Vec<String> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|key| key.starts_with(prefix))
+        .collect()
+}
+
+pub(crate) fn creation_rows(rt: &Runtime<Desk>, query: &str) {
+    let labels: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("palette-row-"))
+        })
+        .filter_map(|e| e.label)
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            format!("New session “{query}”"),
+            format!("Run “{query}” in a new tab")
+        ]
+    );
+}
+
+#[test]
+fn settings() {
+    for phone in [false, true] {
+        let mut rt = window(phone);
+        rt.update(|d, _| d.settings_open = true);
+        settle_ticks(&mut rt);
+        let categories: Vec<_> = Category::shown()
+            .filter(|c| !phone || c.on_phone())
+            .collect();
+        assert_eq!(categories.len(), if phone { 7 } else { 8 });
+        let rows: Vec<_> = categories.iter().map(|c| c.key()).collect();
+        let mut actual = keys(&rt, "settings-");
+        actual.retain(|key| rows.contains(&key.as_str()));
+        assert_eq!(actual, rows);
+        for category in categories {
+            rt.update(|d, tx| {
+                d.settings_category(category);
+                tx.instant();
+            });
+            settle_ticks(&mut rt);
+            assert_eq!(keys(&rt, "settings-content-"), [category.scroller()]);
+        }
+    }
+}
+
+#[test]
+fn phone_pages() {
+    let mut rt = window(true);
+    for page in [Page::Actions, Page::Switcher, Page::Sessions] {
+        let (open, key): (fn(&mut Desk), _) = match page {
+            Page::Sessions => (Desk::open_phone_sessions, "phone-navigation-layer"),
+            Page::Actions => (Desk::open_phone_actions, "phone-actions-layer"),
+            Page::Switcher => (Desk::open_phone_switcher, "phone-switcher-layer"),
+        };
+        rt.update(|d, tx| {
+            d.close_phone_navigation();
+            open(d);
+            tx.instant();
+        });
+        settle_ticks(&mut rt);
+        assert_eq!(rt.state.phone_page(), Some(page));
+        assert!(rt.find(key).is_some(), "{page:?}: missing {key}");
+    }
+    rt.update(|d, _| d.connection.topology = Some(crate::desk::topology(vec![], vec![])));
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-session-empty").is_some());
+    rt.update(|d, _| d.connection.topology = None);
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-session-loading").is_some());
+    rt.update(|d, _| d.connection.status = phux_client_runtime::control::Status::Failed);
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-session-unavailable").is_some());
+}
+
+#[derive(Clone, Copy)]
+enum Input {
+    Hold(u32),
+    Reverse,
+    Remove(u32),
+    Fold,
+}
+
+#[derive(Debug, PartialEq)]
+struct Frame {
+    rows: Vec<String>,
+    menu: serde_json::Value,
+    haptics: serde_json::Value,
+    accepted: Option<bool>,
+}
+
+fn replay(inputs: &[Input]) -> Vec<Frame> {
+    let mut rt = window(true);
+    rt.set_system_reduced_motion(true);
+    rt.update(|d, tx| {
+        d.native = Some(mobile::Platform::test());
+        d.open_phone_sessions();
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    let mut request = None;
+    let mut frames = Vec::new();
+    for &input in inputs {
+        let mut accepted = None;
+        match input {
+            Input::Hold(id) => {
+                let row = format!("phone-session-{id}");
+                let at = rt.find(&row).expect("session row").into();
+                rt.update(|d, tx| d.open_phone_menu(Held::Session(id), row, at, tx));
+            }
+            Input::Reverse => rt.update(|d, _| {
+                d.connection.topology.as_mut().unwrap().sessions.reverse();
+            }),
+            Input::Remove(id) => rt.update(|d, _| {
+                let topology = d.connection.topology.as_mut().unwrap();
+                topology.sessions.retain(|s| s.id != id);
+                topology.panes.retain(|p| p.session_id != id);
+                super::server::terminal_resources(topology);
+            }),
+            Input::Fold => {
+                accepted = Some(mobile::menu_pick(&mut rt, request.take().unwrap(), "fold"));
+            }
+        }
+        settle_ticks(&mut rt);
+        let effects = mobile::take_requests(&mut rt);
+        if let Some(id) = effects["menu"]["request"].as_u64() {
+            request = Some(id);
+        }
+        frames.push(Frame {
+            rows: keys(&rt, "phone-session-pane-"),
+            menu: effects["menu"]["title"].clone(),
+            haptics: effects["haptics"].clone(),
+            accepted,
+        });
+    }
+    frames
+}
+
+#[test]
+fn native_menu() {
+    use Input::{Fold, Hold, Remove, Reverse};
+    let steps = [Hold(1), Reverse, Fold];
+    let frames = replay(&steps);
+    assert_eq!(frames, replay(&steps));
+    assert_eq!(frames[0].menu, "phux");
+    assert_eq!(frames[0].haptics, serde_json::json!(["medium"]));
+    assert!(frames[1].menu.is_null());
+    assert_eq!(frames[2].accepted, Some(true));
+    let pane = "phone-session-pane-@1".to_owned();
+    assert!(frames[1].rows.contains(&pane));
+    assert!(!frames[2].rows.contains(&pane));
+    assert!(
+        frames[2]
+            .rows
+            .iter()
+            .any(|key| key == "phone-session-pane-@6")
+    );
+
+    let stale = replay(&[Hold(1), Remove(1), Fold]);
+    assert!(!stale[1].rows.contains(&pane));
+    assert_eq!(stale[2].accepted, Some(false));
+    assert_eq!(stale[2].rows, stale[1].rows);
+}

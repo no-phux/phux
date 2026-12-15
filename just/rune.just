@@ -18,6 +18,31 @@ rune-check: worktree-claim
     cargo test --locked --package xtask
     bun test scripts/notice-texts.test.ts
 
+[group('rune')]
+[doc('Replay desktop and phone views and native effects before GPU paint')]
+ui-test: worktree-claim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd clients/rune
+    cases=(
+        test_support::ui_cycle::settings
+        test_support::ui_cycle::phone_pages
+        test_support::ui_cycle::native_menu
+        ui::overlay::tests::ui_cycle_overlays
+        ui::gallery_tests::sheets::ui_cycle_sheets
+        ui::gallery_tests::palette::ui_cycle_palette
+        ui::onboarding::tests::ui_cycle_onboarding
+        features::opencode::tests::on::a_shown_pane_asks_once_and_says_it_is_looking
+        features::opencode::tests::on::a_denied_request_says_what_access_it_needs
+        features::opencode::tests::on::phone::a_phone_opens_the_timeline_from_its_sessions_row
+        features::opencode::tests::on::phone::a_phone_follows_the_live_connection_without_a_terminal_view
+    )
+    # One invocation. libtest accepts missing names and even zero matches.
+    [[ ${#cases[@]} == 11 ]] || { echo "ui-test: expected 11 cases" >&2; exit 1; }
+    result=$(cargo test --locked --all-features --lib -- --exact --test-threads=2 "${cases[@]}") || { echo "$result"; exit 1; }
+    echo "$result"
+    [[ "$result" == *"test result: ok. ${#cases[@]} passed;"* ]]
+
 # Each `*_visual_review_frames` test paints through Rune's real renderer;
 # the harness (src/test_support/snap.rs) refuses a DIR inside the checkout.
 [group('rune')]

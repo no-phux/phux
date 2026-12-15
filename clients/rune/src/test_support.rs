@@ -19,6 +19,7 @@ pub(crate) mod scene;
 pub(crate) mod server;
 pub(crate) mod snap;
 pub(crate) mod terminal;
+pub(crate) mod ui_cycle;
 pub(crate) mod visual;
 
 /// The pixel scale every fixture window paints at.

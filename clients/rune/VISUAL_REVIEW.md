@@ -5,6 +5,41 @@ Target feel: calm, native Mac/iOS ergonomics — nested radii, inset separators,
 no solid red blocks, no log-line copy, and phone controls at least 44×44 pt.
 Judge against a real live build whenever possible, not gallery frames alone.
 
+## Fast UI loop
+
+Run `just ui-test` from the repository root. It builds the all-feature
+library tests once and runs 11 exact cases on two threads. A renamed,
+ignored or missing case fails the recipe. For just the replay, from
+`clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
+These are ordinary tests in `just rune-check` too.
+
+The fixtures drive `Desk` and the app view against in-memory clients.
+`src/test_support/ui_cycle.rs` replays session holds and server changes,
+reads ordered element keys before GPU paint and answers the native menu
+request from that run. It compares rows, haptics and decisions, not request
+numbers. Machines starts open to avoid reading the host's SSH config.
+
+The 62 entries below overlap across catalogs. Two additional native menu
+traces check fold after reorder and a stale reply after removal.
+
+| Catalog | States checked |
+| --- | --- |
+| Settings (15) | Appearance, Terminal, Notifications, Remote hosts, Labs, Developer, About on both forms; Keyboard on desktop only |
+| Phone (6) | Actions, Switcher, Sessions populated, empty, loading and unavailable |
+| Desktop overlays (14) | Palette, sessions, no match, resize, matches; context menu; find, long query, miss; toast, error, inbox, news, empty inbox |
+| Sheets (7) | Machines and news on both forms; chief, grant and raw relaunch on desktop |
+| Palette (10) | Empty, typed, no match, themes and sessions on both forms; switching sessions opens the phone's own Sessions page |
+| Desktop onboarding (6) | Welcome, Look, Agents, Migrate, Machines and Done |
+| OpenCode (4) | Desktop endpoint lookup and access denial; phone Sessions row before authorization and transcript over injected live lanes |
+
+This samples semantic states, not every combination of size, theme, locale,
+animation or feature. Keep `just rune-motion`, visual review and platform
+qualification for timing, pixels, gestures and host behavior. The iPhone
+shares this Rune view; these tests do not run UIKit, Metal or the separate
+Android Compose app.
+
+## Review frames
+
 ```sh
 just rune-review /absolute/fresh/before
 # implement and test, then:

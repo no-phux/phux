@@ -193,6 +193,57 @@ const SURFACES: [(&str, Open); 13] = [
     ("news", |d| d.toggle_news()),
 ];
 
+#[test]
+fn ui_cycle_overlays() {
+    let mut rt = window(true, None, true);
+    assert_eq!(SURFACES.len(), 13);
+    for (name, open) in SURFACES {
+        rt.update(|d, tx| {
+            d.close_palette();
+            d.pointer.menu = None;
+            d.close_find();
+            d.dismiss_notice();
+            d.close_inbox();
+            open(d);
+            // The gallery's "cargo" is a pane title, not terminal output.
+            if name == "find" {
+                d.connection.find_query.replace_text("Compiling");
+                d.run_search();
+            }
+            tx.instant();
+        });
+        crate::test_support::drive::settle_ticks(&mut rt);
+        let key = match name {
+            "palette-no-match" => {
+                crate::test_support::ui_cycle::creation_rows(&rt, "htop -d 5");
+                "palette-results"
+            }
+            "palette-sessions" => "palette-mode",
+            "palette-matches" | "palette-resize" => "palette-results",
+            "find" | "find-long" | "find-miss" => {
+                let tree = rt.accessibility_json();
+                assert_eq!(
+                    has(find_by(&tree, "key", "find-query"), "invalid"),
+                    name != "find",
+                    "{name}"
+                );
+                "find-bar"
+            }
+            "toast" => "toast-offer",
+            "toast-error" => {
+                assert!(rt.elements().iter().any(|e| e.role == "alert"));
+                "toast"
+            }
+            _ => name,
+        };
+        assert!(rt.find(key).is_some(), "{name}: {key}");
+    }
+    let mut rt = window(true, None, false);
+    rt.update(|d, _| d.toggle_inbox());
+    settle(&mut rt);
+    assert!(rt.find("inbox-empty").is_some());
+}
+
 /// The overlay gallery paints.
 #[test]
 fn overlay_visual_review_frames() {
