@@ -231,14 +231,17 @@ jobs:
           PREV: ${{ steps.previous.outputs.tag }}
         run: |
           set -euo pipefail
-          export CARGO_TARGET_DIR="$PWD/target"
+          # One target dir per tree. A dispatched commit carries the
+          # previous release's version, so its workspace crates would share
+          # artifact names with that release's, and cargo's mtime check
+          # would take one tree's rlibs for the other's.
           build() {
-            (cd "$1" && nix develop -c \
+            (cd "$1" && CARGO_TARGET_DIR="$1/target" nix develop -c \
               cargo build --release -p phux-server --example release_soak)
-            cp target/release/examples/release_soak "$RUNNER_TEMP/$2"
+            cp "$1/target/release/examples/release_soak" "$RUNNER_TEMP/$2"
           }
           build "$RUNNER_TEMP/previous" soak-previous
-          build . soak-candidate
+          build "$PWD" soak-candidate
           echo "candidate $(git describe --tags), previous $PREV"
       # Each pairing runs a throwaway QUIC server from one release and the
       # other release's eight clients against it. A wildcard bind makes
