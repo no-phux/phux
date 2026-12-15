@@ -12,7 +12,7 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use opencode_kit::model::Attachment;
+use opencode_kit::model::{Attachment, ModelInputs, ModelRef};
 use opencode_kit::prompt::FileInput;
 use session_view::composer::attachments as kit;
 use session_view::pickers::PickerHost as _;
@@ -35,6 +35,7 @@ const _: () = assert!(MOST_MB * MB == kit::MAX_BYTES, "OpenCode's limit moved");
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) struct Read {
     session: String,
+    model: FileModel,
     files: Vec<Result<Attachment, Unattached>>,
 }
 
@@ -98,13 +99,18 @@ pub(in crate::features::opencode) fn paths(desk: &Desk, paths: &[PathBuf]) -> bo
         return false;
     };
     let to = oc.compose.reads.to.clone();
+    let model = FileModel::picked(desk, &desk.selection().model);
     let wake = oc.waker.clone();
     let paths = paths.to_vec();
     std::thread::Builder::new()
         .name("opencode-attach".to_owned())
         .spawn(move || {
             let files = paths.iter().map(|p| load(p)).collect();
-            let _ = to.send(Read { session, files });
+            let _ = to.send(Read {
+                session,
+                model,
+                files,
+            });
             if let Some(wake) = wake {
                 wake();
             }
@@ -134,7 +140,7 @@ pub(super) fn drain(desk: &mut Desk) -> bool {
     for read in reads {
         let mut why = None;
         for file in read.files {
-            if let Err(no) = file.and_then(|a| admit(desk, &read.session, a)) {
+            if let Err(no) = file.and_then(|a| admit(desk, &read.session, &read.model, a)) {
                 why.get_or_insert(no);
             }
         }
@@ -149,7 +155,12 @@ pub(super) const fn drain(_desk: &mut Desk) -> bool {
 }
 
 /// `a` onto `session`'s prompt, or why not.
-fn admit(desk: &mut Desk, session: &str, a: Attachment) -> Result<(), Unattached> {
+fn admit(
+    desk: &mut Desk,
+    session: &str,
+    model: &FileModel,
+    a: Attachment,
+) -> Result<(), Unattached> {
     let held = desk.features.opencode.compose.attached.files(session);
     if held.iter().any(|f| f.bytes == a.bytes) {
         return Err(Unattached::Again(a.name));
@@ -164,31 +175,52 @@ fn admit(desk: &mut Desk, session: &str, a: Attachment) -> Result<(), Unattached
     if together + a.bytes.len() > TOGETHER_MB * MB {
         return Err(Unattached::TooMuch(a.name));
     }
-    if let Some(what) = unread(desk, &a) {
-        let model = desk.pickers().model_name(&desk.selection().model);
-        return Err(Unattached::Model { what, model });
+    if let Some(why) = model.refusal(&a) {
+        return Err(why);
     }
     let compose = &mut desk.features.opencode.compose;
     compose.attached.add_file(session, a);
     Ok(())
 }
 
-/// What `a` is when the model picked says what it reads and that isn't
-/// among it: a model the server lists without saying keeps every file.
-fn unread(desk: &Desk, a: &Attachment) -> Option<&'static str> {
-    let picked = desk.selection().model;
-    let model = desk
-        .pickers()
-        .catalog
-        .models
-        .iter()
-        .find(|m| m.id() == picked.id && m.provider() == picked.provider)
-        .filter(|m| !m.inputs.is_empty())?;
-    let reads = |kind: &str| model.inputs.contains(kind);
-    if a.is_image() && !reads("image") {
-        return Some("images");
+/// Resolve while the target is in front: even the same provider and model
+/// IDs can have different capabilities in another session's catalog.
+struct FileModel {
+    name: String,
+    inputs: ModelInputs,
+}
+
+impl FileModel {
+    fn picked(desk: &Desk, picked: &ModelRef) -> Self {
+        let pk = desk.pickers();
+        let inputs = pk
+            .catalog
+            .models
+            .find_ref(&picked.provider, &picked.id)
+            .map_or(ModelInputs::EMPTY, |model| model.inputs);
+        Self {
+            name: pk.model_name(picked),
+            inputs,
+        }
     }
-    (a.mime == "application/pdf" && !reads("pdf")).then_some("PDFs")
+
+    fn refusal(&self, a: &Attachment) -> Option<Unattached> {
+        // A model that doesn't advertise its inputs keeps every file.
+        if self.inputs.is_empty() {
+            return None;
+        }
+        let what = if a.is_image() && !self.inputs.contains("image") {
+            "images"
+        } else if a.mime == "application/pdf" && !self.inputs.contains("pdf") {
+            "PDFs"
+        } else {
+            return None;
+        };
+        Some(Unattached::Model {
+            what,
+            model: self.name.clone(),
+        })
+    }
 }
 
 /// Say why a file didn't join `session`'s prompt, or clear what was said.
@@ -211,14 +243,30 @@ pub(super) fn paste(desk: &mut Desk, a: Attachment) -> bool {
     let Some(session) = desk.features.opencode.active.clone().filter(|_| writes) else {
         return false;
     };
-    let why = admit(desk, &session, a).err();
+    let model = FileModel::picked(desk, &desk.selection().model);
+    let why = admit(desk, &session, &model, a).err();
     say(desk, &session, why.as_ref());
     true
 }
 
-/// `session`'s files, taken for its prompt: what the request carries, and
-/// the files to put back if it doesn't go.
-pub(super) fn take(desk: &mut Desk, session: &str) -> (Vec<FileInput>, Vec<Attachment>) {
+/// Check the whole prompt before taking anything. `picked_choice` omits
+/// the model when the session already runs with the displayed selection.
+pub(super) fn take(
+    desk: &mut Desk,
+    session: &str,
+    picked: Option<&ModelRef>,
+) -> Option<(Vec<FileInput>, Vec<Attachment>)> {
+    let held = desk.features.opencode.compose.attached.files(session);
+    if !held.is_empty() {
+        let model = picked.map_or_else(
+            || FileModel::picked(desk, &desk.selection().model),
+            |model| FileModel::picked(desk, model),
+        );
+        if let Some(why) = held.iter().find_map(|a| model.refusal(a)) {
+            say(desk, session, Some(&why));
+            return None;
+        }
+    }
     let (files, _) = desk.features.opencode.compose.attached.take(session);
-    (opencode_kit::prompt::attachment_inputs(&files), files)
+    Some((opencode_kit::prompt::attachment_inputs(&files), files))
 }

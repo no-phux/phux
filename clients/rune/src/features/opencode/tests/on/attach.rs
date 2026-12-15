@@ -9,6 +9,7 @@ use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::Attachment;
 use rune::{ClipboardContent, ClipboardImage, Key, Mods};
 use session_view::composer::ComposerHost as _;
+use session_view::pickers::{Kind, PickerHost as _};
 
 use super::super::super::why::Unattached;
 use super::pickers::picking;
@@ -169,6 +170,110 @@ fn a_read_only_pane_takes_no_files() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn choose_haiku(desk: &mut Desk, tx: &mut rune::Tx) {
+    desk.open_picker(Kind::Model);
+    desk.choose_picker_tx("anthropic:haiku", tx);
+}
+
+fn haiku_note(what: &'static str) -> String {
+    Unattached::Model {
+        what,
+        model: "Haiku".into(),
+    }
+    .sentence()
+}
+
+#[test]
+fn a_read_keeps_its_sessions_model_and_catalog_when_the_front_changes() {
+    use crate::features::opencode::compose;
+
+    let dir = scratch("switch");
+    let shot = write(&dir, "shot.png", &png());
+    for accepts in [true, false] {
+        let (_replica, mut rt, _lanes) = picking(true);
+        let (wake, done) = std::sync::mpsc::channel();
+        rt.update(|d, tx| {
+            if !accepts {
+                choose_haiku(d, tx);
+            }
+            d.features.opencode.waker = Some(std::sync::Arc::new(move || {
+                let _ = wake.send(());
+            }));
+            assert!(d.composer_paste_files(std::slice::from_ref(&shot)));
+            // Only the UI drains the result. Switch before it gets a turn,
+            // even if the worker has already finished reading the file.
+            d.features.opencode.active = Some("other".into());
+            let mut models = super::pickers::catalog().models.unwrap();
+            for model in models.as_array_mut().unwrap() {
+                model["name"] = "Other model".into();
+                model["capabilities"]["input"] = if accepts {
+                    serde_json::json!(["text"])
+                } else {
+                    serde_json::json!(["text", "image"])
+                };
+            }
+            d.pickers_mut().load_models(&models);
+            done.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            compose::sync(d, tx);
+        });
+        let compose = &rt.state.features.opencode.compose;
+        assert!(compose.attached.files("other").is_empty());
+        assert!(!compose.note.contains_key("other"));
+        assert_eq!(attached(&rt.state).len(), usize::from(accepts));
+        assert_eq!(note(&rt.state), (!accepts).then(|| haiku_note("images")));
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_model_change_before_send_keeps_the_prompt_or_command_and_its_files() {
+    for (text, mime, what) in [
+        ("describe this", "image/png", "images"),
+        ("/review HEAD", "application/pdf", "PDFs"),
+    ] {
+        let (_replica, mut rt, lanes) = super::slash::ready_with_commands();
+        rt.update(|d, _| {
+            *d.composer_edit_mut() = rune::TextEdit::new(text);
+            d.composer_paste_attachment(Attachment {
+                mime: mime.into(),
+                name: "sample".into(),
+                bytes: b"sample".to_vec().into(),
+                media: None,
+            });
+            assert_eq!(attached(d).len(), 1);
+        });
+        if text.starts_with('/') {
+            // A server-side switch omits the model override on the wire.
+            lanes.say(&mut rt, super::pickers::info("build", "haiku"));
+            assert!(rt.state.picked_choice().1.is_none());
+        } else {
+            rt.update(choose_haiku);
+            assert_eq!(rt.state.picked_choice().1.unwrap().id, "haiku");
+        }
+        rt.update(Desk::composer_send);
+        assert!(lanes.taken().is_empty(), "{text} went to OpenCode");
+        assert_eq!(rt.state.composer_edit().text, text);
+        assert_eq!(&*attached(&rt.state)[0].bytes, b"sample");
+        assert_eq!(note(&rt.state), Some(haiku_note(what)));
+        rt.update(|d, tx| {
+            d.open_picker(Kind::Model);
+            d.choose_picker_tx("anthropic:sonnet", tx);
+            d.composer_send(tx);
+        });
+        let writes = lanes.taken();
+        let [Write::Send { prompt, .. }] = writes.as_slice() else {
+            panic!("expected one retry");
+        };
+        assert_eq!(
+            prompt.command.as_deref(),
+            text.starts_with('/').then_some("review")
+        );
+        assert_eq!(prompt.files.len(), 1);
+        assert_eq!(note(&rt.state), None);
+    }
+}
+
 fn text_file(name: &str, mb: usize) -> Attachment {
     Attachment {
         mime: "text/plain".to_owned(),
@@ -219,11 +324,7 @@ fn each_cap_refuses_in_its_own_sentence() {
     assert_eq!(attached(&rt.state).len(), 10);
 
     // A model that reads no images takes none.
-    rt.update(|d, tx| {
-        use session_view::pickers::PickerHost as _;
-        d.open_picker(session_view::pickers::Kind::Model);
-        d.choose_picker_tx("anthropic:haiku", tx);
-    });
+    rt.update(choose_haiku);
     rt.update(|d, _| {
         let session = NATIVE.to_owned();
         d.features.opencode.compose.attached.take(&session);
@@ -234,11 +335,7 @@ fn each_cap_refuses_in_its_own_sentence() {
         bytes: png().into(),
         media: None,
     };
-    let model = Unattached::Model {
-        what: "images",
-        model: "Haiku".to_owned(),
-    };
-    assert_eq!(paste(&mut rt, image), Some(model.sentence()));
+    assert_eq!(paste(&mut rt, image), Some(haiku_note("images")));
 }
 
 #[test]

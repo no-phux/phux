@@ -416,7 +416,9 @@ fn dispatch_server_command(
     let busy = desk.is_session_live(session);
     let id = opencode_kit::client::message_id();
     let (agent, model) = desk.picked_choice();
-    let (files, kept) = attach::take(desk, session);
+    let Some((files, kept)) = attach::take(desk, session, model.as_ref()) else {
+        return true;
+    };
     let prompt = Prompt {
         id: Some(id.clone()),
         text: args.to_owned(),

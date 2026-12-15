@@ -30,7 +30,7 @@ fn catalog_with_commands() -> Catalog {
     cat
 }
 
-fn ready_with_commands() -> (Replica, Runtime<Desk>, Lanes) {
+pub(super) fn ready_with_commands() -> (Replica, Runtime<Desk>, Lanes) {
     let (replica, mut rt, lanes) = writing(true);
     lanes.say(&mut rt, info("build", "sonnet"));
     let (to, asked) = rt.state.features.opencode.live.catalog_lane(URL);

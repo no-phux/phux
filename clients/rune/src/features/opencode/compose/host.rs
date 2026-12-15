@@ -53,7 +53,9 @@ impl ComposerHost for Desk {
         let id = opencode_kit::client::message_id();
         let sent = text.clone();
         let (agent, model) = self.picked_choice();
-        let (files, kept) = attach::take(self, &session);
+        let Some((files, kept)) = attach::take(self, &session, model.as_ref()) else {
+            return;
+        };
         let prompt = Prompt {
             id: Some(id.clone()),
             text,
