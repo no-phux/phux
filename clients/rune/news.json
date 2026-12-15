@@ -1,5 +1,30 @@
 [
   {
+    "date": "2026-12-15",
+    "title": "Add OpenCode slash commands and native-view performance fixes",
+    "body": "In Rune 0.1.96."
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Open sign-in links from a headless pane with no setup",
+    "body": "In Rune 0.1.96."
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Skip file watchers in the isolated OpenCode simulator fixture",
+    "body": "In Rune 0.1.96."
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Retain bounded native launch failure observations",
+    "body": "In Rune 0.1.96."
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Require sustained simulator responsiveness before pairing",
+    "body": "In Rune 0.1.96."
+  },
+  {
     "date": "2026-12-14",
     "title": "Switch OpenCode conversations faster",
     "body": "Rune keeps OpenCode connections warm while you switch. If a host refuses to reopen a pane after reconnecting, you’ll see the reason instead of a frozen view."
@@ -372,76 +397,6 @@
   {
     "date": "2026-12-09",
     "title": "One empty and error state for every dead end",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "The haptics contract no longer crashes ios qualification",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Name controls with their chords and speak the palette's pick",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "A plain shell's question names a terminal, not its tab",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "A phone pane opens at the phone's size",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Build clean on linux and ios after the craft lanes",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "An unedited tab rename leaves its pane's name alone",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Texture-pack themes and the dither plate",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Say why a terminal wasn't restored",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Make phone tab close, rename and split land",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Say pane in the merged lanes' copy",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Bring phone panes back on their own after a server restart",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Add bypane companion Labs shortcut",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Restore every session when the server starts, by default",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Let the padding box move with its pane",
     "body": "In Rune 0.1.89."
   }
 ]
