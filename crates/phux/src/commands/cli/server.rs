@@ -150,7 +150,7 @@ impl ServerArgs {
     }
 }
 
-/// `phux server <action>`: questions for the running server.
+/// `phux server <action>`: the running server's grants, and restarting it.
 #[derive(Debug, Subcommands)]
 pub(crate) enum ServerAction {
     /// Show the macOS privacy grants the running server holds
@@ -169,6 +169,20 @@ pub(crate) enum ServerAction {
         /// or the app macOS charges the server to. Works without a server.
         #[usage(long, value_enum, value_name = "SERVICE")]
         open: Option<crate::commands::server::PrivacyService>,
+    },
+
+    /// Stop the server and start it again, then relaunch its panes
+    ///
+    /// Restarts through the `phux service` unit when one supervises the
+    /// server, so it keeps the unit's arguments (`--hub`, listeners);
+    /// otherwise starts it the way any `phux` command would. The new server
+    /// relaunches every pane the stop ended (`restore.on-start`; with it
+    /// off, this runs `phux restore`). The panes' programs start again,
+    /// which is what applies a macOS permission granted while the server
+    /// ran.
+    Restart {
+        #[usage(flatten)]
+        json: JsonOpt,
     },
 }
 

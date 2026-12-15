@@ -6,6 +6,7 @@ use phux_config::socket::default_socket_path;
 
 pub(super) mod ensure;
 pub(crate) mod permissions;
+mod restart;
 mod run;
 mod spawn;
 mod startup;
@@ -164,8 +165,14 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
 /// `crate::run`; `server permissions` needs no server.
 pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     let log_level = args.effective_log_level();
-    if let Some(crate::commands::ServerAction::Permissions { json, open }) = args.action {
-        return run_permissions(socket, json.json, open);
+    match args.action {
+        Some(crate::commands::ServerAction::Permissions { json, open }) => {
+            return run_permissions(socket, json.json, open);
+        }
+        Some(crate::commands::ServerAction::Restart { json }) => {
+            return restart::run(socket, json.json);
+        }
+        None => {}
     }
     let crate::commands::ServerArgs {
         action: _,

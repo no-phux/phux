@@ -203,7 +203,7 @@ fn startup_output(log_path: &Path, offset: u64) -> Option<String> {
 /// deadline passes. `what` names what is being waited on. `exited` reports a
 /// server that died before accepting, which fails the wait at once instead of
 /// at the deadline.
-fn wait_until_accepting(
+pub(super) fn wait_until_accepting(
     socket_path: &Path,
     what: &str,
     log_path: &Path,
