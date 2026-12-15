@@ -62,6 +62,9 @@ pub enum Target {
     ForwardPort(ResourceId, u16),
     /// A feature's own row, by the id its `Feature::palette` gave it.
     Feature(String),
+    /// A Settings row, by its title: a switch flips, anything else opens
+    /// Settings at it.
+    Setting(&'static str),
 }
 
 /// What the palette lists.

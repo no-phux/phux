@@ -30,7 +30,18 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
-    Vec::new()
+    vec![
+        AllowRow::new(
+            "jerk",
+            "/palette",
+            "palette/query",
+            "a key typed while the results are still resizing retargets \
+             the panel's height spring mid-flight: one step speeds up \
+             toward the new row count (the settings rows change how many \
+             rows each letter of \"cargo\" leaves)",
+        )
+        .max(1),
+    ]
 }
 
 /// A bare key, as a person presses it.
