@@ -3,6 +3,19 @@ use super::spawn::{SpawnLock, parse_auto_spawn_idle, server_is_older};
 use super::*;
 
 #[test]
+fn socket_transitions_detect_fast_binds_without_busy_polling_a_stalled_server() {
+    let mut elapsed = Duration::ZERO;
+    for _ in 0..260 {
+        let delay = socket_poll_interval(elapsed);
+        if elapsed < Duration::from_millis(30) {
+            assert!(delay <= Duration::from_millis(5));
+        }
+        elapsed += delay;
+    }
+    assert!(elapsed >= AUTO_SPAWN_SOCKET_TIMEOUT);
+}
+
+#[test]
 fn only_an_older_server_is_handed_over() {
     assert!(server_is_older("0.42.0", "0.43.0"));
     assert!(server_is_older("0.43.9", "1.0.0"));

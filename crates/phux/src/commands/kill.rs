@@ -115,14 +115,14 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
         // Wait for the socket to stop answering, not merely for the ack: the
         // caller's next act is often to start a replacement, and returning
         // while the old server still holds the socket makes that fail.
-        let deadline = std::time::Instant::now() + SHUTDOWN_DEADLINE;
-        while std::time::Instant::now() < deadline {
+        let start = std::time::Instant::now();
+        while start.elapsed() < SHUTDOWN_DEADLINE {
             if phux_config::socket::probe(&socket_path) != phux_config::socket::SocketState::Live {
                 let _ = phux_config::socket::reap_stale(&socket_path);
                 ok!("server stopped");
                 return ExitCode::SUCCESS;
             }
-            tokio::time::sleep(SHUTDOWN_POLL).await;
+            tokio::time::sleep(super::server::socket_poll_interval(start.elapsed())).await;
         }
         error!(
             "server acknowledged the stop but is still listening on {} after {}s",
@@ -136,9 +136,6 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
 /// How long `--server` waits for the socket to stop answering after the ack;
 /// teardown reaps every pane, and a replacement needs the socket free.
 const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Poll cadence while waiting for the socket to go quiet.
-const SHUTDOWN_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// `phux kill TARGET` — resolve the selector client-side, then kill. A
 /// whole-session target is one `SESSION_KILL` against a server that

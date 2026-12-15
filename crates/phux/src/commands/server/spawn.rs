@@ -8,7 +8,7 @@ use phux_config::socket::{self, SocketState};
 use super::run::open_server_log;
 use super::{
     AUTO_SPAWN_POLL_INTERVAL, AUTO_SPAWN_SOCKET_TIMEOUT, EnsureDisposition, SPAWN_LOCK_TIMEOUT,
-    ensure,
+    ensure, socket_poll_interval,
 };
 
 /// Environment variable that gives an auto-spawned daemon an idle backstop,
@@ -199,17 +199,27 @@ fn startup_output(log_path: &Path, offset: u64) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+/// A service manager or re-exec owns the server; there is no child to watch.
+pub(super) fn wait_for_service(socket_path: &Path) -> std::io::Result<()> {
+    wait_until_accepting(
+        socket_path,
+        "the supervised server",
+        &phux_config::instance::server_log_path(),
+        || None,
+    )
+}
+
 /// Block until `socket_path` accepts (not merely exists), or the auto-spawn
 /// deadline passes. `what` names what is being waited on. `exited` reports a
 /// server that died before accepting, which fails the wait at once instead of
 /// at the deadline.
-pub(super) fn wait_until_accepting(
+fn wait_until_accepting(
     socket_path: &Path,
     what: &str,
     log_path: &Path,
     mut exited: impl FnMut() -> Option<std::io::Error>,
 ) -> std::io::Result<()> {
-    let deadline = Instant::now() + AUTO_SPAWN_SOCKET_TIMEOUT;
+    let start = Instant::now();
     loop {
         // Accepting, not merely live: a server holding the lock before its
         // bind reads as live, and the caller's connect would then fail.
@@ -223,7 +233,8 @@ pub(super) fn wait_until_accepting(
             }
             return Err(err);
         }
-        if Instant::now() >= deadline {
+        let elapsed = start.elapsed();
+        if elapsed >= AUTO_SPAWN_SOCKET_TIMEOUT {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 format!(
@@ -234,7 +245,7 @@ pub(super) fn wait_until_accepting(
                 ),
             ));
         }
-        std::thread::sleep(AUTO_SPAWN_POLL_INTERVAL);
+        std::thread::sleep(socket_poll_interval(elapsed));
     }
 }
 
@@ -316,13 +327,7 @@ fn ensure_server_with(
         crate::commands::service::complete_pending_adoption(socket_path, quiet),
         crate::commands::service::Handover::Started
     ) {
-        let result = wait_until_accepting(
-            socket_path,
-            "the supervised server",
-            &phux_config::instance::server_log_path(),
-            // The init system owns this process; there is no child to watch.
-            || None,
-        );
+        let result = wait_for_service(socket_path);
         drop(guard);
         return noting_failure(
             socket_path,
@@ -399,16 +404,9 @@ fn reconcile_version_skew(socket_path: &Path) {
             warn!("{line}");
         }
     }
-    if !started {
-        return;
-    }
-    // Wait for the re-exec'd server so the caller's connect does not race it.
-    let deadline = Instant::now() + AUTO_SPAWN_SOCKET_TIMEOUT;
-    while Instant::now() < deadline {
-        if socket::accepts(socket_path) {
-            return;
-        }
-        std::thread::sleep(AUTO_SPAWN_POLL_INTERVAL);
+    if started {
+        // Wait for the re-exec'd server so the caller's connect does not race it.
+        let _ = wait_for_service(socket_path);
     }
 }
 

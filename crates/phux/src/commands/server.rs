@@ -24,8 +24,14 @@ pub(crate) use spawn::{ensure_server, ensure_server_for_bootstrap, ensure_server
 /// A server that exits early is noticed at once, so failures stay fast.
 const AUTO_SPAWN_SOCKET_TIMEOUT: Duration = Duration::from_secs(6);
 
-/// Poll cadence while waiting for the auto-spawned server's socket.
+/// Slow-path cadence for socket transitions and the spawn lock.
 const AUTO_SPAWN_POLL_INTERVAL: Duration = Duration::from_millis(25);
+
+/// Notice quick starts and stops within a few milliseconds, then back off
+/// to the normal cadence while a slow server waits on locks or drains panes.
+pub(super) fn socket_poll_interval(elapsed: Duration) -> Duration {
+    (elapsed / 6).clamp(Duration::from_millis(4), AUTO_SPAWN_POLL_INTERVAL)
+}
 
 /// How long a client waits for the spawn lock before spawning unserialised:
 /// long enough to observe the holder's spawn, short enough not to hang.

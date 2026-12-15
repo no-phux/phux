@@ -50,15 +50,7 @@ fn restart(socket_path: &Path) -> Result<(), ExitCode> {
             info!("starting the service unit with {}", command.0);
             run_restart_command(command)
                 .map_err(std::io::Error::other)
-                .and_then(|()| {
-                    super::spawn::wait_until_accepting(
-                        socket_path,
-                        "the supervised server",
-                        &phux_config::instance::server_log_path(),
-                        // The init system owns this process; there is no child to watch.
-                        || None,
-                    )
-                })
+                .and_then(|()| super::spawn::wait_for_service(socket_path))
         }
         // Unseeded: the sessions survive in the server's store, and a seed
         // would add one named after wherever this ran.
