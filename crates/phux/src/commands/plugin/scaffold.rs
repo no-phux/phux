@@ -240,6 +240,10 @@ fn report_created(created: &ScaffoldedPlugin, json: bool) -> ExitCode {
         return crate::output::json(&doc);
     }
     outln!("created {} in {}", created.id, created.dir.display());
+    outln!(
+        "check your edits: phux plugin validate -- {}",
+        shell_words::quote(&created.dir.to_string_lossy())
+    );
     ExitCode::SUCCESS
 }
 

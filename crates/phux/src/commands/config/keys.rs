@@ -229,22 +229,32 @@ fn bound_to(rows: Vec<Row>, filter: Option<&str>) -> Vec<Row> {
         .collect()
 }
 
+/// A short command like `zoom` can name one end of `toggle-zoom`. Never
+/// choose for the user between several matches such as `new-*`.
+fn action_hint(action: &str) -> Option<&'static str> {
+    use phux_config::vocab::{ACTION_NAMES, suggest_action};
+    if let Some(name) = suggest_action(action) {
+        return (name != action).then_some(name);
+    }
+    let mut matches = ACTION_NAMES.iter().copied().filter(|name| {
+        name.split_once('-')
+            .is_some_and(|(verb, noun)| action == verb || action == noun)
+    });
+    let name = matches.next()?;
+    matches.next().is_none().then_some(name)
+}
+
 fn print_human(prefix: &str, prefix_source: &str, rows: &[Row], filter: Option<&str>) {
     crate::human::print_key_values(&[("Prefix", format!("{prefix} ({prefix_source})"))]);
     outln!();
-    if rows.is_empty() {
-        match filter {
-            Some(action) => match phux_config::vocab::suggest_action(action) {
-                Some(name) if name != action => {
-                    outln!("unknown action {action}; try `phux config keys {name}`");
-                }
-                _ => outln!("no key is bound to {action}"),
-            },
-            None => outln!("no key bindings"),
-        }
-        return;
+    match filter {
+        _ if !rows.is_empty() => keys_table(rows).print(),
+        Some(action) => match action_hint(action) {
+            Some(name) => outln!("unknown action {action}; try `phux config keys {name}`"),
+            None => outln!("no key is bound to {action}"),
+        },
+        None => outln!("no key bindings"),
     }
-    keys_table(rows).print();
 }
 
 /// The bindings as a table, each sourced to `file:line` where a config
@@ -295,6 +305,14 @@ fn print_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_names_only_suggest_unambiguous_actions() {
+        assert_eq!(super::action_hint("split"), Some("split-pane"));
+        assert_eq!(super::action_hint("zoom"), Some("toggle-zoom"));
+        assert_eq!(super::action_hint("new"), None);
+        assert_eq!(super::action_hint("toggle-zoom"), None);
+    }
 
     fn rows_for(user: &str) -> Vec<Row> {
         let path = std::path::Path::new("/tmp/phux-keys-test/config.toml");
