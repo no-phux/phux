@@ -52,7 +52,7 @@ pub async fn pane_evidence(
             std::time::Duration::ZERO
         ),
     );
-    let screen = screen.ok();
+    let screen = screen.unwrap_or_default();
     let session = session_of_pane(snapshot, pane);
     PaneEvidence {
         terminal: format_terminal_id(&pane.id),
@@ -60,20 +60,17 @@ pub async fn pane_evidence(
         window: window_label(snapshot, pane, session.is_some()),
         // The live OSC title from `GET_SCREEN`, the one the server's detector
         // evaluates. `pane.title` is the user-set title and is not it.
-        title: screen.as_ref().and_then(|s| s.title.clone()),
+        title: screen.title,
         label: pane.title.clone(),
         cwd: pane.cwd.clone(),
         record: None,
         agent_session: sole_agent_session(snapshot, pane),
-        lines: screen.as_ref().map_or_else(Vec::new, |s| s.lines.clone()),
-        semantic_input: screen
-            .as_ref()
-            .and_then(|s| s.cells.as_ref())
-            .is_some_and(|cells| {
-                cells
-                    .iter()
-                    .any(|cell| cell.semantic == Some(phux_core::screen::SemanticContent::Input))
-            }),
+        lines: screen.lines,
+        semantic_input: screen.cells.is_some_and(|cells| {
+            cells
+                .iter()
+                .any(|cell| cell.semantic == Some(phux_core::screen::SemanticContent::Input))
+        }),
         occupant,
     }
 }
