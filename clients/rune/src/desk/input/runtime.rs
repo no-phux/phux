@@ -312,3 +312,50 @@ fn a_paste_refused_behind_an_unresolved_one_is_not_reported_sent() {
     );
     assert_eq!(rt.state.connection.pastes.len(), 1, "one receipt pending");
 }
+
+/// Shift + keypad Enter reaches the terminal as keypad Enter, which a
+/// shell reads as Return and the kitty protocol reports as 57414; as main
+/// Enter it was the modified-Enter escape a shell types out (`;2;13~`).
+#[test]
+fn keypad_enter_reaches_the_terminal_as_keypad_enter() {
+    use phux_protocol::input::key::{ModSet, PhysicalKey};
+    use phux_protocol::wire::frame::FrameKind;
+    use rune::{PhysicalInput, PhysicalKeyCode};
+
+    for (code, key) in [
+        (PhysicalKeyCode::NumpadEnter, PhysicalKey::NumpadEnter),
+        (PhysicalKeyCode::Enter, PhysicalKey::Enter),
+    ] {
+        let (client, mut rt) = crate::test_support::input_fixture();
+        let _ = client.take_outbound();
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        // As the Mac host delivers it: the key, and Enter as the logical key.
+        rt.physical_key_input(
+            PhysicalInput::Key {
+                key: code,
+                mods: shift,
+                pressed: true,
+                repeat: false,
+                text: None,
+                consumed_mods: Mods::default(),
+            },
+            KeyEvent {
+                key: Key::Enter,
+                mods: shift,
+            },
+            None,
+        );
+        rt.frame(0.0);
+        let sent: Vec<_> = crate::test_support::sent(&client)
+            .into_iter()
+            .filter_map(|frame| match frame {
+                FrameKind::InputKey { event, .. } => Some((event.key, event.mods)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, [(key, ModSet::SHIFT)], "{code:?}");
+    }
+}
