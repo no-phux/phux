@@ -27,6 +27,7 @@ use phux_client::agent_wait::{AgentWaitError, AgentWaitResult, wait_for_agent_st
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::{Answer, Connection};
 use phux_client::read::Verb;
+use phux_client::selector::{Selector, format_terminal_id};
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::{InputOperationId, ResourceId};
 use phux_protocol::input::InputEvent;
@@ -416,7 +417,7 @@ fn shell_line_refusal(integration_id: &str, err: &ShellLineError) -> Refusal {
 async fn drive(
     req: &StartRequest<'_>,
     plan: &Plan,
-    selector: &phux_client::selector::Selector,
+    selector: &Selector,
     socket_path: &Path,
 ) -> ExitCode {
     let (terminal, mut conn) = match open_target(req, plan, selector, socket_path).await {
@@ -472,7 +473,7 @@ async fn drive(
 async fn open_target(
     req: &StartRequest<'_>,
     plan: &Plan,
-    selector: &phux_client::selector::Selector,
+    selector: &Selector,
     socket_path: &Path,
 ) -> Result<(ResourceId, Connection), Refusal> {
     // `agent start` types the launch line over acknowledged input, so a
@@ -498,7 +499,7 @@ fn satellite_refusal(terminal: &ResourceId) -> Refusal {
         json_err::codes::SATELLITE_TARGET,
         format!(
             "{} is a satellite pane; acknowledged input and agent metadata are hub-local",
-            phux_client::selector::format_terminal_id(terminal)
+            format_terminal_id(terminal)
         ),
         "run `phux agent start` against the satellite's own server",
         EXIT_USAGE,
@@ -530,7 +531,7 @@ async fn delegate(
         .ok_or_else(|| {
             failed(format!(
                 "{} has no session record to delegate",
-                phux_client::selector::format_terminal_id(terminal)
+                format_terminal_id(terminal)
             ))
         })?;
     phux_client::delegation::delegate_agent(
@@ -639,7 +640,7 @@ async fn recheck_occupant(
                 format!(
                     "{} began hosting '{}' ({}) while the preconditions were being checked; \
                      nothing was typed",
-                    phux_client::selector::format_terminal_id(terminal),
+                    format_terminal_id(terminal),
                     occupant.name,
                     occupant.state.as_str()
                 ),
@@ -694,7 +695,7 @@ fn check_name_free(
         .filter(|(id, record)| {
             *id != terminal && record.name.trim().eq_ignore_ascii_case(name.trim())
         })
-        .map(|(id, _)| phux_client::selector::format_terminal_id(id))
+        .map(|(id, _)| format_terminal_id(id))
         .collect();
     if holders.is_empty() {
         return Ok(());
@@ -726,7 +727,7 @@ fn check_pane_free(
         codes::AGENT_PANE_BUSY,
         format!(
             "{} already hosts '{}'{} ({})",
-            phux_client::selector::format_terminal_id(terminal),
+            format_terminal_id(terminal),
             occupant.name,
             occupant
                 .kind
@@ -764,7 +765,7 @@ fn check_cwd_agreement(
             "integration '{}' wants to run in {} but {} is in {pane_cwd}",
             plan.integration_id,
             plan.resolved_cwd.display(),
-            phux_client::selector::format_terminal_id(terminal),
+            format_terminal_id(terminal),
         ),
         "`agent start` never `cd`s someone's shell; run it from that directory, or use \
          `phux launch`, which spawns its own pane with the right cwd",
@@ -775,7 +776,7 @@ fn check_cwd_agreement(
 /// The available-shell precondition (shared verdict with `phux run`),
 /// rendered as this verb's refusals.
 async fn check_shell_available(socket_path: &Path, terminal: &ResourceId) -> Result<(), Refusal> {
-    let label = phux_client::selector::format_terminal_id(terminal);
+    let label = format_terminal_id(terminal);
     match pane_shell_availability(socket_path, terminal).await {
         ShellAvailability::Available => Ok(()),
         ShellAvailability::BusyProcess(foreground) => Err(Refusal::new(
@@ -1052,7 +1053,7 @@ fn submit_verdict(verdict: ApplyVerdict) -> SubmitFailure {
 
 /// Turn a wait error into its refusal.
 fn wait_refusal(terminal: &ResourceId, err: AgentWaitError) -> Refusal {
-    let label = phux_client::selector::format_terminal_id(terminal);
+    let label = format_terminal_id(terminal);
     match err {
         // Unreachable in practice: this verb binds the record itself before
         // subscribing. It stays an error rather than an unwrap.
@@ -1084,7 +1085,7 @@ fn wait_refusal(terminal: &ResourceId, err: AgentWaitError) -> Refusal {
 
 /// `--no-wait`: the honest escape hatch. Submitted, readiness unclaimed.
 fn report_submitted(req: &StartRequest<'_>, plan: &Plan, terminal: &ResourceId) -> ExitCode {
-    let label = phux_client::selector::format_terminal_id(terminal);
+    let label = format_terminal_id(terminal);
     if req.json {
         let document = serde_json::json!({
             "schema_version": RESULT_SCHEMA_VERSION,
@@ -1111,7 +1112,7 @@ async fn report_ready(
     latency: Duration,
     socket_path: &Path,
 ) -> ExitCode {
-    let label = phux_client::selector::format_terminal_id(terminal);
+    let label = format_terminal_id(terminal);
     let record = result.record.as_ref();
     let observed_kind = record.and_then(|rec| rec.kind.as_deref()).unwrap_or("");
     match kind_verdict(record, &plan.kind) {
@@ -1236,7 +1237,7 @@ fn report_timeout(
     terminal: &ResourceId,
     result: &AgentWaitResult,
 ) -> ExitCode {
-    let label = phux_client::selector::format_terminal_id(terminal);
+    let label = format_terminal_id(terminal);
     Refusal::new(
         codes::AGENT_START_TIMEOUT,
         format!(
