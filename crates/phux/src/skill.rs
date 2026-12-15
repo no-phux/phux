@@ -137,6 +137,7 @@ mod tests {
         assert!(!quick.contains("## Supervising agents"));
         assert!(!quick.contains("--cells"));
         assert!(agent.contains("## Supervising agents"));
+        assert!(agent.contains("## Naming your pane"));
         assert!(!agent.contains("--cells"));
         assert!(terminal.contains("--cells"));
         assert!(!terminal.contains("## Supervising agents"));
