@@ -191,10 +191,10 @@ fn report_errors(loaded: &Loaded) {
 }
 
 fn keymap(loaded: &Loaded, json: bool) {
+    // Match the order in which the client tries a key's bindings.
+    let bindings = loaded.bindings.iter().rev();
     if json {
-        let rows: Vec<Value> = loaded
-            .bindings
-            .iter()
+        let rows: Value = bindings
             .map(|b| {
                 json!({
                     "key": b.key.to_string(),
@@ -205,11 +205,11 @@ fn keymap(loaded: &Loaded, json: bool) {
                 })
             })
             .collect();
-        outln!("{:#}", Value::Array(rows));
+        outln!("{rows:#}");
         return;
     }
     let mut table = Table::new(&["KEY", "PHUX", "ACTION", "SOURCE"]);
-    for b in &loaded.bindings {
+    for b in bindings {
         table.row([
             b.key.to_string(),
             b.key.to_phux(),
@@ -221,6 +221,15 @@ fn keymap(loaded: &Loaded, json: bool) {
         table.line("No Lua bindings. Use rex.bind or see `phux config keys` for defaults.");
     }
     table.print();
+    let mut modes = Table::new(&["MODE", "EXCLUSIVE", "SOURCE"]);
+    for mode in &loaded.modes {
+        modes.row([
+            mode.name.clone(),
+            mode.exclusive.to_string(),
+            mode.source.clone().unwrap_or_default(),
+        ]);
+    }
+    modes.print();
 }
 
 struct DoRequest {
