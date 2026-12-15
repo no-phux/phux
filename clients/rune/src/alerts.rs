@@ -129,7 +129,7 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
             // Typing answers a question the terminal asks; the agent
             // protocol's own questions are answered where they're asked.
             let actions = match &waiting.ask {
-                Some(ask) if waiting.mark == Mark::Blocked && ask.typed() => Actions::Reply {
+                Some(ask) if waiting.mark == Mark::Blocked && ask.answerable() => Actions::Reply {
                     terminal: waiting.terminal.clone(),
                     question: ask.id.clone(),
                 },

@@ -310,7 +310,7 @@ fn inbox_owner(d: &Desk) -> Option<String> {
         return None;
     };
     let ask = waiting.ask.as_ref()?;
-    if !ask.typed() {
+    if !ask.answerable() {
         return None;
     }
     Some(format!("{}:{}:{ask:?}", waiting.terminal, waiting.session))

@@ -26,6 +26,10 @@ use header::title;
 mod reply;
 pub(super) use inline::ask_card;
 
+/// Under a question Rune can't send an answer to (it has no id).
+const IN_ITS_PANE: &str =
+    "Rune can't send an answer to this question. Open its pane and answer there.";
+
 /// What an ask says: the label role on the desktop, the body role on a
 /// phone, where it is read at arm's length.
 const fn words_font(t: &Tokens, phone: bool) -> TextStyle {
@@ -230,6 +234,14 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
     if !ask.typed() {
         let panel = super::questions::panel(desk, &waiting.terminal, ask, t);
         return body.child(panel);
+    }
+    if !ask.answerable() {
+        return body.child(
+            text(IN_ITS_PANE)
+                .font(t.ty.caption)
+                .color(r.text.dim.paint())
+                .wrap(),
+        );
     }
     if !ask.suggestions.is_empty() {
         body = body.child(chips(&waiting.terminal, ask, picked, busy, phone, t));

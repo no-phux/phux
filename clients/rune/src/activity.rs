@@ -80,6 +80,13 @@ impl Ask {
     pub fn typed(&self) -> bool {
         !self.id.starts_with(ACP_QUESTION)
     }
+
+    /// Whether Rune can send an answer to it: typed, and naming itself. An
+    /// ask with no id can't be told from the next one, so the runtime
+    /// refuses to type into it; it is answered in its pane.
+    pub fn answerable(&self) -> bool {
+        self.typed() && !self.id.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -70,7 +70,7 @@ pub(crate) fn ask_card(
         .child(header(
             Mark::Blocked,
             who,
-            ask_hint(busy, ask.typed(), phone),
+            ask_hint(busy, &ask, phone),
             busy,
             phone,
             t,
@@ -106,7 +106,7 @@ fn inline_answers(desk: &Desk, id: &ResourceId, ask: &Ask, card: El, t: &Tokens)
         };
     }
     let phone = desk.phone.is_some();
-    let card = if ask.suggestions.is_empty() {
+    let card = if ask.suggestions.is_empty() || !ask.answerable() {
         card
     } else {
         card.child(chips(id, ask, false, desk.answering(id), phone, t))
@@ -117,9 +117,10 @@ fn inline_answers(desk: &Desk, id: &ResourceId, ask: &Ask, card: El, t: &Tokens)
     }
 }
 
-fn ask_hint(busy: bool, typed: bool, phone: bool) -> String {
-    match (busy, typed, phone) {
+fn ask_hint(busy: bool, ask: &Ask, phone: bool) -> String {
+    match (busy, ask.typed(), phone) {
         (true, _, _) => "sending…".to_owned(),
+        _ if ask.typed() && !ask.answerable() => "Answer in this pane".to_owned(),
         (false, true, true) => "Reply in Inbox".to_owned(),
         (false, true, false) => format!("{MOD}I to reply"),
         (false, false, _) => "Answer below".to_owned(),

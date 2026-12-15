@@ -212,7 +212,7 @@ impl Desk {
         };
         let draft = self.inbox.reply.text.trim().to_owned();
         match waiting.ask {
-            Some(ask) if ask.typed() && !draft.is_empty() => {
+            Some(ask) if ask.answerable() && !draft.is_empty() => {
                 self.answer(&waiting.terminal, &ask.id, &draft);
             }
             _ => {
@@ -228,7 +228,7 @@ impl Desk {
         let Some(Item::Terminal(waiting)) = self.picked_item() else {
             return;
         };
-        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::typed) else {
+        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::answerable) else {
             return;
         };
         let draft = self.inbox.reply.text.trim().to_owned();
@@ -241,7 +241,7 @@ impl Desk {
         let Some(Item::Terminal(waiting)) = self.picked_item() else {
             return;
         };
-        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::typed) else {
+        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::answerable) else {
             return;
         };
         if let Some(text) = ask.suggestions.get(index) {
@@ -386,7 +386,12 @@ impl Desk {
                 self.say(NoticeKind::Info, text);
             }
             DeliveryOutcome::Refused => {
-                self.say(NoticeKind::Error, format!("Answer not sent: {message}"));
+                // Plain words, short enough for a collapsed toast's line.
+                let why = match message {
+                    phux_client_core::ask::QUESTION_CLOSED => "the program that asked has finished",
+                    message => message,
+                };
+                self.say(NoticeKind::Error, format!("Answer not sent: {why}"));
             }
             DeliveryOutcome::Unknown => self.say(NoticeKind::Error, UNKNOWN_ANSWER),
         }
