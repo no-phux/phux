@@ -68,6 +68,20 @@ fn a_non_exclusive_mode_passes_unbound_keys_on() {
 }
 
 #[test]
+fn a_mode_sequence_starting_with_the_prefix_is_not_the_prefix_table() {
+    let mut r = resolver("[keybindings.modes.nav]\n\"C-a z\" = \"next-pane\"\n");
+    assert!(r.enter_mode("nav", true));
+    assert_eq!(r.feed(ck("C-a")), Feed::Partial);
+    assert!(!r.pending_at_prefix());
+    assert_eq!(action(&mut r, "z").as_deref(), Some("next-pane"));
+    assert_eq!(r.feed(ck("C-a")), Feed::Partial);
+    let mut copy = r.clone();
+    assert_eq!(action(&mut r, "z").as_deref(), Some("toggle-zoom"));
+    assert!(copy.pending_at_prefix());
+    assert_eq!(action(&mut copy, "d").as_deref(), Some("detach"));
+}
+
+#[test]
 fn once_leaves_after_the_first_mode_binding_only() {
     let mut r = resolver("[keybindings.modes.nav]\nn = \"next-pane\"\n");
     assert!(r.enter_mode("nav", true));

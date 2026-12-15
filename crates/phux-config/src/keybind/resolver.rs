@@ -2,6 +2,7 @@
 //! chord at a time, and the key-mode state machine on top of it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use phux_protocol::input::key::{ModSet, PhysicalKey};
 
@@ -49,7 +50,9 @@ impl std::fmt::Display for BindingDiagnostic {
 #[derive(Debug, Default, Clone)]
 struct TrieNode {
     action: Option<ResolvedAction>,
-    children: BTreeMap<KeyChord, Self>,
+    // Built once. A partial match shares the subtree instead of copying
+    // every binding under the prefix on each keypress.
+    children: BTreeMap<KeyChord, Arc<Self>>,
 }
 
 /// Where one table's bindings go and what they may name.
@@ -81,10 +84,7 @@ impl TrieNode {
         if self.action.is_some() {
             return Err(ambiguous());
         }
-        self.children
-            .entry(*first)
-            .or_default()
-            .insert(rest, action, full_text)
+        Arc::make_mut(self.children.entry(*first).or_default()).insert(rest, action, full_text)
     }
 
     /// Parse and insert every binding of `table`, recording failures.
@@ -152,17 +152,15 @@ struct ActiveMode {
 pub struct Resolver {
     /// The trie; the prefix chord's subtree holds the prefix table.
     root: TrieNode,
-    prefix: KeyChord,
+    prefix: Option<Arc<TrieNode>>,
     /// Key modes by name.
     modes: BTreeMap<String, ModeTable>,
     /// The key mode in effect, if any.
     active: Option<ActiveMode>,
     /// `None` at the root.
-    cursor: Option<TrieNode>,
+    cursor: Option<Arc<TrieNode>>,
     /// The pending sequence started in the active mode's table.
     cursor_in_mode: bool,
-    /// Chords fed since the last reset (empty at the root).
-    pending_path: Vec<KeyChord>,
 }
 
 /// Outcome of feeding one chord into a [`Resolver`].
@@ -183,7 +181,7 @@ pub enum Feed {
 enum Step {
     Miss,
     Leaf(ResolvedAction),
-    Inner(TrieNode),
+    Inner(Arc<TrieNode>),
 }
 
 fn step(node: &TrieNode, chord: KeyChord) -> Step {
@@ -193,7 +191,7 @@ fn step(node: &TrieNode, chord: KeyChord) -> Step {
     match &next.action {
         Some(action) => Step::Leaf(action.clone()),
         None if next.children.is_empty() => Step::Miss,
-        None => Step::Inner(next.clone()),
+        None => Step::Inner(Arc::clone(next)),
     }
 }
 
@@ -255,7 +253,7 @@ impl Resolver {
         let mut root = TrieNode::default();
         root.insert_table(&cfg.global, &top, &mut diagnostics);
         if !cfg.prefix_table.is_empty() {
-            let prefix_child = root.children.entry(prefix).or_default();
+            let prefix_child = Arc::make_mut(root.children.entry(prefix).or_default());
             if prefix_child.action.take().is_some() {
                 diagnostics.push(BindingDiagnostic {
                     binding: cfg.prefix.clone(),
@@ -291,13 +289,12 @@ impl Resolver {
         }
 
         let resolver = Self {
+            prefix: root.children.get(&prefix).cloned(),
             root,
-            prefix,
             modes,
             active: None,
             cursor: None,
             cursor_in_mode: false,
-            pending_path: Vec::new(),
         };
         (resolver, diagnostics)
     }
@@ -345,7 +342,6 @@ impl Resolver {
             }
             Step::Inner(node) => {
                 self.cursor = Some(node);
-                self.pending_path.push(chord);
                 Feed::Partial
             }
         }
@@ -387,7 +383,6 @@ impl Resolver {
     pub fn reset(&mut self) {
         self.cursor = None;
         self.cursor_in_mode = false;
-        self.pending_path.clear();
     }
 
     /// `true` while a partial sequence is in flight.
@@ -400,7 +395,10 @@ impl Resolver {
     /// state the which-key popup describes.
     #[must_use]
     pub fn pending_at_prefix(&self) -> bool {
-        !self.cursor_in_mode && self.pending_path.as_slice() == [self.prefix]
+        self.cursor
+            .as_ref()
+            .zip(self.prefix.as_ref())
+            .is_some_and(|(cursor, prefix)| Arc::ptr_eq(cursor, prefix))
     }
 }
 
