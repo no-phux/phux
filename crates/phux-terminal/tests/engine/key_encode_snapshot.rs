@@ -54,6 +54,23 @@ fn key_encoder_bytes_per_mode() {
         },
         press("shift-tab", PhysicalKey::Tab, ModSet::SHIFT, b"\x1b[Z"),
         press("alt-enter", PhysicalKey::Enter, ModSet::ALT, b"\x1b\r"),
+        // Keypad Enter: Shift still submits a shell line (main Enter's
+        // Shift form is the modified-key escape), and kitty names the key.
+        press(
+            "shift-keypad-enter",
+            PhysicalKey::NumpadEnter,
+            ModSet::SHIFT,
+            b"\r",
+        ),
+        Case {
+            setup: b"\x1b[>25u",
+            ..press(
+                "keypad-enter, kitty 25",
+                PhysicalKey::NumpadEnter,
+                ModSet::empty(),
+                b"\x1b[57414u",
+            )
+        },
         press("esc", PhysicalKey::Escape, ModSet::empty(), b"\x1b"),
         press(
             "up, kip off",

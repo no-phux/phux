@@ -445,8 +445,14 @@ pub(crate) fn typed(
     option_as_meta: bool,
 ) -> Option<Typed> {
     let set = mods(key_mods);
-    if let Some(physical) = named(key) {
-        return Some(Typed::Key(atom(physical, set, None)));
+    if let Some(named) = named(key) {
+        // Keypad Enter is its own key: Shift with it still submits a shell
+        // line, and the kitty protocol reports it as keypad Enter (57414).
+        let named = match physical {
+            Some(PhysicalKeyCode::NumpadEnter) => PhysicalKey::NumpadEnter,
+            _ => named,
+        };
+        return Some(Typed::Key(atom(named, set, None)));
     }
     match key {
         Key::Text(text) if !key_mods.ctrl && !alt_is_meta(key_mods, option_as_meta) => {
