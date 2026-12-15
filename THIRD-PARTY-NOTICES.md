@@ -44,7 +44,12 @@ SOFTWARE.
 
 ## Spleen bitmap font (BSD-2-Clause)
 
-`crates/phux-record/assets/spleen-8x16.bdf`, Spleen 2.1.0, compiled into phux.
+`crates/phux-record/assets/spleen-8x16.hex`, Spleen 2.1.0, compiled into phux.
+Converted from `spleen-8x16.bdf` (SHA-256
+`b2b05484ba4380c9c6854cc57637235a9fb039c65b5ba38a65289540f8fab7dc`).
+Each HEX line stores the four-digit Unicode encoding followed by `:` and
+the 16 bitmap rows in order. Gaps of up to eight code points between
+glyphs are filled with blank cells, as in the original phux renderer.
 
 Copyright (c) 2018-2024, Frederic Cambus
 All rights reserved.

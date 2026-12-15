@@ -6,7 +6,7 @@ docs/spec/CHANGELOG.md -linguist-generated
 docs/reference/cli.md linguist-generated=true
 docs/reference/config.md linguist-generated=true
 docs/assets/*.cast linguist-generated=true
-crates/phux-record/assets/*.bdf linguist-vendored=true
+crates/phux-record/assets/spleen-8x16.hex text eol=lf linguist-vendored=true
 docs/spec/wire-schema.json linguist-generated=true
 docs/spec/config.schema.json linguist-generated=true
 docs/spec/plugin.schema.json linguist-generated=true
