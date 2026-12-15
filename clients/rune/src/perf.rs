@@ -60,6 +60,9 @@ pub(crate) static RESIZES_SENT: Counter = Counter::new();
 pub(crate) static ADDRESSABLE_BUILDS: Counter = Counter::new();
 /// Palette rankings run: once per change to the items or the query.
 pub(crate) static PALETTE_RANKS: Counter = Counter::new();
+/// Window ground plates built: once per window size or ink, never per
+/// frame (`ui::texture`).
+pub(crate) static PLATES: Counter = Counter::new();
 
 /// The table, in render order.
 pub(crate) static TABLE: &[Metric] = &[
@@ -75,6 +78,7 @@ pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.resizes_sent", Unit::Count, &RESIZES_SENT),
     Metric::counter("rune.addressable_builds", Unit::Count, &ADDRESSABLE_BUILDS),
     Metric::counter("rune.palette_ranks", Unit::Count, &PALETTE_RANKS),
+    Metric::counter("rune.plates", Unit::Count, &PLATES),
     Metric::counter("rune.reader_text", Unit::Count, &READER_TEXT),
 ];
 

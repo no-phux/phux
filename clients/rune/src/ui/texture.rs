@@ -73,19 +73,23 @@ fn field(w: f32, h: f32, ink: Color, accent: Color) -> Shape {
 
 /// The plate over the window ground, sized from the last layout. `None`
 /// where texture would fight the person's accessibility settings, or
-/// before the first layout reports a size.
+/// before the first layout reports a size. Built once per size and ink:
+/// the window's view builds every frame a terminal streams, and the field
+/// is thousands of cells to compute, shape and paint.
 pub(super) fn plate(t: &Tokens, w: f32, h: f32) -> Option<El> {
     if !t.glass_allowed() || w <= 0.0 || h <= 0.0 {
         return None;
     }
     let ink = t.roles.text.text.paint();
     let accent = t.roles.accent.accent.paint();
-    Some(
+    let version = (w.to_bits(), h.to_bits(), ink, accent);
+    Some(rune::memo("plate", version, || {
+        crate::perf::PLATES.incr();
         canvas(field(w, h, ink, accent))
             .key("plate")
             .cover()
-            .inert(),
-    )
+            .inert()
+    }))
 }
 
 #[cfg(test)]
