@@ -11,6 +11,52 @@ use crate::support::{PrivateServer, TestHome, repo_root};
 const ID: &str = "com.phux.example.lua-journal";
 
 #[test]
+fn local_scripts_work_offline_but_event_subscriptions_need_a_server() {
+    let home = TestHome::new();
+    let run = |script| {
+        home.run(&[
+            "--socket",
+            "absent.sock",
+            "lua",
+            "do",
+            "-e",
+            script,
+            "--for",
+            "1",
+        ])
+    };
+    let (code, out, err) = run("return 6 * 7");
+    assert_eq!((code, out.trim()), (0, "42"), "{err}");
+    let (code, out, err) = run("rex.on('pane.created', function() end)");
+    assert_eq!(code, 1, "{out} {err}");
+    assert!(err.contains("phux server"), "{err}");
+}
+
+#[test]
+fn script_and_action_share_one_stdin_object() {
+    let home = TestHome::new();
+    let input = home.scratch.join("args.json");
+    std::fs::write(&input, r#"{"n":42}"#).unwrap();
+    let script = r#"
+        local n = rex.args.n
+        rex.action{ name = "show", title = "Show", args = { n = "number", id = "string" },
+            run = function(_, args) return n + args.n .. ":" .. type(args.id) end }
+    "#;
+    let (code, out, err) = home.run_with(
+        &[
+            "lua", "do", "-e", script, "--action", "show", "--args", "-", "id=7",
+        ],
+        |cmd| {
+            cmd.stdin(std::fs::File::open(input).unwrap());
+        },
+    );
+    assert_eq!((code, out.trim()), (0, "84:string"), "{err}");
+    let (code, _, err) = home.run(&["lua", "do", "-", "--args", "-"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--args @FILE"), "{err}");
+}
+
+#[test]
 fn failed_config_does_not_publish_partial_lists() {
     let home = TestHome::new();
     std::fs::write(

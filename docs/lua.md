@@ -161,7 +161,11 @@ phux lua do tidy.lua --all            # a script; --for 10 keeps it 10 seconds
 phux lua do -e 'return rex.call("session.list")'
 ```
 
-`phux lua do` runs a script against the server, with `rex.on`, `rex.wait`,
+Local scripts work offline: `phux lua do -e 'return 6 * 7'` prints `42`.
+Server calls and event subscriptions need a running server.
+With `--action`, the script and its action share the same `--args` input.
+If the script comes from stdin, pass the JSON inline or use `--args @FILE`.
+`phux lua do` supports `rex.on`, `rex.wait`,
 timers, and events. `terminal.process_changed` follows server updates to
 the pane's foreground process. A script run inside a pane starts in that
 pane's session. A script has no client, so client actions fail with `no_client`.

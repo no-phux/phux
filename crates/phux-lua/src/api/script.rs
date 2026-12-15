@@ -78,14 +78,15 @@ pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result
     Ok(())
 }
 
-pub(crate) fn start_listening(state: &State) {
-    if state.listening.replace(true) {
-        return;
+fn start_listening(state: &State) -> mlua::Result<()> {
+    if !state.listening.get() {
+        state
+            .host
+            .listen(&state.listen.borrow(), state.sink())
+            .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+        state.listening.set(true);
     }
-    let listen = state.listen.borrow().clone();
-    if let Err(e) = state.host.listen(&listen, state.sink()) {
-        state.host.log(Level::Warn, &format!("rex.on: {e}"));
-    }
+    Ok(())
 }
 
 fn on(lua: &Lua, state: &State, event: String, func: Function) -> mlua::Result<()> {
@@ -94,11 +95,11 @@ fn on(lua: &Lua, state: &State, event: String, func: Function) -> mlua::Result<(
             "rex.on: handlers are registered while the script loads",
         ));
     }
+    start_listening(state)?;
     state.handlers.borrow_mut().push(Handler {
         event,
         func: lua.create_registry_value(func)?,
     });
-    start_listening(state);
     Ok(())
 }
 
@@ -129,7 +130,7 @@ fn event_values(lua: &Lua, event: &HostEvent) -> mlua::Result<(LuaValue, Table)>
     Ok((ev, super::ctx_table(lua, &scope)?))
 }
 
-fn wait(lua: &Lua, state: &State, args: MultiValue) -> mlua::Result<MultiValue> {
+fn wait_args(args: MultiValue) -> mlua::Result<(String, LuaValue, Option<f64>)> {
     let mut args = args.into_iter();
     let name = match args.next() {
         Some(LuaValue::String(s)) => s.to_string_lossy(),
@@ -161,7 +162,12 @@ fn wait(lua: &Lua, state: &State, args: MultiValue) -> mlua::Result<MultiValue> 
             filter.type_name()
         )));
     }
-    start_listening(state);
+    Ok((name, filter, timeout))
+}
+
+fn wait(lua: &Lua, state: &State, args: MultiValue) -> mlua::Result<MultiValue> {
+    let (name, filter, timeout) = wait_args(args)?;
+    start_listening(state)?;
     let deadline = timeout.map(|t| Instant::now() + Duration::from_secs_f64(t.max(0.0)));
     loop {
         let remaining = deadline.map(|d| d.saturating_duration_since(Instant::now()));

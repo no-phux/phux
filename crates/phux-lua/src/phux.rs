@@ -95,15 +95,24 @@ impl PhuxHost {
     ///
     /// `internal` when no server answers there.
     pub fn connect(socket: &Path) -> Result<Self, ApiError> {
+        let host = Self::deferred(socket)?;
+        host.runtime.block_on(host.ctx.borrow_mut().conn())?;
+        Ok(host)
+    }
+
+    /// Connect on first server use so local scripts can run offline.
+    ///
+    /// # Errors
+    ///
+    /// `internal` if the async runtime cannot start.
+    pub fn deferred(socket: &Path) -> Result<Self, ApiError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|error| errors::internal(format!("starting a runtime: {error}")))?;
-        let mut ctx = Ctx::new(socket.to_path_buf());
-        runtime.block_on(ctx.conn())?;
         Ok(Self {
             runtime,
-            ctx: RefCell::new(ctx),
+            ctx: RefCell::new(Ctx::new(socket.to_path_buf())),
             listener: events::Listener::default(),
         })
     }
@@ -131,8 +140,9 @@ impl Host for PhuxHost {
     }
 
     fn listen(&self, listen: &Listen, events: EventSink) -> Result<(), ApiError> {
-        let socket = self.ctx.borrow().socket().to_path_buf();
-        self.listener.start(&socket, listen, events)
+        let mut ctx = self.ctx.borrow_mut();
+        self.runtime.block_on(ctx.conn())?;
+        self.listener.start(ctx.socket(), listen, events)
     }
 
     fn log(&self, level: Level, message: &str) {

@@ -2,7 +2,6 @@
 //! defines, run its actions and scripts, and export editor definitions.
 
 use std::cell::RefCell;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -58,21 +57,27 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
                 (true, Some(first)) => (None, std::iter::once(first).chain(pairs).collect()),
                 (_, target) => (target, pairs),
             };
-            let request = DoRequest {
-                target,
-                pairs,
-                eval,
-                args_json,
-                action,
-                session,
-                block,
-                all,
-                run_for: run_for.map(|run_for| run_for.get().as_secs_f64()),
-                fail_fast,
-                config,
-                json,
-            };
-            run_do(&request, socket)
+            let result = work(target, eval).and_then(|work| {
+                let request = DoRequest {
+                    pairs,
+                    args: read_args(&work, args_json.as_deref())?,
+                    action,
+                    session,
+                    block,
+                    all,
+                    run_for: run_for.map(super::duration::DurationArg::get),
+                    fail_fast,
+                    config,
+                };
+                do_inner(work, &request, socket)
+            });
+            match result {
+                Ok(end) => finish(&end, json),
+                Err(message) => {
+                    error!("{message}");
+                    ExitCode::FAILURE
+                }
+            }
         }
     }
 }
@@ -130,7 +135,7 @@ fn check(loaded: &Loaded, json: bool, ok: bool) {
     } else {
         outln!("{}", loaded.path.display());
         outln!(
-            "{} actions, {} bindings, {} modes",
+            "Actions: {}  Bindings: {}  Modes: {}",
             loaded.actions.len(),
             loaded.bindings.len(),
             loaded.modes.len()
@@ -219,18 +224,15 @@ fn keymap(loaded: &Loaded, json: bool) {
 }
 
 struct DoRequest {
-    target: Option<String>,
     pairs: Vec<String>,
-    eval: Option<String>,
-    args_json: Option<String>,
+    args: Args,
     action: Option<String>,
     session: Option<String>,
     block: Option<String>,
     all: bool,
-    run_for: Option<f64>,
+    run_for: Option<Duration>,
     fail_fast: bool,
     config: Option<PathBuf>,
-    json: bool,
 }
 
 /// What `phux lua do` runs.
@@ -243,14 +245,11 @@ enum Work {
     Code(String),
 }
 
-fn work(request: &DoRequest) -> Result<Work, String> {
-    if let Some(code) = &request.eval {
-        return Ok(Work::Code(code.clone()));
+fn work(target: Option<String>, eval: Option<String>) -> Result<Work, String> {
+    if let Some(code) = eval {
+        return Ok(Work::Code(code));
     }
-    let target = request
-        .target
-        .clone()
-        .ok_or_else(|| "name an action or a script, or pass -e CODE".to_owned())?;
+    let target = target.ok_or_else(|| "name an action or a script, or pass -e CODE".to_owned())?;
     let script = target == "-"
         || target.contains('/')
         || target.contains('\\')
@@ -264,29 +263,29 @@ fn work(request: &DoRequest) -> Result<Work, String> {
     })
 }
 
-fn read_json_arg(text: &str) -> Result<Value, String> {
+fn read_args(work: &Work, source: Option<&str>) -> Result<Args, String> {
+    let Some(text) = source else {
+        return Ok(Args::new());
+    };
+    if matches!(work, Work::File(path) if path == "-") && text == "-" {
+        return Err("the script and --args cannot both read stdin; use --args @FILE".to_owned());
+    }
     let body = if text == "-" {
-        let mut s = String::new();
-        std::io::stdin()
-            .read_to_string(&mut s)
-            .map_err(|e| format!("reading --args from stdin: {e}"))?;
-        s
+        std::io::read_to_string(std::io::stdin())
+            .map_err(|e| format!("reading --args from stdin: {e}"))?
     } else if let Some(file) = text.strip_prefix('@') {
         std::fs::read_to_string(file).map_err(|e| format!("reading {file}: {e}"))?
     } else {
         text.to_owned()
     };
-    serde_json::from_str(&body).map_err(|e| format!("--args is not JSON: {e}"))
+    match serde_json::from_str(&body).map_err(|e| format!("--args is not JSON: {e}"))? {
+        Value::Object(map) => Ok(map),
+        _ => Err("--args must be a JSON object".to_owned()),
+    }
 }
 
 fn arguments(request: &DoRequest, schema: Option<&Value>) -> Result<Args, String> {
-    let mut args = match &request.args_json {
-        Some(text) => match read_json_arg(text)? {
-            Value::Object(map) => map,
-            _ => return Err("--args must be a JSON object".to_owned()),
-        },
-        None => Args::new(),
-    };
+    let mut args = request.args.clone();
     for pair in &request.pairs {
         let (key, value) = pair
             .split_once('=')
@@ -368,22 +367,11 @@ fn print_log(level: Level, message: &str) {
     }
 }
 
-fn run_do(request: &DoRequest, socket: Option<PathBuf>) -> ExitCode {
-    match do_inner(request, socket) {
-        Ok(end) => finish(&end, request.json),
-        Err(message) => {
-            error!("{message}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn do_inner(request: &DoRequest, socket: Option<PathBuf>) -> Result<ScriptEnd, String> {
-    let work = work(request)?;
+fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<ScriptEnd, String> {
     let socket = socket
         .or_else(phux_lua::default_socket)
         .ok_or_else(|| "no phux server socket".to_owned())?;
-    let server = phux_lua::PhuxHost::connect(&socket).map_err(|e| e.to_string())?;
+    let server = phux_lua::PhuxHost::deferred(&socket).map_err(|e| e.to_string())?;
     let block = request
         .block
         .clone()
@@ -403,11 +391,13 @@ fn do_inner(request: &DoRequest, socket: Option<PathBuf>) -> Result<ScriptEnd, S
         config: request.config.clone(),
         loaded: RefCell::new(None),
     });
-    let mut scope = Scope::new(Origin::Cli);
-    scope.session_id.clone_from(&session);
-    scope.block_id.clone_from(&block);
     match work {
-        Work::Action(name) => run_config_action(request, &host, &name, &scope),
+        Work::Action(name) => {
+            let mut scope = Scope::new(Origin::Cli);
+            scope.session_id = session;
+            scope.block_id = block;
+            run_config_action(request, &host, &name, &scope)
+        }
         Work::File(path) => run_script(request, &host, Some(&path), None, session, block),
         Work::Code(code) => run_script(request, &host, None, Some(&code), session, block),
     }
@@ -479,10 +469,7 @@ fn run_script(
         session_id: session,
         block_id: block,
         listen_all: request.all,
-        run_for: request
-            .run_for
-            .filter(|s| *s > 0.0)
-            .map(Duration::from_secs_f64),
+        run_for: request.run_for.filter(|d| !d.is_zero()),
         fail_fast: request.fail_fast,
         ..Options::default().with_rex_bin()
     };
@@ -490,9 +477,7 @@ fn run_script(
         .map_err(|e| e.to_string())?;
     let end = match (path, code) {
         (Some("-"), _) => {
-            let mut text = String::new();
-            std::io::stdin()
-                .read_to_string(&mut text)
+            let text = std::io::read_to_string(std::io::stdin())
                 .map_err(|e| format!("reading the script from stdin: {e}"))?;
             runtime.run_script_str("stdin", &text)
         }
