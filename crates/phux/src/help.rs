@@ -206,7 +206,7 @@ pub(crate) fn help_request(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     error!("no command or help topic named `{word}`");
     let near = crate::parse_hints::help_suggestions(&word, &topics);
     if let Some(suggestion) =
-        crate::parse_hints::similar_hint("command or topic", "commands or topics", &near)
+        crate::parse_hints::command_hint("command or topic", "commands or topics", &near)
     {
         hint!("{suggestion}");
     }
