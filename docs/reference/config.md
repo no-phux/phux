@@ -97,6 +97,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `labs.opencode-timeline` | unset — off. `true` draws an existing OpenCode agent session as its own timeline in the shipping Rune desktop and phone graphs |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a Rune desktop build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the dial decides: on when the attach leaves the machine, off otherwise. `true` / `false` force it on every transport |
+| `labs.resync-logs` | unset — off. `true` logs routine terminal backpressure recovery after `phux config reload`; failed recoveries still warn |
 | `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |
 | `notifications.done` | `true` |

@@ -130,4 +130,14 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  build. Unset and false show no shortcut; other clients ignore it.",
         applies: Applies::NextAttach,
     },
+    SettingSpec {
+        key: "labs.resync-logs",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "Log routine terminal backpressure recovery",
+        detail: "Unset and false keep routine resyncs quiet; true logs each full terminal \
+                 output queue that triggers a resync. Failed recoveries still warn. \
+                 Apply with phux config reload.",
+        applies: Applies::LiveReload,
+    },
 ];

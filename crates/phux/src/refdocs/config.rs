@@ -309,6 +309,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          Rune's phone layout",
     ),
     (
+        "labs.resync-logs",
+        "unset — off. `true` logs routine terminal backpressure recovery after \
+         `phux config reload`; failed recoveries still warn",
+    ),
+    (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
          or workload authority location refuses to start the server. \
