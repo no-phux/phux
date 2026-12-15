@@ -109,7 +109,9 @@ phux server permissions --open full-disk-access  # open that Settings pane and p
 A server auto-started from Terminal.app or Ghostty is charged to that terminal.
 To have **phux Server** hold the grants itself, run it under
 `phux service install`. Restart the server after granting; a restart ends
-the programs in panes.
+the programs in panes. macOS gives the server, and everything in its panes,
+the answers it had when it started, so `phux upgrade` does not apply a new
+grant; `phux doctor` says when one is waiting for a restart.
 
 ## Windows (WSL)
 
