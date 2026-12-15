@@ -218,3 +218,71 @@ fn closing_a_pane_running_a_program_asks_first() {
     rt.update(|d, tx| d.phone_action(Shortcut::CloseTerminal, tx));
     assert_eq!(rt.state.pending, None, "a shell at its prompt just closes");
 }
+
+/// [`two_tabs`] in the iPhone app.
+fn native_two_tabs() -> (Arc<Client>, Runtime<Desk>) {
+    let (client, mut rt) = two_tabs();
+    rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
+    step(&mut rt);
+    (client, rt)
+}
+
+/// A hardware keyboard takes no rows, so the tab chips stay up while it
+/// types; the on-screen keyboard still tucks them away.
+#[test]
+fn a_hardware_keyboard_keeps_the_tab_chips_up() {
+    let (_client, mut rt) = native_two_tabs();
+    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    crate::mobile::set_hardware_keyboard(&mut rt, true);
+    step(&mut rt);
+    assert!(
+        rt.find("phone-tab-0").is_some(),
+        "chips up beside a hardware keyboard"
+    );
+    crate::mobile::keyboard(&mut rt, 300.0, 300.0);
+    step(&mut rt);
+    assert!(
+        rt.find("phone-tab-0").is_none(),
+        "typing on glass wants the rows"
+    );
+}
+
+/// A close's Undo is one small pill that undoes it at a tap, not a card
+/// with a full-width Undo bar under it.
+#[test]
+fn a_phone_close_offers_undo_as_one_small_pill() {
+    let (client, mut rt) = native_two_tabs();
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTab, tx));
+    step(&mut rt);
+    outbound(&client);
+    assert!(rt.find("toast-undo").is_some(), "the pill");
+    assert!(rt.find("toast-offer").is_none(), "no Undo bar");
+    assert!(rt.find("toast-glass").is_none(), "no card");
+    let [_, _, w, h] = crate::ui::element(&rt, "toast-undo").rect;
+    assert!(w < 200.0 && h <= 48.0, "small: {w}×{h}");
+    assert!(crate::mobile::press(&mut rt, "toast-undo"));
+    step(&mut rt);
+    let commands = sent_commands(&client);
+    assert!(arranged(&commands), "the tab is put back");
+    assert_eq!(terminated(&commands), 0);
+    assert_eq!(focus(&rt), Some(id(2)), "and shown");
+}
+
+/// The session overview names every tab of the session you're in, and a
+/// tap on one opens it.
+#[test]
+fn the_overview_shows_every_tab_of_the_session() {
+    let (_client, mut rt) = native_two_tabs();
+    rt.update(|d, _| d.open_phone_switcher());
+    step(&mut rt);
+    assert!(
+        rt.find("phone-switcher-tab-1").is_some(),
+        "the tab on screen"
+    );
+    let (x, y) = rt.find("phone-switcher-tab-0").expect("and the other");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(1)));
+    assert!(rt.state.phone_page().is_none(), "back on the terminal");
+}

@@ -195,11 +195,7 @@ fn accessory_visible(desk: &Desk, phone: &Phone) -> bool {
         Some(_) if phone.ride.lowering() => true,
         // Preserve main's distinction between iOS's short hardware-keyboard
         // shortcuts strip and a full software keyboard needing our controls.
-        Some(ref native)
-            if native.hardware_keyboard && phone.ride.inset() < form::on_screen_keyboard() =>
-        {
-            false
-        }
+        Some(_) if desk.hardware_keys_only() => false,
         Some(_) if crate::desk::native_input::editing(desk) => {
             crate::desk::native_input::field_focused(desk)
         }

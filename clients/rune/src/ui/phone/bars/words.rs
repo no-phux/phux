@@ -136,7 +136,7 @@ pub(super) fn session_position(desk: &Desk, session: &str) -> Option<String> {
 /// lands. The active tab's place, counted from one, when it has.
 fn tucked_tab(desk: &Desk) -> Option<(usize, usize)> {
     let tabs = &desk.connection.tabs.list;
-    if tabs.len() < 2 || !desk.phone_typing() {
+    if tabs.len() < 2 || !desk.phone_tabs_tucked() {
         return None;
     }
     let at = tabs.iter().position(|tab| tab.active)?;

@@ -6,7 +6,7 @@ use rune_kit::ToastRegion;
 use rune_kit::toast_stack::ToastEntry;
 
 use super::{EXTENTS, named_machine, notice_role, notice_text, toast_hover};
-use crate::desk::{Desk, Notice, NoticeKind};
+use crate::desk::{Desk, Notice, NoticeKind, UNDO};
 use crate::host_color::dot;
 use crate::mobile::Control;
 use crate::ui::phone::{close_button as glass_close, glass_capsule, native_glass};
@@ -71,12 +71,46 @@ fn glass(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .children(offer)
 }
 
+/// A close's Undo: one small glass pill, "↺ Tab closed", that undoes it
+/// at a tap and leaves on its own, clear of all but the top row.
+fn undo_pill(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
+    let s = &t.space;
+    let id = entry.id;
+    let said = entry.options.text.clone();
+    let name = format!("{said}. {UNDO}");
+    let pill = Control {
+        title: Some(said.clone()),
+        ..Control::glass(
+            "toast-undo",
+            &name,
+            "arrow.uturn.backward",
+            t.dark(),
+            t.roles.text.text.paint(),
+        )
+    };
+    // Glass draws the words; an unseen copy gives the pill their width.
+    let room = row()
+        .h_full()
+        .px(s.s4)
+        .gap(s.s2)
+        .items_center()
+        .a11y_hidden()
+        .child(el().size(t.icon.size.md, t.icon.size.md))
+        .child(text(said).font(t.phone.label.medium()).color(rune::Color::TRANSPARENT));
+    let pill = glass_capsule(desk, s.touch_min, pill, t)
+        .child(room)
+        .role("button")
+        .on_press(move |d: &mut Desk| d.take_offer_of(id));
+    toast_column(t).items_center().child(pill)
+}
+
 pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let s = &t.space;
-    let card = if glassy(desk, t) {
-        glass(desk, entry, t)
-    } else {
-        card(desk, entry, t)
+    let undo = entry.options.action.is_some_and(|(label, _)| label == UNDO);
+    let card = match glassy(desk, t) {
+        true if undo => undo_pill(desk, entry, t),
+        true => glass(desk, entry, t),
+        false => card(desk, entry, t),
     };
     // One readable notice at a time on a phone, even while a touch pauses
     // its timer. Dismiss/offer still advances the same unmodified queue.

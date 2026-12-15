@@ -22,6 +22,7 @@ pub(crate) use hold::UNDO_CLOSE_SECS;
 mod rename;
 pub(crate) use rename::RENAME_TAB_HINT;
 mod reopen;
+pub(crate) use reopen::UNDO;
 #[cfg(test)]
 pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;

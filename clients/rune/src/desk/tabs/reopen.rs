@@ -23,7 +23,7 @@ pub(crate) const GRACE: f64 = 30.0;
 pub(crate) const TAB_CLOSED: &str = "Tab closed";
 const PANE_CLOSED: &str = "Pane closed";
 const SESSION_CLOSED: &str = "Session closed";
-const UNDO: &str = "Undo";
+pub(crate) const UNDO: &str = "Undo";
 const UNDO_SECS: f64 = 4.0;
 
 /// What a close took.
