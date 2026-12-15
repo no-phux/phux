@@ -301,10 +301,7 @@ pub(super) fn handle_set_metadata(
     //, before any later frame on this connection is handled, so a
     // writer's read-back barrier also covers the reload.
     if config_reload {
-        crate::hub::reload_satellites(state);
-        crate::uplink::reload_uplinks(state);
-        crate::plugin_startup::request_reload(state);
-        state.request_standing_reload();
+        crate::runtime::services::reload_config(state);
     }
 }
 

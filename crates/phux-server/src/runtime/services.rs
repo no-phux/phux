@@ -112,6 +112,45 @@ pub(in crate::runtime) fn spawn_shutdown_folder<F>(
     });
 }
 
+/// Everything the config-reload doorbell re-reads: `[[satellites]]`,
+/// uplinks, plugins, and standing mirrors/producers.
+pub(in crate::runtime) fn reload_config(state: &SharedState) {
+    crate::hub::reload_satellites(state);
+    crate::uplink::reload_uplinks(state);
+    crate::plugin_startup::request_reload(state);
+    state.request_standing_reload();
+}
+
+/// Treat SIGHUP as a config reload, never an exit: the default disposition
+/// killed the server and every pane process with it. Installed synchronously
+/// so the default is replaced before this returns.
+pub(in crate::runtime) fn spawn_hangup_reload(state: &SharedState, root_token: &CancellationToken) {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut hangup = match signal(SignalKind::hangup()) {
+        Ok(hangup) => hangup,
+        Err(err) => {
+            warn!(%err, "server: could not install a SIGHUP handler; a SIGHUP will stop this server");
+            return;
+        }
+    };
+    let state = state.clone();
+    let token = root_token.clone();
+    tokio::task::spawn_local(async move {
+        loop {
+            tokio::select! {
+                () = token.cancelled() => return,
+                received = hangup.recv() => {
+                    if received.is_none() {
+                        return;
+                    }
+                    info!("SIGHUP: reloading config (satellites, uplinks, plugins, mirrors)");
+                    reload_config(&state);
+                }
+            }
+        }
+    });
+}
+
 /// Arm the idle-exit watchdog (ADR-0063) before the seed/resume paths, so a
 /// server nobody ever dials still exits.
 pub(in crate::runtime) fn arm_idle_exit(

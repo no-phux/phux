@@ -16,6 +16,11 @@ async fn a_doorbell_promotes_a_non_hub_and_leaves_an_empty_registry_alone() {
             });
             reload_satellites(&idle);
             assert!(idle.with(|s| !s.federation().is_hub()));
+            assert!(idle.with(|s| {
+                s.metadata()
+                    .get(&phux_protocol::wire::frame::Scope::Global, HUB_STATUS_KEY)
+                    .is_none()
+            }));
             idle_cancel.cancel();
 
             let state = crate::state::SharedState::new();
@@ -35,6 +40,13 @@ async fn a_doorbell_promotes_a_non_hub_and_leaves_an_empty_registry_alone() {
                 table.iter().next().expect("satellite").0.clone()
             });
             assert!(state.with(|s| s.federation().relay(&host).is_some()));
+            // `phux status` reads the promotion; argv still lacks `--hub`.
+            assert_eq!(
+                state.with(|s| s
+                    .metadata()
+                    .get(&phux_protocol::wire::frame::Scope::Global, HUB_STATUS_KEY)),
+                Some(b"1".to_vec())
+            );
             cancel.cancel();
         })
         .await;

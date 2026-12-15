@@ -12,7 +12,7 @@ use crate::runtime::posture::{
 };
 use crate::runtime::services::{
     arm_idle_exit, drain_engines, install_hook_dispatcher, spawn_connector_supervisors,
-    spawn_hub_links, spawn_shutdown_folder,
+    spawn_hangup_reload, spawn_hub_links, spawn_shutdown_folder,
 };
 use crate::runtime::startup::{
     adopt_or_bind_listener, install_hub_table, iroh_consumer_tokens,
@@ -184,6 +184,7 @@ impl ServerRuntime {
         let result = local
             .run_until(async move {
                 spawn_shutdown_folder(shutdown, &state, &root_token);
+                spawn_hangup_reload(&state, &root_token);
                 arm_idle_exit(&state, exit_after_idle, &root_token);
                 crate::runtime::services::spawn_activation_report_retry(&state, &root_token);
                 install_hook_dispatcher(&state, hook_catalog, hook_socket_path, &hook_state_dir);

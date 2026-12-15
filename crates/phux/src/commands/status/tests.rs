@@ -8,7 +8,8 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 use phux_protocol::{ResourceId, SessionId, WindowId};
 
 use super::{
-    StatusReport, build_report, format_uptime, not_running_document, render_human, status_document,
+    StatusReport, build_report, format_uptime, mode_value, not_running_document, render_human,
+    status_document,
 };
 
 fn session(name: &str, windows: u16, clients: u16) -> SessionInfo {
@@ -38,6 +39,8 @@ fn fabricated() -> StatusReport {
         keep_awake: None,
         remote: None,
         policy: None,
+        hub: None,
+        unit_hub: None,
     }
 }
 
@@ -141,6 +144,8 @@ fn json_render_is_pinned() {
             "unreachable": [],
             "keep_awake": null,
             "machine_policy": null,
+            "hub": null,
+            "unit_hub": null,
             "remote_listeners": [],
             "logs": { "server": "/state/phux/server.log", "client_dir": "/state/phux" },
         })
@@ -329,4 +334,30 @@ fn a_machine_policy_shows_who_and_what_is_off() -> Result<(), Box<dyn std::error
     );
     assert!(status_document(&fabricated())["machine_policy"].is_null());
     Ok(())
+}
+
+/// The service unit and the running server disagree on `--hub` (phux-x1vce):
+/// status says which way and that a restart applies it.
+#[test]
+fn mode_row_flags_a_hub_mismatch_with_the_unit() {
+    let row = |hub, unit| mode_value(Some(hub), Some(unit)).unwrap_or_default();
+    assert!(
+        row(false, true).contains("phux host enable"),
+        "{}",
+        row(false, true)
+    );
+    assert!(
+        row(true, false).contains("goes off at the next restart"),
+        "{}",
+        row(true, false)
+    );
+    assert_eq!(mode_value(Some(true), Some(true)).as_deref(), Some("hub"));
+    assert_eq!(mode_value(Some(true), None).as_deref(), Some("hub"));
+    assert_eq!(mode_value(Some(false), Some(false)), None);
+    assert_eq!(mode_value(Some(false), None), None);
+    assert_eq!(
+        mode_value(None, Some(true)),
+        None,
+        "unknown argv says nothing"
+    );
 }

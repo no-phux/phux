@@ -12,9 +12,12 @@
 //! `--json` answers `{"running": false, ...}` on stdout (exit 1) using the
 //! error-contract vocabulary. Failures after connect use the shared emitter.
 
+mod mode;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use mode::mode_value;
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::Connection;
 use phux_client::state::Degradation;
@@ -82,6 +85,12 @@ pub(crate) struct StatusReport {
     /// This machine's policy, read by the client (same machine as the
     /// server); `None` in reports built without one.
     policy: Option<phux_config::machine_policy::MachinePolicy>,
+    /// Whether the running server is a federation hub, from the key it
+    /// publishes; `None` only in fabricated reports.
+    hub: Option<bool>,
+    /// Whether this socket's service unit starts its server with `--hub`;
+    /// `None` when no unit supervises this socket.
+    unit_hub: Option<bool>,
 }
 
 /// `phux status` — report the running server: pid, up-since, protocol,
@@ -118,9 +127,17 @@ async fn collect(socket_path: &Path) -> Result<StatusReport, AttachError> {
         .await?
         .unwrap_or_default();
     let view = phux_client::session_list::listing_view(&mut conn).await?;
-    let keep_awake =
-        phux_client::global_metadata::read(&mut conn, &[phux_server::keep_awake::STATUS_KEY])
-            .await?;
+    let mut published = phux_client::global_metadata::read(
+        &mut conn,
+        &[
+            phux_server::keep_awake::STATUS_KEY,
+            phux_server::hub::HUB_STATUS_KEY,
+        ],
+    )
+    .await?
+    .into_iter();
+    let keep_awake = published.next().flatten();
+    let hub = published.next().flatten();
     drop(conn);
     let (snapshot, degradation) = view.into_parts();
     let mut report = build_report(
@@ -134,11 +151,11 @@ async fn collect(socket_path: &Path) -> Result<StatusReport, AttachError> {
     );
     report.server_version = phux_server::health::running_version();
     report.policy = Some(phux_config::machine_policy::MachinePolicy::read());
+    // Absent on a server that is not a hub, and on one older than the key.
+    report.hub = Some(hub.is_some());
+    report.unit_hub = crate::commands::service::unit_starts_hub(socket_path);
     // An absent, refused or unreadable value reads as "not reported".
-    report.keep_awake = keep_awake
-        .into_iter()
-        .flatten()
-        .find_map(|bytes| serde_json::from_slice(&bytes).ok());
+    report.keep_awake = keep_awake.and_then(|bytes| serde_json::from_slice(&bytes).ok());
     Ok(report)
 }
 
@@ -187,6 +204,8 @@ fn build_report(
         keep_awake: None,
         remote: snapshot.listeners().cloned(),
         policy: None,
+        hub: None,
+        unit_hub: None,
     }
 }
 
@@ -337,6 +356,9 @@ fn fields(report: &StatusReport, now_unix_secs: i64) -> Vec<(&'static str, Strin
     for notice in &report.unreachable {
         fields.push(("Partial view", notice.clone()));
     }
+    if let Some(mode) = mode_value(report.hub, report.unit_hub) {
+        fields.push(("Mode", mode));
+    }
     let mut remote = remote_value(report.remote.as_ref());
     let policy = report.policy.as_ref();
     if report
@@ -432,6 +454,8 @@ fn status_document(report: &StatusReport) -> serde_json::Value {
         "unreachable": report.unreachable,
         "keep_awake": report.keep_awake,
         "machine_policy": report.policy.as_ref().map(crate::commands::policy::document),
+        "hub": report.hub,
+        "unit_hub": report.unit_hub,
         "remote_listeners": report.remote.as_ref().map_or(&[][..], |r| r.listeners.as_slice()),
         "logs": {
             "server": report.server_log.display().to_string(),

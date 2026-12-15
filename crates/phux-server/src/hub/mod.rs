@@ -15,7 +15,10 @@ pub mod link;
 pub(crate) mod metadata_mirror;
 pub mod operation_fence;
 pub mod relay;
+mod status;
 
+pub use status::HUB_STATUS_KEY;
+pub(crate) use status::publish_hub;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -350,6 +353,8 @@ pub(crate) fn reload_satellites(state: &crate::state::SharedState) {
             tracing::warn!("hub: satellites are configured but this server cannot start links");
             return;
         }
+        tracing::info!("hub: satellites configured; this server is now a hub");
+        publish_hub(state);
     }
     let diff = state.with_mut(|s| {
         let diff = s.federation_mut().replace_table(next, state);

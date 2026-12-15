@@ -33,7 +33,8 @@ impl HubReload {
     pub(super) fn describe(&self) -> String {
         match self {
             Self::Signalled => {
-                "signalled the running server: a hub re-reads [[satellites]] now, no restart"
+                "signalled the running server: it re-reads [[satellites]] now and becomes a hub \
+                 if it was not one, no restart"
                     .to_owned()
             }
             Self::NoServer => {

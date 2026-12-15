@@ -14,6 +14,7 @@ use phux_config::socket::{self, SocketState};
 use crate::commands::sh_quote;
 
 mod adoption;
+mod installed;
 mod linger;
 mod live_unit;
 mod logs;
@@ -31,6 +32,8 @@ use adoption::{
     Subject, SupervisionState, adoption_marker_path, clear_adoption_pending, mark_adoption_pending,
     probe_unit, supervision_state, unit_is_running, unit_socket, unit_supervises,
 };
+pub(crate) use installed::unit_starts_hub;
+use installed::{keep_installed_tls, unit_socket_override};
 pub(crate) use linger::probe_linger;
 pub(crate) use live_unit::{PORT_TAKEN, listeners_on_resume};
 use logs::{count_client_logs, run_logs, run_prune_logs};
@@ -246,12 +249,6 @@ fn reconcile_wrapper(quiet: bool) {
         Ok(()) => {}
         Err(err) => warn!("service: could not rewrite {}: {err}", wrapper.display()),
     }
-}
-
-/// The `PHUX_SOCKET` a unit pins, if any. Read from the unit because the
-/// question is whether the server *this unit* supervises is alive.
-fn unit_socket_override(manager: Manager, body: &str) -> Option<PathBuf> {
-    live_unit::unit_env(manager, body, "PHUX_SOCKET").map(PathBuf::from)
 }
 
 // In-place `--hub`: `phux host add --role satellite` patches `--hub` into the
@@ -918,7 +915,7 @@ pub(crate) fn run_install(
         socket,
         hub,
     ) {
-        Ok(plan) => plan,
+        Ok(plan) => keep_installed_tls(plan),
         Err(err) => {
             error!("service: {err}");
             return ExitCode::FAILURE;
