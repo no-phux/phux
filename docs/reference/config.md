@@ -64,7 +64,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `defaults.approval-max-pending` | `64` |
 | `defaults.approval-max-pending-total` | `1024` |
 | `defaults.approval-ttl-secs` | `120` |
-| `defaults.browser-shim` | `false` |
+| `defaults.browser-shim` | unset — on when the server has no screen (not macOS, and neither `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off otherwise. `true` / `false` force it |
 | `defaults.clipboard-read` | `"deny"` |
 | `defaults.clipboard-write` | `"allow"` |
 | `defaults.cwd-inheritance` | `"inherit-focused"` |
@@ -208,9 +208,10 @@ shell-integration = false
 # `gh auth login`) goes nowhere. With this on, panes get a stand-in `BROWSER`
 # (and an `xdg-open`, last on PATH) that asks you whether to open the link on
 # your own machine; declined, or with nobody to ask, it prints the link in the
-# pane and copies it to your clipboard. Nothing opens by itself. Read when the
-# server starts.
-browser-shim = false
+# pane and copies it to your clipboard. Nothing opens by itself. Unset, it is
+# on when the server has no screen (not macOS, and no DISPLAY or
+# WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
+# browser-shim = true
 
 # Keep a pane inspectable after its program exits: its exit status, last
 # screen, and scrollback stay until they expire or are closed. Off by

@@ -302,7 +302,10 @@ pub(crate) fn run_server(
     }
 
     super::startup::shell_integration(config.defaults.shell_integration);
-    super::startup::browser_shim(config.defaults.browser_shim);
+    super::startup::browser_shim(
+        (config.defaults.browser_shim)
+            .unwrap_or_else(|| super::startup::no_screen(|key| std::env::var_os(key))),
+    );
     super::startup::pane_env(&config.defaults.env);
     let mut cfg = build_server_config(
         session,

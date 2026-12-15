@@ -1,6 +1,6 @@
 //! `[defaults] browser-shim` end to end: a program in a pane opens its
 //! browser, the attached TUI asks, and only a deliberate answer opens the
-//! link there.
+//! link there. A server with no screen has it on by default.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -23,13 +23,17 @@ fn a_panes_browser_asks_the_attached_client_and_falls_back_when_declined() {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .seed_command("exec /bin/sh");
-    let config = builder.home().root().join("config/phux");
-    std::fs::create_dir(&config).unwrap();
-    std::fs::write(
-        config.join("config.toml"),
-        "[defaults]\nbrowser-shim = true\n",
-    )
-    .unwrap();
+    // The server has no DISPLAY (env_clear), so off macOS the stand-in is
+    // on without a setting.
+    if cfg!(target_os = "macos") {
+        let config = builder.home().root().join("config/phux");
+        std::fs::create_dir(&config).unwrap();
+        std::fs::write(
+            config.join("config.toml"),
+            "[defaults]\nbrowser-shim = true\n",
+        )
+        .unwrap();
+    }
     let server = builder.start();
 
     // Outside a pane there is nobody to ask.

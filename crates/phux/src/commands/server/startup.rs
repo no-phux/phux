@@ -68,6 +68,15 @@ printf 'Open this on your own machine (copied to your clipboard):\\n%s\\n' \"$1\
     )
 }
 
+/// What unset `[defaults] browser-shim` means: on when nothing a pane
+/// opens here reaches a screen (not macOS, and the server, whose environment
+/// panes inherit, has neither `DISPLAY` nor `WAYLAND_DISPLAY`) and no
+/// `BROWSER` was given to the server.
+pub(super) fn no_screen(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    let set = |key| var(key).is_some_and(|value| !value.is_empty());
+    !cfg!(target_os = "macos") && !set("DISPLAY") && !set("WAYLAND_DISPLAY") && !set("BROWSER")
+}
+
 /// `[defaults] browser-shim`: write the stand-in, point every pane's
 /// `BROWSER` at it, and put it last on their `PATH` as `xdg-open`, for a host
 /// without one. A failure leaves panes as they were.
@@ -174,6 +183,24 @@ mod tests {
             s.to_str().unwrap_or("non-utf-8")
         }
         env.iter().map(|(k, v)| (text(k), text(v))).collect()
+    }
+
+    /// Unset `browser-shim` is on where a pane's browser reaches no screen.
+    #[test]
+    fn no_screen_is_a_server_without_a_display() {
+        let env = |pairs: &'static [(&str, &str)]| {
+            move |key: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| OsString::from(v))
+            }
+        };
+        let headless = no_screen(env(&[("DISPLAY", "")]));
+        assert_eq!(headless, cfg!(not(target_os = "macos")));
+        assert!(!no_screen(env(&[("DISPLAY", ":0")])));
+        assert!(!no_screen(env(&[("WAYLAND_DISPLAY", "wayland-1")])));
+        assert!(!no_screen(env(&[("BROWSER", "w3m")])));
     }
 
     #[test]

@@ -8,6 +8,7 @@ use super::*;
 /// Catalogue keys whose shipped state is unset.
 const OPTIONAL_KEYS: &[&str] = &[
     "defaults.shell",
+    "defaults.browser-shim",
     "defaults.spawn-on-attach",
     "defaults.fixed-cwd",
     "defaults.attach-session",

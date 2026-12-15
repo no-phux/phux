@@ -61,10 +61,12 @@ pub struct DefaultsCfg {
     /// Give panes a stand-in `BROWSER`, and an `xdg-open` where there is
     /// none, for a machine with no screen: it asks the person typing in the
     /// pane to open the link on their machine, else prints it and copies it
-    /// to their clipboard (`docs/ssh.md#opening-links`). Read at server
+    /// to their clipboard (`docs/ssh.md#opening-links`). Unset turns it on
+    /// when the server has no screen (not macOS, and neither `DISPLAY` nor
+    /// `WAYLAND_DISPLAY` set) and no `BROWSER`; `true` / `false` force it. Read at server
     /// start.
     #[serde(rename = "browser-shim")]
-    pub browser_shim: bool,
+    pub browser_shim: Option<bool>,
 
     /// Whether a Terminal spawned without `retain_secs` stays in the
     /// inventory, exited, after its process exits.
@@ -172,7 +174,7 @@ impl Default for DefaultsCfg {
             event_journal_entries: DEFAULT_EVENT_JOURNAL_ENTRIES,
             event_journal_bytes: DEFAULT_EVENT_JOURNAL_BYTES,
             shell_integration: false,
-            browser_shim: false,
+            browser_shim: None,
             retain_on_exit: false,
             retain_on_exit_secs: DEFAULT_RETAIN_ON_EXIT_SECS,
             retain_on_exit_max_secs: DEFAULT_RETAIN_ON_EXIT_MAX_SECS,
