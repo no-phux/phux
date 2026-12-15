@@ -16,6 +16,7 @@ use crate::test_support::drive::{press, reveal, settle_layout};
 mod delivery;
 mod grid;
 mod scene;
+mod unanswerable;
 
 use scene::Scene;
 

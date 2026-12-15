@@ -96,7 +96,7 @@ pub(super) fn phone_reply(
     let Item::Terminal(waiting) = items.get(picked?)? else {
         return None;
     };
-    if !waiting.ask.as_ref()?.typed() {
+    if !waiting.ask.as_ref()?.answerable() {
         return None;
     }
     let s = &t.space;

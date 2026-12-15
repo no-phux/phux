@@ -37,9 +37,7 @@ impl ControlPlane {
                 );
             }
             Some(id) if id != question_id => {
-                return self.refuse_acknowledged_input(
-                    "the pane has moved on to another question; re-read the live ask",
-                );
+                return self.refuse_acknowledged_input("the pane is asking something else now");
             }
             Some(_) => {}
         }

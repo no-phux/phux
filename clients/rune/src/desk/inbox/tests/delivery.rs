@@ -233,3 +233,27 @@ fn a_bell_in_view_lights_its_pane_and_one_out_of_view_does_not() {
     });
     assert!(!rt.state.inbox.alerts.bell.lit(&terminal));
 }
+
+/// The runtime's "question was closed" refusal reads as plain words that fit
+/// a collapsed toast's one line (phux-kw8z8.12).
+#[test]
+fn an_answer_to_a_finished_program_says_so_plainly() -> Result<(), String> {
+    let (client, mut rt) = fixture();
+    let id = pending(&mut rt, DRAFT);
+    rt.update(|d, _| {
+        d.inbox_event(
+            &client,
+            &Event::InputDelivery {
+                delivery_id: id,
+                outcome: DeliveryOutcome::Refused,
+                code: None,
+                message: phux_client_core::ask::QUESTION_CLOSED.into(),
+            },
+        );
+    });
+    let said = crate::test_support::notice(&rt.state);
+    if said != "Answer not sent: the program that asked has finished" {
+        return Err(format!("plain words: {said}"));
+    }
+    Ok(())
+}
