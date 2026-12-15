@@ -663,7 +663,7 @@
       "description": "One `[[lua.scripts]]` entry as written.",
       "properties": {
         "name": {
-          "description": "Names the script in `phux plugin health` and its log. Same rules as\na `[[startup]]` id, and unique among them.",
+          "description": "Names the script in `phux plugin inspect` and its log. Same rules as\na `[[startup]]` id, and unique among them.",
           "type": "string"
         },
         "path": {

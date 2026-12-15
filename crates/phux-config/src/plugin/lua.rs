@@ -3,7 +3,7 @@
 //!
 //! Each `[[lua.scripts]]` entry becomes a `[[startup]]` sidecar that runs
 //! `phux lua script`, so the server supervises it like any other sidecar:
-//! restarts with backoff, a log, and a row in `phux plugin health`.
+//! restarts with backoff, a log, and a row in `phux plugin inspect`.
 
 use std::path::{Path, PathBuf};
 
@@ -78,7 +78,7 @@ pub(super) struct RawPluginManifestLua {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawPluginManifestLuaScript {
-    /// Names the script in `phux plugin health` and its log. Same rules as
+    /// Names the script in `phux plugin inspect` and its log. Same rules as
     /// a `[[startup]]` id, and unique among them.
     name: String,
     /// The `.lua` file, relative to the plugin root.

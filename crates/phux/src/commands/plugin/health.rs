@@ -235,6 +235,16 @@ fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
             encoded(&runtime.entry_id)
         );
         print_fact("runtime activation", &runtime.activation);
+        if inspect
+            && runtime.kind == "startup"
+            && let Some(id) = &plugin.plugin_id
+        {
+            let target = format!("{id}/{}", runtime.entry_id);
+            outln!(
+                "    log: phux plugin log --startup={}",
+                shell_words::quote(&target)
+            );
+        }
         if let Some(observed) = &runtime.observed {
             outln!(
                 "    retry_after_ms={} pid={}",
