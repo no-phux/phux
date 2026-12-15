@@ -139,7 +139,7 @@ fn an_empty_palette_leads_with_terminals_and_leaves_the_mirrors_last() {
     assert!(
         hits[mirrors..]
             .iter()
-            .all(|h| matches!(h.item.kind, "action" | "theme" | "setting")),
+            .all(|h| h.item.kind == "action" || h.item.kind == "theme"),
         "nothing but the remaining rows follows the mirrors"
     );
     let first_command = hits.iter().position(|h| h.item.kind == "action").unwrap();

@@ -90,3 +90,19 @@ fn the_palette_opens_settings_at_a_menu_setting() {
     assert_eq!(rt.state.settings_ui.query.text, "Density");
     tab_to(&mut rt, "settings-density");
 }
+
+#[test]
+fn the_palette_finds_a_setting_by_a_keyword_and_not_by_scattered_letters() {
+    let mut rt = window(false);
+    live::press(&mut rt, crate::keys::Shortcut::Palette);
+    type_text(&mut rt, "clipboard");
+    let titles = |rt: &Runtime<Desk>| -> Vec<String> {
+        (rt.state.palette_hits().into_iter())
+            .filter(|hit| hit.item.kind == "setting")
+            .map(|hit| hit.item.title)
+            .collect()
+    };
+    assert!(titles(&rt).contains(&"Copy on select".to_owned()));
+    rt.update(|d, _| d.palette_query = rune::TextEdit::new("carg"));
+    assert_eq!(titles(&rt), Vec::<String>::new());
+}

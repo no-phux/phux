@@ -221,7 +221,7 @@ impl Desk {
                     self.connection.keep_awake.as_ref(),
                 ));
                 items.push(super::size_lock::item(self.connection.size_locked));
-                items.extend(crate::ui::setting_items(self));
+                items.extend(crate::ui::setting_items(self, query));
                 items.extend(super::views::items(&self.views));
                 items.extend(self.forward_items());
                 items.extend(self.port_offer_items());
