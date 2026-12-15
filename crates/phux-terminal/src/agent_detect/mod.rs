@@ -57,6 +57,8 @@ const IDENTIFY_RECHECK: Duration = Duration::from_secs(5);
 const ENV_IDENTIFY_RECHECK_MS: &str = "PHUX_AGENT_IDENTIFY_RECHECK_MS";
 
 /// The effective identity recheck interval, read once per process.
+/// Under plain `cargo test` the first test to read it fixes the value for the
+/// whole binary, so set the override before the process starts.
 fn identify_recheck() -> Duration {
     static RECHECK: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
     *RECHECK.get_or_init(|| {
@@ -88,6 +90,8 @@ const STARTUP_GRACE: Duration = Duration::from_secs(3);
 const ENV_STARTUP_GRACE_MS: &str = "PHUX_AGENT_STARTUP_GRACE_MS";
 
 /// The effective startup grace, read once per process.
+/// Under plain `cargo test` the first test to read it fixes the value for the
+/// whole binary, so set the override before the process starts.
 fn startup_grace() -> Duration {
     static GRACE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
     *GRACE.get_or_init(|| {
