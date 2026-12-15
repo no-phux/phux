@@ -47,6 +47,28 @@ pub(crate) fn misplaced_flag_hint(err: &usage::Error<'_, '_>, words: &[String]) 
     Some(flag_hint(&typed, &flag, &relatives_with_flag(&path, long)))
 }
 
+/// `--scrollback` takes its count only as `--scrollback=N`, so the old
+/// `phux snapshot --scrollback 20 @2` reads `20` as TARGET and refuses `@2`.
+/// A refused snapshot with a bare count after a bare `--scrollback` gets the
+/// spelling that works.
+pub(crate) fn scrollback_count_hint(words: &[String]) -> Option<String> {
+    if typed_path(words).last()?.0 != "snapshot" {
+        return None;
+    }
+    let at = words.windows(2).position(|pair| {
+        pair[0] == "--scrollback"
+            && !pair[1].is_empty()
+            && pair[1].bytes().all(|b| b.is_ascii_digit())
+    })?;
+    let count = &words[at + 1];
+    let mut fixed = words.to_vec();
+    fixed.splice(at..at + 2, [format!("--scrollback={count}")]);
+    Some(format!(
+        "`--scrollback` takes its count only after `=`; run `phux {}`",
+        fixed.join(" ")
+    ))
+}
+
 /// The commands closest to the typed one that take `--long`: its parent
 /// and the parent's other children (a bare verb's own children). Anything
 /// farther is a different task, not a near miss.
@@ -229,7 +251,7 @@ pub(crate) fn report_parse_error(argv: &[&std::ffi::OsStr], err: usage::Error<'_
             );
             let (header, context) = rendered.split_once('\n').unwrap_or((&rendered, ""));
             let message = header.strip_prefix("error: ").unwrap_or(header);
-            let hint = misplaced_flag_hint(&err, &words);
+            let hint = misplaced_flag_hint(&err, &words).or_else(|| scrollback_count_hint(&words));
             let (json_message, json_context) = complete_failure_header(message, context);
             if json_output_requested() {
                 return commands::json_err::emit(

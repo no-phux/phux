@@ -141,8 +141,9 @@ fn rendered_snapshot_does_not_resize_the_panes() {
         "10",
         SESSION,
     ]);
-    assert!(
-        rendered.contains("40x10"),
+    assert_eq!(
+        rendered.lines().count(),
+        10,
         "the composite is the requested size:\n{rendered}"
     );
     assert_eq!(pane_size(&server), (140, 45));

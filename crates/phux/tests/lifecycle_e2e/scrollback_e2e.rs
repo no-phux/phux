@@ -60,6 +60,13 @@ fn piped_snapshot_prints_plain_rows_for_scripts() {
         server.success(&["snapshot", "--to-cursor", "--tail", "2", "work"]),
         "two\nthree\n"
     );
+    // The composited view is rows alone on a pipe too.
+    let rendered = server.success(&["snapshot", "--rendered", "work"]);
+    assert!(rendered.contains("three"), "{rendered:?}");
+    assert!(
+        !rendered.contains('┌') && !rendered.contains("cursor="),
+        "{rendered:?}"
+    );
 }
 
 fn start(dir: &Path) -> hermetic::Server {
