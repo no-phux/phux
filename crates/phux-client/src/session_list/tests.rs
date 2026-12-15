@@ -314,6 +314,37 @@ fn window_counts_come_from_the_session_facet() {
     assert_eq!(counts, [7, 7]);
 }
 
+#[test]
+fn indexed_window_counts_match_local_terminals_in_mixed_snapshots() {
+    let window = WindowId::new(5);
+    let mut snapshot = empty_snapshot()
+        .with_sessions(
+            (1..=16)
+                .map(|id| SessionInfo::new(SessionId::new(id), "s"))
+                .collect(),
+        )
+        .with_windows(vec![WindowInfo::new(window, SessionId::new(2), "legacy")])
+        .with_resources(vec![
+            ResourceInfo::new(ResourceId::local(1), window, 80, 24)
+                .with_session(Some(SessionId::new(16))),
+            ResourceInfo::new(ResourceId::local(2), window, 80, 24),
+            ResourceInfo::new(
+                ResourceId::satellite(SatelliteHost::new("edge"), 3),
+                window,
+                80,
+                24,
+            )
+            .with_session(Some(SessionId::new(3))),
+        ]);
+    count_session_windows(&mut snapshot);
+    for session in &snapshot.sessions {
+        let present = resource::terminals_in(&snapshot, session.id)
+            .next()
+            .is_some();
+        assert_eq!(session.window_count, u16::from(present));
+    }
+}
+
 /// The recency counter rides the row when the server reports it and is
 /// omitted otherwise, so older consumers see the same shape.
 #[test]

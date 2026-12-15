@@ -205,7 +205,10 @@ pub fn reports_sessions(snapshot: &SessionSnapshot) -> bool {
 
 /// [`session_of`] for a resource already in hand. A satellite resource's
 /// `session` facet names a session on the satellite, never one of these.
-fn session_of_info(snapshot: &SessionSnapshot, info: &ResourceInfo) -> Option<SessionId> {
+pub(crate) fn session_of_info(
+    snapshot: &SessionSnapshot,
+    info: &ResourceInfo,
+) -> Option<SessionId> {
     if !info.id.is_local() {
         return None;
     }

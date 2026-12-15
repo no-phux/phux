@@ -163,19 +163,22 @@ fn count_session_windows(snapshot: &mut SessionSnapshot) {
     if !resource::reports_sessions(snapshot) {
         return;
     }
-    let counts: Vec<u16> = snapshot
-        .sessions
-        .iter()
-        .map(|session| {
-            u16::from(
-                resource::terminals_in(snapshot, session.id)
-                    .next()
-                    .is_some(),
-            )
-        })
+    // Small lists usually find a pane immediately. For larger fleets index
+    // occupied sessions once instead of rescanning every pane per session.
+    if snapshot.sessions.len() <= 8 {
+        for i in 0..snapshot.sessions.len() {
+            let id = snapshot.sessions[i].id;
+            let occupied = resource::terminals_in(snapshot, id).next().is_some();
+            snapshot.sessions[i].window_count = u16::from(occupied);
+        }
+        return;
+    }
+    let mut occupied: Vec<_> = resource::terminals(snapshot)
+        .filter_map(|pane| resource::session_of_info(snapshot, pane))
         .collect();
-    for (session, count) in snapshot.sessions.iter_mut().zip(counts) {
-        session.window_count = count;
+    occupied.sort_unstable();
+    for session in &mut snapshot.sessions {
+        session.window_count = u16::from(occupied.binary_search(&session.id).is_ok());
     }
 }
 
