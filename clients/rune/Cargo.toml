@@ -1,6 +1,6 @@
 [package]
 name = "phux-rune"
-version = "0.1.95"
+version = "0.1.96"
 description = "The phux desktop client, built on the Rune UI framework."
 edition = "2024"
 publish = false
