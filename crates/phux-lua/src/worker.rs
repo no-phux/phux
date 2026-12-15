@@ -398,15 +398,18 @@ impl Host for Inspecting {
 /// softly, as they do in Rex before a server answers.
 #[must_use]
 pub fn inspect(path: &Path) -> Loaded {
-    load(
-        &(Rc::new(Inspecting) as Rc<dyn Host>),
-        path,
-        Options {
-            load_budget: Some(INSPECT_BUDGET),
-            ..Options::default()
-        },
-    )
-    .0
+    inspect_for_report(path, false)
+}
+
+/// Like [`inspect`], optionally reserving stdout for a machine-readable report.
+#[must_use]
+pub fn inspect_for_report(path: &Path, reserve_stdout: bool) -> Loaded {
+    let options = Options {
+        load_budget: Some(INSPECT_BUDGET),
+        reserve_stdout,
+        ..Options::default()
+    };
+    load(&(Rc::new(Inspecting) as Rc<dyn Host>), path, options).0
 }
 
 /// How long [`inspect`] lets a file run: a client reads the keymap on its

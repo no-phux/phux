@@ -77,6 +77,24 @@ fn broken_config_never_runs_an_unselected_init_file() {
 }
 
 #[test]
+fn json_reserves_stdout_for_the_result_even_when_lua_prints() {
+    let home = TestHome::new();
+    let noisy = "print('trace'); io.write('noise'); io.stdout:write('more')";
+    std::fs::write(home.scratch.join("init.lua"), noisy).unwrap();
+    for verb in ["check", "actions", "keymap"] {
+        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str::<serde_json::Value>(&out).unwrap();
+    }
+    let run = |tail| home.run(&["lua", "do", "--json", "-e", &format!("{noisy}; {tail}")]);
+    let (code, out, err) = run("return 42");
+    assert_eq!((code, out.trim()), (0, "42"), "{err}");
+    let (code, out, err) = run("error('failed', 0)");
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    serde_json::from_str::<serde_json::Value>(&err).unwrap();
+}
+
+#[test]
 fn failed_config_does_not_publish_partial_lists() {
     let home = TestHome::new();
     std::fs::write(

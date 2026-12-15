@@ -44,6 +44,8 @@ pub struct Options {
     pub run_for: Option<Duration>,
     /// Stop at the first failed handler.
     pub fail_fast: bool,
+    /// Reserve stdout for the host's machine-readable result.
+    pub reserve_stdout: bool,
     /// Stop loading a file that runs longer than this: its Lua, and any
     /// command it waits on.
     pub load_budget: Option<Duration>,

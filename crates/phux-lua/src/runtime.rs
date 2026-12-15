@@ -125,6 +125,13 @@ impl Runtime {
             caps,
         });
         crate::api::install(&lua, &state)?;
+        if state.options.reserve_stdout {
+            // Keep the redirection local to this Lua state. Lua 5.1's print
+            // writes to C stdout directly, bypassing io.output.
+            let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+            lua.load("io.stdout = io.output(...); print = function() end")
+                .call::<()>(null)?;
+        }
         if let Some(dir) = &state.options.rex_bin {
             point_getenv(&lua, dir)?;
         }

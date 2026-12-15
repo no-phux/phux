@@ -59,6 +59,7 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
             };
             let result = work(target, eval).and_then(|work| {
                 let request = DoRequest {
+                    json,
                     pairs,
                     args: read_args(&work, args_json.as_deref())?,
                     action,
@@ -112,7 +113,7 @@ fn inspect(config: Option<PathBuf>, json: bool, list: Option<fn(&Loaded, bool)>)
             return ExitCode::from(2);
         }
     };
-    let loaded = phux_lua::worker::inspect(&path);
+    let loaded = phux_lua::worker::inspect_for_report(&path, json);
     let ok = loaded.error.is_none() && !loaded.diagnostics.iter().any(|d| d.level == Level::Error);
     match list {
         None => check(&loaded, json, ok),
@@ -246,6 +247,7 @@ fn keymap(loaded: &Loaded, json: bool) {
 }
 
 struct DoRequest {
+    json: bool,
     pairs: Vec<String>,
     args: Args,
     action: Option<String>,
@@ -327,6 +329,7 @@ fn rex_id(kind: &str, text: &str) -> String {
 /// The CLI's host: the server through [`phux_lua::PhuxHost`]; config
 /// actions for a script's `rex.invoke`; no client.
 struct CliHost {
+    json: bool,
     server: Rc<phux_lua::PhuxHost>,
     config: Option<PathBuf>,
     loaded: RefCell<Option<Runtime>>,
@@ -344,6 +347,7 @@ impl Host for CliHost {
             *loaded = Some(load_config(
                 &path,
                 Rc::new(Forward(Rc::clone(&self.server))),
+                self.json,
             )?);
         }
         let runtime = loaded.as_ref().ok_or_else(|| ApiError::not_found(name))?;
@@ -413,6 +417,7 @@ fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<
                 .and_then(|b| server.session_of_block(b))
         });
     let host = Rc::new(CliHost {
+        json: request.json,
         server: Rc::new(server),
         config: request.config.clone(),
         loaded: RefCell::new(None),
@@ -424,8 +429,12 @@ fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<
     }
 }
 
-fn load_config(path: &Path, host: Rc<dyn Host>) -> Result<Runtime, ApiError> {
-    let runtime = Runtime::new(Kind::Config, host, Options::default().with_rex_bin())
+fn load_config(path: &Path, host: Rc<dyn Host>, json: bool) -> Result<Runtime, ApiError> {
+    let options = Options {
+        reserve_stdout: json,
+        ..Options::default().with_rex_bin()
+    };
+    let runtime = Runtime::new(Kind::Config, host, options)
         .map_err(|e| ApiError::new("internal", e.to_string()))?;
     runtime
         .load_file(path)
@@ -440,7 +449,8 @@ fn run_config_action(
     scope: &Scope,
 ) -> Result<ScriptEnd, String> {
     let path = config_file(request.config.clone(), None).map_err(|e| e.message)?;
-    let runtime = load_config(&path, Rc::clone(host) as Rc<dyn Host>).map_err(|e| e.message)?;
+    let runtime =
+        load_config(&path, Rc::clone(host) as Rc<dyn Host>, request.json).map_err(|e| e.message)?;
     perform(&runtime, request, name, scope)
 }
 
@@ -483,6 +493,7 @@ fn run_script(
     code: Option<&str>,
 ) -> Result<ScriptEnd, String> {
     let options = Options {
+        reserve_stdout: request.json,
         args: arguments(request, None)?,
         session_id: scope.session_id.take(),
         block_id: scope.block_id.clone(),
