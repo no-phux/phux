@@ -76,6 +76,9 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
         // The glance prints no tab counts, so it skips their reads.
         let view = if json || depth.detail {
             phux_client::session_list::listing_view(&mut conn).await?
+        } else if quiet && depth.session.is_none() {
+            // Names need only GET_STATE. A named session also lists finished panes.
+            phux_client::state::get_state_on(&mut conn).await?
         } else {
             phux_client::session_list::glance_view(&mut conn).await?
         };
