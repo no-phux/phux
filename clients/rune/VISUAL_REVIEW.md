@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 12 exact cases on two threads. A renamed,
+library tests once and runs 13 exact cases on two threads. A renamed,
 ignored or missing case fails the recipe. For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 These are ordinary tests in `just rune-check` too.
@@ -19,14 +19,14 @@ reads ordered element keys before GPU paint and answers the native menu
 request from that run. It compares rows, haptics and decisions, not request
 numbers. Machines starts open to avoid reading the host's SSH config.
 
-The 62 entries below overlap across catalogs. Three native menu traces
+The 63 entries below overlap across catalogs. Three native menu traces
 check exact pane order after reorder and fold, rejection after removal,
 and a second hold on the same row that supersedes the first request.
 
 | Catalog | States checked |
 | --- | --- |
 | Settings (15) | Appearance, Terminal, Notifications, Remote hosts, Labs, Developer, About on both forms; Keyboard on desktop only |
-| Phone (6) | Actions, Switcher, Sessions populated, empty, loading and unavailable |
+| Phone (7) | Actions, Switcher, Sessions populated, empty, no matches with search recovery, loading and unavailable |
 | Desktop overlays (14) | Palette, sessions, no match, resize, matches; context menu; find, long query, miss; toast, error, inbox, news, empty inbox |
 | Sheets (7) | Machines and news on both forms; chief, grant and raw relaunch on desktop |
 | Palette (10) | Empty, typed, no match, themes and sessions on both forms; switching sessions opens the phone's own Sessions page |

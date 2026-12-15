@@ -36,12 +36,9 @@ pub(crate) fn creation_rows(rt: &Runtime<Desk>, query: &str) {
     let labels: Vec<_> = rt
         .elements()
         .into_iter()
-        .filter(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("palette-row-"))
-        })
-        .filter_map(|e| e.label)
+        .filter(|e| !e.exiting)
+        .filter(|e| matches!(&e.key, Some(k) if k.starts_with("palette-row-")))
+        .map(|e| e.label.expect("palette row label"))
         .collect();
     assert_eq!(
         labels,
@@ -58,13 +55,14 @@ fn settings() {
         let mut rt = window(phone);
         rt.update(|d, _| d.settings_open = true);
         settle_ticks(&mut rt);
-        let categories: Vec<_> = Category::shown()
-            .filter(|c| !phone || c.on_phone())
-            .collect();
-        assert_eq!(categories.len(), if phone { 7 } else { 8 });
-        let rows: Vec<_> = categories.iter().map(|c| c.key()).collect();
+        let all = Category::ALL.map(Category::key);
+        let categories = Category::ALL
+            .into_iter()
+            .filter(|c| !phone || *c != Category::Keyboard);
+        let rows: Vec<_> = categories.clone().map(Category::key).collect();
+        assert_eq!(rows.len(), if phone { 7 } else { 8 });
         let mut actual = keys(&rt, "settings-");
-        actual.retain(|key| rows.contains(&key.as_str()));
+        actual.retain(|key| all.contains(&key.as_str()));
         assert_eq!(actual, rows);
         for category in categories {
             rt.update(|d, tx| {
@@ -97,7 +95,14 @@ fn phone_pages() {
     }
     rt.update(|d, _| d.connection.topology = Some(crate::desk::topology(vec![], vec![])));
     settle_ticks(&mut rt);
-    assert!(rt.find("phone-session-empty").is_some());
+    let empty = format!("{}/", crate::ui::element(&rt, "phone-session-empty").path);
+    let heading = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.role == "heading" && e.path.starts_with(&empty))
+        .and_then(|e| e.text);
+    assert_eq!(heading.as_deref(), Some("No sessions yet"));
+    assert!(rt.find("phone-session-show-all").is_none());
     rt.update(|d, _| d.connection.topology = None);
     settle_ticks(&mut rt);
     assert!(rt.find("phone-session-loading").is_some());
