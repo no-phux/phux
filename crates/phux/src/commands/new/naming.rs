@@ -14,18 +14,24 @@ use crate::commands::{
 pub(super) const RANDOM_NAME_ATTEMPTS: usize = 8;
 
 /// The session name from the positional NAME or `-s`; a conflict is
-/// rejected.
+/// rejected with exit 2 (`usage_error`).
 pub(super) fn requested_session_name(
     name: Option<String>,
     session: Option<String>,
+    json: bool,
 ) -> Result<Option<String>, ExitCode> {
     match (name, session) {
-        (Some(positional), Some(flag)) if positional != flag => {
-            error!(
-                "conflicting session names: '{positional}' (positional) vs '{flag}' (-s) — pass just one"
-            );
-            Err(ExitCode::FAILURE)
-        }
+        (Some(positional), Some(flag)) if positional != flag => Err(
+            crate::commands::json_err::Refusal::new(
+                crate::commands::json_err::codes::USAGE_ERROR,
+                format!(
+                    "conflicting session names: '{positional}' (positional) vs '{flag}' (-s) — pass just one"
+                ),
+                "pass either the positional NAME or `-s NAME`, not both",
+                crate::exit_codes::EXIT_USAGE,
+            )
+            .emit(json),
+        ),
         (Some(positional), _) => Ok(Some(positional)),
         (None, flag) => Ok(flag),
     }

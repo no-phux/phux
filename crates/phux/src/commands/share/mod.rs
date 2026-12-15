@@ -76,9 +76,9 @@ pub(crate) enum ShareAction {
     Ls {
         /// Share name.
         name: String,
-        /// Directory inside the share. Empty lists the top.
-        #[usage(long, default = "")]
-        prefix: String,
+        /// Directory inside the share. Omit to list the top.
+        #[usage(long)]
+        prefix: Option<String>,
     },
     /// Print one file
     Read {
@@ -163,9 +163,9 @@ pub(crate) enum ShareAction {
         name: String,
         /// Pattern. A regex unless `--fixed`.
         pattern: String,
-        /// Directory or file inside the share. Empty searches the top.
-        #[usage(long, default = "")]
-        prefix: String,
+        /// Directory or file inside the share. Omit to search the top.
+        #[usage(long)]
+        prefix: Option<String>,
         /// Match the pattern as text, not as a regex.
         #[usage(long)]
         fixed: bool,
@@ -372,7 +372,7 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
             json,
             &name,
             phux_protocol::share::ShareRequest::Grep {
-                prefix,
+                prefix: prefix.unwrap_or_default(),
                 pattern,
                 fixed,
                 context,
@@ -417,7 +417,9 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             socket,
             args.json,
             &name,
-            phux_protocol::share::ShareRequest::Ls { prefix },
+            phux_protocol::share::ShareRequest::Ls {
+                prefix: prefix.unwrap_or_default(),
+            },
         ),
         ShareAction::Read { name, path } => store::read(socket, args.json, &name, &path),
         ShareAction::Restore { name, path } => store::exchange(

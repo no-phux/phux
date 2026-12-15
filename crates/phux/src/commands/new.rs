@@ -74,7 +74,7 @@ pub(crate) fn run_new(
         ephemeral,
         idempotency_key,
     } = mode;
-    let requested = match requested_session_name(name, session) {
+    let requested = match requested_session_name(name, session, json) {
         Ok(requested) => requested,
         Err(code) => return code,
     };

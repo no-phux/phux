@@ -69,6 +69,70 @@ pub(crate) fn scrollback_count_hint(words: &[String]) -> Option<String> {
     ))
 }
 
+/// `phux new --json` requires `-s NAME` instead of a positional `NAME`.
+/// When a user passes a positional name (or none), show the exact `-s` form.
+pub(crate) fn new_json_session_hint(
+    message: &str,
+    context: &str,
+    words: &[String],
+) -> Option<String> {
+    if typed_path(words).last()?.0 != "new" {
+        return None;
+    }
+    if !message.contains("required arguments were not provided")
+        || !context.lines().any(|line| line.trim() == "--session")
+    {
+        return None;
+    }
+    let name = new_positional_name(words).unwrap_or("NAME");
+    Some(format!(
+        "with `--json`, name the session with `-s`: `phux new --json -s {name}`"
+    ))
+}
+
+/// First positional argument after `new` (before `--`), skipping value flags.
+fn new_positional_name(words: &[String]) -> Option<&str> {
+    let mut after_new = false;
+    let mut skip_value = false;
+    for word in words {
+        if word == "--" {
+            break;
+        }
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if !after_new {
+            if word == "new" {
+                after_new = true;
+            } else if matches!(word.as_str(), "--socket" | "--color") {
+                skip_value = true;
+            }
+            continue;
+        }
+        if matches!(
+            word.as_str(),
+            "-s" | "--session"
+                | "-c"
+                | "--cwd"
+                | "-e"
+                | "--env"
+                | "--idempotency-key"
+                | "--remote"
+                | "--socket"
+                | "--color"
+        ) {
+            skip_value = true;
+            continue;
+        }
+        if word.starts_with('-') {
+            continue;
+        }
+        return Some(word.as_str());
+    }
+    None
+}
+
 /// The commands closest to the typed one that take `--long`: its parent
 /// and the parent's other children (a bare verb's own children). Anything
 /// farther is a different task, not a near miss.
@@ -251,7 +315,9 @@ pub(crate) fn report_parse_error(argv: &[&std::ffi::OsStr], err: usage::Error<'_
             );
             let (header, context) = rendered.split_once('\n').unwrap_or((&rendered, ""));
             let message = header.strip_prefix("error: ").unwrap_or(header);
-            let hint = misplaced_flag_hint(&err, &words).or_else(|| scrollback_count_hint(&words));
+            let hint = misplaced_flag_hint(&err, &words)
+                .or_else(|| scrollback_count_hint(&words))
+                .or_else(|| new_json_session_hint(message, context, &words));
             let (json_message, json_context) = complete_failure_header(message, context);
             if json_output_requested() {
                 return commands::json_err::emit(

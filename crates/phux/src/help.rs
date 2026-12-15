@@ -204,6 +204,12 @@ pub(crate) fn help_request(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     }
     let topics: Vec<&str> = HELP_TOPICS.iter().map(|(name, _)| *name).collect();
     error!("no command or help topic named `{word}`");
+    let near = crate::parse_hints::help_suggestions(&word, &topics);
+    if let Some(suggestion) =
+        crate::parse_hints::similar_hint("command or topic", "commands or topics", &near)
+    {
+        hint!("{suggestion}");
+    }
     hint!("topics: {}; commands: see `phux --help`", topics.join(", "));
     Some(ExitCode::from(2))
 }

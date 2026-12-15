@@ -77,14 +77,18 @@ pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
     if let Some(when) = cli.color.as_deref()
         && crate::output::ColorWhen::parse(when).is_none()
     {
-        return Some(emit_usage_error(format!(
-            "--color takes auto, always, or never, not {}",
-            crate::output::quoted(when)
-        )));
+        return Some(emit_usage_error_with_hint(
+            format!(
+                "--color takes auto, always, or never, not {}",
+                crate::output::quoted(when)
+            ),
+            "pass `--color auto`, `--color always`, or `--color never`",
+        ));
     }
     if cli.capabilities {
-        return Some(emit_usage_error(
+        return Some(emit_usage_error_with_hint(
             "--capabilities requires --json".to_owned(),
+            "run `phux --capabilities --json`",
         ));
     }
 
@@ -96,8 +100,9 @@ pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
             ..
         }))
     ) {
-        return Some(emit_usage_error(
+        return Some(emit_usage_error_with_hint(
             "`phux server --json` requires `--ensure`".to_owned(),
+            "run `phux server --ensure --json`",
         ));
     }
 
@@ -137,13 +142,13 @@ pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
 }
 
 pub(crate) fn emit_usage_error(message: String) -> ExitCode {
+    emit_usage_error_with_hint(message, "run `phux --help` for usage")
+}
+
+pub(crate) fn emit_usage_error_with_hint(message: String, hint: &str) -> ExitCode {
     commands::json_err::emit(
         json_output_requested(),
-        &commands::json_err::CliError::new(
-            commands::json_err::codes::USAGE_ERROR,
-            message,
-            "run `phux --help` for usage",
-        ),
+        &commands::json_err::CliError::new(commands::json_err::codes::USAGE_ERROR, message, hint),
         2,
     )
 }

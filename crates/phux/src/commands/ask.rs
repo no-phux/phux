@@ -50,11 +50,10 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
 
 /// The id an answer is matched against. Without `--id` one is minted: an ask
 /// with no id can be neither answered nor withdrawn.
-fn ask_id(given: String) -> String {
-    if given.is_empty() {
-        format!("ask-{}", std::process::id())
-    } else {
-        given
+fn ask_id(given: Option<String>) -> String {
+    match given {
+        Some(id) if !id.is_empty() => id,
+        _ => format!("ask-{}", std::process::id()),
     }
 }
 
