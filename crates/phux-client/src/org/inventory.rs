@@ -42,16 +42,16 @@ impl OrgInventory {
         self.inbox
     }
 
-    fn from_page(page: &OrganizationPage) -> Self {
+    fn from_page(page: OrganizationPage, degradation: Degradation) -> Self {
         Self {
             authority: page.authority,
             inbox: page.inbox,
-            sessions: page.sessions.clone(),
-            resources: page.resources.clone(),
+            sessions: page.sessions,
+            resources: page.resources,
             snapshot_revision: page.snapshot_revision,
             journal_seq: page.journal_seq,
             total_intake: page.total_intake,
-            degradation: Degradation::default(),
+            degradation,
         }
     }
 
@@ -326,7 +326,7 @@ pub async fn fetch(
             )
             .await?;
             request_id = request_id.wrapping_add(1);
-            let page = match outcome {
+            let mut page = match outcome {
                 OrgOutcome::Value(value) => match *value {
                     CommandValue::OrganizationPage(page) => page,
                     other => return Err(OrgError::Unexpected(format!("{other:?}"))),
@@ -337,21 +337,15 @@ pub async fn fetch(
                 }
                 other => return Err(outcome_error(other)),
             };
-            let next = page.next_cursor.clone();
-            match inventory.as_mut() {
-                None => {
-                    let mut first = OrgInventory::from_page(&page);
-                    first.degradation = degradation;
-                    inventory = Some(first);
-                }
-                Some(inventory) => {
-                    inventory.sessions.extend(page.sessions.iter().cloned());
-                    inventory.resources.extend(page.resources.iter().cloned());
-                }
+            cursor = page.next_cursor.take();
+            if let Some(inventory) = &mut inventory {
+                inventory.sessions.extend(page.sessions);
+                inventory.resources.extend(page.resources);
+            } else {
+                inventory = Some(OrgInventory::from_page(*page, degradation));
             }
-            match next {
-                Some(next) => cursor = Some(next),
-                None => break,
+            if cursor.is_none() {
+                break;
             }
         }
         return inventory.ok_or_else(|| OrgError::Unexpected("no page".to_owned()));
