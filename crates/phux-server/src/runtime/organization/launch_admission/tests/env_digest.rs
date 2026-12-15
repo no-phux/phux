@@ -17,7 +17,8 @@ fn large_inherited_env() -> Vec<(OsString, OsString)> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn large_inherited_env_prepares_approves_and_reproduces_exact_command() {
+async fn large_inherited_env_prepares_approves_and_reproduces_exact_command()
+-> Result<(), Box<dyn std::error::Error>> {
     local(async {
         let (ctx, resource, revision) = setup();
         let inherited = large_inherited_env();
@@ -26,7 +27,7 @@ async fn large_inherited_env_prepares_approves_and_reproduces_exact_command() {
         phux_terminal_api::launch::inherit_on_this_thread(inherited.clone());
 
         let approval = prepared(&ctx, resource, revision);
-        let serialized = serde_json::to_string(&approval).unwrap();
+        let serialized = serde_json::to_string(&approval)?;
         assert!(
             serialized.len() < phux_protocol::native_agent::MAX_NATIVE_PAYLOAD_BYTES,
             "proposal stayed bounded at {} bytes",
@@ -34,7 +35,7 @@ async fn large_inherited_env_prepares_approves_and_reproduces_exact_command() {
         );
         let digest = approval.execution[INHERITED_ENV_SHA256_FIELD]
             .as_str()
-            .expect("inherited_env_sha256 string");
+            .ok_or("missing inherited_env_sha256 string")?;
         assert_eq!(digest.len(), 64);
         assert!(
             digest
@@ -50,7 +51,7 @@ async fn large_inherited_env_prepares_approves_and_reproduces_exact_command() {
         );
         let exec_env = approval.execution["terminal"]["env"]
             .as_array()
-            .expect("terminal env array");
+            .ok_or("missing terminal env array")?;
         assert!(
             exec_env
                 .iter()
@@ -91,10 +92,9 @@ async fn large_inherited_env_prepares_approves_and_reproduces_exact_command() {
         let expected_command = ctx
             .state
             .with(|s| crate::runtime::apps::terminal::launch::spec_command(s, &original_launch));
-        let LaunchSpec::Terminal(admitted_launch) =
-            launch_from_execution(&approval.execution).expect("admitted launch")
+        let Ok(LaunchSpec::Terminal(admitted_launch)) = launch_from_execution(&approval.execution)
         else {
-            panic!("terminal");
+            return Err("expected an admitted terminal launch".into());
         };
         let actual_command = ctx
             .state
@@ -112,8 +112,9 @@ async fn large_inherited_env_prepares_approves_and_reproduces_exact_command() {
             "{result:?}"
         );
         ctx.root_token.cancel();
+        Ok(())
     })
-    .await;
+    .await
 }
 
 #[test]
@@ -174,7 +175,7 @@ fn inherited_env_change_between_prepare_and_approve_is_rejected() {
 }
 
 #[test]
-fn explicit_recipe_var_matching_inherited_value_stays_explicit() {
+fn explicit_recipe_var_matching_inherited_value_stays_explicit() -> Result<(), &'static str> {
     let (ctx, resource, revision) = setup();
     phux_terminal_api::launch::inherit_on_this_thread(vec![
         ("EXECUTABLE_INPUT".into(), "exact".into()),
@@ -183,7 +184,7 @@ fn explicit_recipe_var_matching_inherited_value_stays_explicit() {
     let approval = prepared(&ctx, resource, revision);
     let exec_env = approval.execution["terminal"]["env"]
         .as_array()
-        .expect("terminal env array");
+        .ok_or("missing terminal env array")?;
     assert!(
         exec_env
             .iter()
@@ -200,6 +201,7 @@ fn explicit_recipe_var_matching_inherited_value_stays_explicit() {
         approval.execution[INHERITED_ENV_COUNT_FIELD].as_u64(),
         Some(expected_inherited as u64)
     );
+    Ok(())
 }
 
 #[cfg(unix)]
