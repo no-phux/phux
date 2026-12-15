@@ -80,11 +80,19 @@ fn snap(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (f32, f32), name:
 
 #[test]
 fn ui_cycle_palette() {
-    assert_eq!(STATES, ["empty", "typed", "no-match", "themes", "sessions"]);
+    use crate::palette::Mode;
+    let cases = [
+        ("empty", Mode::All, "palette-section-0", "Needs you, 2"),
+        ("typed", Mode::All, "palette-section-0", "Top hit"),
+        ("no-match", Mode::All, "palette-results", "Results"),
+        ("themes", Mode::Themes, "palette-row-0", "Theme: System"),
+        ("sessions", Mode::Sessions, "palette-row-0", "website, done"),
+    ];
+    assert_eq!(STATES, cases.map(|(name, ..)| name));
     for (size, phone) in [WINDOWS[0], WINDOWS[2]] {
         let mut rt = window_on(size, true, None, Locale::En, phone);
         rt.set_system_reduced_motion(true);
-        for state in STATES {
+        for (state, mode, key, label) in cases {
             rt.update(|d, tx| {
                 d.close_palette();
                 d.close_phone_navigation();
@@ -98,18 +106,24 @@ fn ui_cycle_palette() {
                 continue;
             }
             assert!(rt.find("palette-query").is_some(), "{state}");
+            assert_eq!(rt.state.palette_mode, mode);
+            let frame = rt.elements();
+            let live = |id: &str| {
+                frame
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(id))
+                    .unwrap_or_else(|| panic!("{state}, phone={phone}: missing {id}"))
+            };
+            let first = live("palette-row-0");
+            assert_eq!(first.item_selected, !phone || state != "empty", "{state}");
+            assert_eq!(
+                live(key).label.as_deref(),
+                Some(label),
+                "{state}, phone={phone}"
+            );
             if state == "no-match" {
                 crate::test_support::ui_cycle::creation_rows(&rt, "deploy staging");
             }
-            assert_eq!(
-                rt.state.palette_mode,
-                match state {
-                    "themes" => crate::palette::Mode::Themes,
-                    "sessions" => crate::palette::Mode::Sessions,
-                    "empty" | "typed" | "no-match" => crate::palette::Mode::All,
-                    _ => panic!("unmapped {state}"),
-                }
-            );
         }
     }
 }
