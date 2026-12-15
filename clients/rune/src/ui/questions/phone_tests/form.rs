@@ -142,11 +142,11 @@ fn whole(rt: &Runtime<Desk>, key: &str, phone: bool) {
     }
     let [x, y, w, h] = e.rect;
     assert!(
-        x >= -0.5 && x + w <= rt.viewport.0 + 0.5,
+        x >= -0.5 && x + w <= rt.viewport().0 + 0.5,
         "{key}: horizontal bounds"
     );
     assert!(
-        y >= -0.5 && y + h <= rt.viewport.1 + 0.5,
+        y >= -0.5 && y + h <= rt.viewport().1 + 0.5,
         "{key}: vertical bounds"
     );
     if phone {
@@ -240,7 +240,7 @@ fn heading(rt: &mut Runtime<Desk>) {
         .unwrap();
     eprintln!(
         "ACP form heading: viewport={:?} rect={:?} visible={:?}; full={}",
-        rt.viewport,
+        rt.viewport(),
         shown.rect,
         shown.visible,
         shown.rect == shown.visible

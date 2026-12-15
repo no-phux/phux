@@ -128,7 +128,7 @@ fn fix_actions(id: &str, copied: bool, phone: bool, t: &Tokens) -> El {
         phone,
         t,
     )
-    .on_press_tx(move |d: &mut Desk, tx| d.copy_fix(&copy, tx));
+    .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.copy_fix(&copy, tx));
     let run = fix_action("Run in a new pane", format!("check-run-{id}"), phone, t)
         .on_press(move |d: &mut Desk| d.run_fix(&run));
     let actions = row().gap(t.space.s1).child(copy).child(run);

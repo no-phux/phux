@@ -37,7 +37,6 @@ mod playground;
 #[cfg(feature = "native-qualification")]
 mod qualification;
 mod quick_look;
-mod quit_fault;
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod scheme;
@@ -217,10 +216,12 @@ fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Des
         .on_close(|desk: &mut Desk, tx| desk.window_closed(tx))
         // Transparent so the glass slider can show Liquid Glass behind the
         // chrome; the root paints it solid until glass is turned up.
-        .window_options(rune::WindowOptions {
-            transparent: cfg!(target_os = "macos"),
-            position,
-            ..rune::WindowOptions::default()
+        .window_options({
+            let options = rune::WindowOptions::default().transparent(cfg!(target_os = "macos"));
+            match position {
+                Some(at) => options.position(at),
+                None => options,
+            }
         })
         // Rune's native host drops on_modifiers; keep logical events.
         .modifier_keys()

@@ -278,7 +278,7 @@ impl<'a> Capture<'a> {
         );
         let rgba =
             crate::ui::offscreen_as_app_with_renderer(self.gpu, &mut self.renderer, rt, pixels);
-        assert_eq!(rt.env.scale, self.case.scale as f32);
+        assert_eq!(rt.env().scale, self.case.scale as f32);
         assert_eq!(rgba.len(), (pixels.0 * pixels.1 * 4) as usize);
         let name = format!(
             "{}-{stage}-{}x{}-{}x",

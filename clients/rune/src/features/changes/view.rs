@@ -165,7 +165,7 @@ fn file_row(file: &Row, index: usize, picked: bool, t: &Tokens) -> El {
     t.kit
         .interactive(base)
         .cursor(Cursor::Pointer)
-        .on_press_tx(move |d: &mut Desk, tx| d.pick_change(index, tx))
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.pick_change(index, tx))
 }
 
 fn diff_title(file: &Row, t: &Tokens) -> El {

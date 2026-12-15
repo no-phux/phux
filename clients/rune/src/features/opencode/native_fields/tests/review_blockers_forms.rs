@@ -55,7 +55,7 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
 
     // Minimized Classic question must abstain and never pull focus to q-input.
     rt.update(|d, _| {
-        d.dock_mut().minimized = true;
+        minimize(d, "frm_tap", true);
     });
     rt.frame(rt.clock + 0.05);
     assert_eq!(focus_target(&rt.state, &mounted, Some("q-custom")), None);
@@ -67,7 +67,7 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
     // Preset-only question (`custom: false`) must also abstain.
     let preset_only = custom_question("frm_preset_only", vec![text_field("pick", false, &["A"])]);
     rt.update(|d, _| {
-        d.dock_mut().minimized = false;
+        minimize(d, "frm_tap", false);
         d.features.opencode.compose.pending = vec![preset_only];
         d.dock_mut().typed_mut("frm_preset_only", "pick").focused = true;
     });

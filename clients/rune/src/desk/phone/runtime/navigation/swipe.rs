@@ -214,7 +214,7 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     assert!(!swipe(&rt).paging, "the edge pulls, it does not page");
     let list = crate::ui::element(&rt, "phone-navigation-page");
     assert!(list.inert, "a drawer in the finger's hand takes no taps");
-    let shown = 60.0 / rt.viewport.0;
+    let shown = 60.0 / rt.viewport().0;
     assert!(
         list.rect[0] < -1.0 && list.rect[0] > -80.0,
         "{list:?} drifts in behind the finger, a short way"

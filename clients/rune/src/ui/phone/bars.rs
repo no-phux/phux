@@ -222,7 +222,7 @@ pub(super) fn computer(desk: &Desk, p: &Look) -> El {
         .min_w(p.round())
         .center()
         .label(&label)
-        .on_press_tx(|d: &mut Desk, tx| d.phone_connections(tx))
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.phone_connections(tx))
         .child(surface(pill, p));
     row().w_full().center().child(hosted(
         desk,
@@ -292,7 +292,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
             .radius(p.radius.full)
             .center()
             .label(label)
-            .on_press_tx(move |d: &mut Desk, tx| {
+            .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
                 if several {
                     d.new_tab();
                 } else {
@@ -378,7 +378,9 @@ pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
             .radius(p.radius.full)
             .center()
             .label(label)
-            .on_press_tx(|d: &mut Desk, tx| d.phone_action(crate::keys::Shortcut::SplitRight, tx))
+            .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
+                d.phone_action(crate::keys::Shortcut::SplitRight, tx);
+            })
             .child(glyph(
                 &icons::PLUS,
                 p.icon.size.md,

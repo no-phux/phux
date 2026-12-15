@@ -361,6 +361,7 @@ fn stale_receipts_do_not_unlock_the_current_stop_or_answer() {
     let current = oc.live.conn_generation(&agent()).unwrap();
     let stop = Incoming::InterruptAcknowledged {
         session: NATIVE.to_owned(),
+        attempt: 0,
         interrupted: true,
     };
     let refused = Incoming::Failed(refused(

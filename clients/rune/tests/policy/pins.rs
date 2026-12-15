@@ -36,17 +36,7 @@ const OPENCODE_RUNE: &str = "https://github.com/anomalyco/opencode-rune";
 /// The opencode-rune crates the manifest names.
 const OPENCODE_DIRECT: &[&str] = &["session-view", "opencode-kit"];
 /// The crates.io patches Rune's own workspace applies.
-const PATCHES: &[&str] = &[
-    "winit",
-    "sctk-adwaita",
-    "parley_engine",
-    "wgpu-hal",
-    "naga",
-    "accesskit_windows",
-    "accesskit_macos",
-    "accesskit_atspi_common",
-    "accesskit_unix",
-];
+const PATCHES: &[&str] = &["winit", "sctk-adwaita", "parley_engine", "wgpu-hal", "naga"];
 /// Retired: Rune folded it into `rune`. Reintroducing it links a second copy.
 const REMOVED: &[&str] = &["rune-mac"];
 

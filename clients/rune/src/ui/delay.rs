@@ -117,7 +117,7 @@ pub(crate) fn fade_in(e: El, t: &Tokens) -> El {
 
 /// The kit spinner at `size` in the dim ink, once the wait is noticeable.
 /// What it means is said by its control, so it reads as nothing itself.
-pub(crate) fn spinner(key: impl Into<String>, size: f32, waits: &Waits, t: &Tokens) -> El {
+pub(crate) fn spinner(key: impl rune::IntoMemoKey, size: f32, waits: &Waits, t: &Tokens) -> El {
     let spin = Spinner::new()
         .size(size)
         .color(t.roles.text.dim.paint())
@@ -130,7 +130,7 @@ pub(crate) fn spinner(key: impl Into<String>, size: f32, waits: &Waits, t: &Toke
 /// Laid over what a wait will replace: the scrim, once the wait is
 /// noticeable, so the old content reads as on its way out while it keeps
 /// its place. It takes no pointer.
-pub(crate) fn veil(key: impl Into<String>, waits: &Waits, t: &Tokens) -> El {
+pub(crate) fn veil(key: impl rune::IntoMemoKey, waits: &Waits, t: &Tokens) -> El {
     let scrim = el()
         .key(key)
         .cover()

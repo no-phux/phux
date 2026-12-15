@@ -37,9 +37,9 @@ pub(super) struct Conn {
     pub(super) generation: u64,
     /// The credential it was opened with, to tell a changed one.
     pub(super) secret: Option<EndpointSecret>,
-    pub(super) req: Sender<Request>,
+    pub(super) req: Lane<Request>,
     /// The write lane: prompts, Stop and dock answers.
-    pub(super) write: Sender<Write>,
+    pub(super) write: Lane<Write>,
     pub(super) inbox: Receiver<Incoming>,
     pub(super) stream: Stream,
     /// The sessions whose messages and info were asked for.
@@ -85,6 +85,24 @@ pub(super) struct Conn {
 impl Drop for Conn {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Where a connection's requests or writes go: OpenCode's worker queue,
+/// or a test's channel, which hands each write over before `send` returns.
+pub(crate) enum Lane<T> {
+    Queue(rune::task::Queue<T>),
+    #[cfg(test)]
+    Channel(Sender<T>),
+}
+
+impl<T: Send + 'static> Lane<T> {
+    pub(crate) fn send(&self, value: T) -> Result<(), std::sync::mpsc::SendError<T>> {
+        match self {
+            Self::Queue(queue) => queue.send(value),
+            #[cfg(test)]
+            Self::Channel(channel) => channel.send(value),
+        }
     }
 }
 
@@ -333,6 +351,7 @@ pub(super) fn open(
         server = server.with_remote_files();
     }
     let (req, write, inbox) = client::connect(server.clone(), waker.clone());
+    let (req, write) = (Lane::Queue(req), Lane::Queue(write));
     Conn {
         generation,
         secret: target.secret,
@@ -370,6 +389,7 @@ pub(super) fn plugged_with_reqs(
 ) -> (Conn, Receiver<Request>, Receiver<Write>, Sender<Incoming>) {
     let (req, reqs) = std::sync::mpsc::channel();
     let (write, writes) = std::sync::mpsc::channel();
+    let (req, write) = (Lane::Channel(req), Lane::Channel(write));
     let (said, inbox) = std::sync::mpsc::channel();
     let conn = Conn {
         generation,

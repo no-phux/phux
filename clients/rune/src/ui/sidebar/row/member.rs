@@ -93,7 +93,7 @@ pub(super) fn member(member: &Member, session: &str, t: &Tokens) -> El {
     } else {
         base
     };
-    base.on_press_tx(move |d: &mut Desk, tx| {
+    base.on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
         d.show(&id.clone(), &session);
         return_from_sidebar(d, tx);
     })

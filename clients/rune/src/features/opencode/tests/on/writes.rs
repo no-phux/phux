@@ -94,9 +94,21 @@ pub(super) fn prompt_id(write: &Write) -> String {
     }
 }
 
+/// The session a write stops: Stop goes as a tracked interrupt.
+pub(super) fn stops(write: &Write) -> Option<&str> {
+    match write {
+        Write::Tracked { write, .. } => match &**write {
+            Write::Interrupt(session) => Some(session),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// A write's kind and target, for a failure's message.
 fn shape(write: &Write) -> String {
     match write {
+        Write::Tracked { write, .. } => shape(write),
         Write::Send { session, .. } => format!("send {session}"),
         Write::Interrupt(session) => format!("interrupt {session}"),
         Write::Permission {
@@ -143,6 +155,7 @@ fn question() -> Incoming {
         id: "frm_1".to_owned(),
         session: NATIVE.to_owned(),
         directory: None,
+        secret: None,
         title: "Which crate?".to_owned(),
         fields: vec![opencode_kit::model::Field {
             key: "crate".to_owned(),
@@ -294,7 +307,7 @@ fn stop_interrupts_the_running_turn_once() {
     rt.update(Desk::composer_stop);
     let writes = lanes.taken();
     assert!(
-        matches!(writes.as_slice(), [Write::Interrupt(s)] if s == NATIVE),
+        matches!(writes.as_slice(), [stop] if stops(stop) == Some(NATIVE)),
         "{}",
         shapes(&writes)
     );
@@ -303,15 +316,25 @@ fn stop_interrupts_the_running_turn_once() {
         &mut rt,
         Incoming::InterruptAcknowledged {
             session: NATIVE.to_owned(),
+            attempt: 0,
             interrupted: true,
         },
     );
     assert!(!rt.state.features.opencode.compose.stopping(NATIVE));
     // A Stop OpenCode turned away says so, and the pane stays.
     rt.update(Desk::composer_stop);
-    let _ = lanes.taken();
+    let ticket = match lanes.taken().as_slice() {
+        [Write::Tracked { ticket, .. }] => ticket.clone(),
+        other => panic!("not one tracked Stop: {}", shapes(other)),
+    };
     let path = format!("/api/session/{NATIVE}/interrupt?resume=true");
-    lanes.say(&mut rt, Incoming::Failed(refused(500, &path)));
+    lanes.say(
+        &mut rt,
+        Incoming::Settled {
+            ticket,
+            result: Err(refused(500, &path)),
+        },
+    );
     assert!(texts(&rt).contains("OpenCode didn't stop the run"));
     assert!(stays_open(&rt));
 }
@@ -421,8 +444,8 @@ fn a_question_is_dismissed_through_opencode() {
 fn a_subagents_permission_shows_on_its_parents_pane() {
     let (_replica, mut rt, lanes) = writing(true);
     let info = opencode_kit::model::SessionInfo {
-        id: "ses_child".to_owned(),
-        parent: Some(NATIVE.to_owned()),
+        id: "ses_child".into(),
+        parent: NATIVE.into(),
         ..Default::default()
     };
     lanes.say(&mut rt, Incoming::Info(info));

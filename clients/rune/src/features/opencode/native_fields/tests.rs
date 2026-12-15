@@ -76,7 +76,7 @@ fn list_agents(replica: &Replica, agents: &[(ResourceId, &str)]) {
 /// Isolate the upstream controls in field-contract tests. The phone case
 /// below instead mounts the same stage and keyboard dock as the app.
 fn dock_view(desk: &Desk, _cx: &mut rune::Cx<Desk>) -> El {
-    let p = session_view::palette::pal(true);
+    let p = &*session_view::palette::pal(true);
     let dock_el = (desk.features.opencode.front.is_some()
         && desk.features.opencode.active.is_some())
     .then(|| session_view::composer::dock(desk, p));
@@ -129,6 +129,7 @@ fn write_kind(write: &Write) -> &'static str {
     match write {
         Write::Send { .. } => "send",
         Write::Interrupt(_) => "interrupt",
+        Write::Tracked { write, .. } => write_kind(write),
         Write::Permission { .. } => "permission",
         Write::Form { .. } => "form",
         Write::CancelForm { .. } => "cancel_form",
@@ -182,6 +183,21 @@ fn press(rt: &mut Runtime<Desk>, key: &str) {
     rt.frame(rt.clock + 0.05);
 }
 
+/// Folds (or opens) question `form`'s Classic dock, as its header's
+/// minimize button does.
+fn minimize(desk: &mut Desk, form: &str, minimized: bool) {
+    use dock::question::{Event, step};
+    let state = &mut desk.dock_mut().state;
+    step(state, Event::Ensure { form, focus: 0 });
+    step(
+        state,
+        Event::Fold {
+            classic: true,
+            minimized,
+        },
+    );
+}
+
 fn custom_question(id: &str, fields: Vec<Field>) -> Pending {
     Pending::Form {
         id: id.to_owned(),
@@ -189,6 +205,7 @@ fn custom_question(id: &str, fields: Vec<Field>) -> Pending {
         directory: None,
         title: "Question".to_owned(),
         fields,
+        secret: None,
     }
 }
 

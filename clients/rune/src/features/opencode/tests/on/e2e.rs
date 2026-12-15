@@ -227,7 +227,8 @@ fn opencode_e2e_pickers_and_files_reach_a_real_server() {
     eprintln!("e2e: session {session}");
 
     let (_replica, mut rt) = connected(url, &password, &session);
-    let listed = |d: &Desk| !d.pickers().agents.is_empty() && !d.pickers().models.is_empty();
+    let listed =
+        |d: &Desk| !d.pickers().catalog.agents.is_empty() && !d.pickers().catalog.models.is_empty();
     let deadline = Instant::now() + Duration::from_secs(30);
     while !listed(&rt.state) {
         let oc = &rt.state.features.opencode;
@@ -245,11 +246,11 @@ fn opencode_e2e_pickers_and_files_reach_a_real_server() {
     let pk = rt.state.pickers();
     eprintln!(
         "e2e: catalog: agents {:?}, {} models",
-        pk.agents,
-        pk.models.len()
+        &pk.catalog.agents[..],
+        pk.catalog.models.len()
     );
     assert!(
-        pk.agents.iter().any(|a| a == "plan"),
+        pk.catalog.agents.iter().any(|a| a == "plan"),
         "OpenCode's plan agent"
     );
     rt.update(|d, tx| {

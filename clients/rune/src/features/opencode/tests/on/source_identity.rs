@@ -12,7 +12,7 @@ fn replace(rt: &mut Runtime<Desk>, words: &str) {
             NATIVE.to_owned(),
             vec![Message::User {
                 id: "same-message".to_owned(),
-                text: words.to_owned(),
+                text: words.into(),
             }],
         );
         d.show(&agent(), "work");

@@ -71,7 +71,7 @@ impl Level {
 
     /// The heading's line, keyed `key`: its height, its room above and
     /// its insets, a hover group for its revealed parts.
-    pub(crate) fn shell(self, key: impl Into<String>, t: &Tokens) -> El {
+    pub(crate) fn shell(self, key: impl rune::IntoMemoKey, t: &Tokens) -> El {
         let s = &t.space;
         let line = row().key(key).w_full();
         // A machine's line stands a row tall; the others take the

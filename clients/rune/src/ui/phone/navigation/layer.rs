@@ -68,6 +68,9 @@ pub(super) fn frame_order(page: Page) -> i16 {
 /// where it stood. Nothing else is open beside them.
 const OVER_LEAVING: i16 = 1;
 
+/// Where Sessions' frame paints at most; what opens over it paints there too.
+pub(in crate::ui) const OVER: i16 = crate::ui::phone::FRONT + OVER_LEAVING;
+
 /// The key of `page`'s layer: what moves as it comes, goes and is swiped.
 const fn layer_key(page: Page) -> &'static str {
     match page {

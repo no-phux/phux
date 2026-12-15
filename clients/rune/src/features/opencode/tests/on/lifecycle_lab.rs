@@ -96,7 +96,7 @@ fn lab_off_clears_connection_scoped_compose_state_preserves_draft_and_works_on_n
                 NATIVE.to_owned(),
                 vec![Message::User {
                     id: "m_lab".to_owned(),
-                    text: "Transcript cleared on lab-off".to_owned(),
+                    text: "Transcript cleared on lab-off".into(),
                 }],
             );
             d.show(&agent(), "work");

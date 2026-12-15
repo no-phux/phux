@@ -183,7 +183,7 @@ fn disclosure(
         .size(p.space.touch_min, p.space.touch_min)
         .radius(p.radius.full)
         .center()
-        .on_press_tx(press)
+        .on_press(press)
         .child(mark)
         .a11y_hidden()
 }
@@ -351,7 +351,7 @@ pub(super) fn inbox_heading(key: &str, title: &str, count: usize, label: String,
         .py(0.0)
         .role("heading")
         .label(label)
-        .on_press_tx(open);
+        .on_press(open);
     let name = heading_body(
         heading_title(title.to_owned(), p).key(format!("{key}-title")),
         None,

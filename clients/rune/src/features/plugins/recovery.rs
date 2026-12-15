@@ -159,7 +159,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> El {
     }
     body
 }
-fn words(value: impl Into<String>, t: &Tokens) -> El {
+fn words(value: impl rune::IntoTextStr, t: &Tokens) -> El {
     text(value)
         .font(t.ty.mono)
         .color(t.roles.text.dim.paint())

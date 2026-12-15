@@ -30,8 +30,8 @@ use connections::view as connections;
 #[cfg(test)]
 use inventory::matches;
 use inventory::session_list;
+pub(in crate::ui) use layer::{OVER, frost, page_header};
 use layer::{drawer, layer};
-pub(in crate::ui) use layer::{frost, page_header};
 pub(crate) use menu::native as native_menu;
 use resource::resource_row;
 use states::empty_state;
@@ -185,7 +185,7 @@ fn control(
         .items_center()
         .label(label.to_owned())
         .focusable(true)
-        .on_press_tx(move |d: &mut Desk, tx| pressed(d, tx))
+        .on_press(move |d: &mut Desk, tx: &mut Tx| pressed(d, tx))
         .on_key(move |d: &mut Desk, event, tx| {
             if event.key == Key::Enter || event.key == Key::Text(" ".into()) {
                 action(d, tx);

@@ -103,7 +103,7 @@ fn actions(desk: &Desk, id: &str, can_save: bool, t: &Tokens) -> El {
             return button;
         }
         let id = id.to_owned();
-        button.on_press_tx(move |desk: &mut Desk, tx: &mut Tx| {
+        button.on_press(move |desk: &mut Desk, tx: &mut Tx| {
             if !desk.dock_busy(&id) && permission::asked(desk).is_some_and(|ask| ask.id() == id) {
                 permission::decide(desk, &id, decision, tx);
             }

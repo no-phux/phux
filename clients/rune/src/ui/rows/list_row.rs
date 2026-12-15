@@ -451,7 +451,7 @@ impl ListRow {
         inset_ring(e.focusable(true), t)
             .focus_selected(self.selected)
             .pressable(t)
-            .on_press_tx(move |d: &mut Desk, tx| press(d, tx))
+            .on_press(move |d: &mut Desk, tx: &mut rune::Tx| press(d, tx))
     }
 
     /// The row itself: its sizes, its corners and what it says.

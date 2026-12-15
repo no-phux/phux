@@ -182,16 +182,12 @@ fn paste_long_search(rt: &mut Runtime<Desk>) -> (String, NodeId, NodeId) {
     let geometry_id = long_geometry(&tree, field, &pasted);
     assert_ne!(geometry_id, id);
     assert_eq!(tree.focus, id);
-    if cfg!(any(target_os = "macos", target_os = "windows")) {
-        let selection = field.text_selection().unwrap();
-        assert_eq!(selection.anchor.node, id);
-        assert_eq!(selection.focus.node, id);
-        assert_eq!(selection.focus.character_index, pasted.len());
-    } else {
-        // AT-SPI only accepts TextRun endpoints. Long fields have
-        // geometry-only children, so they intentionally publish none.
-        assert!(field.text_selection().is_none());
-    }
+    // Every adapter takes the field's own UTF-8 offsets, AT-SPI too since
+    // rune#4853, so Orca follows the caret in a long field.
+    let selection = field.text_selection().unwrap();
+    assert_eq!(selection.anchor.node, id);
+    assert_eq!(selection.focus.node, id);
+    assert_eq!(selection.focus.character_index, pasted.len());
     (pasted, id, geometry_id)
 }
 

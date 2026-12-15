@@ -132,7 +132,7 @@ fn clear(p: &Look) -> El {
                 .center(),
             p,
         )
-        .on_press_tx(Desk::clear_find_search)
+        .on_press(Desk::clear_find_search)
         .child(
             text("Clear")
                 .font(p.phone.body.semibold())
@@ -160,7 +160,7 @@ fn done(p: &Look) -> El {
             .center(),
         p,
     )
-    .on_press_tx(|d: &mut Desk, tx| {
+    .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
         d.close_find();
         tx.blur();
     })

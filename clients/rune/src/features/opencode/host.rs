@@ -48,7 +48,7 @@ impl TimelineHost for Desk {
     }
 
     fn transcript_source_id(&self) -> u64 {
-        u64::from(rune::Tracked::id(&self.features.opencode.sessions))
+        rune::Tracked::id(&self.features.opencode.sessions)
     }
 
     fn session_title(&self, session: &str) -> Option<String> {

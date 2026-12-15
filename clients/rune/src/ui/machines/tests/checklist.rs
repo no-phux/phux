@@ -107,7 +107,7 @@ fn complete(rt: &Runtime<Desk>, key: &str, case: Case, words: &str) {
         assert!(e.rect[2] >= 44.0 && e.rect[3] >= 44.0, "{e:?}");
         inside(e.rect, crate::ui::element(rt, "machines-body").visible);
     }
-    inside(e.rect, [0.0, 0.0, rt.viewport.0, rt.viewport.1]);
+    inside(e.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
     inside(e.rect, e.visible);
     hit_bounds(rt, key);
     labels_fit(rt, key, words);

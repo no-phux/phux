@@ -172,8 +172,8 @@ fn plug(rt: &mut Runtime<Desk>) -> (Receiver<Write>, Sender<Incoming>) {
 /// not from the phux topology.
 fn session_info(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
     said.send(Incoming::Info(AgentInfo {
-        id: NATIVE.to_owned(),
-        title: TITLE.to_owned(),
+        id: NATIVE.into(),
+        title: TITLE.into(),
         ..AgentInfo::default()
     }))
     .expect("the session info");
@@ -383,16 +383,18 @@ fn send_waits_for_the_keyboard_to_commit_marked_text() {
     assert!(writes.try_recv().is_err(), "nothing sent before press");
     let send = rt.find("opencode-phone-send").expect("Send");
     tap(&mut rt, send);
+    // The tap commits the marked text, as a press does since Rune 5f22d8a,
+    // and sends nothing yet: the words just landed in the field.
     assert!(writes.try_recv().is_err());
-    assert!(rt.state.composer_edit().is_composing());
-    rt.ime(rune::Ime::Commit("仮名".into()));
+    assert!(!rt.state.composer_edit().is_composing());
+    assert_eq!(rt.state.composer_edit().text, "Review かな");
     settle(&mut rt);
     let send = rt.find("opencode-phone-send").expect("Send");
     tap(&mut rt, send);
     let Write::Send { prompt, .. } = writes.try_recv().expect("one full prompt") else {
         panic!("expected Send");
     };
-    assert_eq!(prompt.text, "Review 仮名");
+    assert_eq!(prompt.text, "Review かな");
 }
 
 #[test]
@@ -422,7 +424,11 @@ fn phone_stop_interrupts_even_right_after_send() {
     rt.pointer_down(stop.0, stop.1);
     rt.pointer_up(stop.0, stop.1);
     rt.frame(0.0);
-    assert!(matches!(writes.try_recv(), Ok(Write::Interrupt(id)) if id == NATIVE));
+    let stop_write = writes.try_recv();
+    assert_eq!(
+        stop_write.as_ref().ok().and_then(super::writes::stops),
+        Some(NATIVE)
+    );
     tap(&mut rt, stop);
     assert!(texts(&rt).contains("Stopping…"));
     assert!(writes.try_recv().is_err(), "Stop waits for its receipt");

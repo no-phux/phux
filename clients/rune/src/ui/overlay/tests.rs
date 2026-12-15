@@ -457,6 +457,6 @@ fn phone_toast_actions_are_separate_full_touch_targets() {
     // Phone notices place the offer below the message and its close button.
     assert!(dismiss[1] + dismiss[3] <= offer[1]);
     for [x, _, width, _] in [offer, dismiss] {
-        assert!(x >= 0.0 && x + width <= rt.viewport.0);
+        assert!(x >= 0.0 && x + width <= rt.viewport().0);
     }
 }

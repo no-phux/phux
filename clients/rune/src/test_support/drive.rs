@@ -105,9 +105,12 @@ pub(crate) fn reveal(rt: &mut Runtime<Desk>, key: &str) -> [f32; 4] {
     let element = crate::ui::element(rt, key);
     let [x, y, w, h] = element.visible;
     assert!(w >= 44.0 && h >= 44.0, "{key}: visible {w}×{h}");
-    assert!(x >= 0.0 && x + w <= rt.viewport.0 + 0.5, "{key} fits width");
     assert!(
-        y >= 0.0 && y + h <= rt.viewport.1 + 0.5,
+        x >= 0.0 && x + w <= rt.viewport().0 + 0.5,
+        "{key} fits width"
+    );
+    assert!(
+        y >= 0.0 && y + h <= rt.viewport().1 + 0.5,
         "{key} fits height"
     );
     element.rect

@@ -50,7 +50,7 @@ impl CloseAt {
 /// A close button keyed `key` at `place`. `name` is what it does ("Close
 /// tab", "Dismiss"), spoken and shown as its tooltip.
 pub(crate) fn close_button(
-    key: impl Into<String>,
+    key: impl rune::IntoMemoKey,
     name: impl Into<String>,
     place: CloseAt,
     t: &Tokens,
@@ -63,7 +63,7 @@ pub(crate) fn close_button(
 /// ink (a session header's new terminal). `name` is spoken and shown.
 pub(crate) fn row_action(
     icon: &'static rune::Icon,
-    key: impl Into<String>,
+    key: impl rune::IntoMemoKey,
     name: impl Into<String>,
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
@@ -73,7 +73,7 @@ pub(crate) fn row_action(
 
 fn icon_control(
     icon: &'static rune::Icon,
-    key: impl Into<String>,
+    key: impl rune::IntoMemoKey,
     name: String,
     place: CloseAt,
     t: &Tokens,

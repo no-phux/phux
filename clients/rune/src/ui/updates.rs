@@ -24,7 +24,7 @@ use crate::updates::VERSION;
 /// order.
 fn act_button(action: Action, key: &'static str, size: Size, t: &Tokens) -> El {
     button(key, action.label(), ButtonVariant::Submit, size, t)
-        .on_press_tx(|d: &mut Desk, tx| d.update_act(tx))
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.update_act(tx))
 }
 
 /// Real transfer progress only; verifying has no percentage to show.

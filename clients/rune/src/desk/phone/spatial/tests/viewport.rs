@@ -33,7 +33,7 @@ fn assert_viewport(rt: &rune::Runtime<Desk>, rows: u16) {
     );
     let more = geometry(rt, "phone-more").rect;
     assert!(more[2] >= 44.0 && more[3] >= 44.0);
-    assert!(more[0] + more[2] <= rt.viewport.0);
+    assert!(more[0] + more[2] <= rt.viewport().0);
     assert_eq!(rt.find("phone-accessory").is_some(), typing);
 }
 

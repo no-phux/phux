@@ -149,8 +149,8 @@ fn fold(
             on.contains(&session) && oc.merge(session, messages)
         }
         Incoming::Info(info) => {
-            let renamed = oc.titles.get(&info.id) != Some(&info.title);
-            oc.titles.insert(info.id, info.title);
+            let renamed = oc.titles.get(info.id.as_str()).map(String::as_str) != Some(&*info.title);
+            oc.titles.insert(info.id.into(), info.title.into());
             renamed
         }
         Incoming::Event { ty, data } => {

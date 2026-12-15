@@ -60,7 +60,7 @@ fn search(desk: &Desk, t: &Tokens) -> El {
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::Ghost)
                 .label("Clear search")
-                .on_press_tx(Desk::clear_settings_search)
+                .on_press(Desk::clear_settings_search)
                 .build(&t.kit)
                 .key("settings-clear")
                 .min_w(s.touch_min)
