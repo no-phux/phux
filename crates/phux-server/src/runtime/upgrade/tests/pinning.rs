@@ -8,7 +8,7 @@ use super::support::*;
 /// matches the validated snapshot, and aborts once the install is
 /// swapped; validation always sees the snapshot.
 #[test]
-fn upgrade_execs_the_installed_path_only_while_it_matches_the_snapshot() {
+fn upgrade_execs_the_installed_path_only_while_it_matches_the_snapshot() -> std::io::Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let path = write_stub_phux(dir.path(), "#!/bin/sh\nexit 0\n");
     let pinned = PinnedExecutable::open(&path).unwrap();
@@ -17,7 +17,7 @@ fn upgrade_execs_the_installed_path_only_while_it_matches_the_snapshot() {
 
     // Swapping copied system binaries can trigger macOS code-signing kills
     // and crash reports. Require evidence that our replacement actually ran.
-    let staging = tempfile::tempdir_in(dir.path()).unwrap();
+    let staging = tempfile::tempdir_in(dir.path())?;
     let replacement = write_stub_phux(staging.path(), "#!/bin/sh\necho swapped >&2\nexit 1\n");
     std::fs::rename(&replacement, &path).unwrap();
     validate_binary(&pinned.path).expect("the pinned image remains the validated one");
@@ -27,6 +27,7 @@ fn upgrade_execs_the_installed_path_only_while_it_matches_the_snapshot() {
         pinned.exec_path().is_err(),
         "a swapped install path must abort rather than re-exec the tempfile"
     );
+    Ok(())
 }
 
 /// A bundle executable is snapshotted inside a copy of its bundle: its code
