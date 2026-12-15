@@ -462,7 +462,8 @@ fn terminal_layer(
         .children(overlay::link_underline(desk, id, &metrics, ink))
         .offset(0.0, -rise)
         .offset_motion(rune::Anim::INSTANT);
-    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t));
+    let glide = grid::glide(desk.settings.terminal.cursor_smooth, t);
+    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t), glide);
     // The viewport's size: the fringe row runs past it, clipped.
     let mut layer = el()
         .size(

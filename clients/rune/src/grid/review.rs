@@ -51,7 +51,7 @@ fn shot(state: &Shot, _: &mut Cx<Shot>) -> El {
     let m = &state.metrics;
     let ink = Ink::plain(Selection::system());
     let grid = paint(&frame, (state.focused, true), m, ink, false, Reader::Off);
-    let cursor = caret(&frame, state.focused, m, ink, (&state.glow).into());
+    let cursor = caret(&frame, state.focused, m, ink, (&state.glow).into(), None);
     let pane = el()
         .size(
             f32::from(frame.cols) * m.cell_w,

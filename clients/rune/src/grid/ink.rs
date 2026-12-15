@@ -81,6 +81,9 @@ pub(crate) struct Ink {
     pub cursor_text: Option<u32>,
     /// A cursor shape that beats the program's (`[rune] cursor-style`).
     pub cursor_style: Option<CursorStyle>,
+    /// A bar or underline cursor's points; `None` is two pixels.
+    pub cursor_thickness: Option<f32>,
+    pub cursor_rounded: bool,
 }
 
 impl Ink {
@@ -92,6 +95,8 @@ impl Ink {
             min_contrast: 1.0,
             cursor_text: None,
             cursor_style: None,
+            cursor_thickness: None,
+            cursor_rounded: false,
         }
     }
 

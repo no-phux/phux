@@ -2,8 +2,8 @@
 //! palette, the cursor, line height and weight, and Display P3.
 use phux_config_core::rune::{BlinkSpeed, CursorBlink, CursorShape, PaddingColor};
 
-use super::{Category, Desk, Row, Spec, always, controls};
-use crate::desk::FONT_WEIGHTS;
+use super::{Category, Desk, Row, Spec, always, controls, never};
+use crate::desk::{CURSOR_THICKNESSES, FONT_WEIGHTS};
 
 pub(super) const CONTRAST: Spec = Spec {
     category: Category::Terminal,
@@ -113,6 +113,68 @@ pub(super) const CURSOR_BLINK: Spec = Spec {
         },
         press: Desk::next_cursor_blink,
         opens: false,
+    },
+};
+
+pub(super) const CURSOR_THICKNESS: Spec = Spec {
+    category: Category::Terminal,
+    title: "Cursor thickness",
+    detail: |_| "How thick a bar or underline cursor draws.",
+    aliases: "cursor thickness width weight bar underline caret thin thick",
+    shown: always,
+    managed: |d| d.file.cursor_thickness.is_some(),
+    row: Row::Link {
+        key: "settings-cursor-thickness",
+        value: |d| {
+            let chosen = d.settings.terminal.cursor_thickness;
+            (CURSOR_THICKNESSES.iter().find(|(t, _)| *t == chosen)).map_or_else(
+                || format!("{:.1} pt", chosen.unwrap_or_default()),
+                |(_, name)| (*name).to_owned(),
+            )
+        },
+        press: Desk::next_cursor_thickness,
+        opens: false,
+    },
+};
+
+pub(super) const CURSOR_ROUNDED: Spec = Spec {
+    category: Category::Terminal,
+    title: "Rounded cursor",
+    detail: |_| "Round the cursor's corners.",
+    aliases: "cursor rounded corners radius caret soft",
+    shown: always,
+    managed: |d| d.file.cursor_rounded.is_some(),
+    row: Row::Switch {
+        key: "set-cursor-rounded",
+        on: |d| d.settings.terminal.cursor_rounded,
+        press: Desk::toggle_cursor_rounded,
+    },
+};
+
+pub(super) const CURSOR_SMOOTH: Spec = Spec {
+    category: Category::Terminal,
+    title: "Smooth cursor movement",
+    detail: |_| "The cursor glides to where it moves. Reduce Motion keeps it jumping.",
+    aliases: "cursor smooth movement glide animate animation motion caret",
+    shown: always,
+    managed: |d| d.file.cursor_smooth.is_some(),
+    row: Row::Switch {
+        key: "set-cursor-smooth",
+        on: |d| d.settings.terminal.cursor_smooth,
+        press: Desk::toggle_cursor_smooth,
+    },
+};
+
+pub(super) const TERMINAL_PREVIEW: Spec = Spec {
+    category: Category::Terminal,
+    title: "Preview",
+    detail: |_| "How a pane's text and cursor look with these settings.",
+    aliases: "preview sample example cursor line height text",
+    shown: always,
+    managed: never,
+    row: Row::Own {
+        value: |_| String::new(),
+        view: |_, d, t| controls::terminal_preview(d, t),
     },
 };
 

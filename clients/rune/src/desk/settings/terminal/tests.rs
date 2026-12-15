@@ -115,3 +115,40 @@ fn a_copied_table_names_only_what_changed() {
     let parsed = phux_config_core::loader::parse_client(&text, std::path::Path::new("c.toml"));
     assert_eq!(parsed.expect("the copy loads").rune, table);
 }
+
+#[test]
+fn the_cursor_look_steps_saves_and_the_file_wins() {
+    let mut desk = crate::test_support::settings_window();
+    let mut thicknesses = Vec::new();
+    for _ in 0..3 {
+        desk.next_cursor_thickness();
+        thicknesses.push(desk.settings.terminal.cursor_thickness);
+    }
+    assert_eq!(thicknesses, [Some(2.0), Some(3.0), None]);
+    desk.next_cursor_thickness();
+    desk.toggle_cursor_rounded();
+    desk.toggle_cursor_smooth();
+    let saved = Settings::load(&desk.prefs).terminal;
+    assert_eq!(saved.cursor_thickness, Some(2.0));
+    assert!(saved.cursor_rounded && saved.cursor_smooth, "saved");
+    let mut table = RuneCfg::default();
+    saved.table(&mut table);
+    assert_eq!(table.cursor_thickness, Some(2.0));
+    assert_eq!(
+        (table.cursor_rounded, table.cursor_smooth),
+        (Some(true), Some(true))
+    );
+    desk.file = RuneCfg {
+        cursor_thickness: Some(9.0),
+        cursor_smooth: Some(false),
+        ..RuneCfg::default()
+    };
+    desk.settings = Settings::load(&desk.prefs).over(&desk.file);
+    assert_eq!(
+        desk.settings.terminal.cursor_thickness,
+        Some(4.0),
+        "held to 4"
+    );
+    desk.toggle_cursor_smooth();
+    assert!(!desk.settings.terminal.cursor_smooth, "the file's");
+}

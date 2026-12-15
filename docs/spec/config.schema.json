@@ -1756,6 +1756,22 @@
           "default": null,
           "description": "How a cursor the program asked to blink blinks: `\"program\"` (Ghostty's\n600 ms), `\"off\"` (never), `\"slow\"`, `\"normal\"`, `\"fast\"`, or a phase\nin milliseconds, 100 to 2000."
         },
+        "cursor-rounded": {
+          "default": null,
+          "description": "Round the cursor's corners. Off when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cursor-smooth": {
+          "default": null,
+          "description": "The cursor glides to where it moves instead of jumping; Reduce\nMotion keeps it jumping. Off when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "cursor-style": {
           "anyOf": [
             {
@@ -1767,6 +1783,15 @@
           ],
           "default": null,
           "description": "The cursor's shape: `\"program\"` (whatever the program asks for),\nor `\"block\"`, `\"bar\"` or `\"underline\"`, which win over the program."
+        },
+        "cursor-thickness": {
+          "default": null,
+          "description": "A bar or underline cursor's thickness in points, 0.5 to 4. Unset,\nit is two of the display's pixels.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "display-p3": {
           "default": null,
@@ -3290,7 +3315,10 @@
         "confirm-close": null,
         "copy-on-select": null,
         "cursor-blink": null,
+        "cursor-rounded": null,
+        "cursor-smooth": null,
         "cursor-style": null,
+        "cursor-thickness": null,
         "display-p3": null,
         "extended-palette": null,
         "font-family": null,

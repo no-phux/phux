@@ -78,6 +78,14 @@ pub struct RuneCfg {
     /// 600 ms), `"off"` (never), `"slow"`, `"normal"`, `"fast"`, or a phase
     /// in milliseconds, 100 to 2000.
     pub cursor_blink: Option<CursorBlink>,
+    /// A bar or underline cursor's thickness in points, 0.5 to 4. Unset,
+    /// it is two of the display's pixels.
+    pub cursor_thickness: Option<f32>,
+    /// Round the cursor's corners. Off when unset.
+    pub cursor_rounded: Option<bool>,
+    /// The cursor glides to where it moves instead of jumping; Reduce
+    /// Motion keeps it jumping. Off when unset.
+    pub cursor_smooth: Option<bool>,
     /// The terminal's line height as a multiple of the text size, 1.0 to
     /// 2.0; 1.3 when unset.
     pub line_height: Option<f32>,
