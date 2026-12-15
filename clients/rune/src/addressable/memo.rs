@@ -48,9 +48,7 @@ pub(super) enum Kept {
     Gone,
     /// As listed: a terminal.
     Listed,
-    /// An agent session a feature draws, called `mirror`.
-    Agent(&'static str),
-    /// A document, renamed and placed as its record says.
+    /// A document or conversation, including any live title in the cache key.
     Document {
         label: Option<String>,
         session: Option<String>,
@@ -118,10 +116,18 @@ impl Desk {
         if !self.shows_resource(r) {
             return Kept::Gone;
         }
-        if r.agent.is_some() {
+        if let Some(agent) = &r.agent {
             // Listed only while a feature draws it in this window.
             return match crate::features::draws(self, &r.id) {
-                Some(mirror) if !r.session.is_empty() => Kept::Agent(mirror),
+                Some(mirror) if !r.session.is_empty() => Kept::Document {
+                    label: agent
+                        .native_id
+                        .as_deref()
+                        .filter(|_| r.label == super::kind_name(r.kind))
+                        .and_then(|native| crate::features::agent_title(self, native)),
+                    session: None,
+                    mirror,
+                },
                 _ => Kept::Gone,
             };
         }
@@ -172,7 +178,6 @@ pub(super) fn apply(r: &Addressable, kept: &Kept) -> Option<Addressable> {
     match kept {
         Kept::Gone => return None,
         Kept::Listed => {}
-        Kept::Agent(mirror) => r.mirror = mirror,
         Kept::Document {
             label,
             session,

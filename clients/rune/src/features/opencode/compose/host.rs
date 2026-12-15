@@ -486,7 +486,7 @@ impl DockHost for Desk {
     }
 
     fn dock_session_label(&self, id: &str) -> Option<String> {
-        self.session_title(id).filter(|t| !t.trim().is_empty())
+        self.session_title(id)
     }
 
     fn dock_reply_permission(&mut self, id: &str, decision: &str) {

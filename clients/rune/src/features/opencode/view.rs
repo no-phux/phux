@@ -268,7 +268,7 @@ fn palette(desk: &Desk, t: &Tokens) -> Arc<session_view::palette::Pal> {
 
 /// The words over the timeline: its title, what it is, and the stream or
 /// why it isn't live.
-fn caption(desk: &Desk, native: &str, seen: Seen<'_>, writes: bool) -> String {
+fn caption(desk: &Desk, title: Option<String>, seen: Seen<'_>, writes: bool) -> String {
     let state = match seen {
         Seen::Open(Stream::Connecting) => Some("connecting".to_owned()),
         Seen::Open(Stream::Live) => Some("live".to_owned()),
@@ -276,12 +276,7 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>, writes: bool) -> String {
         Seen::Looking => None,
         Seen::Stopped(why) => Some(why.sentence(desk.machines.label())),
     };
-    // The window's title bar already names the resource; OpenCode's own
-    // title, once fetched, is the one thing worth adding.
-    let mut words = desk
-        .session_title(native)
-        .filter(|title| !title.trim().is_empty())
-        .map_or_else(String::new, |title| format!("{title} · "));
+    let mut words = title.map_or_else(String::new, |title| format!("{title} · "));
     words.push_str(if writes {
         "OpenCode timeline"
     } else {
@@ -319,8 +314,9 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         None
     };
     let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
-    let open = matches!(seen, Seen::Stopped(_))
-        .then(|| open_terminal(desk, id, Size::SMALL, t))
+    let open = open_terminal(desk, id, Size::SMALL, t);
+    let title = (!super::entry::in_title_bar(desk, id))
+        .then(|| desk.addressable_of(id).map(|row| row.label))
         .flatten();
     let head = row()
         .w_full()
@@ -330,7 +326,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .pt(t.space.s2)
         .pb(t.space.s1)
         .child(
-            text(caption(desk, native, seen, writes))
+            text(caption(desk, title, seen, writes))
                 .font(t.ty.caption)
                 .color(t.roles.text.dim.paint())
                 .wrap()

@@ -28,6 +28,23 @@ use crate::ui::tokens::Tokens;
 /// The provider slug an OpenCode agent session declares.
 const PROVIDER: &str = "opencode";
 
+/// Native titles belong to this connection's cache. A host-supplied alias
+/// still wins; only an unnamed resource asks for this fallback.
+#[cfg(feature = "opencode-view")]
+pub(crate) fn agent_title(desk: &Desk, native: &str) -> Option<String> {
+    desk.features
+        .opencode
+        .titles
+        .get(native)
+        .filter(|title| !title.trim().is_empty())
+        .cloned()
+}
+
+#[cfg(not(feature = "opencode-view"))]
+pub(crate) const fn agent_title(_desk: &Desk, _native: &str) -> Option<String> {
+    None
+}
+
 /// OpenCode's own id for `agent`, when it is an OpenCode session that
 /// declares one.
 pub(crate) fn native_id(agent: &AgentSessionDescriptor) -> Option<&str> {

@@ -40,10 +40,14 @@ pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
     conversation(desk, t)
 }
 
+pub(super) fn in_title_bar(desk: &Desk, id: &ResourceId) -> bool {
+    in_bar(desk) && desk.shown_resource() == Some(id)
+}
+
 /// Unfocused splits and windows without a permanent bar keep the switch
 /// inside the pane. The focused conversation has just one switch.
 pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option<El> {
-    if in_bar(desk) && desk.shown_resource() == Some(id) {
+    if in_title_bar(desk, id) {
         return None;
     }
     open_terminal(desk, id, size, t)

@@ -36,7 +36,9 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         (detail, Some(machine)) if session.is_none() && title.trim().is_empty() => {
             return (machine.to_owned(), detail, false);
         }
-        (Some(detail), Some(machine)) => Some(format!("{detail} · {machine}")),
+        (Some(detail), Some(machine)) if session.as_deref() != Some(machine) => {
+            Some(format!("{detail} · {machine}"))
+        }
         (detail, _) => detail,
     };
     (title, detail, session.is_some())
@@ -72,8 +74,8 @@ fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
         None => (session, "Opening…".to_owned()),
     };
     let detail = match native_machine(desk) {
-        Some(machine) => format!("{detail} · {machine}"),
-        None => detail,
+        Some(machine) if detail != machine && title != machine => format!("{detail} · {machine}"),
+        _ => detail,
     };
     Some((title, Some(detail), true))
 }

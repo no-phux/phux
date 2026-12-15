@@ -100,7 +100,7 @@ impl TimelineHost for Desk {
     }
 
     fn session_title(&self, session: &str) -> Option<String> {
-        self.features.opencode.titles.get(session).cloned()
+        super::agent_title(self, session)
     }
 
     fn model_name(&self, model: &opencode_kit::model::ModelRef) -> String {

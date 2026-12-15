@@ -33,6 +33,44 @@ fn first_use_opens_the_current_conversation_and_respects_opt_out() {
 }
 
 #[test]
+fn a_live_title_replaces_the_placeholder_in_the_bar_and_cached_sessions() {
+    let (replica, mut rt) = phone_window(true);
+    list_agents_titled(
+        &replica.client,
+        &replica.terminal,
+        &[(agent(), "opencode", NATIVE)],
+        "OpenCode session",
+    );
+    settle(&mut rt);
+    assert!(open_from_sessions(&mut rt));
+    let (_writes, said) = plug(&mut rt);
+    for title in ["Review reconnect", "Review retry", " "] {
+        said.send(Incoming::Info(AgentInfo {
+            id: NATIVE.into(),
+            title: title.into(),
+            ..AgentInfo::default()
+        }))
+        .unwrap();
+        settle(&mut rt);
+        let expected = if title.trim().is_empty() {
+            "OpenCode session"
+        } else {
+            title
+        };
+        assert_eq!(
+            rt.state.shown_place(),
+            Some((expected.into(), "work".into()))
+        );
+        let rows = rt.state.addressable();
+        assert_eq!(
+            rows.iter().find(|r| r.id == agent()).unwrap().label,
+            expected
+        );
+        assert!(rt.find(&format!("phone-place-title-{expected}")).is_some());
+    }
+}
+
+#[test]
 fn terminal_header_returns_to_the_same_conversation_without_opening_sessions() {
     let (replica, mut rt) = phone_window(true);
     assert!(open_from_sessions(&mut rt));
