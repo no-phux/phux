@@ -271,25 +271,51 @@ impl TerminalActor {
             .iter()
             .find_map(|(key, binding)| (binding.touched <= cutoff).then_some(*key))
         {
-            self.cancel_native_history_requests(
-                key.owner,
-                Some(key.stream_id),
-                phux_protocol::wire::frame::HistoryTombstoneReason::Expired,
-            );
-            let Some(binding) = self.publication.native_cursor_owners.get(&key) else {
-                continue;
-            };
-            self.publish_native_control(
-                key.owner,
-                FrameKind::HistoryTombstone {
-                    terminal_id: binding.terminal_id.clone(),
-                    stream_id: binding.stream_id,
-                    bootstrap_id: binding.bootstrap_id,
-                    cursor: Bytes::copy_from_slice(&binding.cursor),
-                    reason: phux_protocol::wire::frame::HistoryTombstoneReason::Expired,
-                },
-            );
-            self.release_native_binding(key);
+            self.expire_native_binding(key);
         }
+    }
+
+    /// Make room on a full pane: expire the history cursor idle longest, if
+    /// it has sat untouched for `NATIVE_EVICT_IDLE`. A viewer that never
+    /// pages history would otherwise hold its slot for the whole TTL and
+    /// lock every later attach and resync out of the pane (phux-a6wjr).
+    /// Returns whether a slot was freed.
+    pub(in crate::actor) fn evict_idle_native_cursor(&mut self) -> bool {
+        let cutoff = tokio::time::Instant::now() - NATIVE_EVICT_IDLE;
+        let Some(key) = self
+            .publication
+            .native_cursor_owners
+            .iter()
+            .filter(|(_, binding)| binding.touched <= cutoff)
+            .min_by_key(|(_, binding)| binding.touched)
+            .map(|(key, _)| *key)
+        else {
+            return false;
+        };
+        self.expire_native_binding(key);
+        true
+    }
+
+    /// Tombstone one history cursor as expired and release its slot.
+    fn expire_native_binding(&mut self, key: NativeCursorKey) {
+        self.cancel_native_history_requests(
+            key.owner,
+            Some(key.stream_id),
+            phux_protocol::wire::frame::HistoryTombstoneReason::Expired,
+        );
+        let Some(binding) = self.publication.native_cursor_owners.get(&key) else {
+            return;
+        };
+        self.publish_native_control(
+            key.owner,
+            FrameKind::HistoryTombstone {
+                terminal_id: binding.terminal_id.clone(),
+                stream_id: binding.stream_id,
+                bootstrap_id: binding.bootstrap_id,
+                cursor: Bytes::copy_from_slice(&binding.cursor),
+                reason: phux_protocol::wire::frame::HistoryTombstoneReason::Expired,
+            },
+        );
+        self.release_native_binding(key);
     }
 }

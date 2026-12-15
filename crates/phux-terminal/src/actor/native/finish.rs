@@ -213,6 +213,9 @@ impl TerminalActor {
             if waiter.reply.is_closed() {
                 continue;
             }
+            while self.publication.native_cursor_owners.len() >= MAX_NATIVE_HISTORY_CLIENTS
+                && self.evict_idle_native_cursor()
+            {}
             if self.publication.native_cursor_owners.len() >= MAX_NATIVE_HISTORY_CLIENTS {
                 let _ = waiter
                     .reply

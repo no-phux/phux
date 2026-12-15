@@ -4,8 +4,8 @@
 
 use super::{
     Bytes, CanonicalTerminal, FrameKind, HashSet, MAX_NATIVE_HISTORY_CLIENTS,
-    MAX_NATIVE_REPLAY_BYTES, NATIVE_CAPTURE_LIFETIME, NATIVE_HISTORY_TTL, NativeAlloc,
-    NativeBootstrapReply, NativeBootstrapRequest, NativeCursorKey, NativeCursorOwner,
+    MAX_NATIVE_REPLAY_BYTES, NATIVE_CAPTURE_LIFETIME, NATIVE_EVICT_IDLE, NATIVE_HISTORY_TTL,
+    NativeAlloc, NativeBootstrapReply, NativeBootstrapRequest, NativeCursorKey, NativeCursorOwner,
     NativeHistoryReply, NativeHistoryRequest, NativePublicationGeneration,
     NativePublicationRequest, PendingNativeBootstrap, PendingNativeHistory, ResourceOutput,
     VecDeque, native_step_bytes, reserve_native_bytes, warn,
@@ -51,13 +51,10 @@ impl TerminalActor {
             stream_id,
             phux_protocol::wire::frame::TombstoneReason::ExplicitReattach,
         );
-        let queued = self
-            .publication
-            .pending_native_bootstrap
-            .as_ref()
-            .map_or(0, |pending| pending.waiters.len())
-            + self.publication.native_bootstrap_backlog.len();
-        if self.publication.native_cursor_owners.len() + queued >= MAX_NATIVE_HISTORY_CLIENTS {
+        while self.native_slots_used() >= MAX_NATIVE_HISTORY_CLIENTS
+            && self.evict_idle_native_cursor()
+        {}
+        if self.native_slots_used() >= MAX_NATIVE_HISTORY_CLIENTS {
             let _ = req
                 .reply
                 .send(Err(crate::native_state::NativeStateError::Saturated));
@@ -88,6 +85,17 @@ impl TerminalActor {
             return;
         }
         self.start_native_bootstrap(req);
+    }
+
+    /// Slots held by bound cursors plus bootstraps queued for one.
+    fn native_slots_used(&self) -> usize {
+        self.publication.native_cursor_owners.len()
+            + self
+                .publication
+                .pending_native_bootstrap
+                .as_ref()
+                .map_or(0, |pending| pending.waiters.len())
+            + self.publication.native_bootstrap_backlog.len()
     }
 
     pub(super) fn start_native_bootstrap(&mut self, req: NativeBootstrapRequest) {
