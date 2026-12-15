@@ -53,6 +53,29 @@ const MAX_ONE_ROW_TIME_RATIO: f64 = 0.4;
 
 #[test]
 #[ignore = "runs in the stress lane (`just stress`) with the other perf gates"]
+fn screen_projection_allocates_per_row_not_per_glyph() {
+    let mut terminal = GhosttyTerminal::new(COLS, ROWS).expect("terminal");
+    let line = "a界e\u{301} ".repeat(15);
+    terminal.vt_write(
+        vec![line.as_str(); usize::from(ROWS)]
+            .join("\r\n")
+            .as_bytes(),
+    );
+    let mut synth = SnapshotSynthesizer::new().expect("synth");
+    synth.screen_state(&terminal, 1).expect("warm up");
+    let before = ALLOCS.load(Ordering::Relaxed);
+    let screen = synth.screen_state(&terminal, 1).expect("screen");
+    let allocs = ALLOCS.load(Ordering::Relaxed) - before;
+    assert_eq!(screen.lines, vec![line.trim_end(); usize::from(ROWS)]);
+    // Allow row buffers, owned lines and scratch, not a Vec for every cell.
+    assert!(
+        allocs <= 4 * usize::from(ROWS),
+        "{allocs} allocations for {ROWS} rows"
+    );
+}
+
+#[test]
+#[ignore = "runs in the stress lane (`just stress`) with the other perf gates"]
 fn synthesize_against_reference_alloc_bounded_under_full_churn() {
     let full = Churn::new().measure(write_burst);
     eprintln!(

@@ -102,6 +102,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         // Soft-wrap bits, always reported so a consumer can
         // tell "nothing wraps" from "older server".
         let mut wrapped_lines: Vec<u32> = Vec::new();
+        let mut cluster = String::new();
         walk_viewport_rows(rows_pool, &snapshot, rows_n, |row_index, row| {
             if viewport_row_is_wrapped(row)? {
                 wrapped_lines.push(u32::from(row_index));
@@ -112,6 +113,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
                 cols,
                 row_index,
                 &mut cell_infos,
+                &mut cluster,
             )?);
             Ok(())
         })?;
@@ -179,6 +181,7 @@ fn project_row_text<'alloc>(
     cols: u16,
     row_index: u16,
     cell_infos: &mut Option<Vec<CellInfo>>,
+    cluster: &mut String,
 ) -> Result<String, SynthesisError> {
     let mut buf = String::with_capacity(usize::from(cols));
     let mut col_index: u16 = 0;
@@ -190,7 +193,8 @@ fn project_row_text<'alloc>(
             continue;
         }
         record_cell_info(cell_infos, cell, row_index, col_index)?;
-        append_cell_text(&mut buf, cell)?;
+        cell.graphemes_utf8(cluster)?;
+        buf.push_str(if cluster.is_empty() { " " } else { cluster });
         // Advance by display width so columns match the grid (and cursor.x).
         col_index = col_index.saturating_add(if matches!(wide, CellWide::Wide) { 2 } else { 1 });
     }
@@ -210,17 +214,6 @@ fn record_cell_info(
     };
     if let Some(info) = collect_cell(cell, row_index, col_index)? {
         infos.push(info);
-    }
-    Ok(())
-}
-
-/// Append the cell's grapheme cluster to `buf`, or a space for a blank cell.
-fn append_cell_text(buf: &mut String, cell: &CellIteration<'_, '_>) -> Result<(), SynthesisError> {
-    let graphemes = cell.graphemes()?;
-    if graphemes.is_empty() {
-        buf.push(' ');
-    } else {
-        buf.extend(graphemes);
     }
     Ok(())
 }
