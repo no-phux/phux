@@ -40,37 +40,13 @@ pub(super) fn spawn_pane_child(
     master: &dyn MasterPty,
     cmd: &CommandBuilder,
 ) -> Result<Box<dyn Child + Send + Sync>, LaunchDiagnostic> {
-    if trampoline_path().is_err() {
-        return match spawn_route(false, strict_cwd(cmd)) {
-            SpawnRoute::Fallback => fallback_spawn(slave, cmd),
-            SpawnRoute::FailClosed => Err(LaunchDiagnostic {
-                stage: LaunchStage::Spawn,
-                errno: Some(libc::ENOEXEC),
-            }),
-            SpawnRoute::Launcher => posix_spawn_child(master, cmd),
-        };
-    }
-    posix_spawn_child(master, cmd)
-}
-
-fn strict_cwd(cmd: &CommandBuilder) -> bool {
-    cmd.get_env(STRICT_CWD_KEY).is_some()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SpawnRoute {
-    Launcher,
-    Fallback,
-    FailClosed,
-}
-
-const fn spawn_route(trampoline_ready: bool, strict: bool) -> SpawnRoute {
-    if trampoline_ready {
-        SpawnRoute::Launcher
-    } else if strict {
-        SpawnRoute::FailClosed
-    } else {
-        SpawnRoute::Fallback
+    match trampoline_path() {
+        Ok(path) => posix_spawn_child(master, cmd, path),
+        Err(_) if cmd.get_env(STRICT_CWD_KEY).is_some() => Err(LaunchDiagnostic {
+            stage: LaunchStage::Spawn,
+            errno: Some(libc::ENOEXEC),
+        }),
+        Err(_) => fallback_spawn(slave, cmd),
     }
 }
 
@@ -96,18 +72,18 @@ fn fallback_spawn(
 fn remember_path(
     slot: &OnceLock<PathBuf>,
     materialize: impl FnOnce() -> io::Result<PathBuf>,
-) -> io::Result<PathBuf> {
+) -> io::Result<&Path> {
     if let Some(path) = slot.get().filter(|path| path.is_file()) {
-        return Ok(path.clone());
+        return Ok(path);
     }
     let _guard = TRAMPOLINE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(path) = slot.get().filter(|path| path.is_file()) {
-        return Ok(path.clone());
+        return Ok(path);
     }
     let path = materialize()?;
-    Ok(slot.get_or_init(|| path).clone())
+    Ok(slot.get_or_init(|| path))
 }
 
 #[cfg(test)]
@@ -120,7 +96,7 @@ fn set_force_trampoline_missing(missing: bool) {
     FORCE_TRAMPOLINE_MISSING.with(|cell| cell.set(missing));
 }
 
-fn trampoline_path() -> io::Result<PathBuf> {
+fn trampoline_path() -> io::Result<&'static Path> {
     #[cfg(test)]
     if FORCE_TRAMPOLINE_MISSING.with(std::cell::Cell::get) {
         return Err(io::Error::new(
@@ -192,11 +168,13 @@ fn cache_dir() -> PathBuf {
 fn posix_spawn_child(
     master: &dyn MasterPty,
     cmd: &CommandBuilder,
+    trampoline: &Path,
 ) -> Result<Box<dyn Child + Send + Sync>, LaunchDiagnostic> {
-    let (pid, reader) = spawn_launcher(master, cmd).map_err(|error| LaunchDiagnostic {
-        stage: LaunchStage::Spawn,
-        errno: error.raw_os_error(),
-    })?;
+    let (pid, reader) =
+        spawn_launcher(master, cmd, trampoline).map_err(|error| LaunchDiagnostic {
+            stage: LaunchStage::Spawn,
+            errno: error.raw_os_error(),
+        })?;
     exec_status::confirm(pid, reader)?;
     Ok(Box::new(super::pty_adopt::AdoptedChild::new(pid)))
 }
@@ -206,18 +184,18 @@ fn posix_spawn_child(
 fn spawn_launcher(
     master: &dyn MasterPty,
     cmd: &CommandBuilder,
+    trampoline: &Path,
 ) -> io::Result<(libc::pid_t, OwnedFd)> {
-    let trampoline = trampoline_path()?;
     let slave_name = master
         .tty_name()
         .ok_or_else(|| io::Error::new(ErrorKind::Unsupported, "pty master has no slave path"))?;
     let slave = open_slave(&slave_name)?;
-    let argv = spawn_argv(&trampoline, cmd)?;
+    let argv = spawn_argv(trampoline, cmd)?;
     let envp = spawn_envp(cmd)?;
     let (reader, writer) = exec_status::channel()?;
     let pid = spawn_with_stdio(
         slave.as_raw_fd(),
-        &trampoline,
+        trampoline,
         &argv,
         &envp,
         writer.as_raw_fd(),
