@@ -76,12 +76,9 @@ async fn supervisor_keeps_backing_off_when_connections_die_young() {
         // An established connection that dies at once (a refused
         // ssh auth) still grows the backoff.
         let dead = || {
-            let (tx, rx) = tokio::sync::mpsc::channel::<String>(1);
+            let (tx, conn) = ScriptConn::closable();
             drop(tx);
-            Ok(ScriptConn {
-                closed: Some(rx),
-                keepalive_error: None,
-            })
+            Ok(conn)
         };
         let transport =
             ScriptTransport::new(vec![dead(), dead(), dead(), Ok(ScriptConn::open_forever())]);

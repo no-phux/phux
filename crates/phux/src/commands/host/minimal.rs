@@ -97,11 +97,7 @@ pub(crate) enum MinimalAction {
 
         /// How long between passes, from 1s to 1h. A bare number is seconds.
         #[usage(long, value_name = "DURATION", default = "2s")]
-        interval: crate::commands::duration::DurationArg<
-            crate::commands::duration::Secs,
-            1_000,
-            { crate::commands::duration::HOUR_MS },
-        >,
+        interval: crate::commands::duration::SecondToHour,
     },
 
     /// Undo `setup`: stop the watcher, remove the loadout, forget every box

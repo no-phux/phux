@@ -104,7 +104,7 @@ impl<R> TerminalState<R> {
             .retire_for_codec_failure(terminal_id, generation, last_valid_seq, effects);
     }
 
-    pub(super) fn chunk<E: EngineAdapter<Replica = R>>(
+    pub(super) fn on_chunk<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &ChunkFrame<'_>,
@@ -167,7 +167,7 @@ impl<R> TerminalState<R> {
         Ok(())
     }
 
-    pub(super) fn ready<E: EngineAdapter<Replica = R>>(
+    pub(super) fn on_ready<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &ReadyFrame<'_>,

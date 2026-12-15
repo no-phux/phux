@@ -22,6 +22,16 @@ use crate::store::{
 };
 use crate::wire::{BUILD, Envelope, Fault, MAX_LINE, Request, Response};
 
+// Each call names the only reply it accepts, even when variants share a payload type.
+macro_rules! reply {
+    ($response:expr, $variant:ident) => {
+        match $response {
+            $crate::wire::Response::$variant(value) => Ok(value),
+            other => Err($crate::client::unexpected(&other)),
+        }
+    };
+}
+
 mod coord;
 mod lifeline;
 use lifeline::{Patience, await_reply};
@@ -150,56 +160,47 @@ impl Client {
     /// The store's errors, [`Error::Busy`] when no keeper answers in time,
     /// and [`Error::Keeper`] when the exchange breaks.
     pub fn add(&self, request: AddObjective) -> Result<Applied, Error> {
-        applied(self.call(Request::Add(request))?)
+        reply!(self.call(Request::Add(request))?, Applied)
     }
 
     /// Objectives matching `filter`.
     pub fn list(&self, filter: ListFilter) -> Result<Vec<Objective>, Error> {
-        match self.call(Request::List(filter))? {
-            Response::Objectives(objectives) => Ok(objectives),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::List(filter))?, Objectives)
     }
 
     /// One objective.
     pub fn show(&self, alias: Alias) -> Result<Objective, Error> {
-        match self.call(Request::Show { alias })? {
-            Response::Objective(objective) => Ok(objective),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::Show { alias })?, Objective)
     }
 
     /// Change a title or description.
     pub fn edit(&self, request: EditObjective) -> Result<Applied, Error> {
-        applied(self.call(Request::Edit(request))?)
+        reply!(self.call(Request::Edit(request))?, Applied)
     }
 
     /// Archive an objective.
     pub fn archive(&self, request: RevisionEdit) -> Result<Applied, Error> {
-        applied(self.call(Request::Archive(request))?)
+        reply!(self.call(Request::Archive(request))?, Applied)
     }
 
     /// Restore an archived objective.
     pub fn restore(&self, request: RevisionEdit) -> Result<Applied, Error> {
-        applied(self.call(Request::Restore(request))?)
+        reply!(self.call(Request::Restore(request))?, Applied)
     }
 
     /// Write an objective's state.
     pub fn record_state(&self, request: StateEdit) -> Result<Applied, Error> {
-        applied(self.call(Request::RecordState(request))?)
+        reply!(self.call(Request::RecordState(request))?, Applied)
     }
 
     /// Record a signal on an objective.
     pub fn raise_signal(&self, request: RaiseSignal) -> Result<Applied, Error> {
-        applied(self.call(Request::RaiseSignal(request))?)
+        reply!(self.call(Request::RaiseSignal(request))?, Applied)
     }
 
     /// An objective's signals.
     pub fn signals(&self, alias: Alias) -> Result<Vec<Signal>, Error> {
-        match self.call(Request::Signals { alias })? {
-            Response::Signals(signals) => Ok(signals),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::Signals { alias })?, Signals)
     }
 
     /// Whether `request` would launch or queue. Does not write.
@@ -208,18 +209,15 @@ impl Client {
     ///
     /// As [`Client::add`], plus the start refusals.
     pub fn plan_start(&self, request: &StartRequest) -> Result<StartPlan, Error> {
-        match self.call(Request::PlanStart(request.clone()))? {
-            Response::StartPlan(plan) => Ok(plan),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::PlanStart(request.clone()))?, StartPlan)
     }
 
     /// The stored start when `request` repeats an admitted operation.
     pub fn replay_start(&self, request: &StartRequest) -> Result<Option<StartApplied>, Error> {
-        match self.call(Request::ReplayStart(request.clone()))? {
-            Response::StartReplay(applied) => Ok(applied),
-            other => Err(unexpected(&other)),
-        }
+        reply!(
+            self.call(Request::ReplayStart(request.clone()))?,
+            StartReplay
+        )
     }
 
     /// Insert the run and, when `request.launch` is set, its binding.
@@ -228,18 +226,12 @@ impl Client {
     ///
     /// As [`Client::add`], plus [`Error::AtCapacity`].
     pub fn commit_start(&self, request: StartRequest) -> Result<StartApplied, Error> {
-        match self.call(Request::CommitStart(request))? {
-            Response::StartApplied(applied) => Ok(applied),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::CommitStart(request))?, StartApplied)
     }
 
     /// Live runs, oldest first.
     pub fn open_runs(&self) -> Result<Vec<OpenRun>, Error> {
-        match self.call(Request::OpenRuns)? {
-            Response::OpenRuns(runs) => Ok(runs),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::OpenRuns)?, OpenRuns)
     }
 
     /// Admit a queued run. See [`crate::Store::launch_queued`].
@@ -248,10 +240,7 @@ impl Client {
     ///
     /// As [`Client::add`], plus [`Error::AtCapacity`].
     pub fn launch_queued(&self, request: LaunchQueued) -> Result<StartApplied, Error> {
-        match self.call(Request::LaunchQueued(request))? {
-            Response::StartApplied(applied) => Ok(applied),
-            other => Err(unexpected(&other)),
-        }
+        reply!(self.call(Request::LaunchQueued(request))?, StartApplied)
     }
 
     /// The stored promotion when `operation_id` was already admitted.
@@ -259,10 +248,10 @@ impl Client {
         &self,
         operation_id: crate::id::OperationId,
     ) -> Result<Option<StartApplied>, Error> {
-        match self.call(Request::ReplayLaunch { operation_id })? {
-            Response::StartReplay(applied) => Ok(applied),
-            other => Err(unexpected(&other)),
-        }
+        reply!(
+            self.call(Request::ReplayLaunch { operation_id })?,
+            StartReplay
+        )
     }
 
     fn call(&self, request: Request) -> Result<Response, Error> {
@@ -426,13 +415,6 @@ fn exchange(stream: &UnixStream, line: &str, patience: Patience<'_>) -> Result<R
         return Err(Error::Keeper("keeper closed the connection".to_owned()));
     }
     serde_json::from_str(&reply).map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))
-}
-
-fn applied(response: Response) -> Result<Applied, Error> {
-    match response {
-        Response::Applied(applied) => Ok(applied),
-        other => Err(unexpected(&other)),
-    }
 }
 
 fn unexpected(response: &Response) -> Error {

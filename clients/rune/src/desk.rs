@@ -205,7 +205,7 @@ pub struct Desk {
     /// unset draws typing ahead of the echo on another machine's terminals
     /// only.
     pub(crate) predictive_echo: Option<bool>,
-    /// `[developer] mode`: Settings shows Labs.
+    /// `[developer] mode`: enables developer tools such as the performance overlay.
     pub(crate) developer_mode: bool,
     /// `[labs]` as config.toml holds it; Settings writes it back there.
     pub(crate) labs: phux_config_core::LabsCfg,

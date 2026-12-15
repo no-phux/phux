@@ -8,9 +8,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use phux_protocol::wire::frame::{
-    SESSION_DIRECTORY_KEY, SESSION_HOST_KEY, SESSION_PROJECT_KEY, Scope, decode_session_directory,
-    decode_session_host, decode_session_project, encode_session_directory, encode_session_host,
-    encode_session_project,
+    SESSION_DIRECTORY_KEY, SESSION_HOST_KEY, SESSION_PROJECT_KEY, Scope, decode_session_tag,
+    encode_session_tag,
 };
 
 use crate::attach::AttachError;
@@ -41,7 +40,7 @@ pub enum SessionProjectError {
 /// A missing server or an empty value yields an empty map: save still writes
 /// the rest of the archive.
 pub async fn fetch_project_by_session(socket_path: &Path) -> HashMap<String, String> {
-    fetch_named_tag(socket_path, SESSION_PROJECT_KEY, decode_session_project).await
+    fetch_named_tag(socket_path, SESSION_PROJECT_KEY).await
 }
 
 /// The stored `phux.session.host/v1` value, keyed by session name.
@@ -49,7 +48,7 @@ pub async fn fetch_project_by_session(socket_path: &Path) -> HashMap<String, Str
 /// Same shape as [`fetch_project_by_session`]: at most one entry, and a
 /// missing server yields an empty map.
 pub async fn fetch_host_by_session(socket_path: &Path) -> HashMap<String, String> {
-    fetch_named_tag(socket_path, SESSION_HOST_KEY, decode_session_host).await
+    fetch_named_tag(socket_path, SESSION_HOST_KEY).await
 }
 
 /// The stored `phux.session.directory/v1` value, keyed by session name.
@@ -57,21 +56,17 @@ pub async fn fetch_host_by_session(socket_path: &Path) -> HashMap<String, String
 /// Same shape as [`fetch_project_by_session`]: at most one entry, and a
 /// missing server yields an empty map.
 pub async fn fetch_directory_by_session(socket_path: &Path) -> HashMap<String, String> {
-    fetch_named_tag(socket_path, SESSION_DIRECTORY_KEY, decode_session_directory).await
+    fetch_named_tag(socket_path, SESSION_DIRECTORY_KEY).await
 }
 
-async fn fetch_named_tag(
-    socket_path: &Path,
-    key: &str,
-    decode: fn(&[u8]) -> Option<(&str, &str)>,
-) -> HashMap<String, String> {
+async fn fetch_named_tag(socket_path: &Path, key: &str) -> HashMap<String, String> {
     let mut tags = HashMap::new();
     let Ok(mut conn) = Connection::connect(socket_path).await else {
         return tags;
     };
     let stored = read_tag(&mut conn, key).await;
     drop(conn);
-    if let Some((name, value)) = stored.as_deref().and_then(decode) {
+    if let Some((name, value)) = stored.as_deref().and_then(decode_session_tag) {
         tags.insert(name.to_owned(), value.to_owned());
     }
     tags
@@ -90,14 +85,7 @@ pub async fn set_session_project(
     name: &str,
     project: &str,
 ) -> Result<(), SessionProjectError> {
-    set_named_tag(
-        socket_path,
-        SESSION_PROJECT_KEY,
-        name,
-        project,
-        encode_session_project,
-    )
-    .await
+    set_named_tag(socket_path, SESSION_PROJECT_KEY, name, project).await
 }
 
 /// Write `phux.session.host/v1` for `name` and read it back.
@@ -111,14 +99,7 @@ pub async fn set_session_host(
     name: &str,
     host: &str,
 ) -> Result<(), SessionProjectError> {
-    set_named_tag(
-        socket_path,
-        SESSION_HOST_KEY,
-        name,
-        host,
-        encode_session_host,
-    )
-    .await
+    set_named_tag(socket_path, SESSION_HOST_KEY, name, host).await
 }
 
 /// Write `phux.session.directory/v1` for `name` and read it back.
@@ -132,14 +113,7 @@ pub async fn set_session_directory(
     name: &str,
     directory: &str,
 ) -> Result<(), SessionProjectError> {
-    set_named_tag(
-        socket_path,
-        SESSION_DIRECTORY_KEY,
-        name,
-        directory,
-        encode_session_directory,
-    )
-    .await
+    set_named_tag(socket_path, SESSION_DIRECTORY_KEY, name, directory).await
 }
 
 async fn set_named_tag(
@@ -147,9 +121,8 @@ async fn set_named_tag(
     key: &str,
     name: &str,
     value: &str,
-    encode: fn(&str, &str) -> Vec<u8>,
 ) -> Result<(), SessionProjectError> {
-    let expected = encode(name, value);
+    let expected = encode_session_tag(name, value);
     let stored = write_tag(socket_path, key, &expected).await?;
     if stored.as_deref() != Some(expected.as_slice()) {
         return Err(SessionProjectError::Mismatch {
@@ -188,7 +161,7 @@ async fn read_tag(conn: &mut Connection, key: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phux_protocol::wire::frame::FrameKind;
+    use phux_protocol::wire::frame::{FrameKind, encode_session_project};
 
     #[tokio::test]
     async fn set_session_project_round_trips_through_the_server_store() {

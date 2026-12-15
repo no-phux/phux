@@ -2,36 +2,13 @@
 //! send to a full-screen program, whether they ease through history, and
 //! the trackpad's gestures.
 
-use crate::desk::Desk;
+use super::Desk;
+use super::switches::switch;
 
 impl Desk {
-    pub fn toggle_wheel_arrows(&mut self) {
-        if self.file_managed(self.file.wheel_arrows.is_some()) {
-            return;
-        }
-        self.settings.wheel_arrows = !self.settings.wheel_arrows;
-        let _ = self.prefs.set("wheel_arrows", &self.settings.wheel_arrows);
-    }
-
-    pub fn toggle_smooth_scroll(&mut self) {
-        if self.file_managed(self.file.smooth_scroll.is_some()) {
-            return;
-        }
-        self.settings.smooth_scroll = !self.settings.smooth_scroll;
-        let _ = self
-            .prefs
-            .set("smooth_scroll", &self.settings.smooth_scroll);
-    }
-
-    pub fn toggle_trackpad_gestures(&mut self) {
-        if self.file_managed(self.file.trackpad_gestures.is_some()) {
-            return;
-        }
-        self.settings.trackpad_gestures = !self.settings.trackpad_gestures;
-        let _ = self
-            .prefs
-            .set("trackpad_gestures", &self.settings.trackpad_gestures);
-    }
+    switch!(toggle_wheel_arrows, wheel_arrows, file);
+    switch!(toggle_smooth_scroll, smooth_scroll, file);
+    switch!(toggle_trackpad_gestures, trackpad_gestures, file);
 }
 
 #[cfg(test)]

@@ -283,59 +283,46 @@ impl StatusBarPainter {
         self.position
     }
 
+    /// Invalidate both row and viewport caches only when the field changes.
+    fn update<T: PartialEq>(&mut self, field: impl FnOnce(&mut Self) -> &mut T, value: T) -> bool {
+        let slot = field(self);
+        if *slot == value {
+            return false;
+        }
+        *slot = value;
+        self.invalidate();
+        true
+    }
+
     /// Set the configured prefix chord exposed to prefix-aware widgets.
     pub(crate) fn set_prefix(&mut self, prefix: impl Into<String>) {
-        let prefix = prefix.into();
-        if self.prefix != prefix {
-            self.prefix = prefix;
-            self.invalidate();
-        }
+        self.update(|bar| &mut bar.prefix, prefix.into());
     }
 
     /// Update the `windows` widget's list; true when it changed. A change
     /// invalidates the row cache.
     pub(crate) fn set_windows(&mut self, windows: Vec<WindowInfo>) -> bool {
-        if self.windows == windows {
-            return false;
-        }
-        self.windows = windows;
-        self.invalidate();
-        true
+        self.update(|bar| &mut bar.windows, windows)
     }
 
     /// Point (or clear) the tab-drag insertion marker at window `drop_at`;
     /// true when it changed. No-op on the error line.
     pub(crate) fn set_drop_index(&mut self, drop_at: Option<usize>) -> bool {
-        if self.error.is_some() || self.drop_at == drop_at {
-            return false;
-        }
-        self.drop_at = drop_at;
-        self.invalidate();
-        true
+        self.error.is_none() && self.update(|bar| &mut bar.drop_at, drop_at)
     }
 
     /// Set (or clear, with `None`) the focused pane's live
     /// working directory rendered by the `cwd` widget. Returns `true` if
     /// the value actually changed; a change invalidates the row cache.
     pub(crate) fn set_focused_cwd(&mut self, cwd: Option<String>) -> bool {
-        if self.focused_cwd == cwd {
-            return false;
-        }
-        self.focused_cwd = cwd;
-        self.invalidate();
-        true
+        self.update(|bar| &mut bar.focused_cwd, cwd)
     }
 
     /// Set (or clear, with `None`) the focused pane's last
     /// command exit code rendered by the `exit` widget. Returns `true` if
     /// the value actually changed; a change invalidates the row cache.
     pub(crate) fn set_last_exit(&mut self, last_exit: Option<i32>) -> bool {
-        if self.last_exit == last_exit {
-            return false;
-        }
-        self.last_exit = last_exit;
-        self.invalidate();
-        true
+        self.update(|bar| &mut bar.last_exit, last_exit)
     }
 
     /// Show `notice` for [`NOTICE_TTL`] from `now`, replacing any current
@@ -387,22 +374,12 @@ impl StatusBarPainter {
     /// Set or clear the supervisory badge; true when it changed. A
     /// no-op under the error line, where the badge cannot show.
     pub(crate) fn set_supervisory(&mut self, badge: Option<String>) -> bool {
-        if self.error.is_some() || self.supervisory == badge {
-            return false;
-        }
-        self.supervisory = badge;
-        self.invalidate();
-        true
+        self.error.is_none() && self.update(|bar| &mut bar.supervisory, badge)
     }
 
     /// Set or clear the attention hint; same contract as the badge.
     pub(crate) fn set_attention(&mut self, hint: Option<String>) -> bool {
-        if self.error.is_some() || self.attention == hint {
-            return false;
-        }
-        self.attention = hint;
-        self.invalidate();
-        true
+        self.error.is_none() && self.update(|bar| &mut bar.attention, hint)
     }
 
     /// Show how many panes need you as the ladder mark and count (` ●N `,
@@ -415,21 +392,13 @@ impl StatusBarPainter {
     /// Adopt `theme` for every bar colour; a change invalidates the row
     /// cache. The driver calls this at attach and on each config reload.
     pub(crate) fn set_theme(&mut self, theme: &Theme) {
-        if self.theme != *theme {
-            self.theme = *theme;
-            self.invalidate();
-        }
+        self.update(|bar| &mut bar.theme, *theme);
     }
 
     /// Show or clear the prefix chip; true when it changed, so the caller
     /// repaints the row. Nothing under the error line.
     pub(crate) fn set_prefix_pending(&mut self, pending: bool) -> bool {
-        if self.error.is_some() || self.prefix_pending == pending {
-            return false;
-        }
-        self.prefix_pending = pending;
-        self.invalidate();
-        true
+        self.error.is_none() && self.update(|bar| &mut bar.prefix_pending, pending)
     }
 
     /// Show the active key mode's name on the key chip, or clear it; true

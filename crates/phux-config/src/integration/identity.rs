@@ -155,16 +155,7 @@ impl IntegrationSessionIdentity {
         launch_argv: &[String],
         native_id: &str,
     ) -> Result<Vec<String>, SessionResumeError> {
-        if !self.supports_native_restore() {
-            return Err(SessionResumeError::Unsupported);
-        }
-        append_identity_args(
-            launch_argv,
-            self.resume_args
-                .as_deref()
-                .ok_or(SessionResumeError::Unsupported)?,
-            native_id,
-        )
+        self.identity_argv(launch_argv, self.resume_args.as_deref(), native_id)
     }
 
     /// Append the provider's fresh-session identity arguments.
@@ -177,16 +168,7 @@ impl IntegrationSessionIdentity {
         launch_argv: &[String],
         native_id: &str,
     ) -> Result<Vec<String>, SessionResumeError> {
-        if !self.supports_native_fresh() {
-            return Err(SessionResumeError::Unsupported);
-        }
-        append_identity_args(
-            launch_argv,
-            self.fresh_args
-                .as_deref()
-                .ok_or(SessionResumeError::Unsupported)?,
-            native_id,
-        )
+        self.identity_argv(launch_argv, self.fresh_args.as_deref(), native_id)
     }
 
     /// Append the provider's fork arguments for the session `native_id`.
@@ -199,39 +181,35 @@ impl IntegrationSessionIdentity {
         launch_argv: &[String],
         native_id: &str,
     ) -> Result<Vec<String>, SessionResumeError> {
-        if !self.supports_native_fork() {
+        self.identity_argv(launch_argv, self.fork_args.as_deref(), native_id)
+    }
+
+    fn identity_argv(
+        &self,
+        launch_argv: &[String],
+        identity_args: Option<&[String]>,
+        native_id: &str,
+    ) -> Result<Vec<String>, SessionResumeError> {
+        if !self.supports_native_restore() {
             return Err(SessionResumeError::Unsupported);
         }
-        append_identity_args(
-            launch_argv,
-            self.fork_args
-                .as_deref()
-                .ok_or(SessionResumeError::Unsupported)?,
-            native_id,
-        )
-    }
-}
-
-fn append_identity_args(
-    launch_argv: &[String],
-    identity_args: &[String],
-    native_id: &str,
-) -> Result<Vec<String>, SessionResumeError> {
-    validate_native_session_id(native_id)?;
-    let mut argv = Vec::with_capacity(launch_argv.len() + identity_args.len());
-    argv.extend_from_slice(launch_argv);
-    argv.extend(identity_args.iter().map(|arg| {
-        if arg == SESSION_ID_PLACEHOLDER {
-            native_id.to_owned()
-        } else {
-            arg.clone()
+        let identity_args = identity_args.ok_or(SessionResumeError::Unsupported)?;
+        validate_native_session_id(native_id)?;
+        let mut argv = Vec::with_capacity(launch_argv.len() + identity_args.len());
+        argv.extend_from_slice(launch_argv);
+        argv.extend(identity_args.iter().map(|arg| {
+            if arg == SESSION_ID_PLACEHOLDER {
+                native_id.to_owned()
+            } else {
+                arg.clone()
+            }
+        }));
+        let bytes = argv.iter().try_fold(0usize, |total, arg| {
+            total.checked_add(arg.len()).and_then(|n| n.checked_add(1))
+        });
+        if bytes.is_none_or(|bytes| bytes > MAX_RESUME_ARGV_BYTES) {
+            return Err(SessionResumeError::ArgvTooLarge);
         }
-    }));
-    let bytes = argv.iter().try_fold(0usize, |total, arg| {
-        total.checked_add(arg.len()).and_then(|n| n.checked_add(1))
-    });
-    if bytes.is_none_or(|bytes| bytes > MAX_RESUME_ARGV_BYTES) {
-        return Err(SessionResumeError::ArgvTooLarge);
+        Ok(argv)
     }
-    Ok(argv)
 }

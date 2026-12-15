@@ -544,23 +544,23 @@ pub(super) enum Entry {
 }
 
 impl Entry {
-    /// Every row this window has: the fixed ones, then one per lab.
-    fn every(desk: &Desk) -> impl Iterator<Item = Self> + '_ {
-        let fixed = SPECS.iter().filter(move |spec| (spec.shown)(desk));
-        (fixed.map(|spec| Self::Fixed(spec)))
-            .chain(LABS.iter().map(Self::Lab))
-            .chain(keyboard::commands(desk).map(Self::Key))
-    }
-
-    const fn category(self) -> Category {
-        match self {
-            Self::Fixed(spec) => spec.category,
-            Self::Lab(_) => Category::Labs,
-            Self::Key(_) => Category::Keyboard,
+    fn for_category(desk: &Desk, category: Category) -> Vec<Self> {
+        let mut rows: Vec<_> = SPECS
+            .iter()
+            .filter(|spec| spec.category == category && (spec.shown)(desk))
+            .map(|spec| Self::Fixed(spec))
+            .collect();
+        match category {
+            Category::Labs => rows.extend(LABS.iter().map(Self::Lab)),
+            Category::Keyboard if desk.phone.is_none() => {
+                rows.extend(keyboard::commands().map(Self::Key));
+            }
+            _ => {}
         }
+        rows
     }
 
-    fn matches(self, desk: &Desk, query: &str) -> bool {
+    fn matches(self, desk: &Desk, category: Category, query: &str) -> bool {
         let (title, detail, value, aliases) = match self {
             Self::Fixed(spec) => (
                 spec.title,
@@ -577,7 +577,7 @@ impl Entry {
             ),
             Self::Key(action) => keyboard::searched(action, desk),
         };
-        let category = self.category().name();
+        let category = category.name();
         let haystack = format!("{title} {detail} {category} {value} {aliases}").to_lowercase();
         query.split_whitespace().all(|word| haystack.contains(word))
     }
@@ -618,10 +618,10 @@ pub(super) fn matching(desk: &Desk) -> Vec<(Category, Vec<Entry>)> {
             if query.is_empty() && category != chosen {
                 return None;
             }
-            let entries: Vec<_> = Entry::every(desk)
-                .filter(|entry| entry.category() == category)
-                .filter(|entry| entry.matches(desk, &query))
-                .collect();
+            let mut entries = Entry::for_category(desk, category);
+            if !query.is_empty() {
+                entries.retain(|entry| entry.matches(desk, category, &query));
+            }
             (!entries.is_empty()).then_some((category, entries))
         })
         .collect()

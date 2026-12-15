@@ -336,11 +336,7 @@ pub(crate) struct TerminalRunArgs {
     /// Bound the wait after the creation receipt, from 1s to 1h. A bare
     /// number is seconds.
     #[usage(long, value_name = "DURATION", default = "10m")]
-    pub(crate) timeout: crate::commands::duration::DurationArg<
-        crate::commands::duration::Secs,
-        1_000,
-        { crate::commands::duration::HOUR_MS },
-    >,
+    pub(crate) timeout: crate::commands::duration::SecondToHour,
 
     /// Caller-generated operation key, or one generated and returned by phux.
     #[usage(long, value_name = "HEX32")]

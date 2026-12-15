@@ -236,57 +236,29 @@ impl<R> ResourceLane<R> {
         each_lane!(self, lane => lane.retire_for_limit(resource_id, generation, effects));
     }
 
-    pub(super) fn on_begin<E: EngineAdapter<Replica = R>>(
+    pub(super) fn on_frame<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
-        frame: &BeginFrame,
+        frame: &StreamFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        match self {
-            Self::Terminal(lane) => lane.begin(cx, frame, effects),
-            Self::Agent(lane) => lane.on_begin(cx, frame),
-            Self::Document(lane) => {
-                lane.begin(cx.resource_id, frame.generation, frame.base_seq, cx.now_ms)
+        match frame {
+            StreamFrame::Begin(begin) => match self {
+                Self::Terminal(lane) => lane.begin(cx, begin, effects),
+                Self::Agent(lane) => lane.on_begin(cx, begin),
+                Self::Document(lane) => {
+                    lane.begin(cx.resource_id, begin.generation, begin.base_seq, cx.now_ms)
+                }
+            },
+            StreamFrame::Chunk(chunk) => {
+                each_lane!(self, lane => lane.on_chunk(cx, chunk, effects))
             }
-        }
-    }
-
-    pub(super) fn on_chunk<E: EngineAdapter<Replica = R>>(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &ChunkFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        match self {
-            Self::Terminal(lane) => lane.chunk(cx, frame, effects),
-            Self::Agent(lane) => lane.on_chunk(cx, frame, effects),
-            Self::Document(lane) => lane.on_chunk(cx, frame, effects),
-        }
-    }
-
-    pub(super) fn on_ready<E: EngineAdapter<Replica = R>>(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &ReadyFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        match self {
-            Self::Terminal(lane) => lane.ready(cx, frame, effects),
-            Self::Agent(lane) => lane.on_ready(cx, frame, effects),
-            Self::Document(lane) => lane.on_ready(cx, frame, effects),
-        }
-    }
-
-    pub(super) fn on_output<E: EngineAdapter<Replica = R>>(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &OutputFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        match self {
-            Self::Terminal(lane) => lane.output(cx, frame, effects),
-            Self::Agent(lane) => lane.on_output(cx, frame, effects),
-            Self::Document(lane) => lane.on_output(cx, frame, effects),
+            StreamFrame::Ready(ready) => {
+                each_lane!(self, lane => lane.on_ready(cx, ready, effects))
+            }
+            StreamFrame::Output(output) => {
+                each_lane!(self, lane => lane.on_output(cx, output, effects))
+            }
         }
     }
 

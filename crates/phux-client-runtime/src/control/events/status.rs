@@ -1,9 +1,10 @@
 //! How a session stands.
 
 /// Where the session is in its life.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     /// No connection has been opened yet.
+    #[default]
     Idle,
     /// Dialing, or waiting out the reconnect ladder.
     Connecting,

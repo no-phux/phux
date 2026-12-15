@@ -22,64 +22,56 @@ impl ScriptTransport {
     }
 }
 
-/// A scripted connection that drops with the reason sent on `closed`.
-pub(super) struct ScriptConn {
-    pub(super) closed: Option<tokio::sync::mpsc::Receiver<String>>,
-    pub(super) keepalive_error: Option<String>,
+/// Both test transports negotiate the same profile before splitting.
+pub(super) struct TestConn<R, W> {
+    reader: R,
+    writer: W,
 }
 
+pub(super) type ScriptConn = TestConn<ScriptReader, ScriptWriter>;
+
 pub(super) struct ScriptReader {
-    pub(super) closed: Option<tokio::sync::mpsc::Receiver<String>>,
+    closed: Option<tokio::sync::mpsc::Receiver<String>>,
 }
 
 pub(super) struct ScriptWriter {
-    pub(super) keepalive_error: Option<String>,
+    keepalive_error: Option<String>,
 }
 
-pub(super) struct BlockedWriteConn {
-    pub(super) inbound: tokio::sync::mpsc::Receiver<Vec<u8>>,
-    pub(super) write_started: Arc<tokio::sync::Notify>,
-    pub(super) release_write: Arc<tokio::sync::Notify>,
-    pub(super) writer_dropped: Arc<std::sync::atomic::AtomicBool>,
+struct BlockedWriteReader {
+    inbound: tokio::sync::mpsc::Receiver<Vec<u8>>,
 }
 
-pub(super) struct BlockedWriteReader {
-    pub(super) inbound: tokio::sync::mpsc::Receiver<Vec<u8>>,
-}
-
-pub(super) struct BlockedWriteWriter {
-    pub(super) write_started: Arc<tokio::sync::Notify>,
-    pub(super) release_write: Arc<tokio::sync::Notify>,
-    pub(super) dropped: Arc<std::sync::atomic::AtomicBool>,
+struct BlockedWriteWriter {
+    write_started: Arc<tokio::sync::Notify>,
+    release_write: Arc<tokio::sync::Notify>,
+    dropped: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ScriptConn {
     /// A connection that stays up for the whole test.
     pub(super) const fn open_forever() -> Self {
         Self {
-            closed: None,
-            keepalive_error: None,
+            reader: ScriptReader { closed: None },
+            writer: ScriptWriter {
+                keepalive_error: None,
+            },
         }
     }
 
     /// A connection the test can drop by sending a reason.
     pub(super) fn closable() -> (tokio::sync::mpsc::Sender<String>, Self) {
         let (tx, rx) = tokio::sync::mpsc::channel(1);
-        (
-            tx,
-            Self {
-                closed: Some(rx),
-                keepalive_error: None,
-            },
-        )
+        let mut conn = Self::open_forever();
+        conn.reader.closed = Some(rx);
+        (tx, conn)
     }
 
     /// Never closes, but its keepalive reports the link dead.
     pub(super) fn keepalive_fails(reason: &str) -> Self {
-        Self {
-            closed: None,
-            keepalive_error: Some(reason.to_owned()),
-        }
+        let mut conn = Self::open_forever();
+        conn.writer.keepalive_error = Some(reason.to_owned());
+        conn
     }
 }
 
@@ -105,55 +97,12 @@ impl LinkTransport for ScriptTransport {
     }
 }
 
-impl LinkConn for ScriptConn {
-    type Reader = ScriptReader;
-    type Writer = ScriptWriter;
+impl<R: LinkReader, W: LinkWriter + 'static> LinkConn for TestConn<R, W> {
+    type Reader = R;
+    type Writer = W;
 
     fn into_parts(self) -> (Self::Reader, Self::Writer) {
-        (
-            ScriptReader {
-                closed: self.closed,
-            },
-            ScriptWriter {
-                keepalive_error: self.keepalive_error,
-            },
-        )
-    }
-
-    fn bootstrap_limits(&self) -> Result<BootstrapLimits, String> {
-        Ok(BootstrapLimits::default())
-    }
-
-    fn bootstrap_profile(&self) -> Result<BootstrapProfile, String> {
-        Ok(BootstrapProfile::SynthesizedVtRaw)
-    }
-
-    fn server_features(&self) -> Result<phux_protocol::caps::ServerFeatureSet, String> {
-        Ok(phux_protocol::caps::ServerFeatureSet::with(&[
-            phux_protocol::caps::ServerFeature::ListDirectory,
-        ]))
-    }
-
-    fn server_features_ext2(&self) -> Result<phux_protocol::caps::ServerFeatureExt2Set, String> {
-        Ok(phux_protocol::caps::ServerFeatureExt2Set::new())
-    }
-}
-
-impl LinkConn for BlockedWriteConn {
-    type Reader = BlockedWriteReader;
-    type Writer = BlockedWriteWriter;
-
-    fn into_parts(self) -> (Self::Reader, Self::Writer) {
-        (
-            BlockedWriteReader {
-                inbound: self.inbound,
-            },
-            BlockedWriteWriter {
-                write_started: self.write_started,
-                release_write: self.release_write,
-                dropped: self.writer_dropped,
-            },
-        )
+        (self.reader, self.writer)
     }
 
     fn bootstrap_limits(&self) -> Result<BootstrapLimits, String> {
@@ -266,11 +215,15 @@ async fn blocked_session(cancel: CancellationToken) -> Blocked {
     let write_started = Arc::new(tokio::sync::Notify::new());
     let release_write = Arc::new(tokio::sync::Notify::new());
     let writer_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let conn = BlockedWriteConn {
-        inbound: inbound_rx,
-        write_started: Arc::clone(&write_started),
-        release_write: Arc::clone(&release_write),
-        writer_dropped: Arc::clone(&writer_dropped),
+    let conn = TestConn {
+        reader: BlockedWriteReader {
+            inbound: inbound_rx,
+        },
+        writer: BlockedWriteWriter {
+            write_started: Arc::clone(&write_started),
+            release_write: Arc::clone(&release_write),
+            dropped: Arc::clone(&writer_dropped),
+        },
     };
     let session = tokio::task::spawn_local(async move {
         let crate::hub::relay::RelayMailbox {

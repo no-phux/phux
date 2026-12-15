@@ -39,7 +39,7 @@ pub enum SettingSection {
     Theme,
     /// `[developer]`.
     Developer,
-    /// `[labs]`: shown only while `developer.mode` is on.
+    /// `[labs]`: available independently of `developer.mode`.
     Labs,
     /// `[voice]`.
     Voice,

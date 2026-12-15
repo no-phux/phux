@@ -30,7 +30,7 @@ pub(super) struct Upload {
     pub origin_server: Option<Vec<u8>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Connection {
     /// Monotonic within this window, even if an embedded client is reused.
     serial: u64,
@@ -141,79 +141,6 @@ pub struct Connection {
     pub(super) split_write: Option<splits::SplitWrite>,
     /// A quick-terminal move awaiting the server's receipt.
     pub(super) quick_move: Option<quick::Transfer>,
-}
-
-impl Default for Connection {
-    fn default() -> Self {
-        Self {
-            client: None,
-            serial: 0,
-            error: None,
-            status: Status::Idle,
-            topology: None,
-            server: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            action_transport: None,
-            shown: None,
-            resources: resources::Resources::default(),
-            wanted: None,
-            opening: super::shown::opening::Opening::default(),
-            view_server: None,
-            view_epoch: 0,
-            view_intents: HashMap::new(),
-            spawn_servers: HashMap::new(),
-            view_choice: 0,
-            pending_session_origin: None,
-            pending_session: None,
-            reveal: None,
-            fleet_handoff: None,
-            agent: agent_forward::AgentForward::default(),
-            forwards: local_forward::Forwards::default(),
-            epoch: 0,
-            paths: None,
-            split_picker: None,
-            origins: HashMap::new(),
-            pane_stage_origin: [0.0; 2],
-            find: None,
-            find_query: rune::TextEdit::new(""),
-            copy_mode: None,
-            changes: crate::features::changes::Changes::default(),
-            popup: popup::Popup::default(),
-            tabs: tabs::Tabs::default(),
-            reorder: reorder::Reorder::default(),
-            keep_awake: None,
-            in_view: HashSet::new(),
-            size_locked: false,
-            capture: None,
-            uploads: Vec::new(),
-            pastes: HashSet::new(),
-            preedit: None,
-            pending_spawns: Vec::new(),
-            receipts: events::Receipts::default(),
-            areas: HashMap::new(),
-            slots: Vec::new(),
-            slot_choice: Vec::new(),
-            fitted: HashMap::new(),
-            layout: None,
-            others: HashMap::new(),
-            zoomed: None,
-            divider: super::layout::divider::Divider::default(),
-            unplaced_splits: Vec::new(),
-            layout_ops: HashSet::new(),
-            pending_splits: HashMap::new(),
-            mouse_capture: None,
-            mouse_position: None,
-            split_sizes: HashMap::new(),
-            fetched: HashSet::new(),
-            gesture: 0,
-            pointer: Pointer::default(),
-            sessions_seq: 0,
-            painted: RefCell::new(None),
-            focus_told: None,
-            split_write: None,
-            quick_move: None,
-        }
-    }
 }
 
 /// A queued platform callback may only address its originating runtime

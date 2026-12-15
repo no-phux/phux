@@ -3,14 +3,15 @@
 #[cfg(test)]
 mod tests;
 use super::Desk;
+use super::switches::switch;
 
 impl Desk {
-    pub fn toggle_square_phone_corners(&mut self) {
-        self.settings.square_phone_corners = !self.settings.square_phone_corners;
-        let _ = self
-            .prefs
-            .set("square_phone_corners", &self.settings.square_phone_corners);
-    }
+    switch!(toggle_square_phone_corners, square_phone_corners);
+    switch!(toggle_pin_arrows, pin_arrows);
+    switch!(toggle_accessory_symbols, accessory_symbols);
+    switch!(toggle_accessory_navigation, accessory_navigation);
+    switch!(toggle_session_actions, session_actions);
+    switch!(toggle_session_indicators, session_indicators);
 
     /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
     pub fn set_glass(&mut self, percent: u8) {
@@ -29,38 +30,5 @@ impl Desk {
         } else {
             0.0
         }
-    }
-
-    pub fn toggle_pin_arrows(&mut self) {
-        self.settings.pin_arrows = !self.settings.pin_arrows;
-        let _ = self.prefs.set("pin_arrows", &self.settings.pin_arrows);
-    }
-
-    pub fn toggle_accessory_symbols(&mut self) {
-        self.settings.accessory_symbols = !self.settings.accessory_symbols;
-        let _ = self
-            .prefs
-            .set("accessory_symbols", &self.settings.accessory_symbols);
-    }
-
-    pub fn toggle_accessory_navigation(&mut self) {
-        self.settings.accessory_navigation = !self.settings.accessory_navigation;
-        let _ = self
-            .prefs
-            .set("accessory_navigation", &self.settings.accessory_navigation);
-    }
-
-    pub fn toggle_session_actions(&mut self) {
-        self.settings.session_actions = !self.settings.session_actions;
-        let _ = self
-            .prefs
-            .set("session_actions", &self.settings.session_actions);
-    }
-
-    pub fn toggle_session_indicators(&mut self) {
-        self.settings.session_indicators = !self.settings.session_indicators;
-        let _ = self
-            .prefs
-            .set("session_indicators", &self.settings.session_indicators);
     }
 }

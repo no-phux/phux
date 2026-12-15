@@ -18,12 +18,12 @@ use crate::ui::tokens::{Paint, Tokens};
 /// More words search finds every shortcut row by.
 const ALIASES: &str = "keyboard shortcut shortcuts keybinding keybindings key binding bindings hotkey chord rebind record";
 
-/// The commands Keyboard lists: the palette's, on a desktop.
-pub(super) fn commands(desk: &Desk) -> impl Iterator<Item = Shortcut> + '_ {
-    let listed = COMMANDS
+/// The palette commands Keyboard lists.
+pub(super) fn commands() -> impl Iterator<Item = Shortcut> {
+    COMMANDS
         .iter()
-        .filter(|c| c.listed && c.action != Shortcut::Bare);
-    listed.filter(|_| desk.phone.is_none()).map(|c| c.action)
+        .filter(|c| c.listed && c.action != Shortcut::Bare)
+        .map(|c| c.action)
 }
 
 /// What search reads in `action`'s row: its title, detail, shortcut and

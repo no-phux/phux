@@ -155,7 +155,7 @@ impl<R> TerminalState<R> {
         }
     }
 
-    pub(super) fn output<E: EngineAdapter<Replica = R>>(
+    pub(super) fn on_output<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &OutputFrame<'_>,

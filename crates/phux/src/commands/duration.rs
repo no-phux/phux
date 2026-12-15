@@ -42,20 +42,15 @@ pub(crate) const DAY_MS: u64 = 86_400_000;
 /// One hour, in milliseconds.
 pub(crate) const HOUR_MS: u64 = 3_600_000;
 
+/// A bare number is seconds, from one second through one hour.
+pub(crate) type SecondToHour = DurationArg<Secs, 1_000, HOUR_MS>;
+
 /// A `DURATION` flag value: bare numbers in `U`, within `MIN_MS..=MAX_MS`.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DurationArg<U = Secs, const MIN_MS: u64 = 0, const MAX_MS: u64 = { u64::MAX }> {
     value: std::time::Duration,
     unit: PhantomData<fn() -> U>,
 }
-
-// By hand: the unit marker is never a value, so copying needs no bound on it.
-impl<U, const MIN_MS: u64, const MAX_MS: u64> Clone for DurationArg<U, MIN_MS, MAX_MS> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<U, const MIN_MS: u64, const MAX_MS: u64> Copy for DurationArg<U, MIN_MS, MAX_MS> {}
 
 impl<U, const MIN_MS: u64, const MAX_MS: u64> DurationArg<U, MIN_MS, MAX_MS> {
     /// The value as a standard duration.
@@ -195,7 +190,9 @@ fn scaled(value: f64, unit_millis: u64) -> Option<std::time::Duration> {
     std::time::Duration::try_from_secs_f64(value * unit_millis as f64 / 1_000.0).ok()
 }
 
-impl<U, const MIN_MS: u64, const MAX_MS: u64> fmt::Display for DurationArg<U, MIN_MS, MAX_MS> {
+impl<U: Copy, const MIN_MS: u64, const MAX_MS: u64> fmt::Display
+    for DurationArg<U, MIN_MS, MAX_MS>
+{
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&human(self.millis()))
     }

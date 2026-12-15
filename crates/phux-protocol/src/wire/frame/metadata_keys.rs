@@ -69,20 +69,6 @@ pub const VIEW_SIZE_LOCK_KEY: &str = "phux.view.size-lock/v1";
 /// the tag. Pickers group sessions that share the project side.
 pub const SESSION_PROJECT_KEY: &str = "phux.session.project/v1";
 
-/// Encode a [`SESSION_PROJECT_KEY`] value: `name\0project`.
-#[must_use]
-pub fn encode_session_project(name: &str, project: &str) -> Vec<u8> {
-    encode_named_tag(name, project)
-}
-
-/// Decode a [`SESSION_PROJECT_KEY`] value into `(name, project)`.
-///
-/// `None` unless both sides are non-empty UTF-8 with no extra NULs.
-#[must_use]
-pub fn decode_session_project(value: &[u8]) -> Option<(&str, &str)> {
-    decode_named_tag(value)
-}
-
 /// Global key for the host a session is organized on.
 ///
 /// Stored, not intercepted (`docs/organization.md`). Value: `name\0host`,
@@ -90,20 +76,6 @@ pub fn decode_session_project(value: &[u8]) -> Option<(&str, &str)> {
 /// the tag. A focused satellite pane names its own host at save time; this
 /// tag is the host recorded for a pane on the attached server.
 pub const SESSION_HOST_KEY: &str = "phux.session.host/v1";
-
-/// Encode a [`SESSION_HOST_KEY`] value: `name\0host`.
-#[must_use]
-pub fn encode_session_host(name: &str, host: &str) -> Vec<u8> {
-    encode_named_tag(name, host)
-}
-
-/// Decode a [`SESSION_HOST_KEY`] value into `(name, host)`.
-///
-/// `None` unless both sides are non-empty UTF-8 with no extra NULs.
-#[must_use]
-pub fn decode_session_host(value: &[u8]) -> Option<(&str, &str)> {
-    decode_named_tag(value)
-}
 
 /// Global key for the directory a session is organized in.
 ///
@@ -114,28 +86,27 @@ pub fn decode_session_host(value: &[u8]) -> Option<(&str, &str)> {
 /// directory the process actually started in.
 pub const SESSION_DIRECTORY_KEY: &str = "phux.session.directory/v1";
 
-/// Encode a [`SESSION_DIRECTORY_KEY`] value: `name\0directory`.
-#[must_use]
-pub fn encode_session_directory(name: &str, directory: &str) -> Vec<u8> {
-    encode_named_tag(name, directory)
-}
+// Keep the key-specific names for clients using the original API.
+pub use decode_session_tag as decode_session_directory;
+pub use decode_session_tag as decode_session_host;
+pub use decode_session_tag as decode_session_project;
+pub use encode_session_tag as encode_session_directory;
+pub use encode_session_tag as encode_session_host;
+pub use encode_session_tag as encode_session_project;
 
-/// Decode a [`SESSION_DIRECTORY_KEY`] value into `(name, directory)`.
-///
-/// `None` unless both sides are non-empty UTF-8 with no extra NULs.
+/// Encode a project, host or directory tag as `name\0value`.
 #[must_use]
-pub fn decode_session_directory(value: &[u8]) -> Option<(&str, &str)> {
-    decode_named_tag(value)
-}
-
-fn encode_named_tag(name: &str, value: &str) -> Vec<u8> {
+pub fn encode_session_tag(name: &str, value: &str) -> Vec<u8> {
     let mut bytes = name.as_bytes().to_vec();
     bytes.push(0);
     bytes.extend_from_slice(value.as_bytes());
     bytes
 }
 
-fn decode_named_tag(value: &[u8]) -> Option<(&str, &str)> {
+/// Decode a session tag into `(name, value)`, rejecting empty sides,
+/// invalid UTF-8 and extra NULs.
+#[must_use]
+pub fn decode_session_tag(value: &[u8]) -> Option<(&str, &str)> {
     let text = std::str::from_utf8(value).ok()?;
     let (name, rest) = text.split_once('\0')?;
     if name.is_empty() || rest.is_empty() || rest.contains('\0') {

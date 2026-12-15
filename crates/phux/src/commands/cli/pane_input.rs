@@ -81,11 +81,7 @@ pub(crate) struct UploadArgs {
     pub(crate) extension: Option<String>,
     /// Overall deadline, from 1s to 1h. A bare number is seconds.
     #[usage(long, default = "60s", value_name = "DURATION")]
-    pub(crate) timeout: crate::commands::duration::DurationArg<
-        crate::commands::duration::Secs,
-        1_000,
-        { crate::commands::duration::HOUR_MS },
-    >,
+    pub(crate) timeout: crate::commands::duration::SecondToHour,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,

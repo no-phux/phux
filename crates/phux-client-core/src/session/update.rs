@@ -243,32 +243,39 @@ impl<E: EngineAdapter> SessionKernel<E> {
         }
     }
 
-    /// The one route from a stream frame to its resource's lane. A begin
-    /// opens (or keeps) the lane its profile names; every other frame needs
-    /// a lane already. Connection-wide rails run here, around the lane: the
-    /// closed set, the staging ceilings, and the ATTACH barrier.
+    /// Check connection-wide limits before borrowing the lane. Only a begin
+    /// can open one; a chunk carries its budget decision into the lane.
+    fn admit_frame(
+        &mut self,
+        terminal_id: &ResourceId,
+        frame: &mut StreamFrame<'_>,
+    ) -> Result<Option<LaneKind>, KernelError<E::Error>> {
+        self.ensure_open(terminal_id)?;
+        match frame {
+            StreamFrame::Begin(begin) => {
+                let kind = LaneKind::of_profile(begin.profile);
+                self.expect_kind(terminal_id, kind.resource_kind())?;
+                kind.admit_begin(self.selected_profile, begin)?;
+                Ok(Some(kind))
+            }
+            StreamFrame::Chunk(chunk) => {
+                chunk.usage_allowed = self
+                    .next_bootstrap_staging_usage(chunk.payload.len())
+                    .is_some();
+                Ok(None)
+            }
+            StreamFrame::Ready(_) | StreamFrame::Output(_) => Ok(None),
+        }
+    }
+
+    /// The one route from a stream frame to its resource's lane.
     fn stream_frame(
         &mut self,
         terminal_id: &ResourceId,
         mut frame: StreamFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        self.ensure_open(terminal_id)?;
-        let opens = match &mut frame {
-            StreamFrame::Begin(begin) => {
-                let kind = LaneKind::of_profile(begin.profile);
-                self.expect_kind(terminal_id, kind.resource_kind())?;
-                kind.admit_begin(self.selected_profile, begin)?;
-                Some(kind)
-            }
-            StreamFrame::Chunk(chunk) => {
-                chunk.usage_allowed = self
-                    .next_bootstrap_staging_usage(chunk.payload.len())
-                    .is_some();
-                None
-            }
-            StreamFrame::Ready(_) | StreamFrame::Output(_) => None,
-        };
+        let opens = self.admit_frame(terminal_id, &mut frame)?;
         // Live output reads no clock, and only a publishing frame can damage.
         let now_ms = if matches!(frame, StreamFrame::Output(_)) {
             0
@@ -295,12 +302,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
             attach_blocks,
             attach: AttachSignal::Unchanged,
         };
-        let result = match &frame {
-            StreamFrame::Begin(begin) => lane.on_begin(&mut cx, begin, effects),
-            StreamFrame::Chunk(chunk) => lane.on_chunk(&mut cx, chunk, effects),
-            StreamFrame::Ready(ready) => lane.on_ready(&mut cx, ready, effects),
-            StreamFrame::Output(output) => lane.on_output(&mut cx, output, effects),
-        };
+        let result = lane.on_frame(&mut cx, &frame, effects);
         let signal = cx.attach;
         let deadline_ms = opens.and_then(|_| lane.deadline_ms());
         self.watch_deadline(deadline_ms);

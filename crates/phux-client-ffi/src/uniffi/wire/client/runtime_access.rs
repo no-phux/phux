@@ -7,6 +7,15 @@ impl RemoteClient {
         self.client.lock().unwrap().clone()
     }
 
+    /// Drain under the control lock, then convert to wire records after releasing it.
+    pub(super) fn take_records<T, W: From<T>>(
+        &self,
+        take: impl FnOnce(&mut ControlPlane) -> Vec<T>,
+    ) -> Vec<W> {
+        self.runtime_client()
+            .map_or_default(|client| client.with_control(take).into_iter().map(W::from).collect())
+    }
+
     pub(super) fn with_terminal<T>(
         &self,
         terminal_id: &str,

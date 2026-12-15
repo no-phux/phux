@@ -76,6 +76,16 @@ pub(crate) fn satellite_open_action(
     Some(crate::attach::resolved("split-pane", args))
 }
 
+/// A changed field needs a repaint, but keep the last rows for diffing.
+fn update<T: PartialEq>(dirty: &mut bool, slot: &mut T, value: T) -> bool {
+    if *slot == value {
+        return false;
+    }
+    *slot = value;
+    *dirty = true;
+    true
+}
+
 impl SidebarPainter {
     /// A painter styled by `theme`, initially showing no windows.
     #[must_use]
@@ -114,10 +124,7 @@ impl SidebarPainter {
     /// with the reservation's edge before each paint, so the click targets
     /// snapshotted from [`Self::click_targets`] match the frame on screen.
     pub(crate) fn set_rule(&mut self, rule: SidebarRule) {
-        if self.rule != rule {
-            self.rule = rule;
-            self.dirty = true;
-        }
+        update(&mut self.dirty, &mut self.rule, rule);
     }
 
     /// Tee the separator rule into the pane grid at strip `rows` (empty
@@ -133,12 +140,7 @@ impl SidebarPainter {
     /// Replace the window list; true when it changed (callers without another
     /// paint trigger gate a repaint on it).
     pub(crate) fn set_windows(&mut self, windows: Vec<WindowInfo>) -> bool {
-        if self.windows == windows {
-            return false;
-        }
-        self.windows = windows;
-        self.dirty = true;
-        true
+        update(&mut self.dirty, &mut self.windows, windows)
     }
 
     /// Replace the agent list (every agent, in stable order); the panel
@@ -199,12 +201,7 @@ impl SidebarPainter {
     /// Replace the Sessions roster, including the current session. Same change-report
     /// contract as [`Self::set_windows`].
     pub(crate) fn set_roster(&mut self, roster: Vec<SessionRosterEntry>) -> bool {
-        if self.roster == roster {
-            return false;
-        }
-        self.roster = roster;
-        self.dirty = true;
-        true
+        update(&mut self.dirty, &mut self.roster, roster)
     }
 
     /// Declare the plugin sections the strip lays out; their rows
@@ -246,12 +243,7 @@ impl SidebarPainter {
     /// Replace the plugin sections' projected rows. Same change-report
     /// contract as [`Self::set_windows`].
     pub(crate) fn set_plugin_sections(&mut self, sections: Vec<PluginSection>) -> bool {
-        if self.plugin == sections {
-            return false;
-        }
-        self.plugin = sections;
-        self.dirty = true;
-        true
+        update(&mut self.dirty, &mut self.plugin, sections)
     }
 
     /// The counts [`row_model`] and [`hit_test`] derive the strip's shape
@@ -331,12 +323,7 @@ impl SidebarPainter {
     /// Point (or clear) the live insertion marker at window `drop_at`.
     /// Same change-report contract as [`Self::set_windows`].
     pub(crate) fn set_drop_index(&mut self, drop_at: Option<usize>) -> bool {
-        if self.drop_at == drop_at {
-            return false;
-        }
-        self.drop_at = drop_at;
-        self.dirty = true;
-        true
+        update(&mut self.dirty, &mut self.drop_at, drop_at)
     }
 
     /// Light strip row `row` (the `focus-sidebar` cursor) for the next

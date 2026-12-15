@@ -105,13 +105,7 @@ impl RemoteClient {
     }
 
     pub fn take_transcribe_receipts(&self) -> Vec<WireTranscribeReceipt> {
-        self.runtime_client().map_or_default(|client| {
-            client
-                .with_control(ControlPlane::take_transcribe_receipts)
-                .into_iter()
-                .map(Into::into)
-                .collect()
-        })
+        self.take_records(ControlPlane::take_transcribe_receipts)
     }
 
     pub fn send_mouse(

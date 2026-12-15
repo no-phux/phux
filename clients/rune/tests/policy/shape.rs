@@ -37,7 +37,7 @@ const PHONE_REFERENCES: usize = 81;
 /// through the registry in `src/features.rs`, which declares and lists them
 /// and so is not counted; what is left is state the shell still holds and
 /// its `Desk` adapters.
-const FEATURE_REFERENCES: usize = 5;
+const FEATURE_REFERENCES: usize = 4;
 
 /// `Err` with the remedy when `found` is not `ceiling`: above it the change
 /// is refused, below it the constant has to follow so the gain is kept.
