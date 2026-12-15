@@ -19,6 +19,8 @@
 
 pub mod builder;
 pub mod embedder;
+mod env;
+pub use env::EnvGuard;
 mod events;
 pub use events::{Seen, next_event};
 mod frames;

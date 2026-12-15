@@ -75,8 +75,12 @@ pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let prev = std::env::var_os("XDG_STATE_HOME");
-    // SAFETY: nextest isolates these synchronous fixtures. Callers install this
-    // guard before starting workers and drop it after those workers stop.
+    // SAFETY: `LOCK`, not test isolation, makes this sound: plain `cargo test`
+    // runs these fixtures as threads of one process, and every test that sets
+    // `XDG_STATE_HOME` holds `LOCK` through this guard. std serializes its own
+    // environment access, and the server reads this variable only through
+    // `std::env`. Callers install the guard before starting workers and drop
+    // it after they stop.
     unsafe { std::env::set_var("XDG_STATE_HOME", home) };
     StateHome { prev, _lock: lock }
 }
@@ -84,8 +88,8 @@ pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
 #[cfg(test)]
 impl Drop for StateHome {
     fn drop(&mut self) {
-        // SAFETY: callers have stopped their workers before restoring the
-        // isolated fixture's environment; this guard still holds the mutex.
+        // SAFETY: as in `hold_state_home`; this guard still holds `LOCK`, and
+        // callers have stopped their workers before dropping it.
         unsafe {
             match self.prev.take() {
                 Some(value) => std::env::set_var("XDG_STATE_HOME", value),

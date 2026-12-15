@@ -38,11 +38,9 @@ async fn await_agent_record(stream: &mut UnixStream, base: u32, parent: &Resourc
 /// child lands as a `state` record on the child's stream too.
 #[test]
 fn stream_evidence_and_reported_state_project_onto_the_parents_agent_record() {
-    // SAFETY: nextest runs each test in its own process; no thread exists yet.
-    unsafe {
-        std::env::set_var("PHUX_AGENT_STARTUP_GRACE_MS", "200");
-        std::env::set_var("PHUX_AGENT_IDENTIFY_RECHECK_MS", "200");
-    }
+    let _env = phux_server_testkit::EnvGuard::lock()
+        .set("PHUX_AGENT_STARTUP_GRACE_MS", "200")
+        .set("PHUX_AGENT_IDENTIFY_RECHECK_MS", "200");
     phux_server_testkit::run_local(async {
         let (server, mut owner) = start(|_| {}).await;
         let claude = write_fake_claude(server.tmp.path());

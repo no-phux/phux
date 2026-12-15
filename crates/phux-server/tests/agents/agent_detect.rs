@@ -38,22 +38,18 @@ const DEPARTURE_DEADLINE: Duration = Duration::from_secs(12);
 /// `DETECT_DEADLINE` would make a starved box look like a detector bug.
 const PANE_PAINT_DEADLINE: Duration = Duration::from_secs(60);
 
-/// Nextest runs each test in its own process and this runs before the server
-/// thread exists; the overrides are read once per process.
-pub(crate) fn shorten_detector_timers() {
-    // SAFETY: `set_var` is unsafe only because of concurrent environment
-    // access. Every caller runs this first, in its own nextest process,
-    // before any server or helper thread exists.
-    unsafe {
-        std::env::set_var(
+/// Shorten the detector's timers for the caller's whole test. The overrides
+/// are read once per process, so call this before any server starts.
+pub(crate) fn shorten_detector_timers() -> phux_server_testkit::EnvGuard {
+    phux_server_testkit::EnvGuard::lock()
+        .set(
             "PHUX_AGENT_STARTUP_GRACE_MS",
             TEST_STARTUP_GRACE.as_millis().to_string(),
-        );
-        std::env::set_var(
+        )
+        .set(
             "PHUX_AGENT_IDENTIFY_RECHECK_MS",
             TEST_IDENTIFY_RECHECK.as_millis().to_string(),
-        );
-    }
+        )
 }
 
 struct Pane {
@@ -198,7 +194,7 @@ fn deadline(within: Duration) -> tokio::time::Instant {
 /// Hook evidence (`REPORT_AGENT_STATE`) enters the same pipeline.
 #[test]
 fn detector_publishes_blocked_from_a_live_prompt_box() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let agent = write_fake_agent(tmp.path(), "sleep 30");
@@ -264,7 +260,7 @@ fn detector_publishes_blocked_from_a_live_prompt_box() {
 /// not an idle agent; it is not an agent.
 #[test]
 fn a_plain_shell_pane_never_gets_an_agent_record() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let mut cmd = LaunchCommand::new("/bin/sh");
@@ -300,7 +296,7 @@ fn a_plain_shell_pane_never_gets_an_agent_record() {
 /// `blocked` agent (which never emits again) vanished from the sidebar forever.
 #[test]
 fn deleting_the_record_hands_it_back_to_the_detector() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let agent = write_fake_agent(tmp.path(), "sleep 30");
@@ -325,7 +321,7 @@ fn deleting_the_record_hands_it_back_to_the_detector() {
 /// and kind, dropping `attention` — instead of reporting `working` forever.
 #[test]
 fn a_declared_state_does_not_survive_the_death_of_the_process_it_describes() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let agent = write_departing_agent(tmp.path(), "sleep 300");
@@ -350,7 +346,7 @@ fn a_declared_state_does_not_survive_the_death_of_the_process_it_describes() {
 /// pane that keeps running, after `VACANT_CONFIRMATIONS`.
 #[test]
 fn a_detector_written_record_is_retracted_when_the_agent_leaves_the_pane() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let agent = write_departing_agent(tmp.path(), "sleep 300");
@@ -373,7 +369,7 @@ fn a_detector_written_record_is_retracted_when_the_agent_leaves_the_pane() {
 /// own derived state.
 #[test]
 fn a_kind_change_never_leaves_a_stale_kind_beside_a_live_state() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let codex = write_fake_codex(tmp.path());
@@ -403,7 +399,7 @@ fn a_kind_change_never_leaves_a_stale_kind_beside_a_live_state() {
 /// ever pair `kind: claude` with a state derived from codex's screen.
 #[test]
 fn a_declared_kind_never_gains_a_state_derived_from_a_different_occupant() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let codex = write_fake_codex(tmp.path());
@@ -434,7 +430,7 @@ fn a_declared_kind_never_gains_a_state_derived_from_a_different_occupant() {
 /// nothing (edge filter), leaving `state` unset forever.
 #[test]
 fn an_identity_only_set_gets_its_state_filled_in_by_the_detector() {
-    shorten_detector_timers();
+    let _env = shorten_detector_timers();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let agent = write_fake_agent(tmp.path(), "sleep 30");

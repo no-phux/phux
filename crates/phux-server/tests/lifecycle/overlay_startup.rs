@@ -79,8 +79,8 @@ fn detect_released() -> bool {
 
 #[test]
 fn server_serves_clients_while_overlay_detection_is_still_running() {
-    // SAFETY: no other thread exists yet; nextest runs one test per process.
-    unsafe { std::env::set_var("PHUX_PROFILE", phux_config::instance::DEFAULT_PROFILE) };
+    let _env = phux_server_testkit::EnvGuard::lock()
+        .set("PHUX_PROFILE", phux_config::instance::DEFAULT_PROFILE);
 
     run_local(async {
         let _release_on_unwind = ReleaseOnDrop;

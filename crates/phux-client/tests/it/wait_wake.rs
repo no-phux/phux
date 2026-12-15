@@ -15,8 +15,8 @@ use crate::support::{STEP_DEADLINE, seeded_config};
 const TERMINAL: ResourceId = ResourceId::local(1);
 /// A poll gap no passing run can be explained by.
 const FALLBACK_POLL: Duration = Duration::from_secs(30);
-/// Loose enough for a loaded CI machine; polling alone cannot get here.
-const WAKE_BOUND: Duration = Duration::from_secs(5);
+/// Gap between sends of the output, until the wait ends.
+const RESEND: Duration = Duration::from_millis(300);
 
 #[test]
 fn a_text_wait_wakes_on_output_not_its_poll_gap() {
@@ -45,8 +45,8 @@ fn a_text_wait_wakes_on_output_not_its_poll_gap() {
             sleep(Duration::from_millis(10)).await;
         }
 
-        // The first read misses, then the loop sleeps a gap far longer than
-        // the bound: only the output event can end the wait in time.
+        // The first read misses, then the loop sleeps a gap longer than this
+        // test may run: only an output event can end the wait.
         let needle = Condition::Contains("WAKE_MARK".to_owned());
         let wait = poll_until(
             &socket,
@@ -55,21 +55,26 @@ fn a_text_wait_wakes_on_output_not_its_poll_gap() {
             Some(FALLBACK_POLL * 2),
             FALLBACK_POLL,
         );
+        // The wait subscribes to output on its own connection, and output
+        // sent before that subscription is live raises no event for it. On a
+        // loaded machine that can take longer than any fixed delay, so keep
+        // sending until the wait ends rather than sending once.
         let output = async {
-            sleep(Duration::from_millis(300)).await;
             // The echoed command line does not contain the needle; output does.
             let keys = ["printf 'WAKE_%s\\n' MARK".to_owned(), "Enter".to_owned()];
-            send_to(&socket, TERMINAL, &keys).await.expect("send keys");
-            Instant::now()
+            loop {
+                sleep(RESEND).await;
+                send_to(&socket, TERMINAL, &keys).await.expect("send keys");
+            }
         };
-        let (result, sent) = tokio::join!(timeout(FALLBACK_POLL, wait), output);
-        let result = result.expect("the wait must end").expect("wait");
+        let result = tokio::select! {
+            result = timeout(FALLBACK_POLL, wait) => result,
+            () = output => unreachable!("the sender never stops"),
+        };
+        let result = result
+            .expect("the wait must end before its poll gap")
+            .expect("wait");
         assert_eq!(result.outcome, WaitOutcome::Met);
-        let woke_after = sent.elapsed();
-        assert!(
-            woke_after < WAKE_BOUND,
-            "the wait woke {woke_after:?} after the output was sent"
-        );
 
         let _ = shutdown.send(());
         timeout(STEP_DEADLINE, server)

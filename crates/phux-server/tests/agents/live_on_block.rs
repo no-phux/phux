@@ -12,7 +12,7 @@ const LIVE_DEADLINE: Duration = Duration::from_secs(60);
 
 #[test]
 fn an_absent_phone_hears_the_counts_when_an_agent_blocks() {
-    crate::agent_detect::shorten_detector_timers();
+    let _env = crate::agent_detect::shorten_detector_timers();
     let (url, posted) = gateway();
     run_local(async move {
         let (server, _) = absent_phone(&url, "phux.live/v1/phone").await;

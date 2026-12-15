@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use phux_server_testkit::run_local;
 use tempfile::TempDir;
 
-use super::{Running, alive, catalog, dir, sh, spec, timing_lock, wait_file, wait_pid};
+use super::{Running, alive, catalog, dir, sh, spec, wait_file, wait_pid};
 
 /// The leaders exit on `SIGTERM` immediately. One grandchild handles
 /// `SIGTERM` and must be allowed to finish; another ignores it and is
@@ -13,7 +13,7 @@ use super::{Running, alive, catalog, dir, sh, spec, timing_lock, wait_file, wait
 /// deadline.
 #[test]
 fn stop_grace_covers_a_grandchild_after_the_leader_exits() {
-    let _timing = timing_lock();
+    let _timing = phux_server_testkit::EnvGuard::lock();
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let honor = dir(tmp.path(), "honor");

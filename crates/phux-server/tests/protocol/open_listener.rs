@@ -270,14 +270,11 @@ fn a_listener_admits_its_own_token_and_nothing_else() {
 fn ambient_production_env_does_not_reach_an_in_process_server() {
     let home = std::env::var_os("HOME").expect("HOME is set");
     let state = PathBuf::from(home).join(".local/state/phux/hermetic-test-never-created");
-    // SAFETY: nextest runs each test in its own process, and this runs before
-    // any server thread exists.
-    unsafe {
-        std::env::set_var("PHUX_WS_TOKENS", state.join("remote-tokens"));
-        std::env::set_var("PHUX_WS_TLS_CERT", state.join("remote-cert.pem"));
-        std::env::set_var("PHUX_WS_TLS_KEY", state.join("remote-key.pem"));
-        std::env::set_var("PHUX_QUIC_ADDR", "0.0.0.0:0");
-    }
+    let _env = phux_server_testkit::EnvGuard::lock()
+        .set("PHUX_WS_TOKENS", state.join("remote-tokens"))
+        .set("PHUX_WS_TLS_CERT", state.join("remote-cert.pem"))
+        .set("PHUX_WS_TLS_KEY", state.join("remote-key.pem"))
+        .set("PHUX_QUIC_ADDR", "0.0.0.0:0");
     with_server(|mut uds| async move {
         let a = opened(open(&mut uds, 1, ListenerTransport::Quic, None, 0).await);
         assert_eq!(
