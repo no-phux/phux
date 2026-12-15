@@ -4691,7 +4691,7 @@ Examples:
 
     $ phux lua do ./layout.lua branch=main
 
-    $ phux lua do -e 'return rex.call("session.list")' --json
+    $ phux lua do -e 'return assert(rex.call("session.list"))' --json
 
     $ phux lua do ~/.config/rex/init.lua --action dev_layout file=app.log
 ```

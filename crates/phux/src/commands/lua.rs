@@ -372,7 +372,8 @@ fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<
         .or_else(phux_lua::default_socket)
         .ok_or_else(|| "no phux server socket".to_owned())?;
     let server = phux_lua::PhuxHost::deferred(&socket).map_err(|e| e.to_string())?;
-    let block = request
+    let mut scope = Scope::new(Origin::Cli);
+    scope.block_id = request
         .block
         .clone()
         .or_else(|| {
@@ -381,25 +382,25 @@ fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<
                 .filter(|s| !s.is_empty())
         })
         .map(|b| rex_id("block", &b));
-    let session = request
+    scope.session_id = request
         .session
         .as_deref()
         .map(|s| rex_id("session", s))
-        .or_else(|| block.as_deref().and_then(|b| server.session_of_block(b)));
+        .or_else(|| {
+            scope
+                .block_id
+                .as_deref()
+                .and_then(|b| server.session_of_block(b))
+        });
     let host = Rc::new(CliHost {
         server: Rc::new(server),
         config: request.config.clone(),
         loaded: RefCell::new(None),
     });
     match work {
-        Work::Action(name) => {
-            let mut scope = Scope::new(Origin::Cli);
-            scope.session_id = session;
-            scope.block_id = block;
-            run_config_action(request, &host, &name, &scope)
-        }
-        Work::File(path) => run_script(request, &host, Some(&path), None, session, block),
-        Work::Code(code) => run_script(request, &host, None, Some(&code), session, block),
+        Work::Action(name) => run_config_action(request, &host, &name, &scope),
+        Work::File(path) => run_script(request, &host, scope, Some(&path), None),
+        Work::Code(code) => run_script(request, &host, scope, None, Some(&code)),
     }
 }
 
@@ -459,15 +460,14 @@ fn perform(
 fn run_script(
     request: &DoRequest,
     host: &Rc<CliHost>,
+    mut scope: Scope,
     path: Option<&str>,
     code: Option<&str>,
-    session: Option<String>,
-    block: Option<String>,
 ) -> Result<ScriptEnd, String> {
     let options = Options {
         args: arguments(request, None)?,
-        session_id: session,
-        block_id: block,
+        session_id: scope.session_id.take(),
+        block_id: scope.block_id.clone(),
         listen_all: request.all,
         run_for: request.run_for.filter(|d| !d.is_zero()),
         fail_fast: request.fail_fast,
@@ -491,7 +491,6 @@ fn run_script(
     let Some(action) = &request.action else {
         return Ok(end);
     };
-    let mut scope = Scope::new(Origin::Cli);
     scope.session_id = runtime.session_id();
     perform(&runtime, request, action, &scope)
 }

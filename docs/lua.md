@@ -158,11 +158,12 @@ a Lua thread of its own:
 ```sh
 phux lua do pick_file                 # an action from the file
 phux lua do tidy.lua --all            # a script; --for 10 keeps it 10 seconds
-phux lua do -e 'return rex.call("session.list")'
+phux lua do -e 'return assert(rex.call("session.list"))'
 ```
 
 Local scripts work offline: `phux lua do -e 'return 6 * 7'` prints `42`.
-Server calls and event subscriptions need a running server.
+Server calls and event subscriptions need a running server. `rex.call`
+returns `nil, error` on failure; `assert` makes the CLI report it and exit 1.
 With `--action`, the script and its action share the same `--args` input.
 If the script comes from stdin, pass the JSON inline or use `--args @FILE`.
 `phux lua do` supports `rex.on`, `rex.wait`,

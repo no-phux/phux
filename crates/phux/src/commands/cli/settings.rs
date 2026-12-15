@@ -322,7 +322,7 @@ pub(crate) enum LuaAction {
         name = "do",
         example = "phux lua do dev_layout file=app.log",
         example = "phux lua do ./layout.lua branch=main",
-        example = "phux lua do -e 'return rex.call(\"session.list\")' --json",
+        example = "phux lua do -e 'return assert(rex.call(\"session.list\"))' --json",
         example = "phux lua do ~/.config/rex/init.lua --action dev_layout file=app.log"
     )]
     Do {

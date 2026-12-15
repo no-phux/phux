@@ -33,18 +33,23 @@ fn local_scripts_work_offline_but_event_subscriptions_need_a_server() {
 }
 
 #[test]
-fn script_and_action_share_one_stdin_object() {
+fn script_and_action_share_the_target_and_one_stdin_object() {
     let home = TestHome::new();
     let input = home.scratch.join("args.json");
     std::fs::write(&input, r#"{"n":42}"#).unwrap();
     let script = r#"
         local n = rex.args.n
         rex.action{ name = "show", title = "Show", args = { n = "number", id = "string" },
-            run = function(_, args) return n + args.n .. ":" .. type(args.id) end }
+            run = function(ctx, args)
+                assert(ctx.block_id == "block:17" and ctx.block_id == rex.block_id)
+                assert(ctx.session_id == "session:work")
+                return n + args.n .. ":" .. type(args.id)
+            end }
     "#;
     let (code, out, err) = home.run_with(
         &[
-            "lua", "do", "-e", script, "--action", "show", "--args", "-", "id=7",
+            "lua", "do", "-s", "work", "-b", "@17", "-e", script, "--action", "show", "--args",
+            "-", "id=7",
         ],
         |cmd| {
             cmd.stdin(std::fs::File::open(input).unwrap());
