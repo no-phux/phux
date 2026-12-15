@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// A remote phux server declared in `config.toml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct RemoteConfigEntry {
     /// Local label `phux attach <name>` resolves (not a routable identity).
     pub name: String,
@@ -22,31 +22,19 @@ pub struct RemoteConfigEntry {
 
     /// Path to the pairing token file `phux pair` minted; the token itself
     /// never appears in `config.toml`.
-    #[serde(
-        default,
-        rename = "token-file",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_file: Option<PathBuf>,
 
     /// SHA-256 pin of the remote's TLS leaf certificate (required for a
     /// non-loopback dial).
-    #[serde(
-        default,
-        rename = "cert-fingerprint",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert_fingerprint: Option<String>,
 
     /// TLS server name (SNI) a `quic://` or `wss://` dial offers instead of
     /// the endpoint's host. Set, it names a relay route: the endpoint is
     /// the relay, the pin is the relay's, and the relay splices the dial
     /// onto the server enrolled under this route.
-    #[serde(
-        default,
-        rename = "tls-server-name",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_server_name: Option<String>,
 
     /// Session to attach on arrival; absent lets the server decide.
@@ -61,11 +49,7 @@ pub struct RemoteConfigEntry {
     /// The `phux` the host runs over ssh when it is not on a non-interactive
     /// shell's `PATH` (`--remote-phux`, or where `--install` put it), as one
     /// word of the remote command line; absent, `phux`.
-    #[serde(
-        default,
-        rename = "remote-phux",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_phux: Option<String>,
 
     /// A paired `quic://` endpoint kept beside an `ssh://` or `wss://` one,
@@ -76,20 +60,12 @@ pub struct RemoteConfigEntry {
     /// The workload client certificate chain (PEM, leaf first) this client
     /// presents to the remote over TLS, as `phux host add` enrolled it.
     /// Set together with [`Self::client_key`].
-    #[serde(
-        default,
-        rename = "client-cert",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_cert: Option<PathBuf>,
 
     /// The private key for [`Self::client_cert`]: an owner-only file whose
     /// path is recorded here and whose bytes never are.
-    #[serde(
-        default,
-        rename = "client-key",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_key: Option<PathBuf>,
 
     /// Palette id overriding the host's automatic colour
@@ -111,21 +87,13 @@ pub struct RemoteConfigEntry {
     /// Serve this machine's ssh-agent to the host's panes while attached to
     /// it; each signature is asked first (`docs/ssh.md#ssh-agent`). The host
     /// must also set `[forward] agent = true`.
-    #[serde(
-        default,
-        rename = "forward-agent",
-        skip_serializing_if = "std::ops::Not::not"
-    )]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forward_agent: bool,
 
     /// Fingerprints (`SHA256:...`, as `ssh-add -l` prints them) of the only
     /// keys the host may list or ask to sign with; absent allows every key
     /// the agent holds.
-    #[serde(
-        default,
-        rename = "forward-agent-keys",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forward_agent_keys: Option<Vec<String>>,
 }
 
