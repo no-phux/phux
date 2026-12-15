@@ -284,7 +284,7 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
                     .unwrap()
             };
             for (i, target) in targets.iter().take(2).enumerate() {
-                let caption = format!("{AGENT} @{}", i + 1);
+                let caption = format!("{AGENT} {}", i + 1);
                 let caption = lookup(&caption);
                 assert!(caption.path.starts_with(&format!("{}/", target.path)));
                 assert!(caption.rect[2] >= min * 2.0, "{caption:?}");

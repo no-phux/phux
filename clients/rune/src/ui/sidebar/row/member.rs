@@ -49,7 +49,7 @@ pub(super) fn member(member: &Member, session: &str, t: &Tokens) -> El {
         // cannot move a neighbour onto another line.
         .font(t.ty.caption)
         .color(ink.paint())
-        // A duplicate caption ends with the pane id.
+        // A duplicate caption ends with its number.
         .truncate_middle()
         .min_w(0.0)
         .shrink();
@@ -101,7 +101,8 @@ pub(super) fn member(member: &Member, session: &str, t: &Tokens) -> El {
 
 impl Member {
     /// A split tab's panes as its row's inline members, in its order. Two
-    /// with one caption add their ids. A single pane has none.
+    /// with one caption are numbered in that order, never by id. A single
+    /// pane has none.
     pub(super) fn inline(desk: &Desk, item: &Item<'_>) -> Vec<Self> {
         if item.members().len() < 2 {
             return Vec::new();
@@ -123,9 +124,12 @@ impl Member {
         for member in &members {
             *captions.entry(member.caption.clone()).or_default() += 1;
         }
+        let mut seen = HashMap::<String, usize>::new();
         for member in &mut members {
             if captions[&member.caption] > 1 {
-                member.caption = format!("{} {}", member.caption, member.id);
+                let n = seen.entry(member.caption.clone()).or_default();
+                *n += 1;
+                member.caption = format!("{} {n}", member.caption);
             }
         }
         members

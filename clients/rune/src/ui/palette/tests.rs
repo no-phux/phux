@@ -133,7 +133,7 @@ fn the_popup_prompt_explains_what_to_type_before_there_is_a_result() {
 fn only_chords_are_drawn_as_shortcut_text() {
     use crate::palette as rows;
 
-    let listed = rows::items(None, &[], &[]);
+    let listed = rows::items(None, &[], &[], |_| None);
     let chords =
         (listed.iter()).filter(|item| super::details_keys(item, &crate::keys::Keymap::default()));
     assert!(chords.count() > 10, "commands show their keys");

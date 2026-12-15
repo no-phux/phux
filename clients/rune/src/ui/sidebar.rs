@@ -530,6 +530,8 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
 #[cfg(test)]
 mod edge_tests;
 #[cfg(test)]
+mod member_tests;
+#[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
 pub(in crate::ui) mod tests;

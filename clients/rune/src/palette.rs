@@ -112,23 +112,23 @@ pub struct Hit {
 
 /// Everything the palette lists, in its empty-query order: what `shown`
 /// can put on screen (terminals, then documents), then sessions (in the
-/// stored `order`), then actions, then themes.
+/// stored `order`), then actions, then themes. Each of `shown` is placed
+/// by `place` (`tab 3`), so rows of one name read apart, else by its id.
 pub(crate) fn items(
     topology: Option<&Topology>,
     shown: &[Addressable],
     order: &[SessionKey],
+    place: impl Fn(&Addressable) -> Option<String>,
 ) -> Vec<Item> {
     let mut out: Vec<_> = shown
         .iter()
         .map(|resource| {
             let terminal = resource.kind.is_terminal();
+            let at = place(resource).unwrap_or_else(|| resource.id.to_string());
             let detail = if terminal {
-                format!("{} · {}", resource.session, resource.id)
+                format!("{} · {at}", resource.session)
             } else {
-                format!(
-                    "{} · {} · {}",
-                    resource.session, resource.id, resource.mirror
-                )
+                format!("{} · {at} · {}", resource.session, resource.mirror)
             };
             Item {
                 title: resource.label.clone(),
