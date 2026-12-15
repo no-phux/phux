@@ -29,6 +29,31 @@ phux lua keymap           # its keys, and each in phux's key syntax
 ```
 
 Every flag is in the [CLI reference](./reference/cli.md#phux-lua).
+`check`, `actions` and `keymap` exit nonzero on configuration errors.
+Use `check --json` for diagnostics; a broken file never prints a partial list.
+
+## Try the examples
+
+- [Session picker](../examples/lua/sessions.lua): copy `sessions.lua` beside
+  `init.lua`, add `require("sessions")` and run `phux config reload`. Press
+  Ctrl+Alt+S or choose **Switch session by name** in the palette. It asks
+  the server for sessions only when opened.
+- [Session count](../examples/plugins/lua-sessions/phux-plugin.toml):
+  a status widget that runs `phux lua do` every 30 seconds.
+- [Agent bell](../examples/plugins/lua-agent-bell/bell.lua): a bell from a
+  local pane in an `agent-*` session raises a native `phux notify` warning.
+  Its `exec` grant allows **any** `phux` command. Read the script first.
+
+From a checkout, try either manifest with `phux` on `PATH`:
+
+```sh
+phux plugin validate examples/plugins/lua-sessions
+phux plugin link examples/plugins/lua-sessions
+phux config reload
+```
+
+See [managing plugins](./plugins.md#managing-plugins) for startup scripts,
+versioned installs and removal.
 
 ## Set up Lua Language Server
 
@@ -136,7 +161,11 @@ phux lua do tidy.lua --all            # a script; --for 10 keeps it 10 seconds
 phux lua do -e 'return rex.call("session.list")'
 ```
 
-`phux lua do` runs a script against the server, with `rex.on`, `rex.wait`,
+Local scripts work offline: `phux lua do -e 'return 6 * 7'` prints `42`.
+Server calls and event subscriptions need a running server.
+With `--action`, the script and its action share the same `--args` input.
+If the script comes from stdin, pass the JSON inline or use `--args @FILE`.
+`phux lua do` supports `rex.on`, `rex.wait`,
 timers, and events. `terminal.process_changed` follows server updates to
 the pane's foreground process. A script run inside a pane starts in that
 pane's session. A script has no client, so client actions fail with `no_client`.
@@ -190,25 +219,12 @@ A plugin's `[[lua.scripts]]` entry in `phux-plugin.toml` is a Lua event script, 
 `rex-plugin.toml` declares one for rexd: `rex.on` handlers the server keeps
 running.
 
-```toml
-[[lua.scripts]]
-name = "notify"
-path = "lua/notify.lua"
-
-[lua.capabilities]
-exec = ["notify-send"]
-```
-
-```lua
-rex.on("terminal.bell", function(ctx)
-  rex.exec{ "notify-send", "bell in " .. ctx.block_id }
-end)
-print("listening")
-```
+Start with the [journal manifest](../examples/plugins/lua-journal/phux-plugin.toml)
+and [handlers](../examples/plugins/lua-journal/lua/journal.lua). They need no grants.
 
 - Each script is a [startup sidecar](./plugins.md#startup-sidecars) named by `name`:
   the same limits, environment, log, restarts, and `phux plugin inspect`
-  row. `phux plugin log --startup notify` prints its log.
+  row. `phux plugin log --startup journal` prints its log.
 - The server runs it with its own `phux`, as `phux lua do SCRIPT --all`
   would: it hears every session, including later ones, from the plugin's
   folder. `print` lines are stamped with the time and written at once.

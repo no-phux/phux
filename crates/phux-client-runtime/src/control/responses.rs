@@ -155,15 +155,13 @@ impl ControlPlane {
         if let Some((request_id, _)) = self.roster.topology {
             return request_id;
         }
-        let request_id = self.next_request_id();
-        self.roster.topology = Some((request_id, false));
-        self.pending.insert(request_id, Pending::RefreshTopology);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::GetState {
+        let request_id = self.queue_command(
+            Command::GetState {
                 scope: StateScope::Server,
             },
-        });
+            Pending::RefreshTopology,
+        );
+        self.roster.topology = Some((request_id, false));
         request_id
     }
 

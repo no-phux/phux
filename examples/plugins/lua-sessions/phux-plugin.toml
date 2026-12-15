@@ -1,0 +1,14 @@
+id = "com.phux.example.lua-sessions"
+name = "Session count"
+version = "0.1.0"
+min_phux_version = "0.180.2"
+rex_api = 1
+description = "Show the number of sessions on the local server."
+platforms = ["linux", "macos"]
+
+[[widgets]]
+id = "sessions"
+slot = "right"
+kind = "exec"
+interval = "30s"
+command = ["phux", "lua", "do", "-e", 'local n = #assert(rex.call("session.list")).sessions; return n .. (n == 1 and " session" or " sessions")']

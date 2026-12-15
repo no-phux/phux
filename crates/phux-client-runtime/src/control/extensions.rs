@@ -60,8 +60,6 @@ pub(super) struct Extensions {
     pending_paths: HashMap<u32, String>,
     path_answers: Vec<PathAnswer>,
     pub(super) checkout_answers: Vec<super::CheckoutResponse>,
-    /// The answer slot of each unanswered call.
-    pub(super) calls: HashMap<u32, tokio::sync::oneshot::Sender<CommandResult>>,
 }
 
 impl ControlPlane {
@@ -202,17 +200,13 @@ impl ControlPlane {
             self.push_transcribe_refusal(transfer_id, message);
             return 0;
         }
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::Transcribe(transfer_id));
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::Transcribe {
+        self.queue_command(
+            Command::Transcribe {
                 upload_id,
                 terminal_id,
             },
-        });
-        request_id
+            Pending::Transcribe(transfer_id),
+        )
     }
 
     /// Drain transcription receipts. This queue is lossless.
@@ -383,7 +377,8 @@ impl ControlPlane {
     pub(super) fn reset_extension_correlations(&mut self, message: &str) {
         self.cancel_private_uploads();
         self.reset_checkouts(message);
-        self.reset_calls();
+        self.pending
+            .retain(|_, pending| !matches!(pending, Pending::Call(_)));
         for (request_id, root) in self.extensions.pending_paths.drain() {
             self.extensions.path_answers.push(PathAnswer {
                 request_id,

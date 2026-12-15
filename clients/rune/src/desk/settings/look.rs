@@ -1,8 +1,4 @@
-//! How the chrome and the terminal's text are drawn: Settings' Density,
-//! How the chrome and the terminal's text are drawn: Settings' Density,
-//! Animation, Font and Font features rows. Each picker sets the value it
-//! chose; the `next_*` steps stay for the phone's and the tests' one-press
-//! cycles.
+//! Settings' Density, Animation, Font and Font features pickers.
 
 use phux_config_core::rune::MotionStyle;
 use phux_config_core::views::Density;
@@ -24,15 +20,6 @@ impl Desk {
         }
         self.settings.density = density;
         let _ = self.prefs.set("density", &self.settings.density);
-    }
-
-    /// The other density.
-    pub fn next_density(&mut self) {
-        let next = match self.settings.density {
-            Density::Comfortable => Density::Compact,
-            Density::Compact => Density::Comfortable,
-        };
-        self.set_density(next);
     }
 
     /// The window's density: compact when Settings or the sidebar's view
@@ -61,17 +48,12 @@ impl Desk {
         }
     }
 
-    /// Natural, Snappy or Off, as Settings' Animation row steps. The
-    /// window's tokens follow at once, so the next spring moves the new way.
-    pub fn next_motion(&mut self) {
-        if self.file_managed(self.file.motion.is_some()) {
+    /// Save only the chosen style, even when skipping over a menu item.
+    pub(crate) fn set_motion(&mut self, motion: MotionStyle) {
+        if self.settings.motion == motion || self.file_managed(self.file.motion.is_some()) {
             return;
         }
-        self.settings.motion = match self.settings.motion {
-            MotionStyle::Natural => MotionStyle::Snappy,
-            MotionStyle::Snappy => MotionStyle::Off,
-            MotionStyle::Off => MotionStyle::Natural,
-        };
+        self.settings.motion = motion;
         let _ = self.prefs.set("motion", &self.settings.motion);
     }
 
@@ -85,12 +67,15 @@ impl Desk {
 
     /// The Animation row's value.
     pub fn motion_label(&self) -> String {
-        match self.settings.motion {
+        Self::motion_title(self.settings.motion).to_owned()
+    }
+
+    pub(crate) const fn motion_title(style: MotionStyle) -> &'static str {
+        match style {
             MotionStyle::Natural => "Natural",
             MotionStyle::Snappy => "Snappy",
             MotionStyle::Off => "Off",
         }
-        .to_owned()
     }
 
     /// The terminal's font family; empty is the system's monospace. Any
@@ -102,16 +87,6 @@ impl Desk {
         family.clone_into(&mut self.settings.font_family);
         let _ = self.prefs.set("font_family", &self.settings.font_family);
         self.font.due = true;
-    }
-
-    /// Step to the next family in `grid::FONT_CHOICES`; one from prefs
-    /// that isn't listed steps to the default.
-    pub fn next_font(&mut self) {
-        let at = grid::FONT_CHOICES
-            .iter()
-            .position(|f| *f == self.settings.font_family);
-        let next = at.map_or(0, |i| (i + 1) % grid::FONT_CHOICES.len());
-        self.set_font(grid::FONT_CHOICES[next]);
     }
 
     /// One of `grid::FONT_FEATURES`, by its feature list; a list it doesn't
@@ -127,19 +102,6 @@ impl Desk {
             .set("font_features", &self.settings.font_features);
         self.generation += 1;
     }
-
-    /// The next of `grid::FONT_FEATURES`.
-    pub fn next_font_features(&mut self) {
-        if self.file_managed(self.file.font_features.is_some()) {
-            return;
-        }
-        let all = grid::FONT_FEATURES;
-        let at = all
-            .iter()
-            .position(|(_, f)| *f == self.settings.font_features);
-        let next = at.map_or(0, |i| (i + 1) % all.len());
-        self.set_font_features(all[next].1);
-    }
 }
 
 #[cfg(test)]
@@ -153,19 +115,17 @@ mod tests {
     fn a_compact_sidebar_view_keeps_the_density_row_honest() {
         let mut desk = crate::test_support::settings_window();
         assert_eq!(desk.density_label(), "Comfortable");
-        desk.next_density();
+        desk.set_density(Density::Compact);
         assert_eq!(desk.density_label(), "Compact");
-        desk.next_density();
+        desk.set_density(Density::Comfortable);
 
         desk.views.spec.density = Density::Compact;
         assert_eq!(desk.density(), Density::Compact);
         assert_eq!(desk.density_label(), "Compact (sidebar view)");
         desk.set_density(Density::Compact);
+        assert_eq!(desk.settings.density, Density::Comfortable, "unchanged");
         desk.views.spec.density = Density::Comfortable;
-        assert_eq!(desk.settings.density, Density::Comfortable, "unchanged");
-        desk.views.spec.density = Density::Compact;
-        desk.next_density();
-        assert_eq!(desk.settings.density, Density::Comfortable, "unchanged");
+        assert_eq!(desk.density(), Density::Comfortable);
         let notice = desk.notice.clone().expect("the press says why");
         assert_eq!(notice.kind, NoticeKind::Info);
         assert!(

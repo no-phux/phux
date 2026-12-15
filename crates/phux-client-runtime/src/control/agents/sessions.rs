@@ -2,7 +2,7 @@
 //! admitting delivery, and releasing streams when their parent closes.
 
 use crate::control::subscriptions::Origin;
-use phux_protocol::wire::frame::{CloseReason, Command, FrameKind};
+use phux_protocol::wire::frame::{CloseReason, Command};
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 
 use crate::control::{
@@ -207,18 +207,15 @@ impl ControlPlane {
             return Ok(());
         }
         self.subscriptions.set_ended(&resource.id, false);
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::AgentSubscription(resource.id.clone()));
         let agent_after_seq = self.agent_after_seq(&resource.id);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::attach_agent_session(
-                resource.id,
+        self.queue_command(
+            Command::attach_agent_session(
+                resource.id.clone(),
                 self.options.attach_role,
                 agent_after_seq,
             ),
-        });
+            Pending::AgentSubscription(resource.id),
+        );
         Ok(())
     }
 
@@ -261,14 +258,12 @@ impl ControlPlane {
             .follow(terminal_id)
             .is_some_and(|subscription| subscription.connection == epoch)
         {
-            let request_id = self.next_request_id();
-            self.pending.insert(request_id, Pending::AgentRelease);
-            self.queue_frame(&FrameKind::Command {
-                request_id,
-                command: Command::DetachResource {
+            self.queue_command(
+                Command::DetachResource {
                     terminal_id: terminal_id.clone(),
                 },
-            });
+                Pending::AgentRelease,
+            );
         }
         // Losing admission ends a subscription, not the actual resource.
         // Detach leaves it eligible for a later subscription in this incarnation.

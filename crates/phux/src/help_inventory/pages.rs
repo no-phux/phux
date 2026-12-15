@@ -403,3 +403,20 @@ fn overlapping_verbs_say_see_also() {
         problems.join("\n")
     );
 }
+
+/// Optional string flags should be `Option<String>`, never `default = ""`,
+/// which prints an ugly empty `(default: )` line in `--help`.
+#[test]
+fn no_page_renders_an_empty_default() {
+    let mut problems = Vec::new();
+    for (path, page) in every_page_and_topic() {
+        if page.contains("(default: )") {
+            problems.push(path);
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "empty `(default: )` in help (use Option<String> instead of default = \"\"):\n{}",
+        problems.join("\n")
+    );
+}

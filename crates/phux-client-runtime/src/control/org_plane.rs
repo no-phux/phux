@@ -10,7 +10,7 @@ use phux_client_core::org_ops::OrgJournal;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{ArrangementKey, OperationId, ResourceId};
 use phux_protocol::wire::frame::{
-    AgentEvent, Command, CommandResult, CommandValue, FrameKind, OrgFilter, Refusal,
+    AgentEvent, Command, CommandResult, CommandValue, OrgFilter, Refusal,
 };
 
 mod bulk;
@@ -133,13 +133,7 @@ impl ControlPlane {
         if let Command::GetOrganization { cursor, .. } = &command {
             self.org.seed_has_cursor = cursor.is_some();
         }
-        let request_id = self.next_request_id();
-        self.pending.insert(request_id, pending);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command,
-        });
-        request_id
+        self.queue_command(command, pending)
     }
 
     /// Read `arrangement` into the replica; the result is

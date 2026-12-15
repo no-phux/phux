@@ -159,13 +159,20 @@ fn seed_cwd_sends_only_an_explicit_cwd_to_a_remote() {
 #[test]
 fn requested_session_name_merges_the_two_spellings() {
     let merged = |positional: Option<&str>, flag: Option<&str>| {
-        requested_session_name(positional.map(str::to_owned), flag.map(str::to_owned))
+        requested_session_name(
+            positional.map(str::to_owned),
+            flag.map(str::to_owned),
+            false,
+        )
     };
     let named = |name: &str| Some(Some(name.to_owned()));
     assert_eq!(merged(Some("a"), None).ok(), named("a"));
     assert_eq!(merged(None, Some("b")).ok(), named("b"));
     assert_eq!(merged(Some("a"), Some("a")).ok(), named("a"));
-    assert!(merged(Some("a"), Some("b")).is_err());
+    assert_eq!(
+        merged(Some("a"), Some("b")),
+        Err(std::process::ExitCode::from(crate::exit_codes::EXIT_USAGE))
+    );
     assert_eq!(merged(None, None).ok(), Some(None));
 }
 

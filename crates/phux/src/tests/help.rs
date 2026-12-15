@@ -283,3 +283,28 @@ fn scrollback_count_hint_suggests_the_equals_form() {
     assert_eq!(hint("snapshot --scrollback=20 @2 @3"), None);
     assert_eq!(hint("ls --scrollback 20 @2"), None);
 }
+
+#[test]
+fn new_json_session_hint_suggests_flag_form() {
+    let hint = |line: &str| {
+        let words: Vec<String> = line.split(' ').map(str::to_owned).collect();
+        crate::parse_error::new_json_session_hint(
+            "the following required arguments were not provided:",
+            "  --session\n\nUsage: phux new [FLAGS] [NAME] [-- COMMAND]…\n",
+            &words,
+        )
+    };
+    assert_eq!(
+        hint("new --json work").as_deref(),
+        Some("with `--json`, name the session with `-s`: `phux new --json -s work`")
+    );
+    assert_eq!(
+        hint("new --json -c /tmp build").as_deref(),
+        Some("with `--json`, name the session with `-s`: `phux new --json -s build`")
+    );
+    assert_eq!(
+        hint("new --json").as_deref(),
+        Some("with `--json`, name the session with `-s`: `phux new --json -s NAME`")
+    );
+    assert_eq!(hint("ls --json work"), None);
+}

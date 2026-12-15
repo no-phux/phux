@@ -235,9 +235,14 @@ pub const fn history_request(scrollback: Option<u32>, tail: Option<u32>) -> Opti
 #[must_use]
 pub fn project(mut screen: ScreenState, unwrap: bool, tail: Option<u32>) -> ScreenState {
     if unwrap {
-        let (history, viewport) = screen.unwrapped_split();
-        screen.scrollback = history;
-        screen.lines = viewport;
+        // Most logs have no continuations. Keep their owned rows in place.
+        if screen
+            .soft_wrap
+            .as_ref()
+            .is_some_and(|wrap| !wrap.scrollback.is_empty() || !wrap.lines.is_empty())
+        {
+            (screen.scrollback, screen.lines) = screen.unwrapped_split();
+        }
         // Present-and-empty is "reported, none"; `None` would be "unknown".
         screen.soft_wrap = Some(SoftWrap::default());
     }
@@ -258,35 +263,26 @@ fn window_history(mut screen: ScreenState, want: u32) -> ScreenState {
         usize::try_from(want).unwrap_or(usize::MAX).min(ceiling)
     };
     let keep = want.saturating_sub(screen.lines.len());
-    let before = screen.scrollback.len();
-    let clipped = if keep == 0 {
-        screen.scrollback.clear();
-        before > 0
-    } else {
-        let (kept, clipped) = row_window(
-            std::mem::take(&mut screen.scrollback),
-            u32::try_from(keep).unwrap_or(u32::MAX),
-        );
-        screen.scrollback = kept;
-        clipped
-    };
+    let dropped = screen.scrollback.len().saturating_sub(keep);
+    if dropped == 0 {
+        return screen;
+    }
+    screen.scrollback.drain(..dropped);
 
     // History wrap indices are relative to the returned array: shift them.
-    let dropped = u32::try_from(before - screen.scrollback.len()).unwrap_or(u32::MAX);
-    if dropped > 0
-        && let Some(wrap) = screen.soft_wrap.as_mut()
-    {
-        wrap.scrollback = wrap
-            .scrollback
-            .iter()
-            .filter_map(|index| index.checked_sub(dropped))
-            .collect();
+    if let Some(wrap) = screen.soft_wrap.as_mut() {
+        let dropped = u32::try_from(dropped).unwrap_or(u32::MAX);
+        wrap.scrollback.retain_mut(|index| {
+            if *index < dropped {
+                return false;
+            }
+            *index -= dropped;
+            true
+        });
     }
 
-    if clipped {
-        screen.truncated = true;
-        screen.truncated_reason = Some(TRUNCATED_ROW_WINDOW.to_owned());
-    }
+    screen.truncated = true;
+    screen.truncated_reason = Some(TRUNCATED_ROW_WINDOW.to_owned());
     screen
 }
 
@@ -366,6 +362,17 @@ mod tests {
         assert_eq!(history_request(None, Some(80)), Some(80));
         assert_eq!(history_request(None, Some(0)), Some(0));
         assert_eq!(history_request(Some(5), Some(80)), Some(5));
+    }
+
+    #[test]
+    fn unwrap_and_tail_reuse_unwrapped_log_storage() {
+        let log = screen(&["old", "recent"], &["live"], &[]);
+        let history = log.scrollback.as_ptr();
+        let live = log.lines[0].as_ptr();
+        let out = project(log, true, Some(2));
+        assert_eq!(out.scrollback, ["recent"]);
+        assert_eq!(out.scrollback.as_ptr(), history);
+        assert_eq!(out.lines[0].as_ptr(), live);
     }
 
     /// `unwrap` joins wrapped rows and reports that nothing in the returned

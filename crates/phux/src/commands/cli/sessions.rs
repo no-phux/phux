@@ -149,7 +149,7 @@ pub(crate) struct KillArgs {
     #[usage(complete = crate::commands::completers::targets, group = "kill_what")]
     pub(crate) target: Option<String>,
     /// Stop the running server, ending every session it holds. The next
-    /// `phux attach`/`new` starts a fresh one.
+    /// `phux attach`/`new` starts a fresh one. Cannot combine with `--json`.
     #[usage(long, group = "kill_what")]
     pub(crate) server: bool,
 

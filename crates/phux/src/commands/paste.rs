@@ -45,8 +45,9 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
         ctx.rt.block_on(async {
             // A `#tag` reaches every pane that has it.
             let panes = resolve_targets_for_input(ctx.socket(), &selector, Verb::Paste).await?;
-            let mut events = 1;
-            for (reached, pane) in panes.iter().enumerate() {
+            let mut events = 0;
+            let mut delivered = 0;
+            for pane in &panes {
                 // One input: it either reached the pane or was refused whole.
                 let socket = ctx.socket();
                 let sent = match quiet {
@@ -81,14 +82,14 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
                             })
                     }
                 };
-                let sent = sent.map_err(|failure| {
-                    let delivered = reached + failure.delivered;
+                events = match sent.map_err(|failure| {
+                    let delivered = delivered + failure.delivered;
                     input_failure(ctx, target, "paste", delivered, &failure.error)
-                })?;
-                match sent {
-                    QuietSend::Sent(sent) => events = sent,
-                    other => return Err(not_quiet(other, pane, reached)),
-                }
+                })? {
+                    QuietSend::Sent(events) => events,
+                    other => return Err(not_quiet(other, pane, delivered)),
+                };
+                delivered += events;
             }
             Ok(report_receipt(json, &panes, events))
         })

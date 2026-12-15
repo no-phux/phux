@@ -6,7 +6,7 @@ use phux_protocol::checkout::{
     CheckoutAnswer, CheckoutArea, CheckoutRequest, MAX_CHECKOUT_REQUEST_BYTES, encoded_request_len,
 };
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
 
 use super::{ControlPlane, Pending};
 
@@ -69,14 +69,10 @@ impl ControlPlane {
         if matches!(request, CheckoutRequest::Show { .. }) && !self.checkout_v2() {
             return 0;
         }
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::Checkout(terminal_id.clone()));
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::checkout(terminal_id, request),
-        });
-        request_id
+        self.queue_command(
+            Command::checkout(terminal_id.clone(), request),
+            Pending::Checkout(terminal_id),
+        )
     }
 
     /// Drain checkout answers. No answer is dropped to make room.

@@ -70,8 +70,12 @@ pub(super) fn print_screen_box(screen: &ScreenState) {
 /// exceed the box): history rows, then the viewport. The footer is for a
 /// person; a script gets the rows alone.
 pub(super) fn print_screen_rows(screen: &ScreenState, with_footer: bool) {
-    for line in screen.rendered_rows() {
-        outln!("{line}");
+    // A newline flushes stdout even to a pipe. Batch long histories without
+    // building a second copy of the whole capture.
+    for rows in [&screen.scrollback, &screen.lines] {
+        for chunk in rows.chunks(128) {
+            outln!("{}", chunk.join("\n"));
+        }
     }
     if with_footer {
         outln!("{}", footer(screen));

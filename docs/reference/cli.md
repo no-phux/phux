@@ -1985,7 +1985,6 @@ Flags:
       --id <ID>                   Stable question id for answer correlation.
                                   Default: a fresh `ask-<pid>`, printed on
                                   success.
-                                  (default: )
       --suggest <TEXT>            Suggested answer. Repeat to preserve display
                                   order.
       --elapsed-seconds <DURATION>  How long the agent has already been waiting.
@@ -4377,7 +4376,7 @@ Arguments:
 Flags:
       --server                   Stop the running server, ending every session
                                  it holds. The next `phux attach`/`new` starts a
-                                 fresh one.
+                                 fresh one. Cannot combine with `--json`.
       --idempotency-key <HEX32>  Make the kill safe to retry: a repeat with the
                                  same key (32 hex digits) answers the first
                                  kill's result and kills nothing. Needs a server
@@ -8118,9 +8117,8 @@ Arguments:
   <PATTERN>  Pattern. A regex unless `--fixed`.
 
 Flags:
-      --prefix <PREFIX>           Directory or file inside the share. Empty
-                                  searches the top.
-                                  (default: )
+      --prefix <PREFIX>           Directory or file inside the share. Omit to
+                                  search the top.
       --fixed                     Match the pattern as text, not as a regex.
       --context <CONTEXT>         Lines to keep before and after a match.
                                   (default: 0)
@@ -8147,8 +8145,7 @@ Arguments:
   <NAME>  Share name.
 
 Flags:
-      --prefix <PREFIX>  Directory inside the share. Empty lists the top.
-                         (default: )
+      --prefix <PREFIX>  Directory inside the share. Omit to list the top.
   -h, --help             Print help
 
 Global flags:

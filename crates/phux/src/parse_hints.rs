@@ -17,19 +17,24 @@ const SHORT_NAME_CHARS: usize = 2;
 /// The marker usage-rs opens each suggestion line with.
 const TIP: &str = "tip: ";
 
-/// Verbs people bring from other multiplexers that phux spells as a flag:
-/// the word, and the hint that replaces the near-miss list.
-const ELSEWHERE: [(&str, &str); 1] = [(
-    "split",
-    "to split a pane, run `phux spawn --target PANE --split vertical` \
-     (side by side) or `--split horizontal` (stacked)",
-)];
+/// Familiar verbs that phux spells differently.
+const KEYS: &str =
+    "run `phux config keys` for terminal bindings or `phux lua keymap` for Lua bindings";
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("keys", KEYS),
+    ("keymap", KEYS),
+    (
+        "split",
+        "to split a pane, run `phux spawn --target PANE --split vertical` \
+         (side by side) or `--split horizontal` (stacked)",
+    ),
+];
 
 /// Rewrite the rendered failure's tip lines as phux hints: subcommand
 /// suggestions recomputed from the command tree, every other candidate
 /// list best match first, and `tip:` spelled `hint:`.
 pub(crate) fn rewrite_tips(rendered: &str, err: &usage::Error<'_, '_>, words: &[String]) -> String {
-    let subcommands = unrecognized_subcommand(err, words);
+    let mut subcommand = unrecognized_subcommand(err, words);
     let mut out = String::with_capacity(rendered.len());
     for line in rendered.split_inclusive('\n') {
         let body = line.trim_start();
@@ -40,22 +45,24 @@ pub(crate) fn rewrite_tips(rendered: &str, err: &usage::Error<'_, '_>, words: &[
         let indent = &line[..line.len() - body.len()];
         let newline = if line.ends_with('\n') { "\n" } else { "" };
         let tip = tip.trim_end_matches('\n');
-        let rewritten = match (similar_list(tip), &subcommands) {
-            (Some((noun, _)), Some(near)) if noun == "subcommand" => ELSEWHERE
-                .iter()
-                .find(|(word, _)| near.first() == Some(word))
-                .map_or_else(
-                    || similar_line(noun, near),
-                    |(_, hint)| Some((*hint).to_owned()),
-                ),
-            (Some((noun, mut near)), _) => {
+        let rewritten = match similar_list(tip) {
+            Some(("subcommand", _)) => subcommand.take(),
+            Some((noun, mut near)) => {
                 near.reverse();
                 similar_line(noun, &near)
             }
-            (None, _) => Some(tip.to_owned()),
+            None => Some(tip.to_owned()),
         };
         if let Some(text) = rewritten {
             out.extend([indent, "hint: ", &text, newline]);
+        }
+    }
+    if let Some(text) = subcommand {
+        let hint_block = format!("\n  hint: {text}\n");
+        if let Some(at) = out.find("\nUsage:") {
+            out.insert_str(at, &hint_block);
+        } else {
+            out.push_str(&hint_block);
         }
     }
     // A dropped suggestion leaves the blank line that opened it.
@@ -81,21 +88,56 @@ fn similar_list(tip: &str) -> Option<(&str, Vec<&str>)> {
 
 /// The hint text naming `near`, or `None` when nothing is close.
 fn similar_line(noun: &str, near: &[&str]) -> Option<String> {
+    similar_hint(noun, &format!("{noun}s"), near)
+}
+
+/// The hint text naming `near` with explicit singular/plural nouns, or
+/// `None` when nothing is close.
+pub(crate) fn command_hint(singular: &str, plural: &str, near: &[&str]) -> Option<String> {
+    if let Some((_, hint)) = ELSEWHERE
+        .iter()
+        .find(|(word, _)| near.first() == Some(word))
+    {
+        return Some((*hint).to_owned());
+    }
+    similar_hint(singular, plural, near)
+}
+
+fn similar_hint(singular: &str, plural: &str, near: &[&str]) -> Option<String> {
     let quoted: Vec<String> = near.iter().map(|word| format!("'{word}'")).collect();
     match quoted.as_slice() {
         [] => None,
-        [one] => Some(format!("a similar {noun} exists: {one}")),
-        many => Some(format!("some similar {noun}s exist: {}", many.join(", "))),
+        [one] => Some(format!("a similar {singular} exists: {one}")),
+        many => Some(format!("some similar {plural} exist: {}", many.join(", "))),
     }
 }
 
-/// For a word refused where a subcommand was expected, the visible
-/// subcommands of that command close to it, best first. `None` for any
-/// other failure.
-fn unrecognized_subcommand(
-    err: &usage::Error<'_, '_>,
-    words: &[String],
-) -> Option<Vec<&'static str>> {
+/// Closest visible top-level commands, visible aliases, and help topics to
+/// `word`, best match first.
+pub(crate) fn help_suggestions(word: &str, topics: &[&'static str]) -> Vec<&'static str> {
+    let candidates: Vec<_> = visible_commands(Cli::spec().root)
+        .chain(topics.iter().copied())
+        .chain(ELSEWHERE.iter().map(|(verb, _)| *verb))
+        .collect();
+    let mut near = nearest(word, &candidates);
+    // Never advertise an alternate spelling as a runnable command.
+    let best = near.first().copied();
+    near.retain(|name| Some(*name) == best || !ELSEWHERE.iter().any(|(verb, _)| verb == name));
+    near
+}
+
+fn visible_commands(
+    parent: &'static usage::spec::CommandMeta<'static>,
+) -> impl Iterator<Item = &'static str> {
+    parent
+        .subcommands
+        .iter()
+        .filter(|sub| !sub.hide)
+        .flat_map(|sub| std::iter::once(sub.cmd.name).chain(sub.cmd.aliases.iter().copied()))
+}
+
+/// Suggest visible siblings or, at the root, a familiar verb's equivalent.
+fn unrecognized_subcommand(err: &usage::Error<'_, '_>, words: &[String]) -> Option<String> {
     let usage::Error::UnexpectedArg { token } = err else {
         return None;
     };
@@ -105,18 +147,12 @@ fn unrecognized_subcommand(
     }
     let at = words.iter().position(|word| *word == typed)?;
     let parent = command_at(&words[..at]);
-    let elsewhere = ELSEWHERE
-        .iter()
-        .filter(|_| std::ptr::eq(parent, Cli::spec().root))
-        .map(|(word, _)| *word);
-    let names: Vec<&'static str> = parent
-        .subcommands
-        .iter()
-        .filter(|sub| !sub.hide)
-        .map(|sub| sub.cmd.name)
-        .chain(elsewhere)
-        .collect();
-    Some(nearest(&typed, &names))
+    if std::ptr::eq(parent, Cli::spec().root) {
+        command_hint("subcommand", "subcommands", &help_suggestions(&typed, &[]))
+    } else {
+        let names: Vec<_> = visible_commands(parent).collect();
+        similar_line("subcommand", &nearest(&typed, &names))
+    }
 }
 
 /// The command the typed words select, resolving aliases and passing over
@@ -282,6 +318,64 @@ mod tests {
             );
             assert!(!split.contains("'slot'"), "{split}");
         }
+        for typed in ["keys", "keymap"] {
+            assert!(render(&[typed]).contains(super::KEYS));
+            let near = super::help_suggestions(typed, &[]);
+            assert_eq!(
+                super::command_hint("command", "commands", &near).as_deref(),
+                Some(super::KEYS)
+            );
+        }
+        // Visible aliases (root and nested) are suggested best-first even
+        // when usage-rs itself emitted no `tip:` line.
+        for (argv, expected) in [
+            (&["listt"][..], "'list'"),
+            (&["snd"][..], "'send'"),
+            (&["machnie"][..], "'machine'"),
+            (&["bugg"][..], "'bug'"),
+            (&["host", "listt"][..], "'list'"),
+        ] {
+            let rendered = render(argv);
+            let hint = rendered
+                .lines()
+                .find(|line| line.trim_start().starts_with("hint:"))
+                .unwrap_or_else(|| panic!("no hint for {argv:?} in:\n{rendered}"));
+            assert!(
+                hint.contains(&format!(": {expected}")),
+                "expected {expected} first for {argv:?}, got: {hint}"
+            );
+        }
+    }
+
+    #[test]
+    fn help_suggestions_match_visible_commands_aliases_and_topics() {
+        let topics = &[
+            "all",
+            "targets",
+            "json",
+            "remote",
+            "environment",
+            "exit-codes",
+        ];
+        assert_eq!(
+            super::help_suggestions("atach", topics).first().copied(),
+            Some("attach")
+        );
+        assert_eq!(
+            super::help_suggestions("snapshott", topics)
+                .first()
+                .copied(),
+            Some("snapshot")
+        );
+        assert_eq!(
+            super::help_suggestions("exit-cod", topics).first().copied(),
+            Some("exit-codes")
+        );
+        assert_eq!(
+            super::help_suggestions("listt", topics).first().copied(),
+            Some("list")
+        );
+        assert!(super::help_suggestions("nonexistent", topics).is_empty());
     }
 
     #[test]

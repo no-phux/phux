@@ -134,8 +134,8 @@ pub fn submit_events(data: Vec<u8>, trust: PasteTrust) -> Vec<InputEvent> {
 /// [`paste_to`] and then `Enter`, as one `APPLY_INPUT`.
 ///
 /// The pane receives the text and its submission together, and no other
-/// client's input can land between them. One trailing newline in `data` is dropped, since
-/// `Enter` takes its place. With `quiet` (`(quiet, timeout)`), held as
+/// client's input can land between them. `Enter` replaces one trailing
+/// newline (LF or CRLF). With `quiet` (`(quiet, timeout)`), held as
 /// [`paste_when_quiet`]. Never split into separate writes: a server without
 /// `ACKNOWLEDGED_INPUT`, a satellite pane, or a payload over the
 /// `APPLY_INPUT` caps is refused with nothing sent.
@@ -150,7 +150,9 @@ pub async fn paste_submit(
     trust: PasteTrust,
     quiet: Option<(std::time::Duration, std::time::Duration)>,
 ) -> Result<QuietSend, SendFailure> {
-    if data.last() == Some(&b'\n') {
+    if data.ends_with(b"\r\n") {
+        data.truncate(data.len() - 2);
+    } else if data.last() == Some(&b'\n') {
         data.pop();
     }
     let events = submit_events(data, trust);

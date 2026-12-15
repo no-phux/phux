@@ -226,13 +226,3 @@ pub(super) const DISPLAY_P3: Spec = Spec {
         press: Desk::toggle_display_p3,
     },
 };
-
-/// The Font features row's value: a preset's name, or Custom for a list
-/// `[rune] font-features` sets.
-pub(super) fn font_features(desk: &Desk) -> String {
-    let chosen = desk.settings.font_features;
-    (crate::grid::FONT_FEATURES.iter())
-        .find(|(_, f)| *f == chosen)
-        .map_or("Custom", |(name, _)| name)
-        .to_owned()
-}

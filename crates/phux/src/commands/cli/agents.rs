@@ -366,8 +366,8 @@ pub(crate) struct AskArgs {
 
     /// Stable question id for answer correlation. Default: a fresh
     /// `ask-<pid>`, printed on success.
-    #[usage(long, default = "")]
-    pub(crate) id: String,
+    #[usage(long)]
+    pub(crate) id: Option<String>,
 
     /// Suggested answer. Repeat to preserve display order.
     #[usage(long = "suggest", value_name = "TEXT")]

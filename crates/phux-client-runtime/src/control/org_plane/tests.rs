@@ -2,7 +2,7 @@ use super::*;
 use crate::control::ControlOptions;
 use phux_protocol::ids::{AuthorityId, ResourceKey, ResourceKind, Revision, SessionKey};
 use phux_protocol::wire::frame::{
-    ArrangementDoc, ArrangementOwner, ArrangementValue, OrganizationPage, SessionRecord,
+    ArrangementDoc, ArrangementOwner, ArrangementValue, FrameKind, OrganizationPage, SessionRecord,
 };
 
 #[test]

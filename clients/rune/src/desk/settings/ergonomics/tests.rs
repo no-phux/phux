@@ -25,15 +25,15 @@ fn ergonomics_preferences_are_saved_and_survive_the_config_overlay() {
 }
 
 #[test]
-fn liquid_glass_cycles_saves_and_respects_managed_configuration() {
+fn liquid_glass_saves_and_respects_managed_configuration() {
     let mut desk = crate::test_support::window();
     for expected in [40, 70, 100, 0] {
-        desk.next_glass();
+        desk.set_glass(expected);
         assert_eq!(desk.settings.glass, expected);
         assert_eq!(Settings::load(&desk.prefs).glass, expected);
     }
     desk.file.glass = Some(40);
-    desk.next_glass();
+    desk.set_glass(40);
     assert_eq!(
         desk.settings.glass, 0,
         "a file-managed choice cannot be overwritten"

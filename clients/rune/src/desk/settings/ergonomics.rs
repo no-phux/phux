@@ -31,17 +31,6 @@ impl Desk {
         }
     }
 
-    /// The desktop's existing native material, without a hidden onboarding step.
-    pub fn next_glass(&mut self) {
-        let next = match self.settings.glass {
-            0 => 40,
-            1..=40 => 70,
-            41..=70 => 100,
-            _ => 0,
-        };
-        self.set_glass(next);
-    }
-
     pub fn toggle_pin_arrows(&mut self) {
         self.settings.pin_arrows = !self.settings.pin_arrows;
         let _ = self.prefs.set("pin_arrows", &self.settings.pin_arrows);

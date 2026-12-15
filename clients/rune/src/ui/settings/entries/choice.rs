@@ -4,6 +4,7 @@
 //! does; where there is none (Linux, the phone) the kit's menu opens at the
 //! row instead. Before this each press stepped to the next value.
 
+use phux_config_core::rune::MotionStyle;
 use phux_config_core::views::Density;
 use rune::{El, HasPopup, PopupMenu, Tx};
 use rune_kit::{Menu, MenuItem};
@@ -176,11 +177,10 @@ pub(super) const FONT: Spec = Spec {
 
 /// The preset the font features in use are, for the picker's check; a
 /// list `[rune] font-features` sets is none of them.
-fn feature_name(desk: &Desk) -> String {
+fn feature_name(desk: &Desk) -> Option<&'static str> {
     (grid::FONT_FEATURES.iter())
         .find(|(_, f)| *f == desk.settings.font_features)
-        .map_or("", |(name, _)| name)
-        .to_owned()
+        .map(|(name, _)| *name)
 }
 
 pub(super) const FONT_FEATURES: Spec = Spec {
@@ -192,13 +192,13 @@ pub(super) const FONT_FEATURES: Spec = Spec {
     managed: |d| d.file.font_features.is_some(),
     row: super::Row::Choice(Choice {
         key: "settings-font-features",
-        value: super::terminal::font_features,
+        value: |d| feature_name(d).unwrap_or("Custom").to_owned(),
         options: |_| {
             (grid::FONT_FEATURES.iter())
                 .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
                 .collect()
         },
-        current: feature_name,
+        current: |d| feature_name(d).unwrap_or_default().to_owned(),
         pick: |d, id| {
             let features = grid::FONT_FEATURES.iter().find(|(name, _)| *name == id);
             d.set_font_features(features.map_or("", |(_, f)| f));
@@ -235,25 +235,22 @@ pub(super) const GLASS_CHOICE: Choice = Choice {
 
 /// Animation's styles, in the order the menu lists them; each id is the
 /// title the row shows.
-const MOTIONS: [&str; 3] = ["Natural", "Snappy", "Off"];
+const MOTIONS: [MotionStyle; 3] = [MotionStyle::Natural, MotionStyle::Snappy, MotionStyle::Off];
 
 pub(super) const MOTION_CHOICE: Choice = Choice {
     key: "settings-motion",
     value: Desk::motion_label,
     options: |_| {
-        (MOTIONS.iter())
-            .map(|m| ((*m).to_owned(), (*m).to_owned()))
+        MOTIONS
+            .into_iter()
+            .map(Desk::motion_title)
+            .map(|name| (name.to_owned(), name.to_owned()))
             .collect()
     },
     current: Desk::motion_label,
-    // The desk steps the styles in this order and saves each; a pick
-    // steps to it. A style the config file sets stays put.
     pick: |d, id| {
-        for _ in MOTIONS {
-            if d.motion_label() == id {
-                return;
-            }
-            d.next_motion();
+        if let Some(style) = MOTIONS.into_iter().find(|s| Desk::motion_title(*s) == id) {
+            d.set_motion(style);
         }
     },
 };

@@ -238,7 +238,12 @@ fn print_human(prefix: &str, prefix_source: &str, rows: &[Row], filter: Option<&
     outln!();
     if rows.is_empty() {
         match filter {
-            Some(action) => outln!("no key is bound to {action}"),
+            Some(action) => match phux_config::vocab::suggest_action(action) {
+                Some(name) if name != action => {
+                    outln!("unknown action {action}; try `phux config keys {name}`");
+                }
+                _ => outln!("no key is bound to {action}"),
+            },
             None => outln!("no key bindings"),
         }
         return;

@@ -241,9 +241,6 @@ impl ControlPlane {
     }
 
     fn queue_terminal_attach(&mut self, terminal_id: &ResourceId) -> u32 {
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::AttachTerminal(terminal_id.clone()));
         let kind = self.resource_kind_of(terminal_id);
         let policy = KindPolicy::of(kind);
         self.subscriptions
@@ -252,14 +249,10 @@ impl ControlPlane {
             .resumes_from_cursor
             .then(|| self.agent_after_seq(terminal_id))
             .flatten();
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: policy.attach_command(
-                terminal_id.clone(),
-                self.options.attach_role,
-                after_seq,
-            ),
-        });
+        let request_id = self.queue_command(
+            policy.attach_command(terminal_id.clone(), self.options.attach_role, after_seq),
+            Pending::AttachTerminal(terminal_id.clone()),
+        );
         self.follow_viewport(terminal_id);
         request_id
     }
@@ -293,24 +286,18 @@ impl ControlPlane {
         self.prefetched.remove(terminal_id);
         self.terminal_roles.remove(terminal_id);
         self.geometry_bootstrapped.remove(terminal_id);
-        let request_id = self.next_request_id();
         let was_attached = self
             .subscriptions
             .remove(terminal_id, Origin::AttachResource);
-        self.pending.insert(
-            request_id,
+        self.queue_command(
+            Command::DetachResource {
+                terminal_id: terminal_id.clone(),
+            },
             Pending::DetachTerminal {
                 terminal_id: terminal_id.clone(),
                 was_attached,
             },
-        );
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::DetachResource {
-                terminal_id: terminal_id.clone(),
-            },
-        });
-        request_id
+        )
     }
 
     /// Attach a stalled document again for a fresh cut: only that resource
@@ -336,17 +323,13 @@ impl ControlPlane {
     /// is [`Event::TerminalKilled`], and the close itself arrives as
     /// [`Event::TerminalClosed`].
     pub fn kill_terminal(&mut self, terminal_id: &ResourceId) -> u32 {
-        let request_id = self.next_request_id();
-        self.pending
-            .insert(request_id, Pending::Kill(terminal_id.clone()));
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::KillResource {
+        self.queue_command(
+            Command::KillResource {
                 terminal_id: terminal_id.clone(),
                 operation_id: None,
             },
-        });
-        request_id
+            Pending::Kill(terminal_id.clone()),
+        )
     }
 
     /// Request each terminal's graceful termination on an organization peer.
@@ -364,13 +347,7 @@ impl ControlPlane {
         if !self.server.as_ref()?.has(ServerFeature::CloseTabResources) {
             return None;
         }
-        let request_id = self.next_request_id();
-        self.pending.insert(request_id, Pending::Close);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::CloseTabResources { ids },
-        });
-        Some(request_id)
+        Some(self.queue_command(Command::CloseTabResources { ids }, Pending::Close))
     }
 
     /// Re-read the session graph on the live socket (`GET_STATE`); the
@@ -419,8 +396,12 @@ impl ControlPlane {
     /// Extension point: send any `COMMAND` and receive its reply as
     /// [`Event::CommandResult`].
     pub fn send_command(&mut self, command: Command) -> u32 {
+        self.queue_command(command, Pending::Extension)
+    }
+
+    pub(super) fn queue_command(&mut self, command: Command, pending: Pending) -> u32 {
         let request_id = self.next_request_id();
-        self.pending.insert(request_id, Pending::Extension);
+        self.pending.insert(request_id, pending);
         self.queue_frame(&FrameKind::Command {
             request_id,
             command,

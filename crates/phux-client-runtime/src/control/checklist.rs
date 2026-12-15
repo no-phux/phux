@@ -3,10 +3,10 @@
 //! host-service calls' pending map, which a disconnect resolves as
 //! [`ChecklistError::Disconnected`].
 
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
 use tokio::sync::oneshot;
 
-use super::{ControlPlane, Pending};
+use super::ControlPlane;
 
 /// Why a `HOST_CHECKLIST` has no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -60,14 +60,7 @@ impl ControlPlane {
         if !self.method_advertised("HOST_CHECKLIST") {
             return Err(ChecklistError::Unsupported);
         }
-        let request_id = self.next_request_id();
-        let (answer_tx, answer) = oneshot::channel();
-        self.pending.insert(request_id, Pending::Call);
-        self.extensions.calls.insert(request_id, answer_tx);
-        self.queue_frame(&FrameKind::Command {
-            request_id,
-            command: Command::HostChecklist,
-        });
+        let answer = self.queue_call(Command::HostChecklist);
         Ok(async move { decode(answer.await) })
     }
 }
