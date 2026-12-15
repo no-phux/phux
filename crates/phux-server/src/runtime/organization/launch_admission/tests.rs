@@ -1,23 +1,37 @@
 use super::*;
+use crate::runtime::commands::CommandContext;
 use crate::runtime::test_support::local;
 use crate::state::SharedState;
+use phux_protocol::native_agent::relaunch::RelaunchApproval;
 use phux_protocol::policy::{PeerIdentity, TransportType};
+use phux_protocol::wire::frame::CommandResult;
 
+mod env_digest;
 mod plan;
 mod program_env;
 mod shells;
 
-/// The proposal binds the server's whole inherited environment, and a
-/// document past the bounded approval payload is refused (a `nix develop`
-/// or direnv shell alone exceeds it). These authorization tests must not
-/// depend on the developer's shell, so each starts from an empty inherited
-/// environment; the budget refusal is covered on its own below. The process
-/// environment is shared with every concurrent test, so it is never touched.
+/// The proposal binds a canonical digest of the server's inherited environment
+/// alongside the explicit recipe and resolved overrides. These authorization
+/// tests must not depend on the developer's shell, so each starts from an empty
+/// inherited environment; large inherited environments and oversized explicit
+/// recipes are covered on their own below. The process environment is shared
+/// with every concurrent test, so it is never touched.
 fn hermetic_environment() {
     phux_terminal_api::launch::inherit_on_this_thread(Vec::new());
 }
 
 fn setup() -> (CommandContext, ResourceKey, Revision) {
+    setup_with_launch(phux_core::TerminalLaunch {
+        argv: vec!["archived-untrusted-binary".into(), "--exact".into()],
+        cwd: Some("/".into()),
+        env: vec![("EXECUTABLE_INPUT".into(), "exact".into())],
+        resume: phux_core::ResumeToken::new("saved-app", "resume-123"),
+        ..Default::default()
+    })
+}
+
+fn setup_with_launch(launch: phux_core::TerminalLaunch) -> (CommandContext, ResourceKey, Revision) {
     hermetic_environment();
     let state = SharedState::new();
     let (client, resource, revision) = state.with_mut(|s| {
@@ -37,13 +51,7 @@ fn setup() -> (CommandContext, ResourceKey, Revision) {
                     name: "archived",
                     lifetime: phux_core::SessionLifetime::Persistent,
                 },
-                phux_core::TerminalLaunch {
-                    argv: vec!["archived-untrusted-binary".into(), "--exact".into()],
-                    cwd: Some("/".into()),
-                    env: vec![("EXECUTABLE_INPUT".into(), "exact".into())],
-                    resume: phux_core::ResumeToken::new("saved-app", "resume-123"),
-                    ..Default::default()
-                },
+                launch,
                 phux_core::ExitPolicy::Retain,
                 &phux_core::Actor::owner(),
             )
@@ -414,12 +422,13 @@ fn an_agent_principal_cannot_approve_even_when_it_arrives_on_an_owner_socket() {
 
 #[test]
 fn a_proposal_past_the_approval_payload_is_refused_and_never_held() {
-    let (ctx, resource, revision) = setup();
-    let inherited = "x".repeat(phux_protocol::native_agent::MAX_NATIVE_PAYLOAD_BYTES);
-    phux_terminal_api::launch::inherit_on_this_thread(vec![(
-        "PHUX_TEST_LARGE_INHERITED".into(),
-        inherited.into(),
-    )]);
+    let oversized = "x".repeat(phux_protocol::native_agent::MAX_NATIVE_PAYLOAD_BYTES);
+    let (ctx, resource, revision) = setup_with_launch(phux_core::TerminalLaunch {
+        argv: vec!["archived-untrusted-binary".into(), "--exact".into()],
+        cwd: Some("/".into()),
+        env: vec![("PHUX_TEST_LARGE_EXPLICIT".into(), oversized)],
+        ..Default::default()
+    });
     let result = prepare(&ctx, operation(61), resource, revision);
     assert!(
         matches!(
