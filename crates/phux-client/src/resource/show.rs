@@ -218,8 +218,16 @@ pub async fn terminal_process(
 /// The `process` object of a `GET_TERMINAL_STATE` document, or `None` when
 /// it is absent (an older server) or unreadable.
 fn parse_process(json: &str) -> Option<TerminalProcessState> {
-    let document: Value = serde_json::from_str(json).ok()?;
-    serde_json::from_value(document.get("process")?.clone()).ok()
+    // Skip the per-cell grid instead of allocating it for every pane in `ls --process`.
+    #[derive(serde::Deserialize)]
+    struct Facet {
+        process: TerminalProcessState,
+    }
+    // Serde also accepts structs encoded as arrays; the wire document is an object.
+    if !json.trim_start().starts_with('{') {
+        return None;
+    }
+    Some(serde_json::from_str::<Facet>(json).ok()?.process)
 }
 
 async fn read_tags(
@@ -310,6 +318,17 @@ mod tests {
     use crate::agent_meta::RESOURCE_AGENT_KEY;
     use crate::testkit::{ScriptSpec, serve_one};
 
+    #[test]
+    fn process_requires_an_object_and_a_complete_document() {
+        for invalid in [
+            r#"[{"cwd":"/wrong"}]"#,
+            r#"{"process":{},"cells":["#,
+            r#"{"process":null}"#,
+        ] {
+            assert!(parse_process(invalid).is_none());
+        }
+    }
+
     fn fixture() -> SessionSnapshot {
         let session = SessionId::new(1);
         let window = WindowId::new(2);
@@ -346,6 +365,7 @@ mod tests {
             .state(fixture())
             .terminal_state(&json!({
                 "schema_version": 1,
+                "cells": [{"row": 0, "col": 0, "text": "λ", "width": 2, "selected": false}],
                 "process": {
                     "child": { "pid": 42, "start_ms": 7 },
                     "foreground": null,
