@@ -118,6 +118,66 @@ fn sink_spawn_argv(
     .collect()
 }
 
+fn write_config(config: &Path, base_url: &str) -> Result<()> {
+    fs::create_dir_all(config)?;
+    fs::write(
+        config.join("opencode.json"),
+        serde_json::to_vec_pretty(&json!({
+            "model": {"providerID": PROVIDER, "model": MODEL},
+            "agents": {"title": {"model": {"providerID": PROVIDER, "model": MODEL}}},
+            "disabled_providers": ["opencode"],
+            "providers": {PROVIDER: {
+                "name": "Local Stub",
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": base_url, "apiKey": "local-test-stub-only"},
+                "models": {MODEL: {"name": "Stub Echo"}},
+            }},
+        }))?,
+    )?;
+    Ok(())
+}
+
+fn spawn_service(bin: &Path, env: &Env, work: &Path, log: &Path) -> Result<Service> {
+    let service_log = fs::File::create(log)?;
+    let mut service = Command::new(bin);
+    service
+        .args(["serve", "--service"])
+        .env_clear()
+        .envs(env)
+        .current_dir(work)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(service_log.try_clone()?))
+        .stderr(Stdio::from(service_log));
+    Ok(Service::new(
+        service.spawn().context("start owned OpenCode service")?,
+    ))
+}
+
+fn service_url(service: &mut Service, marker: &Path, service_pid: u32) -> Result<String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !marker.is_file() {
+        ensure!(
+            !service.exited()?,
+            "OpenCode service exited before writing service.json"
+        );
+        ensure!(
+            Instant::now() < deadline,
+            "OpenCode service never wrote service.json"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    let marker: Value = serde_json::from_slice(&fs::read(marker)?)?;
+    ensure!(
+        marker["pid"].as_u64() == Some(u64::from(service_pid)),
+        "OpenCode service marker names a different PID"
+    );
+    let url = marker["url"]
+        .as_str()
+        .filter(|url| url.starts_with("http://127.0.0.1:"))
+        .context("OpenCode service is not loopback")?;
+    Ok(url.to_owned())
+}
+
 impl Lane {
     /// Start the explicit `OpenCode` service and its deterministic loopback
     /// model. The phux server follows, using the same isolated environment.
@@ -129,21 +189,7 @@ impl Lane {
         let env = environment(&self.scratch, &bin)?;
         let stub = Stub::start()?;
         let config = self.scratch.join("config/opencode");
-        fs::create_dir_all(&config)?;
-        fs::write(
-            config.join("opencode.json"),
-            serde_json::to_vec_pretty(&json!({
-                "model": {"providerID": PROVIDER, "model": MODEL},
-                "small_model": {"providerID": PROVIDER, "model": MODEL},
-                "disabled_providers": ["opencode"],
-                "providers": {PROVIDER: {
-                    "name": "Local Stub",
-                    "package": "@opencode/ai/providers/openai-compatible",
-                    "settings": {"baseURL": stub.base_url.clone(), "apiKey": "local-test-stub-only"},
-                    "models": {MODEL: {"name": "Stub Echo"}},
-                }},
-            }))?,
-        )?;
+        write_config(&config, &stub.base_url)?;
         let port = free_port()?;
         let work = self.scratch.join("work");
         run_in(
@@ -159,41 +205,10 @@ impl Lane {
             &work,
             30,
         )?;
-        let service_log = fs::File::create(self.out.join("opencode-service.log"))?;
-        let mut service = Command::new(&bin);
-        service
-            .args(["serve", "--service"])
-            .env_clear()
-            .envs(&env)
-            .current_dir(&work)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(service_log.try_clone()?))
-            .stderr(Stdio::from(service_log));
-        let mut service = Service::new(service.spawn().context("start owned OpenCode service")?);
+        let mut service = spawn_service(&bin, &env, &work, &self.out.join("opencode-service.log"))?;
         let service_pid = service.pid().context("OpenCode service has no child PID")?;
         let service_json = self.scratch.join("state/opencode/service.json");
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !service_json.is_file() {
-            ensure!(
-                !service.exited()?,
-                "OpenCode service exited before writing service.json"
-            );
-            ensure!(
-                Instant::now() < deadline,
-                "OpenCode service never wrote service.json"
-            );
-            thread::sleep(Duration::from_millis(100));
-        }
-        let marker: Value = serde_json::from_slice(&fs::read(&service_json)?)?;
-        ensure!(
-            marker["pid"].as_u64() == Some(u64::from(service_pid)),
-            "OpenCode service marker names a different PID"
-        );
-        let service_url = marker["url"]
-            .as_str()
-            .filter(|url| url.starts_with("http://127.0.0.1:"))
-            .context("OpenCode service is not loopback")?
-            .to_owned();
+        let service_url = service_url(&mut service, &service_json, service_pid)?;
         self.journey = Some(Fixture {
             env,
             service_url,
@@ -381,6 +396,30 @@ impl Lane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fixture_pins_primary_and_title_models_to_the_local_stub() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let config = root.path().join("config");
+        let base_url = "http://127.0.0.1:12345/v1";
+        write_config(&config, base_url)?;
+        let value: Value = serde_json::from_slice(&fs::read(config.join("opencode.json"))?)?;
+        let model = json!({"providerID": PROVIDER, "model": MODEL});
+        assert_eq!(value["model"], model);
+        assert_eq!(value["agents"]["title"]["model"], model);
+        assert!(value.get("small_model").is_none());
+        assert_eq!(value["disabled_providers"], json!(["opencode"]));
+        assert_eq!(
+            value["providers"],
+            json!({PROVIDER: {
+                "name": "Local Stub",
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": base_url, "apiKey": "local-test-stub-only"},
+                "models": {MODEL: {"name": "Stub Echo"}},
+            }})
+        );
+        Ok(())
+    }
 
     #[test]
     fn the_service_uses_only_the_lane_config_not_ancestor_projects() {
