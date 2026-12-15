@@ -108,6 +108,16 @@ pub(super) fn options(
     Ok(out)
 }
 
+fn timeout(value: &LuaValue) -> mlua::Result<Duration> {
+    match value {
+        LuaValue::Integer(n) if *n > 0 => Ok(Duration::from_secs(n.unsigned_abs())),
+        LuaValue::Number(n) if *n > 0.0 => crate::api::seconds(*n),
+        other => Err(mlua::Error::runtime(format!(
+            "timeout must be more than zero, got {other:?}"
+        ))),
+    }
+}
+
 fn apply_option(
     key: &str,
     value: LuaValue,
@@ -155,17 +165,7 @@ fn apply_option(
                 other.type_name()
             )));
         }
-        ("timeout", LuaValue::Integer(n)) if n > 0 => {
-            out.timeout = Some(Duration::from_secs(n.unsigned_abs()));
-        }
-        ("timeout", LuaValue::Number(n)) if n > 0.0 => {
-            out.timeout = Some(Duration::from_secs_f64(n));
-        }
-        ("timeout", other) => {
-            return Err(mlua::Error::runtime(format!(
-                "timeout must be more than zero, got {other:?}"
-            )));
-        }
+        ("timeout", value) => out.timeout = Some(timeout(&value)?),
         ("stdout" | "stderr", value) => {
             let spec = match value {
                 LuaValue::Boolean(false) => SinkSpec::Discard,

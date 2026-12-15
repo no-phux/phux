@@ -353,6 +353,21 @@ fn scripts_return_values_and_stop() {
 }
 
 #[test]
+fn invalid_durations_are_catchable_lua_errors() {
+    let (end, _) = script(
+        r"
+assert(not pcall(rex.sleep, math.huge))
+assert(not pcall(rex.after, 1e100, print))
+assert(not pcall(rex.every, 1e-30, print))
+local result, message = rex.exec({'true'}, {timeout = math.huge})
+assert(result == nil and message:find('invalid duration'))
+return 'caught'
+",
+    );
+    assert_eq!(end.result, json!("caught"), "{:?}", end.error);
+}
+
+#[test]
 fn script_timers_run_until_stopped() {
     let (end, _) = script(
         r"

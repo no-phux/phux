@@ -220,7 +220,7 @@ impl UserData for Handle {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("wait", |lua, this, seconds: Option<f64>| {
-            let limit = seconds.map(Duration::from_secs_f64);
+            let limit = seconds.map(crate::api::seconds).transpose()?;
             match this.proc.wait(lua, &this.state, limit) {
                 Some(status) => Ok((LuaValue::Table(this.proc.result(lua, status)?), None)),
                 None => Ok((LuaValue::Nil, Some("timeout"))),

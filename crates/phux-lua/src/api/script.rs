@@ -25,6 +25,19 @@ pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result
     )?;
     rex.set("session_id", state.options.session_id.as_deref())?;
     rex.set("block_id", state.options.block_id.as_deref())?;
+    install_events(lua, rex, state)?;
+    let st = Rc::clone(state);
+    rex.set(
+        "stop",
+        lua.create_function(move |_, code: LuaValue| -> mlua::Result<()> {
+            st.stop.set(Some(stop_code(&code)?));
+            Err(mlua::Error::runtime(STOP))
+        })?,
+    )?;
+    install_timers(lua, rex, state)
+}
+
+fn install_events(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result<()> {
     let st = Rc::clone(state);
     rex.set(
         "on",
@@ -36,36 +49,24 @@ pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result
     rex.set(
         "wait",
         lua.create_function(move |lua, args: MultiValue| wait(lua, &st, args))?,
-    )?;
-    rex.set(
-        "sleep",
-        lua.create_function(|_, seconds: f64| {
-            if seconds > 0.0 {
-                std::thread::sleep(Duration::from_secs_f64(seconds));
-            }
-            Ok(())
-        })?,
-    )?;
-    let st = Rc::clone(state);
-    rex.set(
-        "stop",
-        lua.create_function(move |_, code: LuaValue| -> mlua::Result<()> {
-            let code = match code {
-                LuaValue::Nil => 0,
-                LuaValue::Integer(n) => i32::try_from(n).unwrap_or(1),
-                #[allow(clippy::cast_possible_truncation)]
-                LuaValue::Number(n) if n.fract() == 0.0 => n as i32,
-                other => {
-                    return Err(mlua::Error::runtime(format!(
-                        "rex.stop: code must be an integer, got {}",
-                        other.type_name()
-                    )));
-                }
-            };
-            st.stop.set(Some(code));
-            Err(mlua::Error::runtime(STOP))
-        })?,
-    )?;
+    )
+}
+
+fn stop_code(code: &LuaValue) -> mlua::Result<i32> {
+    match code {
+        LuaValue::Nil => Ok(0),
+        LuaValue::Integer(n) => Ok(i32::try_from(*n).unwrap_or(1)),
+        #[allow(clippy::cast_possible_truncation)]
+        LuaValue::Number(n) if n.fract() == 0.0 => Ok(*n as i32),
+        other => Err(mlua::Error::runtime(format!(
+            "rex.stop: code must be an integer, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn install_timers(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result<()> {
+    rex.set("sleep", lua.create_function(sleep)?)?;
     for (name, repeat) in [("after", false), ("every", true)] {
         let st = Rc::clone(state);
         rex.set(
@@ -76,6 +77,19 @@ pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result
         )?;
     }
     Ok(())
+}
+
+fn sleep(_: &Lua, seconds: f64) -> mlua::Result<()> {
+    if seconds > 0.0 {
+        std::thread::sleep(super::seconds(seconds)?);
+    }
+    Ok(())
+}
+
+fn deadline(duration: Duration) -> mlua::Result<Instant> {
+    Instant::now()
+        .checked_add(duration)
+        .ok_or_else(|| mlua::Error::runtime("duration exceeds the clock range"))
 }
 
 fn start_listening(state: &State) -> mlua::Result<()> {
@@ -130,7 +144,7 @@ fn event_values(lua: &Lua, event: &HostEvent) -> mlua::Result<(LuaValue, Table)>
     Ok((ev, super::ctx_table(lua, &scope)?))
 }
 
-fn wait_args(args: MultiValue) -> mlua::Result<(String, LuaValue, Option<f64>)> {
+fn wait_args(args: MultiValue) -> mlua::Result<(String, LuaValue, Option<Duration>)> {
     let mut args = args.into_iter();
     let name = match args.next() {
         Some(LuaValue::String(s)) => s.to_string_lossy(),
@@ -142,16 +156,13 @@ fn wait_args(args: MultiValue) -> mlua::Result<(String, LuaValue, Option<f64>)> 
         }
     };
     let (filter, timeout) = match (args.next(), args.next()) {
-        (Some(LuaValue::Number(t)), None) => (LuaValue::Nil, Some(t)),
-        (Some(LuaValue::Integer(t)), None) =>
-        {
-            #[allow(clippy::cast_precision_loss)]
-            (LuaValue::Nil, Some(t as f64))
-        }
-        (filter, timeout) => (
-            filter.unwrap_or(LuaValue::Nil),
-            timeout.and_then(|t| t.as_f64()),
-        ),
+        (Some(t @ (LuaValue::Number(_) | LuaValue::Integer(_))), None) => (LuaValue::Nil, Some(t)),
+        (filter, timeout) => (filter.unwrap_or(LuaValue::Nil), timeout),
+    };
+    let timeout = match timeout {
+        Some(LuaValue::Integer(n)) => Some(Duration::from_secs(n.max(0).unsigned_abs())),
+        Some(LuaValue::Number(n)) => Some(super::seconds(n.max(0.0))?),
+        _ => None,
     };
     if !matches!(
         filter,
@@ -168,7 +179,7 @@ fn wait_args(args: MultiValue) -> mlua::Result<(String, LuaValue, Option<f64>)> 
 fn wait(lua: &Lua, state: &State, args: MultiValue) -> mlua::Result<MultiValue> {
     let (name, filter, timeout) = wait_args(args)?;
     start_listening(state)?;
-    let deadline = timeout.map(|t| Instant::now() + Duration::from_secs_f64(t.max(0.0)));
+    let deadline = timeout.map(deadline).transpose()?;
     loop {
         let remaining = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if remaining.is_some_and(|r| r.is_zero()) {
@@ -197,6 +208,15 @@ fn wait(lua: &Lua, state: &State, args: MultiValue) -> mlua::Result<MultiValue> 
             Err(_) => {}
         }
     }
+}
+
+#[test]
+fn filtered_wait_keeps_an_integer_timeout() -> mlua::Result<()> {
+    let lua = Lua::new();
+    let args = lua.pack_multi(("terminal.bell", lua.create_table()?, 2))?;
+    let (_, _, timeout) = wait_args(args)?;
+    assert_eq!(timeout, Some(Duration::from_secs(2)));
+    Ok(())
 }
 
 fn filter_accepts(lua: &Lua, event: &HostEvent, filter: &LuaValue) -> mlua::Result<bool> {
@@ -236,9 +256,10 @@ fn timer(
     repeat: bool,
 ) -> mlua::Result<LuaValue> {
     let name = if repeat { "every" } else { "after" };
-    if !seconds.is_finite() || seconds < 0.0 || (repeat && seconds <= 0.0) {
+    let period = super::seconds(seconds)?;
+    if repeat && period.is_zero() {
         return Err(mlua::Error::runtime(format!(
-            "rex.{name}: seconds must be greater than zero, got {seconds}"
+            "rex.every: interval rounds to zero seconds, got {seconds:?}"
         )));
     }
     if state.timers.borrow().len() >= MAX_TIMERS {
@@ -250,10 +271,9 @@ fn timer(
         return Err(mlua::Error::runtime(STOP));
     }
     let id = state.next_id();
-    let period = Duration::from_secs_f64(seconds);
     state.timers.borrow_mut().push(Timer {
         id,
-        due: Instant::now() + period,
+        due: deadline(period)?,
         every: repeat.then_some(period),
         func: Rc::new(lua.create_registry_value(func)?),
     });

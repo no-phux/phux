@@ -12,6 +12,7 @@ mod script;
 mod ui;
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
 
@@ -60,6 +61,12 @@ pub(crate) fn ctx_table(lua: &Lua, scope: &Scope) -> mlua::Result<Table> {
     ctx.set("origin", scope.origin.as_str())?;
     ctx.set("server", scope.server.as_deref())?;
     Ok(ctx)
+}
+
+/// Lua numbers can exceed Rust's duration range, including infinity.
+pub(crate) fn seconds(value: f64) -> mlua::Result<Duration> {
+    Duration::try_from_secs_f64(value)
+        .map_err(|_| mlua::Error::runtime(format!("invalid duration: {value:?} seconds")))
 }
 
 /// A Lua number as text, without `.0` on whole numbers.
