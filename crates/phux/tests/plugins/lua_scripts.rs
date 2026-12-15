@@ -62,6 +62,21 @@ fn script_and_action_share_the_target_and_one_stdin_object() {
 }
 
 #[test]
+fn broken_config_never_runs_an_unselected_init_file() {
+    let home = TestHome::new();
+    let path = home.config_toml();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "[lua]\ninit = [bad").unwrap();
+    std::fs::write(path.with_file_name("init.lua"), "error('wrong init', 0)").unwrap();
+    for args in [&["lua", "check"][..], &["lua", "do", "hi"]] {
+        let (code, out, err) = home.run(args);
+        assert_ne!(code, 0);
+        assert!(err.contains("config.toml"), "{out}{err}");
+        assert!(!format!("{out}{err}").contains("wrong init"));
+    }
+}
+
+#[test]
 fn failed_config_does_not_publish_partial_lists() {
     let home = TestHome::new();
     std::fs::write(

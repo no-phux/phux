@@ -84,20 +84,33 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
 
 /// The Lua configuration file: `--config`, else `[lua] init`, else
 /// `init.lua` beside `config.toml`.
-fn config_file(flag: Option<PathBuf>) -> Option<PathBuf> {
-    if flag.is_some() {
-        return flag;
+fn config_file(flag: Option<PathBuf>, invoked: Option<&str>) -> Result<PathBuf, ApiError> {
+    if let Some(path) = flag {
+        return Ok(path);
     }
     let path = phux_config::loader::config_path();
-    let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    let lua = phux_config::loader::load().map_or_default(|c| c.lua);
-    lua.init_path(&dir)
+    let cfg = phux_config::loader::load_from(&path)
+        .map_err(|e| ApiError::new("config", e.to_string()))?;
+    let dir = path.parent().unwrap_or_else(|| Path::new(""));
+    cfg.lua.init_path(dir).ok_or_else(|| {
+        let message = invoked.map_or_else(
+            || {
+                "no Lua configuration: set [lua] init in config.toml, or pass --config FILE"
+                    .to_owned()
+            },
+            |name| format!("unknown action {}", crate::output::quoted(name)),
+        );
+        ApiError::not_found(message)
+    })
 }
 
 fn inspect(config: Option<PathBuf>, json: bool, list: Option<fn(&Loaded, bool)>) -> ExitCode {
-    let Some(path) = config_file(config) else {
-        error!("no Lua configuration: set [lua] init in config.toml, or pass --config FILE");
-        return ExitCode::from(2);
+    let path = match config_file(config, None) {
+        Ok(path) => path,
+        Err(e) => {
+            error!("{}", e.message);
+            return ExitCode::from(2);
+        }
     };
     let loaded = phux_lua::worker::inspect(&path);
     let ok = loaded.error.is_none() && !loaded.diagnostics.iter().any(|d| d.level == Level::Error);
@@ -327,9 +340,7 @@ impl Host for CliHost {
     fn invoke(&self, name: &str, args: Args, scope: &Scope) -> Result<Value, ApiError> {
         let mut loaded = self.loaded.borrow_mut();
         if loaded.is_none() {
-            let path = config_file(self.config.clone()).ok_or_else(|| {
-                ApiError::not_found(format!("unknown action {}", crate::output::quoted(name)))
-            })?;
+            let path = config_file(self.config.clone(), Some(name))?;
             *loaded = Some(load_config(
                 &path,
                 Rc::new(Forward(Rc::clone(&self.server))),
@@ -428,9 +439,7 @@ fn run_config_action(
     name: &str,
     scope: &Scope,
 ) -> Result<ScriptEnd, String> {
-    let path = config_file(request.config.clone()).ok_or_else(|| {
-        "no Lua configuration: set [lua] init in config.toml, or pass --config FILE".to_owned()
-    })?;
+    let path = config_file(request.config.clone(), None).map_err(|e| e.message)?;
     let runtime = load_config(&path, Rc::clone(host) as Rc<dyn Host>).map_err(|e| e.message)?;
     perform(&runtime, request, name, scope)
 }
