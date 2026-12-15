@@ -21,6 +21,10 @@ use crate::ui::motion::Fade;
 /// How long the window waits before saying it is waiting: launch, a dial
 /// and a first picture usually finish sooner, and then nothing shows.
 const SHOW_AFTER: f64 = 0.25;
+/// The same for a window's first picture, which waits on the dial and the
+/// whole inventory too: a launch that lands then shows it whole, with no
+/// word about waiting a moment before.
+const FIRST_SHOW_AFTER: f64 = 0.5;
 /// When a wait on this computer says it is taking longer than usual.
 const SLOW_HERE: f64 = 3.0;
 /// The same on another machine, whose network is slower to begin with.
@@ -52,16 +56,16 @@ pub(crate) enum WaitStep {
 }
 
 impl WaitStep {
-    fn after(elapsed: f64, remote: bool) -> (Self, Option<f64>) {
+    fn after(elapsed: f64, remote: bool, show_after: f64) -> (Self, Option<f64>) {
         let slow = if remote { SLOW_THERE } else { SLOW_HERE };
         if elapsed >= OFFER_AFTER {
             (Self::Offer, None)
         } else if elapsed >= slow {
             (Self::Slow, Some(OFFER_AFTER))
-        } else if elapsed >= SHOW_AFTER {
+        } else if elapsed >= show_after {
             (Self::Shown, Some(slow))
         } else {
-            (Self::Quiet, Some(SHOW_AFTER))
+            (Self::Quiet, Some(show_after))
         }
     }
 }
@@ -78,6 +82,8 @@ pub(crate) struct Stage {
     pub(crate) first: WaitStep,
     /// The wait is on the stage (not a dead end's, not under a held picture).
     pub(crate) visible: bool,
+    /// When (app clock) the window first drew a picture of its own.
+    opened: Option<f64>,
     /// What the latest step brings, fading in.
     pub(crate) fade: Fade,
     /// The wait fading out over the first picture, until then.
@@ -114,6 +120,7 @@ impl Default for Stage {
             step: WaitStep::Quiet,
             first: WaitStep::Quiet,
             visible: false,
+            opened: None,
             fade: Fade::appear(),
             leaving: None,
             reveal: None,
@@ -227,7 +234,12 @@ impl Desk {
         let before = stage.step;
         if pending {
             let since = *stage.since.get_or_insert(now);
-            let (step, next) = WaitStep::after(now - since, remote);
+            let show_after = if stage.opened.is_some() {
+                SHOW_AFTER
+            } else {
+                FIRST_SHOW_AFTER
+            };
+            let (step, next) = WaitStep::after(now - since, remote, show_after);
             if let Some(next) = next {
                 tx.wake_after(Duration::from_secs_f64((since + next - now).max(0.0)));
             }
@@ -254,10 +266,17 @@ impl Desk {
             stage.leaving = Some((now + FADING, before, Fade::vanish()));
         }
         // A held picture the new one replaces brightens instead (`picture`).
+        // A window's first picture after a quiet wait lands whole, as its
+        // rows do: nothing about it was said, so nothing fades.
         if arrived && !held && !was_holding {
-            stage.reveal = Some((now + FADING, Fade::appear()));
-            // The whole stage fades in: no pane fades again inside it.
+            if was_visible || stage.opened.is_some() {
+                stage.reveal = Some((now + FADING, Fade::appear()));
+            }
+            // The whole stage fades in or lands: no pane fades inside it.
             self.link.stage.panes.reveals.clear();
+        }
+        if arrived {
+            self.link.stage.opened.get_or_insert(now);
         }
         let stage = &self.link.stage;
         let changed = stage.step != before || stage.visible != was_visible || arrived;
@@ -265,6 +284,17 @@ impl Desk {
             tx.wake_after(Duration::from_secs_f64(FADING));
         }
         changed
+    }
+
+    /// The window's first picture is due and its wait still says nothing:
+    /// the sidebar holds its rows, so they land with the picture.
+    pub(crate) fn holds_rows(&self) -> bool {
+        let stage = &self.link.stage;
+        self.phone.is_none()
+            && stage.opened.is_none()
+            && stage.since.is_some()
+            && stage.step == WaitStep::Quiet
+            && self.holding().is_none()
     }
 
     /// A desktop without a layout stands on the ground: it fades in when

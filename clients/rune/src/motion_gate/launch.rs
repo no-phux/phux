@@ -58,6 +58,14 @@ pub(super) fn allow() -> Vec<AllowRow> {
         ),
         AllowRow::new(
             "pop-in",
+            "terminal/stage-",
+            "launch/cold-fast|link/retry|machines/switch",
+            "a window's first picture after a wait that said nothing lands \
+             whole, its rows with it (each cell's launch): nothing about it \
+             was said, so nothing fades",
+        ),
+        AllowRow::new(
+            "pop-in",
             "toast-region",
             "machines/switch",
             "the toast region's own entrance, unchanged by the stage",
@@ -172,19 +180,38 @@ fn never_blank(rt: &rune::Runtime<Desk>) {
     assert!(rt.presented(GRID).is_some(), "a frame with no terminal");
 }
 
-/// Its server answers within a few frames: the ground, then the picture
-/// rising over it, and no word about waiting.
+/// Its server answers within a few frames: the ground, then the whole
+/// picture at once, its sidebar rows with it, and no word about waiting.
 fn cold_fast() -> Recording {
     let client = dialed();
     let mut s = launched(&client);
     polled(&mut s, 2.0 / HZ, &mut never_waits);
     greet(&client, 1);
-    polled(&mut s, 2.0 / HZ, &mut never_waits);
+    polled(&mut s, 2.0 / HZ, &mut first_frame_whole);
     stream(&client, 1, SCREEN);
-    polled(&mut s, 1.0, &mut never_waits);
+    polled(&mut s, 1.0, &mut first_frame_whole);
     let (_, opacity) = s.run.rt.presented(GRID).expect("the terminal");
     assert!((opacity - 1.0).abs() < 1e-3, "the picture lands whole");
     s.done()
+}
+
+/// No wait, and the terminal and its row arrive in one frame, the
+/// terminal drawn whole: no rows before the picture, no picture fading in.
+fn first_frame_whole(rt: &rune::Runtime<Desk>) {
+    never_waits(rt);
+    let row = crate::ui::element_keys::sidebar_row(&terminal());
+    let grid = rt.presented(GRID);
+    assert_eq!(
+        rt.presented(&row).is_some(),
+        grid.is_some(),
+        "rows land with the picture"
+    );
+    if let Some((_, opacity)) = grid {
+        assert!(
+            (opacity - 1.0).abs() < 1e-3,
+            "the first picture lands whole: {opacity}"
+        );
+    }
 }
 
 /// A slow server: the ground for the first moment, then what the window is

@@ -156,6 +156,11 @@ impl<'a> Model<'a> {
     }
 
     fn local(&mut self, desk: &'a Desk, all: &'a [Addressable], here: usize) {
+        // Until the first picture lands, rows would show the inventory
+        // before its arrangement: a flat list, another row selected.
+        if desk.holds_rows() {
+            return;
+        }
         let ordered = desk.ordered_sessions();
         let rows: Vec<GroupRow<'_>> = ordered
             .iter()

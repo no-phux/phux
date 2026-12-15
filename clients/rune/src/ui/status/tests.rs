@@ -39,7 +39,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
             rt.find("placeholder").is_none(),
             "a wait that may end at once shows nothing"
         );
-        frames(&mut rt, 0.2);
+        frames(&mut rt, 0.4);
         let wait = drive::rect(&rt, "placeholder-title");
         let stage_key = if phone { "phone-stage" } else { "terminal" };
         let terminal = drive::rect(&rt, stage_key);
