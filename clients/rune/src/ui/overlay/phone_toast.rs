@@ -96,7 +96,11 @@ fn undo_pill(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .items_center()
         .a11y_hidden()
         .child(el().size(t.icon.size.md, t.icon.size.md))
-        .child(text(said).font(t.phone.label.medium()).color(rune::Color::TRANSPARENT));
+        .child(
+            text(said)
+                .font(t.phone.label.medium())
+                .color(rune::Color::TRANSPARENT),
+        );
     let pill = glass_capsule(desk, s.touch_min, pill, t)
         .child(room)
         .role("button")
