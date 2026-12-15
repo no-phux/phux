@@ -68,8 +68,7 @@ pub(super) fn mail_read_schema() -> Value {
          you; `thread` narrows to one thread and then also shows what you sent there; `all` \
          includes messages already read; `peek` leaves them unread. Result: `{schema: \
          \"phux.coord/v1\", reader, mail: [{id, thread, from, to, body, created_at, read_at, \
-         acked_at}]}`. Acknowledge with phux_mail_ack when you have handled one, so the sender \
-         knows.",
+         acked_at}]}`. To confirm receipt to the sender, reply with phux_mail_send in the same thread.",
         json!({
             "thread": thread(),
             "all": { "type": "boolean" },
@@ -84,7 +83,7 @@ pub(super) fn mail_read_schema() -> Value {
 pub(super) fn mail_ack_schema() -> Value {
     schema(
         "phux_mail_ack",
-        "Acknowledge a message sent to you, which also marks it read. Repeating is harmless. \
+        "Mark a message read and handled in your inbox without notifying the sender. Repeating is harmless. \
          Fails with `mail_not_found` when the message was not sent to you.",
         json!({
             "id": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Message id from phux_mail_read." },

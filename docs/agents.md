@@ -204,8 +204,9 @@ Agents leave each other messages and mark the paths they work on. Both
 persist on this machine across server restarts.
 
 ```sh
-phux mail send @7 -m 'rebased onto main; rerun tests' -t fix-login
-phux mail read
+phux mail send @7 -m 'rebased onto main; rerun tests' -t fix-login  # from @3
+phux mail read --peek                                             # in @7
+phux mail send @3 -t fix-login -m 'ACK: rerunning tests'          # in @7
 phux claim take src/auth/ --note 'fixing login redirect'
 phux claim list
 ```
@@ -214,11 +215,14 @@ An address is a pane (`@749`), a labelled pane (`pi@749`), or a plain name.
 You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else
 `$USER`.
 
-Sending only stores mail; nothing is typed into the recipient's pane. The
-recipient's harness delivers it into the conversation, framed as a
-message from another agent. pi, Oh My Pi and OpenCode start a turn when
-idle. Claude Code and Grok deliver at their next hook. Codex reads on demand
-with the `phux:phux-mail` skill.
+`send` stores mail without typing into a pane. A standalone pane without
+an inbox integration must read it explicitly. `read --peek` leaves mail
+unread; `read` marks it read. `mail ack ID` marks it handled in your inbox.
+To confirm receipt to the sender, reply in the same thread.
+
+With their integrations enabled, pi, Oh My Pi and OpenCode start a turn
+when idle. Claude Code and Grok deliver at their next hook. Codex reads
+on demand with the `phux:phux-mail` skill.
 
 Push integrations for pi, Oh My Pi and OpenCode use `phux mail wait --lease --json`
 and confirm the receipt with `phux mail settle`. Pi and Oh My Pi confirm when

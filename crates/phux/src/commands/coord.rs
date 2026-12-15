@@ -69,7 +69,9 @@ pub(crate) enum MailAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Acknowledge a message, so its sender knows it was handled
+    /// Mark a message read and handled in your inbox
+    ///
+    /// To notify the sender, reply with `phux mail send` in the same thread.
     Ack {
         /// Message id, as `read` prints it.
         #[usage(value_name = "ID")]

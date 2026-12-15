@@ -4740,9 +4740,10 @@ Send, read, and acknowledge mail between agents
 
 Mail lives in this host's work store and survives restarts; on a host joined to
 a hub, in the hub's. An agent is addressed by its pane (`@749`, `pi@749`,
-`hub/@749`); anything outside a pane uses a name. `send` only stores the
-message: the recipient's harness integration delivers it. You speak as `--as`,
-else `$PHUX_AGENT_ADDRESS`, else your pane, else `$USER`.
+`hub/@749`); anything outside a pane uses a name. `send` stores mail. Without an
+inbox integration, the recipient must read it explicitly. Reply in the same
+thread to confirm receipt. You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else
+your pane, else `$USER`.
 
 Exit status: 0 success; 1 the message is unknown or the store failed; 2 the
 command line was refused.
@@ -4750,7 +4751,7 @@ command line was refused.
 Usage: phux mail <SUBCOMMAND>
 
 Commands:
-  ack           Acknowledge a message, so its sender knows it was handled
+  ack           Mark a message read and handled in your inbox
   hook-context  Take unread mail and print it as a Claude Code or Grok hook
                 reply
   read          Read your unread mail and mark it read
@@ -4770,7 +4771,7 @@ Global flags:
 Examples:
     $ phux mail send @749 -t login -m "tests pass on main"
 
-    $ phux mail read
+    $ phux mail read --peek
 
     $ phux mail wait --json
 
@@ -4780,7 +4781,9 @@ See also: `phux chat` holds a conversation with a person or another agent.
 ## `phux mail ack`
 
 ```text
-Acknowledge a message, so its sender knows it was handled
+Mark a message read and handled in your inbox
+
+To notify the sender, reply with `phux mail send` in the same thread.
 
 Usage: phux mail ack [--as <ADDRESS>] [--json] <ID>
 

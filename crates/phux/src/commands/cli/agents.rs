@@ -260,16 +260,16 @@ pub(crate) struct MissionArgs {
 /// Mail lives in this host's work store and survives restarts; on a host
 /// joined to a hub, in the hub's. An agent is addressed by its pane
 /// (`@749`, `pi@749`, `hub/@749`); anything outside a pane uses a name.
-/// `send` only stores the message: the recipient's harness integration
-/// delivers it. You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your
-/// pane, else `$USER`.
+/// `send` stores mail. Without an inbox integration, the recipient must
+/// read it explicitly. Reply in the same thread to confirm receipt.
+/// You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else `$USER`.
 ///
 /// Exit status: 0 success; 1 the message is unknown or the store failed;
 /// 2 the command line was refused.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux mail send @749 -t login -m \"tests pass on main\"",
-    example = "phux mail read",
+    example = "phux mail read --peek",
     example = "phux mail wait --json",
     after_help = "See also: `phux chat` holds a conversation with a person or another agent."
 )]
