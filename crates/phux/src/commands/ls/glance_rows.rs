@@ -30,19 +30,11 @@ pub(crate) fn glance_table() -> Table {
 pub(super) fn glance_rows(sources: Sources<'_>, on_terminal: bool) -> Vec<Row> {
     let rows = glance::sessions(sources)
         .into_iter()
-        .map(|(row, _)| row)
-        .filter(|row| row.to_organize != Some(0))
-        .map(|row| {
-            let session = sources
-                .snapshot
-                .sessions
-                .iter()
-                .find(|session| session.name == row.name);
+        .filter(|(row, _)| row.to_organize != Some(0))
+        .map(|(row, session)| {
             let project = RowProject {
-                identity: session.and_then(phux_client::project_identity::of_session),
-                link: session
-                    .and_then(phux_client::project_identity::link_of_session)
-                    .map(str::to_owned),
+                identity: phux_client::project_identity::of_session(session),
+                link: phux_client::project_identity::link_of_session(session).map(str::to_owned),
             };
             (row, project)
         })
