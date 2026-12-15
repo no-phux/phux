@@ -23,6 +23,20 @@ impl Drop for Desk {
 }
 
 impl Desk {
+    /// The live runtime client's `HELLO` server incarnation id, if any.
+    pub(crate) fn live_server_identity(&self) -> Option<Vec<u8>> {
+        self.connection
+            .client
+            .as_ref()
+            .and_then(|client| client.server().map(|info| info.id))
+    }
+
+    /// Attachments keep their origin across a reconnect, even before `HELLO`.
+    pub(crate) fn server_identity(&self) -> Option<Vec<u8>> {
+        self.live_server_identity()
+            .or_else(|| self.connection.view_server.clone())
+    }
+
     /// Shared by window destruction and explicit runtime replacement. Keeping
     /// external client clones alive must not keep this window's leases alive.
     pub(super) fn release_connection_views(&mut self) {
