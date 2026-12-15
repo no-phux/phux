@@ -5,18 +5,29 @@ use std::fmt::Write as _;
 
 use phux_client::snapshot::{RenderedFrame, ScreenState};
 
-/// Boxed text view of a composited [`RenderedFrame`]; wide-glyph tails are
+/// A composited [`RenderedFrame`]'s rows as text; wide-glyph tails are
 /// empty, so a joined row is already `cols` wide.
+fn rendered_rows(frame: &RenderedFrame) -> impl Iterator<Item = String> + '_ {
+    (0..frame.rows).map(|row| {
+        (0..frame.cols)
+            .filter_map(|col| frame.cell(row, col))
+            .map(|cell| cell.grapheme.as_str())
+            .collect()
+    })
+}
+
+/// The composited frame for a pipe: its rows alone, trailing blanks trimmed.
+pub(super) fn print_rendered_rows(frame: &RenderedFrame) {
+    for line in rendered_rows(frame) {
+        outln!("{}", line.trim_end());
+    }
+}
+
+/// Boxed text view of a composited [`RenderedFrame`].
 pub(super) fn print_rendered_box(frame: &RenderedFrame) {
     let bar = "─".repeat(usize::from(frame.cols));
     outln!("┌{bar}┐");
-    for row in 0..frame.rows {
-        let mut line = String::new();
-        for col in 0..frame.cols {
-            if let Some(cell) = frame.cell(row, col) {
-                line.push_str(&cell.grapheme);
-            }
-        }
+    for line in rendered_rows(frame) {
         outln!("│{line}│");
     }
     outln!("└{bar}┘");

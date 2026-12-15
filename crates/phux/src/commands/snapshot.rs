@@ -13,7 +13,8 @@ use phux_tui::attach::run_headless_rendered;
 mod text;
 
 use text::{
-    clip_viewport, print_rendered_box, print_screen_box, print_screen_rows, trim_below_cursor,
+    clip_viewport, print_rendered_box, print_rendered_rows, print_screen_box, print_screen_rows,
+    trim_below_cursor,
 };
 
 use crate::commands::{
@@ -302,7 +303,12 @@ fn run_rendered(
         if json {
             crate::output::json(&frame)
         } else {
-            print_rendered_box(&frame);
+            // Like the plain read: the box and footer are for a person.
+            if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                print_rendered_box(&frame);
+            } else {
+                print_rendered_rows(&frame);
+            }
             ExitCode::SUCCESS
         }
     })

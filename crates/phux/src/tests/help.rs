@@ -264,3 +264,22 @@ fn usage_lines_write_required_flags_bare() {
         "{page}"
     );
 }
+
+/// `--scrollback` takes its count only after `=`, so the old
+/// `--scrollback 20 @2` is refused; the hint spells the form that works.
+#[test]
+fn scrollback_count_hint_suggests_the_equals_form() {
+    let hint = |line: &str| {
+        let words: Vec<String> = line.split(' ').map(str::to_owned).collect();
+        crate::parse_error::scrollback_count_hint(&words)
+    };
+    assert_eq!(
+        hint("snapshot --scrollback 20 @2").as_deref(),
+        Some(
+            "`--scrollback` takes its count only after `=`; run `phux snapshot --scrollback=20 @2`"
+        )
+    );
+    assert_eq!(hint("snapshot --scrollback @2 @3"), None);
+    assert_eq!(hint("snapshot --scrollback=20 @2 @3"), None);
+    assert_eq!(hint("ls --scrollback 20 @2"), None);
+}
