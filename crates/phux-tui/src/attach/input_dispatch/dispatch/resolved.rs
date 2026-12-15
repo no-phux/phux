@@ -107,6 +107,10 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let mut effects = run_action(resolved, self.ctx, focused, self.panes);
         self.ctx.plugin_action_source = phux_plugin::ActionSource::Tui;
         let scroll = effects.scroll_viewport.take();
+        let answered = match effects.answer_ask.take() {
+            Some(reply) => self.answer_ask(reply).await?,
+            None => false,
+        };
         let changed = apply_action_effects(
             effects,
             self.out,
@@ -125,7 +129,45 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 delta,
             )
         });
-        Ok(changed || scrolled || dismissed)
+        Ok(changed || scrolled || dismissed || answered)
+    }
+
+    /// Type a question's answer (one paste, then Enter) and withdraw the
+    /// question; the pane stops asking here at once. True: chrome changed.
+    async fn answer_ask(
+        &mut self,
+        reply: super::super::effects::AskReply,
+    ) -> Result<bool, AttachError> {
+        if !self.conn.can_route_terminal(&reply.pane) {
+            let _ = crate::attach::actions::write_bell(self.out);
+            return Ok(false);
+        }
+        for event in reply
+            .text
+            .as_deref()
+            .map_or_else(Vec::new, phux_client::ask::answer_events)
+        {
+            self.conn
+                .send(&event.into_frame(reply.pane.clone()))
+                .await?;
+        }
+        let request_id = self.ctx.take_request_id();
+        self.conn
+            .send(&phux_protocol::wire::frame::FrameKind::Command {
+                request_id,
+                command: phux_protocol::wire::frame::Command::ReportAsked {
+                    terminal_id: reply.pane.clone(),
+                    id: reply.id,
+                    question: String::new(),
+                    suggestions: Vec::new(),
+                    elapsed_seconds: None,
+                },
+            })
+            .await?;
+        Ok(self.panes.get_mut(&reply.pane).is_some_and(|slot| {
+            slot.ask = None;
+            std::mem::take(&mut slot.attention)
+        }))
     }
 
     fn block_for_arrangement(&mut self, action: &str) -> bool {

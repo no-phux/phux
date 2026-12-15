@@ -22,6 +22,8 @@ mod test_support;
 #[cfg(test)]
 mod tests_actions;
 #[cfg(test)]
+mod tests_ask;
+#[cfg(test)]
 mod tests_attention;
 #[cfg(test)]
 mod tests_copy_pane;

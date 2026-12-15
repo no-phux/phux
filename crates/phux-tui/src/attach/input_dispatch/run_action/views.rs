@@ -308,7 +308,8 @@ pub(in crate::attach) fn push_agent_fleet(
 }
 
 /// Focus the next asking pane (window then DFS order, wrapping),
-/// saving one return origin. No attention: bell, no origin.
+/// saving one return origin, and open its question when it said one. No
+/// attention: bell, no origin.
 pub(in crate::attach) fn next_attention(
     ActionCall {
         ctx,
@@ -342,6 +343,11 @@ pub(in crate::attach) fn next_attention(
         return;
     };
 
+    // Its question, when the pane said what it asks: answered from here.
+    if let Some(ask) = panes.get(&target).and_then(|slot| slot.ask.as_ref()) {
+        ctx.overlays
+            .push(Box::new(super::ask::question_list(ask, ctx.theme)));
+    }
     ctx.attention_navigation.save_origin_once(focused);
     focus_terminal(ctx.workspace, window, target.clone());
     effects.layout_mutated = true;

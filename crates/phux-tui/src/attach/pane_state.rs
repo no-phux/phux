@@ -134,10 +134,13 @@ pub(super) struct PaneSlot {
     /// it back (else new output lands below the visible rows).
     pub viewport_scrolled: bool,
     /// An agent is waiting on a human; cleared by input to the pane
-    /// ([`clear_attention_on_input`]).
+    /// ([`clear_attention_on_input`]) unless its question is known.
     pub attention: bool,
     /// When `attention` was raised, so the agent list opens on the oldest.
     pub asked_at: Option<Instant>,
+    /// The question the pane's `asked` event carried, shown and answered by
+    /// `next-attention`; gone when the server clears the asked flag.
+    pub ask: Option<phux_client_core::ask::AskMarker>,
     /// Start of the current DEC synchronized-output transaction (`?2026h`).
     pub sync_output_since: Option<tokio::time::Instant>,
     /// Whether mirror state changed during the transaction.
@@ -162,6 +165,9 @@ pub(super) struct PaneSlot {
     pub program_icon: Option<String>,
     /// Work runs outside the foreground (the occupant's `background`).
     pub background: bool,
+    /// The pane's own shell has the foreground: whatever asked is gone, and a
+    /// typed answer would run as a command.
+    pub shell_foreground: bool,
     /// The attention ladder's "looked at" bit: set while focused, cleared when
     /// an unfocused pane's agent record changes, so "finished, unread" ranks
     /// above "working" until visited.
@@ -212,6 +218,7 @@ impl PaneSlot {
             viewport_scrolled: false,
             attention: false,
             asked_at: None,
+            ask: None,
             sync_output_since: None,
             sync_output_dirty: false,
             cwd: None,
@@ -222,6 +229,7 @@ impl PaneSlot {
             foreground: None,
             program_icon: None,
             background: false,
+            shell_foreground: false,
             seen: false,
             satellite_down: false,
             history_degraded: false,

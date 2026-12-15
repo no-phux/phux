@@ -187,7 +187,9 @@ the pane still asks that `id` right before typing the answer as one paste
 plus Enter, and that the asker has not gone: when the pane's own shell has
 its foreground again, the question is closed and withdrawn instead, so the
 answer never runs as a command. A delivered answer withdraws its question.
-On refusal nothing is typed; branch on `error.code`:
+In `phux attach`, `C-a q` goes to the asking pane and opens its question:
+picking a choice answers it the same way, and typing in the pane leaves the
+question open. On refusal nothing is typed; branch on `error.code`:
 
 | Code | Do |
 | --- | --- |

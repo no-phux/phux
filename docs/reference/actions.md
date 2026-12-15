@@ -26,6 +26,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `go-to-directory` | Tab | `path?` (absolute, `~`, or `~/...`; bare starts at the focused pane's directory) | Browse directories on the attached server's host and open a new tab in one |
 | `find-path` | Pane | `path?` (directory to browse; defaults to the focused pane's directory) | Browse or fuzzy-search host paths and insert a literal path into the focused pane |
 | `insert-path` | Pane | `path` (selected absolute path) | Insert a selected host path without running the command |
+| `answer-ask` | — | `id` (the question's id); `text?` (the answer typed into the pane; omitted only withdraws) | Answer the focused pane's question, or put it away unanswered |
 | `close-tab` | Tab | `terminals?` (selectors the confirm committed; omitted opens the confirm) | Kill the active tab's terminals… (also `kill-window`) |
 | `kill-session` | Session | `id`, `name` (optional pinned session; defaults to current) | Confirm ending all session work, including resources added meanwhile, and delete it |
 | `delete-empty-session` | Session | `id`, `name` (optional pinned session; defaults to current) | Confirm deletion of an empty session; never ends its panes |
@@ -125,6 +126,7 @@ Why the dash rows have no palette entry:
 - `scroll-to-top` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-bottom` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `answer-pick` — it is what a row of the `phux pick` picker does.
+- `answer-ask` — committed by a question's rows, which `next-attention` opens on an asking pane.
 - `copy-text` — it is what a row of the link picker does; on its own it has no text to copy.
 - `command-palette` — it is an entry alias for the finder, so listing it inside the finder would recurse.
 - `show-help` — it is an entry alias for the same finder as `command-palette`, so listing it would duplicate that surface.

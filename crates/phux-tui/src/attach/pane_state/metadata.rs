@@ -70,12 +70,14 @@ impl PaneSlot {
 }
 
 /// Clear a pane's asked flag on user input; true only on a real transition.
+/// A question this client knows stays until it is answered or withdrawn:
+/// typing into the pane is not an answer to it.
 pub(in crate::attach) fn clear_attention_on_input(
     panes: &mut HashMap<ResourceId, PaneSlot>,
     pane: &ResourceId,
 ) -> bool {
     match panes.get_mut(pane) {
-        Some(slot) if slot.attention => {
+        Some(slot) if slot.attention && slot.ask.is_none() => {
             slot.attention = false;
             true
         }

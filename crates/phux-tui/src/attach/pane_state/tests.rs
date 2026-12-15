@@ -238,6 +238,24 @@ fn clear_attention_on_input_clears_once() {
     );
 }
 
+/// A question the client knows is not answered by typing into the pane: the
+/// flag stays until it is answered or withdrawn.
+#[test]
+fn typing_keeps_a_known_question() -> Result<(), AttachError> {
+    let id = ResourceId::local(1);
+    let mut slot = PaneSlot::new_with_size(80, 24)?;
+    slot.attention = true;
+    slot.ask = Some(phux_client_core::ask::AskMarker {
+        id: "q1".to_owned(),
+        question: "Deploy?".to_owned(),
+        suggestions: vec!["Yes".to_owned()],
+    });
+    let mut panes = HashMap::from([(id.clone(), slot)]);
+    assert!(!clear_attention_on_input(&mut panes, &id));
+    assert!(panes.get(&id).is_some_and(|slot| slot.attention));
+    Ok(())
+}
+
 /// #2377: an auto-numbered window is named after what its pane runs and
 /// where, and follows the foreground; a user-given name stands.
 #[test]
