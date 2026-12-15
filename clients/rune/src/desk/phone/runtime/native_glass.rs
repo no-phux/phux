@@ -251,7 +251,7 @@ fn a_phones_palette_shows_no_pane_ids() {
 }
 
 /// The app can't post notifications, so Settings offers no switch that says
-/// they are on.
+/// they are on, and says what shows instead.
 #[test]
 fn a_phone_that_cannot_notify_offers_no_switch() {
     let (_client, mut rt) = native();
@@ -263,6 +263,16 @@ fn a_phone_that_cannot_notify_offers_no_switch() {
     settle_ticks(&mut rt);
     assert!(rt.find("set-read-output").is_some(), "the page is open");
     assert!(rt.find("set-notifications").is_none());
+    assert!(
+        rt.find("phone-banners").is_some(),
+        "it says banners are missing"
+    );
+    let words: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(words.iter().any(|w| w == "Not yet"), "{words:?}");
+    assert!(
+        words.iter().any(|w| w.contains("Lock Screen")),
+        "and what shows instead"
+    );
 }
 
 #[test]

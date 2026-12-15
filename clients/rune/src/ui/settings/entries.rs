@@ -265,6 +265,29 @@ const NOTIFICATIONS: Spec = Spec {
     },
 };
 
+/// Where the phone can't post banners, it says so and what shows instead,
+/// rather than offering a switch that would promise them.
+const PHONE_BANNERS: Spec = Spec {
+    category: Category::Notifications,
+    title: "Banners",
+    detail: |_| {
+        "phux can't send banners to this phone yet. While it's in the background, the \
+         Lock Screen and Dynamic Island show agents that need you; Sessions lists them."
+    },
+    aliases: "alerts bell notifications push banner lock screen live activity island",
+    shown: |d| !(NOTIFICATIONS.shown)(d),
+    managed: never,
+    row: Row::Own {
+        value: |_| NOT_YET.to_owned(),
+        view: |spec, d, t| {
+            let row = spec.link_row("phone-banners", NOT_YET, d, t);
+            row.build(t).a11y_value(NOT_YET)
+        },
+    },
+};
+
+const NOT_YET: &str = "Not yet";
+
 const HOSTS: Spec = Spec {
     category: Category::RemoteHosts,
     title: "Hosts",
@@ -376,7 +399,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 50] = [
+static SPECS: [&Spec; 51] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -418,6 +441,7 @@ static SPECS: [&Spec; 50] = [
     &QUICK_CHORD,
     &QUICK_PRIVATE,
     &NOTIFICATIONS,
+    &PHONE_BANNERS,
     &MENU_BAR_ICON,
     &LOGIN_ITEM,
     &READ_OUTPUT,
@@ -573,7 +597,7 @@ pub(super) fn category_value(category: Category, desk: &Desk) -> String {
         Category::Terminal => font_size(desk),
         Category::Keyboard => keyboard::value(desk),
         Category::Notifications if (NOTIFICATIONS.shown)(desk) => NOTIFICATIONS.value(desk),
-        Category::Notifications => "In the app".to_owned(),
+        Category::Notifications => NOT_YET.to_owned(),
         Category::RemoteHosts => HOSTS.value(desk),
         Category::Developer => DEVELOPER_MODE.value(desk),
         Category::Labs => {
