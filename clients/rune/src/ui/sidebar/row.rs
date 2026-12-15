@@ -88,6 +88,8 @@ pub(super) struct Row<'a> {
     pub(super) members: Vec<Member>,
     /// The session's colour, for its quiet mark.
     pub(super) color: Option<u32>,
+    /// Its depth in the outline, 1 at the top, as a screen reader hears it.
+    pub(super) level: u32,
 }
 
 impl<'a> Row<'a> {
@@ -143,6 +145,7 @@ impl<'a> Row<'a> {
             ),
             members: Member::inline(desk, item),
             color: owner.color,
+            level: 1,
         }
     }
 
@@ -169,6 +172,7 @@ impl<'a> Row<'a> {
             arrival: Arrival::Here,
             members: Vec::new(),
             color: None,
+            level: 1,
         }
     }
 
@@ -439,7 +443,7 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
         .description(spoken_detail(pane, &said))
         .help(tip);
-    let row = pressed(row, pane).build(t);
+    let row = pressed(row, pane).build(t).level(pane.level);
     dragged(member_keys(row, pane), pane)
 }
 

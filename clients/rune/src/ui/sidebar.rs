@@ -93,6 +93,8 @@ struct Header<'a> {
     /// Its group's fold path and whether it is folded, where the view
     /// nests by session.
     fold: Option<(String, bool)>,
+    /// Its depth in the outline, 1 at the top, as a screen reader hears it.
+    level: u32,
 }
 
 impl<'a> Header<'a> {
@@ -130,6 +132,7 @@ impl<'a> Header<'a> {
             branch: linked,
             target: dropping.is_some() && dropping == descriptor.key.map(Grab::Session),
             fold: group.map(|g| (g.path.clone(), g.folded)),
+            level: 1,
         }
     }
 
@@ -161,6 +164,7 @@ impl<'a> Header<'a> {
             branch: false,
             target: false,
             fold: group.map(|g| (g.path.clone(), g.folded)),
+            level: 1,
         }
     }
 
@@ -257,6 +261,7 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                 .focusable(true)
                 .focus_selected(session.current)
                 .role("treeitem")
+                .level(session.level)
                 .label(session_name(session))
                 .on_hover_change(move |d: &mut Desk, over, tx| {
                     d.hover_session(&hovered, over, tx);
@@ -470,7 +475,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         t,
         lift: desk.lift(t.list.gap),
     }
-    .nodes(&model.outline(desk), &mut rows);
+    .nodes(&model.outline(desk), 1, &mut rows);
     // Rows grow open and close as folds and arrivals change them.
     let list = outline::list(t)
         .growth(super::motion::rows(t))

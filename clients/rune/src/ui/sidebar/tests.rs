@@ -150,6 +150,7 @@ fn twins_with_an_agent_still_name_their_pane() {
             arrival: row::Arrival::Here,
             members: Vec::new(),
             color: None,
+            level: 1,
         }
         .detail(&ink)
         .map(|(words, _)| words)
