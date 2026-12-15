@@ -64,10 +64,15 @@ fn the_palette_flips_a_setting_and_says_its_value() {
     live::press(&mut rt, crate::keys::Shortcut::Palette);
     type_text(&mut rt, "copy on select");
     let hits = rt.state.palette_hits();
-    let top = hits.first().map(|hit| (hit.item.title.as_str(), &hit.item.detail));
+    let top = hits
+        .first()
+        .map(|hit| (hit.item.title.as_str(), &hit.item.detail));
     assert_eq!(top.map(|(title, _)| title), Some("Copy on select"));
     let value = if was { "On" } else { "Off" };
-    assert!(top.is_some_and(|(_, detail)| detail.starts_with(value)), "{top:?}");
+    assert!(
+        top.is_some_and(|(_, detail)| detail.starts_with(value)),
+        "{top:?}"
+    );
     rt.key(plain(Key::Enter));
     rt.frame(0.0);
     assert!(!rt.state.palette_open);
