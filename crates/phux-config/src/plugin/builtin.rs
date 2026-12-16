@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::{PluginConfigEntry, load_plugin_manifest, resolve_manifest_path};
 use crate::Config;
+pub use crate::data_root;
 
 /// Every built-in plugin, by its `[builtin-plugins]` name. Each one ships as
 /// `plugins/<name>/phux-plugin.toml` inside the bundled snapshot, and the
@@ -47,12 +48,6 @@ pub fn unknown(cfg: &Config) -> impl Iterator<Item = &str> {
 #[must_use]
 pub fn manifest_in(snapshot: &Path, name: &str) -> PathBuf {
     snapshot.join("plugins").join(name).join("phux-plugin.toml")
-}
-
-/// The data root the bundled snapshot lives under (`~/.local/share/phux`).
-#[must_use]
-pub fn data_root() -> Option<PathBuf> {
-    crate::theme::themes_dir().and_then(|themes| themes.parent().map(Path::to_path_buf))
 }
 
 /// The built-in name whose current manifest is `manifest_path`, if it is one.

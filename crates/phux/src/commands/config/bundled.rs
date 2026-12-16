@@ -7,7 +7,7 @@ const MARKER: &str = ".phux-bundled";
 const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/bundled_files.rs"));
 
 pub(super) fn ensure(dirs: &[PathBuf]) -> Result<(), String> {
-    let Some(root) = phux_config::plugin::builtin::data_root() else {
+    let Some(root) = phux_config::data_root() else {
         return Ok(());
     };
     ensure_in(&root, dirs, env!("PHUX_VERSION_LABEL")).map(|_| ())
@@ -62,7 +62,7 @@ fn publish_builtins(config: &phux_config::Config, held: bool) -> Result<bool, St
     if phux_config::plugin::builtin::enabled(config).is_empty() {
         return Ok(false);
     }
-    let Some(root) = phux_config::plugin::builtin::data_root() else {
+    let Some(root) = phux_config::data_root() else {
         return Ok(false);
     };
     let before = phux_config::distro::bundled_snapshot(&root).ok().flatten();

@@ -79,9 +79,8 @@ impl Paths {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or("HOME is not set")?;
-        let data = phux_config::theme::themes_dir()
-            .and_then(|themes| themes.parent().map(Path::to_path_buf))
-            .ok_or("no data directory: set XDG_DATA_HOME or HOME")?;
+        let data =
+            phux_config::data_root().ok_or("no data directory: set XDG_DATA_HOME or HOME")?;
         Ok(Self {
             config: config_loader::config_path(),
             layer: data.join("distros").join("omarchy").join("omarchy.toml"),

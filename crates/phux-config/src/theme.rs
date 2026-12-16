@@ -488,19 +488,7 @@ pub fn name_from_url(url: &str) -> Option<String> {
 /// `~/.local/share/phux/themes`. `None` when neither variable is set.
 #[must_use]
 pub fn themes_dir() -> Option<PathBuf> {
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME")
-        && !xdg.is_empty()
-    {
-        return Some(PathBuf::from(xdg).join("phux").join("themes"));
-    }
-    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
-    Some(
-        PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("phux")
-            .join("themes"),
-    )
+    crate::data_root().map(|root| root.join("themes"))
 }
 
 /// Where a catalog entry comes from.

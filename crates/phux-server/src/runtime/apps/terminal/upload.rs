@@ -322,18 +322,8 @@ fn unguarded_upload_dir(env: &crate::runtime::ServerEnv) -> Result<PathBuf, Stri
     if let Some(path) = &env.upload_dir {
         return Ok(path.clone());
     }
-    if let Some(path) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
-        return Ok(PathBuf::from(path).join("phux").join("uploads"));
-    }
-    std::env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .map(|home| {
-            PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("phux")
-                .join("uploads")
-        })
+    phux_config::data_root()
+        .map(|root| root.join("uploads"))
         .ok_or_else(|| {
             "file upload directory unavailable: neither HOME nor XDG_DATA_HOME is set".to_owned()
         })

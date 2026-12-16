@@ -84,7 +84,21 @@ pub use settings::{
 pub use uplink::{UplinkConfigEntry, UplinkLink};
 pub use widget::{CellStyle, WidgetError};
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// `$XDG_DATA_HOME/phux`, falling back to `$HOME/.local/share/phux`.
+/// Empty values count as unset.
+#[must_use]
+pub fn data_root() -> Option<PathBuf> {
+    let dir = |key: &str| {
+        std::env::var_os(key)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = dir("XDG_DATA_HOME")
+        .or_else(|| dir("HOME").map(|home| home.join(".local").join("share")))?;
+    Some(base.join("phux"))
+}
 
 /// The shipped default config, embedded at compile time. The loader layers
 /// the user's file over it; [`parse_str`] alone does not. It is one TOML
