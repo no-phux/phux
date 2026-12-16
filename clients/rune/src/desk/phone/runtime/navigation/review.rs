@@ -116,7 +116,7 @@ fn connections_keyboard_activation_requests_native_setup_without_terminal_input(
 
 #[test]
 fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
-    use crate::desk::native_input::{Action, Bridge, Operation};
+    use crate::desk::native_input::Bridge;
     let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.update(|d, _| {
@@ -137,23 +137,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
         settle_ticks(&mut rt);
         let snap = bridge.snapshot(&rt);
         assert_eq!(snap.kind, "field");
-        assert!(
-            bridge
-                .apply(
-                    &mut rt,
-                    Operation {
-                        token: snap.token,
-                        revision: snap.revision,
-                        action: Action::Replace {
-                            expected: snap.text,
-                            text: text.into(),
-                            anchor: text.len(),
-                            focus: text.len(),
-                        },
-                    },
-                )
-                .unwrap()
-        );
+        assert!(replace_field(&mut bridge, &mut rt, snap, text));
         rt.settle_all();
         settle_ticks(&mut rt);
         assert_eq!(bridge.snapshot(&rt).text, text);

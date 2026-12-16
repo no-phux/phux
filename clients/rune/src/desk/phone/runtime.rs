@@ -17,6 +17,28 @@ pub(super) mod navigation;
 mod settings;
 mod sheets;
 
+/// Replace the field as the native editor last saw it, even if it is now stale.
+fn replace_field(
+    bridge: &mut crate::desk::native_input::Bridge,
+    rt: &mut Runtime<Desk>,
+    field: crate::desk::native_input::Snapshot,
+    text: &str,
+) -> bool {
+    use crate::desk::native_input::{Action, Operation};
+    let end = text.encode_utf16().count();
+    let operation = Operation {
+        token: field.token,
+        revision: field.revision,
+        action: Action::Replace {
+            expected: field.text,
+            text: text.into(),
+            anchor: end,
+            focus: end,
+        },
+    };
+    bridge.apply(rt, operation).unwrap()
+}
+
 fn fixture() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.state.phone = Some(Phone::default());
