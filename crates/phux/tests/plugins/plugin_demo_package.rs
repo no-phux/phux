@@ -115,6 +115,7 @@ fn agent_detection_is_opt_in_and_path_overridable() {
             .arg(repo_root().join("plugins/agent-tools/scripts/detect-agents.sh"))
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
+            .env("TMPDIR", std::env::temp_dir())
             .env("PHUX_BIN", crate::runner::phux_bin())
             .env("PHUX_PROFILE", "default")
             .env("HOME", tmp.path())

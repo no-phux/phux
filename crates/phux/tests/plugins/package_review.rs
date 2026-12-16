@@ -238,6 +238,7 @@ fn direct_script(home: &TestHome, root: &Path, script: &str) -> Command {
         .arg(root.join("scripts").join(script))
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
+        .env("TMPDIR", std::env::temp_dir())
         .env("HOME", &home.scratch)
         .env("XDG_CONFIG_HOME", &home.xdg_config)
         .env("XDG_DATA_HOME", &home.xdg_data)
