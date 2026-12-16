@@ -186,3 +186,36 @@ fn switching_off_bundled_agent_stats_removes_the_collector() {
     );
     assert!(stored(&socket).is_none());
 }
+
+#[test]
+#[ignore = "spawns a real server; runs in the e2e lane"]
+fn enabling_agent_stats_installs_hooks_on_the_running_server() {
+    let dir = TempDir::new().expect("tempdir");
+    let dir = dir.path();
+    prepare_dirs(dir);
+    let _server = start(dir);
+    let socket = dir.join("s.sock");
+    let sock = socket.to_str().unwrap();
+    let id = create_pane(dir, sock);
+    assert!(stored(&socket).is_none());
+
+    let out = phux(dir, &["--socket", sock, "plugin", "enable", "agent-stats"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Enable queues the first reload. Don't fire the event while the
+    // server still has its empty startup catalog.
+    until("server reconciled plugin enable", || {
+        let out = phux(dir, &["--socket", sock, "plugin", "inspect", "--json"]);
+        let report = json_doc(&out);
+        let server = &report["health"]["server"]["value"];
+        let applied = server["reconciled"].as_u64()?;
+        (server["reload"] == "reconciled" && applied > 0).then_some(())
+    });
+    set_state(dir, sock, &format!("@{id}"), "working");
+    until("the newly enabled hook recording work", || {
+        stored(&socket).filter(|doc| doc["agents"][&id]["name"] == "fox")
+    });
+}
