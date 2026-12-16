@@ -140,46 +140,36 @@ const LOOKS: [(&str, bool, Option<&str>, bool); 4] = [
 /// atlas, which a runtime that already shaped its text would not refill.
 type Open = fn(&mut Desk);
 
+fn palette_query(d: &mut Desk, query: &str) {
+    d.toggle_palette();
+    d.palette_query.replace_text(query);
+    d.palette_edited();
+}
+
+fn find_text(d: &mut Desk, query: &str) {
+    d.open_find();
+    d.connection.find_query.replace_text(query);
+    d.run_search();
+}
+
 const SURFACES: [(&str, Open); 13] = [
-    ("palette", |d| d.toggle_palette()),
+    ("palette", Desk::toggle_palette),
     ("palette-sessions", |d| {
         d.toggle_palette();
         d.palette_mode = crate::palette::Mode::Sessions;
     }),
-    ("palette-no-match", |d| {
-        d.toggle_palette();
-        d.palette_query.replace_text("htop -d 5");
-        d.palette_edited();
-    }),
-    ("palette-resize", |d| {
-        d.toggle_palette();
-        d.palette_query.replace_text("resize");
-        d.palette_edited();
-    }),
-    ("palette-matches", |d| {
-        d.toggle_palette();
-        d.palette_query.replace_text("re");
-        d.palette_edited();
-    }),
+    ("palette-no-match", |d| palette_query(d, "htop -d 5")),
+    ("palette-resize", |d| palette_query(d, "resize")),
+    ("palette-matches", |d| palette_query(d, "re")),
     ("context-menu", |d| {
         d.pointer.menu = Some(PointerPress { x: 420.0, y: 260.0 });
     }),
-    ("find", |d| {
-        d.open_find();
-        d.connection.find_query.replace_text("cargo");
-        d.run_search();
-    }),
+    ("find", |d| find_text(d, "cargo")),
     ("find-long", |d| {
-        d.open_find();
         let long = "thread 'main' panicked at src/ui/overlay.rs: called unwrap on None";
-        d.connection.find_query.replace_text(long);
-        d.run_search();
+        find_text(d, long);
     }),
-    ("find-miss", |d| {
-        d.open_find();
-        d.connection.find_query.replace_text("no such words");
-        d.run_search();
-    }),
+    ("find-miss", |d| find_text(d, "no such words")),
     ("toast", |d| {
         d.offer("A new phux is ready to install.", "Show me", |_| {});
     }),
@@ -189,8 +179,8 @@ const SURFACES: [(&str, Open); 13] = [
             "Couldn't reach the host: connection refused.",
         );
     }),
-    ("inbox", |d| d.toggle_inbox()),
-    ("news", |d| d.toggle_news()),
+    ("inbox", Desk::toggle_inbox),
+    ("news", Desk::toggle_news),
 ];
 
 #[test]
@@ -204,11 +194,11 @@ fn ui_cycle_overlays() {
             d.close_find();
             d.dismiss_notice();
             d.close_inbox();
-            open(d);
             // The gallery's "cargo" is a pane title, not terminal output.
             if name == "find" {
-                d.connection.find_query.replace_text("Compiling");
-                d.run_search();
+                find_text(d, "Compiling");
+            } else {
+                open(d);
             }
             tx.instant();
         });
@@ -231,7 +221,9 @@ fn ui_cycle_overlays() {
             }
             "toast" => "toast-offer",
             "toast-error" => {
-                assert!(rt.elements().iter().any(|e| e.role == "alert"));
+                assert_eq!(rt.state.toasts().entries().len(), 1);
+                assert!(rt.find("toast-offer").is_none());
+                assert_alert(&rt, "Couldn't reach the host: connection refused.");
                 "toast"
             }
             _ => name,
@@ -467,6 +459,16 @@ fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
     assert!(lock.is_some(), "the lock row says which way it goes");
 }
 
+fn assert_alert(rt: &Runtime<Desk>, text: &str) {
+    let alerts: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.role == "alert")
+        .map(|e| e.text.expect("alert text"))
+        .collect();
+    assert_eq!(alerts, [text]);
+}
+
 /// The toast is a notifications region with a named way to dismiss it,
 /// and an error carries the failed mark beside its words.
 #[test]
@@ -479,12 +481,7 @@ fn the_toast_is_a_region_and_an_error_carries_its_mark() {
     assert_eq!(region.label.as_deref(), Some("Notifications"));
     let close = crate::ui::element(&rt, "toast-close");
     assert_eq!(close.label.as_deref(), Some("Dismiss"));
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.role == "alert" && e.text.as_deref() == Some("Couldn't reach the host.")),
-        "an error is read at once"
-    );
+    assert_alert(&rt, "Couldn't reach the host.");
     let words = crate::ui::element(&rt, "toast");
     let toast = rt.presented("toast").unwrap().0;
     assert!(toast[2] > 0.0 && words.rect[3] > 0.0);
