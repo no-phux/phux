@@ -31,7 +31,7 @@ impl Desk {
         self.link.last_ensure = Some(now(&self.link));
         let attempt = self.link.attempt;
         let launch = self.launch.clone();
-        let sender = self.link.found.0.clone();
+        let sender = self.link.found.sender.clone();
         let waker = self.waker.clone();
         std::thread::spawn(move || {
             let found = if install {
@@ -61,7 +61,7 @@ impl Desk {
 
     pub(in crate::desk) fn pump_link(&mut self) -> bool {
         let mut changed = false;
-        while let Ok((attempt, found)) = self.link.found.1.try_recv() {
+        while let Ok((attempt, found)) = self.link.found.receiver.try_recv() {
             if attempt == self.link.attempt {
                 self.link.finding = false;
                 self.link.installing = false;

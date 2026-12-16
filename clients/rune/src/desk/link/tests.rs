@@ -502,7 +502,7 @@ fn a_window_without_phux_installs_it_and_says_why_an_install_failed() {
     assert_eq!(desk.link.attempt, attempt);
     desk.link
         .found
-        .0
+        .sender
         .send((attempt, Err("no release".to_owned())))
         .unwrap();
     assert!(desk.pump_link());

@@ -7,7 +7,6 @@
 //! this host reads the same file. Prefs remain a mirror.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
@@ -157,7 +156,7 @@ pub struct Onboarding {
     /// answer is still out.
     asked_at: f64,
     asking: bool,
-    done: (Sender<Done>, Receiver<Done>),
+    done: super::worker::Replies<Done>,
     pub fox: fox::Fox,
 }
 
@@ -182,7 +181,7 @@ impl Default for Onboarding {
             dock: dock::Dock::default(),
             asked_at: f64::NEG_INFINITY,
             asking: false,
-            done: channel(),
+            done: super::worker::Replies::default(),
             fox: fox::Fox::default(),
         }
     }
@@ -360,7 +359,7 @@ impl Desk {
             args,
             ["skill" | "service", ..] | ["agent", "install-shim", ..]
         );
-        let sender = self.onboarding.done.0.clone();
+        let sender = self.onboarding.done.sender.clone();
         self.ask_phux(sender, server, args, timeout, done);
     }
 
@@ -439,7 +438,7 @@ impl Desk {
     /// anything on screen changed.
     pub(crate) fn pump_onboarding(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        while let Ok(done) = self.onboarding.done.1.try_recv() {
+        while let Ok(done) = self.onboarding.done.receiver.try_recv() {
             changed = true;
             match done {
                 Done::Skills(result) => self.onboarding.skills = Probe::from(result),

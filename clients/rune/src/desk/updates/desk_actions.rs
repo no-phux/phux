@@ -6,7 +6,7 @@ impl Desk {
     /// Drain finished work. True when the window should repaint.
     pub(in crate::desk) fn pump_updates(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        while let Ok(done) = self.updater.done.1.try_recv() {
+        while let Ok(done) = self.updater.done.receiver.try_recv() {
             changed = true;
             let updater = &mut self.updater;
             match done {

@@ -6,7 +6,6 @@
 //! A client that ended (a refusal, a first connection that never landed)
 //! can't reopen, so this replaces it and keeps the rest of the window.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::Status;
@@ -50,7 +49,7 @@ const INCOMPATIBLE: &str = "VersionIncompatible";
 /// before it failed.
 type Found = (u64, Result<Resolved, String>);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about the hovered link, not states of one machine"
@@ -63,7 +62,7 @@ pub struct Link {
     path: path::Path,
     /// Bumped by each search for the server: only the latest answer counts.
     attempt: u64,
-    found: (Sender<Found>, Receiver<Found>),
+    found: super::worker::Replies<Found>,
     /// A search for the server is running.
     finding: bool,
     /// That search installs phux first.
@@ -126,50 +125,6 @@ pub struct Link {
     pub details_shown: bool,
     /// What the stage shows while there is no picture, and how it fades.
     pub(crate) stage: Stage,
-}
-
-impl Default for Link {
-    fn default() -> Self {
-        Self {
-            #[cfg(test)]
-            clock: None,
-            path: path::Path::default(),
-            attempt: 0,
-            found: channel(),
-            finding: false,
-            installing: false,
-            install_failed: None,
-            tries: 0,
-            hello_recovery_used: false,
-            retry_at: None,
-            down_since: None,
-            settling_until: 0.0,
-            warned: false,
-            last_ensure: None,
-            updater_started: false,
-            ended: None,
-            heard: false,
-            incompatible: None,
-            home: None,
-            home_authority: None,
-            saved_place: None,
-            place_retry_at: None,
-            prefer_remembered: false,
-            org_unavailable: None,
-            creating: None,
-            created: None,
-            uncertain_session: None,
-            moved: None,
-            server: 0,
-            handoff_until: None,
-            nudged: None,
-            hurried: None,
-            restoring: None,
-            restore_ops: std::collections::HashSet::new(),
-            details_shown: false,
-            stage: Stage::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

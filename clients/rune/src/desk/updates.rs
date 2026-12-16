@@ -2,7 +2,6 @@
 //! poll. Downloading never restarts anything; that stays a separate click.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use phux_client_runtime::release::Channel;
@@ -98,7 +97,7 @@ pub struct Updater {
     dismissed: Option<String>,
     /// Diagnostics just went to the clipboard; the button says so for a moment.
     pub copied: bool,
-    done: (Sender<Done>, Receiver<Done>),
+    done: super::worker::Replies<Done>,
     waker: Option<Waker>,
 }
 
@@ -137,13 +136,13 @@ impl Updater {
             asked: false,
             dismissed: None,
             copied: false,
-            done: channel(),
+            done: super::worker::Replies::default(),
             waker: None,
         }
     }
 
     fn worker(&self, job: impl FnOnce(&dyn Fn(Done)) + Send + 'static) {
-        super::worker::spawn(self.done.0.clone(), self.waker.clone(), job);
+        super::worker::spawn(self.done.sender.clone(), self.waker.clone(), job);
     }
 
     /// Rune's setup hook: clear what a reboot left, check now, and every six

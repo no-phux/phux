@@ -202,7 +202,7 @@ fn a_grant_coming_through_moves_on_to_the_next() {
         let answer = |d: &mut Desk, granted: &[Service]| {
             d.onboarding
                 .done
-                .0
+                .sender
                 .send(Done::Permissions(Ok(perms(granted))))
                 .unwrap();
         };

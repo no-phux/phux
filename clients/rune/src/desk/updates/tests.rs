@@ -17,7 +17,7 @@ fn updater() -> Updater {
         asked: false,
         dismissed: None,
         copied: false,
-        done: channel(),
+        done: crate::desk::worker::Replies::default(),
         waker: None,
     }
 }
@@ -398,7 +398,7 @@ fn the_copied_mark_ends_on_its_own() {
     let mut updater = updater();
     updater.show_copied(Duration::ZERO);
     assert!(updater.copied);
-    let done = updater.done.1.recv_timeout(Duration::from_secs(5));
+    let done = updater.done.receiver.recv_timeout(Duration::from_secs(5));
     assert!(matches!(done, Ok(Done::CopiedShown)));
 }
 
@@ -424,7 +424,7 @@ fn a_too_old_server_upgrades_in_place_or_installs_what_is_due() {
         updater.upgrade_server();
         assert_eq!(updater.work, Work::Server);
         assert!(updater.card_open());
-        let done = updater.done.1.recv_timeout(Duration::from_secs(10));
+        let done = updater.done.receiver.recv_timeout(Duration::from_secs(10));
         let Ok(Done::Server(Ok(handoff), false, installed)) = done else {
             panic!("no handoff");
         };

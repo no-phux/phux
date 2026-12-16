@@ -13,7 +13,6 @@ mod ports;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 
 pub(crate) use phux_client_runtime::local_forward::Open;
 use phux_client_runtime::local_forward::open::{broken, out_of_reach};
@@ -25,23 +24,13 @@ use super::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
 
 /// This connection's forwards; replaced with it, which stops them all.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Forwards {
     running: Option<LocalForwards>,
     /// What running forwards could not carry, in words, from their thread.
-    broken: (Sender<String>, Receiver<String>),
+    broken: super::worker::Replies<String>,
     /// The panes forwards came from, and the other ports they serve.
     ports: ports::Ports,
-}
-
-impl Default for Forwards {
-    fn default() -> Self {
-        Self {
-            running: None,
-            broken: channel(),
-            ports: ports::Ports::default(),
-        }
-    }
 }
 
 impl Desk {
@@ -114,7 +103,7 @@ impl Desk {
             .ok_or(super::notice::NOT_CONNECTED)?
             .clone();
         let machine = self.machines.label().to_owned();
-        let sender = self.connection.forwards.broken.0.clone();
+        let sender = self.connection.forwards.broken.sender.clone();
         let waker = self.waker.clone();
         let report: Report = Arc::new(move |failure| {
             let _ = sender.send(broken(&machine, &failure));
@@ -128,7 +117,7 @@ impl Desk {
 
     /// Say what running forwards could not carry. True when a notice went up.
     pub(super) fn pump_forwards(&mut self) -> bool {
-        let broken: Vec<String> = self.connection.forwards.broken.1.try_iter().collect();
+        let broken = self.connection.forwards.broken.drain();
         let changed = !broken.is_empty();
         for why in broken {
             self.say(NoticeKind::Error, why);

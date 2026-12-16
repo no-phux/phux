@@ -8,7 +8,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
 use phux_client_runtime::Client;
@@ -34,7 +33,7 @@ enum Due {
 }
 
 /// One client's forwarded agent.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct AgentForward {
     serving: Option<Arc<AgentServing>>,
     /// The connection last offered on.
@@ -43,24 +42,10 @@ pub(super) struct AgentForward {
     said: bool,
     /// The question in hand, and since when the confirm bar has shown it.
     asking: Option<(Question, Option<Instant>)>,
-    due: (Sender<Due>, Receiver<Due>),
+    due: worker::Replies<Due>,
     /// What the config would say, for tests.
     #[cfg(test)]
     test_offer: Option<Offer>,
-}
-
-impl Default for AgentForward {
-    fn default() -> Self {
-        Self {
-            serving: None,
-            offered: None,
-            said: false,
-            asking: None,
-            due: channel(),
-            #[cfg(test)]
-            test_offer: None,
-        }
-    }
 }
 
 /// Whose agent to serve, from where, and which of its keys.
@@ -113,7 +98,7 @@ impl Desk {
                 changed |= self.offer_agent(client, offer);
             }
         }
-        let due: Vec<Due> = self.connection.agent.due.1.try_iter().collect();
+        let due = self.connection.agent.due.drain();
         for due in due {
             match due {
                 Due::Ask(question) => self.connection.agent.asking = Some((question, None)),
@@ -144,7 +129,7 @@ impl Desk {
                 return self.agent_notice(&format!("ssh-agent not forwarded to {host}: {why}"));
             }
         };
-        let (sender, waker) = (self.connection.agent.due.0.clone(), self.waker.clone());
+        let (sender, waker) = (self.connection.agent.due.sender.clone(), self.waker.clone());
         let ask = {
             let (sender, waker) = (sender.clone(), waker.clone());
             move |question| {
@@ -185,7 +170,7 @@ impl Desk {
             return false;
         };
         let (epoch, id) = (self.connection.epoch, request.id);
-        let (sender, waker) = (self.connection.agent.due.0.clone(), self.waker.clone());
+        let (sender, waker) = (self.connection.agent.due.sender.clone(), self.waker.clone());
         serving.handle(request, move |answer| {
             let message = answer.message;
             let _ = sender.send(Due::Reply { epoch, id, message });

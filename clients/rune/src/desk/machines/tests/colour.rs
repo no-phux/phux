@@ -93,7 +93,7 @@ fn remote_colour_touch_routes_only_to_that_host() {
         .state
         .machines
         .done
-        .1
+        .receiver
         .recv_timeout(Duration::from_secs(10))
         .expect("recolour worker completed");
     assert!(matches!(done, Done::Recolored(ref name, Ok(())) if name == REMOTE));

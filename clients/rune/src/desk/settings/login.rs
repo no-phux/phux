@@ -3,8 +3,6 @@
 //! keeps a copy of its own. Every call may block, so each runs on a thread
 //! of its own and lands back here.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
-
 use rune::LoginItemStatus;
 
 use super::super::{Desk, NoticeKind};
@@ -15,7 +13,7 @@ const LOGIN_ITEMS: &str = "x-apple.systempreferences:com.apple.LoginItems-Settin
 type Answer = Result<LoginItemStatus, String>;
 
 /// What the system last said, and an answer on its way.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct LoginItem {
     /// `None` until the first read lands.
     pub status: Option<LoginItemStatus>,
@@ -24,7 +22,7 @@ pub struct LoginItem {
     /// given) may have changed it meanwhile, so the row asks again.
     fresh: bool,
     asking: bool,
-    done: (Sender<Answer>, Receiver<Answer>),
+    done: super::super::worker::Replies<Answer>,
 }
 
 impl LoginItem {
@@ -32,17 +30,6 @@ impl LoginItem {
     /// next shows.
     pub const fn lapse(&mut self) {
         self.fresh = false;
-    }
-}
-
-impl Default for LoginItem {
-    fn default() -> Self {
-        Self {
-            status: None,
-            fresh: false,
-            asking: false,
-            done: channel(),
-        }
     }
 }
 
@@ -80,7 +67,7 @@ impl Desk {
             return false;
         }
         login.asking = true;
-        let send = login.done.0.clone();
+        let send = login.done.sender.clone();
         let waker = self.waker.clone();
         std::thread::spawn(move || {
             let answer = change.map_or_else(|| Ok(system::status()), system::set);
@@ -97,7 +84,7 @@ impl Desk {
     /// the row changed.
     pub(super) fn pump_login_item(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(answer) = self.settings_ui.login.done.1.try_recv() {
+        while let Ok(answer) = self.settings_ui.login.done.receiver.try_recv() {
             self.settings_ui.login.asking = false;
             changed = true;
             match answer {

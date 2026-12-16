@@ -5,7 +5,6 @@
 //! ponytail: like onboarding, always this computer's server, even with the
 //! window on another machine.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use rune::Tx;
@@ -47,7 +46,7 @@ pub struct Pairing {
     pub(crate) policy_at: f64,
     listed_at: f64,
     listing: bool,
-    done: (Sender<Done>, Receiver<Done>),
+    done: super::super::worker::Replies<Done>,
 }
 
 impl Default for Pairing {
@@ -62,7 +61,7 @@ impl Default for Pairing {
             policy_at: f64::NEG_INFINITY,
             listed_at: f64::NEG_INFINITY,
             listing: false,
-            done: channel(),
+            done: super::super::worker::Replies::default(),
         }
     }
 }
@@ -87,7 +86,7 @@ impl Desk {
         timeout: Duration,
         done: impl FnOnce(Result<Vec<u8>, String>) -> Done + Send + 'static,
     ) {
-        let sender = self.settings_ui.pairing.done.0.clone();
+        let sender = self.settings_ui.pairing.done.sender.clone();
         self.ask_phux(sender, server, args, timeout, done);
     }
 
@@ -214,7 +213,7 @@ impl Desk {
     /// that pairs. True when anything on screen changed.
     pub(super) fn pump_pairing(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
-        while let Ok(done) = self.settings_ui.pairing.done.1.try_recv() {
+        while let Ok(done) = self.settings_ui.pairing.done.receiver.try_recv() {
             changed = true;
             match done {
                 Done::Code(result) => {

@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use phux_client_runtime::Target;
@@ -76,7 +75,7 @@ pub struct Machines {
     /// The refresh started once an add finished: an older one may have read
     /// the registry before that add wrote to it.
     awaited: Option<u64>,
-    done: (Sender<Done>, Receiver<Done>),
+    done: super::worker::Replies<Done>,
     waker: Option<Waker>,
     /// The window, brought forward when a pairing link arrives.
     pub window: Option<rune::AppHandle<Desk>>,
@@ -124,7 +123,7 @@ impl Machines {
             refreshes: 0,
             listed: 0,
             awaited: None,
-            done: channel(),
+            done: super::worker::Replies::default(),
             waker: None,
             window: None,
             extra: None,
@@ -146,7 +145,7 @@ impl Machines {
     }
 
     fn worker(&self, job: impl FnOnce(&dyn Fn(Done)) + Send + 'static) {
-        super::worker::spawn(self.done.0.clone(), self.waker.clone(), job);
+        super::worker::spawn(self.done.sender.clone(), self.waker.clone(), job);
     }
 
     fn refresh(&mut self) -> u64 {
@@ -398,7 +397,7 @@ impl Desk {
 
     pub(super) fn pump_machines(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(done) = self.machines.done.1.try_recv() {
+        while let Ok(done) = self.machines.done.receiver.try_recv() {
             changed = true;
             match done {
                 Done::Listed(refresh, _, _) if refresh < self.machines.listed => {}

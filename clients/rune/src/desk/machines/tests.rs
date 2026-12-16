@@ -106,7 +106,7 @@ fn a_slow_listing_cant_undo_a_newer_one() {
         }];
         Done::Listed(refresh, Ok(hosts), Vec::new())
     };
-    let sender = desk.machines.done.0.clone();
+    let sender = desk.machines.done.sender.clone();
     sender.send(list(2, "new")).unwrap();
     sender.send(list(1, "old")).unwrap();
     desk.pump_machines();
