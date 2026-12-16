@@ -6,7 +6,7 @@
 use rune::{El, row, text};
 
 use super::super::super::badge;
-use super::super::super::state_marks::{face, loudest, state_of, tells};
+use super::super::super::state_marks::{loudest, state_of};
 use super::super::super::tile;
 use super::super::super::tokens::Paint;
 use super::Rows;
@@ -80,22 +80,8 @@ impl Rows<'_> {
 
     /// A session's leading mark: its loudest state's, when one tells.
     pub(super) fn session_mark(&self, state: &SessionState) -> Option<El> {
-        let mark = state.loudest.filter(|m| tells(*m))?;
+        let mark = state.loudest?;
         Some(badge::mark(self.t, state_of(mark), self.mark_size()).a11y_hidden())
-    }
-
-    /// What the attention word says, and its ink: only needing you tints
-    /// it, as a terminal row's word.
-    pub(super) fn session_word(&self, state: &SessionState) -> Option<(&'static str, rune::Color)> {
-        let mark = state.attention()?;
-        let f = face(mark, self.t);
-        let word = f.word.unwrap_or_else(|| mark.word());
-        let ink = if mark.needs_you() {
-            f.ink
-        } else {
-            self.t.roles.text.dim.paint()
-        };
-        (!word.is_empty()).then_some((word, ink))
     }
 
     /// The agents' tiles, trailing: a few, then how many more.

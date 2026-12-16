@@ -37,8 +37,8 @@ pub(super) fn swatch(id: Option<&'static str>, size: f32, t: &Tokens) -> El {
 
 /// The glyph for a row that is not a terminal or a theme. Every row has
 /// one, so the column the marks keep never has a hole in it.
-pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
-    match target {
+pub(super) fn glyph(item: &Item) -> &'static Icon {
+    match &item.target {
         Target::Action(action) => action_mark(*action),
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Horizontal) => &icons::SPLIT_RIGHT,
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Vertical) => &icons::SPLIT_DOWN,

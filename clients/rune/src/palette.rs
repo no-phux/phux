@@ -449,31 +449,33 @@ pub(crate) fn rank_grouped(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> 
             return hits;
         }
         crate::perf::PALETTE_RANKS.incr();
-        let hits = ranked_now(items.clone(), tabs, query);
+        let hits = ranked_now(&items, tabs, query);
         ranked.insert(0, (items, tabs.to_vec(), query.to_owned(), hits.clone()));
         ranked.truncate(KEEP);
         hits
     })
 }
 
-/// [`rank_grouped`], run.
-fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
-    let tab_of = |item: &Item| match &item.target {
+fn tab_of(item: &Item, tabs: &[TabGroup]) -> Option<usize> {
+    match &item.target {
         Target::Terminal { id, .. } if item.kind == "terminal" => {
             tabs.iter().position(|tab| tab.panes.contains(id))
         }
         _ => None,
-    };
+    }
+}
+
+fn ranked_now(items: &[Item], tabs: &[TabGroup], query: &str) -> Vec<Hit> {
     let words: Vec<_> = query.split_whitespace().collect();
     let query = Query::parse(query);
-    let titled: Vec<_> = tabs.iter().map(|tab| score(&query, &tab.title)).collect();
+    let mut titled: Vec<_> = tabs.iter().map(|tab| score(&query, &tab.title)).collect();
     let mut hits: Vec<Hit> = items
-        .into_iter()
+        .iter()
         .filter_map(|item| {
-            let by_tab = || Some((titled[tab_of(&item)?].as_ref()?.0 - 1, Vec::new()));
-            let (score, matched) = scored(&item, &query, &words).or_else(by_tab)?;
+            let by_tab = || Some((titled[tab_of(item, tabs)?].as_ref()?.0 - 1, Vec::new()));
+            let (score, matched) = scored(item, &query, &words).or_else(by_tab)?;
             Some(Hit {
-                item,
+                item: item.clone(),
                 score,
                 matched,
             })
@@ -485,39 +487,43 @@ fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
     if tabs.is_empty() {
         return hits;
     }
-    let at: Vec<_> = hits.iter().map(|hit| tab_of(&hit.item)).collect();
-    let mut placed = vec![false; tabs.len()];
-    let mut out = Vec::with_capacity(hits.len() + tabs.len());
-    for (hit, tab) in hits.iter().zip(&at) {
-        let Some(tab) = *tab else {
-            out.push(hit.clone());
+    // The first pane fixes its tab's position. Later panes join it in rank order.
+    let mut positions = vec![None; tabs.len()];
+    let mut rows = Vec::with_capacity(hits.len());
+    for mut hit in hits {
+        let Some(tab) = tab_of(&hit.item, tabs) else {
+            rows.push((hit, Vec::new()));
             continue;
         };
-        if std::mem::replace(&mut placed[tab], true) {
-            continue;
-        }
-        let group = &tabs[tab];
-        out.push(Hit {
+        let at = positions[tab].get_or_insert_with(|| {
+            let matched = titled[tab].take().map_or_default(|(_, m)| m);
+            rows.push((tabs[tab].heading(matched), Vec::new()));
+            rows.len() - 1
+        });
+        hit.item.kind = "pane";
+        rows[*at].1.push(hit);
+    }
+    rows.into_iter()
+        .flat_map(|(row, panes)| std::iter::once(row).chain(panes))
+        .collect()
+}
+
+impl TabGroup {
+    fn heading(&self, matched: Vec<usize>) -> Hit {
+        Hit {
             item: Item {
-                title: group.title.clone(),
-                detail: group.session.clone(),
+                title: self.title.clone(),
+                detail: self.session.clone(),
                 kind: "tab",
                 target: Target::Terminal {
-                    id: group.panes[0].clone(),
-                    session: group.session.clone(),
+                    id: self.panes[0].clone(),
+                    session: self.session.clone(),
                 },
             },
             score: 0,
-            matched: titled[tab].clone().map_or_default(|(_, m)| m),
-        });
-        let panes = hits.iter().zip(&at).filter(|(_, at)| **at == Some(tab));
-        out.extend(panes.map(|(hit, _)| {
-            let mut hit = hit.clone();
-            hit.item.kind = "pane";
-            hit
-        }));
+            matched,
+        }
     }
-    out
 }
 
 #[cfg(test)]
