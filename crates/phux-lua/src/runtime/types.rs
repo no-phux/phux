@@ -325,11 +325,13 @@ pub(crate) fn caller(lua: &Lua) -> Option<String> {
         lua.inspect_stack(level, |debug| {
             let source = debug.source();
             let line = debug.current_line()?;
-            let short = source.source.as_deref()?.strip_prefix('@')?.to_owned();
-            let name = Path::new(&short)
-                .file_name()
-                .map_or_else(|| short.clone(), |n| n.to_string_lossy().into_owned());
-            Some(format!("{name}:{line}"))
+            let file = Path::new(source.source.as_deref()?.strip_prefix('@')?);
+            let name = lua
+                .app_data_ref::<super::SourceDir>()
+                .and_then(|dir| file.strip_prefix(&dir.0).ok())
+                .or_else(|| file.file_name().map(Path::new))
+                .unwrap_or(file);
+            Some(format!("{}:{line}", name.display()))
         })
         .flatten()
     })

@@ -217,7 +217,7 @@ fn report_errors(loaded: &Loaded) {
     }
 }
 
-// Diagnostics use basenames; Lua runtime errors abbreviate long paths with `...`.
+// Diagnostics are config-relative; Lua abbreviates long runtime paths with `...`.
 fn config_location(path: &str, source: &str) -> Option<String> {
     let (file, line) = source.rsplit_once(':')?;
     line.parse::<u32>().ok()?;

@@ -104,12 +104,12 @@ fn failed_config_does_not_publish_partial_lists() {
     )
     .unwrap();
     for verb in ["actions", "keymap"] {
-        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua", "--json"]);
-        assert_eq!(code, 1, "{verb}: {out} {err}");
-        assert!(
-            out.is_empty() && err.contains("broken config"),
-            "{out} {err}"
-        );
+        let mut cmd = home.command(&["lua", verb, "--config", "init.lua", "--json"]);
+        let result = crate::common::Out::of(&mut cmd);
+        assert_eq!(result.code, 1, "{verb}: {result:?}");
+        let doc = result.json_error();
+        let err = doc["error"]["message"].as_str().unwrap();
+        assert!(err.contains("broken config"), "{err}");
         assert!(err.contains("init.lua:2: rex.host"), "{err}");
         assert!(!err.contains("error init.lua"), "{err}");
     }
@@ -128,30 +128,30 @@ fn failed_config_does_not_publish_partial_lists() {
     assert_eq!(check["error"], "broken config");
     assert_eq!(check["removals"], 1);
     assert_eq!(check["settings"]["prefix"], "ctrl+g");
-    assert_eq!(check["diagnostics"].as_array().unwrap().len(), 1);
-    assert!(
-        check["diagnostics"][0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("rex.host")
-    );
+    let diagnostics = check["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["source"], "init.lua:2");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(message.contains("rex.host"), "{message}");
 }
 
 #[test]
 fn lua_list_errors_locate_each_file_once() {
     let home = TestHome::new();
+    let init = home.scratch.join("init.lua");
+    std::fs::create_dir(home.scratch.join("sub")).unwrap();
+    std::fs::write(home.scratch.join("sub/init.lua"), "rex.host(false)").unwrap();
     std::fs::write(home.scratch.join("more.lua"), "rex.mode('Bad')").unwrap();
-    std::fs::write(
-        home.scratch.join("init.lua"),
-        "require('more')\nerror('oops')",
-    )
-    .unwrap();
-    for verb in ["actions", "keymap"] {
-        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua"]);
-        assert_eq!((code, out.as_str()), (1, ""));
-        assert!(err.contains("more.lua:1: invalid key mode"), "{err}");
-        assert!(err.contains("init.lua:2: oops"), "{err}");
-        assert_eq!(err.matches("init.lua").count(), 1, "{err}");
+    std::fs::write(&init, "require('more'); require('sub')\nerror('oops')").unwrap();
+    for config in ["init.lua", init.to_str().unwrap()] {
+        for verb in ["actions", "keymap"] {
+            let (code, out, err) = home.run(&["lua", verb, "--config", config]);
+            assert_eq!((code, out.as_str()), (1, ""));
+            assert!(err.contains("more.lua:1: invalid key mode"), "{err}");
+            assert!(err.contains("sub/init.lua:1: rex.host"), "{err}");
+            assert!(err.contains(&format!("{config}:2: oops")), "{err}");
+            assert_eq!(err.matches("init.lua").count(), 2, "{err}");
+        }
     }
 }
 

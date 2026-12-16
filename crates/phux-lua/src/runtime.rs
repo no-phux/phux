@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
 
@@ -20,6 +20,9 @@ mod types;
 
 pub use budget::{Budget, Exceeded};
 pub use types::*;
+
+/// Keep module locations relative to the file that added the search path.
+struct SourceDir(PathBuf);
 
 /// A Lua state with the `rex` API, and what its files declared.
 pub struct Runtime {
@@ -213,9 +216,11 @@ impl Runtime {
     }
 
     fn add_search_dir(&self, dir: Option<&Path>) {
-        let Some(dir) = dir.filter(|d| !d.as_os_str().is_empty()) else {
-            return;
-        };
+        // A bare `init.lua` has an empty parent but needs `./?/init.lua` too.
+        let dir = dir
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        self.lua.set_app_data(SourceDir(dir.to_owned()));
         let Ok(package) = self.lua.globals().get::<Table>("package") else {
             return;
         };
