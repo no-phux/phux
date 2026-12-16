@@ -21,6 +21,10 @@ pub use phux_protocol::wire::frame::RESOURCE_ASKED_KEY;
 pub use phux_protocol::wire::frame::RESOURCE_PANE_OCCUPANT_KEY;
 
 /// Server-observed foreground process for `phux.pane-occupant/v1`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a wire record of independent facts about the pane's tty"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneOccupantRecord {
     /// Login-dash-stripped basename of the foreground process.
@@ -35,9 +39,25 @@ pub struct PaneOccupantRecord {
     /// older server's record, and while no prompt waits.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub password: bool,
+    /// The tty is in line mode: the foreground reads whole lines (a shell
+    /// running `read`), not keys (a line editor at its prompt). Absent from
+    /// an older server's record, and while nothing reads a line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub line_mode: bool,
     /// The icon a program in the pane set (`OSC 1337 ; SetUserVar=phux_icon`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+}
+
+impl PaneOccupantRecord {
+    /// Whether whatever asked this pane a question is gone: the pane's own
+    /// shell has the foreground and is not reading a line, so a typed answer
+    /// would run as a command. A shell running `phux ask … && read x` holds
+    /// the foreground while it reads the answer; that asker is still here.
+    #[must_use]
+    pub const fn asker_gone(&self) -> bool {
+        self.is_pane_shell && !self.line_mode
+    }
 }
 
 /// Parse a `phux.pane-occupant/v1` value. Malformed or future-incompatible
@@ -390,6 +410,7 @@ mod tests {
             is_pane_shell: true,
             background: false,
             password: false,
+            line_mode: false,
             icon: None,
         };
         let busy = PaneOccupantRecord {
@@ -397,6 +418,7 @@ mod tests {
             is_pane_shell: false,
             background: false,
             password: false,
+            line_mode: false,
             icon: None,
         };
         assert_eq!(

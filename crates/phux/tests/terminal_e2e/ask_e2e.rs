@@ -25,6 +25,9 @@ fn c_a_q_shows_a_question_and_a_key_answers_it() -> Result<(), Box<dyn std::erro
         .as_bytes(),
     );
     client.await_painted(&["reported ask q1"], DEADLINE);
+    // Past the occupant record's catch-up (detector ticks are 100-500 ms):
+    // it then says the pane's own shell has the foreground, reading `x`.
+    std::thread::sleep(Duration::from_millis(1500));
     // Typed and erased: the question must outlive it.
     client.send(b"abc\x7f\x7f\x7f");
     client.send(b"\x01q");

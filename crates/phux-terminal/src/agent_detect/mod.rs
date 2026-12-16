@@ -188,9 +188,8 @@ pub(crate) struct AgentDetector {
     current: Option<DetectedState>,
     /// The pane-occupant record, edge-filtered on its own.
     pub(crate) occupant: Edge<identify::PaneOccupant>,
-    /// Whether the tty last read as a password prompt; see
-    /// [`Self::observe_password`].
-    password: bool,
+    /// The tty's modes as last read; see [`Self::observe_line_modes`].
+    modes: phux_resource::proc_query::LineModes,
     /// The ports the pane's process tree listens on, sampled with each
     /// full identity recheck and edge-filtered on their own. `None` is a
     /// confirmed "cannot tell", which clears a list that would go stale.

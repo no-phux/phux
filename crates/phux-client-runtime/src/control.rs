@@ -273,8 +273,9 @@ pub struct ControlPlane {
     /// The fallback [`ControlPlane::apply_answer`] guards with when the
     /// pane's title carries no ADR-0035 sentinel (a hook-reported ask).
     live_asks: HashMap<ResourceId, String>,
-    /// Panes whose occupant record says their own shell has the foreground:
-    /// nothing else reads the pty, so [`ControlPlane::apply_answer`] refuses.
+    /// Panes whose occupant record says their own shell has the foreground
+    /// and is not reading a line: nothing else reads the pty, so
+    /// [`ControlPlane::apply_answer`] refuses.
     pane_shells: HashSet<ResourceId>,
     /// Answers awaiting their receipt: the question each one withdraws once
     /// delivered, so the card clears (as `phux agent answer` does).

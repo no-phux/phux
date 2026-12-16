@@ -165,9 +165,9 @@ pub(super) struct PaneSlot {
     pub program_icon: Option<String>,
     /// Work runs outside the foreground (the occupant's `background`).
     pub background: bool,
-    /// The pane's own shell has the foreground: whatever asked is gone, and a
-    /// typed answer would run as a command.
-    pub shell_foreground: bool,
+    /// The pane's own shell has the foreground and is not reading a line:
+    /// whatever asked is gone, and a typed answer would run as a command.
+    pub asker_gone: bool,
     /// The attention ladder's "looked at" bit: set while focused, cleared when
     /// an unfocused pane's agent record changes, so "finished, unread" ranks
     /// above "working" until visited.
@@ -229,7 +229,7 @@ impl PaneSlot {
             foreground: None,
             program_icon: None,
             background: false,
-            shell_foreground: false,
+            asker_gone: false,
             seen: false,
             satellite_down: false,
             history_degraded: false,

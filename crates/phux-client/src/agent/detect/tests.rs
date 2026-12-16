@@ -346,6 +346,7 @@ fn a_shell_foreground_outranks_agent_words_on_the_screen() {
         is_pane_shell: true,
         background: false,
         password: false,
+        line_mode: false,
         icon: None,
     });
     let state = infer_agent_state(&evidence, &[]);
@@ -357,6 +358,7 @@ fn a_shell_foreground_outranks_agent_words_on_the_screen() {
         is_pane_shell: false,
         background: false,
         password: false,
+        line_mode: false,
         icon: None,
     });
     assert_eq!(
@@ -371,6 +373,7 @@ fn a_shell_foreground_outranks_agent_words_on_the_screen() {
         is_pane_shell: false,
         background: false,
         password: false,
+        line_mode: false,
         icon: None,
     });
     let state = infer_agent_state(&evidence, &[]);

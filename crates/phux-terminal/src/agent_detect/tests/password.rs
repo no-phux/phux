@@ -1,4 +1,5 @@
 use super::*;
+use phux_resource::proc_query::LineModes;
 
 fn shell(password: bool) -> PaneOccupant {
     PaneOccupant {
@@ -6,7 +7,16 @@ fn shell(password: bool) -> PaneOccupant {
         is_pane_shell: false,
         background: false,
         password,
+        line_mode: password,
         icon: None,
+    }
+}
+
+/// A tty reading: a password prompt is line mode with echo off.
+const fn prompt(password: bool) -> LineModes {
+    LineModes {
+        line: password,
+        password,
     }
 }
 
@@ -22,19 +32,19 @@ fn send(h: &mut Harness) -> Option<PaneOccupant> {
 #[test]
 fn a_password_prompt_rewrites_the_occupant_record_on_each_edge() {
     let mut h = Harness::unidentified();
-    h.detector.observe_password(Some(true));
+    h.detector.observe_line_modes(Some(prompt(true)));
     assert_eq!(send(&mut h), None, "no record yet to rewrite");
     h.detector.occupant.observe(shell(false));
     assert_eq!(send(&mut h), Some(shell(false)));
 
-    h.detector.observe_password(Some(false));
+    h.detector.observe_line_modes(Some(prompt(false)));
     assert_eq!(send(&mut h), None, "the record already says no prompt");
-    h.detector.observe_password(Some(true));
+    h.detector.observe_line_modes(Some(prompt(true)));
     assert_eq!(send(&mut h), Some(shell(true)), "the prompt began");
-    h.detector.observe_password(Some(true));
-    h.detector.observe_password(None);
+    h.detector.observe_line_modes(Some(prompt(true)));
+    h.detector.observe_line_modes(None);
     assert_eq!(send(&mut h), None, "unchanged, then unreadable");
-    h.detector.observe_password(Some(false));
+    h.detector.observe_line_modes(Some(prompt(false)));
     assert_eq!(send(&mut h), Some(shell(false)), "the prompt ended");
 }
 
@@ -44,10 +54,31 @@ fn a_password_prompt_rewrites_the_occupant_record_on_each_edge() {
 fn a_reading_joins_the_next_record() {
     let mut h = Harness::unidentified();
     h.detector.occupant.observe(shell(false));
-    h.detector.observe_password(Some(true));
+    h.detector.observe_line_modes(Some(prompt(true)));
     assert_eq!(
         send(&mut h),
         Some(shell(true)),
         "the pending record took it"
     );
+}
+
+/// A shell running `read` (line mode, echo on) rewrites the record with
+/// `line_mode`, and its line editor back at the prompt rewrites it back.
+#[test]
+fn a_line_read_rewrites_the_occupant_record() {
+    let mut h = Harness::unidentified();
+    h.detector.occupant.observe(shell(false));
+    assert_eq!(send(&mut h), Some(shell(false)));
+    let read = LineModes {
+        line: true,
+        password: false,
+    };
+    h.detector.observe_line_modes(Some(read));
+    let reading = PaneOccupant {
+        line_mode: true,
+        ..shell(false)
+    };
+    assert_eq!(send(&mut h), Some(reading), "the shell reads a line");
+    h.detector.observe_line_modes(Some(prompt(false)));
+    assert_eq!(send(&mut h), Some(shell(false)), "back at its line editor");
 }

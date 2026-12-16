@@ -1,6 +1,6 @@
 //! argv, environment, and foreground-group queries.
 
-use super::{argv0_name, foreground_pgid, password_mode, process_argv};
+use super::{LineModes, argv0_name, foreground_pgid, line_modes, process_argv};
 
 #[test]
 fn argv0_name_is_the_basename_without_a_login_dash() {
@@ -26,12 +26,12 @@ fn foreground_pgid_on_a_non_tty_is_none() {
     assert_eq!(foreground_pgid(file.as_raw_fd()), None);
 }
 
-/// The master reads the modes the slave's program set: a `sudo` prompt
-/// (echo off, line mode) is a password; a full-screen program that turned
-/// echo off with line mode is not, and neither is a plain shell line.
+/// The master reads the modes the slave's program set: a shell's `read`
+/// is line mode, a `sudo` prompt (echo off, line mode) is a password, and a
+/// full-screen program or a line editor (raw mode) is neither.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn password_mode_reads_the_slaves_echo_and_line_modes() -> Result<(), Box<dyn std::error::Error>> {
+fn line_modes_reads_the_slaves_echo_and_line_modes() -> Result<(), Box<dyn std::error::Error>> {
     use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
     use std::os::fd::AsRawFd;
     let pty = nix::pty::openpty(None, None)?;
@@ -42,19 +42,20 @@ fn password_mode_reads_the_slaves_echo_and_line_modes() -> Result<(), Box<dyn st
         modes.local_flags.set(LocalFlags::ICANON, canonical);
         tcsetattr(&pty.slave, SetArg::TCSANOW, &modes)
     };
+    let modes = |line, password| Some(LineModes { line, password });
     set(true, true)?;
-    assert_eq!(password_mode(master), Some(false), "a shell's line");
+    assert_eq!(line_modes(master), modes(true, false), "a shell's `read`");
     set(false, true)?;
-    assert_eq!(password_mode(master), Some(true), "a password prompt");
+    assert_eq!(line_modes(master), modes(true, true), "a password prompt");
     set(false, false)?;
     assert_eq!(
-        password_mode(master),
-        Some(false),
-        "raw mode, as a TUI runs"
+        line_modes(master),
+        modes(false, false),
+        "raw mode, as a TUI or a line editor runs"
     );
     let file = tempfile::tempfile()?;
-    assert_eq!(password_mode(file.as_raw_fd()), None, "not a tty");
-    assert_eq!(password_mode(-1), None);
+    assert_eq!(line_modes(file.as_raw_fd()), None, "not a tty");
+    assert_eq!(line_modes(-1), None);
     Ok(())
 }
 

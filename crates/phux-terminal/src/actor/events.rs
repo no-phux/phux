@@ -260,8 +260,8 @@ impl TerminalActor {
         };
         let reading = self
             .master_fd()
-            .and_then(phux_resource::proc_query::password_mode);
-        detector.observe_password(reading);
+            .and_then(phux_resource::proc_query::line_modes);
+        detector.observe_line_modes(reading);
         self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
         self.agent_detect = Some(detector);
     }
@@ -301,7 +301,7 @@ impl TerminalActor {
             &self.last_progress,
             screen.as_deref(),
         );
-        detector.observe_password(master_fd.and_then(phux_resource::proc_query::password_mode));
+        detector.observe_line_modes(master_fd.and_then(phux_resource::proc_query::line_modes));
         let next = detector.interval();
         self.flush_icon();
         self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);

@@ -148,6 +148,7 @@ fn pane_occupant(pgid: i32, pane_child_pid: Option<i32>, argv: &[String]) -> Pan
         foreground,
         background: false,
         password: false,
+        line_mode: false,
         icon: None,
     }
 }

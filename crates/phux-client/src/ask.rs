@@ -144,9 +144,11 @@ pub async fn withdraw(
     }
 }
 
-/// Whether `pane`'s own shell has its foreground again, per the server's
-/// occupant record: whatever asked has gone, and a typed answer would run as
-/// a command. `false` when the record is absent or unreadable.
+/// Whether whatever asked `pane` is gone, per the server's occupant record
+/// ([`PaneOccupantRecord::asker_gone`]): a typed answer would run as a
+/// command. `false` when the record is absent or unreadable.
+///
+/// [`PaneOccupantRecord::asker_gone`]: crate::agent_meta::PaneOccupantRecord::asker_gone
 ///
 /// # Errors
 ///
@@ -158,7 +160,7 @@ pub async fn asker_gone(conn: &mut Connection, pane: &ResourceId) -> Result<bool
     let scope = Scope::Resource(pane.clone());
     let reply = (conn.request_metadata(1, scope, RESOURCE_PANE_OCCUPANT_KEY.to_owned())).await?;
     Ok(match reply.into_parts().0 {
-        Answer::Ok(Some(bytes)) => parse_pane_occupant(&bytes).is_some_and(|o| o.is_pane_shell),
+        Answer::Ok(Some(bytes)) => parse_pane_occupant(&bytes).is_some_and(|o| o.asker_gone()),
         _ => false,
     })
 }
