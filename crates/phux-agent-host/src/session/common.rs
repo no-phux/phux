@@ -37,8 +37,9 @@ pub(super) fn configure(command: &mut Command, spec: &HostSpec) {
     command.env("PHUX_SOCKET", &spec.socket);
 }
 fn worker_env(command: &mut Command, env: &std::collections::BTreeMap<String, String>) {
-    // Rex's resume token. `spec.env` is the host process environment, so a
-    // server started inside a Rex pane would otherwise hand it to the worker.
+    // An outer terminal's resume token. `spec.env` is the host process
+    // environment, so a server started inside another terminal's pane would
+    // otherwise hand it to the worker.
     // OSC 7577 says a nested terminal must not pass that token on.
     const OSC7577_TOKEN: &str = "OSC7577_TOKEN";
     command
