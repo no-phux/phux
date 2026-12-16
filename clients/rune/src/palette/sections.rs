@@ -31,7 +31,8 @@ pub(crate) const SUGGESTED_KIND: &str = "suggested";
 pub(crate) fn section(item: &Item) -> &'static str {
     match (&item.target, item.kind) {
         (_, SUGGESTED_KIND) => SUGGESTED,
-        (Target::NewSession(_) | Target::NewWorktree(_) | Target::RunInTab(_), _) => CREATE,
+        (_, "create")
+        | (Target::NewSession(_) | Target::NewWorktree(_) | Target::RunInTab(_), _) => CREATE,
         (Target::Theme(_), _) => THEMES,
         (Target::Setting(_), _) => SETTINGS,
         (Target::Session(_), _) => SESSIONS,

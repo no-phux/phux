@@ -55,6 +55,24 @@ fn ranking_puts_the_best_title_first_and_falls_back_to_details() {
 }
 
 #[test]
+fn undo_close_answers_to_reopening_work_but_not_opencode() {
+    let undo = |query| {
+        rank(items(None, &[], &[], |_| None), query)
+            .iter()
+            .any(|hit| hit.item.target == Target::Action(Shortcut::ReopenClosedTab))
+    };
+    assert!(!undo("opencode"));
+    for query in [
+        "reopen closed tab",
+        "reopen pane",
+        "reopen session",
+        "undo close",
+    ] {
+        assert!(undo(query), "{query}");
+    }
+}
+
+#[test]
 fn the_shortcut_list_fits_and_shows_only_bound_commands() {
     let list = shortcut_items();
     assert!(list.len() <= ROWS, "{}", list.len());

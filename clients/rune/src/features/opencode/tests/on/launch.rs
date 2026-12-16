@@ -273,6 +273,10 @@ fn the_desktop_palette_starts_and_opens_the_exact_launched_session() {
         .iter()
         .find(|item| item.target == crate::palette::Target::Feature("opencode:new".into()))
         .expect("New OpenCode session in the palette");
+    assert_eq!(
+        crate::palette::sections::section(new),
+        crate::palette::sections::CREATE
+    );
     assert!(
         new.detail.contains("budget") && new.detail.contains("/work/opencode"),
         "{}",

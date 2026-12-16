@@ -24,7 +24,7 @@ pub(crate) fn items(desk: &Desk) -> Vec<Item> {
     vec![Item {
         title: "New OpenCode session".to_owned(),
         detail,
-        kind: "opencode",
+        kind: "create",
         target: Target::Feature(NEW.to_owned()),
     }]
 }

@@ -407,7 +407,10 @@ fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>
             .iter()
             .find(|word| word.eq_ignore_ascii_case(item.kind))
             .map_or(&[][..], std::slice::from_ref),
-        Target::Action(Shortcut::ReopenClosedTab) => &["reopen closed tab pane session"],
+        // Keep aliases separate so fuzzy matches cannot span unrelated names.
+        Target::Action(Shortcut::ReopenClosedTab) => {
+            &["reopen closed tab", "reopen pane", "reopen session"]
+        }
         Target::Setting(title) => crate::ui::setting_aliases(title),
         _ => &[],
     };

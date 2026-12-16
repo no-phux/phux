@@ -143,7 +143,7 @@ fn a_narrow_panel_keeps_some_title_and_still_caps_the_detail() {
         long,
         Target::Feature("opencode:new".to_owned()),
     );
-    fixture_item.kind = "opencode";
+    fixture_item.kind = "create";
     let rt = render(fixture_item, 400.0, true);
     let title = element(&rt, "palette-title-0");
     assert!(title.rect[2] > 0.0, "{:?}", title.rect);
