@@ -102,6 +102,7 @@ fn has_all(rt: &Runtime<Desk>, keys: &[&str]) {
 
 #[test]
 fn ui_cycle_onboarding() {
+    use crate::test_support::drive::settle_ticks;
     let mut rt = window(Step::Welcome);
     let mut seen = Vec::new();
     for step in std::iter::successors(Some(Step::Welcome), |s| s.next(true)) {
@@ -109,7 +110,7 @@ fn ui_cycle_onboarding() {
             d.onboarding.step = step;
             tx.instant();
         });
-        crate::test_support::drive::settle_ticks(&mut rt);
+        settle_ticks(&mut rt);
         assert!(has(&rt, &format!("onboarding-{}", step.id())), "{step:?}");
         seen.push(step.id());
     }
@@ -117,6 +118,22 @@ fn ui_cycle_onboarding() {
         seen,
         ["welcome", "look", "agents", "migrate", "machines", "done"]
     );
+    // Entering Machines normally reads SSH config. Start there in memory.
+    for (skills, expected) in [
+        (vec![skill("claude", "installed")], Step::Migrate),
+        (vec![], Step::Agents),
+    ] {
+        rt.update(|d, tx| {
+            d.onboarding.step = Step::Machines;
+            d.onboarding.skills = Probe::Ready(skills);
+            tx.instant();
+        });
+        settle_ticks(&mut rt);
+        rt.key(crate::keys::plain(Key::Escape));
+        settle_ticks(&mut rt);
+        assert_eq!(rt.state.onboarding.step, expected);
+        assert!(has(&rt, &format!("onboarding-{}", expected.id())));
+    }
 }
 
 /// Every step renders its parts.

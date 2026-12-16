@@ -30,7 +30,7 @@ and a second hold on the same row that supersedes the first request.
 | Desktop overlays (14) | Palette, sessions, no match, resize, matches; context menu; find, long query, miss; toast, error, inbox, news, empty inbox |
 | Sheets (7) | Machines and news on both forms; chief, grant and raw relaunch on desktop |
 | Palette (10) | Empty, typed, no match, themes and sessions on both forms; switching sessions opens the phone's own Sessions page |
-| Desktop onboarding (6) | Welcome, Look, Agents, Migrate, Machines and Done |
+| Desktop onboarding (6) | Welcome, Look, Agents, Migrate, Machines and Done; Escape from Machines skips Migrate when no agent can migrate |
 | OpenCode (4) | Desktop endpoint lookup and access denial; phone Sessions row before authorization and transcript over injected live lanes |
 
 This samples semantic states, not every combination of size, theme, locale,
