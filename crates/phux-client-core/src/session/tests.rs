@@ -595,80 +595,21 @@ fn apply_decoded_native_frame(rig: &mut Rig<GhosttyAdapter>, frame: &FrameKind) 
     frame.encode(&mut encoded);
     let (decoded, tail) = FrameKind::decode(&encoded).expect("wire decode");
     assert!(tail.is_empty());
-    let result = match decoded {
-        FrameKind::BootstrapBegin {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            profile,
-            cols,
-            rows,
-            base_seq,
-        } => {
-            let geometry = CanonicalGeometry::new(cols, rows).expect("wire geometry");
-            let input = begin_input(
-                &terminal_id,
-                stream_id,
-                bootstrap_id,
-                profile,
-                geometry,
-                base_seq,
+    match &decoded {
+        FrameKind::BootstrapBegin { cols, rows, .. } => {
+            assert!(
+                CanonicalGeometry::new(*cols, *rows).is_some(),
+                "wire geometry"
             );
-            rig.up(input)
         }
-        FrameKind::BootstrapChunk {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            chunk_seq,
-            payload,
-        } => rig.up(chunk(
-            &terminal_id,
-            stream_id,
-            bootstrap_id,
-            chunk_seq,
-            &payload,
-        )),
-        FrameKind::BootstrapReady {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            history_cursor,
-        } => rig.up(ready(
-            &terminal_id,
-            stream_id,
-            bootstrap_id,
-            history_cursor.as_deref(),
-        )),
-        FrameKind::ResourceOutput {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            seq,
-            bytes,
-        } => rig.up(output(&terminal_id, stream_id, bootstrap_id, seq, &bytes)),
-        FrameKind::HistoryPage {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            page_seq,
-            cursor,
-            next_cursor,
-            payload,
-            rows,
-        } => rig.up(KernelInput::HistoryPage {
-            terminal_id: &terminal_id,
-            stream_id,
-            bootstrap_id,
-            page_seq,
-            rows,
-            payload: &payload,
-            cursor: &cursor,
-            next_cursor: next_cursor.as_deref(),
-        }),
+        FrameKind::BootstrapChunk { .. }
+        | FrameKind::BootstrapReady { .. }
+        | FrameKind::ResourceOutput { .. }
+        | FrameKind::HistoryPage { .. } => {}
         other => panic!("unexpected native test frame: {other:?}"),
-    };
-    result.expect("wire frame applies");
+    }
+    let input = KernelInput::from_stream_frame(&decoded).expect("native stream input");
+    rig.up(input).expect("wire frame applies");
 }
 
 #[cfg(feature = "native-engine")]

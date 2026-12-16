@@ -65,58 +65,12 @@ pub(super) const fn begin_input(
     }
 }
 
-pub(super) const fn chunk<'a>(
-    terminal_id: &'a ResourceId,
-    stream_id: StreamId,
-    bootstrap_id: BootstrapId,
-    chunk_seq: u32,
-    payload: &'a [u8],
-) -> KernelInput<'a> {
-    KernelInput::BootstrapChunk {
-        terminal_id,
-        stream_id,
-        bootstrap_id,
-        chunk_seq,
-        payload,
-    }
-}
-
-pub(super) const fn ready<'a>(
-    terminal_id: &'a ResourceId,
-    stream_id: StreamId,
-    bootstrap_id: BootstrapId,
-    history_cursor: Option<&'a [u8]>,
-) -> KernelInput<'a> {
-    KernelInput::BootstrapReady {
-        terminal_id,
-        stream_id,
-        bootstrap_id,
-        history_cursor,
-    }
-}
-
 pub(super) const fn closed(terminal_id: &ResourceId) -> KernelInput<'_> {
     KernelInput::ResourceClosed {
         terminal_id,
         exit_status: None,
         signal: None,
         reason: CloseReason::Unknown,
-    }
-}
-
-pub(super) const fn output<'a>(
-    terminal_id: &'a ResourceId,
-    stream_id: StreamId,
-    bootstrap_id: BootstrapId,
-    seq: u64,
-    payload: &'a [u8],
-) -> KernelInput<'a> {
-    KernelInput::ResourceOutput {
-        terminal_id,
-        stream_id,
-        bootstrap_id,
-        seq,
-        payload,
     }
 }
 
@@ -183,15 +137,32 @@ impl Gen {
     }
 
     pub(super) const fn chunk<'a>(&'a self, seq: u32, payload: &'a [u8]) -> KernelInput<'a> {
-        chunk(&self.id, self.s, self.b, seq, payload)
+        KernelInput::BootstrapChunk {
+            terminal_id: &self.id,
+            stream_id: self.s,
+            bootstrap_id: self.b,
+            chunk_seq: seq,
+            payload,
+        }
     }
 
     pub(super) const fn ready<'a>(&'a self, cursor: Option<&'a [u8]>) -> KernelInput<'a> {
-        ready(&self.id, self.s, self.b, cursor)
+        KernelInput::BootstrapReady {
+            terminal_id: &self.id,
+            stream_id: self.s,
+            bootstrap_id: self.b,
+            history_cursor: cursor,
+        }
     }
 
     pub(super) const fn output<'a>(&'a self, seq: u64, payload: &'a [u8]) -> KernelInput<'a> {
-        output(&self.id, self.s, self.b, seq, payload)
+        KernelInput::ResourceOutput {
+            terminal_id: &self.id,
+            stream_id: self.s,
+            bootstrap_id: self.b,
+            seq,
+            payload,
+        }
     }
 
     /// History page `page_seq` 1 for `cursor`.
