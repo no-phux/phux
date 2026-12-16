@@ -4,7 +4,8 @@ Python 3.11+. Single lifecycle samples, 11-run medians for echo and queries,
 in milliseconds to observable output, not GPU presentation. Use a private
 server and home per run. cached-create repeats cold-create with a new home
 and socket but the same private runtime directory (including phux's cached
-pane launcher). RSS includes the server's allocator and caches.
+pane launcher). Both creates must reach READY on attach after timing.
+RSS includes the server's allocator and caches.
 """
 
 import json
@@ -91,8 +92,6 @@ def bench(binary, home, cached_runtime=None):
     try:
         label = "cached-create" if cached_runtime else "cold-create"
         measure(label, lambda: run(*new, "/bin/sh", "-c", script), 1)
-        if cached_runtime:
-            return
 
         def connect(marker):
             nonlocal client, master, slave
@@ -116,6 +115,10 @@ def bench(binary, home, cached_runtime=None):
 
         client = master = slave = None
         try:
+            if cached_runtime:
+                connect(b"READY")
+                run(*detach)
+                return
             measure("attach", lambda: connect(b"READY"), 1)
             if tmux:
                 pid = run("display-message", "-p", "#{pid}")
