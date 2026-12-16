@@ -15,7 +15,7 @@ mod refit;
 mod ride;
 mod stretch;
 mod swipe;
-pub(super) mod touch;
+mod touch;
 mod touch_ownership;
 mod viewport;
 

@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 27 exact cases on macOS and Linux (24 elsewhere)
+library tests once and runs 35 exact cases on macOS and Linux (32 elsewhere)
 on two threads. A renamed, ignored or missing case fails the recipe.
 For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
@@ -44,7 +44,7 @@ and a second hold on the same row that supersedes the first request.
 | Terminal recovery (2) | Desktop and phone keep the first row visible through a disconnect, suppress typing while offline and send one key to the recovered pane |
 | Phone grid (3) | Lift after holding a URL copies the full link; a tap restores the keyboard or sends a left press and release to the tracking program |
 | Desktop clipboard (5) | Escape preserves the clipboard, release copies the selected text, a stale pane rejects paste, a second paste cannot overtake a pending one and Find keeps field edits out of the terminal |
-| ACP answers (4) | Cancelled touches on Submit and Cancel preserve the phone draft and its owner; desktop clicks send exactly one matching native answer each |
+| ACP answers (4) | Cancelled touches on Submit and Cancel preserve the draft on two phone sizes with the keyboard shown and hidden; desktop clicks send exactly one matching native answer each |
 | Desktop overlays (14) | Palette, sessions, no match, resize, matches; context menu; find, long query, miss; toast, error, inbox, news, empty inbox |
 | Sheets (7) | Machines and news on both forms; chief, grant and raw relaunch on desktop |
 | Palette (10) | Empty, typed, no match, themes and sessions on both forms; switching sessions opens the phone's own Sessions page |

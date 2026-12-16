@@ -12,7 +12,7 @@ use crate::test_support::drive::{press, reveal, settle_animations};
 mod a11y;
 mod ask_flow;
 mod focus_retirement;
-pub(super) mod form;
+mod form;
 mod opaque_keys;
 mod ownership;
 

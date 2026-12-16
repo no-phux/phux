@@ -304,8 +304,3 @@ fn acp_form_fixture_choices_draft_and_final_controls_keep_ownership() {
         }
     }
 }
-
-pub(in crate::ui) fn draft_actions() {
-    cancelled_draft_actions(PHONES[3], true);
-    held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer();
-}

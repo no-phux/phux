@@ -108,7 +108,6 @@ fn settings() {
 fn phone_pages() {
     use super::drive::{poll_at, pull_sessions, settle_layout};
     crate::desk::phone::connection_states();
-    crate::desk::phone::spatial::grid_actions();
     crate::desk::replay_recovery();
     let mut rt = window(true);
     settle_layout(&mut rt);

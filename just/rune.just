@@ -49,15 +49,23 @@ ui-test: worktree-claim
         desk::phone::runtime::navigation::switcher::cache::a_reconnect_keeps_the_preview_or_offers_the_list_when_the_session_is_gone
         desk::phone::runtime::navigation::switcher::cache::a_failed_read_says_so_and_a_session_without_panes_never_waits
         desk::phone::runtime::composer::pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt
+        desk::input::runtime::find_clipboard_commands_cannot_escape_to_the_terminal
+        desk::input::runtime::a_cancelled_selection_drag_copies_nothing
+        desk::input::runtime::a_paste_needs_the_epoch_of_the_displayed_pane
+        desk::input::runtime::a_paste_refused_behind_an_unresolved_one_is_not_reported_sent
+        desk::phone::spatial::tests::touch::a_hold_on_a_url_copies_it_with_its_scheme
+        desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
+        ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
+        ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
     )
-    expected=24
+    expected=32
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=27
+        expected=35
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

@@ -245,8 +245,6 @@ fn ui_cycle_overlays() {
     rt.update(|d, _| d.toggle_inbox());
     settle(&mut rt);
     assert!(rt.find("inbox-empty").is_some());
-    crate::ui::questions::draft_actions();
-    crate::desk::desktop_clipboard();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     crate::desk::surfaces::feature_over_popup();
 }

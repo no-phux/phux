@@ -327,7 +327,7 @@ fn publish(client: &Client, rt: &Runtime<Desk>) {
 }
 
 #[test]
-pub(super) fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
+fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
     use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
     use phux_protocol::native_agent::{NativeIntent, NativeRequest};
     use phux_protocol::wire::frame::{Command, FrameKind};
