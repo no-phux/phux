@@ -1,0 +1,20 @@
+# Fails a PR if committed config would expose a dev server publicly
+# (allowedHosts: true, host 0.0.0.0/true, dev scripts with bare --host, public tunnels).
+name: devserver-exposure
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/check-devserver-exposure.sh
