@@ -90,8 +90,9 @@ fn trailing_flag(keys: &[String]) -> Option<phux_client::send_keys::KeySpecError
     Some(phux_client::send_keys::KeySpecError {
         index,
         spec: spec.clone(),
-        reason: "it is a flag, and flags go before TARGET (`phux send-keys --json TARGET KEYS...`)"
-            .to_owned(),
+        reason: format!(
+            "it is a flag, and flags go before TARGET (`phux send-keys {spec} TARGET KEYS...`)"
+        ),
     })
 }
 
@@ -220,5 +221,13 @@ mod tests {
                 "{words:?}"
             );
         }
+        // The hint names the flag that was typed, not always `--json`.
+        let yes = trailing_flag(&keys(&["x", "--yes"])).map(|err| err.reason);
+        assert_eq!(
+            yes.as_deref(),
+            Some(
+                "it is a flag, and flags go before TARGET (`phux send-keys --yes TARGET KEYS...`)"
+            )
+        );
     }
 }
