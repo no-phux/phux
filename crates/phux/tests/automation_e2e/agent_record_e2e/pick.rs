@@ -11,17 +11,29 @@ fn await_title(server: &ServerGuard, target: &str, prefix: &str) -> String {
     }
 }
 
+use phux_client::agent_meta::PaneOccupantRecord;
+
 /// The detector's first occupant record for `target` (`@N`).
-fn await_occupant(server: &ServerGuard, target: &str) -> phux_client::agent_meta::PaneOccupantRecord {
+fn await_occupant(server: &ServerGuard, target: &str) -> PaneOccupantRecord {
+    await_occupant_where(server, target, "the pane's occupant record", |_| true)
+}
+
+/// `target`'s occupant record once `ready` holds for it.
+fn await_occupant_where(
+    server: &ServerGuard,
+    target: &str,
+    what: &str,
+    ready: impl Fn(&PaneOccupantRecord) -> bool,
+) -> PaneOccupantRecord {
     let pane = phux_protocol::ids::ResourceId::local(target[1..].parse().expect("pane id"));
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
     crate::common::await_value(
-        "the pane's occupant record",
+        what,
         DETECT_DEADLINE,
         || rt.block_on(phux_client::agent_meta::read_pane_occupant(&server.socket, &pane)),
-        Option::is_some,
+        |record| record.as_ref().is_some_and(&ready),
     )
-    .expect("an occupant record")
+    .expect(what)
 }
 
 /// Wait until `file` holds `lines` lines and return it.
@@ -102,8 +114,10 @@ fn a_phux_ask_question_is_answered_once() {
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn an_answer_to_a_shell_whose_asker_is_gone_is_never_typed() {
     let server = ServerGuard::start("ask-gone");
-    let target = format!("@{}", server.spawn_pane(std::path::Path::new("/bin/sh")));
-    assert!(await_occupant(&server, &target).is_pane_shell, "an interactive sh");
+    // bash, for its line editor: a shell without one (dash) reads its
+    // prompt in line mode, as `read` does, and the two can't be told apart.
+    let target = format!("@{}", server.spawn_pane(std::path::Path::new("/bin/bash")));
+    await_occupant_where(&server, &target, "bash at its prompt", PaneOccupantRecord::asker_gone);
     server.success(&["ask", "--id", "q1", "--suggest", "Yes", &target, "Deploy?"]);
     let (code, _, stderr) = server.run(&["agent", "answer", "--id", "q1", "--choice", "1", &target]);
     assert_ne!(code, 0, "refused");
@@ -112,6 +126,41 @@ fn an_answer_to_a_shell_whose_asker_is_gone_is_never_typed() {
     assert!(!questions.contains("\"q1\""), "the dead question is withdrawn: {questions}");
     let shot = server.run_with_env(&["snapshot", &target], &[]);
     assert!(!shot.contains("Yes"), "nothing typed: {shot}");
+}
+
+/// `phux ask … && read x` at the pane's own shell: the shell itself waits on
+/// the answer, holding the foreground. Answered after the occupant record
+/// has caught up with that, the answer is still typed (phux-kw8z8.26).
+#[test]
+#[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
+fn an_ask_the_pane_shell_reads_is_answered_after_the_record_catches_up()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = tempfile::tempdir()?;
+    let out = home.path().join("got.txt");
+    let script = home.path().join("ask.sh");
+    let server = ServerGuard::start("ask-shell-read");
+    let target = format!("@{}", server.spawn_pane(std::path::Path::new("/bin/bash")));
+    let phux = crate::runner::phux_bin();
+    std::fs::write(
+        &script,
+        format!(
+            "'{phux}' ask --id q1 --suggest Yes '{target}' 'Deploy?' && read x && \
+             echo \"got=$x\" > '{}'\n",
+            out.display()
+        ),
+    )?;
+    await_occupant_where(&server, &target, "bash at its prompt", PaneOccupantRecord::asker_gone);
+    // Sourced: the shell runs it, as it would the same line typed.
+    let source = format!(". '{}'", script.display());
+    server.success(&["send-keys", &target, &source, "Enter"]);
+    let questions = || server.run_with_env(&["agent", "questions", &target], &[]);
+    crate::common::await_value("the ask", DETECT_DEADLINE, questions, |q| q.contains("\"q1\""));
+    await_occupant_where(&server, &target, "the record: bash reads a line", |o| {
+        o.is_pane_shell && o.line_mode
+    });
+    server.agent(&["answer", &target, "--id", "q1", "--choice", "1"]);
+    assert_eq!(await_lines(&out, 1), "got=Yes\n");
+    Ok(())
 }
 
 #[test]

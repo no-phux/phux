@@ -3,6 +3,10 @@
 pub use phux_agent_rules::DetectedState;
 pub type LiveSessionProbe = std::rc::Rc<dyn Fn() -> bool>;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a wire record of independent facts about the pane's tty"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PaneOccupant {
     pub foreground: String,
@@ -12,6 +16,10 @@ pub struct PaneOccupant {
     /// the keyboard away from other apps while it types into this pane.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub password: bool,
+    /// The tty is in line mode: the foreground reads whole lines (a shell
+    /// running `read`), not keys (a line editor at its prompt).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub line_mode: bool,
     /// The icon a program in the pane set; the server fills it in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,

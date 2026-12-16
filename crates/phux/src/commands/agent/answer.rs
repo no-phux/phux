@@ -4,7 +4,7 @@
 //! The bytes typed are always a string the asking agent published in its
 //! ask, unless `--allow-unlisted` is passed. Refusals: no live ask
 //! (`no_active_ask`, also when the pane's own shell has the foreground
-//! again, so the asker is gone), a different question than `--id` named
+//! again and is not reading a line, so the asker is gone), a different question than `--id` named
 //! (`ask_stale`), and an ask with no id (`ask_unidentified`). The live ask is the pane's
 //! title when that is one, else the question `phux ask` reported.
 //!
@@ -393,8 +393,8 @@ pub(super) fn run_agent_answer(
     })
 }
 
-/// The asker is gone (its shell has the foreground again): withdraw the
-/// question so no client keeps offering it, and refuse.
+/// The asker is gone (its shell has the foreground again, at its prompt):
+/// withdraw the question so no client keeps offering it, and refuse.
 async fn closed(
     conn: &mut Connection,
     pane: &phux_protocol::ResourceId,

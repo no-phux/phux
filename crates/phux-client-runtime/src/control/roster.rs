@@ -352,7 +352,11 @@ impl ControlPlane {
                     .and_then(serde_json::Value::as_str)
                     .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
                     .map(str::to_owned);
-                if field("is_pane_shell").and_then(serde_json::Value::as_bool) == Some(true) {
+                // The asker is gone once the pane's own shell has the
+                // foreground, unless the shell reads a line (`phux ask … &&
+                // read x`): `PaneOccupantRecord::asker_gone`.
+                let flag = |key| field(key).and_then(serde_json::Value::as_bool) == Some(true);
+                if flag("is_pane_shell") && !flag("line_mode") {
                     self.pane_shells.insert(terminal_id.clone());
                 } else {
                     self.pane_shells.remove(&terminal_id);

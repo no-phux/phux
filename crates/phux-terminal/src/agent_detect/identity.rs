@@ -4,6 +4,7 @@ use std::os::fd::RawFd;
 use std::time::Instant;
 
 use phux_core::process::PortsRecord;
+use phux_resource::proc_query::LineModes;
 use tracing::trace;
 
 use super::rules::RuleSet;
@@ -91,7 +92,8 @@ impl AgentDetector {
             .identity
             .observe(master_fd, pane_child_pid, &self.rules);
         if let Some(mut occupant) = occupant {
-            occupant.password = self.password;
+            occupant.password = self.modes.password;
+            occupant.line_mode = self.modes.line;
             self.occupant.observe(occupant);
         }
         // The ports ride the same cadence: a full recheck, never a tick.
@@ -100,20 +102,21 @@ impl AgentDetector {
         self.apply_identity(now, found)
     }
 
-    /// Offer a reading of the tty's modes ([`proc_query::password_mode`]):
-    /// a change rewrites the occupant record with the new `password` at
-    /// once, without waiting for the next identity recheck. An unreadable
-    /// tty changes nothing; before the first identity there is no record to
-    /// rewrite, and the reading joins it then.
+    /// Offer a reading of the tty's modes ([`proc_query::line_modes`]): a
+    /// change rewrites the occupant record with the new `password` and
+    /// `line_mode` at once, without waiting for the next identity recheck.
+    /// An unreadable tty changes nothing; before the first identity there is
+    /// no record to rewrite, and the reading joins it then.
     ///
-    /// [`proc_query::password_mode`]: phux_resource::proc_query::password_mode
-    pub(crate) fn observe_password(&mut self, reading: Option<bool>) {
-        let Some(password) = reading.filter(|p| *p != self.password) else {
+    /// [`proc_query::line_modes`]: phux_resource::proc_query::line_modes
+    pub(crate) fn observe_line_modes(&mut self, reading: Option<LineModes>) {
+        let Some(modes) = reading.filter(|m| *m != self.modes) else {
             return;
         };
-        self.password = password;
+        self.modes = modes;
         if let Some(mut occupant) = self.occupant.latest().cloned() {
-            occupant.password = password;
+            occupant.password = modes.password;
+            occupant.line_mode = modes.line;
             self.occupant.observe(occupant);
         }
     }

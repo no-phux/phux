@@ -4,15 +4,14 @@ use super::*;
 use phux_protocol::wire::frame::RESOURCE_PANE_OCCUPANT_KEY;
 
 /// An inventoried pane on an acknowledged-input server, asking `q1`, with
-/// the server's occupant record naming `foreground`.
-fn asking(foreground: &str, is_pane_shell: bool) -> ControlPlane {
+/// the server's occupant `record`.
+fn asking(record: &str) -> ControlPlane {
     let mut plane = opened(
         ControlOptions::default(),
         hello_ok_with(&[ServerFeature::AcknowledgedInput]),
     );
     let read = state_id(&outbound(&mut plane));
     answer_state(&mut plane, read, snapshot());
-    let record = format!(r#"{{"foreground":"{foreground}","is_pane_shell":{is_pane_shell}}}"#);
     metadata_changed(
         &mut plane,
         RESOURCE_PANE_OCCUPANT_KEY,
@@ -54,7 +53,7 @@ fn withdrawn(frames: &[FrameKind]) -> Vec<String> {
 
 #[test]
 fn an_answer_to_a_pane_back_at_its_shell_types_nothing_and_closes_the_question() {
-    let mut plane = asking("zsh", true);
+    let mut plane = asking(r#"{"foreground":"zsh","is_pane_shell":true}"#);
     let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
     let frames = outbound(&mut plane);
     assert_eq!(typed(&frames), None, "Yes must never reach the shell");
@@ -66,7 +65,7 @@ fn an_answer_to_a_pane_back_at_its_shell_types_nothing_and_closes_the_question()
 
 #[test]
 fn a_delivered_answer_withdraws_its_question() {
-    let mut plane = asking("bash", false);
+    let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
     let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
     let frames = outbound(&mut plane);
     let request = typed(&frames).expect("a waiting script is typed the answer");
@@ -76,4 +75,18 @@ fn a_delivered_answer_withdraws_its_question() {
     assert!(plane.take_events().iter().any(|event| matches!(event,
         Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Delivered, .. }
             if *delivery_id == delivery)));
+}
+
+/// `phux ask … && read x`: the pane's own shell holds the foreground while
+/// it reads the answer, in line mode. That asker is still here.
+#[test]
+fn an_answer_reaches_a_shell_that_reads_it_as_a_line() -> Result<(), String> {
+    let mut plane = asking(r#"{"foreground":"zsh","is_pane_shell":true,"line_mode":true}"#);
+    plane.apply_answer(&terminal(), "q1", "Yes");
+    let frames = outbound(&mut plane);
+    typed(&frames).ok_or("the waiting shell is typed the answer")?;
+    if !withdrawn(&frames).is_empty() {
+        return Err("the live question is not withdrawn".to_owned());
+    }
+    Ok(())
 }

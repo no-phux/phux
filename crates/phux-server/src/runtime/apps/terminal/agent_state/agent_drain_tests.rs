@@ -369,6 +369,7 @@ async fn the_icon_rides_the_occupant_record() {
                 is_pane_shell: false,
                 background: false,
                 password: false,
+                line_mode: false,
                 icon: None,
             })
         };

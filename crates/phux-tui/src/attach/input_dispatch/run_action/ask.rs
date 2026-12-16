@@ -38,7 +38,7 @@ pub(super) fn question_list(ask: &AskMarker, theme: &Theme) -> SelectList {
 /// `answer-ask { id, text? }`: type `text` and Enter into the focused pane,
 /// then withdraw its question; without `text`, only withdraw it. A question
 /// the pane no longer asks bells. Nothing is typed once the pane's own shell
-/// has the foreground again: the answer would run as a command.
+/// has the foreground again, at its prompt: the answer would run as a command.
 pub(in crate::attach) fn answer_ask(
     ActionCall {
         resolved,
@@ -57,7 +57,7 @@ pub(in crate::attach) fn answer_ask(
         return;
     };
     let mut text = str_arg(resolved, "text");
-    if text.is_some() && slot.shell_foreground {
+    if text.is_some() && slot.asker_gone {
         *ctx.rename_notice =
             Some("The program that asked has finished, so your answer was not typed".to_owned());
         text = None;

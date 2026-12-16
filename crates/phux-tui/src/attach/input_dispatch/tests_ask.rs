@@ -39,7 +39,7 @@ fn next_attention_opens_the_question_and_answer_ask_answers_it() -> Result<(), S
     );
     assert!(f.run_in(&answer("q0", Some("No")), &panes).bell, "stale id");
 
-    panes.get_mut(&tid(2)).ok_or("pane 2")?.shell_foreground = true;
+    panes.get_mut(&tid(2)).ok_or("pane 2")?.asker_gone = true;
     let reply = f.run_in(&answer("q1", Some("No")), &panes).answer_ask;
     assert_eq!(
         reply.ok_or("withdrawn")?.text,

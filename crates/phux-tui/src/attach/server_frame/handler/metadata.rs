@@ -142,21 +142,22 @@ fn apply_occupant<W: crate::attach::RenderSink>(
     terminal: &ResourceId,
     value: Option<&[u8]>,
 ) -> FrameOutcome {
-    let (foreground, icon, background, shell) =
+    let (foreground, icon, background, asker_gone) =
         value
             .and_then(parse_pane_occupant)
             .map_or((None, None, false, false), |record| {
+                let asker_gone = record.asker_gone();
                 (
                     Some(record.foreground),
                     record.icon,
                     record.background,
-                    record.is_pane_shell,
+                    asker_gone,
                 )
             });
     let Some(slot) = ctx.panes.get_mut(terminal) else {
         return FrameOutcome::default();
     };
-    slot.shell_foreground = shell;
+    slot.asker_gone = asker_gone;
     let changed =
         slot.foreground != foreground || slot.program_icon != icon || slot.background != background;
     slot.foreground = foreground;

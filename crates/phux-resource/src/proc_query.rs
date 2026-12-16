@@ -17,13 +17,22 @@
 
 use std::os::fd::RawFd;
 
-/// Whether the tty behind `master_fd` is reading a password.
-///
-/// That is echo off in canonical (line) mode, as `sudo`, `ssh` and `read -s`
-/// set it. A full-screen program that turns echo off also leaves canonical
-/// mode, so it never reads as one. `None` when the modes can't be read.
+/// The line discipline of a tty, as [`line_modes`] reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineModes {
+    /// Canonical (line) mode: the foreground reads whole lines, as a shell's
+    /// `read` does. A line editor at a shell prompt and a full-screen program
+    /// both leave it, to read keys.
+    pub line: bool,
+    /// A password prompt: echo off in line mode, as `sudo`, `ssh` and
+    /// `read -s` set it. A full-screen program that turns echo off also
+    /// leaves line mode, so it never reads as one.
+    pub password: bool,
+}
+
+/// The modes of the tty behind `master_fd`; `None` when they can't be read.
 #[must_use]
-pub fn password_mode(master_fd: RawFd) -> Option<bool> {
+pub fn line_modes(master_fd: RawFd) -> Option<LineModes> {
     use nix::sys::termios::LocalFlags;
     if master_fd < 0 {
         return None;
@@ -32,7 +41,11 @@ pub fn password_mode(master_fd: RawFd) -> Option<bool> {
     // borrowed for this call only; a bad fd is `EBADF`, mapped to `None`.
     let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(master_fd) };
     let modes = nix::sys::termios::tcgetattr(borrowed).ok()?.local_flags;
-    Some(modes.contains(LocalFlags::ICANON) && !modes.contains(LocalFlags::ECHO))
+    let line = modes.contains(LocalFlags::ICANON);
+    Some(LineModes {
+        line,
+        password: line && !modes.contains(LocalFlags::ECHO),
+    })
 }
 
 /// Foreground process group of the tty behind `master_fd`, or `None`.

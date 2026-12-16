@@ -9,8 +9,8 @@ impl ControlPlane {
     /// the pane's ADR-0035 title sentinel when it carries one, else the id the
     /// event stream last announced (a hook-reported ask sets no title).
     /// Nothing is typed when the pane is not asking, is asking something
-    /// else, its own shell has the foreground again (the asker is gone, and
-    /// the question is withdrawn), or the text is unsafe to type as one
+    /// else, its own shell has the foreground again and is not reading a
+    /// line (the asker is gone, and the question is withdrawn), or the text is unsafe to type as one
     /// line; the refusal names which, as the acknowledged receipt. A
     /// delivered answer withdraws its question.
     pub fn apply_answer(&mut self, terminal_id: &ResourceId, question_id: &str, text: &str) -> u64 {
