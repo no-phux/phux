@@ -16,6 +16,7 @@ impl SessionLoop {
     )]
     pub(in crate::attach::driver) fn new(
         negotiated: NegotiatedBootstrap,
+        mut settings: TuiSettings,
         predict_cfg: PredictiveConfig,
         wants_state_sync: bool,
         onboarding_claim: Option<AttachClaim>,
@@ -28,7 +29,6 @@ impl SessionLoop {
             prefetch_rows: defaults.max_materialized_rows,
             ..defaults
         };
-        let mut settings = TuiSettings::load_tolerant();
         let configured_sidebar_width = settings.sidebar.width;
         if let Some(width) = carried_sidebar.and_then(|carried| carried.width) {
             settings.sidebar.width = width;

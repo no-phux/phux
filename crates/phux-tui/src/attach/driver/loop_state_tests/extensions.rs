@@ -261,6 +261,7 @@ async fn open_target(socket: &std::path::Path, name: &str) -> (SessionLoop, Conn
     let attached = wait_for_attached(&mut client, attach).await.unwrap();
     let mut state = SessionLoop::new(
         negotiated,
+        crate::settings::TuiSettings::load_tolerant(),
         PredictiveConfig::disabled(),
         false,
         None,

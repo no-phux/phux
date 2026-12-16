@@ -90,6 +90,7 @@ async fn open_loop(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8
     let attached = wait_for_attached(&mut client, attach_id).await.unwrap();
     let mut state = SessionLoop::new(
         negotiated,
+        crate::settings::TuiSettings::load_tolerant(),
         PredictiveConfig::disabled(),
         false,
         None,

@@ -46,6 +46,7 @@ impl LoopRig {
         let state = Box::new(
             SessionLoop::new(
                 negotiated,
+                crate::settings::TuiSettings::load_tolerant(),
                 PredictiveConfig::disabled(),
                 false,
                 None,

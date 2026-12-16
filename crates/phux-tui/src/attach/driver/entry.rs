@@ -18,6 +18,7 @@ use crate::attach::outcome::{AttachEnd, AttachError};
 use crate::attach::record::{SessionRecorder, TeeSink};
 use crate::predict::PredictiveConfig;
 use crate::render::chrome::status_bar::Notice;
+use crate::settings::TuiSettings;
 
 // Re-exported so `main_loop`, `loop_state`, and the tests keep their
 // `entry::` paths.
@@ -217,13 +218,6 @@ fn negotiated_output_mode(conn: &Connection) -> Result<OutputMode, AttachError> 
     )
 }
 
-/// Whether the raw-mode guard also enables outer mouse tracking
-/// (`mouse` config, default on; a config that fails to load also leaves it
-/// on, matching the shipped default).
-fn mouse_capture_enabled() -> bool {
-    phux_config::loader::load().map_or(true, |config| config.defaults.mouse)
-}
-
 /// Stop and join the off-loop stdout writer, if any, before reset writes.
 ///
 /// Shutdown discards pending chunks; this is not a lossless drain.
@@ -279,12 +273,13 @@ async fn attach_session<W: crate::attach::RenderSink>(
 
     // Stage 2: attached. Only now enter raw mode + alt screen; the guard's
     // Drop and the signal arms both restore the terminal.
-    let mouse_capture = mouse_capture_enabled();
+    // Install mouse tracking from the same snapshot the first frame uses.
+    let mut settings = TuiSettings::load_tolerant();
     // Arm the fatal-signal handler BEFORE raw mode: it snapshots termios at
     // install, so installing it later would "restore" into raw mode.
     phux_crash::install_terminal_restore_only();
 
-    let _guard = RawModeGuard::install_with_stdout(out, mouse_capture)?;
+    let _guard = RawModeGuard::install_with_stdout(out, settings.mouse_capture)?;
 
     // Panics unwind, so the hook (once per process) and Drop restore the
     // terminal; fatal signals are `phux_crash`'s job above.
@@ -314,6 +309,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
             &mut conn,
             dial,
             attached,
+            settings,
             opts.predict,
             out,
             opts.resync,
@@ -385,6 +381,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
                     agent.as_deref(),
                 )
                 .await?;
+                settings = TuiSettings::load_tolerant();
             }
         }
     }

@@ -60,6 +60,7 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     conn: &mut Connection,
     control_dial: &crate::attach::Dial,
     initial_attached: FrameKind,
+    settings: crate::settings::TuiSettings,
     predict_cfg: PredictiveConfig,
     out: &mut W,
     // The stdout writer's backpressure flag (`None` for the test sink).
@@ -95,6 +96,7 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     })?;
     let mut session = SessionLoop::new(
         negotiated,
+        settings,
         predict_cfg,
         wants_state_sync,
         onboarding_claim,
