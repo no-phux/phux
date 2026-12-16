@@ -25,20 +25,19 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "`key` (the built-in key, e.g. `j` or `C-b`)" },
     hidden! { "clear-selection", run::copy_mode_key,
     "it only means something as an entry of `[keybindings.modes.copy-mode]`",
-    "In copy mode, drop the selection and stay where you are",
-    "" },
+    "In copy mode, drop the selection and stay where you are" },
     hidden! { "scroll-page-up", run::scroll, SCROLL,
-    "Scroll the focused pane's history up a page", "" },
+    "Scroll the focused pane's history up a page" },
     hidden! { "scroll-page-down", run::scroll, SCROLL,
-    "Scroll the focused pane's history down a page", "" },
+    "Scroll the focused pane's history down a page" },
     hidden! { "scroll-half-page-up", run::scroll, SCROLL,
-    "Scroll the focused pane's history up half a page", "" },
+    "Scroll the focused pane's history up half a page" },
     hidden! { "scroll-half-page-down", run::scroll, SCROLL,
-    "Scroll the focused pane's history down half a page", "" },
+    "Scroll the focused pane's history down half a page" },
     hidden! { "scroll-to-top", run::scroll, SCROLL,
-    "Scroll the focused pane to the top of its history", "" },
+    "Scroll the focused pane to the top of its history" },
     hidden! { "scroll-to-bottom", run::scroll, SCROLL,
-    "Scroll the focused pane back to the live screen", "" },
+    "Scroll the focused pane back to the live screen" },
     hidden! { "answer-pick", run::answer_pick,
     "it is what a row of the `phux pick` picker does",
     "Answer a `phux pick` in a pane: type the choice and Enter, or Escape",
@@ -53,12 +52,10 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "`text`" },
     hidden! { "command-palette", run::push_action_finder,
     "it is an entry alias for the finder, so listing it inside the finder would recurse",
-    "Open the fuzzy commands and help finder",
-    "" },
+    "Open the fuzzy commands and help finder" },
     hidden! { "show-help", run::push_action_finder,
     "it is an entry alias for the same finder as `command-palette`, so listing it would duplicate that surface",
-    "Open the fuzzy commands and help finder",
-    "" },
+    "Open the fuzzy commands and help finder" },
     hidden! { "select-tab", run::select_window,
     "parameterized by `index`, which the palette has no UI to \
                  collect; the tab picker is the surface for \"jump to \
@@ -105,8 +102,7 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "a modal input surface entered from its keybinding, not a \
                  one-shot command the palette can commit",
     "Enter copy-mode on the focused pane (scrollback \
-                      navigation, search, selection, yank)",
-    "" },
+                      navigation, search, selection, yank)" },
     hidden! { "plugin-action", run::plugin_action,
     "its palette rows are built dynamically from enabled \
                  plugins' manifests, one per manifest action, carrying \
@@ -141,6 +137,5 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     hidden! { "exit-mode", run::exit_mode,
     "only meaningful inside a key mode, where its own key (or Esc) \
                  reaches it",
-    "Leave the active key mode",
-    "" },
+    "Leave the active key mode" },
 ];

@@ -176,8 +176,11 @@ pub fn find(name: &str) -> Option<&'static ActionSpec> {
 }
 
 /// A palette row: name, handler, [`Category`], title, and the args it
-/// commits, then the reference page's description and params.
+/// commits, then the reference page's description and optional params.
 macro_rules! row {
+    ($name:literal, $run:expr, $category:ident, $title:literal, $args:tt, $description:literal) => {
+        row!($name, $run, $category, $title, $args, $description, "")
+    };
     ($name:literal, $run:expr, $category:ident, $title:literal, [$($arg:expr),*],
      $description:literal, $params:literal) => {
         ActionSpec {
@@ -195,8 +198,11 @@ macro_rules! row {
 }
 
 /// A row the palette omits: name, handler, and why, then the reference
-/// page's description and params.
+/// page's description and optional params.
 macro_rules! hidden {
+    ($name:literal, $run:expr, $reason:expr, $description:literal) => {
+        hidden!($name, $run, $reason, $description, "")
+    };
     ($name:literal, $run:expr, $reason:expr, $description:literal, $params:literal) => {
         ActionSpec {
             name: $name,
