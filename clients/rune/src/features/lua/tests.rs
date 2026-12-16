@@ -197,6 +197,30 @@ fn unmatched_multiple_still_returns_hidden_ticks() {
 }
 
 #[test]
+fn filtered_ticks_return_in_list_order() {
+    use crate::test_support::drive::{settle, tap};
+
+    let mut rt = multi_pick();
+    edit(&mut rt, "ki");
+    settle(&mut rt);
+    tap(&mut rt, "lua-choice-0", 1.0);
+    assert!(crate::ui::shows(&rt, "✓ Kiwi"));
+    // Tab navigates controls when the row, rather than the query, has focus.
+    tap(&mut rt, "lua-query", 2.0);
+    edit(&mut rt, "app");
+    rt.key(plain(Key::Tab));
+    rt.frame(0.0);
+    assert!(crate::ui::shows(&rt, "✓ Apple"));
+    edit(&mut rt, "peach");
+    rt.key(plain(Key::Enter));
+    rt.frame(0.0);
+    assert!(!asking(&rt.state), "Enter submits the hidden checks");
+    until(&mut rt, "hidden IDs in list order", |d| {
+        notice(d) == Some("picked a,b")
+    });
+}
+
+#[test]
 fn typing_narrows_the_pick() {
     let mut rt = window(INIT);
     rt.key(ctrl_alt('g'));

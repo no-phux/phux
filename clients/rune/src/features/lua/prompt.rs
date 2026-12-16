@@ -2,7 +2,6 @@
 //! the extension prompt's shape. Every callback names its question's
 //! serial, so a retired sheet can neither answer nor cancel a newer one.
 
-use std::collections::BTreeSet;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -19,8 +18,6 @@ pub(crate) struct Asking {
     prompt: Prompt,
     pub(super) edit: rune::TextEdit,
     selected: usize,
-    /// With `multiple`, the ids ticked.
-    ticked: BTreeSet<String>,
     reply: Sender<Answer>,
     deadline: Instant,
 }
@@ -42,10 +39,14 @@ impl Asking {
         matches!(self.prompt, Prompt::Pick { multiple: true, .. })
     }
 
-    /// The items the typed text matches, in order.
-    fn hits(&self) -> Vec<&PickItem> {
+    /// Keep the original item index so filtering never changes which row a tick updates.
+    fn hits(&self) -> impl Iterator<Item = (usize, &PickItem)> {
         let query = self.edit.text.to_lowercase();
-        let matches = |item: &&PickItem| {
+        let items = self.items().unwrap_or_default();
+        items.iter().enumerate().filter(move |(_, item)| {
+            if query.is_empty() {
+                return true;
+            }
             let words = [
                 Some(&item.title),
                 item.subtitle.as_ref(),
@@ -55,25 +56,26 @@ impl Asking {
                 .into_iter()
                 .flatten()
                 .any(|word| word.to_lowercase().contains(&query))
-        };
-        self.items().into_iter().flatten().filter(matches).collect()
+        })
     }
 
-    fn highlighted(&self) -> Option<String> {
-        self.hits().get(self.selected).map(|item| item.id.clone())
+    fn highlighted(&self) -> Option<usize> {
+        self.hits().nth(self.selected).map(|(source, _)| source)
     }
 
     /// The answer Enter gives, or `None` while there is none to give.
-    fn answer(&self, picked: Option<String>) -> Option<Answer> {
-        let Prompt::Pick { allow_other, .. } = &self.prompt else {
+    fn answer(&self, picked: Option<usize>) -> Option<Answer> {
+        let Prompt::Pick {
+            items, allow_other, ..
+        } = &self.prompt
+        else {
             return Some(Answer::Text(self.edit.text.clone()));
         };
         if self.multiple() {
-            let ids = self.ticked_or(picked);
-            return (!ids.is_empty()).then_some(Answer::Ids(ids));
+            return self.checked_answer(items);
         }
         match picked.or_else(|| self.highlighted()) {
-            Some(id) => Some(Answer::Id(id)),
+            Some(index) => Some(Answer::Id(items[index].id.clone())),
             None if *allow_other && !self.edit.text.is_empty() => {
                 Some(Answer::Other(self.edit.text.clone()))
             }
@@ -81,16 +83,17 @@ impl Asking {
         }
     }
 
-    /// The ticked ids in the list's order; none ticked is the highlighted one.
-    fn ticked_or(&self, picked: Option<String>) -> Vec<String> {
-        let ids: Vec<String> = (self.items().into_iter().flatten())
-            .filter(|item| self.ticked.contains(&item.id))
+    /// Ticks follow the original list order, even when hidden by the filter.
+    fn checked_answer(&self, items: &[PickItem]) -> Option<Answer> {
+        let mut ids: Vec<_> = items
+            .iter()
+            .filter(|item| item.selected)
             .map(|item| item.id.clone())
             .collect();
         if ids.is_empty() {
-            return picked.or_else(|| self.highlighted()).into_iter().collect();
+            ids.push(items[self.highlighted()?].id.clone());
         }
-        ids
+        Some(Answer::Ids(ids))
     }
 }
 
@@ -117,20 +120,12 @@ pub(super) fn ask(desk: &mut Desk, prompt: Prompt, reply: Sender<Answer>) {
     let (Prompt::Input(text) | Prompt::Pick { text, .. }) = &prompt;
     let mut edit = rune::TextEdit::new(text.value.clone().unwrap_or_default());
     edit.focused = true;
-    let ticked = match &prompt {
-        Prompt::Pick { items, .. } => (items.iter())
-            .filter(|item| item.selected)
-            .map(|item| item.id.clone())
-            .collect(),
-        Prompt::Input(_) => BTreeSet::new(),
-    };
     lua.asking = Some(Asking {
         serial: lua.serial,
         deadline: Instant::now() + timeout(&prompt),
         prompt,
         edit,
         selected: 0,
-        ticked,
         reply,
     });
 }
@@ -148,25 +143,16 @@ pub(super) fn expire(desk: &mut Desk) -> bool {
     due
 }
 
-fn owns(desk: &Desk, serial: u64) -> bool {
+fn current(desk: &mut Desk, serial: u64) -> Option<&mut Asking> {
     desk.features
         .lua
         .asking
-        .as_ref()
-        .is_some_and(|a| a.serial == serial)
+        .as_mut()
+        .filter(|a| a.serial == serial)
 }
 
-fn answer(desk: &mut Desk, serial: u64, picked: Option<String>) {
-    if !owns(desk, serial) {
-        return;
-    }
-    let Some(answer) = desk
-        .features
-        .lua
-        .asking
-        .as_ref()
-        .and_then(|a| a.answer(picked))
-    else {
+fn answer(desk: &mut Desk, serial: u64, picked: Option<usize>) {
+    let Some(answer) = current(desk, serial).and_then(|a| a.answer(picked)) else {
         return;
     };
     if let Some(asking) = desk.features.lua.asking.take() {
@@ -175,17 +161,15 @@ fn answer(desk: &mut Desk, serial: u64, picked: Option<String>) {
 }
 
 fn cancel(desk: &mut Desk, serial: u64) {
-    if !owns(desk, serial) {
-        return;
-    }
-    if let Some(asking) = desk.features.lua.asking.take() {
+    if let Some(asking) = desk.features.lua.asking.take_if(|a| a.serial == serial) {
         let _ = asking.reply.send(Answer::none("cancelled"));
     }
 }
 
-fn toggle(asking: &mut Asking, id: String) {
-    if !asking.ticked.remove(&id) {
-        asking.ticked.insert(id);
+fn toggle(asking: &mut Asking, index: usize) {
+    if let Prompt::Pick { items, .. } = &mut asking.prompt {
+        let item = &mut items[index];
+        item.selected = !item.selected;
     }
 }
 
@@ -209,13 +193,13 @@ pub(super) fn key(desk: &mut Desk, event: &KeyEvent) -> bool {
 fn navigate(asking: &mut Asking, key: &Key) -> bool {
     match key {
         Key::Down => {
-            let last = asking.hits().len().saturating_sub(1);
+            let last = asking.hits().count().saturating_sub(1);
             asking.selected = (asking.selected + 1).min(last);
         }
         Key::Up => asking.selected = asking.selected.saturating_sub(1),
         Key::Tab if asking.multiple() => {
-            if let Some(id) = asking.highlighted() {
-                toggle(asking, id);
+            if let Some(index) = asking.highlighted() {
+                toggle(asking, index);
             }
         }
         _ => return false,
@@ -250,29 +234,19 @@ fn field(asking: &Asking, t: &Tokens) -> El {
                 None => &mut lua.retired_edit,
             }
         })
-        .on_input_key(move |d: &mut Desk, event, _| !owns(d, serial) || key(d, event))
+        .on_input_key(move |d: &mut Desk, event, _| current(d, serial).is_none() || key(d, event))
         .on_input_change(move |d: &mut Desk, _| {
-            if let Some(asking) = d
-                .features
-                .lua
-                .asking
-                .as_mut()
-                .filter(|a| a.serial == serial)
-            {
+            if let Some(asking) = current(d, serial) {
                 asking.selected = 0;
             }
         })
         .on_submit(move |d: &mut Desk, _| answer(d, serial, None))
 }
 
-fn choice(asking: &Asking, item: &PickItem, index: usize, t: &Tokens) -> El {
+fn choice(asking: &Asking, (source, item): (usize, &PickItem), index: usize, t: &Tokens) -> El {
     let serial = asking.serial;
-    let id = item.id.clone();
-    let mark = if asking.ticked.contains(&item.id) {
-        "✓ "
-    } else {
-        ""
-    };
+    let multiple = asking.multiple();
+    let mark = if item.selected { "✓ " } else { "" };
     let quiet = [item.subtitle.as_deref(), item.detail.as_deref()]
         .into_iter()
         .flatten()
@@ -301,19 +275,12 @@ fn choice(asking: &Asking, item: &PickItem, index: usize, t: &Tokens) -> El {
     } else {
         face
     };
-    let multiple = asking.multiple();
     t.kit.interactive(face).on_press(move |d: &mut Desk| {
         if !multiple {
-            return answer(d, serial, Some(id.clone()));
+            return answer(d, serial, Some(source));
         }
-        if let Some(asking) = d
-            .features
-            .lua
-            .asking
-            .as_mut()
-            .filter(|a| a.serial == serial)
-        {
-            toggle(asking, id.clone());
+        if let Some(asking) = current(d, serial) {
+            toggle(asking, source);
         }
     })
 }
@@ -333,8 +300,10 @@ fn confirm(asking: &Asking, t: &Tokens) -> El {
 
 pub(super) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
     let asking = desk.features.lua.asking.as_ref()?;
-    let rows =
-        (asking.hits().into_iter().enumerate()).map(|(index, item)| choice(asking, item, index, t));
+    let rows = asking
+        .hits()
+        .enumerate()
+        .map(|(index, hit)| choice(asking, hit, index, t));
     let submits = asking.items().is_none() || asking.multiple();
     let body = col()
         .w_full()
