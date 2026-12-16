@@ -29,11 +29,17 @@ pub(super) fn matches(words: &[String], fields: &[&str]) -> bool {
 }
 
 fn resource_matches(desk: &Desk, resource: &Addressable, words: &[String]) -> bool {
+    let kind = resource.work_kind();
     matches(
         words,
         &[
             &resource.session,
             &resource.label,
+            if words.iter().any(|word| word == kind) {
+                kind
+            } else {
+                ""
+            },
             if resource.agent.is_some() {
                 resource.mirror
             } else {

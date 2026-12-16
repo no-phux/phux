@@ -15,6 +15,10 @@ fn essentials_end_with_the_full_list() {
     assert_eq!(last.title, "All Keyboard Shortcuts");
 }
 
+fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+    super::score(&Query::parse(query), text)
+}
+
 #[test]
 fn subsequence_matches_and_misses() {
     assert!(score("nt", "New terminal").is_some());
@@ -187,6 +191,11 @@ fn terminals_sit_under_their_tab_and_a_search_keeps_the_heading() {
     );
     // A pane brings its heading; a tab's title brings all its panes.
     assert_eq!(rows("htop"), [row("tab", "agents"), row("pane", "htop")]);
+    assert!(rows("tm").is_empty());
+    assert_eq!(
+        rows("terminal vim"),
+        [row("tab", "editor"), row("pane", "vim")]
+    );
     assert_eq!(
         rows("editor"),
         [row("tab", "editor"), row("pane", "vim"), row("pane", "zsh")]

@@ -126,19 +126,17 @@ pub(crate) fn items(
     let mut out: Vec<_> = shown
         .iter()
         .map(|resource| {
-            let terminal = resource.kind.is_terminal();
+            let kind = resource.work_kind();
             let at = || place(resource).unwrap_or_else(|| resource.id.to_string());
-            let detail = if resource.agent.is_some() {
-                format!("Resume {} · {}", resource.mirror, resource.session)
-            } else if terminal {
-                format!("{} · {}", resource.session, at())
-            } else {
-                format!("{} · {} · {}", resource.session, at(), resource.mirror)
+            let detail = match kind {
+                "conversation" => format!("Resume {} · {}", resource.mirror, resource.session),
+                "terminal" => format!("{} · {}", resource.session, at()),
+                _ => format!("{} · {} · {}", resource.session, at(), resource.mirror),
             };
             Item {
                 title: resource.label.clone(),
                 detail,
-                kind: if terminal { "terminal" } else { "document" },
+                kind,
                 target: Target::Terminal {
                     id: resource.id.clone(),
                     session: resource.session.clone(),
@@ -392,34 +390,33 @@ pub(crate) fn pane_label(pane: &PaneDescriptor) -> String {
 /// ([`phux_design::palette`]): every word must match, in any order, as
 /// fragments or initials, and the matched characters are placed where they
 /// read best (word starts, runs). `None` when some word does not match.
-pub(crate) fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+fn score(query: &Query, text: &str) -> Option<(i32, Vec<usize>)> {
     let fields = Fields {
         title: text,
         ..Fields::default()
     };
-    phux_design::palette::score(&Query::parse(query), &fields)
-        .map(|hit| (hit.score, hit.title_positions))
+    phux_design::palette::score(query, &fields).map(|hit| (hit.score, hit.title_positions))
 }
 
 /// How well `item` matches `query`: its title (lit), else, for less, its
 /// detail (the session, or an action's keys).
-fn scored(item: &Item, query: &str) -> Option<(i32, Vec<usize>)> {
-    let fields = Fields {
-        title: &item.title,
-        aliases: aliases(&item.target),
-        detail: Some(&item.detail),
-    };
-    phux_design::palette::score(&Query::parse(query), &fields)
-        .map(|hit| (hit.score, hit.title_positions))
-}
-
-/// Other words an action or a setting answers to.
-fn aliases(target: &Target) -> &'static [&'static str] {
-    match target {
+fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>)> {
+    // Only explicit type words: a fuzzy "tm" must not match every terminal.
+    let aliases: &[&str] = match &item.target {
+        Target::Terminal { .. } => words
+            .iter()
+            .find(|word| word.eq_ignore_ascii_case(item.kind))
+            .map_or(&[][..], std::slice::from_ref),
         Target::Action(Shortcut::ReopenClosedTab) => &["reopen closed tab pane session"],
         Target::Setting(title) => crate::ui::setting_aliases(title),
         _ => &[],
-    }
+    };
+    let fields = Fields {
+        title: &item.title,
+        aliases,
+        detail: Some(&item.detail),
+    };
+    phux_design::palette::score(query, &fields).map(|hit| (hit.score, hit.title_positions))
 }
 
 /// The items matching `query`, best first. An empty query keeps list order.
@@ -474,12 +471,14 @@ fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
         }
         _ => None,
     };
-    let titled: Vec<_> = tabs.iter().map(|tab| score(query, &tab.title)).collect();
+    let words: Vec<_> = query.split_whitespace().collect();
+    let query = Query::parse(query);
+    let titled: Vec<_> = tabs.iter().map(|tab| score(&query, &tab.title)).collect();
     let mut hits: Vec<Hit> = items
         .into_iter()
         .filter_map(|item| {
             let by_tab = || Some((titled[tab_of(&item)?].as_ref()?.0 - 1, Vec::new()));
-            let (score, matched) = scored(&item, query).or_else(by_tab)?;
+            let (score, matched) = scored(&item, &query, &words).or_else(by_tab)?;
             Some(Hit {
                 item,
                 score,
@@ -487,7 +486,7 @@ fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
             })
         })
         .collect();
-    if !query.trim().is_empty() {
+    if !query.is_empty() {
         hits.sort_by_key(|hit| std::cmp::Reverse(hit.score));
     }
     if tabs.is_empty() {

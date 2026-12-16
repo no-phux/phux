@@ -57,6 +57,17 @@ pub(crate) struct Presentation {
 }
 
 impl Addressable {
+    /// The work a Sessions row or palette destination opens.
+    pub(crate) const fn work_kind(&self) -> &'static str {
+        if self.agent.is_some() {
+            "conversation"
+        } else if self.kind.is_terminal() {
+            "terminal"
+        } else {
+            "document"
+        }
+    }
+
     pub(crate) fn cwd(&self) -> Option<&str> {
         self.program.as_ref()?.cwd.as_deref()
     }

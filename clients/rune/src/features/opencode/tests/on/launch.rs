@@ -471,6 +471,8 @@ fn resume_lists_once_by_default_and_opens_the_same_conversation() {
 }
 
 fn resume_from_palette(rt: &mut Runtime<Desk>) {
+    use crate::palette::sections;
+
     rt.update(|d, _| {
         d.toggle_palette();
         d.palette_query = rune::TextEdit::new("opencode");
@@ -482,6 +484,11 @@ fn resume_from_palette(rt: &mut Runtime<Desk>) {
             || matches!(&hit.item.target, crate::palette::Target::Feature(id) if id.starts_with("opencode:resume:"))
     });
     let resume = &rows.next().expect("a Resume row").item;
+    assert_eq!(sections::section(resume), sections::TERMINALS);
+    assert_eq!(
+        crate::palette::rank(vec![resume.clone()], "conversation").len(),
+        1
+    );
     assert!(resume.detail.contains("Resume OpenCode"));
     assert!(rows.next().is_none(), "one destination per conversation");
     rt.update(|d, tx| d.palette_run_target(resume.target.clone(), tx));

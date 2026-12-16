@@ -37,7 +37,7 @@ pub(crate) fn section(item: &Item) -> &'static str {
         (Target::Session(_), _) => SESSIONS,
         (Target::Path(_), _) => FILES,
         (_, "document") => WINDOWS,
-        (_, "terminal" | "tab" | "pane") => TERMINALS,
+        (_, "terminal" | "conversation" | "tab" | "pane") => TERMINALS,
         _ => COMMANDS,
     }
 }
@@ -76,10 +76,10 @@ fn no_match(query: &str) -> Vec<Hit> {
         .collect()
 }
 
-/// The section a hit is listed under: a terminal asking for you leads an
+/// The section a hit is listed under: a pane asking for you leads an
 /// empty list in its own.
 fn label(hit: &Hit, typed: bool, urgent: &impl Fn(&Item) -> bool) -> &'static str {
-    if !typed && hit.item.kind == "terminal" && urgent(&hit.item) {
+    if !typed && matches!(hit.item.kind, "terminal" | "conversation") && urgent(&hit.item) {
         NEEDS_YOU
     } else {
         section(&hit.item)
@@ -88,7 +88,7 @@ fn label(hit: &Hit, typed: bool, urgent: &impl Fn(&Item) -> bool) -> &'static st
 
 /// `hits` with each section's rows together: Needs you first, the rest
 /// in the order their first row came. With a query the best match stays
-/// first, alone, as the top hit. `urgent` says whether a terminal needs
+/// first, alone, as the top hit. `urgent` says whether a pane needs
 /// you.
 pub(crate) fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> Vec<Hit> {
     let typed = !query.trim().is_empty();

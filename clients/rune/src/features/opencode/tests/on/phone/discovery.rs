@@ -125,6 +125,17 @@ fn search(rt: &mut Runtime<Desk>, query: &str) {
 }
 
 #[test]
+fn work_kind_finds_renamed_panes_without_mixing_in_the_other_view() {
+    for (query, terminal) in [("terminal work", true), ("conversation work", false)] {
+        let (replica, mut rt) = phone_window(true);
+        search(&mut rt, query);
+        let key = format!("phone-session-pane-{}", replica.terminal);
+        assert_eq!(rt.find(&key).is_some(), terminal, "{query}");
+        assert_eq!(agent_row(&rt).is_some(), !terminal, "{query}");
+    }
+}
+
+#[test]
 fn searching_before_first_use_opens_the_conversation_without_dismissing_search_first() {
     let (_replica, mut rt) = phone_window(false);
     defaults(&mut rt);
