@@ -148,17 +148,10 @@ async fn handshake(
     target: AttachTarget,
     probe_default_colors: bool,
 ) -> Result<(Connection, FrameKind, OutputMode), AttachError> {
-    let dial = match start {
-        AttachStart::Dial(dial) => dial,
-        AttachStart::Connection(conn, _) => {
-            let mut conn = *conn;
-            let output_mode = negotiated_output_mode(&conn)?;
-            let attach_id = send_attach(&mut conn, target).await?;
-            let attached = wait_for_attached(&mut conn, attach_id).await?;
-            return Ok((conn, attached, output_mode));
-        }
+    let mut conn = match start {
+        AttachStart::Dial(dial) => connect_attach_dial(dial, probe_default_colors).await?,
+        AttachStart::Connection(conn, _) => *conn,
     };
-    let mut conn = connect_attach_dial(dial, probe_default_colors).await?;
     let output_mode = negotiated_output_mode(&conn)?;
     let attach_id = send_attach(&mut conn, target).await?;
     let attached = wait_for_attached(&mut conn, attach_id).await?;
