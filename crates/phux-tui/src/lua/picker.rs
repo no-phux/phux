@@ -130,16 +130,16 @@ impl RenderOverlay for Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::press_text;
+    use crate::test_util::{press_text, rendered};
     use std::sync::mpsc::{Receiver, channel};
 
-    fn picker(multiple: bool, selected: bool) -> (Picker, Receiver<Answer>) {
+    fn picker(multiple: bool, selected: bool, query: Option<&str>) -> (Picker, Receiver<Answer>) {
         let (tx, rx) = channel();
         let items = ["alpha", "kiwi"].map(|name| PickItem {
             id: format!("id-{name}"),
             title: name.into(),
-            subtitle: None,
-            detail: None,
+            subtitle: (name == "kiwi").then(|| "green".into()),
+            detail: Some("2kg".into()),
             icon: None,
             selected: selected && name == "alpha",
         });
@@ -147,9 +147,9 @@ mod tests {
             super::super::ask(tx),
             PromptText {
                 title: "Pick".into(),
-                placeholder: None,
-                value: None,
-                confirm: None,
+                placeholder: Some("Fruit name".into()),
+                value: query.map(str::to_owned),
+                confirm: Some("Collect".into()),
                 timeout: 300.0,
             },
             items.into(),
@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn tab_toggles_filtered_choice_without_losing_initial_checks() {
-        let (mut picker, rx) = picker(true, true);
+        let (mut picker, rx) = picker(true, true, None);
         picker.handle_key(&press_text(PhysicalKey::K, Some("k")));
         assert_eq!(picker.list.query(), "k");
         picker.handle_key(&press_text(PhysicalKey::Tab, None));
@@ -182,15 +182,34 @@ mod tests {
 
     #[test]
     fn unticked_multiple_still_returns_a_list() {
-        let (mut picker, rx) = picker(true, false);
+        let (mut picker, rx) = picker(true, false, None);
         submit(&mut picker);
         assert_eq!(rx.try_recv(), Ok(Answer::Ids(vec!["id-alpha".into()])));
     }
 
     #[test]
+    fn initial_query_selects_by_subtitle_even_when_detail_is_shown() {
+        let (mut picker, rx) = picker(true, false, Some("green"));
+        let screen = rendered(&picker, 80, 24);
+        assert!(
+            screen.contains("kiwi") && screen.contains("2kg"),
+            "{screen}"
+        );
+        assert!(!screen.contains("alpha"), "{screen}");
+        submit(&mut picker);
+        assert_eq!(rx.try_recv(), Ok(Answer::Ids(vec!["id-kiwi".into()])));
+    }
+
+    #[test]
     fn unmatched_query_is_an_other_answer() {
-        let (mut picker, rx) = picker(false, false);
+        let (mut picker, rx) = picker(false, false, None);
+        let screen = rendered(&picker, 80, 24);
+        assert!(
+            screen.contains("Fruit name") && screen.contains("Collect"),
+            "{screen}"
+        );
         picker.handle_paste("peach");
+        assert!(rendered(&picker, 80, 24).contains("Enter to use typed text"));
         submit(&mut picker);
         assert_eq!(rx.try_recv(), Ok(Answer::Other("peach".into())));
     }
