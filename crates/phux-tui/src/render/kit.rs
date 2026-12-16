@@ -334,7 +334,7 @@ impl<S: 'static, M: 'static> Surface<S, M> {
         self.route_painted(event, state)
     }
 
-    pub(crate) fn needs_paint(&self) -> bool {
+    pub(crate) const fn needs_paint(&self) -> bool {
         self.stale.get() || self.area.get().is_none()
     }
 
