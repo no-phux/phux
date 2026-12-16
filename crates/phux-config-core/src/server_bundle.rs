@@ -102,17 +102,23 @@ pub fn choose(
 
 /// Whether two phux binaries print the same `--version`.
 fn same_build(a: &Path, b: &Path) -> bool {
-    let version = |path: &Path| {
+    // Start both probes before waiting, and reap both even if one failed.
+    let probes = [a, b].map(|path| {
         Command::new(path)
             .arg("--version")
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .output()
+            .spawn()
+    });
+    let versions = probes.map(|child| {
+        child
+            .and_then(std::process::Child::wait_with_output)
             .ok()
             .filter(|output| output.status.success())
             .map(|output| output.stdout)
-    };
-    matches!((version(a), version(b)), (Some(x), Some(y)) if x == y)
+    });
+    matches!(versions, [Some(x), Some(y)] if x == y)
 }
 
 #[cfg(test)]
@@ -123,6 +129,29 @@ mod tests {
         let exe = current_executable(root);
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, b"phux").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn version_probes_require_two_matching_successes() -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir()?;
+        let cli = dir.path().join("cli");
+        let app = dir.path().join("app");
+        let probe = |path: &Path, body: &str| {
+            std::fs::write(path, format!("#!/bin/sh\n{body}\n"))?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+        };
+        probe(&cli, "echo phux")?;
+        assert!(!same_build(&cli, &app));
+        probe(&app, "echo phux; exit 1")?;
+        assert!(!same_build(&cli, &app));
+        probe(&app, "echo other")?;
+        assert!(!same_build(&cli, &app));
+        probe(&app, "echo phux")?;
+        assert!(same_build(&cli, &app));
+        Ok(())
     }
 
     #[test]
