@@ -226,16 +226,23 @@ pub(crate) fn assert_no_input(client: &Client) {
 /// [`assert_no_input`], letting the panes report focus and leaving view,
 /// as they do while a sheet covers them and after it closes.
 pub(crate) fn assert_no_typing(client: &Client) {
-    for frame in sent(client) {
-        let pane = match &frame {
+    let _ = sent_without_typing(client);
+}
+
+/// Retain the checked frames so a simulated server can answer them.
+pub(crate) fn sent_without_typing(client: &Client) -> Vec<FrameKind> {
+    let frames = sent(client);
+    for frame in &frames {
+        let pane = match frame {
             FrameKind::SetMetadata { key, .. } => {
                 key == phux_protocol::wire::frame::RESOURCE_IN_VIEW_KEY
             }
             FrameKind::InputFocus { .. } => true,
             _ => false,
         };
-        assert!(pane || !is_input(&frame), "unintended input: {frame:?}");
+        assert!(pane || !is_input(frame), "unintended input: {frame:?}");
     }
+    frames
 }
 
 pub(crate) fn sent(client: &Client) -> Vec<FrameKind> {

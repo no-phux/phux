@@ -13,6 +13,7 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, Wind
 use crate::desk::{Desk, input};
 use crate::launch::Resolved;
 use crate::test_support::drive::poll_at;
+use crate::test_support::{assert_no_typing, sent_without_typing};
 
 mod motion;
 
@@ -30,7 +31,7 @@ fn greet(client: &Client) {
 
 /// [`greet`] from server incarnation `server`.
 fn greet_as(client: &Client, server: u8) {
-    let _ = client.take_outbound();
+    assert_no_typing(client);
     client
         .feed(crate::wire_fixture::hello(server, false))
         .expect("hello");
@@ -41,7 +42,10 @@ fn greet_as(client: &Client, server: u8) {
         } => Some(*request_id),
         _ => None,
     };
-    let request_id = sent(client).iter().find_map(read).expect("an inventory");
+    let request_id = sent_without_typing(client)
+        .iter()
+        .find_map(read)
+        .expect("an inventory");
     let (session, window) = (SessionId::new(1), WindowId::new(1));
     let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
     let snapshot = SessionSnapshot::new(session, window, terminal())
@@ -60,7 +64,7 @@ fn stream(client: &Client, round: u64, says: &str) {
         } if *terminal_id == terminal() => Some(*request_id),
         _ => None,
     };
-    let request_id = sent(client)
+    let request_id = sent_without_typing(client)
         .iter()
         .find_map(subscribe)
         .expect("the window subscribes to its terminal");
@@ -95,7 +99,7 @@ fn type_x(rt: &mut rune::Runtime<Desk>) {
 }
 
 #[test]
-fn a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen() {
+pub(crate) fn a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen() {
     reconnects_in_place(false, (1100.0, 720.0));
     reconnects_in_place(true, (393.0, 852.0));
 }
@@ -172,6 +176,7 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     type_x(&mut rt);
     let notice = rt.state.notice.as_ref().map(|notice| notice.text.as_str());
     assert_eq!(notice, Some(input::INPUT_PAUSED));
+    assert_no_typing(&client);
 
     // A new connection: its epoch reopens the view in the same poll, on the
     // replica the runtime kept, so no frame is drawn without the terminal.
@@ -187,18 +192,16 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     stream(&client, 2, "\x1b[2J\x1b[Htwo");
     poll_at(&mut rt, 1.0);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("two"));
-    let _ = client.take_outbound();
+    assert_no_typing(&client);
     type_x(&mut rt);
-    let typed = |frame: &FrameKind| match frame {
-        FrameKind::InputKey { terminal_id, .. } | FrameKind::InputPaste { terminal_id, .. } => {
-            *terminal_id == terminal()
-        }
-        _ => false,
+    // The first key can also flush a pending fit for this pane.
+    let mut frames = sent(&client);
+    frames.retain(|frame| !matches!(frame, FrameKind::ResizeTerminal { terminal_id, .. } if *terminal_id == terminal()));
+    let [FrameKind::InputKey { terminal_id, event }] = frames.as_slice() else {
+        panic!("expected one key after recovery, got {frames:?}");
     };
-    assert!(
-        sent(&client).iter().any(typed),
-        "the key went to the terminal"
-    );
+    assert_eq!(*terminal_id, terminal());
+    assert_eq!(event.text.as_deref(), Some("x"));
 }
 
 /// A server restart: the new incarnation restored the session, and its

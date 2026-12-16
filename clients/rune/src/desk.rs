@@ -81,6 +81,8 @@ mod seen;
 mod sessions;
 mod settings;
 mod shown;
+#[cfg(test)]
+pub(crate) use shown::replay_recovery;
 mod size_lock;
 mod splits;
 pub(crate) mod surfaces;
