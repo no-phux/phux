@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 37 exact cases on macOS and Linux (34 elsewhere)
+library tests once and runs 40 exact cases on macOS and Linux (37 elsewhere)
 on two threads. A renamed, ignored or missing case fails the recipe.
 For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
@@ -24,7 +24,8 @@ manifest and scripts; the Lua worker loads a temporary `init.lua`.
 The phone switcher keeps its preview across reconnects, offers Sessions
 when the selected session disappears, and stops waiting after a failed read
 or when there are no panes. The composer keeps a newer draft when an older
-send completes.
+send completes. Returning from a live OpenCode timeline opens its parent
+terminal. A keyboard hidden by the timeline comes back on return.
 
 The identity sheet checks glyph order and stack depth in light and dark
 mode. The inventory test checks family counts, geometry and exporter

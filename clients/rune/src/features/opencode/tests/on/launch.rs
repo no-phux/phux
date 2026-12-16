@@ -26,8 +26,6 @@ mod intent;
 mod lifecycle;
 mod readiness;
 
-pub(super) use intent::palette_intent;
-
 /// The launch capability the launcher gates on.
 fn launch_caps() -> ServerCapabilities {
     ServerCapabilities::new().with_features_ext(ServerFeatureExtSet::with(&[

@@ -227,18 +227,22 @@ fn a_phone_opens_the_timeline_from_its_sessions_row() {
         rt.find("opencode-open-terminal").is_some(),
         "the parent terminal stays one touch away"
     );
-    super::launch::palette_intent();
 }
 
-#[test]
-fn a_phone_follows_the_live_connection_without_a_terminal_view() {
+fn live_from_sessions() -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
     let (replica, mut rt) = phone_window(true);
     assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
 
-    let (_writes, said) = plug(&mut rt);
+    let (writes, said) = plug(&mut rt);
     session_info(&mut rt, &said);
     transcript(&mut rt, &said);
+    (replica, rt, writes, said)
+}
+
+#[test]
+fn a_phone_follows_the_live_connection_without_a_terminal_view() {
+    let (replica, mut rt, _writes, _said) = live_from_sessions();
     assert_eq!(
         rt.state
             .features
@@ -470,26 +474,24 @@ fn leaving_a_phone_session_revokes_its_write_lane_before_the_next_poll() {
     crate::test_support::no_terminal_input(&rt.state);
 }
 
-#[test]
-fn a_phones_parent_fallback_is_a_touch_target_and_opens_it() {
-    let (replica, mut rt) = phone_window(true);
-    assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
-    let (_writes, said) = plug(&mut rt);
-    session_info(&mut rt, &said);
-    transcript(&mut rt, &said);
-
+fn return_to_terminal(rt: &mut Runtime<Desk>, replica: &Replica) {
     let (rect, _) = rt
         .presented("opencode-open-terminal")
-        .expect("the fallback is drawn while live");
-    assert!(rect[3] >= 44.0, "a whole touch target, got {}", rect[3]);
-
+        .expect("the parent terminal is reachable");
+    assert!(rect[2] >= 44.0 && rect[3] >= 44.0, "touch target: {rect:?}");
     let at = rt.find("opencode-open-terminal").expect("the fallback");
-    tap(&mut rt, at);
+    tap(rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
     assert!(
         rt.find("phone-back").is_some(),
         "Sessions stays one tap away"
     );
+}
+
+#[test]
+fn a_phones_parent_fallback_is_a_touch_target_and_opens_it() {
+    let (replica, mut rt, _writes, _said) = live_from_sessions();
+    return_to_terminal(&mut rt, &replica);
 }
 
 #[test]
@@ -508,20 +510,12 @@ fn a_phone_hides_the_terminal_keyboard_on_the_timeline_and_restores_it_on_return
     );
     assert!(rt.find("phone-keyboard").is_none());
 
-    let (rect, _) = rt
-        .presented("opencode-open-terminal")
-        .expect("the parent terminal is reachable");
-    assert!(rect[3] >= 44.0, "a whole touch target, got {}", rect[3]);
-    let at = rt.find("opencode-open-terminal").expect("the fallback");
-    tap(&mut rt, at);
-
-    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    return_to_terminal(&mut rt, &replica);
     assert!(
         rt.state.phone_keyboard_visible(),
         "the terminal's keyboard comes back with it"
     );
     assert!(rt.find("phone-keyboard").is_some());
-    assert!(rt.find("phone-back").is_some());
 }
 
 #[test]

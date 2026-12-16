@@ -3,7 +3,8 @@
 use super::*;
 use crate::test_support::drive::{settle_ticks, tap};
 
-pub(crate) fn palette_intent() {
+#[test]
+fn palette_intent() {
     for (size, phone) in [(SIZE, false), (PHONE, true)] {
         let (replica, mut rt) = window(server(), None, size, phone);
         rt.set_system_reduced_motion(true);
