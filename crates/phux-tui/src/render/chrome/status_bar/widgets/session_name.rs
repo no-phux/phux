@@ -43,7 +43,7 @@ fn session_name_truncates_before_formatting_and_clips_by_columns() {
     };
     let strip = widget.render(&ctx);
     assert_eq!(strip, WidgetCells::from_text("e\u{301}界"));
-    assert_eq!(strip.clipped(2), WidgetCells::from_text("…"));
+    assert_eq!(strip.clipped(2), WidgetCells::from_text("e\u{301}…"));
     widget.prefix = Some("#".into());
     widget.format = "[{name}]".into();
     assert_eq!(widget.render(&ctx), WidgetCells::from_text("#[e\u{301}界]"));

@@ -3,16 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use phux_config::widget::kinds::exit_status::{ExitOpts, parse};
+pub use phux_config::widget::kinds::exit_status::ExitOpts as ExitWidget;
+use phux_config::widget::kinds::exit_status::parse;
 
 use super::{StatusWidget, WidgetCells, WidgetContext, WidgetError};
-
-/// `exit` widget.
-#[derive(Debug, Clone)]
-pub struct ExitWidget {
-    /// Render format (`{code}`).
-    pub format: String,
-}
 
 impl StatusWidget for ExitWidget {
     #[allow(
@@ -30,6 +24,5 @@ impl StatusWidget for ExitWidget {
 pub(super) fn factory(
     opts: &BTreeMap<String, toml::Value>,
 ) -> Result<Box<dyn StatusWidget>, WidgetError> {
-    let ExitOpts { format } = parse(opts)?;
-    Ok(Box::new(ExitWidget { format }))
+    Ok(Box::new(parse(opts)?))
 }

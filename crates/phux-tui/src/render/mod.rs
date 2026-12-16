@@ -52,16 +52,17 @@ pub(crate) fn home_to_tilde(path: &str, home: Option<&str>) -> String {
     if path.is_empty() {
         return "~".to_owned();
     }
-    let Some(home) = home
-        .map(|h| h.trim_end_matches('/'))
-        .filter(|h| !h.is_empty())
-    else {
-        return path.to_owned();
-    };
-    match path.strip_prefix(home) {
-        Some("") => "~".to_owned(),
-        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
-        _ => path.to_owned(),
+    collapse_home(path, home.map(|h| h.trim_end_matches('/'))).into_owned()
+}
+
+/// Shorten only a complete home component. An unknown cwd stays empty.
+pub(crate) fn collapse_home<'a>(path: &'a str, home: Option<&str>) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    let home = home.filter(|s| !s.is_empty());
+    match home.and_then(|prefix| path.strip_prefix(prefix)) {
+        Some("") => Cow::Borrowed("~"),
+        Some(rest) if rest.starts_with('/') => Cow::Owned(format!("~{rest}")),
+        _ => Cow::Borrowed(path),
     }
 }
 

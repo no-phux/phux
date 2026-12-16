@@ -177,7 +177,12 @@ fn a_composed_row_advances_exactly_its_own_width() {
 #[test]
 fn a_clip_marks_the_cut_even_through_a_wide_character() {
     // [a][\u{65e5}][claimed][b] — four cells, four columns.
-    let full = WidgetCells::from_text("a\u{65e5}b");
+    let mut full = WidgetCells::from_text("a\u{65e5}b");
+    full.cells[1].hit = Some(CellHit::Window(1));
+    full.cells[1].style = Some(CellStyle {
+        bold: true,
+        ..CellStyle::default()
+    });
     assert_eq!(full.len(), 4);
     for budget in 1..=4 {
         let out = full.clone().clipped(budget);
@@ -195,9 +200,13 @@ fn a_clip_marks_the_cut_even_through_a_wide_character() {
             );
         }
     }
-    // The cut that lands between the wide base and its claimed cell
-    // takes the whole character and marks the cut on the cell before it.
-    assert_eq!(text_of(&full.clone().clipped(3)), "a\u{2026}");
+    // Both cuts through the wide glyph preserve the narrow prefix.
+    for budget in [2, 3] {
+        let cut = full.clone().clipped(budget);
+        assert_eq!(text_of(&cut), "a\u{2026}");
+        assert_eq!(cut.cells[1].hit, full.cells[1].hit);
+        assert_eq!(cut.cells[1].style, full.cells[1].style);
+    }
     // A strip that fits is untouched, ellipsis included.
     assert_eq!(text_of(&full.clipped(4)), "a\u{65e5}b");
 }

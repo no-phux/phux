@@ -222,6 +222,24 @@ pub fn display_width(s: &str) -> usize {
 }
 
 impl WidgetCells {
+    /// Padding belongs to the same click target as the label.
+    fn chip(label: &str, style: &CellStyle, hit: CellHit) -> Self {
+        let style = (!style.is_plain()).then(|| style.clone());
+        let mut strip = Self::from_styled(&format!(" {label} "), style);
+        for cell in &mut strip.cells {
+            cell.hit = Some(hit);
+        }
+        strip
+    }
+
+    fn whole_within(self, budget: usize) -> Self {
+        if self.len() <= budget {
+            self
+        } else {
+            Self { cells: Vec::new() }
+        }
+    }
+
     /// Build unstyled cells from a string.
     #[must_use]
     pub fn from_text(s: &str) -> Self {
@@ -285,26 +303,14 @@ impl WidgetCells {
         if self.cells.len() <= budget {
             return;
         }
-        let carried = self.cells.first().map(|c| (c.style.clone(), c.hit));
         self.cells.truncate(budget);
-        drop_orphan_base(&mut self.cells);
+        // Replace a cut wide glyph at its base. Only its continuation
+        // needs removing when both columns survived the cut.
         if self.cells.last().is_some_and(|c| cell_columns(c) == 0) {
             self.cells.pop();
         }
         if let Some(last) = self.cells.last_mut() {
             last.text = smallvec::smallvec![ELLIPSIS];
-            return;
-        }
-        // Nothing survived (a one-column budget against a wide first
-        // character): the cut must still be marked.
-        if budget > 0
-            && let Some((style, hit)) = carried
-        {
-            self.cells.push(Cell {
-                text: smallvec::smallvec![ELLIPSIS],
-                style,
-                hit,
-            });
         }
     }
 

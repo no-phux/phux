@@ -4,56 +4,27 @@
 
 use std::collections::BTreeMap;
 
-use phux_config::widget::kinds::button::{ButtonOpts, parse};
+pub use phux_config::widget::kinds::button::ButtonOpts as ButtonWidget;
+use phux_config::widget::kinds::button::parse;
 
-use super::{CellHit, CellStyle, StatusWidget, WidgetCells, WidgetContext, WidgetError};
-
-/// `button` widget.
-#[derive(Debug, Clone)]
-pub struct ButtonWidget {
-    /// The action a click runs; a canonical vocabulary name.
-    pub action: &'static str,
-    /// The text, padded by one space each side.
-    pub label: String,
-    /// Style of every button cell.
-    pub style: CellStyle,
-}
+use super::{CellHit, StatusWidget, WidgetCells, WidgetContext, WidgetError};
 
 impl StatusWidget for ButtonWidget {
     fn render(&self, _ctx: &WidgetContext<'_>) -> WidgetCells {
-        let style = (!self.style.is_plain()).then(|| self.style.clone());
-        let mut cells = WidgetCells::from_styled(&format!(" {} ", self.label), style);
-        for cell in &mut cells.cells {
-            cell.hit = Some(CellHit::Action(self.action));
-        }
-        cells
+        WidgetCells::chip(&self.label, &self.style, CellHit::Action(self.action))
     }
 
     /// Whole or not at all: a clipped button is a smaller target claiming
     /// the same columns.
     fn render_within(&self, ctx: &WidgetContext<'_>, budget: usize) -> WidgetCells {
-        let cells = self.render(ctx);
-        if cells.len() <= budget {
-            cells
-        } else {
-            WidgetCells { cells: Vec::new() }
-        }
+        self.render(ctx).whole_within(budget)
     }
 }
 
 pub(super) fn factory(
     opts: &BTreeMap<String, toml::Value>,
 ) -> Result<Box<dyn StatusWidget>, WidgetError> {
-    let ButtonOpts {
-        action,
-        label,
-        style,
-    } = parse(opts)?;
-    Ok(Box::new(ButtonWidget {
-        action,
-        label,
-        style,
-    }))
+    Ok(Box::new(parse(opts)?))
 }
 
 #[cfg(test)]
@@ -70,7 +41,7 @@ mod tests {
         let widget = ButtonWidget {
             action: "new-tab",
             label: "+".to_owned(),
-            style: CellStyle::default(),
+            style: super::super::CellStyle::default(),
         };
         let cells = widget.render(&ctx()).cells;
         assert_eq!(cells.len(), 3);

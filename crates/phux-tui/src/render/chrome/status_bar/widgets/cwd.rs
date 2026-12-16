@@ -29,22 +29,6 @@ impl CwdWidget {
             home,
         }
     }
-
-    fn display_path(&self, cwd: &str) -> String {
-        let collapsed = match self.home.as_deref() {
-            Some(home) if !home.is_empty() && cwd == home => "~".to_owned(),
-            // Only at a component boundary: `/home/ab` is not inside `/home/abc`.
-            Some(home) if !home.is_empty() && cwd.starts_with(home) => cwd[home.len()..]
-                .strip_prefix('/')
-                .map_or_else(|| cwd.to_owned(), |rest| format!("~/{rest}")),
-            _ => cwd.to_owned(),
-        };
-        let chars: Vec<char> = collapsed.chars().collect();
-        match self.truncate {
-            Some(max) if chars.len() > max => chars[chars.len() - max..].iter().collect(),
-            _ => collapsed,
-        }
-    }
 }
 
 impl StatusWidget for CwdWidget {
@@ -52,7 +36,16 @@ impl StatusWidget for CwdWidget {
         if ctx.cwd.is_empty() {
             return WidgetCells { cells: Vec::new() };
         }
-        WidgetCells::from_text(&self.format.replace("{cwd}", &self.display_path(ctx.cwd)))
+        let path = crate::render::collapse_home(ctx.cwd, self.home.as_deref());
+        let start = self
+            .truncate
+            .and_then(|n| path.char_indices().rev().nth(n))
+            .map_or(0, |(i, ch)| i + ch.len_utf8());
+        let shown = &path[start..];
+        if self.format == "{cwd}" {
+            return WidgetCells::from_text(shown);
+        }
+        WidgetCells::from_text(&self.format.replace("{cwd}", shown))
     }
 }
 
@@ -96,6 +89,7 @@ mod tests {
         assert_eq!(render(&short, "/very/deep/tree/leaf"), "ree/leaf");
         assert_eq!(render(&short, "/leaf"), "/leaf");
 
+        assert_eq!(render(&short, "/tmp/β界🦀abcdef"), "界🦀abcdef");
         let framed = CwdWidget::new("dir: {cwd} |".to_owned(), None, None);
         assert_eq!(render(&framed, "/tmp"), "dir: /tmp |");
     }

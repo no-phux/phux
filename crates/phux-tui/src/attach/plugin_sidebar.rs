@@ -8,20 +8,13 @@ use std::collections::HashMap;
 
 use crate::render::chrome::status_bar::widgets::WindowInfo;
 use phux_client::agent_meta::AgentRecord;
-use phux_config::plugin::PluginManifest;
+pub use phux_plugin::sidebar::specs_from_manifests;
 use phux_protocol::ids::ResourceId;
 
 use crate::attach::pane_state::PaneSlot;
 use crate::layout::ArrangementDoc;
 use crate::render::chrome::sidebar_sections::{PluginSection, PluginSectionRow, PluginSectionSpec};
-
-/// Flatten enabled manifests into section specs, in manifest then
-/// declaration order, keeping at most
-/// [`phux_plugin::sidebar::MAX_SECTIONS`].
-#[must_use]
-pub fn specs_from_manifests(manifests: &[PluginManifest]) -> Vec<PluginSectionSpec> {
-    phux_plugin::sidebar::specs_from_manifests(manifests)
-}
+use crate::render::collapse_home;
 
 /// The per-pane state the tokens read.
 struct PaneFacts<'a> {
@@ -44,7 +37,7 @@ impl PaneFacts<'_> {
             "cwd" => self
                 .slot
                 .and_then(|slot| slot.cwd.as_deref())
-                .map(|cwd| collapse_home(cwd.trim(), self.home)),
+                .map(|cwd| collapse_home(cwd.trim(), self.home).into_owned()),
             "exit" => self
                 .slot
                 .and_then(|slot| slot.last_exit)
@@ -58,18 +51,6 @@ impl PaneFacts<'_> {
     /// `format` with every token replaced, or `None` when any is missing.
     fn render(&self, format: &str) -> Option<String> {
         phux_plugin::sidebar::render_row(format, |token| self.token(token))
-    }
-}
-
-/// `$HOME` (at a component boundary) shown as `~`, as the `cwd` widget does.
-fn collapse_home(cwd: &str, home: Option<&str>) -> String {
-    match home.filter(|home| !home.is_empty()) {
-        Some(home) if cwd == home => "~".to_owned(),
-        Some(home) => cwd
-            .strip_prefix(home)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .map_or_else(|| cwd.to_owned(), |rest| format!("~/{rest}")),
-        None => cwd.to_owned(),
     }
 }
 
