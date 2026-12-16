@@ -4,11 +4,18 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use phux_config::loader as config_loader;
 use phux_config::socket::default_socket_path;
 
 use crate::commands::service::supervision::{restart_command, run_restart_command, supervision};
+use crate::commands::update::progress::{TerminalProgress, paint};
+
+/// How long a unit start runs before a person at a terminal is told what it
+/// is waiting on.
+const QUIET: Duration = Duration::from_secs(2);
 
 /// See the module docs. With `[restore] on-start` (the default) the new
 /// server relaunches the panes itself, and a `phux restore` here would race
@@ -17,19 +24,23 @@ pub(crate) fn run(socket: Option<PathBuf>, json: bool) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let server_restores = config_loader::load().map_or(true, |config| config.restore.on_start);
     if !server_restores {
-        return match restart(&socket_path) {
+        return match restart(&socket_path, json) {
             Ok(()) => {
                 crate::commands::org::run_restore(None, false, false, json, Some(socket_path))
             }
             Err(code) => code,
         };
     }
-    crate::output::prose_as_json(json, "server restart", || match restart(&socket_path) {
-        Ok(()) => {
-            outln!("server restarted; it relaunches the panes the stop ended (`restore.on-start`)");
-            ExitCode::SUCCESS
+    crate::output::prose_as_json(json, "server restart", || {
+        match restart(&socket_path, json) {
+            Ok(()) => {
+                outln!(
+                    "server restarted; it relaunches the panes the stop ended (`restore.on-start`)"
+                );
+                ExitCode::SUCCESS
+            }
+            Err(code) => code,
         }
-        Err(code) => code,
     })
 }
 
@@ -37,7 +48,7 @@ pub(crate) fn run(socket: Option<PathBuf>, json: bool) -> ExitCode {
 /// or systemd unit does not restart by itself, then start it: through the
 /// unit when one supervises it, so it keeps the unit's arguments (`--hub`,
 /// listeners), else the way any `phux` command would.
-fn restart(socket_path: &Path) -> Result<(), ExitCode> {
+fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
     let unit = restart_command(supervision(socket_path));
     let stopped = crate::commands::kill::run_kill_server(Some(socket_path.to_path_buf()));
     if stopped != ExitCode::SUCCESS {
@@ -48,9 +59,12 @@ fn restart(socket_path: &Path) -> Result<(), ExitCode> {
             // launchd holds back a job started in the last minute or so;
             // `kickstart` waits that out before it returns.
             info!("starting the service unit with {}", command.0);
-            run_restart_command(command)
-                .map_err(std::io::Error::other)
-                .and_then(|()| super::spawn::wait_for_service(socket_path))
+            let line = waiting_line(command.0, TerminalProgress::wanted(json));
+            with_waiting_line(line, || {
+                run_restart_command(command)
+                    .map_err(std::io::Error::other)
+                    .and_then(|()| super::spawn::wait_for_service(socket_path))
+            })
         }
         // Unseeded: the sessions survive in the server's store, and a seed
         // would add one named after wherever this ran.
@@ -60,4 +74,54 @@ fn restart(socket_path: &Path) -> Result<(), ExitCode> {
         error!("server restart: {}: {err}", socket_path.display());
         ExitCode::FAILURE
     })
+}
+
+/// The line shown while `program` brings the unit back, or `None` when no
+/// one is watching: `--json` or a stderr that is not a terminal.
+fn waiting_line(program: &str, wanted: bool) -> Option<&'static str> {
+    wanted.then_some(match program {
+        "launchctl" => "waiting for launchd to start the server...",
+        _ => "waiting for systemd to start the server...",
+    })
+}
+
+/// Run `start`, painting `line` on stderr once it has taken [`QUIET`] and
+/// clearing it when `start` returns.
+fn with_waiting_line<T>(line: Option<&'static str>, start: impl FnOnce() -> T) -> T {
+    let Some(line) = line else {
+        return start();
+    };
+    let (done, finished) = mpsc::channel::<()>();
+    let painter = std::thread::spawn(move || {
+        if finished.recv_timeout(QUIET) == Err(mpsc::RecvTimeoutError::Timeout) {
+            paint(line);
+            let _ = finished.recv();
+            paint("");
+        }
+    });
+    let started = start();
+    drop(done);
+    let _ = painter.join();
+    started
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--json` and pipes never carry the line; a terminal names the init
+    /// system it waits on.
+    #[test]
+    fn the_waiting_line_shows_only_to_a_person_and_names_the_init_system() {
+        assert_eq!(waiting_line("launchctl", false), None);
+        assert_eq!(waiting_line("systemctl", false), None);
+        assert_eq!(
+            waiting_line("launchctl", true),
+            Some("waiting for launchd to start the server...")
+        );
+        assert_eq!(
+            waiting_line("systemctl", true),
+            Some("waiting for systemd to start the server...")
+        );
+    }
 }
