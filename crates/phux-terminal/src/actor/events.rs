@@ -255,6 +255,12 @@ impl TerminalActor {
     /// the password. One `tcgetattr` per output batch; no rate limit, since
     /// a skipped batch could be the prompt itself.
     pub(super) fn probe_password_on_output(&mut self) {
+        if self.agent_detect.is_some() && !std::mem::replace(&mut self.occupant_sampled, true) {
+            // The first output: the program is running, so name it now.
+            // The tick reads the tty's modes too.
+            let _ = self.detect_tick();
+            return;
+        }
         let Some(mut detector) = self.agent_detect.take() else {
             return;
         };

@@ -118,6 +118,37 @@ impl Pane {
         next_change(&mut self.stream, &self.terminal, key, end).await
     }
 
+    /// The pane's occupant record: the one stored, else the next written.
+    /// The pane's first output names it, which can come before a subscription.
+    async fn occupant(&mut self, end: tokio::time::Instant) -> Option<Value> {
+        let scope = Scope::Resource(self.terminal.clone());
+        let get = phux_server_testkit::get_metadata(90, scope.clone(), RESOURCE_PANE_OCCUPANT_KEY);
+        send_frame(&mut self.stream, &get).await;
+        loop {
+            let remaining = end.checked_duration_since(tokio::time::Instant::now())?;
+            let value = match timeout(remaining, recv_typed(&mut self.stream))
+                .await
+                .ok()?
+                .1
+            {
+                FrameKind::MetadataValue {
+                    request_id: 90,
+                    value,
+                } => value,
+                FrameKind::MetadataChanged {
+                    scope: changed,
+                    key,
+                    value,
+                    ..
+                } if key == RESOURCE_PANE_OCCUPANT_KEY && changed == scope => value,
+                _ => continue,
+            };
+            if let Some(bytes) = value {
+                return serde_json::from_slice(&bytes).ok();
+            }
+        }
+    }
+
     async fn next_record(&mut self, end: tokio::time::Instant) -> Option<Value> {
         loop {
             if let Some(record) = self.next_change(RESOURCE_AGENT_KEY, end).await? {
@@ -270,9 +301,8 @@ fn a_plain_shell_pane_never_gets_an_agent_record() {
         ]);
         let mut pane = Pane::start(&tmp, cmd, RESOURCE_PANE_OCCUPANT_KEY).await;
         let occupant = pane
-            .next_change(RESOURCE_PANE_OCCUPANT_KEY, deadline(DETECT_DEADLINE))
+            .occupant(deadline(DETECT_DEADLINE))
             .await
-            .flatten()
             .expect("a plain shell publishes a pane-occupant record");
         // `sh -c` runs a script, not commands typed at it: the pane's
         // program, not its interactive shell.

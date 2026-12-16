@@ -283,6 +283,7 @@ impl TerminalActor {
             live_session_probe: None,
             agent_session_append: None,
             agent_dirty_since_detect: false,
+            occupant_sampled: false,
             agent_start: None,
             last_ask: None,
             ask_retry_owed: false,
