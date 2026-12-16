@@ -114,7 +114,7 @@ pub struct Hit {
 }
 
 impl Hit {
-    pub(crate) fn unranked(item: Item) -> Self {
+    pub(crate) const fn unranked(item: Item) -> Self {
         Self {
             item,
             score: 0,

@@ -4,7 +4,7 @@ use crate::keys::Shortcut;
 use crate::palette::{Item, Mode, Target};
 
 impl Desk {
-    fn offers_command(&self, action: Shortcut) -> bool {
+    const fn offers_command(&self, action: Shortcut) -> bool {
         self.developer_mode || !crate::keys::developer_only(action)
     }
 
