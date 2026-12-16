@@ -47,26 +47,36 @@ pub(crate) fn creation_rows(rt: &Runtime<Desk>, query: &str) {
 
 #[test]
 fn settings() {
-    for phone in [false, true] {
+    use rune::accesskit::Action::Click;
+    let destinations = |rt: &Runtime<Desk>| {
+        let all = Category::ALL.map(Category::key);
+        let mut actual = keys(rt, "settings-");
+        actual.retain(|key| all.contains(&key.as_str()));
+        actual
+    };
+    for (phone, count) in [(false, 8), (true, 7)] {
         let mut rt = window(phone);
+        rt.set_system_reduced_motion(true);
         rt.update(|d, _| d.settings_open = true);
         settle_ticks(&mut rt);
-        let all = Category::ALL.map(Category::key);
         let categories = Category::ALL
             .into_iter()
             .filter(|c| !phone || *c != Category::Keyboard);
         let rows: Vec<_> = categories.clone().map(Category::key).collect();
-        assert_eq!(rows.len(), if phone { 7 } else { 8 });
-        let mut actual = keys(&rt, "settings-");
-        actual.retain(|key| all.contains(&key.as_str()));
-        assert_eq!(actual, rows);
+        assert_eq!(rows.len(), count);
+        assert_eq!(destinations(&rt), rows);
         for category in categories {
-            rt.update(|d, tx| {
-                d.settings_category(category);
-                tx.instant();
-            });
+            assert!(
+                rt.accessibility_action(category.key(), Click, None),
+                "{category:?}"
+            );
             settle_ticks(&mut rt);
             assert_eq!(keys(&rt, "settings-content-"), [category.scroller()]);
+            if phone {
+                assert!(rt.accessibility_action("settings-back", Click, None));
+                settle_ticks(&mut rt);
+                assert_eq!(destinations(&rt), rows, "after {category:?}");
+            }
         }
     }
 }
