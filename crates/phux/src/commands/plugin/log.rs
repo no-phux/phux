@@ -139,20 +139,19 @@ fn status(run: &RunRecord) -> String {
 }
 
 /// The error message, else the tail of stderr (stdout when stderr is empty).
-fn failure_detail(run: &RunRecord) -> Vec<String> {
+fn failure_detail(run: &RunRecord) -> Vec<&str> {
     if let Some(error) = &run.error {
-        return vec![error.clone()];
+        return vec![error];
     }
     let captured = if run.stderr.trim().is_empty() {
         &run.stdout
     } else {
         &run.stderr
     };
-    let lines: Vec<&str> = captured.trim_end().lines().collect();
-    lines[lines.len().saturating_sub(FAILURE_TAIL_LINES)..]
-        .iter()
-        .map(|line| (*line).to_owned())
-        .collect()
+    let lines = captured.trim_end().lines();
+    let mut tail: Vec<_> = lines.rev().take(FAILURE_TAIL_LINES).collect();
+    tail.reverse();
+    tail
 }
 
 fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
@@ -292,6 +291,8 @@ mod tests {
         assert_eq!(failure_detail(&errored), ["plugin \"x\" is disabled"]);
         // Empty stderr falls back to stdout.
         assert_eq!(failure_detail(&run("a", Some(1))), ["out"]);
+        timed_out.stderr = "skip\r\na\r\nb\n\nc\nd\n\n".to_owned();
+        assert_eq!(failure_detail(&timed_out), ["a", "b", "", "c", "d"]);
         assert_eq!(display_name(&run("go", Some(0))), "example.p/go");
     }
 }
