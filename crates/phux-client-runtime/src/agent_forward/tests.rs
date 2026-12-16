@@ -201,11 +201,11 @@ fn nothing_but_list_and_sign_reaches_the_local_agent() {
 }
 
 #[test]
-fn expired_requests_never_connect_to_the_agent() {
-    let dir = tempfile::tempdir().unwrap();
+fn expired_requests_never_connect_to_the_agent() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("agent.sock");
-    let listener = UnixListener::bind(&path).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let listener = UnixListener::bind(&path)?;
+    listener.set_nonblocking(true)?;
     let stale = Instant::now().checked_sub(DEADLINE).unwrap();
     let (consent, questions) = asked(true);
     let serving_stale = serving(path, consent);
@@ -218,6 +218,7 @@ fn expired_requests_never_connect_to_the_agent() {
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+    Ok(())
 }
 
 /// A late yes signs nothing, and an unanswered question ends at the deadline.
