@@ -71,7 +71,7 @@ Maintain:
   update      Download and install a phux release
   upgrade     Switch the running server to the installed binary
   version     Show this client's and the server's versions
-  lua         Run Rex Lua configuration, plugins, and scripts
+  lua         Run Lua configuration, plugins, and scripts
 
 Scripting:
   api         Discover and call this server's public operations
@@ -4582,13 +4582,13 @@ See also: `phux status` reports on the server itself.
 ## `phux lua`
 
 ```text
-Run Rex Lua configuration, plugins, and scripts
+Run Lua configuration, plugins, and scripts
 
-phux runs the Lua that Rex (<https://www.superlogical.com/rex>) runs: an
-`init.lua` that binds keys and defines actions, the plugins it loads, and
-scripts. The file is `--config`, else `[lua] init` in config.toml, else
-`~/.config/phux/init.lua`. Attached clients load it themselves; these
-subcommands check it and run its actions and scripts from a shell.
+phux runs Lua: an `init.lua` that binds keys and defines actions, the plugins it
+loads, and scripts. Lua written for Rex runs here as it is. The file is
+`--config`, else `[lua] init` in config.toml, else `~/.config/phux/init.lua`.
+Attached clients load it themselves; these subcommands check it and run its
+actions and scripts from a shell.
 
 Usage: phux lua <SUBCOMMAND>
 
