@@ -46,7 +46,7 @@ class Phux:
         return value
 
     def authority(self):
-        catalog = self.json(*(("terminal", "describe") if self.legacy else ("api", "list")))
+        catalog = self.json(*(("terminal", "describe") if self.legacy else ("api", "list", "--json")))
         supported = {op["name"] for op in catalog["operations"] if op.get("supported")}
         if catalog["source"] != "connected_server" or not OPS <= supported:
             raise Fault("unsupported", "the connected server lacks required public operations")

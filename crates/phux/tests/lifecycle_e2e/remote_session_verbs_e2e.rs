@@ -166,7 +166,7 @@ fn public_api_discovers_creates_and_recovers_on_a_registered_remote() {
     }
 
     let remote = LoopbackRemote::start();
-    let description = json(&remote.phux(&["api", "--remote", REMOTE, "list"]));
+    let description = json(&remote.phux(&["api", "--remote", REMOTE, "list", "--json"]));
     assert_eq!(description["source"], "connected_server");
     json(&remote.phux(&["new", "--remote", REMOTE, "-s", "api-test", "--json"]));
     let inventory = json(&remote.phux(&["ls", "--remote", REMOTE, "--json"]));

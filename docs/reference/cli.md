@@ -1749,9 +1749,10 @@ Global flags:
 ```text
 Discover and call this server's public operations
 
-Results are JSON. Select a registered server with `--remote`, or use the local
-socket. This does not start a server or enroll a new host. Discovery can display
-operations this CLI does not yet know how to call.
+Results are JSON, except `list`, which prints a table unless `--json`. Select a
+registered server with `--remote`, or use the local socket. This does not start
+a server or enroll a new host. Discovery can display operations this CLI does
+not yet know how to call.
 
 Usage: phux api [--remote <HOST>] <SUBCOMMAND>
 
@@ -1760,7 +1761,7 @@ Commands:
             focus
   describe  Read the full input, output, authorization, and recovery contract
             for one operation
-  list      List the connected server's public operations and their contracts
+  list      List the connected server's public operations
   help      Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -1774,6 +1775,8 @@ Global flags:
 
 Examples:
     $ phux api list
+
+    $ phux api list --json
 
     $ phux api describe terminal.create
 
@@ -1822,11 +1825,16 @@ Global flags:
 ## `phux api list`
 
 ```text
-List the connected server's public operations and their contracts
+List the connected server's public operations
 
-Usage: phux api list
+Prints each operation's name and a one-line summary. `phux api describe NAME`
+prints one operation's full contract; `--json` prints every contract.
+
+Usage: phux api list [-q --quiet] [--json]
 
 Flags:
+  -q, --quiet          Print only operation names, one per line.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:

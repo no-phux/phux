@@ -39,7 +39,8 @@ fn api_lookup_dial_failure_preserves_unknown_outcome() {
 #[test]
 fn cli_describes_creates_and_recovers_without_caller_rollback() {
     let server = common::ServerGuard::start("terminal-api");
-    let description: Value = serde_json::from_str(&server.success(&["api", "list"])).unwrap();
+    let description: Value =
+        serde_json::from_str(&server.success(&["api", "list", "--json"])).unwrap();
     assert_eq!(description["source"], "connected_server");
     let selected: Value =
         serde_json::from_str(&server.success(&["api", "describe", "terminal.create"])).unwrap();
