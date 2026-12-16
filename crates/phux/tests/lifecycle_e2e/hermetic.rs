@@ -97,7 +97,16 @@ pub fn start_server(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Server 
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn phux server");
-    Server::from_child(child, dir.join("s.sock"))
+    // A first command like `new` can otherwise auto-spawn a second server
+    // before this one binds. Only the child below belongs to the guard.
+    let socket = dir.join("s.sock");
+    let server = Server::from_child(child, socket.clone());
+    assert!(
+        common::wait_until_accepting(&socket),
+        "test server did not accept connections at {}",
+        socket.display()
+    );
+    server
 }
 
 /// Run `phux ARGS` until it succeeds, failing after [`READY_DEADLINE`].

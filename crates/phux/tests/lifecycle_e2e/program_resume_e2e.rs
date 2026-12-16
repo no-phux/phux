@@ -12,13 +12,11 @@ use crate::hermetic;
 const BUDGET: Duration = Duration::from_secs(30);
 
 fn start(dir: &Path) -> hermetic::Server {
-    let server = hermetic::start_server(
+    hermetic::start_server(
         dir,
         &["--no-seed"],
         &[("HOME", dir.to_str().expect("UTF-8"))],
-    );
-    assert!(common::wait_until_accepting(&dir.join("s.sock")));
-    server
+    )
 }
 
 fn phux(dir: &Path, args: &[&str]) -> Output {

@@ -70,14 +70,11 @@ fn piped_snapshot_prints_plain_rows_for_scripts() {
 }
 
 fn start(dir: &Path) -> hermetic::Server {
-    let socket = dir.join("s.sock");
-    let server = hermetic::start_server(
+    hermetic::start_server(
         dir,
         &["--no-seed"],
         &[("HOME", dir.to_str().expect("UTF-8"))],
-    );
-    assert!(common::wait_until_accepting(&socket));
-    server
+    )
 }
 
 fn phux(dir: &Path, args: &[&str]) -> serde_json::Value {
