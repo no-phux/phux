@@ -77,6 +77,8 @@ pub(super) struct PeerWatch {
     /// Peer panes whose agent asked for a human; a foreign pane has no
     /// `PaneSlot::attention` to carry the flag.
     pub(super) foreign_attention: HashSet<ResourceId>,
+    /// What those panes asked, when the `Asked` event said.
+    pub(super) foreign_questions: HashMap<ResourceId, String>,
     pub(super) project_tags: HashMap<SessionId, String>,
     /// The one stored tag (`name`, `project`) before it is joined to a session id.
     pub(super) stored_project_tag: Option<(String, String)>,
@@ -117,6 +119,7 @@ impl PeerWatch {
             foreign_layouts: &self.foreign_layouts,
             foreign_agents: &self.foreign_agents,
             foreign_attention: &self.foreign_attention,
+            foreign_questions: &self.foreign_questions,
             project_tags: &self.project_tags,
             session_order: &presentation.session_order,
             collapsed_projects: &presentation.collapsed_projects,
@@ -247,6 +250,7 @@ impl PeerWatch {
             PeerRead::Fact(_) => true,
         });
         self.foreign_attention.retain(|id| live.contains(id));
+        self.foreign_questions.retain(|id, _| live.contains(id));
     }
 }
 

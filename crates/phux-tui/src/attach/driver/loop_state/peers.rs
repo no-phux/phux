@@ -56,14 +56,20 @@ impl super::SessionLoop {
         };
         // Only a NEW ask is a repaint reason; a repeated one
         // changes nothing the strip renders.
-        let asked_folded = outcome
-            .foreign_attention
-            .take()
-            .is_some_and(|id| self.peers.foreign_attention.insert(id));
-        let cleared_folded = outcome
-            .foreign_attention_clear
-            .take()
-            .is_some_and(|id| self.peers.foreign_attention.remove(&id));
+        let question = outcome.foreign_question.take();
+        let asked_folded = outcome.foreign_attention.take().is_some_and(|id| {
+            // A new question on a pane already marked changes its row too.
+            let new_question = question.is_some_and(|question| {
+                let shown = Some(&question) == self.peers.foreign_questions.get(&id);
+                self.peers.foreign_questions.insert(id.clone(), question);
+                !shown
+            });
+            self.peers.foreign_attention.insert(id) || new_question
+        });
+        let cleared_folded = outcome.foreign_attention_clear.take().is_some_and(|id| {
+            self.peers.foreign_questions.remove(&id);
+            self.peers.foreign_attention.remove(&id)
+        });
         // Lifecycle changes owe a real graph/layout sweep after this burst.
         self.peers.sweep_pending |= outcome.foreign_pane_set_dirty;
         if agent_folded || asked_folded || cleared_folded || outcome.foreign_pane_set_dirty {
