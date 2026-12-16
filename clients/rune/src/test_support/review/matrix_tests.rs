@@ -13,98 +13,26 @@ use super::tests::{prefixed, stem};
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
     let matrices: [(&str, usize, &str); 20] = [
-        (
-            "navigation/native-keyboard-",
-            64,
-            "phone_native_keyboard_visual_review_frames",
-        ),
-        (
-            "navigation/titles-",
-            72,
-            "phone_resource_titles_visual_review_frames",
-        ),
-        (
-            "navigation/actions-",
-            216,
-            "phone_actions_visual_review_frames",
-        ),
-        (
-            "navigation/terminal-find-",
-            160,
-            "terminal_find_visual_review_frames",
-        ),
-        (
-            "navigation/sidebar-hierarchy-",
-            108,
-            "sidebar_hierarchy_visual_review_frames",
-        ),
-        (
-            "navigation/composer-",
-            112,
-            "phone_composer_visual_review_frames",
-        ),
-        (
-            "navigation/reconnect-",
-            224,
-            "reconnect_feedback_visual_review_frames",
-        ),
-        (
-            "navigation/pane-picker-",
-            48,
-            "phone_pane_picker_visual_review_frames",
-        ),
-        (
-            "navigation/session-search-",
-            144,
-            "phone_session_search_visual_review_frames",
-        ),
-        (
-            "navigation/batched-swipe-",
-            80,
-            "batched_swipe_visual_review_frames",
-        ),
-        (
-            "navigation/dismiss-",
-            560,
-            "dismiss_motion_visual_review_frames",
-        ),
-        (
-            "navigation/motion-",
-            408,
-            "page_motion_visual_review_frames",
-        ),
-        (
-            "navigation/switcher-swipe-",
-            24,
-            "switcher_swipe_visual_review_frames",
-        ),
-        ("inbox/acp-form-", 152, "acp_form_visual_review_frames"),
-        (
-            "inbox/acp-ask-owner-",
-            60,
-            "acp_ask_owner_visual_review_frames",
-        ),
-        ("inbox/phone-acp-", 24, "phone_acp_visual_review_frames"),
-        (
-            "settings/machine-setup-",
-            36,
-            "machine_setup_visual_review_frames",
-        ),
-        (
-            "settings/machine-colour-",
-            76,
-            "machine_colour_visual_review_frames",
-        ),
-        (
-            "settings/machine-picker-host-",
-            48,
-            "machine_picker_host_visual_review_frames",
-        ),
-        (
-            "settings/machine-checklist-",
-            144,
-            "machine_checklist_visual_review_frames",
-        ),
+        ("navigation/native-keyboard-", 64, "phone_native_keyboard"),
+        ("navigation/titles-", 72, "phone_resource_titles"),
+        ("navigation/actions-", 216, "phone_actions"),
+        ("navigation/terminal-find-", 160, "terminal_find"),
+        ("navigation/sidebar-hierarchy-", 108, "sidebar_hierarchy"),
+        ("navigation/composer-", 112, "phone_composer"),
+        ("navigation/reconnect-", 224, "reconnect_feedback"),
+        ("navigation/pane-picker-", 48, "phone_pane_picker"),
+        ("navigation/session-search-", 144, "phone_session_search"),
+        ("navigation/batched-swipe-", 80, "batched_swipe"),
+        ("navigation/dismiss-", 560, "dismiss_motion"),
+        ("navigation/motion-", 408, "page_motion"),
+        ("navigation/switcher-swipe-", 24, "switcher_swipe"),
+        ("inbox/acp-form-", 152, "acp_form"),
+        ("inbox/acp-ask-owner-", 60, "acp_ask_owner"),
+        ("inbox/phone-acp-", 24, "phone_acp"),
+        ("settings/machine-setup-", 36, "machine_setup"),
+        ("settings/machine-colour-", 76, "machine_colour"),
+        ("settings/machine-picker-host-", 48, "machine_picker_host"),
+        ("settings/machine-checklist-", 144, "machine_checklist"),
     ];
     for (prefix, count, exporter) in matrices {
         assert_matrix(prefix, count, exporter);
@@ -133,22 +61,23 @@ fn narrower_desktop_cases_extend_rather_than_replace_the_maintained_sizes() {
     }
 }
 
+fn case_exporter(path: &str) -> &'static str {
+    let (family, _) = path.split_once('/').unwrap();
+    exporter_for(family, stem(path))
+}
+
 fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
+    let exporter = format!("{exporter}_visual_review_frames");
     let cases = prefixed(prefix);
     assert_eq!(cases.len(), count, "{prefix}");
     for path in cases.keys() {
-        let family = path.split('/').next().unwrap();
-        assert_eq!(exporter_for(family, stem(path)), exporter, "{path}");
+        assert_eq!(case_exporter(path), exporter, "{path}");
     }
 }
 
 #[test]
 fn opencode_launch_matrix_keeps_its_size_and_exporter() {
-    assert_matrix(
-        "navigation/opencode-launch-",
-        9,
-        "opencode_launch_visual_review_frames",
-    );
+    assert_matrix("navigation/opencode-launch-", 9, "opencode_launch");
     assert_eq!(
         exporter_for("navigation", "opencode-launch-phone-sessions-keyboard"),
         "opencode_launch_visual_review_frames"
@@ -176,7 +105,7 @@ fn every_exporter_is_a_real_review_test() {
     );
     let exporters: std::collections::BTreeSet<_> = inventory::required()
         .keys()
-        .map(|path| exporter_for(path.split('/').next().unwrap(), stem(path)))
+        .map(|path| case_exporter(path))
         .collect();
     for exporter in exporters {
         assert!(
@@ -188,104 +117,63 @@ fn every_exporter_is_a_real_review_test() {
 
 #[test]
 fn stems_dispatch_to_their_exporters() {
-    for (family, stem, exporter) in [
+    for (path, exporter) in [
+        ("inbox/phone-acp-input-dark-320x280-1x", "phone_acp"),
+        ("settings/phone-appearance-before", "settings_appearance"),
+        ("settings/desktop", "settings_native"),
         (
-            "inbox",
-            "phone-acp-input-dark-320x280-1x",
-            "phone_acp_visual_review_frames",
+            "settings/size-small-dark-ax5-text-bigger-1x",
+            "settings_size",
         ),
         (
-            "settings",
-            "phone-appearance-before",
-            "settings_appearance_visual_review_frames",
+            "settings/theme-native-small-light-ax5-revealed-2x",
+            "settings_theme",
         ),
         (
-            "settings",
-            "desktop",
-            "settings_native_visual_review_frames",
+            "settings/machine-colour-small-large-keyboard-light-2x-focused",
+            "machine_colour",
         ),
         (
-            "settings",
-            "size-small-dark-ax5-text-bigger-1x",
-            "settings_size_visual_review_frames",
+            "settings/machine-checklist-native-small-dark-ax5-action-revealed-2x",
+            "machine_checklist",
+        ),
+        ("navigation/retina-2x-native-false-640", "retina_navigation"),
+        (
+            "navigation/sidebar-focus-dark-normal-row-1100x720-2x",
+            "sidebar_focus",
         ),
         (
-            "settings",
-            "theme-native-small-light-ax5-revealed-2x",
-            "settings_theme_visual_review_frames",
+            "navigation/header-split-dark-native-true-2x-640",
+            "phone_header",
         ),
         (
-            "settings",
-            "machine-colour-small-large-keyboard-light-2x-focused",
-            "machine_colour_visual_review_frames",
+            "navigation/states-slow-dark-native-true-2x-786",
+            "phone_states",
         ),
         (
-            "settings",
-            "machine-checklist-native-small-dark-ax5-action-revealed-2x",
-            "machine_checklist_visual_review_frames",
+            "navigation/pane-motion-horizontal-dark",
+            "phone_pane_motion",
         ),
         (
-            "navigation",
-            "retina-2x-native-false-640",
-            "retina_navigation_visual_review_frames",
+            "navigation/connections-large-light-2x-native-true-bottom-640",
+            "phone_connections",
         ),
         (
-            "navigation",
-            "sidebar-focus-dark-normal-row-1100x720-2x",
-            "sidebar_focus_visual_review_frames",
+            "navigation/connections-keyboard-dark-bottom-640",
+            "phone_connections_keyboard",
         ),
-        (
-            "navigation",
-            "header-split-dark-native-true-2x-640",
-            "phone_header_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "states-slow-dark-native-true-2x-786",
-            "phone_states_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "pane-motion-horizontal-dark",
-            "phone_pane_motion_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "connections-large-light-2x-native-true-bottom-640",
-            "phone_connections_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "connections-keyboard-dark-bottom-640",
-            "phone_connections_keyboard_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "canvas-empty-dark-640",
-            "phone_session_canvas_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "actions-dark-320",
-            "session_browser_visual_review_frames",
-        ),
-        (
-            "navigation",
-            "inventory-light-393",
-            "session_browser_visual_review_frames",
-        ),
-        (
-            "resources",
-            "mixed",
-            "native_resources_visual_review_frames",
-        ),
-        (
-            "terminal",
-            "underlines-nord-2x",
-            "terminal_rendering_visual_review_frames",
-        ),
+        ("navigation/canvas-empty-dark-640", "phone_session_canvas"),
+        ("navigation/actions-dark-320", "session_browser"),
+        ("navigation/inventory-light-393", "session_browser"),
+        ("resources/mixed", "native_resources"),
+        ("terminal/underlines-nord-2x", "terminal_rendering"),
     ] {
-        assert_eq!(exporter_for(family, stem), exporter, "{family}/{stem}");
+        let (family, stem) = path.split_once('/').unwrap();
+        assert_eq!(
+            exporter_for(family, stem),
+            format!("{exporter}_visual_review_frames"),
+            "{path}"
+        );
     }
 }
 
