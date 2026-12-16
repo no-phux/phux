@@ -15,7 +15,7 @@ use phux_protocol::wire::info::{HostInventory, ResourceInfo, SessionSnapshot};
 use crate::human::{Row, Table, name_cell};
 
 use super::lines::{
-    clients_cell, flat_session_rows, host_grouped_rows, plural32, satellite_host_rows,
+    append_satellite_details, clients_cell, flat_session_rows, host_grouped_rows, plural32,
 };
 
 /// The `phux ls` glance columns.
@@ -46,8 +46,8 @@ pub(super) fn glance_rows(sources: Sources<'_>, on_terminal: bool) -> Vec<Row> {
         rows.extend(satellite_pane_glance_rows(sources));
         return rows;
     }
-    host_grouped_rows(snapshot, local, |host| {
-        satellite_glance_rows(sources, host, on_terminal)
+    host_grouped_rows(snapshot, local, |host, rows| {
+        append_satellite_glance(sources, host, on_terminal, rows);
     })
 }
 
@@ -57,24 +57,19 @@ pub(super) fn with_hosts(snapshot: &SessionSnapshot, local: Vec<Row>) -> Vec<Row
     if snapshot.hosts().is_empty() {
         return flat_session_rows(snapshot, local);
     }
-    host_grouped_rows(snapshot, local, |host| satellite_host_rows(snapshot, host))
+    host_grouped_rows(snapshot, local, |host, rows| {
+        append_satellite_details(snapshot, host, rows);
+    })
 }
 
-/// One satellite's glance group: its header, then its sessions under the
-/// same rules as this host's ([`collapse`]). Its panes are left to
-/// `phux ls -l`.
-pub(super) fn satellite_glance_rows(
+/// Append the satellite's sessions under the same rules as this host's
+/// ([`collapse`]). Its panes are left to `phux ls -l`.
+fn append_satellite_glance(
     sources: Sources<'_>,
     host: &HostInventory,
     on_terminal: bool,
-) -> Vec<Row> {
-    if !host.is_reachable() {
-        return vec![Row::line(format!("{} (unreachable)", host.host))];
-    }
-    let mut rows = vec![Row::line(host.host.to_string())];
-    if host.sessions.is_empty() {
-        rows.push(Row::line("(no sessions)").indented(1));
-    }
+    rows: &mut Vec<Row>,
+) {
     let mut by_session: HashMap<SessionId, Vec<&ResourceInfo>> = HashMap::new();
     for pane in satellite_terminals(sources.snapshot, &host.host) {
         // A hub before #2051 tags the pane with its satellite-local session
@@ -107,7 +102,6 @@ pub(super) fn satellite_glance_rows(
             .into_iter()
             .map(|row| row.indented(1)),
     );
-    rows
 }
 
 /// The flat glance's satellite panes, from a hub that does not report

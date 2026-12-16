@@ -74,7 +74,7 @@ pub(super) fn local_session_rows(
 pub(super) fn host_grouped_rows(
     snapshot: &SessionSnapshot,
     local: Vec<Row>,
-    satellite: impl Fn(&HostInventory) -> Vec<Row>,
+    append_sessions: impl Fn(&HostInventory, &mut Vec<Row>),
 ) -> Vec<Row> {
     let mut rows = vec![Row::line(LOCAL_HOST_LABEL)];
     if local.is_empty() {
@@ -82,24 +82,26 @@ pub(super) fn host_grouped_rows(
     }
     rows.extend(local.into_iter().map(|row| row.indented(1)));
     for host in snapshot.hosts() {
-        rows.extend(satellite(host));
+        if !host.is_reachable() {
+            // The diagnostic itself goes to stderr with the partial-view warning.
+            rows.push(Row::line(format!("{} (unreachable)", host.host)));
+            continue;
+        }
+        rows.push(Row::line(host.host.to_string()));
+        if host.sessions.is_empty() {
+            rows.push(Row::line("(no sessions)").indented(1));
+        }
+        append_sessions(host, &mut rows);
     }
     rows
 }
 
-/// One satellite's group: its heading, its name-sorted sessions, then that
-/// satellite's panes as the `host/@N` selectors every pane verb accepts
-/// through the hub, kept under the host they live on.
-pub(super) fn satellite_host_rows(snapshot: &SessionSnapshot, host: &HostInventory) -> Vec<Row> {
-    if !host.is_reachable() {
-        // The diagnostic itself goes to stderr with the partial-view
-        // warning; the listing only marks the host.
-        return vec![Row::line(format!("{} (unreachable)", host.host))];
-    }
-    let mut rows = vec![Row::line(host.host.to_string())];
-    if host.sessions.is_empty() {
-        rows.push(Row::line("(no sessions)").indented(1));
-    }
+/// Append the satellite's name-sorted sessions and their `host/@N` pane selectors.
+pub(super) fn append_satellite_details(
+    snapshot: &SessionSnapshot,
+    host: &HostInventory,
+    rows: &mut Vec<Row>,
+) {
     let mut sessions: Vec<_> = host.sessions.iter().collect();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     for session in sessions {
@@ -112,33 +114,17 @@ pub(super) fn satellite_host_rows(snapshot: &SessionSnapshot, host: &HostInvento
                 .map(|id| Row::line(format_terminal_id(id)).indented(2)),
         );
     }
+    // A pane no session claims (#2051) still belongs under its host.
     rows.extend(
-        satellite_pane_rows(snapshot, &host.host)
-            .into_iter()
-            .map(|row| row.indented(1)),
+        resource::terminals(snapshot)
+            .filter(|pane| pane.id.host() == Some(&host.host))
+            .filter(|pane| snapshot.host_session_of(&pane.id).is_none())
+            .map(|pane| satellite_pane_row(&pane.id).indented(1)),
     );
-    rows
-}
-
-/// `host/@N  satellite pane` for each of one satellite's panes that no
-/// listed session claims (#2051), in snapshot order. A claimed pane is
-/// already counted on its session's row.
-pub(super) fn satellite_pane_rows(
-    snapshot: &SessionSnapshot,
-    host: &phux_protocol::ids::SatelliteHost,
-) -> Vec<Row> {
-    resource::terminals(snapshot)
-        .filter(|pane| pane.id.host().is_some_and(|h| h == host))
-        .filter(|pane| snapshot.host_session_of(&pane.id).is_none())
-        .map(|pane| satellite_pane_row(&pane.id))
-        .collect()
 }
 
 fn satellite_pane_row(id: &phux_protocol::ids::ResourceId) -> Row {
-    Row::line(format!(
-        "{}  satellite pane",
-        phux_client::selector::format_terminal_id(id)
-    ))
+    Row::line(format!("{}  satellite pane", format_terminal_id(id)))
 }
 
 /// One satellite session's cells in the [`detail_table`] columns: its pane
