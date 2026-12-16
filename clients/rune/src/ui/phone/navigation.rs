@@ -27,9 +27,9 @@ mod switcher;
 use crate::ui::Cover;
 use actions::actions;
 use connections::view as connections;
-#[cfg(test)]
-use inventory::matches;
 use inventory::session_list;
+#[cfg(test)]
+use inventory::{matches, terms};
 pub(in crate::ui) use layer::{OVER, frost, page_header};
 use layer::{drawer, layer};
 pub(crate) use menu::native as native_menu;
@@ -409,10 +409,10 @@ mod tests {
     #[test]
     fn session_search_matches_words_across_inventory_fields() {
         assert!(matches(
-            "API CLAUDE",
+            &terms("API CLAUDE"),
             &["api", "Claude Code", "/src/server"]
         ));
-        assert!(matches("日本", &["日本語"]));
-        assert!(!matches("api missing", &["api", "Claude Code"]));
+        assert!(matches(&terms("日本"), &["日本語"]));
+        assert!(!matches(&terms("api missing"), &["api", "Claude Code"]));
     }
 }

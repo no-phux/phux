@@ -113,11 +113,8 @@ impl<'a> Row<'a> {
         let place = if let Some(tab) = twin {
             Some(format!("tab {tab}"))
         } else {
-            place(
-                desk,
-                cwd(desk, id).unwrap_or(presentation.detail),
-                owner.name,
-            )
+            let detail = lead.cwd().map(phux_client_core::pane_label::home_path);
+            place(desk, detail.unwrap_or(presentation.detail), owner.name)
         };
         let selected = desk.selection_target().is_some_and(|id| item.holds(id));
         let failed = item.members().iter().any(|m| desk.switch_failed_for(&m.id));
@@ -511,13 +508,6 @@ fn step(members: &[(ResourceId, bool)], next: bool) -> Option<&ResourceId> {
         (at + members.len() - 1) % members.len()
     };
     Some(&members[index].0)
-}
-
-/// Where a terminal is, as its prompt would say it (`~/workspace/phux`).
-fn cwd(desk: &Desk, id: &ResourceId) -> Option<String> {
-    let topology = desk.connection.topology.as_ref()?;
-    let cwd = topology.pane(id)?.cwd.as_deref()?;
-    Some(phux_client_core::pane_label::home_path(cwd))
 }
 
 /// What tells a row apart beside its name, where the view shows detail:

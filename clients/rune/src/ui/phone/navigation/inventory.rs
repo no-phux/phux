@@ -20,28 +20,17 @@ use crate::ui::state_marks::{dot_size, state_of};
 use crate::ui::tokens::Paint;
 
 /// Every query word may match a different inventory field; never screen text.
-pub(super) fn matches(query: &str, fields: &[&str]) -> bool {
-    if query.trim().is_empty() {
+pub(super) fn matches(words: &[String], fields: &[&str]) -> bool {
+    if words.is_empty() {
         return true;
     }
     let haystack = fields.join(" ").to_lowercase();
-    query
-        .split_whitespace()
-        .all(|word| haystack.contains(&word.to_lowercase()))
+    words.iter().all(|word| haystack.contains(word))
 }
 
-fn resource_matches(desk: &Desk, resource: &Addressable, query: &str) -> bool {
-    let pane = desk
-        .connection
-        .topology
-        .as_ref()
-        .and_then(|t| t.pane(&resource.id));
-    let cwd = pane
-        .and_then(|pane| pane.cwd.as_deref())
-        .unwrap_or_default();
-    let agent = desk.activities.agent_name(&resource.id).unwrap_or_default();
+fn resource_matches(desk: &Desk, resource: &Addressable, words: &[String]) -> bool {
     matches(
-        query,
+        words,
         &[
             &resource.session,
             &resource.label,
@@ -50,11 +39,15 @@ fn resource_matches(desk: &Desk, resource: &Addressable, query: &str) -> bool {
             } else {
                 ""
             },
-            cwd,
-            agent,
+            resource.cwd().unwrap_or_default(),
+            desk.activities.agent_name(&resource.id).unwrap_or_default(),
             desk.machines.label(),
         ],
     )
+}
+
+pub(super) fn terms(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
 }
 
 /// The Sessions page's list: what needs you, then the outline.
@@ -62,8 +55,8 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
     let Some(phone) = desk.phone.as_ref() else {
         return rune::el();
     };
-    let query = phone.query.text.as_str();
-    let searching = !query.trim().is_empty();
+    let query = terms(&phone.query.text);
+    let searching = !query.is_empty();
     let all = desk.addressable();
     let model = Model::new(desk, &all);
     let nodes = model.outline_folded(desk, &|path: &str| fold(desk, path, searching));
@@ -74,9 +67,10 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
         current: desk.phone_current_session(),
         all: &all,
         query,
-        searching,
         p,
-        quiet: Vec::new(),
+        quiet_count: 0,
+        preview: Vec::new(),
+        sections: Vec::new(),
         quiet_shown: desk.views.fold(QUIET) == Some(false),
         listed: false,
         tail_at: None,
@@ -166,11 +160,12 @@ struct Layout<'a, 'm> {
     activity: Vec<Activity>,
     current: Option<String>,
     all: &'m [Addressable],
-    query: &'m str,
-    searching: bool,
+    query: Vec<String>,
     p: &'m Look,
-    /// The quiet sessions' names, and their sections while shown.
-    quiet: Vec<(String, Option<El>)>,
+    /// A folded band needs only a count and the first three names.
+    quiet_count: usize,
+    preview: Vec<&'a str>,
+    sections: Vec<El>,
     quiet_shown: bool,
     /// Any match, including ungrouped panes and other machines' listings.
     listed: bool,
@@ -179,7 +174,7 @@ struct Layout<'a, 'm> {
     tail_at: Option<usize>,
 }
 
-impl Layout<'_, '_> {
+impl<'a> Layout<'a, '_> {
     fn nodes(&mut self, nodes: &[Node], place: Place, top: bool, out: &mut Vec<Piece>) {
         for node in nodes {
             match node {
@@ -218,7 +213,7 @@ impl Layout<'_, '_> {
     fn heading(&mut self, group: &Group, place: Place) -> Option<Piece> {
         let mut inner = Vec::new();
         self.nodes(&group.children, place, false, &mut inner);
-        if self.searching && inner.is_empty() {
+        if !self.query.is_empty() && inner.is_empty() {
             return None;
         }
         let p = self.p;
@@ -324,23 +319,33 @@ impl Layout<'_, '_> {
         inner
     }
 
+    /// Only the folded preview needs names. Expanded sections draw their own.
+    fn folded_quiet(&mut self, name: &'a str) -> bool {
+        self.quiet_count += 1;
+        self.listed = true;
+        if !self.quiet_shown && self.preview.len() < 3 {
+            self.preview.push(name);
+        }
+        !self.quiet_shown
+    }
+
     fn local(
         &mut self,
         index: usize,
-        descriptor: &phux_client_runtime::control::SessionDescriptor,
+        descriptor: &'a phux_client_runtime::control::SessionDescriptor,
         group: Option<&Group>,
     ) -> Option<Piece> {
         let current = self.current.as_deref() == Some(descriptor.name.as_str());
-        let quiet = !self.searching && !current && !self.activity[index].active;
+        let searching = !self.query.is_empty();
+        let quiet = !searching && !current && !self.activity[index].active;
         // A collapsed band only needs names. Skip row presentation, controls
         // and menu closures for every pane behind it.
-        if quiet && !self.quiet_shown {
-            self.listed = true;
-            self.quiet.push((descriptor.name.clone(), None));
+        if quiet && self.folded_quiet(&descriptor.name) {
             return None;
         }
         let inner = self.contents(group);
-        if inner.is_empty() && !matches(self.query, &[&descriptor.name, self.desk.machines.label()])
+        if inner.is_empty()
+            && !matches(&self.query, &[&descriptor.name, self.desk.machines.label()])
         {
             return None;
         }
@@ -354,7 +359,7 @@ impl Layout<'_, '_> {
         let heading = Heading {
             id: descriptor.id,
             current,
-            searching: self.searching,
+            searching,
             name: &descriptor.name,
             color: crate::session_color::of(&descriptor.name),
             linked: self.model.sessions[index].linked,
@@ -366,12 +371,12 @@ impl Layout<'_, '_> {
                 .get(&descriptor.id)
                 .map_or(0, |c| c.waiting()),
             fold: group
-                .filter(|_| !self.searching && panes > 0)
+                .filter(|_| !searching && panes > 0)
                 .map(|g| (g.path.clone(), g.folded)),
         };
         let section = session_section(self.desk, &heading, blocks(inner, self.p), self.p);
         if quiet {
-            self.quiet.push((descriptor.name.clone(), Some(section)));
+            self.sections.push(section);
             return None;
         }
         Some(Piece::Block(section))
@@ -380,7 +385,7 @@ impl Layout<'_, '_> {
     /// Row `leaf`'s panes that the search keeps, each its own row: a
     /// phone opens one pane at a time, so a split tab lists each.
     fn rows(&mut self, leaf: usize, place: Place) -> Vec<El> {
-        let (desk, query, p) = (self.desk, self.query, self.p);
+        let (desk, p) = (self.desk, self.p);
         let remote;
         let panes = match &self.model.units[leaf] {
             Unit::Local(item) => item.members(),
@@ -390,7 +395,7 @@ impl Layout<'_, '_> {
             }
         };
         let rows: Vec<El> = (panes.iter())
-            .filter(|r| !self.searching || resource_matches(desk, r, query))
+            .filter(|r| self.query.is_empty() || resource_matches(desk, r, &self.query))
             .map(|r| resource_row(desk, r, place, p))
             .collect();
         self.listed |= !rows.is_empty();
@@ -407,7 +412,7 @@ impl Layout<'_, '_> {
         dial: bool,
     ) -> Option<Piece> {
         let host = &self.model.hosts[self.model.sessions[index].host].name;
-        if !matches(self.query, &[host, &glance.name]) {
+        if !matches(&self.query, &[host, &glance.name]) {
             return None;
         }
         self.listed = true;
@@ -429,11 +434,15 @@ impl Layout<'_, '_> {
     /// list is empty when it is.
     fn tail(&mut self) -> Vec<Piece> {
         let mut out = Vec::new();
-        if !self.quiet.is_empty() {
+        if self.quiet_count > 0 {
             out.push(Piece::Block(self.quiet_band()));
         }
         if !self.listed {
-            out.push(Piece::Block(empty_state(self.desk, self.query, self.p)));
+            out.push(Piece::Block(empty_state(
+                self.desk,
+                !self.query.is_empty(),
+                self.p,
+            )));
         }
         out
     }
@@ -443,10 +452,8 @@ impl Layout<'_, '_> {
     fn quiet_band(&mut self) -> El {
         let p = self.p;
         let shown = self.quiet_shown;
-        let (names, sections): (Vec<String>, Vec<Option<El>>) =
-            std::mem::take(&mut self.quiet).into_iter().unzip();
         let sessions =
-            phux_design::plural("count.sessions", names.len() as u64).unwrap_or_default();
+            phux_design::plural("count.sessions", self.quiet_count as u64).unwrap_or_default();
         let label = format!(
             "Quiet, {sessions}, {}",
             if shown { "shown" } else { "folded" }
@@ -456,17 +463,11 @@ impl Layout<'_, '_> {
             &label,
             heading_title(format!("Quiet · {sessions}"), p),
             (!shown).then(|| {
-                let preview = names
-                    .iter()
-                    .take(3)
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                if names.len() > 3 {
-                    format!("{preview} …")
-                } else {
-                    preview
+                let mut preview = self.preview.join(" · ");
+                if self.quiet_count > self.preview.len() {
+                    preview.push_str(" …");
                 }
+                preview
             }),
             0,
             (QUIET.to_owned(), !shown),
@@ -477,7 +478,7 @@ impl Layout<'_, '_> {
             .w_full()
             .gap(p.space.s2)
             .child(header)
-            .children(sections.into_iter().flatten())
+            .children(std::mem::take(&mut self.sections))
     }
 }
 

@@ -25,6 +25,22 @@ fn large_search_shows_the_first_match_without_scrolling_past_session_totals() {
             .unwrap()
             .contains("current session")
     );
+    // The folder belongs to the same pane as the other matching fields.
+    for (query, expected) in [
+        ("REVIEW /workspace/PHUX", true),
+        ("review /workspace/api", false),
+    ] {
+        rt.update(|d, tx| {
+            d.phone.as_mut().unwrap().query.replace_text(query);
+            d.phone_search_edited(tx);
+        });
+        settle_ticks(&mut rt);
+        assert_eq!(
+            rt.find("phone-session-pane-@2").is_some(),
+            expected,
+            "{query}"
+        );
+    }
 }
 
 #[test]

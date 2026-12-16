@@ -11,7 +11,7 @@ use crate::desk::Desk;
 pub(crate) struct Program {
     name: String,
     glyph: Option<String>,
-    folder: String,
+    cwd: Option<String>,
 }
 
 impl Program {
@@ -23,7 +23,7 @@ impl Program {
                 pane.foreground.as_deref(),
                 pane.cwd.as_deref(),
             ),
-            folder: pane.cwd.as_deref().map_or_default(folder).to_owned(),
+            cwd: pane.cwd.clone(),
         }
     }
 }
@@ -57,6 +57,10 @@ pub(crate) struct Presentation {
 }
 
 impl Addressable {
+    pub(crate) fn cwd(&self) -> Option<&str> {
+        self.program.as_ref()?.cwd.as_deref()
+    }
+
     /// Navigation separates a declared glyph from its name. The palette and
     /// window title keep `Addressable::label`, including their text glyph.
     pub(crate) fn presentation(&self, desk: &Desk) -> Presentation {
@@ -70,9 +74,7 @@ impl Addressable {
                 .provider
                 .as_deref()
                 .map_or_else(|| self.mirror.to_owned(), crate::onboarding::agent_name),
-            None if self.kind.is_terminal() => {
-                self.program.as_ref().map_or_default(|p| p.folder.clone())
-            }
+            None if self.kind.is_terminal() => self.cwd().map_or_default(folder).to_owned(),
             None => desk
                 .connection
                 .resources

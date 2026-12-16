@@ -7,7 +7,7 @@ use crate::desk::link::Standing;
 use crate::ui::icons;
 use crate::ui::tokens::Paint;
 
-pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
+pub(super) fn empty_state(desk: &Desk, searching: bool, p: &Look) -> El {
     if desk.connection.topology.is_none() {
         return match desk.standing() {
             Standing::Starting => loading("Starting phux…".to_owned(), p),
@@ -22,7 +22,7 @@ pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
             _ => unavailable(p),
         };
     }
-    if !query.trim().is_empty() {
+    if searching {
         return no_matches(p);
     }
     let s = &p.space;
