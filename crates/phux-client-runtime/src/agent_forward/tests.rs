@@ -200,21 +200,31 @@ fn nothing_but_list_and_sign_reaches_the_local_agent() {
     assert_eq!(sent(&seen), [11]);
 }
 
-/// A request the server has stopped waiting for is not asked about, a yes
-/// that comes after the deadline signs nothing, and a question nobody
-/// answers ends at it.
+#[test]
+fn expired_requests_never_connect_to_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stale = Instant::now().checked_sub(DEADLINE).unwrap();
+    let (consent, questions) = asked(true);
+    let serving_stale = serving(path, consent);
+    assert_eq!(answer_at(&serving_stale, &[11], stale), FAILURE);
+    assert_eq!(answer_at(&serving_stale, &sign(KEY), stale), FAILURE);
+    assert!(questions.lock().unwrap().is_empty());
+    // Also cover expiry after consent, at the final signing call.
+    assert_eq!(serving_stale.local(&sign(KEY), stale), None);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+/// A late yes signs nothing, and an unanswered question ends at the deadline.
 #[test]
 fn an_expired_request_is_not_signed() {
     let dir = tempfile::tempdir().unwrap();
     let (path, seen) = agent(&dir);
-    let stale = Instant::now().checked_sub(DEADLINE).unwrap();
-
-    let (consent, questions) = asked(true);
-    let serving_stale = serving(path.clone(), consent);
-    assert_eq!(answer_at(&serving_stale, &sign(KEY), stale), FAILURE);
-    assert!(questions.lock().unwrap().is_empty());
-    sent(&seen);
-
     let almost = || {
         Instant::now()
             .checked_sub(DEADLINE.checked_sub(Duration::from_millis(300)).unwrap())

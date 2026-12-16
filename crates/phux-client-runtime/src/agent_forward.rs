@@ -299,17 +299,28 @@ pub fn local_agent(named: Option<&Path>) -> Result<PathBuf, String> {
     }
 }
 
+fn remaining(by: Instant) -> std::io::Result<Duration> {
+    by.checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or_else(|| std::io::ErrorKind::TimedOut.into())
+}
+
 /// One request and its answer from the local agent at `socket`.
 fn local(socket: &Path, message: &[u8], by: Instant) -> std::io::Result<Vec<u8>> {
+    remaining(by)?;
     let mut stream = UnixStream::connect(socket)?;
-    // Zero would mean no timeout at all.
-    let left = by.saturating_duration_since(Instant::now());
-    let timeout = Some(left.max(Duration::from_millis(1)));
+    let timeout = Some(remaining(by)?);
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
     let len = u32::try_from(message.len()).map_err(std::io::Error::other)?;
     stream.write_all(&len.to_be_bytes())?;
+    // The header write may have consumed the remaining signing budget.
+    remaining(by)?;
     stream.write_all(message)?;
+    read_answer(&mut stream, by)
+}
+
+fn read_answer(stream: &mut UnixStream, by: Instant) -> std::io::Result<Vec<u8>> {
     let mut len = [0; 4];
     stream.read_exact(&mut len)?;
     let len = usize::try_from(u32::from_be_bytes(len)).map_err(std::io::Error::other)?;
@@ -318,6 +329,7 @@ fn local(socket: &Path, message: &[u8], by: Instant) -> std::io::Result<Vec<u8>>
     }
     let mut answer = vec![0; len];
     stream.read_exact(&mut answer)?;
+    remaining(by)?;
     Ok(answer)
 }
 
