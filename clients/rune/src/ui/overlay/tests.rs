@@ -186,6 +186,15 @@ const SURFACES: [(&str, Open); 13] = [
 #[test]
 fn ui_cycle_overlays() {
     let mut rt = window(true, None, true);
+    rt.update(|d, _| {
+        d.connection.tabs.list = vec![crate::test_support::tab(1, true)];
+        d.rename_active_tab();
+    });
+    crate::test_support::drive::settle_animations(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("rename-field"));
+    press(&mut rt, Key::Escape);
+    assert!(rt.find("rename-field").is_none());
+    assert!(rt.state.modal().is_none());
     assert_eq!(SURFACES.len(), 13);
     for (name, open) in SURFACES {
         rt.update(|d, tx| {
@@ -234,6 +243,8 @@ fn ui_cycle_overlays() {
     rt.update(|d, _| d.toggle_inbox());
     settle(&mut rt);
     assert!(rt.find("inbox-empty").is_some());
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    crate::desk::surfaces::feature_over_popup();
 }
 
 /// The overlay gallery paints.

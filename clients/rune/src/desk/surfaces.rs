@@ -106,3 +106,5 @@ impl Desk {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) use tests::feature_over_popup;

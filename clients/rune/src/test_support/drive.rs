@@ -37,6 +37,18 @@ pub(crate) fn poll_at(rt: &mut Runtime<Desk>, clock: f64) {
     rt.frame(TICK);
 }
 
+/// Pull Sessions 60 points from the left edge. Leave finger 9 down.
+pub(crate) fn pull_sessions(rt: &mut Runtime<Desk>) -> f32 {
+    use rune::TouchPhase::{Moved, Started};
+    let [_, top, _, height] = crate::ui::element(rt, "phone-spatial-stage").rect;
+    let y = top + height / 2.0;
+    rt.touch(9, Started, 4.0, y, 1.0);
+    poll_at(rt, 1.0);
+    rt.touch(9, Moved, 64.0, y, 1.016);
+    poll_at(rt, 1.016);
+    y
+}
+
 /// Two 60 Hz frames: a touch or a key lands and its view is rebuilt.
 pub(crate) fn settle_ticks(rt: &mut Runtime<Desk>) {
     run_frames(rt, 2);

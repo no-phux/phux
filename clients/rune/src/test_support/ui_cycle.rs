@@ -4,6 +4,7 @@
 use super::drive::settle_ticks;
 use super::scene::Scene;
 use crate::desk::phone::navigation::{Held, Page};
+use crate::desk::surfaces::Surface;
 use crate::desk::{Desk, SettingsCategory as Category};
 use crate::mobile;
 use rune::Runtime;
@@ -57,7 +58,10 @@ fn settings() {
     for (phone, count) in [(false, 8), (true, 7)] {
         let mut rt = window(phone);
         rt.set_system_reduced_motion(true);
-        rt.update(|d, _| d.settings_open = true);
+        rt.update(|d, _| {
+            d.toggle_galaxy();
+            d.toggle_settings();
+        });
         settle_ticks(&mut rt);
         let categories = Category::ALL
             .into_iter()
@@ -78,12 +82,29 @@ fn settings() {
                 assert_eq!(destinations(&rt), rows, "after {category:?}");
             }
         }
+        assert!(rt.accessibility_action("settings-close", Click, None));
+        settle_ticks(&mut rt);
+        assert!(!rt.state.settings_open);
+        assert!(rt.find("galaxy-sky").is_some());
+        assert_eq!(rt.state.surfaces().collect::<Vec<_>>(), [Surface::Galaxy]);
     }
 }
 
 #[test]
 fn phone_pages() {
+    use super::drive::{poll_at, pull_sessions, settle_layout};
     let mut rt = window(true);
+    settle_layout(&mut rt);
+    let y = pull_sessions(&mut rt);
+    assert_eq!(rt.state.surfaces().next_back(), Some(Surface::PhonePull));
+    assert!(crate::ui::element(&rt, "phone-navigation-page").inert);
+    assert!(rt.state.modal().is_none());
+    rt.touch(9, rune::TouchPhase::Cancelled, 64.0, y, 1.032);
+    poll_at(&mut rt, 1.032);
+    assert!(!rt.state.phone_pulling());
+    assert_eq!(rt.state.phone_page(), None);
+    assert!(rt.state.modal().is_none());
+    super::no_terminal_input(&rt.state);
     for page in [Page::Actions, Page::Switcher, Page::Sessions] {
         let (open, key): (fn(&mut Desk), _) = match page {
             Page::Sessions => (Desk::open_phone_sessions, "phone-navigation-layer"),

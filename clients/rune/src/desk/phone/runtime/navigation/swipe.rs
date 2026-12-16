@@ -205,11 +205,7 @@ fn the_first_session_gives_like_a_rubber_band_and_stays() {
 fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     let (client, mut rt) = scene();
     let first = heading(&rt).unwrap();
-    let (_, y) = middle(&rt);
-    rt.touch(9, Started, 4.0, y, 1.0);
-    poll_at(&mut rt, 1.0);
-    rt.touch(9, Moved, 64.0, y, 1.016);
-    poll_at(&mut rt, 1.016);
+    let y = crate::test_support::drive::pull_sessions(&mut rt);
     assert_eq!(swipe(&rt).pull, Some(60.0));
     assert!(!swipe(&rt).paging, "the edge pulls, it does not page");
     let list = crate::ui::element(&rt, "phone-navigation-page");

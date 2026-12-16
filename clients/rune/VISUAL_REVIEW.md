@@ -19,8 +19,8 @@ reads ordered element keys before GPU paint and answers the native menu
 request from that run. It compares rows, haptics and decisions, not request
 numbers. Machines starts open to avoid reading the host's SSH config.
 
-The 63 entries below overlap across catalogs. Three native menu traces
-check exact pane order after reorder and fold, rejection after removal,
+On macOS and Linux the catalogs below cover 69 overlapping entries.
+Three native menu traces check exact pane order after reorder and fold, rejection after removal,
 and a second hold on the same row that supersedes the first request.
 
 | Catalog | States checked |
@@ -32,9 +32,12 @@ and a second hold on the same row that supersedes the first request.
 | Palette (10) | Empty, typed, no match, themes and sessions on both forms; switching sessions opens the phone's own Sessions page |
 | Desktop onboarding (6) | Welcome, Look, Agents, Migrate, Machines and Done; Escape from Machines skips Migrate when no agent can migrate |
 | OpenCode (4) | Desktop endpoint lookup and access denial; phone Sessions row before authorization and transcript over injected live lanes |
+| Surface transitions (6) | Close Settings back to Galaxy on both forms, cancel a partial Sessions pull, focus and dismiss Rename, and on macOS/Linux dismiss extension diagnostics back to a terminal popup |
 
-This samples semantic states, not every combination of size, theme, locale,
-animation or feature. Keep `just rune-motion`, visual review and platform
+These samples exercise all 15 `desk::surfaces::Surface` variants on macOS
+and Linux. That enum covers floating surfaces. The fast loop samples
+in-pane states and feature dialogs and does not cover every combination
+of size, theme, locale or animation. Keep `just rune-motion`, visual review and platform
 qualification for timing, pixels, gestures and host behavior. The iPhone
 shares this Rune view; these tests do not run UIKit, Metal or the separate
 Android Compose app.

@@ -33,6 +33,11 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn feature_dialogues_paint_and_receive_input_above_existing_terminal_popups() {
+    feature_over_popup();
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn feature_over_popup() {
     let mut rt = runtime(false);
     rt.update(|desk, _| {
         assert!(desk.declared_popup(
@@ -43,20 +48,17 @@ fn feature_dialogues_paint_and_receive_input_above_existing_terminal_popups() {
         desk.plugins.diagnostics_open = true;
     });
     rt.frame(0.0);
-    let surfaces: Vec<_> = rt.state.surfaces().collect();
-    let popup = surfaces
-        .iter()
-        .position(|surface| *surface == Surface::Popup)
-        .unwrap();
-    let sheet = surfaces
-        .iter()
-        .position(|surface| *surface == Surface::FeatureSheet)
-        .unwrap();
-    assert!(
-        popup < sheet,
-        "feature dialogs must not be hidden behind their own terminal"
+    assert_eq!(
+        rt.state.surfaces().collect::<Vec<_>>(),
+        [Surface::Popup, Surface::FeatureSheet]
     );
     assert_eq!(rt.state.modal(), Some(Modal::FeatureSheet));
+    assert!(rt.find("extension-diagnostics").is_some());
+    rt.key(crate::keys::plain(Key::Escape));
+    crate::test_support::drive::settle_animations(&mut rt);
+    assert!(rt.find("extension-diagnostics").is_none());
+    assert!(rt.find("popup").is_some());
+    assert_eq!(rt.state.modal(), Some(Modal::Popup));
 }
 
 #[test]
