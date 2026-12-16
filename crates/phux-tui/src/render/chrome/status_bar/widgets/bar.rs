@@ -67,24 +67,18 @@ impl MeasuredSlot<'_> {
     /// reading order is priority, so the shipped right slot loses its clock
     /// before the session name.
     fn render_within(self, ctx: &WidgetContext<'_>, budget: usize) -> Vec<Cell> {
-        if budget == 0 {
-            return Vec::new();
-        }
-        let mut budgets: Vec<usize> = self.cells.iter().map(Vec::len).collect();
-        let natural: usize = budgets.iter().sum();
-        let mut deficit = natural.saturating_sub(budget);
-        for b in budgets.iter_mut().rev() {
-            if deficit == 0 {
+        let mut out = Vec::new();
+        for (widget, cells) in self.widgets.iter().zip(self.cells) {
+            let remaining = budget - out.len();
+            if remaining == 0 {
                 break;
             }
-            let cut = deficit.min(*b);
-            *b -= cut;
-            deficit -= cut;
-        }
-
-        let mut out: Vec<Cell> = Vec::new();
-        for (w, b) in self.widgets.iter().zip(budgets) {
-            out.extend(w.render_within(ctx, b).cells);
+            if cells.len() > remaining {
+                // Only the widget crossing the cut needs its compact layout.
+                out.extend(widget.render_within(ctx, remaining).cells);
+                break;
+            }
+            out.extend(cells);
         }
         // A widget may under-spend but never overrun; clamp anyway, without
         // leaving half a double-width character to wrap the row.

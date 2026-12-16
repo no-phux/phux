@@ -49,6 +49,19 @@ fn window_hits(row: &[Cell]) -> Vec<Option<usize>> {
         .collect()
 }
 
+#[test]
+fn a_narrow_row_keeps_the_measured_feed_until_the_next_frame() {
+    let feed = spec("exec", &[("command", "date".into())]);
+    let bar = bar(vec![feed, text("next")], vec![], vec![]);
+    let feed = &bar.exec_feeds()[0];
+    let ctx = ctx_with("");
+    feed.apply_output("old");
+    let frame = bar.left.measure(&ctx);
+    feed.apply_output("new");
+    assert_eq!(row_to_string(&frame.render_within(&ctx, 5)), "oldn…");
+    assert_eq!(row_to_string(&bar.render(&ctx, 5)), "newn…");
+}
+
 /// Placement, narrowing, and elastic-space policy as rendered rows.
 #[test]
 #[allow(clippy::too_many_lines, reason = "one case table")]
