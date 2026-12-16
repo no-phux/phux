@@ -19,7 +19,7 @@ reads ordered element keys before GPU paint and answers the native menu
 request from that run. It compares rows, haptics and decisions, not request
 numbers. Machines starts open to avoid reading the host's SSH config.
 
-On macOS and Linux the catalogs below cover 84 overlapping entries.
+On macOS and Linux the catalogs below cover 88 overlapping entries.
 Three native menu traces check exact pane order after reorder and fold, rejection after removal,
 and a second hold on the same row that supersedes the first request.
 
@@ -30,6 +30,7 @@ and a second hold on the same row that supersedes the first request.
 | Phone connection (6) | Opening, quiet dial, slow dial, delayed recovery actions, unreachable computer and reconnecting over a retained terminal |
 | Terminal recovery (2) | Desktop and phone keep the first row visible through a disconnect, suppress typing while offline and send one key to the recovered pane |
 | Phone grid (3) | Lift after holding a URL copies the full link; a tap restores the keyboard or sends a left press and release to the tracking program |
+| Desktop clipboard (4) | Escape preserves the clipboard, release copies the selected text, a stale pane rejects paste and a second paste cannot overtake a pending one |
 | ACP answers (4) | Cancelled touches on Submit and Cancel preserve the phone draft and its owner; desktop clicks send exactly one matching native answer each |
 | Desktop overlays (14) | Palette, sessions, no match, resize, matches; context menu; find, long query, miss; toast, error, inbox, news, empty inbox |
 | Sheets (7) | Machines and news on both forms; chief, grant and raw relaunch on desktop |

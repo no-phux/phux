@@ -255,35 +255,42 @@ fn native_field_context_menu_edits_only_its_find_field_in_both_forms() {
     }
 }
 
+pub(crate) fn desktop_clipboard() {
+    a_cancelled_selection_drag_copies_nothing();
+    a_paste_needs_the_epoch_of_the_displayed_pane();
+    a_paste_refused_behind_an_unresolved_one_is_not_reported_sent();
+}
+
 #[test]
 fn a_cancelled_selection_drag_copies_nothing() {
-    let rows = "selected words here\r\n".repeat(8);
-    let (_client, mut rt) = crate::test_support::input_fixture_showing(&rows);
+    // The replica starts with a full screen; put our rows under the drag.
+    let rows = format!("\x1b[2J\x1b[H{}", "selected words here\r\n".repeat(8));
+    let (client, mut rt) = crate::test_support::input_fixture_showing(&rows);
     let board = rune::clipboard::memory();
     board.set_text("clipboard sentinel");
     rt.use_clipboard(&board);
     rt.state.settings.copy_on_select = true;
     rt.frame(1.0);
     rt.frame(1.0);
-    let rect = crate::ui::element(
-        &rt,
-        &crate::ui::element_keys::pane_card(&phux_protocol::ids::ResourceId::local(1)),
-    )
-    .rect;
+    let shown = rt.state.connection.shown.as_ref().unwrap();
+    let view = shown.view.unwrap();
+    let rect = crate::ui::element(&rt, &crate::ui::element_keys::pane_card(&shown.resource)).rect;
     let (x, y) = (rect[0] + 24.0, rect[1] + 24.0);
-    let held = |board: &rune::clipboard::MemoryClipboard| {
-        board.text().as_deref().map(String::as_str) == Some("clipboard sentinel")
-    };
     for cancel in [true, false] {
         rt.pointer_down(x, y);
         rt.pointer_move(x + 160.0, y + 40.0);
         rt.frame(0.0);
+        let selected = client.engine().unwrap().view_selection_text(view).unwrap();
+        let mut expected = std::str::from_utf8(&selected).unwrap();
+        assert!(expected.contains("selected words here"), "{expected:?}");
         if cancel {
+            expected = "clipboard sentinel";
             rt.key(crate::keys::plain(Key::Escape));
         }
         rt.pointer_up(x + 160.0, y + 40.0);
         rt.frame(0.0);
-        assert_eq!(held(&board), cancel, "only a finished drag copies");
+        assert_eq!(board.text().unwrap().as_str(), expected, "cancel={cancel}");
+        crate::test_support::assert_no_typing(&client);
     }
 }
 
@@ -293,17 +300,42 @@ fn a_paste_needs_the_epoch_of_the_displayed_pane() {
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     rt.state.connection.view_epoch = client.connection_epoch() - 1;
     let _ = client.take_outbound();
-    assert!(rt.state.deliver_paste(&terminal, "text").is_err());
+    assert_eq!(
+        rt.state.deliver_paste(&terminal, "text"),
+        Err("Not connected; nothing was pasted.")
+    );
     assert!(rt.state.connection.pastes.is_empty());
     assert!(client.take_outbound().is_empty());
 }
 
 #[test]
 fn a_paste_refused_behind_an_unresolved_one_is_not_reported_sent() {
-    let (_client, mut rt) = crate::test_support::input_fixture();
+    use phux_protocol::input::InputEvent;
+    use phux_protocol::wire::frame::{Command, FrameKind};
+
+    let (client, mut rt) = crate::test_support::input_fixture();
     rt.frame(1.0);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    let _ = client.take_outbound();
     assert_eq!(rt.state.deliver_paste(&terminal, "first"), Ok(()));
+    let pending = rt.state.connection.pastes.clone();
+    let frames = crate::test_support::sent(&client);
+    let [FrameKind::Command { command, .. }] = frames.as_slice() else {
+        panic!("expected one command, got {frames:?}");
+    };
+    let Command::ApplyInput {
+        terminal_id,
+        events,
+        ..
+    } = command
+    else {
+        panic!("expected acknowledged input");
+    };
+    assert_eq!(terminal_id, &terminal);
+    let [InputEvent::Paste(paste)] = events.as_slice() else {
+        panic!("expected one paste event");
+    };
+    assert_eq!(paste.data.as_slice(), b"first");
     // Too large to go acknowledged, so it would overtake the first raw.
     let large = "x".repeat(70 * 1024);
     assert_eq!(
@@ -311,6 +343,8 @@ fn a_paste_refused_behind_an_unresolved_one_is_not_reported_sent() {
         Err("Paste refused; nothing was written.")
     );
     assert_eq!(rt.state.connection.pastes.len(), 1, "one receipt pending");
+    assert_eq!(rt.state.connection.pastes, pending);
+    crate::test_support::assert_no_typing(&client);
 }
 
 /// Shift + keypad Enter reaches the terminal as keypad Enter, which a

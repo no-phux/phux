@@ -537,3 +537,5 @@ mod tests;
 
 #[cfg(test)]
 mod runtime;
+#[cfg(test)]
+pub(crate) use runtime::desktop_clipboard;
