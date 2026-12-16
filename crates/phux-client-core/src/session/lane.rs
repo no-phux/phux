@@ -166,7 +166,7 @@ impl<R> ResourceLane<R> {
     fn new(kind: LaneKind) -> Self {
         match kind {
             LaneKind::Terminal => Self::Terminal(TerminalState::default()),
-            LaneKind::Agent => Self::Agent(AgentStream::new()),
+            LaneKind::Agent => Self::Agent(AgentStream::default()),
             LaneKind::Document(kind) => Self::Document(DocumentStream::new(Some(kind))),
         }
     }

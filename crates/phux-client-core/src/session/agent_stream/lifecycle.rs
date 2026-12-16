@@ -27,7 +27,6 @@ struct AgentGeneration {
 struct AgentStaging {
     key: ReplicaKey,
     base_seq: u64,
-    next_chunk_seq: Option<u32>,
     records: Vec<AgentEventRecord>,
     accepted_bytes: usize,
     accepted_chunks: usize,
@@ -36,6 +35,7 @@ struct AgentStaging {
 }
 
 /// Kernel state for one `AgentSession` resource: no replica, a record log.
+#[derive(Default)]
 pub(in crate::session) struct AgentStream {
     parent: Option<ResourceId>,
     /// Identity and state as declared before any record arrived; the
@@ -50,19 +50,6 @@ pub(in crate::session) struct AgentStream {
 }
 
 impl AgentStream {
-    pub(in crate::session) fn new() -> Self {
-        Self {
-            parent: None,
-            declared: AgentSessionState::default(),
-            state: AgentSessionState::default(),
-            native_view: None,
-            log: AgentLog::default(),
-            published: None,
-            staging: None,
-            retired: GenerationFence::default(),
-        }
-    }
-
     pub(in crate::session) const fn parent(&self) -> Option<&ResourceId> {
         self.parent.as_ref()
     }
@@ -158,7 +145,7 @@ impl AgentStream {
         let base_seq = staging.base_seq;
         let admission = chunk_admission(
             frame,
-            staging.next_chunk_seq,
+            staging.accepted_chunks,
             staging.clock,
             staging.accepted_bytes,
             now_ms,
@@ -170,7 +157,6 @@ impl AgentStream {
         match staging.decoder.push(frame.payload) {
             Ok(records) => {
                 staging.records.extend(records);
-                staging.next_chunk_seq = frame.chunk_seq.checked_add(1);
                 staging.accepted_bytes += frame.payload.len();
                 staging.accepted_chunks += 1;
                 staging.clock.progress(now_ms);
@@ -499,7 +485,6 @@ impl AgentStream {
                 profile: frame.profile,
             },
             base_seq: frame.base_seq,
-            next_chunk_seq: Some(0),
             records: Vec::new(),
             accepted_bytes: 0,
             accepted_chunks: 0,

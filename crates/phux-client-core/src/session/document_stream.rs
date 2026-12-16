@@ -25,13 +25,13 @@ use stall::RecutWatch;
 struct DocumentCut {
     generation: GenerationId,
     base_seq: u64,
-    next_chunk_seq: Option<u32>,
     buffer: Vec<u8>,
     accepted_chunks: usize,
     clock: StagingClock,
 }
 
 /// Kernel state for one document resource: the cut in flight and the fence.
+#[derive(Default)]
 pub(super) struct DocumentStream {
     /// Named by the first bootstrap; a headless reader may see a fence first.
     kind: Option<ResourceKind>,
@@ -50,12 +50,7 @@ impl DocumentStream {
     pub(super) fn new(kind: Option<ResourceKind>) -> Self {
         Self {
             kind,
-            content_type: None,
-            published: None,
-            staging: None,
-            retired: GenerationFence::default(),
-            recut_watch: None,
-            stalls: 0,
+            ..Self::default()
         }
     }
 
@@ -98,7 +93,6 @@ impl DocumentStream {
         let replaced = self.staging.replace(DocumentCut {
             generation,
             base_seq,
-            next_chunk_seq: Some(0),
             buffer: Vec::new(),
             accepted_chunks: 0,
             clock: StagingClock::start(started_at_ms),
@@ -125,7 +119,7 @@ impl DocumentStream {
             .ok_or_else(|| mismatch_error(resource_id, generation))?;
         let admission = chunk_admission(
             frame,
-            cut.next_chunk_seq,
+            cut.accepted_chunks,
             cut.clock,
             cut.buffer.len(),
             now_ms,
@@ -136,7 +130,6 @@ impl DocumentStream {
             return Err(error);
         }
         cut.buffer.extend_from_slice(frame.payload);
-        cut.next_chunk_seq = frame.chunk_seq.checked_add(1);
         cut.accepted_chunks += 1;
         cut.clock.progress(now_ms);
         Ok(())

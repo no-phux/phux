@@ -93,7 +93,6 @@ struct Staging<R> {
     key: ReplicaKey,
     geometry: CanonicalGeometry,
     base_seq: u64,
-    next_chunk_seq: Option<u32>,
     engine_ready: bool,
     protocol_ready: bool,
     history_cursor: Option<HistoryCursor>,

@@ -45,7 +45,6 @@ impl<R> TerminalState<R> {
             },
             geometry: frame.geometry,
             base_seq: frame.base_seq,
-            next_chunk_seq: Some(0),
             engine_ready: false,
             protocol_ready: false,
             history_cursor: None,
@@ -116,7 +115,7 @@ impl<R> TerminalState<R> {
         }
         let admission = chunk_admission(
             frame,
-            staging.next_chunk_seq,
+            staging.accepted_chunks,
             staging.clock,
             staging.accepted_bytes,
             cx.now_ms,
@@ -148,7 +147,6 @@ impl<R> TerminalState<R> {
                 return Err(KernelError::Engine(error));
             }
         };
-        staging.next_chunk_seq = frame.chunk_seq.checked_add(1);
         staging.accepted_bytes = staging
             .accepted_bytes
             .checked_add(frame.payload.len())

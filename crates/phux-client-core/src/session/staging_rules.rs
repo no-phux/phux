@@ -73,27 +73,28 @@ pub(super) const fn within_staging_ceilings(bytes: usize, chunks: usize) -> bool
 /// Include the incoming payload in the clock check: its transfer is progress.
 pub(super) fn chunk_admission<E>(
     frame: &ChunkFrame<'_>,
-    next_chunk_seq: Option<u32>,
+    accepted_chunks: usize,
     clock: StagingClock,
     staged_bytes: usize,
     now_ms: u64,
 ) -> Result<(), KernelError<E>> {
     let chunk_seq = frame.chunk_seq;
     let total = staged_bytes.saturating_add(frame.payload.len());
-    match next_chunk_seq {
-        None => Err(KernelError::ChunkSequenceExhausted),
-        Some(expected) if chunk_seq < expected => Err(KernelError::DuplicateChunk {
+    // Chunks start at zero and only contiguous chunks advance the count.
+    match u32::try_from(accepted_chunks) {
+        Err(_) => Err(KernelError::ChunkSequenceExhausted),
+        Ok(expected) if chunk_seq < expected => Err(KernelError::DuplicateChunk {
             expected,
             actual: chunk_seq,
         }),
-        Some(expected) if chunk_seq > expected => Err(KernelError::ChunkGap {
+        Ok(expected) if chunk_seq > expected => Err(KernelError::ChunkGap {
             expected,
             actual: chunk_seq,
         }),
-        Some(_) if !frame.usage_allowed || clock.expired(total, now_ms) => {
+        Ok(_) if !frame.usage_allowed || clock.expired(total, now_ms) => {
             Err(KernelError::BootstrapStagingLimitExceeded)
         }
-        Some(_) => Ok(()),
+        Ok(_) => Ok(()),
     }
 }
 
