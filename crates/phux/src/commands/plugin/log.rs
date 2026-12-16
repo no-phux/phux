@@ -50,14 +50,24 @@ pub(super) fn run_log(
     ExitCode::SUCCESS
 }
 
+/// Startup lifecycle lines carry a note, not a process outcome. Retain
+/// retries, cap skips and give-ups, even in older run rings.
+fn failed_run(run: &RunRecord) -> bool {
+    if run.kind == RunKind::Startup && run.error.is_none() {
+        return !matches!(
+            run.note.as_deref(),
+            Some("started" | "stopped" | "exited 0 (not restarting)")
+        );
+    }
+    !run.succeeded()
+}
+
 /// The newest `limit` records (failures only when `failed`), oldest first.
-fn select(records: Vec<RunRecord>, limit: usize, failed: bool) -> Vec<RunRecord> {
-    let mut runs: Vec<RunRecord> = records
-        .into_iter()
-        .filter(|run| !failed || !run.succeeded())
-        .collect();
-    let excess = runs.len().saturating_sub(limit);
-    runs.drain(..excess);
+fn select(mut runs: Vec<RunRecord>, limit: usize, failed: bool) -> Vec<RunRecord> {
+    if failed {
+        runs.retain(failed_run);
+    }
+    runs.drain(..runs.len().saturating_sub(limit));
     runs
 }
 
@@ -159,26 +169,9 @@ fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
             );
         }
     };
-    let selected = select_startup(&logs, id);
-    if selected.is_empty() {
-        if id.is_empty() {
-            if json {
-                return crate::output::json(&serde_json::json!({
-                    "schema_version": 1,
-                    "logs": [],
-                }));
-            }
-            outln!("No startup logs.");
-            return ExitCode::SUCCESS;
-        }
-        return super::fail(
-            json,
-            &format!("no startup log matches {}", crate::output::quoted(id)),
-        );
-    }
     let lines = limit.map_or(200, |n| usize::try_from(n).unwrap_or(usize::MAX));
     let mut rendered = Vec::new();
-    for log in selected {
+    for log in logs.iter().filter(|log| matches_startup(log, id)) {
         let tail = match phux_plugin::startup_log::tail(&log.path, lines) {
             Ok(tail) => tail,
             Err(err) => {
@@ -189,6 +182,12 @@ fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
             }
         };
         rendered.push((log, tail));
+    }
+    if rendered.is_empty() && !id.is_empty() {
+        return super::fail(
+            json,
+            &format!("no startup log matches {}", crate::output::quoted(id)),
+        );
     }
     if json {
         let logs = rendered
@@ -207,6 +206,9 @@ fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
             "logs": logs,
         }));
     }
+    if rendered.is_empty() {
+        outln!("No startup logs.");
+    }
     for (log, tail) in &rendered {
         outln!(
             "== {}/{} {}",
@@ -223,22 +225,11 @@ fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn select_startup<'a>(
-    logs: &'a [phux_plugin::startup_log::StartupLog],
-    id: &str,
-) -> Vec<&'a phux_plugin::startup_log::StartupLog> {
-    if id.is_empty() {
-        return logs.iter().collect();
+fn matches_startup(log: &phux_plugin::startup_log::StartupLog, id: &str) -> bool {
+    match id.split_once('/') {
+        Some((plugin, startup)) => log.plugin_id == plugin && log.startup_id == startup,
+        None => id.is_empty() || log.plugin_id == id || log.startup_id == id,
     }
-    if let Some((plugin, startup)) = id.split_once('/') {
-        return logs
-            .iter()
-            .filter(|log| log.plugin_id == plugin && log.startup_id == startup)
-            .collect();
-    }
-    logs.iter()
-        .filter(|log| log.plugin_id == id || log.startup_id == id)
-        .collect()
 }
 
 #[cfg(test)]
@@ -269,6 +260,21 @@ mod tests {
         assert_eq!(names(select(records.clone(), 2, false)), ["b", "c"]);
         assert_eq!(names(select(records.clone(), 20, true)), ["b"]);
         assert!(select(records, 0, false).is_empty());
+    }
+
+    #[test]
+    fn clean_sidecar_events_do_not_displace_failures() {
+        let records = [
+            "started",
+            "restarting",
+            "gave up",
+            "stopped",
+            "exited 0 (not restarting)",
+        ]
+        .map(|note| RunRecord::startup("demo", "web", &[], note));
+        let failures = select(records.into(), 2, true);
+        assert_eq!(failures[0].note.as_deref(), Some("restarting"));
+        assert_eq!(failures[1].note.as_deref(), Some("gave up"));
     }
 
     #[test]
