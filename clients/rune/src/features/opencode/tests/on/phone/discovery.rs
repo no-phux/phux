@@ -103,6 +103,15 @@ fn two_conversations_are_individually_selectable_without_setup() {
         .expect("second conversation");
     tap(&mut rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&more[0].0));
+    let terminal = rt.find("opencode-open-terminal").expect("shared terminal");
+    tap(&mut rt, terminal);
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    let back = rt
+        .find("opencode-entry")
+        .expect("return to the selected conversation");
+    tap(&mut rt, back);
+    assert_eq!(rt.state.shown_resource(), Some(&more[0].0));
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 fn search(rt: &mut Runtime<Desk>, query: &str) {

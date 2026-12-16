@@ -1,5 +1,5 @@
 //! Sessions lists conversations directly. The terminal also offers a
-//! short path back when its companion identifies exactly one conversation.
+//! short path back to the conversation just left, or its only companion.
 
 use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_config_core::rune::TitleBar;
@@ -11,15 +11,25 @@ use crate::desk::Desk;
 use crate::ui::tokens::Paint;
 use crate::ui::{Size, Tokens, button};
 
-fn current(desk: &Desk) -> Option<ResourceId> {
+fn current(desk: &Desk) -> Option<&ResourceId> {
     let parent = desk.shown_resource()?;
     let topology = desk.connection.topology.as_ref()?;
     let mut matches = topology
         .agent_sessions
         .iter()
-        .filter(|agent| agent.parent.as_ref() == Some(parent) && super::native_id(agent).is_some());
+        .filter(|agent| agent.parent.as_ref() == Some(parent) && super::native_id(agent).is_some())
+        .map(|agent| &agent.id)
+        .peekable();
     let first = matches.next()?;
-    matches.next().is_none().then(|| first.id.clone())
+    // Never guess among siblings. Only the immediately preceding pane
+    // disambiguates a return, and it must still be a live match above.
+    if matches.peek().is_none() {
+        return Some(first);
+    }
+    let previous = desk.connection.tabs.recent.last()?;
+    std::iter::once(first)
+        .chain(matches)
+        .find(|id| *id == previous)
 }
 
 fn in_bar(desk: &Desk) -> bool {
@@ -88,8 +98,7 @@ fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
     if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }
-    let id = current(desk)?;
-    desk.addressable_of(&id)?;
+    let entry = desk.addressable_of(current(desk)?)?;
     let size = Size::SMALL.touch(desk.phone.is_some());
     Some(
         button(
@@ -102,10 +111,11 @@ fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
         .label("OpenCode conversation")
         .radius(t.radius.lg)
         .on_press(move |d: &mut Desk| {
-            if current(d).as_ref() == Some(&id)
-                && let Some(entry) = d.addressable_of(&id)
+            if current(d) == Some(&entry.id)
+                && let Some(target) = d.addressable_of(&entry.id)
+                && target.agent == entry.agent
             {
-                d.show(&entry.id, &entry.session);
+                d.show(&target.id, &target.session);
             }
         }),
     )
