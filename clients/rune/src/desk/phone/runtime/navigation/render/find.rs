@@ -29,11 +29,7 @@ fn scene(
     light: bool,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = detailed();
-    let colors = if light {
-        "\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
-    } else {
-        "\x1b]10;#e2e3e8\x07\x1b]11;#141519\x07"
-    };
+    let colors = terminal_colors(light);
     client
         .feed(phux_wire_fixtures::output(
             &ResourceId::local(1),

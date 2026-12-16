@@ -81,6 +81,34 @@ fn session_browser_visual_review_frames() {
     }
 }
 
+/// Chrome follows the published terminal ground, not just the Settings theme.
+const fn terminal_colors(light: bool) -> &'static str {
+    if light {
+        "\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
+    } else {
+        "\x1b]10;#e2e3e8\x07\x1b]11;#141519\x07"
+    }
+}
+
+fn prepare_phone_review(
+    client: &Client,
+    rt: &mut Runtime<Desk>,
+    size: (u32, u32),
+    scale: u32,
+    light: bool,
+) {
+    client
+        .feed(phux_wire_fixtures::output(
+            &ResourceId::local(1),
+            1,
+            terminal_colors(light).as_bytes(),
+        ))
+        .unwrap();
+    detailed_inventory(rt);
+    rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
+    rt.set_system_reduced_motion(true);
+}
+
 fn settle_for_snapshot(rt: &mut Runtime<Desk>) {
     rt.set_srgb_blend(true);
     crate::test_support::drive::settle_animations(rt);

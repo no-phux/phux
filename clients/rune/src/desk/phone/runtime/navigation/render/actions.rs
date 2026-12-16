@@ -26,20 +26,7 @@ fn scene(
     light: bool,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture();
-    client
-        .feed(phux_wire_fixtures::output(
-            &ResourceId::local(1),
-            1,
-            if light {
-                b"\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
-            } else {
-                b"\x1b]10;#e2e3e8\x07\x1b]11;#141519\x07"
-            },
-        ))
-        .unwrap();
-    detailed_inventory(&mut rt);
-    rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
-    rt.set_system_reduced_motion(true);
+    prepare_phone_review(&client, &mut rt, size, 2, light);
     rt.update(|d, tx| {
         if native {
             d.native = Some(crate::mobile::Platform::test());

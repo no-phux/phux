@@ -102,23 +102,7 @@ fn phone_header_visual_review_frames() {
             ] {
                 let (client, mut rt) = fixture();
                 let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
-                // Chrome follows the published terminal ground, not merely
-                // the Settings theme. Exercise a genuinely light terminal too.
-                let colors = if appearance == "light" {
-                    "\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
-                } else {
-                    "\x1b]10;#e2e3e8\x07\x1b]11;#141519\x07"
-                };
-                client
-                    .feed(phux_wire_fixtures::output(
-                        &ResourceId::local(1),
-                        1,
-                        colors.as_bytes(),
-                    ))
-                    .unwrap();
-                detailed_inventory(&mut rt);
-                rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
-                rt.set_system_reduced_motion(true);
+                prepare_phone_review(&client, &mut rt, size, scale, appearance == "light");
                 rt.update(|d, tx| {
                     if native {
                         d.native = Some(crate::mobile::Platform::test());
