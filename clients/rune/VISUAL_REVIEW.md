@@ -18,7 +18,8 @@ Beyond the catalogs below, the sweep checks keyboard and pointer help,
 phone toast dismissal and multiline draft cancellation, source wrapping
 and copy, document accessibility labels, predictive echo and terminal
 screen-reader output. On macOS and Linux it also checks sidebar widgets,
-the plugin permission prompt and a Lua picker using local test fixtures.
+the plugin permission prompt and a Lua picker. The prompt reads a temporary
+manifest and scripts; the Lua worker loads a temporary `init.lua`.
 
 The fixtures drive `Desk` and the app view against in-memory clients.
 `src/test_support/ui_cycle.rs` replays session holds and server changes,
