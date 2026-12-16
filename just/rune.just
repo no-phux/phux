@@ -46,15 +46,18 @@ ui-test: worktree-claim
         desk::resources::tests::native::native_document_labels_distinguish_pending_empty_invalid_and_unavailable
         desk::input::echo::tests::typing_on_another_machine_draws_before_its_echo
         grid::budget::a_screen_reader_reads_the_screen_as_one_read_only_text_area
+        desk::phone::runtime::navigation::switcher::cache::a_reconnect_keeps_the_preview_or_offers_the_list_when_the_session_is_gone
+        desk::phone::runtime::navigation::switcher::cache::a_failed_read_says_so_and_a_session_without_panes_never_waits
+        desk::phone::runtime::composer::pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt
     )
-    expected=21
+    expected=24
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=24
+        expected=27
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
