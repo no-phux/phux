@@ -42,18 +42,18 @@ impl SelectList {
     /// the selected row's action (a renamed session row, its id), else keeps
     /// its position, snapped.
     pub(crate) fn replace_items(&mut self, items: Vec<SelectItem>) {
-        let row = self.cursor_row(&self.filtered_indices()).unwrap_or(0);
+        let row = self.cursor_row().unwrap_or(0);
         let kept = self.selected_action();
         self.items = items.into();
         self.ui.invalidate();
-        let indices = self.filtered_indices();
+        self.indices = self.filtered_indices();
         let followed = kept.as_ref().and_then(|action| {
-            self.row_of_action(&indices, action)
-                .or_else(|| self.row_of_renamed_session(&indices, action))
+            self.row_of_action(action)
+                .or_else(|| self.row_of_renamed_session(action))
         });
         self.model.cursor = followed.map_or_else(
-            || self.snap_from_row(&indices, row),
-            |followed| Some(indices[followed]),
+            || self.snap_from_row(row),
+            |followed| Some(self.indices[followed]),
         );
     }
 
@@ -85,31 +85,23 @@ impl SelectList {
     }
 
     /// The cursor's visible row (an index into `indices`), if it is shown.
-    pub(super) fn cursor_row(&self, indices: &[usize]) -> Option<usize> {
+    pub(super) fn cursor_row(&self) -> Option<usize> {
         let cursor = self.model.cursor?;
-        indices.iter().position(|&idx| idx == cursor)
+        self.indices.iter().position(|&idx| idx == cursor)
     }
 
     /// The visible row (an index into `indices`) of the selectable item
     /// committing `action`, if any.
-    pub(super) fn row_of_action(
-        &self,
-        indices: &[usize],
-        action: &ResolvedAction,
-    ) -> Option<usize> {
-        indices
+    pub(super) fn row_of_action(&self, action: &ResolvedAction) -> Option<usize> {
+        self.indices
             .iter()
             .position(|&idx| !self.items[idx].is_header() && self.items[idx].action == *action)
     }
 
     /// The visible row of the same session as `action` after a rename: only
     /// the display `name` may differ.
-    pub(super) fn row_of_renamed_session(
-        &self,
-        indices: &[usize],
-        action: &ResolvedAction,
-    ) -> Option<usize> {
-        indices.iter().position(|&idx| {
+    pub(super) fn row_of_renamed_session(&self, action: &ResolvedAction) -> Option<usize> {
+        self.indices.iter().position(|&idx| {
             let item = &self.items[idx];
             !item.is_header() && same_renamed_session(action, &item.action)
         })
@@ -119,7 +111,7 @@ impl SelectList {
     /// query; else the matching rows best-first, and in a sectioned list,
     /// regrouped under their headers in the order of each section's best
     /// row, so a typed query keeps its "Commands" / "Sessions" bands.
-    pub(super) fn filtered_indices(&self) -> Vec<usize> {
+    fn filtered_indices(&self) -> Vec<usize> {
         let query = Query::parse(self.query());
         if query.is_empty() {
             return (0..self.items.len()).collect();
@@ -183,46 +175,45 @@ impl SelectList {
     }
 
     /// Whether the visible row `row` is selectable.
-    pub(super) fn row_selectable(&self, indices: &[usize], row: usize) -> bool {
-        indices
+    fn row_selectable(&self, row: usize) -> bool {
+        self.indices
             .get(row)
             .is_some_and(|&idx| !self.items[idx].is_header())
     }
 
     /// Whether any visible row can hold the cursor.
     pub(super) fn has_selectable(&self) -> bool {
-        let indices = self.filtered_indices();
-        (0..indices.len()).any(|row| self.row_selectable(&indices, row))
+        self.indices.iter().any(|&idx| !self.items[idx].is_header())
     }
 
     /// The item of the selectable row nearest `row` (clamped to the visible
     /// rows), forward then back; `None` when nothing is selectable.
-    pub(super) fn snap_from_row(&self, indices: &[usize], row: usize) -> Option<usize> {
+    fn snap_from_row(&self, row: usize) -> Option<usize> {
+        let indices = &self.indices;
         let row = row.min(indices.len().checked_sub(1)?);
         (row..indices.len())
             .chain((0..row).rev())
-            .find(|&r| self.row_selectable(indices, r))
+            .find(|&r| self.row_selectable(r))
             .map(|r| indices[r])
     }
 
     /// Keep the cursor on a visible selectable row.
     pub(super) fn snap_cursor(&mut self) {
-        let indices = self.filtered_indices();
         if self
-            .cursor_row(&indices)
-            .is_some_and(|row| self.row_selectable(&indices, row))
+            .cursor_row()
+            .is_some_and(|row| self.row_selectable(row))
         {
             return;
         }
-        self.model.cursor = self.snap_from_row(&indices, 0);
+        self.model.cursor = self.snap_from_row(0);
     }
 
     /// After the query changed: the rows are re-ranked, so the selection
     /// moves to the best match (the first selectable row), never to whatever
     /// now happens to sit at the old position, and the view rewinds.
     pub(super) fn select_best_match(&mut self) {
-        let indices = self.filtered_indices();
-        self.model.cursor = self.snap_from_row(&indices, 0);
+        self.indices = self.filtered_indices();
+        self.model.cursor = self.snap_from_row(0);
         self.model.scroll.set(0);
         self.ui.invalidate();
     }
@@ -270,12 +261,13 @@ impl SelectList {
 
     /// The bottom-left border text: the selection's position among the
     /// selectable rows (`3 of 61`). Empty states explain themselves in the body.
-    pub(super) fn footer(&self, indices: &[usize], row: usize) -> String {
-        let selectable = indices
+    pub(super) fn footer(&self, row: usize) -> String {
+        let selectable = self
+            .indices
             .iter()
             .filter(|&&idx| !self.items[idx].is_header())
             .count();
-        let at = indices[..=row]
+        let at = self.indices[..=row]
             .iter()
             .filter(|&&idx| !self.items[idx].is_header())
             .count();

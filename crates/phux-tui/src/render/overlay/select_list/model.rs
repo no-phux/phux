@@ -100,15 +100,12 @@ impl SelectList {
     /// Declare the query field and the rows into `modal` (the box rect).
     /// The rows are this frame's filtered items, keyed by item index; the
     /// painter draws them with phux's row layout and match highlighting.
-    fn declare(
-        &self,
-        modal: Rect,
-        indices: &[usize],
-    ) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
+    fn declare(&self, modal: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
         let items = Rc::clone(&self.items);
         // ratcn invokes the painter only for visible rows.
         let query = Rc::new(Query::parse(self.query()));
-        let rows: Vec<ListItem<usize>> = indices
+        let rows: Vec<ListItem<usize>> = self
+            .indices
             .iter()
             .map(|&idx| {
                 ListItem::new(idx, items[idx].label.clone()).disabled(items[idx].is_header())
@@ -159,9 +156,9 @@ impl SelectList {
     }
 
     /// Paint the ratcn surface into `modal` and retain it for routing.
-    pub(super) fn paint_surface(&self, buf: &mut Buffer, modal: Rect, indices: &[usize]) {
+    pub(super) fn paint_surface(&self, buf: &mut Buffer, modal: Rect) {
         let theme = kit::theme(&self.theme);
-        let declare = self.declare(modal, indices);
+        let declare = self.declare(modal);
         self.ui.paint(buf, modal, &self.model, &theme, declare);
     }
 
@@ -172,7 +169,7 @@ impl SelectList {
         if self.ui.needs_paint() {
             let outer = self.outer.get();
             let modal = self.modal_area(outer);
-            self.paint_surface(&mut Buffer::empty(outer), modal, &self.filtered_indices());
+            self.paint_surface(&mut Buffer::empty(outer), modal);
         }
         self.model.focus = FocusState::intent([target]);
         let result = self.ui.route_painted(event, &self.model);

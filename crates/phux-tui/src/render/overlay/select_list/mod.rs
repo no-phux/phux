@@ -65,6 +65,8 @@ pub(crate) struct SelectList {
     /// All items, unfiltered (filtering is recomputed per keystroke); shared
     /// with the row painter each frame declares.
     items: Rc<[SelectItem]>,
+    /// Display order, rebuilt only when the query or source rows change.
+    indices: Vec<usize>,
     /// Theme snapshot (copied, so the overlay stays `'static`).
     theme: Theme,
     /// `Some` for a live projection that accepts in-place refreshes tagged
@@ -103,6 +105,7 @@ impl Clone for SelectList {
         Self {
             title: self.title.clone(),
             items: Rc::clone(&self.items),
+            indices: self.indices.clone(),
             theme: self.theme,
             live_key: self.live_key,
             vi_navigation: self.vi_navigation,
@@ -134,6 +137,7 @@ impl SelectList {
         let mut list = Self {
             title: title.into(),
             items: items.into(),
+            indices: Vec::new(),
             theme: *theme,
             live_key: None,
             vi_navigation: true,
@@ -213,9 +217,8 @@ impl SelectList {
         mut self,
         action: Option<&phux_config::keybind::ResolvedAction>,
     ) -> Self {
-        let indices = self.filtered_indices();
-        if let Some(row) = action.and_then(|action| self.row_of_action(&indices, action)) {
-            self.model.cursor = Some(indices[row]);
+        if let Some(row) = action.and_then(|action| self.row_of_action(action)) {
+            self.model.cursor = Some(self.indices[row]);
         }
         self
     }
@@ -265,15 +268,18 @@ impl RenderOverlay for SelectList {
     fn render(&self, area: Rect, buf: &mut Buffer) {
         self.outer.set(area);
         let modal = self.modal_area(area);
-        let indices = self.filtered_indices();
-        let cursor_row = self.cursor_row(&indices);
+        let cursor_row = self.cursor_row();
 
         // Window the rows around the selection; the height is known only
         // here. ratcn settles the same offset from the same request, so the
         // scrollbar and the rows agree.
         let height = usize::from(Self::rows_area(modal).height);
-        let offset =
-            cursor_visible_offset(indices.len(), height, self.model.scroll.get(), cursor_row);
+        let offset = cursor_visible_offset(
+            self.indices.len(),
+            height,
+            self.model.scroll.get(),
+            cursor_row,
+        );
         self.model.scroll.set(offset);
 
         let keys = self
@@ -281,13 +287,13 @@ impl RenderOverlay for SelectList {
             .as_deref()
             .unwrap_or_else(|| self.footer_keys());
         let status = self.footer_status.as_deref().map_or_else(
-            || cursor_row.map_or_else(String::new, |row| self.footer(&indices, row)),
+            || cursor_row.map_or_else(String::new, |row| self.footer(row)),
             |status| clip_left(status, footer_status_budget(modal.width, "⏎ select · Esc")),
         );
         Modal::new(&self.theme, self.title.clone(), Vec::new())
             .footer(status, keys)
             .render_into(modal, buf);
-        self.paint_surface(buf, modal, &indices);
+        self.paint_surface(buf, modal);
         paint::rule_under_query(buf, modal, &self.theme);
         if let Some(row) = cursor_row.and_then(|row| row.checked_sub(offset)) {
             paint::selection_bar(buf, modal, Self::rows_area(modal), row, &self.theme);
@@ -296,7 +302,7 @@ impl RenderOverlay for SelectList {
             buf,
             Self::scrollbar_track(modal),
             &self.theme,
-            indices.len(),
+            self.indices.len(),
             offset,
         );
     }
