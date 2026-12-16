@@ -249,11 +249,16 @@ impl super::SessionLoop {
             self.refresh_session_picker(out, sidebar);
             self.refresh_command_palette(out, sidebar);
         }
-        // A full or pane repaint discharges every paint the pacer was holding.
+        self.follow_host_theme(out, sidebar);
+        // A published bootstrap is a layout change, not paced output. Show
+        // its first frame under the welcome card in this same drain.
         if matches!(drained.level, RepaintLevel::Full | RepaintLevel::Panes) {
             self.pacer.clear_pending();
+            if self.overlay_floats() && !self.paint_held() {
+                self.paint_overlay(out, sidebar);
+                return;
+            }
         }
-        self.follow_host_theme(out, sidebar);
         self.repaint_view(out, sidebar, drained.level);
     }
 

@@ -149,8 +149,8 @@ impl super::SessionLoop {
         .await
     }
 
-    /// The layout changed under us: raise a full repaint (deferred while an
-    /// overlay is up; dismiss repaints).
+    /// A floating overlay leaves the new layout visible behind it. Only a
+    /// full-screen overlay can wait for dismissal to paint the new panes.
     pub(super) fn on_layout_replaced(
         &mut self,
         sidebar: Option<SidebarReservation>,
@@ -160,7 +160,7 @@ impl super::SessionLoop {
         self.refresh_chrome();
         // Overlays (copy mode) must adopt the focused pane's new rect.
         self.sync_overlays(sidebar);
-        if self.overlays.is_active() {
+        if self.overlays.is_active() && !self.overlay_floats() {
             return;
         }
         // A replaced layout that tiles exactly what the glass shows (a pane's

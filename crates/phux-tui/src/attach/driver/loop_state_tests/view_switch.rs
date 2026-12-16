@@ -90,6 +90,19 @@ async fn owed_output_repaints_under_a_floating_overlay() {
         "the owed pane repaints under the palette: {painted:?}"
     );
     assert!(state.overlays.is_active(), "the palette stays open");
+
+    // A bootstrap release replaces the layout. Its first paint must not
+    // wait for another frame interval, or paint twice when the timer fires.
+    out.clear();
+    let pane = ResourceId::local(2);
+    show_alone(&mut state, &pane, (80, 24), b"READY\r\n");
+    state.pacer.withhold(&pane);
+    let mut repaint = RepaintAccumulator::default();
+    state.on_layout_replaced(sidebar, &mut repaint);
+    state.drain_repaint(&mut out, sidebar, &mut repaint);
+    assert!(String::from_utf8_lossy(&out).contains("READY"));
+    assert!(state.overlays.is_active());
+    assert!(state.pacer.deadline().is_none());
     drop(client);
     drop(server);
 }
