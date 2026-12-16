@@ -328,13 +328,16 @@ mod tests {
                     .spawn()
                     .expect("socket owner child");
             let owner = Self(child);
+            // bind(2) creates the path before listen(2). Don't consume the
+            // fixture's single accept with a readiness connection, either.
+            let ready = socket.with_extension("ready");
             for _ in 0..200 {
-                if socket.exists() {
+                if ready.exists() {
                     return owner;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            panic!("socket owner did not bind {}", socket.display());
+            panic!("socket owner not listening on {}", socket.display());
         }
     }
 
@@ -368,6 +371,7 @@ mod tests {
             "a live same-uid health-record pid is not proof of socket ownership"
         );
         let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind child socket");
+        std::fs::write(socket.with_extension("ready"), b"").expect("signal listener readiness");
         // Keep this probe connected: macOS can no longer report peer credentials
         // once the remote stream has closed. The parent reaps this fixture.
         let (_peer, _) = listener.accept().expect("accept owner probe");
