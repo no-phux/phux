@@ -18,6 +18,7 @@ use phux_protocol::wire::info::{
 use phux_wire_fixtures::command_value;
 use rune::{Env, Runtime, TextEdit};
 
+use super::settle;
 use crate::desk::Desk;
 use crate::test_support::terminal::{Replica, organized};
 use crate::test_support::{PHONE, SCALE, SIZE};
@@ -71,16 +72,6 @@ fn listed_at(replica: &Replica, cwd: &str) {
         .client
         .feed(command_value(request, CommandValue::State(snapshot)))
         .expect("the graph");
-}
-
-fn settle(rt: &mut Runtime<Desk>) {
-    for _ in 0..8 {
-        let t = rt.clock + 0.25;
-        rt.update(|d, tx| {
-            d.poll(t, tx);
-        });
-        rt.frame(t);
-    }
 }
 
 fn window(replica: &Replica, phone: bool, dark: bool, large: Option<&str>) -> Runtime<Desk> {

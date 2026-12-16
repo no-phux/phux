@@ -16,6 +16,7 @@ use phux_protocol::wire::info::{
 use phux_wire_fixtures::{command_value, decode_one};
 use rune::{Env, Runtime};
 
+use super::settle;
 use crate::desk::Desk;
 use crate::features::opencode::launch::Status;
 use crate::test_support::terminal::{Replica, organized};
@@ -44,16 +45,6 @@ const KEY: [u8; 16] = [1; 16];
 /// The launched agent's resource and its OpenCode session id.
 const AGENT: u32 = 41;
 const NATIVE: &str = "ses_launched_in_app";
-
-fn settle(rt: &mut Runtime<Desk>) {
-    for _ in 0..8 {
-        let t = rt.clock + 0.25;
-        rt.update(|d, tx| {
-            d.poll(t, tx);
-        });
-        rt.frame(t);
-    }
-}
 
 fn desktop(replica: Replica, lab: Option<bool>) -> (Replica, Runtime<Desk>) {
     window(replica, lab, SIZE, false)

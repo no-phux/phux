@@ -8,7 +8,10 @@ pub(crate) fn palette_intent() {
         let (replica, mut rt) = window(server(), None, size, phone);
         rt.set_system_reduced_motion(true);
         graph(&replica, "/work/project", &[]);
+        let start = rt.clock;
         settle(&mut rt);
+        let elapsed = rt.clock - start;
+        assert!((elapsed - 2.0).abs() < 1e-6, "eight polls took {elapsed}s");
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| d.toggle_palette());

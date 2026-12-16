@@ -13,19 +13,10 @@ use session_view::composer::ComposerHost;
 
 use super::*;
 use crate::desk::native_input::Bridge;
+use crate::features::opencode::tests::settle;
 
 const INITIAL: &str = "investigate the launch back";
 const QUESTION: &str = " and what happens after the timeout?";
-
-fn settle(rt: &mut Runtime<Desk>) {
-    for _ in 0..8 {
-        let t = rt.clock + 0.25;
-        rt.update(|d, tx| {
-            d.poll(t, tx);
-        });
-        rt.frame(t);
-    }
-}
 
 fn timed_out() -> WireError {
     WireError {
@@ -73,7 +64,7 @@ fn focus_and_send_initial(
     phone: bool,
 ) -> (String, String) {
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
-    rt.frame(rt.clock + 0.02);
+    rt.frame(0.02);
     assert!(
         replace(bridge, rt, INITIAL, INITIAL.len(), INITIAL.len()).unwrap(),
         "phone={phone}"
