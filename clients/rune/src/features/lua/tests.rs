@@ -3,7 +3,6 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,15 +32,6 @@ rex.bind("ctrl+alt+s", "pane.split", { direction = "right" })
 rex.bind("resize/h", "greet")
 "#;
 
-/// A file to load, in a fresh folder of its own.
-fn init(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rune-lua-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a temp dir");
-    let path = dir.join("init.lua");
-    std::fs::write(&path, text).expect("init.lua");
-    path
-}
-
 /// Pump the worker's requests into the window until `done`.
 fn until(rt: &mut Runtime<Desk>, what: &str, done: impl Fn(&Desk) -> bool) {
     let start = Instant::now();
@@ -59,13 +49,11 @@ fn until(rt: &mut Runtime<Desk>, what: &str, done: impl Fn(&Desk) -> bool) {
     rt.frame(0.0);
 }
 
-/// The window, `INIT` loaded.
-fn window(name: &str) -> Runtime<Desk> {
-    window_with(name, INIT)
-}
-
-fn window_with(name: &str, source: &str) -> Runtime<Desk> {
-    let path = init(name, source);
+/// Keep the file alive until the worker has loaded it.
+fn window(source: &str) -> Runtime<Desk> {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("init.lua");
+    std::fs::write(&path, source).expect("init.lua");
     let mut rt = crate::test_support::live::live(
         crate::test_support::window(),
         GALLERY,
@@ -115,7 +103,7 @@ fn asking(desk: &Desk) -> bool {
 
 #[test]
 fn a_lua_action_is_a_palette_row_with_its_key() {
-    let mut rt = window("palette");
+    let mut rt = window(INIT);
     rt.update(|d, _| d.toggle_palette());
     let hits = rt.state.palette_hits();
     let row = hits
@@ -138,7 +126,7 @@ fn a_lua_action_is_a_palette_row_with_its_key() {
 
 #[test]
 fn picking_the_palette_row_runs_the_action() {
-    let mut rt = window("palette-run");
+    let mut rt = window(INIT);
     rt.update(|d, tx| {
         d.toggle_palette();
         d.palette_run_target(Target::Feature("lua:greet".to_owned()), tx);
@@ -149,7 +137,7 @@ fn picking_the_palette_row_runs_the_action() {
 
 #[test]
 fn a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet() {
-    let mut rt = window("key");
+    let mut rt = window(INIT);
     rt.key(ctrl_alt('g'));
     until(&mut rt, "the action's question", asking);
     assert!(rt.find("lua-dialogue").is_some(), "the sheet is drawn");
@@ -168,9 +156,8 @@ fn edit(rt: &mut Runtime<Desk>, value: &str) {
     });
 }
 
-fn multi_pick(name: &str) -> Runtime<Desk> {
-    let mut rt = window_with(
-        name,
+fn multi_pick() -> Runtime<Desk> {
+    let mut rt = window(
         r#"
 rex.bind("ctrl+alt+g", function()
   local ids = rex.ui.pick{ title = "Fruit", multiple = true, items = {
@@ -187,7 +174,7 @@ end)
 
 #[test]
 fn unmatched_multiple_waits_for_a_choice() {
-    let mut rt = multi_pick("unmatched");
+    let mut rt = multi_pick();
     edit(&mut rt, "kiz");
     rt.key(plain(Key::Enter));
     rt.frame(0.0);
@@ -201,7 +188,7 @@ fn unmatched_multiple_waits_for_a_choice() {
 
 #[test]
 fn unmatched_multiple_still_returns_hidden_ticks() {
-    let mut rt = multi_pick("hidden");
+    let mut rt = multi_pick();
     rt.key(plain(Key::Tab));
     rt.frame(0.0);
     edit(&mut rt, "peach");
@@ -211,7 +198,7 @@ fn unmatched_multiple_still_returns_hidden_ticks() {
 
 #[test]
 fn typing_narrows_the_pick() {
-    let mut rt = window("filter");
+    let mut rt = window(INIT);
     rt.key(ctrl_alt('g'));
     until(&mut rt, "the action's question", asking);
     edit(&mut rt, "longer");
@@ -223,7 +210,7 @@ fn typing_narrows_the_pick() {
 
 #[test]
 fn escape_cancels_the_question() {
-    let mut rt = window("cancel");
+    let mut rt = window(INIT);
     rt.key(ctrl_alt('g'));
     until(&mut rt, "the action's question", asking);
     rt.key(plain(Key::Escape));
@@ -234,7 +221,7 @@ fn escape_cancels_the_question() {
 
 #[test]
 fn a_function_key_asks_for_text() {
-    let mut rt = window("input");
+    let mut rt = window(INIT);
     rt.key(ctrl_alt('i'));
     until(&mut rt, "the key's question", asking);
     assert!(
@@ -250,7 +237,7 @@ fn a_function_key_asks_for_text() {
 
 #[test]
 fn a_window_op_while_disconnected_fails_instead_of_waiting() {
-    let mut rt = window("offline");
+    let mut rt = window(INIT);
     rt.key(ctrl_alt('s'));
     until(&mut rt, "the op's failure", |d| {
         notice(d).is_some_and(|n| n.starts_with("pane.split:") && n.contains("no_client"))
@@ -259,7 +246,7 @@ fn a_window_op_while_disconnected_fails_instead_of_waiting() {
 
 #[test]
 fn lua_keys_take_built_in_chords_but_not_rune_keys() {
-    let rt = window("keymap");
+    let rt = window(INIT);
     let keys = &rt.state.features.keys;
     let chord = |c| {
         let event = ctrl_alt(c);
@@ -345,7 +332,7 @@ fn rex_client_ops_are_the_windows_commands() {
 #[test]
 fn lua_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    let mut rt = window("frames-palette");
+    let mut rt = window(INIT);
     rt.update(|d, _| {
         d.toggle_palette();
         d.palette_query = rune::TextEdit::new("lua");
@@ -353,7 +340,7 @@ fn lua_visual_review_frames() {
     crate::test_support::drive::settle(&mut rt);
     crate::test_support::server::paint(gpu, &mut rt, GALLERY, SCALE, "lua", "palette");
 
-    let mut rt = window("frames-pick");
+    let mut rt = window(INIT);
     rt.key(ctrl_alt('g'));
     until(&mut rt, "the action's question", asking);
     crate::test_support::drive::settle(&mut rt);
