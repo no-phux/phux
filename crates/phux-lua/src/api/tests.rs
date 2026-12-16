@@ -319,6 +319,19 @@ fn a_load_budget_stops_runaway_files() {
 }
 
 #[test]
+fn oversized_picker_is_rejected_before_reading_item_fields() {
+    config(
+        r#"
+local bad = setmetatable({}, { __index = function() error("unexpected field read") end })
+local items = {}
+for i = 1, 2001 do items[i] = bad end
+local ok, err = pcall(rex.ui.pick, { title = "Large", items = items })
+assert(not ok and tostring(err):find("2001 entries"), tostring(err))
+"#,
+    );
+}
+
+#[test]
 fn prompts_go_to_the_host() {
     let (rt, fake) = config(
         r#"

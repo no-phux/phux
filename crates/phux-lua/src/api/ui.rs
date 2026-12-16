@@ -43,7 +43,7 @@ fn prompt_text(spec: &Table, what: &str) -> mlua::Result<PromptText> {
     let timeout = spec.get::<Option<f64>>("timeout")?.unwrap_or(300.0);
     if !(timeout > 0.0 && timeout <= 3600.0) {
         return Err(mlua::Error::runtime(format!(
-            "{what}: timeout must be a number of seconds more than zero, got {timeout}"
+            "{what}: timeout must be greater than 0 and at most 3600 seconds, got {timeout}"
         )));
     }
     Ok(PromptText {
@@ -113,31 +113,34 @@ fn pick(lua: &Lua, state: &State, spec: &Table) -> mlua::Result<Prompt> {
     let list: Table = spec
         .get::<Option<Table>>("items")?
         .ok_or_else(|| mlua::Error::runtime("rex.ui.pick: items is required"))?;
-    let mut items = Vec::new();
-    let mut seen = HashSet::new();
-    for (index, value) in list.sequence_values::<LuaValue>().enumerate() {
-        let item = item(lua, state, value?, index + 1)?;
+    Ok(Prompt::Pick {
+        text,
+        items: pick_items(lua, state, &list)?,
+        multiple,
+        allow_other,
+    })
+}
+
+fn pick_items(lua: &Lua, state: &State, list: &Table) -> mlua::Result<Vec<PickItem>> {
+    let count = list.raw_len();
+    if count > MAX_ITEMS {
+        return Err(mlua::Error::runtime(format!(
+            "rex.ui.pick: items has {count} entries, and the most a prompt can list is {MAX_ITEMS}"
+        )));
+    }
+    let mut items = Vec::with_capacity(count);
+    let mut seen = HashSet::with_capacity(count);
+    for index in 1..=count {
+        let item = item(lua, state, list.raw_get(index)?, index)?;
         if !seen.insert(item.id.clone()) {
             return Err(mlua::Error::runtime(format!(
-                "rex.ui.pick: items[{}] has the id {:?}, which an earlier item has too",
-                index + 1,
+                "rex.ui.pick: items[{index}] has the id {:?}, which an earlier item has too",
                 item.id
             )));
         }
         items.push(item);
     }
-    if items.len() > MAX_ITEMS {
-        return Err(mlua::Error::runtime(format!(
-            "rex.ui.pick: items has {} entries, and the most a prompt can list is {MAX_ITEMS}",
-            items.len()
-        )));
-    }
-    Ok(Prompt::Pick {
-        text,
-        items,
-        multiple,
-        allow_other,
-    })
+    Ok(items)
 }
 
 fn ask(lua: &Lua, state: &State, prompt: &Prompt) -> mlua::Result<MultiValue> {
