@@ -61,20 +61,9 @@ impl Replica {
         mailbox: &mut tokio::sync::mpsc::Receiver<Outbound>,
         generation: BootstrapId,
     ) {
-        loop {
-            let outbound = tokio::time::timeout(std::time::Duration::from_secs(10), mailbox.recv())
-                .await
-                .expect("pump READY deadline")
-                .expect("pump alive");
-            let Outbound::Frame(frame) = outbound else {
-                panic!("wire frame")
-            };
-            let ready = matches!(&frame, FrameKind::BootstrapReady { bootstrap_id, .. } if *bootstrap_id == generation);
-            self.import(&frame);
-            if ready {
-                return;
-            }
-        }
+        self.through(mailbox, "pump READY deadline", |frame| {
+            matches!(frame, FrameKind::BootstrapReady { bootstrap_id, .. } if *bootstrap_id == generation)
+        }).await;
     }
 
     pub(super) async fn through_output(
@@ -82,15 +71,29 @@ impl Replica {
         mailbox: &mut tokio::sync::mpsc::Receiver<Outbound>,
         sequence: u64,
     ) {
+        self.through(
+            mailbox,
+            "live output deadline",
+            |frame| matches!(frame, FrameKind::ResourceOutput { seq, .. } if *seq == sequence),
+        )
+        .await;
+    }
+
+    async fn through(
+        &mut self,
+        mailbox: &mut tokio::sync::mpsc::Receiver<Outbound>,
+        deadline: &str,
+        reached: impl Fn(&FrameKind) -> bool,
+    ) {
         loop {
             let outbound = tokio::time::timeout(std::time::Duration::from_secs(10), mailbox.recv())
                 .await
-                .expect("live output deadline")
+                .expect(deadline)
                 .expect("pump alive");
             let Outbound::Frame(frame) = outbound else {
                 panic!("wire frame")
             };
-            let done = matches!(&frame, FrameKind::ResourceOutput { seq, .. } if *seq == sequence);
+            let done = reached(&frame);
             self.import(&frame);
             if done {
                 return;
@@ -169,93 +172,18 @@ impl Replica {
 }
 
 fn input(frame: &FrameKind) -> Option<KernelInput<'_>> {
-    Some(match frame {
-        FrameKind::BootstrapBegin {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            profile,
-            cols,
-            rows,
-            base_seq,
-        } => KernelInput::BootstrapBegin {
-            terminal_id,
-            stream_id: *stream_id,
-            bootstrap_id: *bootstrap_id,
-            profile: *profile,
-            geometry: CanonicalGeometry::new(*cols, *rows).expect("geometry"),
-            base_seq: *base_seq,
-        },
-        FrameKind::BootstrapChunk {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            chunk_seq,
-            payload,
-        } => KernelInput::BootstrapChunk {
-            terminal_id,
-            stream_id: *stream_id,
-            bootstrap_id: *bootstrap_id,
-            chunk_seq: *chunk_seq,
-            payload,
-        },
-        FrameKind::BootstrapReady {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            history_cursor,
-        } => KernelInput::BootstrapReady {
-            terminal_id,
-            stream_id: *stream_id,
-            bootstrap_id: *bootstrap_id,
-            history_cursor: history_cursor.as_deref(),
-        },
-        FrameKind::BootstrapTombstone {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            reason,
-            last_valid_seq,
-        } => KernelInput::Tombstone {
-            terminal_id,
-            stream_id: *stream_id,
-            bootstrap_id: *bootstrap_id,
-            reason: *reason,
-            last_valid_seq: *last_valid_seq,
-        },
-        FrameKind::HistoryPage {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            page_seq,
-            cursor,
-            next_cursor,
-            payload,
-            rows,
-        } => KernelInput::HistoryPage {
-            terminal_id,
-            stream_id: *stream_id,
-            bootstrap_id: *bootstrap_id,
-            page_seq: *page_seq,
-            rows: *rows,
-            payload,
-            cursor,
-            next_cursor: next_cursor.as_deref(),
-        },
-        FrameKind::ResourceOutput {
-            terminal_id,
-            stream_id,
-            bootstrap_id,
-            seq,
-            bytes,
-        } => KernelInput::ResourceOutput {
-            terminal_id,
-            stream_id: *stream_id,
-            bootstrap_id: *bootstrap_id,
-            seq: *seq,
-            payload: bytes,
-        },
+    // Publication permits a narrower set than the general stream decoder.
+    match frame {
         FrameKind::ResourceSpawned { .. } => return None,
+        FrameKind::BootstrapBegin { cols, rows, .. } => {
+            assert!(CanonicalGeometry::new(*cols, *rows).is_some(), "geometry");
+        }
+        FrameKind::BootstrapChunk { .. }
+        | FrameKind::BootstrapReady { .. }
+        | FrameKind::BootstrapTombstone { .. }
+        | FrameKind::HistoryPage { .. }
+        | FrameKind::ResourceOutput { .. } => {}
         other => panic!("unexpected publication frame: {other:?}"),
-    })
+    }
+    Some(KernelInput::from_stream_frame(frame).expect("publication stream input"))
 }
