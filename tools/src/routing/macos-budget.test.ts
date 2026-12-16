@@ -11,12 +11,18 @@ const MACOS_BUDGET = [
   "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-qualify quic on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-qualify wss on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-qualify opencode-quic on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
+  "cache-warm.yml rune → rune-build.yml ios-qualify opencode-wss on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "cache-warm.yml rune → rune-build.yml ios-device on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
   "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-qualify quic on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-qualify wss on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-quic on macos-26 | merge_group, pull_request",
+  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-wss on macos-26 | merge_group, pull_request",
   "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
@@ -27,7 +33,10 @@ const MACOS_BUDGET = [
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify quic on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify wss on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify opencode-quic on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify opencode-wss on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
 ];
 
@@ -39,20 +48,31 @@ test("macOS jobs stay on the budget", () => {
   expect(found).toEqual([...MACOS_BUDGET].toSorted());
 });
 
-test("selecting iOS adds both required Apple legs, exactly one beyond the old pool", () => {
+test("the budget counts each Apple matrix row regardless of how the runner is selected", () => {
+  const include = [
+    { lane: "first", os: "macos-26" },
+    { lane: "second", os: "ubuntu-24.04" },
+  ];
+  const legs = (runner: string) =>
+    appleLegs("test", { "runs-on": runner, strategy: { matrix: { include } } });
+  expect(legs("macos-26").map((leg) => leg.leg)).toEqual(["first", "second"]);
+  expect(legs("${{ matrix.os }}").map((leg) => leg.leg)).toEqual(["first"]);
+  expect(legs("ubuntu-24.04")).toEqual([]);
+});
+
+test("selecting iOS adds six required Apple legs including four qualification shards", () => {
   const build = workflow("rune-build.yml");
   // Every Apple runner the five-slot pool sees for a macOS iOS call.
   const selected = (ios: boolean): string[] =>
     Object.entries(jobs(build))
-      .filter(([id, lane]) => {
-        if (appleLegs(id, lane).length === 0) return false;
+      .flatMap(([id, lane]) => {
+        const legs = appleLegs(id, lane);
+        if (legs.length === 0) return [];
         const gate = str(lane["if"]);
-        return (
-          gate === undefined ||
-          runInNewContext(gate, { inputs: { ios, hosts: "macos", qualify: true } }) === true
-        );
+        const inputs = { ios, hosts: "macos", qualify: true };
+        if (gate !== undefined && runInNewContext(gate, { inputs }) !== true) return [];
+        return legs.map((leg) => leg.leg ?? id);
       })
-      .map(([id]) => id)
       .toSorted();
   expect(selected(false)).toEqual(["macos", "macos-motion"]);
   // ios-native builds the simulator bundle; ios-qualify shards its four journeys;
@@ -60,9 +80,12 @@ test("selecting iOS adds both required Apple legs, exactly one beyond the old po
   expect(selected(true)).toEqual([
     "ios-device",
     "ios-native",
-    "ios-qualify",
     "macos",
     "macos-motion",
+    "opencode-quic",
+    "opencode-wss",
+    "quic",
+    "wss",
   ]);
   for (const id of ["ios-native", "ios-qualify", "ios-device"]) {
     const lane = job(build, id);
@@ -247,38 +270,28 @@ function directApple(
 }
 
 function appleLegs(jobId: string, lane: Table): AppleLeg[] {
-  const runsOn = lane["runs-on"];
-  if (runnerLabels(runsOn).some((label) => label.includes("matrix.")))
-    return matrixLegs(jobId, lane);
-  return runnerLabels(runsOn)
-    .filter(isAppleRunner)
-    .map((label) => namedLeg(jobId, lane, label));
-}
-
-function matrixLegs(jobId: string, lane: Table): AppleLeg[] {
+  const labels = runnerLabels(lane["runs-on"]);
   const matrix = table(table(lane["strategy"])["matrix"]);
-  const legs: AppleLeg[] = [];
-  const seen = new Set<string>();
-  const add = (runsOn: string, leg: string | undefined) => {
-    if (!isAppleRunner(runsOn)) return;
-    const key = `${runsOn}\0${leg ?? ""}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const entry = namedLeg(jobId, lane, runsOn);
-    if (leg !== undefined && leg !== jobId) entry.leg = leg;
-    legs.push(entry);
-  };
-  for (const label of asStrings(matrix["os"])) add(label, undefined);
-  for (const row of list(matrix["include"]).map(table)) {
-    const os = str(row["os"]);
-    if (os === undefined) continue;
-    add(os, str(row["name"]) ?? str(row["target"]));
+  const fromMatrix = labels.some((label) => label.includes("matrix."));
+  const fixed = labels.find(isAppleRunner);
+  // Our Apple matrices use either an os axis or an include-only list.
+  // Each include row schedules a job, even when the runner is fixed.
+  const rows = list(matrix["include"]).map(table);
+  if (rows.length === 0) {
+    const runners = fromMatrix ? asStrings(matrix["os"]) : labels;
+    return runners.filter(isAppleRunner).map((label) => namedLeg(jobId, lane, label));
   }
-  return legs;
+  return rows.flatMap((row) => {
+    const runner = fromMatrix ? str(row["os"]) : fixed;
+    if (runner === undefined || !isAppleRunner(runner)) return [];
+    const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
+    return [namedLeg(jobId, lane, runner, leg)];
+  });
 }
 
-function namedLeg(jobId: string, lane: Table, runsOn: string): AppleLeg {
+function namedLeg(jobId: string, lane: Table, runsOn: string, leg?: string): AppleLeg {
   const entry: AppleLeg = { job: jobId, runsOn };
+  if (leg !== undefined && leg !== jobId) entry.leg = leg;
   const name = str(lane["name"]);
   if (name !== undefined && !name.includes("${{") && !/\s/.test(name) && name !== jobId) {
     entry.name = name;
