@@ -29,13 +29,12 @@ pub(in crate::features::opencode) struct ServerCommand {
 }
 
 /// One row shown in the `/` slash command popover.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Item {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    pub builtin: Option<&'static str>,
-    pub args: bool,
+struct Item {
+    id: String,
+    name: String,
+    description: String,
+    /// A tap or Return runs argument-free built-ins without completing first.
+    immediate: bool,
 }
 
 /// An in-flight server `/command` execution (`POST /api/session/:id/command`),
@@ -66,7 +65,7 @@ impl Slash {
 
     pub(super) fn on_edit(&mut self, draft: &str) {
         if self.dismissed.as_deref() != Some(draft) {
-            self.dismissed = None;
+            self.reset();
         }
     }
 }
@@ -142,8 +141,7 @@ fn all_items(desk: &Desk) -> Vec<Item> {
             id: cmd.name.clone(),
             name: cmd.name.clone(),
             description: cmd.description.clone(),
-            builtin: None,
-            args: false,
+            immediate: false,
         })
         .collect();
     let phone = desk.phone.is_some();
@@ -170,8 +168,7 @@ fn all_items(desk: &Desk) -> Vec<Item> {
             id: format!("builtin.{name}"),
             name: name.to_owned(),
             description: description.to_owned(),
-            builtin: Some(name),
-            args,
+            immediate: !args,
         });
     }
     out
@@ -208,7 +205,7 @@ fn is_subsequence(haystack: &str, needle: &str) -> bool {
 }
 
 /// Filtered and ranked items for the currently open `/` popover.
-pub(super) fn items(desk: &Desk) -> Vec<Item> {
+fn items(desk: &Desk) -> Vec<Item> {
     let Some(q) = query(desk) else {
         return Vec::new();
     };
@@ -217,151 +214,123 @@ pub(super) fn items(desk: &Desk) -> Vec<Item> {
         return all;
     }
     let q_lower = q.to_ascii_lowercase();
-    let mut ranked: Vec<(u8, usize, Item)> = all
+    let mut ranked: Vec<_> = all
         .into_iter()
-        .enumerate()
-        .filter_map(|(index, item)| score(&item, &q_lower).map(|rank| (rank, index, item)))
+        .filter_map(|item| score(&item, &q_lower).map(|rank| (rank, item)))
         .collect();
-    ranked.sort_by_key(|(rank, index, _)| (*rank, *index));
-    ranked.into_iter().map(|(_, _, item)| item).collect()
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, item)| item).collect()
 }
 
-/// Currently highlighted item id inside the open popover.
-fn active_id(desk: &Desk, list: &[Item]) -> Option<String> {
-    let wanted = desk.features.opencode.compose.slash.active.as_deref();
-    if let Some(id) = wanted
-        && list.iter().any(|item| item.id == id)
-    {
-        return Some(id.to_owned());
-    }
-    list.first().map(|item| item.id.clone())
+/// Highlight the first match when the previous row is no longer listed.
+fn active_index(desk: &Desk, list: &[Item]) -> Option<usize> {
+    list.first()?;
+    let active = &desk.features.opencode.compose.slash.active;
+    Some(
+        active
+            .as_ref()
+            .and_then(|id| list.iter().position(|item| &item.id == id))
+            .unwrap_or(0),
+    )
 }
 
 /// Row element key of the highlighted slash option, for `composer_active_option`.
 pub(super) fn active_option_key(desk: &Desk) -> Option<String> {
     let list = items(desk);
-    let id = active_id(desk, &list)?;
-    Some(format!("slash-{id}"))
+    Some(format!("slash-{}", list[active_index(desk, &list)?].id))
 }
 
-fn clear_draft(desk: &mut Desk) {
+fn replace_draft(desk: &mut Desk, mut draft: TextEdit) {
     let edit = desk.composer_edit_mut();
-    let focused = edit.focused;
-    *edit = TextEdit::default();
-    edit.focused = focused;
+    draft.focused = edit.focused;
+    *edit = draft;
     desk.features.opencode.compose.slash.reset();
 }
 
 fn fill_command(desk: &mut Desk, name: &str) {
-    let text = format!("/{name} ");
-    let edit = desk.composer_edit_mut();
-    let focused = edit.focused;
-    *edit = TextEdit::new(&text);
-    edit.focused = focused;
-    desk.features.opencode.compose.slash.reset();
+    replace_draft(desk, TextEdit::new(format!("/{name} ")));
+}
+
+fn dismiss(desk: &mut Desk, _tx: &mut Tx) {
+    let draft = desk.composer_edit().text.clone();
+    let slash = &mut desk.features.opencode.compose.slash;
+    slash.dismissed = Some(draft);
+    slash.active = None;
+}
+
+fn step(desk: &mut Desk, down: bool) {
+    let list = items(desk);
+    let Some(current) = active_index(desk, &list) else {
+        return;
+    };
+    let offset = if down { 1 } else { list.len() - 1 };
+    let next = (current + offset) % list.len();
+    desk.features.opencode.compose.slash.active = Some(list[next].id.clone());
+}
+
+fn complete(desk: &mut Desk, enter: bool, tx: &mut Tx) -> bool {
+    let list = items(desk);
+    let Some(index) = active_index(desk, &list) else {
+        return !enter;
+    };
+    let item = &list[index];
+    if enter {
+        let exact = query(desk).is_some_and(|q| q.eq_ignore_ascii_case(&item.name));
+        if (item.immediate || exact) && dispatch_item(desk, item, tx) {
+            return true;
+        }
+    }
+    fill_command(desk, &item.name);
+    true
+}
+
+/// Tab completes on either shell. Phone Return belongs to the multiline editor.
+fn completion_key(desk: &Desk, ev: &KeyEvent, tx: &Tx) -> bool {
+    let m = ev.mods;
+    if m.ctrl || m.alt || m.cmd {
+        return false;
+    }
+    ev.key == Key::Tab
+        || (ev.key == Key::Enter && !m.shift && desk.phone.is_none() && !tx.key_repeat())
 }
 
 /// Handle navigation, completion, and dismissal keys while the `/` popover is open.
 pub(in crate::features::opencode) fn on_key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(q) = query(desk).map(str::to_owned) else {
+    if !is_open(desk) {
         return false;
-    };
-    let m = ev.mods;
-    if ev.key == Key::Escape {
-        let draft = desk.composer_edit().text.clone();
-        let slash = &mut desk.features.opencode.compose.slash;
-        slash.dismissed = Some(draft);
-        slash.active = None;
-        return true;
     }
-    let down = ev.key == Key::Down || (m.ctrl && matches!(&ev.key, Key::Text(t) if t == "n"));
-    let up = ev.key == Key::Up || (m.ctrl && matches!(&ev.key, Key::Text(t) if t == "p"));
-    if down || up {
-        let list = items(desk);
-        if list.is_empty() {
-            return true;
-        }
-        let current = active_id(desk, &list)
-            .and_then(|id| list.iter().position(|item| item.id == id))
-            .unwrap_or(0);
-        let next = if down {
-            (current + 1) % list.len()
-        } else {
-            (current + list.len() - 1) % list.len()
-        };
-        desk.features.opencode.compose.slash.active = Some(list[next].id.clone());
-        return true;
+    match &ev.key {
+        Key::Escape => dismiss(desk, tx),
+        Key::Down => step(desk, true),
+        Key::Up => step(desk, false),
+        Key::Text(t) if ev.mods.ctrl && t == "n" => step(desk, true),
+        Key::Text(t) if ev.mods.ctrl && t == "p" => step(desk, false),
+        _ if completion_key(desk, ev, tx) => return complete(desk, ev.key == Key::Enter, tx),
+        _ => return false,
     }
-    if ev.key == Key::Tab && !m.ctrl && !m.alt && !m.cmd {
-        let list = items(desk);
-        if let Some(id) = active_id(desk, &list)
-            && let Some(item) = list.into_iter().find(|i| i.id == id)
-        {
-            fill_command(desk, &item.name);
-        }
-        return true;
-    }
-    if desk.phone.is_none()
-        && ev.key == Key::Enter
-        && !m.shift
-        && !m.ctrl
-        && !m.alt
-        && !m.cmd
-        && !tx.key_repeat()
-    {
-        let list = items(desk);
-        let Some(id) = active_id(desk, &list) else {
-            return false;
-        };
-        let Some(item) = list.into_iter().find(|i| i.id == id) else {
-            return false;
-        };
-        if item.builtin.is_some() && !item.args {
-            pick_item(desk, &item, tx);
-            return true;
-        }
-        if !q.is_empty() && q.eq_ignore_ascii_case(&item.name) {
-            desk.features.opencode.compose.slash.reset();
-            let raw = format!("/{}", item.name);
-            if let Some(session) = desk.features.opencode.active.clone()
-                && try_dispatch(desk, &session, &raw, tx)
-            {
-                return true;
-            }
-        }
-        fill_command(desk, &item.name);
-        return true;
-    }
-    false
+    true
 }
 
 /// Apply a clicked/tapped popover row (`id`).
-pub(super) fn pick_by_id(desk: &mut Desk, id: &str, tx: &mut Tx) {
-    let list = all_items(desk);
-    let Some(item) = list.into_iter().find(|i| i.id == id) else {
+fn pick_by_id(desk: &mut Desk, id: &str, tx: &mut Tx) {
+    let Some(item) = items(desk).into_iter().find(|i| i.id == id) else {
         return;
     };
-    pick_item(desk, &item, tx);
-}
-
-fn pick_item(desk: &mut Desk, item: &Item, tx: &mut Tx) {
-    if let Some(builtin) = item.builtin.filter(|_| !item.args) {
-        if let Some(session) = desk.features.opencode.active.clone() {
-            let entry = HistoryEntry::of(&TextEdit::new(format!("/{}", item.name)));
-            desk.features
-                .opencode
-                .compose
-                .attached
-                .history
-                .add(entry, false);
-            clear_draft(desk);
-            run_builtin(desk, &session, builtin, "", tx);
-        }
+    if item.immediate {
+        dispatch_item(desk, &item, tx);
         return;
     }
     fill_command(desk, &item.name);
     desk.composer_edit_mut().focused = true;
     tx.focus("prompt", false);
+}
+
+fn dispatch_item(desk: &mut Desk, item: &Item, tx: &mut Tx) -> bool {
+    let Some(session) = desk.features.opencode.active.clone() else {
+        return false;
+    };
+    desk.features.opencode.compose.slash.reset();
+    try_dispatch(desk, &session, &format!("/{}", item.name), tx)
 }
 
 /// Try to dispatch `raw_text` as a server or built-in slash command.
@@ -397,7 +366,7 @@ pub(super) fn try_dispatch(desk: &mut Desk, session: &str, raw_text: &str, tx: &
         .attached
         .history
         .add(entry, false);
-    clear_draft(desk);
+    replace_draft(desk, TextEdit::default());
     run_builtin(desk, session, builtin, args, tx);
     true
 }
@@ -477,7 +446,7 @@ fn dispatch_server_command(
     } else {
         tx.instant();
     }
-    clear_draft(desk);
+    replace_draft(desk, TextEdit::default());
     true
 }
 

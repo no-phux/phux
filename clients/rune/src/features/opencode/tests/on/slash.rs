@@ -80,6 +80,30 @@ fn slash_popover_opens_filters_navigates_and_dismisses_without_blur() {
 }
 
 #[test]
+fn editing_a_slash_query_moves_accessibility_and_tab_to_the_best_match() {
+    let (_replica, mut rt, _lanes) = ready_with_commands();
+    rt.update(|d, _| {
+        d.set_assistive_reader(true);
+    });
+    let active = |rt: &Runtime<Desk>| {
+        let tree = rt.accessibility_json();
+        crate::ui::keyed(&tree, "prompt").unwrap()["activeDescendant"].clone()
+    };
+    press(&mut rt, "prompt");
+    type_text(&mut rt, "/");
+    key(&mut rt, Key::Down, Mods::default());
+    assert_eq!(active(&rt), "slash-init");
+    type_text(&mut rt, "r");
+    assert!(
+        rt.find("slash-init").is_some(),
+        "still matches by description"
+    );
+    assert_eq!(active(&rt), "slash-review");
+    key(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.composer_edit().text, "/review ");
+}
+
+#[test]
 fn server_slash_command_dispatches_via_prompt_command_and_does_not_block_follow_ups() {
     let (_replica, mut rt, lanes) = ready_with_commands();
     press(&mut rt, "prompt");

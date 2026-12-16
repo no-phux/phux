@@ -340,7 +340,7 @@ pub(super) fn key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if desk.pickers().open().is_some() {
         return desk.picker_key(ev, tx);
     }
-    if slash::is_open(desk) && slash::on_key(desk, ev, tx) {
+    if slash::on_key(desk, ev, tx) {
         return true;
     }
     if dock::question::id(desk).is_some() {

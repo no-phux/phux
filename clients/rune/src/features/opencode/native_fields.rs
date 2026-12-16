@@ -440,10 +440,7 @@ pub(super) fn key(desk: &mut Desk, owner: &NativeField, event: &KeyEvent, tx: &m
         // Stale target: consume so generic edit_key/submit cannot touch state.
         return true;
     }
-    if matches!(owner.slot, Slot::Prompt)
-        && compose::slash::is_open(desk)
-        && compose::slash::on_key(desk, event, tx)
-    {
+    if matches!(owner.slot, Slot::Prompt) && compose::slash::on_key(desk, event, tx) {
         return true;
     }
     if event.key != Key::Escape {

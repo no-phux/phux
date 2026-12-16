@@ -290,20 +290,18 @@ impl ComposerHost for Desk {
 
     fn composer_on_change(&mut self, _tx: &mut Tx) {
         // A new draft replaces what the failed one said.
-        let Some(session) = self.features.opencode.active.clone() else {
+        let oc = &mut self.features.opencode;
+        let Some(session) = oc.active.as_ref() else {
             return;
         };
-        let draft = self.composer_edit().text.clone();
-        let compose = &mut self.features.opencode.compose;
-        if matches!(
-            compose.outgoing.get(&session),
-            Some(Outgoing::Failed { .. })
-        ) {
-            compose.outgoing.remove(&session);
+        let compose = &mut oc.compose;
+        if matches!(compose.outgoing.get(session), Some(Outgoing::Failed { .. })) {
+            compose.outgoing.remove(session);
         }
-        compose.note.remove(&session);
-        compose.status.remove(&session);
-        compose.slash.on_edit(&draft);
+        compose.note.remove(session);
+        compose.status.remove(session);
+        let draft = compose.drafts.get(session).unwrap_or(&compose.spare);
+        compose.slash.on_edit(&draft.text);
     }
 
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
