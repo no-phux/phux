@@ -487,10 +487,10 @@ fn action_list_hint(config: Option<&Path>) -> String {
         !s.chars()
             .any(|c| c.is_control() || phux_protocol::text::is_bidi_control(c) || c == '`')
     });
-    match safe {
-        Some(s) => format!("`phux lua actions --config={}`", super::sh_quote(s)),
-        None => "`phux lua actions` with the same --config".to_owned(),
-    }
+    safe.map_or_else(
+        || "`phux lua actions` with the same --config".to_owned(),
+        |s| format!("`phux lua actions --config={}`", super::sh_quote(s)),
+    )
 }
 
 fn perform(
