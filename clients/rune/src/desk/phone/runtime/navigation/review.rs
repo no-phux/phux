@@ -11,13 +11,7 @@ fn closing_from_actions_confirms_the_exact_pane_and_cancel_sends_no_close() {
     });
     settle_ticks(&mut rt);
     let _ = client.take_outbound();
-    assert!(rt.accessibility_action(
-        "phone-action-CloseTerminal",
-        rune::accesskit::Action::Click,
-        None,
-    ));
-    settle_ticks(&mut rt);
-    assert!(rt.state.phone_page().is_none());
+    click_action(&mut rt, "phone-action-CloseTerminal");
     assert_eq!(
         rt.state.pending,
         Some(crate::desk::Pending::Close(ResourceId::local(1)))

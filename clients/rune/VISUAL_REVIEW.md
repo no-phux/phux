@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 50 exact cases on macOS and Linux (47 elsewhere)
+library tests once and runs 55 exact cases on macOS and Linux (52 elsewhere)
 on two threads. A renamed, ignored or missing case fails the recipe.
 For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
@@ -21,6 +21,9 @@ screen-reader output. On macOS and Linux it also checks sidebar widgets,
 the plugin permission prompt and a Lua picker. The prompt reads a temporary
 manifest and scripts; the Lua worker loads a temporary `init.lua`.
 
+Phone actions open Galaxy or Settings. Cancelling the close dialog sends
+no close command. Desktop and phone offer Undo until the close expires. Reconnect
+releases a held selection or program drag without copying or replaying input.
 The phone switcher keeps its preview across reconnects, offers Sessions
 when the selected session disappears, and stops waiting after a failed read
 or when there are no panes. The composer keeps a newer draft when an older

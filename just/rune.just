@@ -27,6 +27,10 @@ ui-test: worktree-claim
     cases=(
         test_support::ui_cycle::settings
         test_support::ui_cycle::phone_pages
+        desk::phone::runtime::navigation::galaxy_action_closes_navigation_and_opens_the_galaxy
+        desk::phone::runtime::navigation::settings_action_closes_navigation_and_opens_settings_not_command_search
+        desk::phone::runtime::navigation::review::closing_from_actions_confirms_the_exact_pane_and_cancel_sends_no_close
+        desk::resources::tests::closing::undo::undo_is_offered_for_the_whole_time_limit
         desk::phone::runtime::navigation::feedback::no_match_feedback_stays_concise_without_changing_the_search_or_terminal
         test_support::ui_cycle::native_menu
         desk::phone::runtime::navigation::organize::native::native_menu_can_dismiss_without_selection_and_a_new_hold_gets_new_identity
@@ -55,6 +59,7 @@ ui-test: worktree-claim
         desk::input::runtime::a_paste_refused_behind_an_unresolved_one_is_not_reported_sent
         desk::phone::spatial::tests::touch::a_hold_on_a_url_copies_it_with_its_scheme
         desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
+        desk::phone::spatial::tests::touch::reconnect_releases_selection_and_program_holds_once_without_copying
         ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
         ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
         ui::tile::tests::declared_tools_and_resource_kinds_have_honest_fallbacks
@@ -73,14 +78,14 @@ ui-test: worktree-claim
         features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
         features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
-    expected=47
+    expected=52
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=50
+        expected=55
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
