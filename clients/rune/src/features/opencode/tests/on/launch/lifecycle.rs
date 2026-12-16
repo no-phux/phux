@@ -14,10 +14,7 @@ fn past_deadline(rt: &mut Runtime<Desk>) {
 
 #[test]
 fn a_disconnect_replaces_a_pending_launch_with_unknown_and_never_replays() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     assert!(request > 0);
 
@@ -40,10 +37,7 @@ fn a_disconnect_replaces_a_pending_launch_with_unknown_and_never_replays() {
 #[test]
 fn a_new_incarnation_or_machine_retires_the_pending_launch() {
     for change in ["machine", "incarnation", "epoch"] {
-        let replica = server();
-        let (replica, mut rt) = desktop(replica, None);
-        graph(&replica, "/work/opencode", &[]);
-        settle(&mut rt);
+        let (replica, mut rt) = settled_desktop("/work/opencode");
         let request = start_new(&mut rt, "/work/opencode", true);
         assert!(request > 0);
         match change {
@@ -71,10 +65,7 @@ fn a_new_incarnation_or_machine_retires_the_pending_launch() {
 
 #[test]
 fn a_stale_client_is_retired_without_borrowing_the_successor() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     let _ = start_new(&mut rt, "/work/opencode", true);
 
     let other = server();
@@ -90,10 +81,7 @@ fn a_stale_client_is_retired_without_borrowing_the_successor() {
 
 #[test]
 fn navigating_midflight_reports_started_without_stealing_the_view() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     rt.update(|d, _| d.focus_pane(&replica.terminal));
     answer_launch(&mut rt, request);
@@ -133,10 +121,7 @@ fn explicit_off_and_old_servers_show_no_launch_control() {
 #[test]
 fn unavailable_refused_and_unknown_each_say_one_honest_thing() {
     // The catalog does not offer the configured profile here.
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -153,10 +138,7 @@ fn unavailable_refused_and_unknown_each_say_one_honest_thing() {
     );
 
     // The launch is refused and starts nothing.
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     reply(
         &rt,
@@ -173,10 +155,7 @@ fn unavailable_refused_and_unknown_each_say_one_honest_thing() {
     );
 
     // An uncertain reply is Unknown, never a retry.
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     reply(
         &rt,
@@ -196,10 +175,7 @@ fn unavailable_refused_and_unknown_each_say_one_honest_thing() {
 
 #[test]
 fn a_stalled_catalog_times_out_without_starting_anything() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -226,10 +202,7 @@ fn a_stalled_catalog_times_out_without_starting_anything() {
 
 #[test]
 fn a_stalled_sent_launch_is_unknown_and_never_replayed() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
 
     past_deadline(&mut rt);
@@ -247,10 +220,7 @@ fn a_stalled_sent_launch_is_unknown_and_never_replayed() {
 
 #[test]
 fn turning_the_timeline_off_during_the_check_starts_nothing() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -274,10 +244,7 @@ fn turning_the_timeline_off_during_the_check_starts_nothing() {
 
 #[test]
 fn a_timed_out_catalog_can_be_asked_again() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -320,10 +287,7 @@ fn a_timed_out_catalog_can_be_asked_again() {
 
 #[test]
 fn an_unknown_launch_can_be_checked_and_retried_without_auto_frames() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let first = start_new(&mut rt, "/work/opencode", true);
     past_deadline(&mut rt);
     assert_eq!(
@@ -375,10 +339,7 @@ fn an_unknown_launch_can_be_checked_and_retried_without_auto_frames() {
 
 #[test]
 fn an_external_optout_read_while_the_catalog_is_inflight_starts_nothing() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });

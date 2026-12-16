@@ -23,10 +23,7 @@ fn terminal(id: ResourceId, session: SessionId) -> ResourceInfo {
 
 #[test]
 fn an_orphan_or_wrong_session_guardian_never_opens() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     let orphan = SpawnedNativeAgent {
         parent: ResourceId::local(99),
@@ -49,10 +46,7 @@ fn an_orphan_or_wrong_session_guardian_never_opens() {
     assert_eq!(status(&rt), Some("Starting OpenCode…"));
 
     // A guardian in another session is not the intended one either.
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     let elsewhere = SpawnedNativeAgent {
         parent: ResourceId::local(2),
@@ -103,10 +97,7 @@ fn a_replaced_session_key_never_opens_the_listed_agent() {
 
 #[test]
 fn the_action_looks_held_while_a_launch_runs() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     assert!(
         crate::ui::element(&rt, "opencode-new-session").focusable,
         "enabled while idle"
@@ -129,10 +120,7 @@ fn the_action_looks_held_while_a_launch_runs() {
 
 #[test]
 fn a_foreign_client_with_the_same_request_id_is_ignored() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     let before = status(&rt);
     let other = server();
@@ -154,10 +142,7 @@ fn a_foreign_client_with_the_same_request_id_is_ignored() {
 
 #[test]
 fn a_fast_same_incarnation_reconnect_retires_before_the_window_observes() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let _ = start_new(&mut rt, "/work/opencode", true);
     let epoch = client(&rt).with_control(|control| control.connection_epoch());
     replica.replace_server(1);
@@ -180,10 +165,7 @@ fn a_fast_same_incarnation_reconnect_retires_before_the_window_observes() {
 
 #[test]
 fn a_machine_switch_or_optout_clears_a_stale_status() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -212,10 +194,7 @@ fn a_machine_switch_or_optout_clears_a_stale_status() {
 
 #[test]
 fn a_missing_folder_clears_once_a_folder_is_known() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -294,10 +273,7 @@ fn an_older_server_lists_resume_but_no_new() {
 
 #[test]
 fn a_lost_catalog_reply_is_cancelled_not_a_refusal() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
@@ -345,10 +321,7 @@ fn a_deep_cwd_compacts_neutrally_and_never_uses_the_local_home() {
 
 #[test]
 fn a_deep_target_stays_compact_on_screen_full_in_ax_and_exact_on_the_wire() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, DEEP, &[]);
-    settle(&mut rt);
+    let (_replica, mut rt) = settled_desktop(DEEP);
     let status = crate::ui::element(&rt, "opencode-launch-status");
     let full = format!("{} · budget · {DEEP}", crate::machines::LOCAL);
     assert_eq!(status.description.as_deref(), Some(full.as_str()));

@@ -56,6 +56,14 @@ fn desktop(replica: Replica, lab: Option<bool>) -> (Replica, Runtime<Desk>) {
     window(replica, lab, SIZE, false)
 }
 
+/// A desktop with one terminal at `cwd` and no agents yet.
+fn settled_desktop(cwd: &str) -> (Replica, Runtime<Desk>) {
+    let (replica, mut rt) = desktop(server(), None);
+    graph(&replica, cwd, &[]);
+    settle(&mut rt);
+    (replica, rt)
+}
+
 fn phone(replica: Replica, lab: Option<bool>) -> (Replica, Runtime<Desk>) {
     window(replica, lab, PHONE, true)
 }
@@ -258,10 +266,7 @@ fn texts(rt: &Runtime<Desk>) -> String {
 
 #[test]
 fn the_desktop_palette_starts_and_opens_the_exact_launched_session() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
 
     let items = crate::features::palette(&rt.state);
     let new = items
@@ -337,10 +342,7 @@ fn the_phone_new_button_is_a_touch_target_and_opens_the_launch() {
 
 #[test]
 fn only_the_exact_agent_parent_session_and_native_id_open() {
-    let replica = server();
-    let (replica, mut rt) = desktop(replica, None);
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
+    let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
     answer_launch(&mut rt, request);
 
