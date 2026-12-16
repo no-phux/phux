@@ -27,6 +27,9 @@ pub(in crate::attach) struct AgentMetaIndex {
     /// In-flight `GET_METADATA` of `phux.sized-by/v1`, whose note lands on
     /// the pane's renderer.
     pub(in crate::attach) sized_by_pending: HashMap<u32, ResourceId>,
+    /// In-flight current-questions reads: a question asked before this
+    /// client watched the pane, whose asked event it never saw.
+    pub(in crate::attach) question_pending: HashMap<u32, ResourceId>,
     /// This connection's id from `ATTACHED`: a `phux.sized-by/v1` record
     /// naming it says nothing.
     pub(in crate::attach) own_client: Option<phux_protocol::ids::ClientId>,
