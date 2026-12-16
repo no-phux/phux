@@ -221,6 +221,18 @@ fn settings_action_closes_navigation_and_opens_settings_not_command_search() {
 }
 
 #[test]
+fn galaxy_action_closes_navigation_and_opens_the_galaxy() {
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.open_phone_actions());
+    settle_ticks(&mut rt);
+    assert!(rt.accessibility_action("phone-action-Galaxy", rune::accesskit::Action::Click, None));
+    settle_ticks(&mut rt);
+    assert!(rt.state.galaxy.open);
+    assert!(rt.state.phone_page().is_none());
+    no_terminal_input(&client);
+}
+
+#[test]
 fn a_higher_modal_owns_soft_keys_even_with_session_search_retained_underneath() {
     let (client, mut rt) = fixture();
     rt.update(|d, _| d.open_phone_sessions());
