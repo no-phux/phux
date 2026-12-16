@@ -20,17 +20,7 @@ async fn bundled_font_is_loaded_before_cell_measurement() {
         .expect("reuse bundled Paper Mono");
     let document = web_sys::window().unwrap().document().unwrap();
     assert!(document.fonts().check("14px \"Paper Mono\"").unwrap());
-    let canvas: HtmlCanvasElement = document
-        .create_element("canvas")
-        .unwrap()
-        .dyn_into()
-        .unwrap();
-    let ctx: CanvasRenderingContext2d = canvas
-        .get_context("2d")
-        .unwrap()
-        .unwrap()
-        .dyn_into()
-        .unwrap();
+    let ctx = blank_canvas(300, 150);
     let metrics = Metrics::measure(&ctx).unwrap();
     assert!(metrics.font.contains("Paper Mono"));
     let narrow = ctx.measure_text("iiii").unwrap().width();
@@ -54,21 +44,7 @@ async fn renders_engine_grid_to_canvas() {
     term.write(b"\x1b[48;2;255;0;0m \x1b[0m");
     let grid = term.grid();
 
-    let document = web_sys::window().unwrap().document().unwrap();
-    let canvas: HtmlCanvasElement = document
-        .create_element("canvas")
-        .unwrap()
-        .dyn_into()
-        .unwrap();
-    canvas.set_width(64);
-    canvas.set_height(64);
-    let ctx: CanvasRenderingContext2d = canvas
-        .get_context("2d")
-        .unwrap()
-        .unwrap()
-        .dyn_into()
-        .unwrap();
-
+    let ctx = blank_canvas(64, 64);
     let m = Metrics {
         cell_w: 10.0,
         cell_h: 16.0,
