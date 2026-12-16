@@ -108,25 +108,14 @@ impl Table {
     /// printed only over at least one cell, so a table with no rows renders
     /// nothing and one of free lines alone renders just those lines.
     pub(crate) fn lines(&self) -> Vec<String> {
-        let count = self
-            .rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Cells(cells) => Some(cells.len()),
-                Row::Line(_) => None,
-            })
-            .chain(std::iter::once(self.headers.len()))
-            .max()
-            .unwrap_or(0);
-        let shown: Vec<bool> = (0..count).map(|col| self.column_has_content(col)).collect();
-        let widths: Vec<usize> = (0..count).map(|col| self.width(col)).collect();
+        let widths = self.column_widths();
         let mut out = Vec::with_capacity(self.rows.len() + 1);
-        if !self.headers.is_empty() && shown.contains(&true) {
-            out.push(self.render_cells(&self.headers, &widths, &shown));
+        if !self.headers.is_empty() && widths.iter().any(Option::is_some) {
+            out.push(self.render_cells(&self.headers, &widths));
         }
         for row in &self.rows {
             out.push(match row {
-                Row::Cells(cells) => self.render_cells(cells, &widths, &shown),
+                Row::Cells(cells) => self.render_cells(cells, &widths),
                 Row::Line(text) => text.trim_end().to_owned(),
             });
         }
@@ -140,36 +129,36 @@ impl Table {
         }
     }
 
-    fn column_has_content(&self, col: usize) -> bool {
-        self.rows.iter().any(|row| match row {
-            Row::Cells(cells) => cells.get(col).is_some_and(|cell| !cell.is_empty()),
-            Row::Line(_) => false,
-        })
+    /// Only a nonempty data cell makes a column visible. Its display
+    /// width may still be zero (for example, an SGR sequence alone).
+    fn column_widths(&self) -> Vec<Option<usize>> {
+        let mut widths = vec![None; self.headers.len()];
+        for row in &self.rows {
+            let Row::Cells(cells) = row else { continue };
+            if cells.len() > widths.len() {
+                widths.resize(cells.len(), None);
+            }
+            for (col, cell) in cells.iter().enumerate() {
+                if !cell.is_empty() {
+                    let widest = widths[col]
+                        .get_or_insert_with(|| self.headers.get(col).map_or(0, |h| width(h)));
+                    *widest = (*widest).max(width(cell));
+                }
+            }
+        }
+        widths
     }
 
-    fn width(&self, col: usize) -> usize {
-        let header = self.headers.get(col).map_or(0, |h| width(h));
-        self.rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Cells(cells) => cells.get(col).map(|cell| width(cell)),
-                Row::Line(_) => None,
-            })
-            .fold(header, usize::max)
-    }
-
-    fn render_cells(&self, cells: &[String], widths: &[usize], shown: &[bool]) -> String {
+    fn render_cells(&self, cells: &[String], widths: &[Option<usize>]) -> String {
         let mut line = String::new();
         let mut first = true;
         for (col, cell) in cells.iter().enumerate() {
-            if !shown.get(col).copied().unwrap_or(false) {
-                continue;
-            }
+            let Some(columns) = widths[col] else { continue };
             if !first {
                 line.push_str(GUTTER);
             }
             first = false;
-            let pad = widths[col].saturating_sub(width(cell));
+            let pad = columns.saturating_sub(width(cell));
             match self.align.get(col).copied().unwrap_or(Align::Left) {
                 Align::Left => {
                     line.push_str(cell);
@@ -181,7 +170,8 @@ impl Table {
                 }
             }
         }
-        line.trim_end().to_owned()
+        line.truncate(line.trim_end().len());
+        line
     }
 }
 
@@ -239,23 +229,21 @@ pub(crate) fn name_cell(name: &str) -> String {
 /// The cells `text` advances a terminal, ignoring SGR escape sequences
 /// (a coloured status mark) and anything unprintable.
 fn width(text: &str) -> usize {
-    let mut visible = String::with_capacity(text.len());
+    use phux_tui::render::chrome::status_bar::widgets::{cell_width, display_width};
+    if !text.contains('\x1b') {
+        return display_width(text);
+    }
+    let mut columns = 0;
     let mut chars = text.chars();
     while let Some(ch) = chars.next() {
-        if ch == '\x1b' {
+        if ch != '\x1b' {
+            columns += cell_width(ch).unwrap_or(0);
+        } else if chars.next() == Some('[') {
             // CSI: ESC [ parameters final-byte.
-            if chars.next() == Some('[') {
-                for c in chars.by_ref() {
-                    if ('\x40'..='\x7e').contains(&c) {
-                        break;
-                    }
-                }
-            }
-            continue;
+            let _ = chars.by_ref().find(|c| ('\x40'..='\x7e').contains(c));
         }
-        visible.push(ch);
     }
-    phux_tui::render::chrome::status_bar::widgets::display_width(&visible)
+    columns
 }
 
 #[cfg(test)]
@@ -313,6 +301,14 @@ mod tests {
             table.lines(),
             ["\x1b[32m✓\x1b[0m  config    fine", "!  workload  missing"]
         );
+    }
+
+    #[test]
+    fn a_zero_width_cell_keeps_its_header_even_with_ragged_rows() {
+        let mut table = Table::new(&["TAG"]);
+        table.row(["\x1b[m", "value"]);
+        table.row([""]);
+        assert_eq!(table.lines(), ["TAG", "\x1b[m     value", ""]);
     }
 
     #[test]
