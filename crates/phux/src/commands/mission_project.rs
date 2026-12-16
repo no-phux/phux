@@ -98,6 +98,7 @@ pub(crate) fn default_server_socket() -> PathBuf {
         .map_or_else(phux_config::socket::default_socket_path, PathBuf::from)
 }
 
+#[derive(Default)]
 struct ProjectionWatch {
     bound: HashSet<String>,
     missed: HashSet<String>,
@@ -107,15 +108,6 @@ struct ProjectionWatch {
 }
 
 impl ProjectionWatch {
-    fn new() -> Self {
-        Self {
-            bound: HashSet::new(),
-            missed: HashSet::new(),
-            refreshed_at: None,
-            exits_seen: HashMap::new(),
-        }
-    }
-
     fn note_runs(&mut self, runs: &[OpenRun]) {
         self.bound.clear();
         for run in runs {
@@ -182,7 +174,7 @@ async fn watch_server(socket: PathBuf) {
     }
     let client = Client::new(super::mission::endpoint(), None);
     let mut cursor = subscribe_after();
-    let mut watch = ProjectionWatch::new();
+    let mut watch = ProjectionWatch::default();
     loop {
         let mut subscription = match subscribe_fleet_after(&socket, cursor).await {
             Ok(subscription) => subscription,
