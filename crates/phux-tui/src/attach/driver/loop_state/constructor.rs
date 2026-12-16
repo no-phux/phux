@@ -40,9 +40,9 @@ impl SessionLoop {
         }
         let mut overlays = OverlayState::new();
         overlays.set_breakpoints(settings.chrome);
-        let viewport_dims = current_viewport().map_or((80, 24), |v| (v.cols.max(1), v.rows.max(1)));
-        let cell_px_dims = current_viewport().map_or(HOST_CELL_PX_FALLBACK, |v| host_cell_px(&v));
-        let resize_cell_px = current_viewport().ok().and_then(|v| resize_cell_px(&v));
+        let viewport = current_viewport_or_default();
+        let viewport_dims = (viewport.cols.max(1), viewport.rows.max(1));
+        let resize_cell_px = resize_cell_px(&viewport);
         Ok(Self {
             control_dial: None,
             slot_tabs_supported: negotiated
@@ -103,7 +103,7 @@ impl SessionLoop {
                 settings.sidebar.enabled,
             ),
             viewport_dims,
-            cell_px_dims,
+            cell_px_dims: resize_cell_px.unwrap_or(HOST_CELL_PX_FALLBACK),
             resize_cell_px,
             rename_pending: None,
             rename_notice: None,

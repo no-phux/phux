@@ -68,9 +68,8 @@ pub(super) use super::session_io::{
 pub(super) use super::subscriptions::{PeerPresentation, PeerWatch, sync_agent_meta_subscriptions};
 pub(super) use super::terminal::{desired_mouse_capture, sync_hover_tracking, sync_mouse_capture};
 pub(super) use super::viewport::{
-    HOST_CELL_PX_FALLBACK, current_viewport, current_viewport_or_default,
-    emit_bootstrap_workspace_reflow, emit_moved_tiles, emit_view_reflow, host_cell_px,
-    resize_cell_px, view_rects,
+    HOST_CELL_PX_FALLBACK, current_viewport_or_default, emit_bootstrap_workspace_reflow,
+    emit_moved_tiles, emit_view_reflow, host_cell_px, resize_cell_px, view_rects,
 };
 
 pub(super) use handover::CarriedPeers;
