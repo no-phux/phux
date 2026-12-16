@@ -232,17 +232,25 @@ fn a_bar_the_app_has_not_taken_yet_is_offered_again() {
 
 #[test]
 fn the_palette_offers_developer_commands_only_in_developer_mode() {
-    let mut desk = crate::test_support::window();
-    desk.palette_query = rune::TextEdit::new("toml");
-    let offered = |desk: &Desk| {
-        (desk.palette_hits().iter()).any(|hit| {
-            matches!(
-                hit.item.target,
-                crate::palette::Target::Action(Shortcut::CopyConfig)
-            )
-        })
-    };
-    assert!(!offered(&desk), "hidden by default");
-    desk.developer_mode = true;
-    assert!(offered(&desk), "offered with developer mode");
+    for phone in [false, true] {
+        let mut desk = crate::test_support::window().with_phone(phone);
+        for (query, action) in [("toml", Shortcut::CopyConfig), ("galaxy", Shortcut::Galaxy)] {
+            desk.features.keys = keymap(&[("cmd+k", &crate::keys::command_id(action))]);
+            desk.palette_query = rune::TextEdit::new(query);
+            let target = crate::palette::Target::Action(action);
+            for enabled in [false, true] {
+                desk.developer_mode = enabled;
+                let offered = desk
+                    .palette_hits()
+                    .iter()
+                    .any(|hit| hit.item.target == target);
+                assert_eq!(offered, enabled, "{query}, phone={phone}");
+                let bound = desk
+                    .shortcut_catalog()
+                    .iter()
+                    .any(|item| item.target == target);
+                assert_eq!(bound, enabled, "rebound {query}, phone={phone}");
+            }
+        }
+    }
 }

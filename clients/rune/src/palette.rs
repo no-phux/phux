@@ -130,12 +130,7 @@ pub(crate) fn items(
     .collect();
     out.extend(session_items(topology, order));
     for command in COMMANDS.iter().filter(|command| command.listed) {
-        out.push(Item {
-            title: command.label(),
-            detail: command.hint(),
-            kind: "action",
-            target: Target::Action(command.action),
-        });
+        out.push(action_item(command, command.hint()));
     }
     out.extend(theme_items());
     out
@@ -319,14 +314,7 @@ pub(crate) fn shortcut_items() -> Vec<Item> {
     let bound = COMMANDS
         .iter()
         .filter(|c| !c.chords().is_empty() && c.action != Shortcut::Bare);
-    bound
-        .map(|command| Item {
-            title: command.label(),
-            detail: command.hints(),
-            kind: "action",
-            target: Target::Action(command.action),
-        })
-        .collect()
+    bound.map(|c| action_item(c, c.hints())).collect()
 }
 
 /// Whether `item`'s detail is its command's built-in chords: one chord or
@@ -339,24 +327,23 @@ pub(crate) fn built_in_keys(item: &Item) -> bool {
         .is_some_and(|c| item.detail == c.hint() || item.detail == c.hints())
 }
 
-/// `actions` in order, each with its chords beside it.
-pub(crate) fn action_items(actions: &[Shortcut]) -> Vec<Item> {
-    actions
-        .iter()
-        .filter_map(|action| crate::keys::command(*action))
-        .map(|command| Item {
-            title: command.label(),
-            detail: command.hints(),
-            kind: "action",
-            target: Target::Action(command.action),
-        })
-        .collect()
+pub(crate) fn action_item(command: &crate::keys::Command, detail: String) -> Item {
+    Item {
+        title: command.label(),
+        detail,
+        kind: "action",
+        target: Target::Action(command.action),
+    }
 }
 
 /// The essentials in teaching order, ending with the row that opens every
 /// chord. Picking any row runs it, so reading the list is also trying it.
 pub(crate) fn essential_items() -> Vec<Item> {
-    let mut out = action_items(ESSENTIALS);
+    let mut out: Vec<_> = ESSENTIALS
+        .iter()
+        .filter_map(|action| crate::keys::command(*action))
+        .map(|c| action_item(c, c.hints()))
+        .collect();
     out.push(Item {
         title: "All Keyboard Shortcuts".to_owned(),
         detail: "every chord".to_owned(),
