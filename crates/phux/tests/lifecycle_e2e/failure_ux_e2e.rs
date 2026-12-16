@@ -252,9 +252,7 @@ fn malformed_chord_keeps_detach_alive() {
 
     let mut client = attach(&server, &iso, SESSION);
     wait_until_attached(&mut client, &server, &iso, SESSION);
-    // A pause for the client's own stdin reader: a keystroke written before
-    // it exists is dropped, and nothing crosses the wire to wait on.
-    std::thread::sleep(Duration::from_millis(500));
+    client.await_painted(&["Your session is live"], CLIENT_DEADLINE);
 
     // The default prefix (C-a) then `d`: detach must still resolve.
     client.send(b"\x01d");
@@ -265,6 +263,22 @@ fn malformed_chord_keeps_detach_alive() {
         status.exit_code(),
         client.painted(),
     );
+}
+
+#[test]
+#[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
+fn enabled_builtin_reaches_the_command_palette() {
+    let iso = Isolation::new();
+    iso.write_config("[builtin-plugins]\nagent-tools = true\n");
+    let server = start_server(&iso);
+    let mut client = attach(&server, &iso, SESSION);
+    client.await_painted(&["Your session is live"], CLIENT_DEADLINE);
+    client.send(b"\x01 ");
+    client.await_painted(&["Commands"], CLIENT_DEADLINE);
+    client.send(b"workflow context");
+    // The 100-column fixture clips the rest of the action title.
+    let filtered = ["workflow context", "phux Agent Tools: Inspect"];
+    client.await_painted(&filtered, CLIENT_DEADLINE);
 }
 
 #[test]
