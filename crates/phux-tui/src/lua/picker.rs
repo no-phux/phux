@@ -192,6 +192,27 @@ mod tests {
     }
 
     #[test]
+    fn unmatched_multiple_waits_for_a_choice() {
+        let (mut picker, rx) = picker(true, false, None);
+        picker.handle_paste("kiz");
+        assert_eq!(
+            picker.handle_key(&press_text(PhysicalKey::Enter, None)),
+            OverlayCommand::Stay
+        );
+        assert_eq!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+        picker.handle_key(&press_text(PhysicalKey::Backspace, None));
+        submit(&mut picker);
+        assert_eq!(rx.try_recv(), Ok(Answer::Ids(vec!["id-kiwi".into()])));
+    }
+
+    #[test]
+    fn unmatched_multiple_still_submits_hidden_checks() {
+        let (mut picker, rx) = picker(true, true, Some("peach"));
+        submit(&mut picker);
+        assert_eq!(rx.try_recv(), Ok(Answer::Ids(vec!["id-alpha".into()])));
+    }
+
+    #[test]
     fn initial_query_selects_by_subtitle_even_when_detail_is_shown() {
         let (mut picker, rx) = picker(true, false, Some("green"));
         let screen = rendered(&picker, 80, 24);
