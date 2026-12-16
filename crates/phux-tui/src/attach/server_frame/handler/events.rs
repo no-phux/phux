@@ -308,6 +308,44 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
     }
 }
 
+/// A pane's current-questions reply (read when this client starts watching
+/// it): a live question lands as its asked event would have.
+pub(super) fn current_question_outcome<W: crate::attach::RenderSink>(
+    ctx: &mut FrameCtx<'_, W>,
+    terminal: ResourceId,
+    result: phux_protocol::wire::frame::CommandResult,
+) -> FrameOutcome {
+    use phux_protocol::native_agent::questions::{CurrentQuestion, CurrentQuestions};
+    use phux_protocol::wire::frame::{CommandResult, CommandValue};
+    let CommandResult::OkWith(CommandValue::Json(json)) = result else {
+        return FrameOutcome::default();
+    };
+    let asked = serde_json::from_str::<CurrentQuestions>(&json)
+        .ok()
+        .and_then(|current| {
+            current
+                .questions
+                .into_iter()
+                .find_map(|question| match question {
+                    CurrentQuestion::PtyEvidence {
+                        id,
+                        question,
+                        suggestions,
+                        ..
+                    } => Some(AgentEvent::Asked {
+                        id,
+                        question,
+                        suggestions,
+                        elapsed_seconds: None,
+                    }),
+                    CurrentQuestion::Provider { .. } => None,
+                })
+        });
+    asked.map_or_else(FrameOutcome::default, |event| {
+        fold_agent_ask(ctx, terminal, event)
+    })
+}
+
 /// The shell changed directory; dirty chrome only when it moved.
 fn fold_cwd_changed<W: crate::attach::RenderSink>(
     ctx: &mut FrameCtx<'_, W>,
