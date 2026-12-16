@@ -16,50 +16,27 @@ use super::fail;
 const PLUGIN_VERSION: &str = "0.1.0";
 const PLUGIN_ID_MAX_CHARS: usize = 120;
 
-/// A plugin directory `phux plugin new` wrote.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ScaffoldedPlugin {
-    /// Manifest `id` and `name`.
-    pub(super) id: String,
-    /// Directory that holds `phux-plugin.toml`.
-    pub(super) dir: PathBuf,
-    /// Manifest `version`.
-    pub(super) version: String,
-    /// Manifest `min_phux_version`, this phux's version.
-    pub(super) min_phux_version: String,
-}
-
 /// `phux plugin new NAME [--dir PATH] [--json]`.
 pub(super) fn run_new(name: &str, dir: Option<&Path>, json: bool) -> ExitCode {
-    let destination = match destination_dir(name, dir) {
-        Ok(dir) => dir,
-        Err(err) => return fail(json, &err),
-    };
-    match scaffold_plugin(name, &destination) {
-        Ok(created) => report_created(&created, json),
+    match scaffold_plugin(name, dir) {
+        Ok(path) => report_created(name, &path, json),
         Err(err) => fail(json, &err),
     }
 }
 
 /// Write a minimal plugin at `dir`. Refuses a non-empty directory.
-pub(super) fn scaffold_plugin(name: &str, dir: &Path) -> Result<ScaffoldedPlugin, String> {
+fn scaffold_plugin(name: &str, dir: Option<&Path>) -> Result<PathBuf, String> {
     validate_plugin_id(name)?;
-    let created_dir = prepare_dir(dir)?;
-    let files = render_files(name);
-    if let Err(err) = write_files(dir, &files) {
-        cleanup(dir, created_dir);
+    let dir = destination_dir(name, dir)?;
+    let created_dir = prepare_dir(&dir)?;
+    if let Err(err) = write_files(&dir, name) {
+        cleanup(&dir, created_dir);
         return Err(err);
     }
-    Ok(ScaffoldedPlugin {
-        id: name.to_owned(),
-        dir: dir.to_path_buf(),
-        version: PLUGIN_VERSION.to_owned(),
-        min_phux_version: CURRENT_PHUX_VERSION.to_owned(),
-    })
+    Ok(dir)
 }
 
 fn destination_dir(name: &str, dir: Option<&Path>) -> Result<PathBuf, String> {
-    validate_plugin_id(name)?;
     match dir {
         Some(dir) if dir.as_os_str().is_empty() => Err("--dir must be a path".to_owned()),
         Some(dir) => Ok(dir.to_path_buf()),
@@ -72,10 +49,10 @@ fn destination_dir(name: &str, dir: Option<&Path>) -> Result<PathBuf, String> {
 }
 
 fn validate_plugin_id(name: &str) -> Result<(), String> {
-    let valid = !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name.chars().any(|ch| ch.is_ascii_alphanumeric())
+    if name.eq_ignore_ascii_case("server") {
+        return Err("server is reserved by phux; choose another plugin name".to_owned());
+    }
+    let valid = name.chars().any(|ch| ch.is_ascii_alphanumeric())
         && name.len() <= PLUGIN_ID_MAX_CHARS
         && name
             .chars()
@@ -84,8 +61,8 @@ fn validate_plugin_id(name: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "plugin name {name} is not a plugin id: use ASCII letters, digits, \
-             '.', '_', '-', or ':' (at most {PLUGIN_ID_MAX_CHARS} characters)",
+            "plugin name {name} is not a plugin id: include an ASCII letter or digit; \
+             '.', '_', '-', and ':' are also allowed (at most {PLUGIN_ID_MAX_CHARS} characters)",
             name = crate::output::quoted(name)
         ))
     }
@@ -120,13 +97,7 @@ fn prepare_dir(dir: &Path) -> Result<bool, String> {
     }
 }
 
-struct RenderedFiles {
-    manifest: String,
-    readme: String,
-    script: String,
-}
-
-fn render_files(name: &str) -> RenderedFiles {
+fn write_files(dir: &Path, name: &str) -> Result<(), String> {
     let manifest = format!(
         r#"id = "{name}"
 name = "{name}"
@@ -170,25 +141,15 @@ to restart it in place.
 # Example action. phux runs this from the plugin directory.
 set -eu
 printf 'hello from %s\\n' \"${PHUX_PLUGIN_ID:-this plugin}\"
-"
-    .to_owned();
-    RenderedFiles {
-        manifest,
-        readme,
-        script,
-    }
-}
-
-fn write_files(dir: &Path, files: &RenderedFiles) -> Result<(), String> {
+";
     let scripts = dir.join("scripts");
     std::fs::create_dir_all(&scripts)
         .map_err(|err| format!("could not create {}: {err}", scripts.display()))?;
-    write_text(&dir.join("phux-plugin.toml"), &files.manifest)?;
-    write_text(&dir.join("README.md"), &files.readme)?;
-    let script = scripts.join("hello.sh");
-    write_text(&script, &files.script)?;
-    set_executable(&script)?;
-    Ok(())
+    write_text(&dir.join("phux-plugin.toml"), &manifest)?;
+    write_text(&dir.join("README.md"), &readme)?;
+    let path = scripts.join("hello.sh");
+    write_text(&path, script)?;
+    set_executable(&path)
 }
 
 fn write_text(path: &Path, contents: &str) -> Result<(), String> {
@@ -225,24 +186,24 @@ fn cleanup(dir: &Path, created_dir: bool) {
     let _ = std::fs::remove_dir(dir.join("scripts"));
 }
 
-fn report_created(created: &ScaffoldedPlugin, json: bool) -> ExitCode {
+fn report_created(name: &str, dir: &Path, json: bool) -> ExitCode {
     if json {
         let doc = serde_json::json!({
             "schema_version": 1,
             "created": {
-                "id": created.id,
-                "name": created.id,
-                "version": created.version,
-                "min_phux_version": created.min_phux_version,
-                "dir": created.dir,
+                "id": name,
+                "name": name,
+                "version": PLUGIN_VERSION,
+                "min_phux_version": CURRENT_PHUX_VERSION,
+                "dir": dir,
             },
         });
         return crate::output::json(&doc);
     }
-    outln!("created {} in {}", created.id, created.dir.display());
+    outln!("created {name} in {}", dir.display());
     outln!(
         "check your edits: phux plugin validate -- {}",
-        shell_words::quote(&created.dir.to_string_lossy())
+        shell_words::quote(&dir.to_string_lossy())
     );
     ExitCode::SUCCESS
 }
@@ -256,10 +217,7 @@ mod tests {
     fn scaffold_validates_and_spells_phux_in_lowercase() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("hello");
-        let created = scaffold_plugin("hello", &dir).unwrap();
-        assert_eq!(created.id, "hello");
-        assert_eq!(created.min_phux_version, CURRENT_PHUX_VERSION);
-        assert_eq!(created.version, "0.1.0");
+        assert_eq!(scaffold_plugin("hello", Some(&dir)).unwrap(), dir);
 
         let manifest = plugin::load_plugin_manifest(&dir).unwrap();
         assert_eq!(manifest.id, "hello");
@@ -284,24 +242,27 @@ mod tests {
             assert!(!scrubbed.contains("PHUX"), "{relative}: {text}");
         }
 
-        let err = scaffold_plugin("hello", &dir).unwrap_err();
+        let err = scaffold_plugin("hello", Some(&dir)).unwrap_err();
         assert!(err.contains("not empty"), "{err}");
         assert!(dir.join("phux-plugin.toml").is_file());
 
         let empty = root.path().join("empty");
         std::fs::create_dir_all(&empty).unwrap();
-        scaffold_plugin("com.example.tools", &empty).unwrap();
+        scaffold_plugin("com.example.tools", Some(&empty)).unwrap();
         plugin::load_plugin_manifest(&empty).unwrap();
     }
 
     #[test]
     fn scaffold_rejects_names_that_are_not_plugin_ids() {
         let root = tempfile::tempdir().unwrap();
-        for name in [".", "..", "Not A Plugin", "---"] {
-            let dest = root.path().join("dest");
-            let err = scaffold_plugin(name, &dest).unwrap_err();
+        let dest = root.path().join("dest");
+        for name in ["", ".", "..", "Not A Plugin", "---"] {
+            let err = scaffold_plugin(name, Some(&dest)).unwrap_err();
             assert!(err.contains("not a plugin id"), "{name}: {err}");
             assert!(!dest.exists(), "{name}");
         }
+        let err = scaffold_plugin("SeRvEr", Some(&dest)).unwrap_err();
+        assert!(err.contains("reserved"), "{err}");
+        assert!(!dest.exists());
     }
 }
