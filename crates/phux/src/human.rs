@@ -208,14 +208,19 @@ pub(crate) fn print_key_values<L: AsRef<str>, V: AsRef<str>>(fields: &[(L, V)]) 
     }
 }
 
+/// Program-set text without control or bidi characters, so it cannot
+/// rewrite the listing around it.
+pub(crate) fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|ch| !ch.is_control() && !phux_tui::render::is_bidi_control(*ch))
+        .collect()
+}
+
 /// A name as a table cell: as is when it reads as one word, single-quoted
 /// when it is empty or holds whitespace or a quote, so `my work` cannot
 /// read as two columns. Control and bidi characters are dropped first.
 pub(crate) fn name_cell(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .filter(|ch| !ch.is_control() && !phux_tui::render::is_bidi_control(*ch))
-        .collect();
+    let name = printable(name);
     let plain = !name.is_empty()
         && !name
             .chars()

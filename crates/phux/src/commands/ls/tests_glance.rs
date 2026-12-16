@@ -437,10 +437,7 @@ fn a_session_view_lists_panes_exceptions_first() {
 /// listing, and the home directory reads `~`.
 #[test]
 fn titles_and_directories_print_safely() {
-    assert_eq!(
-        super::session_view::printable("a\u{1b}[2Jb\u{202e}c"),
-        "a[2Jbc"
-    );
+    assert_eq!(crate::human::printable("a\u{1b}[2Jb\u{202e}c"), "a[2Jbc");
     let home = std::env::var("HOME").unwrap_or_default();
     if !home.is_empty() {
         assert_eq!(

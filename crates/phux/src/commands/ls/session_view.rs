@@ -9,7 +9,7 @@ use phux_client::org::KeyNames;
 use phux_protocol::wire::info::SessionInfo;
 
 use crate::commands::json_err::{self, codes};
-use crate::human::{Table, key_values, name_cell};
+use crate::human::{Table, key_values, name_cell, printable};
 
 use super::glance_rows::glance_status;
 use super::lines::{lifetime_label, panes_summary};
@@ -110,14 +110,6 @@ pub(super) fn member_cells(
         cells.push(member.record.clone().unwrap_or_default());
     }
     cells
-}
-
-/// Program-set text without control or bidi characters, so it cannot
-/// rewrite the listing around it.
-pub(super) fn printable(text: &str) -> String {
-    text.chars()
-        .filter(|ch| !ch.is_control() && !phux_tui::render::is_bidi_control(*ch))
-        .collect()
 }
 
 /// `dir` with the home directory spelled `~`.
