@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixStream};
 
 use phux_server_testkit::{
-    SpawnedServer, assert_command_error, await_command_result, command, run_local, send_frame,
+    SpawnedServer, assert_command_error, await_command_result, command, run_local, send_command,
 };
 
 use crate::common::{advertises, connect_as, full_caps};
@@ -70,14 +70,6 @@ fn chunk(result: CommandResult) -> ForwardChunk {
     }
 }
 
-async fn send(stream: &mut UnixStream, request_id: u32, command: Command) {
-    let frame = FrameKind::Command {
-        request_id,
-        command,
-    };
-    send_frame(stream, &frame).await;
-}
-
 #[test]
 fn bytes_cross_the_socket_and_a_parked_read_delays_nothing() {
     run_local(serve(
@@ -91,7 +83,7 @@ fn bytes_cross_the_socket_and_a_parked_read_delays_nothing() {
             // The read parks: the target has sent nothing. A second read is
             // refused, and a write, an unrelated command, and the target's
             // answer all go through while it waits.
-            send(&mut stream, 2, read(id)).await;
+            send_command(&mut stream, 2, read(id)).await;
             let second = command(&mut stream, 3, read(id)).await;
             assert_command_error(&second, ErrorCode::ResourceExhausted);
             let started = std::time::Instant::now();
@@ -125,7 +117,7 @@ fn bytes_cross_the_socket_and_a_parked_read_delays_nothing() {
                 bytes: big.clone(),
                 fin: true,
             });
-            send(&mut stream, 6, write).await;
+            send_command(&mut stream, 6, write).await;
             let mut seen = Vec::new();
             theirs.read_to_end(&mut seen).await.unwrap();
             assert_eq!(seen, big);
@@ -211,7 +203,7 @@ fn a_dropped_connection_closes_the_forwards_it_opened() {
             let (mut first, _) = listener.accept().await.unwrap();
             let (mut second, _) = listener.accept().await.unwrap();
             // One with a read parked on it, one idle.
-            send(&mut stream, 3, read(1)).await;
+            send_command(&mut stream, 3, read(1)).await;
             drop(stream);
             for theirs in [&mut first, &mut second] {
                 let mut byte = [0; 1];

@@ -21,7 +21,9 @@ use phux_protocol::wire::frame::{
 use phux_server::LaunchCommand as CommandBuilder;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{Spawn, SpawnedServer, recv_typed, run_local, send_frame};
+use phux_server_testkit::{
+    Spawn, SpawnedServer, get_state, recv_typed, run_local, send_command, send_frame,
+};
 
 const SESSION: &str = "history-race";
 
@@ -153,17 +155,10 @@ async fn split_pane(stream: &mut UnixStream, request_id: u32) -> Generation {
     .await
 }
 
-const fn get_state(request_id: u32) -> FrameKind {
-    FrameKind::Command {
-        request_id,
-        command: phux_server_testkit::get_state(),
-    }
-}
-
 /// The connection still completes an ordinary round trip, and no history
 /// status for `retired` crosses the writer fence on the way.
 async fn assert_usable(stream: &mut UnixStream, request_id: u32, retired: Option<&Generation>) {
-    send_frame(stream, &get_state(request_id)).await;
+    send_command(stream, request_id, get_state()).await;
     recv_until_ok(stream, |frame| match frame {
         FrameKind::HistoryPage {
             terminal_id,

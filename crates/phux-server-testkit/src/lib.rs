@@ -265,20 +265,7 @@ pub async fn wait_for_server_screen_text(
             start.elapsed() < deadline,
             "pane never showed {needle:?} within {deadline:?}",
         );
-        send_frame(
-            stream,
-            &FrameKind::Command {
-                request_id,
-                command: Command::GetScreen {
-                    terminal_id: terminal_id.clone(),
-                    request_scrollback: None,
-                    cells: false,
-                    format: 0,
-                },
-            },
-        )
-        .await;
-        match await_command_result(stream, request_id).await {
+        match command(stream, request_id, get_screen(terminal_id.clone())).await {
             CommandResult::OkWith(CommandValue::Json(json)) if json.contains(needle) => return,
             CommandResult::OkWith(CommandValue::Json(_)) => {}
             other => panic!("GET_SCREEN failed: {other:?}"),
@@ -316,14 +303,7 @@ pub async fn await_command_result(stream: &mut UnixStream, request_id: u32) -> C
 
 /// Send `COMMAND { request_id, command }` and [`await_command_result`] its reply.
 pub async fn command(stream: &mut UnixStream, request_id: u32, command: Command) -> CommandResult {
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id,
-            command,
-        },
-    )
-    .await;
+    send_command(stream, request_id, command).await;
     await_command_result(stream, request_id).await
 }
 

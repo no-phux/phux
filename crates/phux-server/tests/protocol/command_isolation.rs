@@ -22,7 +22,8 @@ use tokio::time::{Instant, timeout};
 
 use phux_server_testkit::{
     Spawn, SpawnedServer, WIRE_RECV_TIMEOUT, attach_by_name, await_command_result, command,
-    eventually, eventually_async, recv_typed, recv_until, run_local, send_frame, spawn_resource,
+    eventually, eventually_async, recv_typed, recv_until, run_local, send_command, send_frame,
+    spawn_resource,
 };
 
 const SESSION: &str = "command-isolation";
@@ -156,27 +157,15 @@ fn transcript(result: CommandResult) -> String {
 
 async fn send_isolation_probes(stream: &mut UnixStream, terminal_id: ResourceId) {
     send_frame(stream, &FrameKind::Ping { nonce: 0x51_0a }).await;
-    phux_server_testkit::send_command(stream, 11, phux_server_testkit::get_state()).await;
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id: 12,
-            command: phux_server_testkit::apply_input(
-                InputOperationId::new([0x12; 16]).unwrap(),
-                terminal_id.clone(),
-                vec![paste(b"apply-first\n")],
-            ),
-        },
-    )
-    .await;
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id: 13,
-            command: phux_server_testkit::route_input(terminal_id, paste(b"route-second\n")),
-        },
-    )
-    .await;
+    send_command(stream, 11, phux_server_testkit::get_state()).await;
+    let apply = phux_server_testkit::apply_input(
+        InputOperationId::new([0x12; 16]).unwrap(),
+        terminal_id.clone(),
+        vec![paste(b"apply-first\n")],
+    );
+    send_command(stream, 12, apply).await;
+    let route = phux_server_testkit::route_input(terminal_id, paste(b"route-second\n"));
+    send_command(stream, 13, route).await;
 }
 
 async fn await_isolation_probes(stream: &mut UnixStream) {
@@ -287,7 +276,7 @@ fn put_file_then_transcribe_is_fifo_and_pastes_the_transcript() {
             ),
             (21, transcribe(upload_id, terminal_id)),
         ] {
-            phux_server_testkit::send_command(&mut stream, request_id, command).await;
+            send_command(&mut stream, request_id, command).await;
         }
 
         let mut results = Vec::new();
@@ -436,14 +425,7 @@ async fn submit_transcribe(
     terminal_id: &ResourceId,
 ) {
     let command = transcribe(upload_id, terminal_id.clone());
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id,
-            command,
-        },
-    )
-    .await;
+    send_command(stream, request_id, command).await;
 }
 
 /// Voice config holding each job on `release`, uploads under `tmp`.
