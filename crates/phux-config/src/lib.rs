@@ -144,6 +144,11 @@ pub fn parse_str(input: &str, path: &Path) -> Result<Config, ConfigError> {
 /// [`ConfigError::LayerRead`], [`ConfigError::LayerCycle`], or
 /// [`ConfigError::Layer`] for layer-resolution failures.
 pub fn parse_with_defaults(user_input: &str, path: &Path) -> Result<Config, ConfigError> {
+    // With no overrides the shipped document is already settled. Attach reads
+    // it for prediction, mouse capture and chrome without needing a source map.
+    if user_input.is_empty() {
+        return parse_str(DEFAULT_CONFIG_TOML, path);
+    }
     parse_with_provenance(user_input, path).map(|(config, _)| config)
 }
 
@@ -263,6 +268,14 @@ mod tests {
             ClientConfig::default()
         );
         assert!(super::parse_with_defaults(input, path).is_err());
+    }
+
+    #[test]
+    fn embedded_defaults_need_no_layer_or_binding_resolution() -> Result<(), super::ConfigError> {
+        let path = Path::new("default.toml");
+        let (merged, _) = super::parse_with_provenance("", path)?;
+        assert_eq!(super::parse_with_defaults("", path)?, merged);
+        Ok(())
     }
 
     /// `phux-config-core`'s client view starts from an empty stack, which is
