@@ -18,13 +18,11 @@ use crate::keys::Shortcut;
 /// long as the toast that offers it back ([`NoticeKind::Tip`]) stays.
 pub(crate) const GRACE: f64 = 30.0;
 
-/// What the phone says once a pane, tab or session closes, and how long it
-/// offers Undo.
+/// What the phone says once a pane, tab or session closes.
 pub(crate) const TAB_CLOSED: &str = "Tab closed";
 const PANE_CLOSED: &str = "Pane closed";
 const SESSION_CLOSED: &str = "Session closed";
 pub(crate) const UNDO: &str = "Undo";
-const UNDO_SECS: f64 = 4.0;
 
 /// What a close took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,25 +195,23 @@ impl Desk {
         true
     }
 
-    /// Say what closed and offer it back for as long as it can come back,
-    /// its button the newest close's Cmd+Shift+T. A phone has no
-    /// Cmd+Shift+T: there the undo is a pill for a moment.
+    /// Say what closed and offer it back for as long as it can come back
+    /// (the newest close's time limit), its button that close's
+    /// Cmd+Shift+T. A phone has no Cmd+Shift+T: there the undo is a pill.
     pub(super) fn offer_undo(&mut self, text: &str) {
         self.retract_reopen();
+        let newest = self.connection.tabs.closed.last();
+        let secs = newest.map_or(GRACE, |c| c.until - self.clock);
         if self.phone.is_some() {
-            let said = match self.connection.tabs.closed.last().map(|c| c.kind) {
+            let said = match newest.map(|c| c.kind) {
                 Some(Kind::Pane) => PANE_CLOSED,
                 Some(Kind::Session) => SESSION_CLOSED,
                 _ => TAB_CLOSED,
             };
-            return self.offer_for(UNDO_SECS, said, UNDO, Self::reopen_closed_tab);
+            return self.offer_for(secs, said, UNDO, Self::reopen_closed_tab, None);
         }
-        self.offer_keyed(
-            text.to_owned(),
-            UNDO,
-            Self::reopen_closed_tab,
-            Shortcut::ReopenClosedTab,
-        );
+        let chord = Some(Shortcut::ReopenClosedTab);
+        self.offer_for(secs, text, UNDO, Self::reopen_closed_tab, chord);
     }
 
     /// Take the reopen toast down: nothing is left to reopen, or the tab
