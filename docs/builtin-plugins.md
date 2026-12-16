@@ -19,6 +19,11 @@ phux plugin enable continuum     # writes continuum = true
 phux plugin disable continuum    # writes continuum = false (the plugin id works too)
 ```
 
+Both commands ask the running server and attached clients to reload.
+Reopen the command palette to see the updated actions. If you edit
+`config.toml` by hand, run `phux config reload`. If the bundle hasn't
+been written yet, use `phux plugin enable NAME` to publish it first.
+
 | Name | Default | Plugin |
 | --- | --- | --- |
 | `agent-stats` | off | [agent-stats](../plugins/agent-stats/README.md) |

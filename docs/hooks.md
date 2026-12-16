@@ -23,10 +23,11 @@ action = { kind = "run", command = "notify-send \"pane exited with $PHUX_EXIT_CO
 
 ## Applying a change
 
-The server reads hooks when it starts. After editing, run `phux config
-check`, then `phux upgrade` to restart the server in place without closing
-any pane. `worktree-created` is the exception: the CLI fires it and reads
-your file each time. For a temporary listener with no config change, use
+The server reads hooks at startup and on reload. After editing, run
+`phux config check`, then `phux config reload`. The change applies to new
+events once the server adopts it. `worktree-created` is the exception:
+the CLI fires it and reads your file each time. For a temporary listener
+with no config change, use
 [`phux on`](./scripting.md#running-a-command-when-an-event-happens).
 
 ## Matching

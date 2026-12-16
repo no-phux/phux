@@ -69,9 +69,10 @@ whose own re-read fails keeps its previous settings and shows a toast.
 | Settings | Take effect |
 | --- | --- |
 | Key bindings, which-key, theme, status bar, `[chrome]`, `[notifications]`, clipboard policy, `[[sessions]]` colours, plugin actions, panes and sidebar sections | On `phux config reload` |
-| `[[satellites]]`, `[[uplink]]` | On `phux config reload`, by the server |
+| `[builtin-plugins]` | On `phux plugin enable` or `disable`; [reload after manual edits](./builtin-plugins.md) |
+| `[[hooks]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On `phux config reload`, by the server |
 | `[sidebar]`, `mouse`, `[labs] predictive-echo` | On the next attach |
-| The rest of `[defaults]`, `[[hooks]]`, plugin event hooks, `[builtin-plugins]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
+| The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
 
 `phux upgrade` restarts the server in place without closing panes, which is
 how a running server picks up start-time settings. The Settings page shows

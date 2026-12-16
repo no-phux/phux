@@ -273,6 +273,28 @@ fn enabled_builtin_reaches_the_command_palette() {
     let server = start_server(&iso);
     let mut client = attach(&server, &iso, SESSION);
     client.await_painted(&["Your session is live"], CLIENT_DEADLINE);
+    assert_agent_tools_action(&mut client);
+}
+
+#[test]
+#[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
+fn enabling_builtin_reloads_the_attached_palette() {
+    let iso = Isolation::new();
+    let server = start_server(&iso);
+    let mut client = attach(&server, &iso, SESSION);
+    client.await_painted(&["Your session is live"], CLIENT_DEADLINE);
+
+    // Enable queues a reload. Wait for this client's new status bar before
+    // opening the palette, which snapshots its actions when opened.
+    iso.write_config("[status]\nleft = [{ kind = 'windows', format = 'ReloadMarker' }]\n");
+    let (code, _, stderr) =
+        run_captured(&mut server.cmd_in(&iso, &["plugin", "enable", "agent-tools"]));
+    assert_eq!(code, 0, "plugin enable failed: {stderr}");
+    client.await_painted(&["ReloadMarker"], CLIENT_DEADLINE);
+    assert_agent_tools_action(&mut client);
+}
+
+fn assert_agent_tools_action(client: &mut PtyAttach) {
     client.send(b"\x01 ");
     client.await_painted(&["Commands"], CLIENT_DEADLINE);
     client.send(b"workflow context");

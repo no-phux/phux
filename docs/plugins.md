@@ -43,10 +43,9 @@ When changes apply:
 
 - Actions, keys, panes, widgets, sidebar sections, themes: `phux config reload`.
   A queued reload is not proof that each connected client adopted a generation.
-- `[[events]]` hooks: server start in this source revision. Do not restart a
-  production server just to qualify an example; use a disposable dev server.
-- `[[startup]]` sidecars and Lua scripts: `phux plugin enable`, `disable`,
-  `remove` and `phux config reload` signal the running server.
+- `[[events]]` hooks, `[[startup]]` sidecars and Lua scripts:
+  `phux plugin enable`, `disable`, `remove` and `phux config reload`
+  signal the running server.
 
 With multiple local servers, `phux --socket PATH plugin inspect ID` shows
 that server's runtime state. `list`, `enable`, `disable` and `remove` also
@@ -307,5 +306,6 @@ on and off by name under `[builtin-plugins]`.
 - `phux plugin log [--failed]` shows recent action, hook, and sidecar runs
   with exit status and duration; `--startup [ID]` prints sidecar logs.
 
-A missing action means the plugin is disabled or you haven't reloaded. A
-hook that never logs means the server hasn't restarted since you enabled it.
+If an action is missing, check `phux plugin list` and reopen the palette
+after reloading. If a hook never logs, check `phux plugin inspect ID` for
+the server's reload status, then trigger the event again.
