@@ -78,6 +78,8 @@ pub(crate) struct SelectList {
     footer_status: Option<String>,
     /// A custom key legend for lists with their own submission behavior.
     key_legend: Option<String>,
+    /// Enter accepts a nonempty filter when no row matches.
+    pub(crate) allow_other: bool,
     /// What the empty query field says.
     placeholder: std::borrow::Cow<'static, str>,
     /// Where a committed row is remembered as recent (the command palette).
@@ -110,6 +112,7 @@ impl Clone for SelectList {
             session_management: self.session_management,
             footer_status: self.footer_status.clone(),
             key_legend: self.key_legend.clone(),
+            allow_other: self.allow_other,
             placeholder: self.placeholder.clone(),
             recents: self.recents.clone(),
             tallest: Cell::new(self.tallest.get()),
@@ -141,6 +144,7 @@ impl SelectList {
             session_management: false,
             footer_status: None,
             key_legend: None,
+            allow_other: false,
             placeholder: DEFAULT_PLACEHOLDER.into(),
             recents: None,
             tallest: Cell::new(0),

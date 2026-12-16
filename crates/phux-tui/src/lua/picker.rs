@@ -13,7 +13,6 @@ pub(crate) struct Picker {
     list: SelectList,
     question: u64,
     multiple: bool,
-    allow_other: bool,
 }
 
 fn pick_row(question: u64, item: PickItem, multiple: bool) -> SelectItem {
@@ -43,6 +42,7 @@ impl Picker {
             .map(|item| pick_row(question, item, multiple))
             .collect();
         let mut list = SelectList::new(text.title, rows, theme).without_vi_navigation();
+        list.allow_other = allow_other;
         if let Some(hint) = text.placeholder {
             list = list.with_placeholder(hint);
         }
@@ -58,7 +58,6 @@ impl Picker {
             list,
             question,
             multiple,
-            allow_other,
         }
     }
 
@@ -80,7 +79,7 @@ impl Picker {
                 ids.extend(picked.map(str::to_owned));
             }
             Answer::Ids(ids)
-        } else if self.allow_other && picked.is_none() && !self.list.query().is_empty() {
+        } else if self.list.allow_other && picked.is_none() && !self.list.query().is_empty() {
             Answer::Other(self.list.query().to_owned())
         } else {
             return command;

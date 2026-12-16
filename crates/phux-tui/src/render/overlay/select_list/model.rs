@@ -17,7 +17,10 @@ use crate::render::kit::{self, Surface};
 use crate::render::overlay::OverlayCommand;
 use crate::render::{clip_text, display_width};
 
-fn empty_message(query: &str, width: usize) -> String {
+fn empty_message(query: &str, width: usize, allow_other: bool) -> String {
+    if allow_other && !query.is_empty() {
+        return clip_text("Enter to use typed text", width);
+    }
     let message = if query.trim().is_empty() {
         "Nothing to choose yet"
     } else {
@@ -118,7 +121,7 @@ impl SelectList {
         let placeholder = self.placeholder.clone();
         let empty = rows
             .is_empty()
-            .then(|| empty_message(self.query(), usize::from(width)));
+            .then(|| empty_message(self.query(), usize::from(width), self.allow_other));
         move |ctx| {
             let prompt = Span::styled(
                 "›",
