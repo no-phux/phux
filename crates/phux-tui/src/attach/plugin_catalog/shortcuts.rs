@@ -11,9 +11,13 @@ pub(crate) fn merge_shortcuts(
     catalog: &CatalogSnapshot,
     lua: Option<&phux_lua::worker::Loaded>,
 ) {
+    let shortcuts = catalog.effective_shortcuts(&BTreeSet::new());
+    if shortcuts.is_empty() {
+        return;
+    }
     let mut occupied = global_unbindings(kb, lua);
     occupied.extend(kb.global.keys().filter_map(|key| single_chord(key)));
-    for binding in catalog.effective_shortcuts(&BTreeSet::new()) {
+    for binding in shortcuts {
         let key = tui_chord(&binding.shortcut);
         if single_chord(&key).is_some_and(|chord| !occupied.insert(chord)) {
             continue;

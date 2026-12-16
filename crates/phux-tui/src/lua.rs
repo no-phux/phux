@@ -70,19 +70,16 @@ pub(crate) fn load_errors(loaded: &Loaded) -> impl Iterator<Item = String> {
 }
 
 /// Palette rows for the file's actions.
-#[must_use]
-pub(crate) fn entries(loaded: &Loaded) -> Vec<PluginActionEntry> {
-    loaded
-        .actions
-        .iter()
-        .map(|action| PluginActionEntry {
-            plugin_id: PLUGIN.to_owned(),
-            plugin_name: "Lua".to_owned(),
-            action_id: action.name.clone(),
-            title: action.title.clone(),
-            keys: None,
-        })
-        .collect()
+pub(crate) fn entries(
+    actions: Vec<phux_lua::ActionInfo>,
+) -> impl Iterator<Item = PluginActionEntry> {
+    actions.into_iter().map(|action| PluginActionEntry {
+        plugin_id: PLUGIN.to_owned(),
+        plugin_name: "Lua".to_owned(),
+        action_id: action.name,
+        title: action.title,
+        keys: None,
+    })
 }
 
 /// `value` as TOML: `null` has no TOML form, so it is dropped (Lua has no

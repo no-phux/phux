@@ -223,8 +223,8 @@ impl TuiSettings {
     fn tolerant_at(cfg: &Config, path: Option<&Path>) -> Self {
         let source = path.map_or_else(phux_config::loader::config_path, Path::to_path_buf);
         let catalog = crate::attach::plugin_catalog::snapshot(cfg, &source);
-        let manifests = crate::attach::plugin_catalog::manifests(&catalog);
-        let mut status_bar = match compose_status_bar(cfg, &manifests) {
+        let manifests = &catalog.manifests;
+        let mut status_bar = match compose_status_bar(cfg, manifests) {
             Ok(painter) => painter,
             Err(err) => {
                 tracing::warn!(error = %err, "status-bar build failed; surfacing on status bar");
@@ -232,10 +232,7 @@ impl TuiSettings {
             }
         };
         let lua = crate::lua::snapshot_at(cfg, &source);
-        let mut plugin_actions = actions::entries_from_manifests(&manifests);
-        plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
-        let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
-        let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
+        let plugin_actions = actions::entries_from_manifests(manifests);
         let mut keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog);
         let (resolver, diagnostics) = build_resolver_from(&mut keybindings);
         if !diagnostics.is_empty()
@@ -247,18 +244,17 @@ impl TuiSettings {
                 &diagnostics,
             )));
         }
-        let theme = Theme::from_cfg(&viewed_theme(cfg), &manifests);
+        let theme = Theme::from_cfg(&viewed_theme(cfg), manifests);
         Self::assemble(
             cfg,
             keybindings,
             resolver,
             status_bar,
             plugin_actions,
-            (plugin_panes, plugin_sidebar),
+            lua,
             catalog,
         )
         .with_theme(theme)
-        .with_lua_path(lua.as_ref().map(|loaded| loaded.path.clone()))
     }
 
     /// Build strictly: any widget or binding failure fails the build.
@@ -283,16 +279,13 @@ impl TuiSettings {
         catalog: phux_plugin::catalog::CatalogSnapshot,
     ) -> Result<Self, String> {
         crate::attach::plugin_catalog::validate(&catalog)?;
-        let manifests = crate::attach::plugin_catalog::manifests(&catalog);
-        let status_bar = compose_status_bar(cfg, &manifests).map_err(|err| err.to_string())?;
+        let manifests = &catalog.manifests;
+        let status_bar = compose_status_bar(cfg, manifests).map_err(|err| err.to_string())?;
         let lua = crate::lua::snapshot_at(cfg, path);
         if let Some(error) = lua.iter().flat_map(crate::lua::load_errors).next() {
             return Err(format!("Lua: {error}"));
         }
-        let mut plugin_actions = actions::entries_from_manifests(&manifests);
-        plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
-        let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
-        let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
+        let plugin_actions = actions::entries_from_manifests(manifests);
         let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog);
         // Strict on purpose: reload is all-or-nothing. The refusal names the
         // binding, so the toast says which line of the file to fix.
@@ -301,24 +294,17 @@ impl TuiSettings {
             return Err(diagnostic.to_string());
         }
         // A `[theme] name` that resolves to nothing is a config error too.
-        let theme =
-            Theme::resolve(&viewed_theme(cfg), &manifests).map_err(|err| err.to_string())?;
+        let theme = Theme::resolve(&viewed_theme(cfg), manifests).map_err(|err| err.to_string())?;
         Ok(Self::assemble(
             cfg,
             keybindings,
             resolver,
             status_bar,
             plugin_actions,
-            (plugin_panes, plugin_sidebar),
+            lua,
             catalog,
         )
-        .with_theme(theme)
-        .with_lua_path(lua.as_ref().map(|loaded| loaded.path.clone())))
-    }
-
-    fn with_lua_path(mut self, path: Option<std::path::PathBuf>) -> Self {
-        self.lua_path = path;
-        self
+        .with_theme(theme))
     }
 
     /// Adopt `theme`, including the status bar's theme-derived colours: the
@@ -338,11 +324,15 @@ impl TuiSettings {
         keybindings: KeybindingsCfg,
         resolver: Resolver,
         status_bar: Option<StatusBarPainter>,
-        plugin_actions: Vec<PluginActionEntry>,
-        projections: (Vec<PluginPaneEntry>, Vec<PluginSectionSpec>),
+        mut plugin_actions: Vec<PluginActionEntry>,
+        lua: Option<phux_lua::worker::Loaded>,
         catalog: phux_plugin::catalog::CatalogSnapshot,
     ) -> Self {
-        let (plugin_panes, plugin_sidebar) = projections;
+        // Lua keys merge separately; its palette rows carry no prefix bindings.
+        let lua_path = lua.map(|loaded| {
+            plugin_actions.extend(crate::lua::entries(loaded.actions));
+            loaded.path
+        });
         crate::attach::set_new_tab_after_current(cfg.chrome.new_tab_after_current);
         crate::attach::set_dim_unfocused(cfg.chrome.dim_unfocused);
         crate::attach::set_server_restores(cfg.restore.on_start);
@@ -359,11 +349,11 @@ impl TuiSettings {
             chrome: ChromeBreakpoints::from_cfg(&cfg.chrome),
             status_bar,
             plugin_actions,
-            plugin_panes,
-            plugin_sidebar,
+            plugin_panes: plugin_panes::entries_from_manifests(&catalog.manifests),
+            plugin_sidebar: plugin_sidebar::specs_from_manifests(&catalog.manifests),
             health: health::NativeHealth::empty(&catalog),
             catalog,
-            lua_path: None,
+            lua_path,
             sessions: cfg.sessions.clone(),
             sidebar: SidebarSettings {
                 enabled: cfg.sidebar.enabled,
@@ -380,7 +370,7 @@ impl TuiSettings {
             outer_title: cfg.chrome.title.clone(),
             host_themes: cfg.any_host_theme(),
         };
-        settings.health = health::NativeHealth::observe(&settings);
+        health::NativeHealth::observe(&mut settings);
         settings
     }
 }

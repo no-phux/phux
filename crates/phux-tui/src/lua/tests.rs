@@ -52,7 +52,7 @@ fn lua_keys_join_the_global_table_and_config_wins() {
     assert!(kb.modes["resize"].contains_key("h"));
     assert_eq!(kb.global["C-q"], Action::Bare("detach".to_owned()));
 
-    let entries = entries(&file);
+    let entries: Vec<_> = entries(file.actions).collect();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].title, "Pick a File");
     assert_eq!(entries[0].plugin_id, PLUGIN);

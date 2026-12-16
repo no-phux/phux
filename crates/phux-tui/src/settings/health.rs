@@ -31,8 +31,13 @@ impl NativeHealth {
             overrides: Vec::new(),
         }
     }
-    pub(super) fn observe(settings: &super::TuiSettings) -> Self {
-        let mut evidence = Self::empty(&settings.catalog);
+    /// Populate the fresh settings' evidence before any reload can replace
+    /// the configured snapshot independently of the active registrations.
+    pub(super) fn observe(settings: &mut super::TuiSettings) {
+        let evidence = &mut settings.health;
+        if evidence.configured.manifests.is_empty() {
+            return;
+        }
         evidence.registered.extend(
             settings
                 .plugin_actions
@@ -51,31 +56,28 @@ impl NativeHealth {
                 &settings.catalog,
                 &settings.plugin_panes,
             ));
-        evidence.observe_sidebar(settings);
-        evidence.observe_widgets(settings);
-        evidence.observe_themes(settings);
+        evidence.observe_sidebar(&settings.plugin_sidebar);
+        evidence.observe_widgets(settings.status_bar.as_ref());
+        evidence.observe_themes();
         evidence.overrides = settings
             .catalog
             .entries
             .iter()
             .filter_map(|entry| evidence.exception(entry))
             .collect();
-        evidence
     }
-    fn observe_sidebar(&mut self, settings: &super::TuiSettings) {
-        let declared = settings.catalog.manifests.iter().flat_map(|manifest| {
+    fn observe_sidebar(&mut self, sections: &[super::PluginSectionSpec]) {
+        let declared = self.configured.manifests.iter().flat_map(|manifest| {
             manifest
                 .sidebar
                 .iter()
                 .map(move |section| (&manifest.id, section))
         });
-        for (actual, (plugin, section)) in settings.plugin_sidebar.iter().zip(declared) {
-            let expected = crate::render::chrome::sidebar_sections::PluginSectionSpec {
-                title: section.title.clone(),
-                format: section.format.clone(),
-                rows: section.rows,
-            };
-            if actual == &expected {
+        for (actual, (plugin, section)) in sections.iter().zip(declared) {
+            if actual.title == section.title
+                && actual.format == section.format
+                && actual.rows == section.rows
+            {
                 self.registered.insert(ContributionId::new(
                     ContributionKind::Sidebar,
                     plugin,
@@ -84,19 +86,15 @@ impl NativeHealth {
             }
         }
     }
-    fn observe_widgets(&mut self, settings: &super::TuiSettings) {
-        if settings
-            .status_bar
-            .as_ref()
-            .is_none_or(crate::render::chrome::status_bar::StatusBarPainter::is_error_line)
-        {
+    fn observe_widgets(&mut self, bar: Option<&super::StatusBarPainter>) {
+        if bar.is_none_or(super::StatusBarPainter::is_error_line) {
             return;
         }
         let kinds =
             crate::render::chrome::status_bar::widgets::WidgetRegistry::with_builtins().kinds();
         // The native composed bar appends every shared-validated contribution.
         // An error-line replacement above contains NONE of those widgets.
-        for manifest in &settings.catalog.manifests {
+        for manifest in &self.configured.manifests {
             for widget in &manifest.widgets {
                 let spec = phux_config::WidgetSpec {
                     kind: widget.kind.clone(),
@@ -114,10 +112,14 @@ impl NativeHealth {
             }
         }
     }
-    fn observe_themes(&mut self, settings: &super::TuiSettings) {
+    fn observe_themes(&mut self) {
+        let manifests = &self.configured.manifests;
+        if manifests.iter().all(|m| m.themes.is_empty()) {
+            return;
+        }
         // This is the native name resolver's actual catalog, including managed
         // names shadowing plugin names. It is NOT package provenance evidence.
-        for theme in phux_config::theme::catalog(&settings.catalog.manifests) {
+        for theme in phux_config::theme::catalog(manifests) {
             if let phux_config::theme::ThemeSource::Plugin { plugin } = theme.source {
                 self.registered.insert(ContributionId::new(
                     ContributionKind::Theme,
