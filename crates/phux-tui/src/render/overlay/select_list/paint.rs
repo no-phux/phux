@@ -67,16 +67,16 @@ pub(super) fn item_line(
         None => "",
     };
     let label_full = format!("{indent}{}", item.label);
-    let secondary_full = item.secondary.clone().unwrap_or_default();
+    let secondary_full = item.secondary.as_deref().unwrap_or_default();
 
     // A short secondary (a chord, at most a third of the row) stays whole
     // and the label clips instead: a cut chord is a wrong chord.
-    let secondary_w = crate::render::display_width(&secondary_full);
+    let secondary_w = crate::render::display_width(secondary_full);
     let secondary = if secondary_w > 0 && secondary_w + GAP <= width / 3 {
-        secondary_full
+        secondary_full.to_owned()
     } else {
         clip_text(
-            &secondary_full,
+            secondary_full,
             width.saturating_sub(crate::render::display_width(&label_full) + GAP),
         )
     };
@@ -87,22 +87,13 @@ pub(super) fn item_line(
     );
     let padding = " ".repeat(width.saturating_sub(crate::render::display_width(&label) + sec_w));
 
-    // The matched letters, offset past the indent, so the user sees why a
-    // row is here.
-    let hits = hits.map(|hits| {
-        hits.iter()
-            .map(|pos| pos + indent.chars().count())
-            .collect::<Vec<_>>()
-    });
+    // Hit positions are relative to the label, before the ASCII indent.
+    let offset = indent.len();
     if selected {
         // Own both colors so the selection reads on light terminals too.
         let style = theme.on_selection(Style::default().fg(theme.selection_fg));
-        let mut spans = highlight_spans(
-            &label,
-            hits.as_deref(),
-            style,
-            style.add_modifier(Modifier::BOLD),
-        );
+        let bold = style.add_modifier(Modifier::BOLD);
+        let mut spans = highlight_spans(label, hits, offset, style, bold);
         spans.push(Span::styled(format!("{padding}{secondary}"), style));
         Line::from(spans)
     } else {
@@ -116,29 +107,30 @@ pub(super) fn item_line(
         let hit_style = Style::default()
             .fg(theme.accent)
             .add_modifier(Modifier::BOLD);
-        let mut spans = highlight_spans(&label, hits.as_deref(), label_style, hit_style);
+        let mut spans = highlight_spans(label, hits, offset, label_style, hit_style);
         spans.push(Span::raw(padding));
         spans.push(Span::styled(secondary, Style::default().fg(theme.dim)));
         Line::from(spans)
     }
 }
 
-/// `text` as spans: the chars at `hits` (sorted char positions) in `hit`,
+/// `text` as spans: sorted `hits` shifted by `offset` characters in `hit`,
 /// the rest in `base`. Without hits, one span.
-pub(super) fn highlight_spans(
-    text: &str,
+fn highlight_spans(
+    text: String,
     hits: Option<&[usize]>,
+    offset: usize,
     base: Style,
     hit: Style,
 ) -> Vec<Span<'static>> {
     let Some(hits) = hits.filter(|hits| !hits.is_empty()) else {
-        return vec![Span::styled(text.to_owned(), base)];
+        return vec![Span::styled(text, base)];
     };
     let mut spans = Vec::new();
     let mut run = String::new();
     let mut run_hit = false;
     for (pos, ch) in text.chars().enumerate() {
-        let is_hit = hits.binary_search(&pos).is_ok();
+        let is_hit = hits.binary_search_by_key(&pos, |p| p + offset).is_ok();
         if is_hit != run_hit && !run.is_empty() {
             spans.push(Span::styled(
                 std::mem::take(&mut run),
