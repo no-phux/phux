@@ -107,19 +107,6 @@ fn ready_frame(terminal_id: &ResourceId) -> FrameKind {
     }
 }
 
-fn history_page(terminal_id: &ResourceId, cursor: &'static [u8]) -> FrameKind {
-    FrameKind::HistoryPage {
-        terminal_id: terminal_id.clone(),
-        stream_id: stream(),
-        bootstrap_id: bootstrap(),
-        rows: 1,
-        page_seq: 1,
-        cursor: bytes::Bytes::from_static(cursor),
-        next_cursor: None,
-        payload: bytes::Bytes::from_static(b"malformed-history"),
-    }
-}
-
 fn meta_changed(scope: Scope, key: &str, value: Option<Vec<u8>>) -> FrameKind {
     FrameKind::MetadataChanged {
         scope,
@@ -308,7 +295,9 @@ impl H {
     /// Live output at the pane's next sequence.
     fn output(&mut self, id: &ResourceId, bytes: &[u8]) -> FrameOutcome {
         let seq = self.next_seq(id);
-        self.send(output(id, seq, bytes))
+        let outcome = self.send(output(id, seq, bytes));
+        assert!(!outcome.reflow_panes, "output skips the pre-frame layout");
+        outcome
     }
 
     /// A replacement bootstrap (BEGIN/CHUNK/READY) of `bytes` at `cols x
