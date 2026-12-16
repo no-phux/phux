@@ -284,14 +284,22 @@ pub fn document(
         .collect();
     // `terminals` stays the Terminal-kind inventory (the ids a Terminal-facet
     // verb accepts); every resource is the additive `resources` array.
-    let terminals = resource::terminals(snapshot)
-        .map(|pane| format_terminal_id(&pane.id))
-        .collect();
-    let resources = snapshot
-        .resources
-        .iter()
-        .map(|pane| ResourceJson {
-            id: format_terminal_id(&pane.id),
+    let mut keys = std::collections::HashMap::new();
+    for record in organization.into_iter().flat_map(|org| &org.resources) {
+        if let Some(id) = &record.live {
+            // Keep the first match, as OrgInventory::resource_by_live does.
+            keys.entry(id).or_insert(record.key);
+        }
+    }
+    let mut terminals = Vec::new();
+    let mut resources = Vec::with_capacity(snapshot.resources.len());
+    for pane in &snapshot.resources {
+        let id = format_terminal_id(&pane.id);
+        if resource::is_terminal(pane) {
+            terminals.push(id.clone());
+        }
+        resources.push(ResourceJson {
+            id,
             kind: resource::kind_name(pane.kind).to_owned(),
             name: pane.title.clone(),
             parent: pane.parent.as_ref().map(format_terminal_id),
@@ -299,13 +307,11 @@ pub fn document(
             exit: pane.exit.as_ref().map(resource_exit_json),
             producer: resource::producer_name(pane).map(str::to_owned),
             control: pane.control.map(|class| class.name().to_owned()),
-            key: organization
-                .and_then(|org| org.resource_by_live(&pane.id))
-                .map(|record| record.key.to_string()),
+            key: keys.get(&pane.id).map(ToString::to_string),
             unseen: None,
             process: None,
-        })
-        .collect();
+        });
+    }
     SessionListJson::new(entries)
         .with_terminals(terminals)
         .with_resources(resources)

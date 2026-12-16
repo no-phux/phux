@@ -231,8 +231,11 @@ fn json_rows_carry_full_record_keys() {
     let work = fixture.session("work", SessionLifetime::Persistent);
     let shell = fixture.shell(work);
     let live = fixture.live(&shell).expect("the shell executes");
+    fixture.shell(work);
     let snapshot = fixture.snapshot();
-    let inventory = fixture.inventory();
+    let mut inventory = fixture.inventory();
+    // A repeated live handle must not overwrite the first record's key.
+    inventory.resources[1].live = Some(live.clone());
     let doc = document(&snapshot, Some(&inventory), &Degradation::default());
     let session_key = doc.sessions[0].key.clone().expect("session key");
     assert_eq!(session_key, work.to_string());
@@ -248,6 +251,8 @@ fn json_rows_carry_full_record_keys() {
         .find(|row| row.id == format_terminal_id(&live))
         .expect("the shell's row");
     assert_eq!(row.key.as_deref(), Some(shell.to_string().as_str()));
+    assert_eq!(doc.resources[1].key, None);
+    assert_eq!(doc.terminals, [row.id.clone(), doc.resources[1].id.clone()]);
 
     let doc = document(&snapshot, None, &Degradation::default());
     assert_eq!(doc.sessions[0].key, None);
