@@ -11,13 +11,18 @@ use crate::ui::tokens::Paint;
 /// Pane actions as grouped lists: making, finding, naming, going
 /// elsewhere, and closing on its own at the end in the failure tone.
 pub(super) fn actions(desk: &Desk, p: &Look) -> El {
-    /// The Inbox, Computers and Settings group, which What's new ends.
+    /// The Inbox, Computers, Settings and Galaxy group, which What's new ends.
     const NEWS_GROUP: usize = 3;
     const GROUPS: [&[Shortcut]; 5] = [
         &[Shortcut::NewTerminal, Shortcut::NewSession],
         &[Shortcut::Find, Shortcut::SplitRight, Shortcut::SplitDown],
         &[Shortcut::RenameTab, Shortcut::RenameSession],
-        &[Shortcut::Inbox, Shortcut::Machines, Shortcut::Settings],
+        &[
+            Shortcut::Inbox,
+            Shortcut::Machines,
+            Shortcut::Settings,
+            Shortcut::Galaxy,
+        ],
         &[
             Shortcut::CloseTerminal,
             Shortcut::CloseTab,
