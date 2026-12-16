@@ -1,5 +1,6 @@
 //! Processing one queued input: attached, headless, and acknowledged batches.
 
+use phux_core::ids::ResourceId;
 use phux_protocol::ids::InputOperationId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
@@ -9,6 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::state::{ClientId, SharedState};
 use phux_terminal_api::TerminalInput;
 use phux_terminal_api::actor::{InputCredit, LaneAhead, TerminalHandle};
+use phux_terminal_api::input::InputPort;
 
 use super::{
     AcknowledgedReservation, CompletionTicket, CompletionWaiterHandle, LaneEncoderSet,
@@ -17,24 +19,26 @@ use super::{
     with_attached_input_destination, with_route_input_destination,
 };
 
+/// Only the input port needs to outlive the authority lock during encoding.
+fn input_port(pane: ResourceId, handle: &TerminalHandle) -> (ResourceId, InputPort) {
+    (pane, handle.ordered_input.clone())
+}
+
 /// Hand `bytes` to the destination the gate just re-resolved, unless its
 /// actor was replaced since `encoded_for` (the bytes belong to the old one).
 fn redeliver(
-    encoded_for: &TerminalHandle,
-    current: &crate::runtime::commands::terminal::InputDestination,
+    encoded_for: &InputPort,
+    pane: ResourceId,
+    current: &TerminalHandle,
     bytes: Option<phux_terminal_api::input::PreparedInput>,
-    _input: &TerminalInput,
     credit: Option<InputCredit>,
     lane_ahead: Option<LaneAhead>,
 ) -> Result<bool, CommandResult> {
-    if !encoded_for
-        .ordered_input
-        .same_generation(&current.handle.ordered_input)
-    {
+    if !encoded_for.same_generation(&current.ordered_input) {
         drop(lane_ahead);
         return Ok(false);
     }
-    handoff_encoded(current.pane, &current.handle, bytes, credit, lane_ahead)
+    handoff_encoded(pane, current, bytes, credit, lane_ahead)
 }
 
 #[allow(
@@ -43,7 +47,7 @@ fn redeliver(
 )]
 pub(super) fn process_attached(
     state: &SharedState,
-    encoders: &mut std::collections::HashMap<phux_core::ids::ResourceId, LaneEncoderSet>,
+    encoders: &mut std::collections::HashMap<ResourceId, LaneEncoderSet>,
     client_id: ClientId,
     terminal_id: &phux_protocol::ids::ResourceId,
     input: &TerminalInput,
@@ -56,29 +60,21 @@ pub(super) fn process_attached(
         TerminalInput::Focus(phux_protocol::input::focus::FocusEvent::Gained)
     );
     let live = is_live_terminal_input(input);
-    let Some(destination) = with_attached_input_destination(
+    let Some((pane, port)) =
+        with_attached_input_destination(state, client_id, terminal_id, frame_label, input_port)
+    else {
+        return false;
+    };
+    let bytes = encode_input(encoders, pane, &port, input);
+    // Re-gate and send under one state lock, so a lease change cannot slip
+    // between gate and delivery while encoding happens off-lock.
+    let delivered = with_attached_input_destination(
         state,
         client_id,
         terminal_id,
         frame_label,
-        std::convert::identity,
-    ) else {
-        return false;
-    };
-    let bytes = encode_input(encoders, destination.pane, &destination.handle, input);
-    // Re-gate and send under one state lock, so a lease change cannot slip
-    // between gate and delivery while encoding happens off-lock.
-    let delivered =
-        with_attached_input_destination(state, client_id, terminal_id, frame_label, |current| {
-            redeliver(
-                &destination.handle,
-                &current,
-                bytes,
-                input,
-                credit,
-                lane_ahead,
-            )
-        });
+        |pane, current| redeliver(&port, pane, current, bytes, credit, lane_ahead),
+    );
     let accepted = match delivered {
         Some(Ok(accepted)) => accepted,
         Some(Err(refusal)) => {
@@ -117,32 +113,25 @@ fn refuse_attached(state: &SharedState, client_id: ClientId, refusal: CommandRes
 
 pub(super) fn process_headless(
     state: &SharedState,
-    encoders: &mut std::collections::HashMap<phux_core::ids::ResourceId, LaneEncoderSet>,
+    encoders: &mut std::collections::HashMap<ResourceId, LaneEncoderSet>,
     client_id: ClientId,
     terminal_id: &phux_protocol::ids::ResourceId,
     event: InputEvent,
     credit: Option<InputCredit>,
     lane_ahead: Option<LaneAhead>,
 ) -> CommandResult {
-    let destination =
-        match with_route_input_destination(state, client_id, terminal_id, std::convert::identity) {
-            Ok(destination) => destination,
-            Err(result) => return result,
-        };
+    let (pane, port) = match with_route_input_destination(state, client_id, terminal_id, input_port)
+    {
+        Ok(destination) => destination,
+        Err(result) => return result,
+    };
     let input = match terminal_input_from_event(event) {
         Ok(input) => input,
         Err(result) => return result,
     };
-    let bytes = encode_input(encoders, destination.pane, &destination.handle, &input);
-    match with_route_input_destination(state, client_id, terminal_id, |current| {
-        redeliver(
-            &destination.handle,
-            &current,
-            bytes,
-            &input,
-            credit,
-            lane_ahead,
-        )
+    let bytes = encode_input(encoders, pane, &port, &input);
+    match with_route_input_destination(state, client_id, terminal_id, |pane, current| {
+        redeliver(&port, pane, current, bytes, credit, lane_ahead)
     }) {
         Ok(Ok(_)) => CommandResult::Ok,
         Ok(Err(result)) | Err(result) => result,
@@ -174,13 +163,13 @@ pub(super) fn acknowledged_not_written(message: &str) -> CommandResult {
 /// An acknowledged batch that passed every pre-handoff gate: authority, dedupe
 /// binding, paste safety, and encoding.
 struct PreparedBatch {
-    destination: crate::runtime::commands::terminal::InputDestination,
+    port: InputPort,
     input: phux_terminal_api::input::PreparedInput,
 }
 
 fn prepare_acknowledged_batch(
     state: &SharedState,
-    encoders: &mut std::collections::HashMap<phux_core::ids::ResourceId, LaneEncoderSet>,
+    encoders: &mut std::collections::HashMap<ResourceId, LaneEncoderSet>,
     client_id: ClientId,
     terminal_id: &phux_protocol::ids::ResourceId,
     events: Vec<InputEvent>,
@@ -193,19 +182,18 @@ fn prepare_acknowledged_batch(
     for event in events {
         inputs.push(terminal_input_from_event(event)?);
     }
-    let destination =
-        with_route_input_destination(state, client_id, terminal_id, std::convert::identity)?;
-    let encoder = match encoder_for(encoders, destination.pane, &destination.handle) {
+    let (pane, port) = with_route_input_destination(state, client_id, terminal_id, input_port)?;
+    let encoder = match encoder_for(encoders, pane, &port) {
         Ok(encoder) => encoder,
         Err(err) => {
-            tracing::warn!(error = %err, pane = ?destination.pane, "APPLY_INPUT encoder unavailable");
+            tracing::warn!(error = %err, ?pane, "APPLY_INPUT encoder unavailable");
             return Err(invalid_command("APPLY_INPUT encoder unavailable"));
         }
     };
     let input = encoder
         .prepare_batch(&inputs, MAX_APPLY_INPUT_COMMAND_BODY)
         .map_err(batch_encode_error)?;
-    Ok(PreparedBatch { destination, input })
+    Ok(PreparedBatch { port, input })
 }
 
 fn batch_encode_error(error: phux_terminal_api::input::InputError) -> CommandResult {
@@ -233,7 +221,7 @@ fn batch_encode_error(error: phux_terminal_api::input::InputError) -> CommandRes
 )]
 pub(super) fn process_apply_input(
     state: &SharedState,
-    encoders: &mut std::collections::HashMap<phux_core::ids::ResourceId, LaneEncoderSet>,
+    encoders: &mut std::collections::HashMap<ResourceId, LaneEncoderSet>,
     cache: &SharedOperationCache,
     waiter: &CompletionWaiterHandle,
     ticket: CompletionTicket,
@@ -276,20 +264,15 @@ pub(super) fn process_apply_input(
     // The waiter now owns the answer. Abandon the ticket *before* dropping a
     // live request: its unfired sink reports `Failed` on drop, and the first
     // message wins.
-    let handoff = with_route_input_destination(state, client_id, terminal_id, |current| {
-        if !prepared
-            .destination
-            .handle
-            .ordered_input
-            .same_generation(&current.handle.ordered_input)
-        {
+    let handoff = with_route_input_destination(state, client_id, terminal_id, |_, current| {
+        if !prepared.port.same_generation(&current.ordered_input) {
             // The actor was replaced since admission; nothing was sent.
             return Err(acknowledged_not_written(
                 "pane actor changed before APPLY_INPUT handoff",
             ));
         }
         // No credit, no room: refused before handoff, so retryable.
-        let Some(credit) = credit::credit_for(&current.handle, None) else {
+        let Some(credit) = credit::credit_for(current, None) else {
             return Err(acknowledged_resource_exhausted(
                 "pane actor input mailbox is full",
             ));
@@ -297,7 +280,7 @@ pub(super) fn process_apply_input(
         let mut request = prepared.input.into_request();
         request.completion = Some(waiter.sink(ticket));
         let request = request.with_credit(credit).with_lane_ahead(lane_ahead);
-        match current.handle.ordered_input.submit(request) {
+        match current.ordered_input.submit(request) {
             Ok(()) => Ok(()),
             Err(mpsc::error::TrySendError::Full(request)) => {
                 let refusal = acknowledged_resource_exhausted("pane actor input mailbox is full");

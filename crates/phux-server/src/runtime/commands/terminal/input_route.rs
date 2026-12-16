@@ -10,22 +10,13 @@ use crate::resource::ResourceHandle;
 use crate::runtime::commands::{terminal_not_found, wrong_resource_kind};
 use crate::state::{ClientId, Resolved, SharedState};
 
-/// A resolved, lease-checked local input destination.
-#[derive(Debug)]
-pub(crate) struct InputDestination {
-    pub(crate) pane: phux_core::ids::ResourceId,
-    /// The Terminal facet: input atoms only ever go to a Terminal, so the
-    /// resolver settles the kind before `action` runs.
-    pub(crate) handle: TerminalHandle,
-}
-
 /// Resolve and lease-gate a local headless destination, then run `action`
 /// while the authority lock remains held.
 pub(crate) fn with_route_input_destination<R>(
     state: &SharedState,
     client_id: ClientId,
     terminal_id: &phux_protocol::ids::ResourceId,
-    action: impl FnOnce(InputDestination) -> R,
+    action: impl FnOnce(phux_core::ids::ResourceId, &TerminalHandle) -> R,
 ) -> Result<R, CommandResult> {
     state.with(|s| {
         // Revocation: nothing queued before a revocation lands.
@@ -69,12 +60,8 @@ pub(crate) fn with_route_input_destination<R>(
                 "input lease held by another client",
             ));
         }
-        let handle = local
-            .handle
-            .terminal()
-            .map_err(wrong_resource_kind)?
-            .clone();
-        Ok(action(InputDestination { pane, handle }))
+        let handle = local.handle.terminal().map_err(wrong_resource_kind)?;
+        Ok(action(pane, handle))
     })
 }
 
@@ -111,8 +98,8 @@ pub(crate) fn handle_route_input(
         Ok(input) => input,
         Err(result) => return result,
     };
-    let send = match with_route_input_destination(state, client_id, terminal_id, |destination| {
-        destination.handle.input.try_send(input)
+    let send = match with_route_input_destination(state, client_id, terminal_id, |_, handle| {
+        handle.input.try_send(input)
     }) {
         Ok(send) => send,
         Err(result) => return result,

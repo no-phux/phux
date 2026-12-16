@@ -27,29 +27,29 @@ pub(super) fn prune_closed_encoders(
 pub(super) fn encoder_for<'a>(
     encoders: &'a mut std::collections::HashMap<phux_core::ids::ResourceId, LaneEncoderSet>,
     pane: phux_core::ids::ResourceId,
-    handle: &TerminalHandle,
+    port: &InputPort,
 ) -> Result<&'a mut LaneEncoderSet, InputError> {
     if encoders
         .get(&pane)
-        .is_some_and(|encoder| !encoder.port.same_generation(&handle.ordered_input))
+        .is_some_and(|encoder| !encoder.port.same_generation(port))
     {
         encoders.remove(&pane);
     }
     match encoders.entry(pane) {
         std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
         std::collections::hash_map::Entry::Vacant(entry) => Ok(entry.insert(LaneEncoderSet {
-            port: handle.ordered_input.clone(),
-            encoder: handle.ordered_input.encoder()?,
+            port: port.clone(),
+            encoder: port.encoder()?,
         })),
     }
 }
 pub(super) fn encode_input(
     encoders: &mut std::collections::HashMap<phux_core::ids::ResourceId, LaneEncoderSet>,
     pane: phux_core::ids::ResourceId,
-    handle: &TerminalHandle,
+    port: &InputPort,
     input: &TerminalInput,
 ) -> Option<PreparedInput> {
-    match encoder_for(encoders, pane, handle).and_then(|encoder| encoder.encoder.prepare(input)) {
+    match encoder_for(encoders, pane, port).and_then(|encoder| encoder.encoder.prepare(input)) {
         Ok(prepared) => prepared,
         Err(err) => {
             tracing::warn!(error = %err, ?pane, "input lane encode failed; dropping event");
