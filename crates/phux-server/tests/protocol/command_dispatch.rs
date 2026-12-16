@@ -22,8 +22,8 @@ use tokio::time::timeout;
 
 use phux_server_testkit::{
     Spawn, SpawnedServer, WIRE_RECV_TIMEOUT, assert_command_error, attach_by_name, command,
-    recv_typed, recv_until, recv_until_deadline, recv_until_detached, run_local, send_frame,
-    server_state as snapshot, spawn_resource, spawn_server_connected, try_recv_typed,
+    read_metadata, recv_typed, recv_until, recv_until_deadline, recv_until_detached, run_local,
+    send_frame, server_state as snapshot, spawn_resource, spawn_server_connected, try_recv_typed,
     wait_for_server_screen_text,
 };
 
@@ -63,27 +63,6 @@ async fn screen(stream: &mut UnixStream, request_id: u32, get: Command) -> Scree
     }
 }
 
-async fn get_metadata(
-    stream: &mut UnixStream,
-    request_id: u32,
-    scope: Scope,
-    key: &str,
-) -> Option<Vec<u8>> {
-    send_frame(
-        stream,
-        &phux_server_testkit::get_metadata(request_id, scope, key),
-    )
-    .await;
-    recv_until(stream, |_, frame| match frame {
-        FrameKind::MetadataValue {
-            request_id: got,
-            value,
-        } if got == request_id => Some(value),
-        _ => None,
-    })
-    .await
-}
-
 async fn set_global(stream: &mut UnixStream, request_id: u32, key: &str, value: Vec<u8>) {
     send_frame(
         stream,
@@ -105,7 +84,7 @@ async fn create_session(
         serde_json::to_vec(&request).unwrap(),
     )
     .await;
-    let bytes = get_metadata(
+    let bytes = read_metadata(
         stream,
         request_id + 1,
         Scope::Global,

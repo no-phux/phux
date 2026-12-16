@@ -18,8 +18,8 @@ use phux_server::LaunchCommand as CommandBuilder;
 use phux_server::state::RetainPolicy;
 use phux_server_testkit::{
     SOCKET_CONNECT_DEADLINE, ServerHandles, WIRE_RECV_TIMEOUT, attach_focused, command,
-    join_after_shutdown, recv_until, run_local, seed_pty, send_frame, spawn_server_with,
-    wait_for_socket,
+    join_after_shutdown, read_metadata, recv_until, run_local, seed_pty, send_frame,
+    spawn_server_with, wait_for_socket,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -155,25 +155,10 @@ impl Pane {
 
     async fn get(&mut self, key: &str) -> Option<Value> {
         let request_id = self.next_request();
-        send_frame(
-            &mut self.stream,
-            &phux_server_testkit::get_metadata(
-                request_id,
-                Scope::Resource(self.terminal.clone()),
-                key,
-            ),
-        )
-        .await;
-        recv_until(&mut self.stream, |_, frame| match frame {
-            FrameKind::MetadataValue {
-                request_id: got,
-                value,
-            } if got == request_id => {
-                Some(value.map(|bytes| serde_json::from_slice(&bytes).unwrap()))
-            }
-            _ => None,
-        })
-        .await
+        let scope = Scope::Resource(self.terminal.clone());
+        read_metadata(&mut self.stream, request_id, scope, key)
+            .await
+            .map(|bytes| serde_json::from_slice(&bytes).unwrap())
     }
 
     async fn wait_value(
@@ -255,21 +240,11 @@ impl Pane {
     async fn watcher(&self, key: &str) -> UnixStream {
         let socket: PathBuf = self.tmp.path().join("phux.sock");
         let mut stream = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        send_frame(
-            &mut stream,
-            &phux_server_testkit::subscribe_metadata(Scope::Resource(self.terminal.clone()), key),
-        )
-        .await;
+        let scope = Scope::Resource(self.terminal.clone());
+        let subscribe = phux_server_testkit::subscribe_metadata(scope.clone(), key);
+        send_frame(&mut stream, &subscribe).await;
         // Same-connection GET proves subscription installation before release.
-        send_frame(
-            &mut stream,
-            &phux_server_testkit::get_metadata(1, Scope::Resource(self.terminal.clone()), key),
-        )
-        .await;
-        recv_until(&mut stream, |_, frame| {
-            matches!(frame, FrameKind::MetadataValue { request_id: 1, .. }).then_some(())
-        })
-        .await;
+        let _ = read_metadata(&mut stream, 1, scope, key).await;
         stream
     }
 

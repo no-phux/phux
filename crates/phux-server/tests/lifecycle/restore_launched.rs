@@ -12,15 +12,13 @@ use std::time::{Duration, Instant};
 
 use phux_core::{Actor, ExitPolicy, LaunchSpec, ResourceKey, SessionLifetime, TerminalLaunch};
 use phux_protocol::ids::{OperationId, Revision};
-use phux_protocol::wire::frame::{
-    Command as WireCommand, CommandResult, FrameKind, RESTORE_PLAN_KEY, Scope,
-};
+use phux_protocol::wire::frame::{Command as WireCommand, CommandResult, RESTORE_PLAN_KEY, Scope};
 use phux_server::OrgStoreLocation;
 use phux_server::org_store::{OrgStore, SqliteOrgStore};
 use phux_server::state::{ServerState, TerminalTarget, fresh_org, now_stamp};
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, join_after_shutdown, recv_until, run_local, send_frame,
-    spawn_server_with, wait_for_socket,
+    SOCKET_CONNECT_DEADLINE, join_after_shutdown, read_metadata, run_local, spawn_server_with,
+    wait_for_socket,
 };
 
 const CHILD: &str = "PHUX_TEST_RESTORE_LAUNCHED_CHILD";
@@ -194,23 +192,7 @@ fn restore(root: &Path, native_id: Option<&str>) -> (serde_json::Value, String) 
             cfg.seed_with_pty = true;
         });
         let mut client = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        send_frame(
-            &mut client,
-            &FrameKind::GetMetadata {
-                request_id: 1,
-                scope: Scope::Global,
-                key: RESTORE_PLAN_KEY.to_owned(),
-            },
-        )
-        .await;
-        let value = recv_until(&mut client, |_, frame| match frame {
-            FrameKind::MetadataValue {
-                request_id: 1,
-                value,
-            } => Some(value),
-            _ => None,
-        })
-        .await;
+        let value = read_metadata(&mut client, 1, Scope::Global, RESTORE_PLAN_KEY).await;
         if let Some(value) = value {
             let mut all: serde_json::Value = serde_json::from_slice(&value).unwrap();
             plan = all[key.to_string()].take();

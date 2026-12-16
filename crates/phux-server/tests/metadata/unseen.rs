@@ -5,15 +5,12 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{FrameKind, RESOURCE_IN_VIEW_KEY, RESOURCE_UNSEEN_KEY, Scope};
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{recv_until, run_local, send_frame};
+use phux_server_testkit::{recv_until, run_local, send_frame, set_metadata, subscribe_metadata};
 
 use crate::common::{attach_pane, connect_as, full_caps, gated_server, subscribe_all};
 
 async fn watch(stream: &mut UnixStream, pane: &ResourceId) {
-    let subscribe = FrameKind::SubscribeMetadata {
-        scope: Scope::Resource(pane.clone()),
-        key: RESOURCE_UNSEEN_KEY.to_owned(),
-    };
+    let subscribe = subscribe_metadata(Scope::Resource(pane.clone()), RESOURCE_UNSEEN_KEY);
     send_frame(stream, &subscribe).await;
     subscribe_all(stream, 1).await;
 }
@@ -44,12 +41,12 @@ fn one_client_looking_clears_the_mark_for_both() {
         told(&mut desk, b"bell").await;
         told(&mut phone, b"bell").await;
 
-        let look = FrameKind::SetMetadata {
-            request_id: 2,
-            scope: Scope::Resource(pane.clone()),
-            key: RESOURCE_IN_VIEW_KEY.to_owned(),
-            value: b"true".to_vec(),
-        };
+        let look = set_metadata(
+            2,
+            Scope::Resource(pane),
+            RESOURCE_IN_VIEW_KEY,
+            b"true".to_vec(),
+        );
         send_frame(&mut phone, &look).await;
         told(&mut desk, b"seen").await;
         told(&mut phone, b"seen").await;

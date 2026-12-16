@@ -42,15 +42,8 @@ async fn ring_reload(hub: &mut UnixStream, request_id: u32, nonce: &str) {
         ),
     )
     .await;
-    send_frame(
-        hub,
-        &FrameKind::GetMetadata {
-            request_id: request_id + 1,
-            scope: Scope::Global,
-            key: CONFIG_RELOAD_KEY.to_owned(),
-        },
-    )
-    .await;
+    let get = phux_server_testkit::get_metadata(request_id + 1, Scope::Global, CONFIG_RELOAD_KEY);
+    send_frame(hub, &get).await;
     let deadline = tokio::time::Instant::now() + STEP_DEADLINE;
     recv_until_deadline(hub, deadline, |_, frame| match frame {
         FrameKind::MetadataValue {
