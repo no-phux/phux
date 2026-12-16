@@ -112,10 +112,6 @@ Start here:\n  \
 Run `phux --help` for the main commands, `phux help all` for every command,\n\
 or `phux <command> --help` for details.\n";
 
-pub(crate) fn short_help_requested() -> bool {
-    short_help_requested_in(std::env::args_os().skip(1))
-}
-
 pub(crate) fn short_help_requested_in<I, S>(args: I) -> bool
 where
     I: IntoIterator<Item = S>,

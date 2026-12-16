@@ -21,7 +21,7 @@ use dispatch::dispatch;
 #[cfg(test)]
 pub(crate) use help::help_topic;
 pub(crate) use help::render_help_page;
-use help::{SHORT_HELP, help_request, rewrite_help_verb, short_help_requested};
+use help::{SHORT_HELP, help_request, rewrite_help_verb, short_help_requested_in};
 use parse_error::{report_parse_error, workload_argv_carries_key_material};
 use refusals::{emit_usage_error, usage_refusal};
 
@@ -208,7 +208,7 @@ fn preparse_endpoint(args: &[std::ffi::OsString]) -> Option<ExitCode> {
         return Some(capabilities::run());
     }
 
-    if short_help_requested() {
+    if short_help_requested_in(args) {
         output::bytes(SHORT_HELP.as_bytes());
         return Some(ExitCode::SUCCESS);
     }
