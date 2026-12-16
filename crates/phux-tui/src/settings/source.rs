@@ -1,20 +1,14 @@
-//! Resolve each config layer once, before snapshotting the plugin catalog.
-use phux_config::{Config, ConfigError};
-use std::path::Path;
-
-pub(super) fn load(path: &Path) -> Result<Config, ConfigError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(ConfigError::Io(error)),
-    };
-    phux_config::parse_with_defaults(&text, path)
-}
+//! Resolve layers and enabled built-ins exactly as `phux plugin list` does.
+pub(super) use phux_config::loader::load_from as load;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use phux_config::keybind::{Feed, parse_chord};
+    use std::path::Path;
+
+    const CONFIG: &str = "extends=['layer.toml']\n[[plugins]]\nmanifest='phux-plugin.toml'\n";
+
     fn files(root: &Path) -> std::path::PathBuf {
         std::fs::write(root.join("phux-plugin.toml"), "id='test.fold'\nname='Fold'\nversion='0.1.0'\nmin_phux_version='0.0.2'\n[[actions]]\nid='run'\ntitle='Run'\ncommand=['true']\nkeys='g r'\nshortcut='ctrl+alt+9'\n").unwrap();
         let path = root.join("config.toml");
@@ -23,18 +17,14 @@ mod tests {
             "[keybindings.global]\n'M-C-9'='none'\n[keybindings.prefix-table]\n'g r'='none'\n",
         )
         .unwrap();
-        std::fs::write(
-            &path,
-            "extends=['layer.toml']\n[[plugins]]\nmanifest='phux-plugin.toml'\n",
-        )
-        .unwrap();
+        std::fs::write(&path, CONFIG).unwrap();
         path
     }
     #[test]
     fn portable_native_fold_matches_shared_loader_and_keeps_alias_unbindings_without_rereads() {
         let temp = tempfile::tempdir().unwrap();
         let path = files(temp.path());
-        let expected = phux_config::loader::load_from(&path).unwrap();
+        let expected = phux_config::parse_with_defaults(CONFIG, &path).unwrap();
         let source = load(&path).unwrap();
         assert_eq!(source.keybindings, expected.keybindings);
         let catalog = crate::attach::plugin_catalog::snapshot(&source, &path);
@@ -69,12 +59,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = files(temp.path());
         let config = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(
-            &path,
-            format!("{config}\n[keybindings.global]\n'C-M-9'='next-pane'\n"),
-        )
-        .unwrap();
-        let expected = phux_config::loader::load_from(&path).unwrap();
+        let config = format!("{config}\n[keybindings.global]\n'C-M-9'='next-pane'\n");
+        std::fs::write(&path, &config).unwrap();
+        let expected = phux_config::parse_with_defaults(&config, &path).unwrap();
         assert_eq!(load(&path).unwrap().keybindings, expected.keybindings);
         let mut settings = super::super::TuiSettings::load_strict(&path).unwrap();
         let Feed::Resolved(action) = settings.resolver.feed(parse_chord("C-M-9").unwrap()) else {
