@@ -117,14 +117,11 @@ fn detect() -> Option<String> {
 /// whatever name the network hands it, and its state would move with it.
 #[cfg(target_os = "macos")]
 fn detect() -> Option<String> {
-    let out = std::process::Command::new("/usr/sbin/sysctl")
-        .args(["-n", "kern.uuid"])
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    let uuid = String::from_utf8(out.stdout).ok()?;
-    let uuid = uuid.trim();
-    (out.status.success() && !uuid.is_empty()).then(|| segment(uuid))
+    use sysctl::{Ctl, Sysctl as _};
+
+    let value = Ctl::new("kern.uuid").ok()?.value().ok()?;
+    let uuid = value.as_string()?.trim();
+    (!uuid.is_empty()).then(|| segment(uuid))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
