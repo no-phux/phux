@@ -62,6 +62,8 @@ pub struct Phone {
     pub travel: [f32; 2],
     pub picker: bool,
     pub page: Option<navigation::Page>,
+    /// A page visit or search edit can change intent without changing panes.
+    pub(super) navigation_choice: u64,
     pub(crate) switcher: Option<switcher::Switcher>,
     /// Each session's last picture, kept while the switcher is closed.
     pub(crate) previews: previews::Previews,
@@ -126,6 +128,7 @@ impl Default for Phone {
             travel: [0.0; 2],
             picker: false,
             page: None,
+            navigation_choice: 0,
             switcher: None,
             previews: previews::Previews::default(),
             query: rune::TextEdit::new(""),

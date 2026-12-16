@@ -304,10 +304,8 @@ fn the_desktop_palette_starts_and_opens_the_exact_launched_session() {
     assert!(!text_input(&drain(&rt)), "the launch types nowhere");
 }
 
-#[test]
-fn the_phone_new_button_is_a_touch_target_and_opens_the_launch() {
-    let replica = server();
-    let (replica, mut rt) = phone(replica, None);
+fn start_from_sessions() -> (Replica, Runtime<Desk>, u32) {
+    let (replica, mut rt) = phone(server(), None);
     graph(&replica, "/work/opencode", &[]);
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
@@ -322,19 +320,13 @@ fn the_phone_new_button_is_a_touch_target_and_opens_the_launch() {
     let at = rt.find("opencode-new-session").expect("the button");
     rt.pointer_down(at.0, at.1);
     rt.pointer_up(at.0, at.1);
-    settle(&mut rt);
-    let (request, native) = native_request(&rt);
-    assert!(matches!(
-        native,
-        phux_protocol::native_agent::NativeRequest::ListIntegrations {}
-    ));
-    reply(&rt, request, catalog(true));
-    settle(&mut rt);
-    let (request, native) = native_request(&rt);
-    assert!(matches!(
-        native,
-        phux_protocol::native_agent::NativeRequest::LaunchIntegration { .. }
-    ));
+    let request = expect_launch(&mut rt, "/work/opencode", true);
+    (replica, rt, request)
+}
+
+#[test]
+fn the_phone_new_button_is_a_touch_target_and_opens_the_launch() {
+    let (replica, mut rt, request) = start_from_sessions();
     answer_launch(&mut rt, request);
     graph(&replica, "/work/opencode", &[arrived_agent()]);
     settle(&mut rt);

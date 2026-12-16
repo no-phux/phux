@@ -80,6 +80,48 @@ fn a_stale_client_is_retired_without_borrowing_the_successor() {
 }
 
 #[test]
+fn leaving_sessions_during_launch_preserves_the_phone_destination() {
+    use crate::desk::phone::navigation::Page;
+    for page in [None, Some(Page::Actions), Some(Page::Sessions)] {
+        let (replica, mut rt, request) = start_from_sessions();
+        rt.update(|d, _| d.close_phone_navigation());
+        rt.update(|d, _| match page {
+            Some(Page::Sessions) => d.open_phone_sessions(),
+            Some(Page::Actions) => d.open_phone_actions(),
+            _ => {}
+        });
+        assert_eq!(rt.state.phone_page(), page);
+        answer_launch(&mut rt, request);
+        graph(&replica, "/work/opencode", &[arrived_agent()]);
+        settle(&mut rt);
+
+        assert_eq!(rt.state.phone_page(), page);
+        assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+        assert_eq!(
+            status(&rt),
+            Some("OpenCode started. Open it from Sessions.")
+        );
+    }
+}
+
+#[test]
+fn searching_during_launch_keeps_the_filter_and_keyboard() {
+    let (replica, mut rt, request) = start_from_sessions();
+    let (x, y) = rt.find("phone-session-query").expect("Sessions search");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    rt.update(|d, tx| d.soft(&crate::desk::phone::Soft::Char('g'), tx));
+    answer_launch(&mut rt, request);
+    graph(&replica, "/work/opencode", &[arrived_agent()]);
+    settle(&mut rt);
+    let query = &rt.state.phone.as_ref().expect("phone").query;
+    assert!(rt.state.phone_sessions_open() && query.focused);
+    assert_eq!(query.text, "g");
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+}
+
+#[test]
 fn navigating_midflight_reports_started_without_stealing_the_view() {
     let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);

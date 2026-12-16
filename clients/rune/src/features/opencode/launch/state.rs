@@ -21,7 +21,7 @@ pub(crate) struct Launch {
     pub(super) deadline: Option<Instant>,
     /// The view choice whose missing target left a preflight status, so
     /// moving to a valid target clears it.
-    pub(super) preflight: Option<u64>,
+    pub(super) preflight: Option<(u64, u64)>,
 }
 
 /// The exact request one step was sent as: a stale answer for any other
@@ -38,7 +38,7 @@ pub(super) struct Fence {
     pub(super) server: Option<Vec<u8>>,
     pub(super) machine: (u64, Option<String>),
     /// The person's choice when they asked: auto-open only if they stayed.
-    pub(super) choice: u64,
+    pub(super) choice: (u64, u64),
 }
 
 #[derive(Debug)]
@@ -66,7 +66,7 @@ pub(super) struct LaunchTarget {
 }
 
 impl Fence {
-    pub(super) fn new(desk: &Desk, client: &Arc<Client>, request_id: u32, choice: u64) -> Self {
+    pub(super) fn new(desk: &Desk, client: &Arc<Client>, request_id: u32) -> Self {
         Self {
             client: Arc::downgrade(client),
             request_id,
@@ -74,7 +74,7 @@ impl Fence {
             epoch: desk.connection_epoch(),
             server: desk.live_server_identity(),
             machine: (desk.machine_generation(), desk.machines.current.clone()),
-            choice,
+            choice: desk.view_choice(),
         }
     }
 
