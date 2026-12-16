@@ -185,8 +185,8 @@ mod tests {
         let cwd = Some("/Users/me/src/phux");
         let label = |title, fg| pane_label(None, Some(title), fg, cwd);
         assert_eq!(
-            label("✳ Phux UI polish vs Rex", Some("claude")).as_deref(),
-            Some("Phux UI polish vs Rex")
+            label("✳ Phux UI polish pass", Some("claude")).as_deref(),
+            Some("Phux UI polish pass")
         );
         assert_eq!(
             label("⠂ Fix the login bug", Some("claude")).as_deref(),

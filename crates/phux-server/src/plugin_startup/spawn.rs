@@ -41,8 +41,8 @@ const SCRUB_ENV: &[&str] = &[
     "PHUX_FOCUS",
 ];
 
-/// Rex's nested-terminal resume token. A server started inside a Rex pane
-/// must not hand it to a sidecar (OSC 7577).
+/// An outer terminal's nested-terminal resume token. A server started inside
+/// another terminal's pane must not hand it to a sidecar (OSC 7577).
 const OSC7577_TOKEN: &str = "OSC7577_TOKEN";
 
 /// A live sidecar. Drop is the last resort: `SIGKILL` the group only when
