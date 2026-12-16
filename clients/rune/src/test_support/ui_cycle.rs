@@ -30,7 +30,7 @@ fn window(phone: bool) -> Runtime<Desk> {
 }
 
 /// Tree order, not a set: a move, duplicate or disappearing row matters.
-fn keys(rt: &Runtime<Desk>, prefix: &str) -> Vec<String> {
+pub(crate) fn keys(rt: &Runtime<Desk>, prefix: &str) -> Vec<String> {
     rt.elements()
         .into_iter()
         .filter(|e| !e.exiting)

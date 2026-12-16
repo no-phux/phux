@@ -57,15 +57,17 @@ ui-test: worktree-claim
         desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
         ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
         ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
+        ui::tile::tests::declared_tools_and_resource_kinds_have_honest_fallbacks
+        test_support::review::matrix_tests::each_matrix_keeps_its_size_and_exporter
     )
-    expected=32
+    expected=34
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=35
+        expected=37
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

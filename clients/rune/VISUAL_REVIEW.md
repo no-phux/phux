@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 35 exact cases on macOS and Linux (32 elsewhere)
+library tests once and runs 37 exact cases on macOS and Linux (34 elsewhere)
 on two threads. A renamed, ignored or missing case fails the recipe.
 For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
@@ -25,6 +25,10 @@ The phone switcher keeps its preview across reconnects, offers Sessions
 when the selected session disappears, and stops waiting after a failed read
 or when there are no panes. The composer keeps a newer draft when an older
 send completes.
+
+The identity sheet checks glyph order and stack depth in light and dark
+mode. The inventory test checks family counts, geometry and exporter
+routing without painting the review frames.
 
 The fixtures drive `Desk` and the app view against in-memory clients.
 `src/test_support/ui_cycle.rs` replays session holds and server changes,

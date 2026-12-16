@@ -275,29 +275,33 @@ pub(in crate::ui) fn state_badge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desk::Desk;
+    use crate::test_support::{drive::settle, runtime, ui_cycle::keys, window};
 
     #[test]
     fn declared_tools_and_resource_kinds_have_honest_fallbacks() {
-        for (kind, name) in [
-            (ResourceKind::Terminal, "phux-prompt"),
-            (ResourceKind::Document, "phux-document"),
-            (ResourceKind::AccessibilityTree, "phux-tree"),
-            (ResourceKind::PixelSurface, "phux-window"),
-            (ResourceKind::Unknown { tag: 90 }, "phux-resource"),
-        ] {
-            assert_eq!(icon(&Identity::kind(kind)).name, name);
-        }
-        for (tool, name) in [
-            ("claude", "phux-identity-claude"),
-            ("codex", "phux-identity-codex"),
-            ("opencode", "phux-identity-opencode"),
-            ("future-tool", "phux-resource"),
-        ] {
-            let mut identity = Identity::kind(ResourceKind::Terminal);
-            identity.tool = Some(tool.to_owned());
-            assert_eq!(icon(&identity).name, name);
+        for dark in [true, false] {
+            let rt = sheet(dark);
+            assert_eq!(
+                keys(&rt, ""),
+                [
+                    "identity-layer-2",
+                    "identity-layer-1",
+                    "phux-identity-claude",
+                    "identity-layer-1",
+                    "phux-identity-codex",
+                    "phux-identity-opencode",
+                    "phux-prompt",
+                    "phux-tree",
+                    "phux-window",
+                    "phux-document",
+                    "phux-resource",
+                ]
+            );
         }
         let mut future = Identity::kind(ResourceKind::Terminal);
+        future.tool = Some("future-tool".to_owned());
+        assert_eq!(icon(&future).name, "phux-resource");
         future.tool = Some("-future-tool".to_owned());
         assert_eq!(monogram(&future).as_deref(), Some("F"));
         future.tool = Some("claude".to_owned());
@@ -309,7 +313,16 @@ mod tests {
         assert_eq!(icon(&unnamed_kind).name, "phux-resource");
     }
 
-    fn identity_sheet(desk: &crate::desk::Desk, _: &mut rune::Cx<crate::desk::Desk>) -> El {
+    fn sheet(dark: bool) -> rune::Runtime<Desk> {
+        let mut desk = window();
+        desk.sidebar_open = dark;
+        let env = rune::Env::new(dark, 2.0);
+        let mut rt = runtime(desk, identity_sheet, (320.0, 260.0), env);
+        settle(&mut rt);
+        rt
+    }
+
+    fn identity_sheet(desk: &Desk, _: &mut rune::Cx<Desk>) -> El {
         let t = super::super::tokens_for(desk.sidebar_open, None);
         let ground = t.roles.layer.sidebar.paint();
         let mut rows = rune::col()
@@ -354,15 +367,7 @@ mod tests {
     fn native_identity_visual_review_frames() {
         let gpu = crate::test_support::gpu();
         for dark in [true, false] {
-            let mut desk = crate::test_support::window();
-            desk.sidebar_open = dark;
-            let mut rt = crate::test_support::runtime(
-                desk,
-                identity_sheet,
-                (320.0, 260.0),
-                rune::Env::new(dark, 2.0),
-            );
-            crate::test_support::drive::settle(&mut rt);
+            let mut rt = sheet(dark);
             assert!(rt.find("phux-identity-claude").is_some());
             assert!(rt.find("phux-identity-codex").is_some());
             assert!(rt.find("phux-identity-opencode").is_some());
