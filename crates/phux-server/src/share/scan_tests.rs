@@ -4,28 +4,23 @@ use sha2::Digest;
 
 use crate::share::test_fix::{ls, write};
 
-fn temp(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "phux-share-scan-{label}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos())
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+fn notes() -> (tempfile::TempDir, PathBuf) {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap().join("notes");
+    std::fs::create_dir_all(&root).unwrap();
+    (scratch, root)
+}
+
+fn open_notes(root: &Path) -> ShareStore {
+    ShareStore::open(root, &root.with_extension("db")).unwrap()
 }
 
 #[test]
 fn an_external_edit_is_journaled_and_reserved_names_are_not() {
     let _guard = scan_lock();
-    let dir = temp("external");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let database = dir.join("notes.db");
-    let mut store = ShareStore::open(&root, &database).unwrap();
-    let wrote = store.perform(write("note", b"old"));
-    assert!(matches!(wrote, ShareAnswer::Write { staged: false, .. }));
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
+    publish(&mut store, "note", b"old");
     std::fs::write(root.join("note"), b"newer").unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git").join("config"), b"secret").unwrap();
@@ -35,9 +30,7 @@ fn an_external_edit_is_journaled_and_reserved_names_are_not() {
     std::fs::write(root.join("sub/.PHUX-SHARE"), b"secret").unwrap();
     std::os::unix::fs::symlink("/etc/passwd", root.join("link")).unwrap();
     store.scan().unwrap();
-    let ShareAnswer::Changes { changes, .. } = store.poll_changes(0, 100).unwrap() else {
-        panic!("cursor");
-    };
+    let changes = rows(&mut store);
     let external: Vec<_> = changes
         .iter()
         .filter(|change| change.op == ShareChangeOp::External)
@@ -50,44 +43,34 @@ fn an_external_edit_is_journaled_and_reserved_names_are_not() {
             && !change.path.to_ascii_lowercase().contains(".phux-share")
             && !change.path.to_ascii_lowercase().contains(".git")
     }));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_file_created_outside_after_the_first_pass_is_external() {
     let _guard = scan_lock();
-    let dir = temp("appear");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     std::fs::write(root.join("already"), b"there").unwrap();
     store.scan().unwrap();
-    let ShareAnswer::Changes { changes, .. } = store.poll_changes(0, 100).unwrap() else {
-        panic!("cursor");
-    };
+    let changes = rows(&mut store);
     assert!(
         changes.is_empty(),
         "the first pass only records what was already there"
     );
     std::fs::write(root.join("later"), b"appeared").unwrap();
     store.scan().unwrap();
-    let ShareAnswer::Changes { changes, .. } = store.poll_changes(0, 100).unwrap() else {
-        panic!("cursor");
-    };
+    let changes = rows(&mut store);
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].op, ShareChangeOp::External);
     assert_eq!(changes[0].path, "later");
     assert!(changes[0].actor_credential.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_same_second_edit_is_seen_by_its_nanoseconds() {
     let _guard = scan_lock();
-    let dir = temp("nsec");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     publish(&mut store, "note", b"aaaa");
     let path = root.join("note");
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
@@ -103,35 +86,25 @@ fn a_same_second_edit_is_seen_by_its_nanoseconds() {
         .unwrap();
     drop(file);
     store.scan().unwrap();
-    let external: Vec<_> = rows(&mut store)
-        .into_iter()
-        .filter(|change| change.op == ShareChangeOp::External)
-        .collect();
+    let external = external_rows(&mut store);
     assert_eq!(external.len(), 1, "{external:?}");
     assert_eq!(external[0].path, "note");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn one_pass_wakes_once_for_the_batch() {
     let _guard = scan_lock();
-    let dir = temp("batch");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     store.scan().unwrap();
     std::fs::write(root.join("one"), b"a").unwrap();
     std::fs::write(root.join("two"), b"b").unwrap();
     let before = journal::pokes_for(store.key());
     store.scan().unwrap();
     let woke = journal::pokes_for(store.key()) - before;
-    let external: Vec<_> = rows(&mut store)
-        .into_iter()
-        .filter(|change| change.op == ShareChangeOp::External)
-        .collect();
+    let external = external_rows(&mut store);
     assert_eq!(external.len(), 2, "{external:?}");
     assert_eq!(woke, 1, "one pass wakes once, not once per file");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn scan_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -152,21 +125,25 @@ fn rows(store: &mut ShareStore) -> Vec<phux_protocol::share::ShareChange> {
     changes
 }
 
+fn external_rows(store: &mut ShareStore) -> Vec<phux_protocol::share::ShareChange> {
+    rows(store)
+        .into_iter()
+        .filter(|change| change.op == ShareChangeOp::External)
+        .collect()
+}
+
 #[test]
 fn a_publish_during_hashing_is_not_forbidden() {
     let _guard = scan_lock();
-    let dir = temp("hash-publish");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let database = dir.join("notes.db");
-    let mut store = ShareStore::open(&root, &database).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     publish(&mut store, "note", b"old");
     std::fs::write(root.join("note"), b"newer").unwrap();
     *DURING_HASH
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
         let started = std::time::Instant::now();
-        let mut other = ShareStore::open(&root, &database).unwrap();
+        let mut other = open_notes(&root);
         let wrote = other.perform(write("side", b"ok"));
         assert!(
             started.elapsed() < Duration::from_millis(1000),
@@ -178,22 +155,18 @@ fn a_publish_during_hashing_is_not_forbidden() {
         );
     }));
     store.scan().unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_removal_between_snapshot_and_walk_is_not_journaled_twice() {
     let _guard = scan_lock();
-    let dir = temp("rm-race");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let database = dir.join("notes.db");
-    let mut store = ShareStore::open(&root, &database).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     publish(&mut store, "note", b"one");
     *AFTER_SNAPSHOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
-        let mut other = ShareStore::open(&root, &database).unwrap();
+        let mut other = open_notes(&root);
         let removed = other.perform(ShareRequest::Rm {
             path: "note".to_owned(),
             base_rev: None,
@@ -216,16 +189,14 @@ fn a_removal_between_snapshot_and_walk_is_not_journaled_twice() {
     assert_eq!(note.len(), 2, "{note:?}");
     assert_eq!(note[0].op, ShareChangeOp::Create);
     assert_eq!(note[1].op, ShareChangeOp::Rm);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_nested_file_is_stat_on_the_open_directory() {
     let _guard = scan_lock();
-    let dir = temp("dirfd");
-    let root = dir.join("notes");
+    let (_scratch, root) = notes();
     std::fs::create_dir_all(root.join("sub")).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let mut store = open_notes(&root);
     publish(&mut store, "sub/note", b"one");
     DESCENTS.store(0, std::sync::atomic::Ordering::Relaxed);
     store.scan().unwrap();
@@ -234,7 +205,6 @@ fn a_nested_file_is_stat_on_the_open_directory() {
         1,
         "statting a file must use the directory the walk already opened"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -246,16 +216,13 @@ fn the_scanner_does_not_tick_without_a_share() {
 #[test]
 fn a_publish_during_the_scan_is_not_journaled_again() {
     let _guard = scan_lock();
-    let dir = temp("race-write");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let database = dir.join("notes.db");
-    let mut store = ShareStore::open(&root, &database).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     publish(&mut store, "note", b"one");
     *AFTER_SNAPSHOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
-        let mut other = ShareStore::open(&root, &database).unwrap();
+        let mut other = open_notes(&root);
         publish(&mut other, "note", b"two");
     }));
     store.scan().unwrap();
@@ -270,22 +237,18 @@ fn a_publish_during_the_scan_is_not_journaled_again() {
     );
     assert_eq!(note.len(), 2, "{note:?}");
     assert_eq!(note[1].rev, 2);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_file_published_after_the_snapshot_is_not_created_twice() {
     let _guard = scan_lock();
-    let dir = temp("race-create");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let database = dir.join("notes.db");
-    let mut store = ShareStore::open(&root, &database).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     store.scan().unwrap();
     *AFTER_SNAPSHOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
-        let mut other = ShareStore::open(&root, &database).unwrap();
+        let mut other = open_notes(&root);
         publish(&mut other, "born", b"new");
     }));
     store.scan().unwrap();
@@ -300,16 +263,13 @@ fn a_file_published_after_the_snapshot_is_not_created_twice() {
     assert_eq!(changes[0].op, ShareChangeOp::Create);
     assert_eq!(changes[0].path, "born");
     assert_eq!(changes[0].rev, 1);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_file_recreated_before_the_removal_is_kept() {
     let _guard = scan_lock();
-    let dir = temp("restat");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     publish(&mut store, "note", b"one");
     std::fs::remove_file(root.join("note")).unwrap();
     *BEFORE_REMOVE
@@ -325,27 +285,20 @@ fn a_file_recreated_before_the_removal_is_kept() {
             .all(|change| change.op != ShareChangeOp::External),
         "{changes:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_deleted_file_is_journaled_once() {
     let _guard = scan_lock();
-    let dir = temp("gone");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     publish(&mut store, "note", b"one");
     std::fs::remove_file(root.join("note")).unwrap();
     store.scan().unwrap();
-    let external: Vec<_> = rows(&mut store)
-        .into_iter()
-        .filter(|change| change.op == ShareChangeOp::External)
-        .collect();
+    let external = external_rows(&mut store);
     assert_eq!(external.len(), 1, "{external:?}");
     assert_eq!(external[0].path, "note");
     assert_eq!(external[0].size, 0);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -359,10 +312,8 @@ fn an_incomplete_pass_is_not_baselined_and_keeps_the_file() {
     let _guard = scan_lock();
     let _reset = Reset;
     FORCE_INCOMPLETE.store(true, std::sync::atomic::Ordering::Relaxed);
-    let dir = temp("partial");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     std::fs::write(root.join("keep"), b"x").unwrap();
     store.scan().unwrap();
     let ShareAnswer::Ls { baselined, .. } = store.perform(ls("")) else {
@@ -373,22 +324,16 @@ fn an_incomplete_pass_is_not_baselined_and_keeps_the_file() {
     store.scan().unwrap();
     FORCE_INCOMPLETE.store(false, std::sync::atomic::Ordering::Relaxed);
     store.scan().unwrap();
-    let external: Vec<_> = rows(&mut store)
-        .into_iter()
-        .filter(|change| change.op == ShareChangeOp::External)
-        .collect();
+    let external = external_rows(&mut store);
     assert_eq!(external.len(), 1, "{external:?}");
     assert_eq!(external[0].path, "keep");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn an_excluded_file_is_not_in_the_scan() {
     let _guard = scan_lock();
-    let dir = temp("exclude");
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    let (_scratch, root) = notes();
+    let mut store = open_notes(&root);
     store.scan().unwrap();
     std::fs::write(root.join(".env"), b"secret").unwrap();
     std::fs::write(root.join("keep"), b"visible").unwrap();
@@ -410,7 +355,6 @@ fn an_excluded_file_is_not_in_the_scan() {
             .unwrap()
             .is_none()
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
