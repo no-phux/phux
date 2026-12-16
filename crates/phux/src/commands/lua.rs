@@ -479,6 +479,20 @@ fn run_config_action(
     perform(&runtime, request, name, scope)
 }
 
+fn action_list_hint(config: Option<&Path>) -> String {
+    let Some(path) = config else {
+        return "`phux lua actions`".to_owned();
+    };
+    let safe = path.to_str().filter(|s| {
+        !s.chars()
+            .any(|c| c.is_control() || phux_protocol::text::is_bidi_control(c) || c == '`')
+    });
+    match safe {
+        Some(s) => format!("`phux lua actions --config={}`", super::sh_quote(s)),
+        None => "`phux lua actions` with the same --config".to_owned(),
+    }
+}
+
 fn perform(
     runtime: &Runtime,
     request: &DoRequest,
@@ -491,8 +505,9 @@ fn perform(
             crate::output::quoted(name)
         ),
         None => format!(
-            "unknown action {}; `phux lua actions` lists them",
-            crate::output::quoted(name)
+            "unknown action {}; {} lists them",
+            crate::output::quoted(name),
+            action_list_hint(request.config.as_deref())
         ),
     })?;
     let args = arguments(request, action.args.as_ref())?;
