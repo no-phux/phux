@@ -124,6 +124,8 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
         let replica = server();
         listed_at(&replica, LONG_CWD);
         let mut rt = window(&replica, phone, true, None);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
             d.toggle_palette();
             d.palette_query = TextEdit::new("new opencode");
@@ -131,14 +133,16 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
         settle(&mut rt);
         let create = Target::Feature("opencode:new".into());
         assert_eq!(rt.state.palette_hits()[0].item.target, create);
-        rt.update(|d, _| d.palette_query = TextEdit::new("opencode"));
-        settle(&mut rt);
-        let hits = rt.state.palette_hits();
-        assert!(hits.iter().any(|hit| hit.item.target == create));
-        assert!(
-            matches!(&hits[0].item.target, Target::Terminal { id, .. } if *id == agent()),
-            "{hits:?}"
-        );
+        for query in ["OpenCode", "opencode"] {
+            rt.update(|d, _| d.palette_query = TextEdit::new(query));
+            settle(&mut rt);
+            let hits = rt.state.palette_hits();
+            assert!(hits.iter().any(|hit| hit.item.target == create));
+            assert!(
+                matches!(&hits[0].item.target, Target::Terminal { id, .. } if *id == agent()),
+                "{query}, phone={phone}: {hits:?}"
+            );
+        }
         rt.update(|d, tx| d.palette_run(None, tx));
         settle(&mut rt);
         assert_eq!(rt.state.shown_resource(), Some(&agent()));
@@ -151,6 +155,8 @@ fn opencode_launch_visual_review_frames() {
         let replica = server();
         listed(&replica);
         let mut rt = window(&replica, false, dark, None);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
             d.toggle_palette();
             d.palette_query = TextEdit::new("opencode");
@@ -168,6 +174,8 @@ fn opencode_launch_visual_review_frames() {
         let replica = server();
         listed_at(&replica, LONG_CWD);
         let mut rt = window(&replica, shell == "phone", true, None);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
             d.toggle_palette();
             d.palette_query = TextEdit::new("opencode");
