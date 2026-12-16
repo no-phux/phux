@@ -499,3 +499,5 @@ fn field(
 
 #[cfg(test)]
 mod phone_tests;
+#[cfg(test)]
+pub(super) use phone_tests::form::draft_actions;

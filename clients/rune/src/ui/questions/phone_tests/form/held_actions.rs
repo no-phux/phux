@@ -90,7 +90,7 @@ fn hold(rt: &mut Runtime<Desk>, reason: Held) {
 }
 
 /// Text/choices/provider question must survive a disabled touch unchanged.
-fn draft_state(rt: &Runtime<Desk>) -> Value {
+pub(super) fn draft_state(rt: &Runtime<Desk>) -> Value {
     let draft = draft(&rt.state);
     let texts: std::collections::BTreeMap<_, _> = draft
         .texts
@@ -327,7 +327,7 @@ fn publish(client: &Client, rt: &Runtime<Desk>) {
 }
 
 #[test]
-fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
+pub(super) fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
     use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
     use phux_protocol::native_agent::{NativeIntent, NativeRequest};
     use phux_protocol::wire::frame::{Command, FrameKind};

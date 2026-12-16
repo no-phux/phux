@@ -260,35 +260,52 @@ fn heading(rt: &mut Runtime<Desk>) {
     // scale, or production assertion is shortened to obtain a green image.
 }
 
+fn cancelled_draft_actions(view: View, keyboard: bool) {
+    let (client, mut rt) = scene(view, false, true, false);
+    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+    settle_animations(&mut rt);
+    let original = owner(&rt.state).clone();
+    activate(&mut rt, Widget::Choice("mode", "\"fast\""));
+    select(&mut rt, false);
+    activate(&mut rt, Widget::Choice("tags", "\"layout\""));
+    activate(&mut rt, Widget::Choice("tags", "\"layout\""));
+    assert_eq!(draft(&rt.state).choices["mode"], ["\"safe\""]);
+    assert_eq!(draft(&rt.state).choices["tags"], ["\"input\""]);
+    edit(&mut rt, view);
+    let before = held_actions::draft_state(&rt);
+    let actions = [SUBMIT_KEY, CANCEL_KEY].map(|part| key(&rt, part));
+    let labels: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.role == "button")
+        .filter(|e| e.key.as_ref().is_some_and(|k| actions.contains(k)))
+        .map(|e| e.label.expect("labelled ACP action"))
+        .collect();
+    assert_eq!(labels, ["Submit response", "Cancel request"]);
+    for key in [SUBMIT_KEY, CANCEL_KEY] {
+        show(&mut rt, key, true);
+        touch_part(&mut rt, key, TouchPhase::Cancelled);
+        assert_eq!(owner(&rt.state), &original);
+        assert_eq!(draft(&rt.state).text("note"), NOTE);
+        assert_eq!(held_actions::draft_state(&rt), before, "{key:?}");
+        assert!(rt.state.inbox.open);
+        assert!(rt.state.inbox.questions.pending.is_empty());
+        assert!(rt.state.inbox.questions.error.is_empty());
+        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_no_input(&client);
+    }
+}
+
 #[test]
 fn acp_form_fixture_choices_draft_and_final_controls_keep_ownership() {
     for view in [PHONES[0], PHONES[3]] {
         for keyboard in [false, true] {
-            let (client, mut rt) = scene(view, false, true, false);
-            rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
-            settle_animations(&mut rt);
-            activate(&mut rt, Widget::Choice("mode", "\"fast\""));
-            activate(&mut rt, Widget::Choice("mode", "\"safe\""));
-            activate(&mut rt, Widget::Choice("tags", "\"input\""));
-            activate(&mut rt, Widget::Choice("tags", "\"layout\""));
-            activate(&mut rt, Widget::Choice("tags", "\"layout\""));
-            assert_eq!(draft(&rt.state).choices["mode"], ["\"safe\""]);
-            assert_eq!(draft(&rt.state).choices["tags"], ["\"input\""]);
-            edit(&mut rt, view);
-            for key in [SUBMIT_KEY, CANCEL_KEY] {
-                show(&mut rt, key, true);
-                touch_part(&mut rt, key, TouchPhase::Cancelled);
-            }
-            assert!(rt.state.inbox.open);
-            assert_eq!(draft(&rt.state).text("note"), NOTE);
-            assert!(rt.state.inbox.questions.pending.is_empty());
-            assert!(rt.state.inbox.questions.error.is_empty());
-            assert_eq!(
-                rt.state.phone.as_ref().unwrap().keyboard,
-                keyboard,
-                "choices and final controls preserve the terminal preference"
-            );
-            assert_no_input(&client);
+            cancelled_draft_actions(view, keyboard);
         }
     }
+}
+
+pub(in crate::ui) fn draft_actions() {
+    cancelled_draft_actions(PHONES[3], true);
+    held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer();
 }
