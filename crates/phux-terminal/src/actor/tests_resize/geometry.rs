@@ -90,12 +90,8 @@ async fn saturated_geometry_applies_final_size_before_snapshot() {
         let terminal = bundle.handle.terminal().expect("terminal").clone();
         let mut out = bundle.handle.output.subscribe();
         let request = ResizeRequest {
-            cols: 90,
-            rows: 30,
             cell_px: Some((9, 18)),
-            resync_clients: true,
-            resync_only: false,
-            resync_for: None,
+            ..grid_resize(90, 30)
         };
         terminal.resize.try_send(request).expect("pixel donor");
         for cols in 1..=512 {
@@ -140,11 +136,7 @@ async fn saturated_geometry_applies_final_size_before_snapshot() {
             .expect("actor reply")
             .expect("snapshot");
         assert_eq!((snapshot.cols, snapshot.rows), (137, 53));
-        let size = master.lock().expect("master").get_size().expect("winsize");
-        assert_eq!(
-            (size.cols, size.rows, size.pixel_width, size.pixel_height),
-            (137, 53, 1233, 954)
-        );
+        assert_eq!(winsize(&master), (137, 53, 1233, 954));
         let resync = tokio::time::timeout(ACTOR_EXIT_DEADLINE, out.recv())
             .await
             .expect("resync deadline")
@@ -176,12 +168,9 @@ fn geometry_pressure_preserves_targeted_recovery_and_closed_delivery() {
         bootstrap_id: phux_protocol::ids::BootstrapId::new(2).unwrap(),
     };
     let recovery = ResizeRequest {
-        cols: 0,
-        rows: 0,
-        cell_px: None,
-        resync_clients: true,
         resync_only: true,
         resync_for: Some(target),
+        ..grid_resize(0, 0)
     };
     tx.try_send(recovery).expect("fill recovery queue");
     assert!(matches!(
@@ -189,14 +178,8 @@ fn geometry_pressure_preserves_targeted_recovery_and_closed_delivery() {
         Err(mpsc::error::TrySendError::Full(_))
     ));
     for cols in 1..=512 {
-        tx.try_send(ResizeRequest {
-            cols,
-            rows: 30,
-            resync_only: false,
-            resync_for: None,
-            ..recovery
-        })
-        .expect("recovery pressure cannot drop geometry");
+        tx.try_send(grid_resize(cols, 30))
+            .expect("recovery pressure cannot drop geometry");
     }
     let final_size = rx.try_recv().expect("latest geometry");
     assert_eq!((final_size.cols, final_size.rows), (512, 30));
@@ -218,12 +201,8 @@ fn failed_engine_resize_does_not_settle_or_publish_the_requested_geometry() {
         CanonicalTerminal::Plain(None),
     );
     let request = ResizeRequest {
-        cols: 100,
-        rows: 40,
         cell_px: Some((9, 18)),
-        resync_clients: true,
-        resync_only: false,
-        resync_for: None,
+        ..grid_resize(100, 40)
     };
     assert!(
         bundle.actor.apply_resize_request(request).is_empty(),
