@@ -8,10 +8,17 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 13 exact cases on two threads. A renamed,
-ignored or missing case fails the recipe. For just the replay, from
+library tests once and runs 24 exact cases on macOS and Linux (21 elsewhere)
+on two threads. A renamed, ignored or missing case fails the recipe.
+For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 These are ordinary tests in `just rune-check` too.
+
+Beyond the catalogs below, the sweep checks keyboard and pointer help,
+phone toast dismissal and multiline draft cancellation, source wrapping
+and copy, document accessibility labels, predictive echo and terminal
+screen-reader output. On macOS and Linux it also checks sidebar widgets,
+the plugin permission prompt and a Lua picker using local test fixtures.
 
 The fixtures drive `Desk` and the app view against in-memory clients.
 `src/test_support/ui_cycle.rs` replays session holds and server changes,

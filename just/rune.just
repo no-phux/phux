@@ -38,9 +38,26 @@ ui-test: worktree-claim
         features::opencode::tests::on::a_denied_request_says_what_access_it_needs
         features::opencode::tests::on::phone::a_phone_opens_the_timeline_from_its_sessions_row
         features::opencode::tests::on::phone::a_phone_follows_the_live_connection_without_a_terminal_view
+        ui::overlay::tests::help::find_keyboard_help_follows_focus_and_dismisses_without_terminal_input
+        ui::overlay::tests::help::find_pointer_help_waits_for_the_upstream_six_hundred_milliseconds
+        desk::phone::runtime::composer::toasts::phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue
+        desk::phone::runtime::composer::multiline_draft_requires_a_separate_confirmation_and_cancel_keeps_it
+        desk::resources::tests::typed::lines::document_paragraphs_preserve_wrapping_crlf_and_copy_bytes
+        desk::resources::tests::native::native_document_labels_distinguish_pending_empty_invalid_and_unavailable
+        desk::input::echo::tests::typing_on_another_machine_draws_before_its_echo
+        grid::budget::a_screen_reader_reads_the_screen_as_one_read_only_text_area
     )
+    expected=21
+    if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
+        cases+=(
+            features::plugins::tests::sections_and_widgets_draw_in_the_window
+            features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
+            features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
+        )
+        expected=24
+    fi
     # One invocation. libtest accepts missing names and even zero matches.
-    [[ ${#cases[@]} == 13 ]] || { echo "ui-test: expected 13 cases" >&2; exit 1; }
+    [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
     result=$(cargo test --locked --all-features --lib -- --exact --test-threads=2 "${cases[@]}") || { echo "$result"; exit 1; }
     echo "$result"
     [[ "$result" == *"test result: ok. ${#cases[@]} passed;"* ]]
