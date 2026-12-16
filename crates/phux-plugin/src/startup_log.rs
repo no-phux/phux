@@ -114,24 +114,44 @@ pub fn list_logs(state: &Path) -> io::Result<Vec<StartupLog>> {
 ///
 /// # Errors
 ///
-/// When the live file exists but cannot be read. A missing live file with
+/// When a needed log exists but cannot be read. A missing live file with
 /// no generation is an empty tail.
 pub fn tail(path: &Path, lines: usize) -> io::Result<String> {
-    let mut text = String::new();
-    let previous = generation_path(path, 1);
-    if previous.is_file() {
-        text.push_str(&fs::read_to_string(&previous)?);
-        if !text.ends_with('\n') && !text.is_empty() {
-            text.push('\n');
-        }
-    }
-    if path.is_file() {
-        text.push_str(&fs::read_to_string(path)?);
-    }
-    if lines == 0 || text.is_empty() {
+    if lines == 0 {
         return Ok(String::new());
     }
-    let all: Vec<&str> = text.lines().collect();
-    let start = all.len().saturating_sub(lines);
-    Ok(all[start..].join("\n"))
+    let live = read_log(path)?;
+    let mut tail: Vec<_> = live.lines().rev().take(lines).collect();
+    let mut previous;
+    if tail.len() < lines {
+        previous = read_log(&generation_path(path, 1))?;
+        // A rotation can split CRLF between files.
+        if previous.ends_with('\r') {
+            previous.push('\n');
+        }
+        tail.extend(previous.lines().rev().take(lines - tail.len()));
+    }
+    tail.reverse();
+    Ok(tail.join("\n"))
+}
+
+fn read_log(path: &Path) -> io::Result<String> {
+    if path.is_file() {
+        fs::read_to_string(path)
+    } else {
+        Ok(String::new())
+    }
+}
+
+#[test]
+fn tail_reads_rotation_only_for_missing_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.log");
+    let old = generation_path(&path, 1);
+    fs::write(&path, "one\r\n\nthree\n").unwrap();
+    fs::write(&old, [0xff]).unwrap();
+    assert_eq!(tail(&path, 3).unwrap(), "one\n\nthree");
+    assert!(tail(&path, 4).is_err());
+    fs::write(old, "older\nold\r").unwrap();
+    assert_eq!(tail(&path, 4).unwrap(), "old\none\n\nthree");
 }
