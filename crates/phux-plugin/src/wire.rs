@@ -93,8 +93,19 @@ pub enum ResizeDirection {
     Down,
 }
 
+// Serde ignores extra fields on internally tagged unit variants. Decode their
+// payload as an empty struct so the same strict field policy applies to them.
+fn empty_effect<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    Empty::deserialize(deserializer)?;
+    Ok(())
+}
+
 /// Client-owned effect execution. The runtime only bounds and transports these.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "effect", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effect {
     /// Searchable selection on this client.
@@ -113,8 +124,10 @@ pub enum Effect {
         initial: String,
     },
     /// Facts for the captured session only.
+    #[serde(deserialize_with = "empty_effect")]
     ReadPanes,
     /// Observe text from the originally captured pane through ordinary admission.
+    #[serde(deserialize_with = "empty_effect")]
     ReadScreen,
     /// Authorized path search against captured HOST/cwd/route, never a remote
     /// pane's cwd on the invoking client's local filesystem.
