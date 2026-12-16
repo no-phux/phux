@@ -72,64 +72,53 @@ pub(super) fn align(
     title: &[char],
     case_sensitive: bool,
 ) -> Option<(i32, Vec<usize>)> {
-    let (m, n) = (word.len(), title.len());
-    if m == 0 {
+    let Some((&first, rest)) = word.split_first() else {
         return Some((0, Vec::new()));
-    }
-    if m > n {
-        return None;
-    }
-    // score[j][i]: the best total with word[j] placed at title[i].
-    // from[j][i]: where word[j - 1] sat on that best path.
-    let mut score = vec![vec![NONE; n]; m];
-    let mut from = vec![vec![usize::MAX; n]; m];
-    for i in 0..n {
-        if same(word[0], title[i], case_sensitive) {
-            let lead = (LEAD * i32::try_from(i).unwrap_or(i32::MAX)).max(LEAD_CAP);
-            score[0][i] = MATCH + position_bonus(title, i) + lead;
-        }
-    }
-    for j in 1..m {
-        // The best predecessor at least one character back, gap cost included:
-        // extended by one each step, opened afresh from `i - 2`.
-        let mut open = NONE;
-        let mut open_at = usize::MAX;
-        for i in j..n {
-            if i >= 2 {
-                let extended = open.saturating_add(GAP_EXTEND);
-                let opened = score[j - 1][i - 2].saturating_add(GAP_OPEN);
-                if opened >= extended {
-                    (open, open_at) = (opened, i - 2);
-                } else {
-                    open = extended;
-                }
-            }
-            if !same(word[j], title[i], case_sensitive) {
-                continue;
-            }
-            let run = score[j - 1][i - 1].saturating_add(BONUS_CONSECUTIVE);
-            let (best, prev) = if run >= open {
-                (run, i - 1)
+    };
+    // Column k counts skipped characters. Word character j lands at j + k,
+    // leaving enough room for all remaining characters.
+    let width = title.len().checked_sub(word.len())? + 1;
+    let mut scores = initial_scores(first, &title[..width], case_sensitive);
+    let mut from = Vec::with_capacity(rest.len().checked_mul(width)?);
+    for (j, &ch) in rest.iter().enumerate() {
+        let mut gap = (NONE, 0);
+        for (k, score) in scores.iter_mut().enumerate() {
+            // A run keeps k; ties prefer the closest predecessor (largest k).
+            let (best, prev) = (score.saturating_add(BONUS_CONSECUTIVE), k).max(gap);
+            gap =
+                (score.saturating_add(GAP_OPEN), k).max((gap.0.saturating_add(GAP_EXTEND), gap.1));
+            from.push(prev);
+            let i = j + 1 + k;
+            *score = if best > NONE / 2 && same(ch, title[i], case_sensitive) {
+                best + MATCH + position_bonus(title, i)
             } else {
-                (open, open_at)
+                NONE
             };
-            if best <= NONE / 2 {
-                continue;
-            }
-            score[j][i] = best + MATCH + position_bonus(title, i);
-            from[j][i] = prev;
         }
     }
-    let (mut at, total) = score[m - 1]
-        .iter()
+    // max_by_key keeps the last tie, so scan backwards for the earliest end.
+    let (mut k, total) = scores
+        .into_iter()
         .enumerate()
-        .filter(|(_, s)| **s > NONE / 2)
-        .max_by(|(ia, a), (ib, b)| a.cmp(b).then(ib.cmp(ia)))
-        .map(|(i, s)| (i, *s))?;
-    let mut positions = vec![0; m];
-    for j in (0..m).rev() {
-        positions[j] = at;
-        at = from[j][at];
+        .rev()
+        .filter(|&(_, s)| s > NONE / 2)
+        .max_by_key(|&(_, s)| s)?;
+    let mut positions = vec![0; word.len()];
+    for j in (1..word.len()).rev() {
+        positions[j] = j + k;
+        k = from[(j - 1) * width + k];
     }
+    positions[0] = k;
     Some((total, positions))
+}
+
+fn initial_scores(first: char, title: &[char], case_sensitive: bool) -> Vec<i32> {
+    let mut scores = vec![NONE; title.len()];
+    for (i, score) in scores.iter_mut().enumerate() {
+        if same(first, title[i], case_sensitive) {
+            let lead = (LEAD * i32::try_from(i).unwrap_or(i32::MAX)).max(LEAD_CAP);
+            *score = MATCH + position_bonus(title, i) + lead;
+        }
+    }
+    scores
 }
