@@ -13,7 +13,7 @@ use phux_protocol::ids::{ResourceId, ResourceKey, ResourceKind};
 use phux_protocol::wire::frame::{
     ExecState, Outcome, ResourceLifecycle, ResourceRecord, SessionLifetime,
 };
-use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
+use phux_protocol::wire::info::{AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot};
 
 use crate::agent_meta::{AgentAttention, AgentMetaState, AgentRecord};
 use crate::org::OrgInventory;
@@ -158,11 +158,12 @@ pub struct Sources<'a> {
 /// Every session's glance, in snapshot order.
 #[must_use]
 pub fn sessions(sources: Sources<'_>) -> Vec<(SessionGlance, &SessionInfo)> {
+    let agents = Agents::new(sources);
     sources
         .snapshot
         .sessions
         .iter()
-        .map(|session| (session_glance(sources, session), session))
+        .map(|session| (session_rows(&agents, session).0, session))
         .collect()
 }
 
@@ -178,7 +179,12 @@ pub fn session_with_members(
     sources: Sources<'_>,
     session: &SessionInfo,
 ) -> (SessionGlance, Vec<MemberGlance>) {
-    let members = members(sources, session);
+    session_rows(&Agents::new(sources), session)
+}
+
+fn session_rows(agents: &Agents<'_>, session: &SessionInfo) -> (SessionGlance, Vec<MemberGlance>) {
+    let sources = agents.sources;
+    let members = member_rows(agents, session);
     let mut glance = SessionGlance {
         name: session.name.clone(),
         attached_clients: session.attached_client_count,
@@ -212,8 +218,9 @@ pub fn terminals_glance<'a>(
         name: name.to_owned(),
         ..SessionGlance::default()
     };
+    let agents = Agents::new(sources);
     for info in terminals {
-        glance.count(from_snapshot(sources, info).condition);
+        glance.count(from_snapshot(&agents, info).condition);
     }
     glance
 }
@@ -221,6 +228,11 @@ pub fn terminals_glance<'a>(
 /// A session's terminals, exceptions first, then by selector.
 #[must_use]
 pub fn members(sources: Sources<'_>, session: &SessionInfo) -> Vec<MemberGlance> {
+    member_rows(&Agents::new(sources), session)
+}
+
+fn member_rows(agents: &Agents<'_>, session: &SessionInfo) -> Vec<MemberGlance> {
+    let sources = agents.sources;
     let mut out: Vec<MemberGlance> = match (
         sources.organization,
         record_of(sources.organization, session),
@@ -233,11 +245,11 @@ pub fn members(sources: Sources<'_>, session: &SessionInfo) -> Vec<MemberGlance>
                     .live
                     .as_ref()
                     .and_then(|id| resource::find(sources.snapshot, id));
-                from_record(sources, member, live)
+                from_record(agents, member, live)
             })
             .collect(),
         _ => resource::terminals_in(sources.snapshot, session.id)
-            .map(|info| from_snapshot(sources, info))
+            .map(|info| from_snapshot(agents, info))
             .collect(),
     };
     out.sort_by(|a, b| {
@@ -267,7 +279,7 @@ fn record_of<'a>(
 }
 
 fn from_record(
-    sources: Sources<'_>,
+    agents: &Agents<'_>,
     record: &ResourceRecord,
     live: Option<&ResourceInfo>,
 ) -> MemberGlance {
@@ -298,12 +310,12 @@ fn from_record(
         record: Some(format!("rev {revision}, {run}")),
     };
     if let Some(info) = live {
-        enrich(sources, &mut member, info);
+        enrich(agents, &mut member, info);
     }
     member
 }
 
-fn from_snapshot(sources: Sources<'_>, info: &ResourceInfo) -> MemberGlance {
+fn from_snapshot(agents: &Agents<'_>, info: &ResourceInfo) -> MemberGlance {
     let (condition, status) = match (info.lifecycle, info.exit.as_ref()) {
         (ResourceLifecycle::Exited, Some(exit)) => {
             let outcome = match (exit.exit_status, exit.signal) {
@@ -327,27 +339,65 @@ fn from_snapshot(sources: Sources<'_>, info: &ResourceInfo) -> MemberGlance {
         cwd: None,
         record: None,
     };
-    enrich(sources, &mut member, info);
+    enrich(agents, &mut member, info);
     member
+}
+
+/// Share one fallback index across the listing. A complete set of terminal
+/// records needs neither a child scan nor an allocation.
+struct Agents<'a> {
+    sources: Sources<'a>,
+    children: std::cell::OnceCell<HashMap<&'a ResourceId, &'a AgentFacet>>,
+}
+
+impl<'a> Agents<'a> {
+    const fn new(sources: Sources<'a>) -> Self {
+        Self {
+            sources,
+            children: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn child<'b>(&'b self, id: &'b ResourceId) -> Option<&'b AgentFacet> {
+        // Spare small listings a second map. With one child per pane the
+        // index won by 128 panes, even with sparse terminal records.
+        let snapshot = self.sources.snapshot;
+        if snapshot.resources.len() <= 256 {
+            return resource::children_of(snapshot, id).find_map(|child| child.agent.as_ref());
+        }
+        self.children
+            .get_or_init(|| {
+                let mut children = HashMap::new();
+                for info in &snapshot.resources {
+                    if resource::is_agent_session(info)
+                        && let (Some(parent), Some(agent)) = (&info.parent, &info.agent)
+                    {
+                        // As with children_of(...).find_map(...), snapshot order wins.
+                        children.entry(parent).or_insert(agent);
+                    }
+                }
+                children
+            })
+            .get(id)
+            .copied()
+    }
 }
 
 /// Title, directory, and agent from the live resource; a running terminal
 /// whose agent waits on a person becomes [`Condition::Waiting`].
-fn enrich(sources: Sources<'_>, member: &mut MemberGlance, info: &ResourceInfo) {
+fn enrich(agents: &Agents<'_>, member: &mut MemberGlance, info: &ResourceInfo) {
     if info.title.is_some() {
         member.title.clone_from(&info.title);
     }
     member.cwd.clone_from(&info.cwd);
-    let (name, state, attention) = if let Some(record) = sources.agents.get(&info.id) {
+    let (name, state, attention) = if let Some(record) = agents.sources.agents.get(&info.id) {
         (
             record.name.as_str(),
             record.state,
             record.effective_attention(),
         )
     } else {
-        let Some(facet) = resource::children_of(sources.snapshot, &info.id)
-            .find_map(|child| child.agent.as_ref())
-        else {
+        let Some(facet) = agents.child(&info.id) else {
             return;
         };
         let state = AgentMetaState::from_word(&facet.state).unwrap_or_default();
@@ -415,91 +465,4 @@ fn outcome_words(outcome: Outcome) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn intake_organization_is_separate_from_attention() {
-        let mut glance = SessionGlance {
-            to_organize: Some(7),
-            running: 7,
-            ..SessionGlance::default()
-        };
-        assert_eq!(glance.needs_you(), 0);
-        glance.waiting = 2;
-        glance.failed = 1;
-        assert_eq!(glance.needs_you(), 3);
-        glance.lost = u32::MAX;
-        assert_eq!(glance.needs_you(), u32::MAX);
-    }
-
-    #[test]
-    fn exceptions_sort_before_quiet_work() {
-        let mut all = vec![
-            Condition::Done,
-            Condition::Running,
-            Condition::Lost,
-            Condition::NotStarted,
-            Condition::Waiting,
-            Condition::Failed,
-        ];
-        all.sort();
-        assert_eq!(
-            all,
-            [
-                Condition::Waiting,
-                Condition::Failed,
-                Condition::Lost,
-                Condition::Running,
-                Condition::NotStarted,
-                Condition::Done,
-            ]
-        );
-        assert!(all[..3].iter().all(|c| c.needs_you()));
-        assert!(!all[3..].iter().any(|c| c.needs_you()));
-    }
-
-    /// phux-1v7vu.4: a pane a server stop ended read "done" while it waited
-    /// for `phux restore`.
-    #[test]
-    fn a_pane_a_restart_ended_says_so() {
-        use phux_protocol::ids::{ActivationId, ResourceKey, Revision, ServerInstance, SessionKey};
-        use phux_protocol::wire::frame::ActivationInfo;
-        let record = |outcome| {
-            let mut activation = ActivationInfo::new(
-                ActivationId::new(1),
-                ServerInstance::new([1; 16]),
-                ExecState::Completed,
-            );
-            activation.outcome = Some(outcome);
-            ResourceRecord::new(
-                ResourceKey::new([1; 16]).unwrap(),
-                SessionKey::new([2; 16]).unwrap(),
-                Revision::new(1),
-            )
-            .with_activation(Some(activation))
-        };
-        assert_eq!(
-            record_condition(&record(Outcome::Unobserved)),
-            (Condition::Done, "stopped by restart".to_owned())
-        );
-        assert_eq!(
-            record_condition(&record(Outcome::Exited(0))),
-            (Condition::Done, "done".to_owned())
-        );
-    }
-
-    #[test]
-    fn an_error_exit_or_a_crash_is_a_failure_and_a_kill_is_not() {
-        let done = |outcome| activation_condition(ExecState::Completed, Some(outcome)).0;
-        assert_eq!(done(Outcome::Exited(0)), Condition::Done);
-        assert_eq!(done(Outcome::Exited(1)), Condition::Failed);
-        assert_eq!(done(Outcome::Signaled(15)), Condition::Done);
-        assert_eq!(done(Outcome::Signaled(11)), Condition::Failed);
-        assert_eq!(done(Outcome::Unobserved), Condition::Done);
-        assert_eq!(
-            activation_condition(ExecState::Lost, None).0,
-            Condition::Lost
-        );
-    }
-}
+mod tests;
