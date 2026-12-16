@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_config::plugin::PluginManifest;
+use phux_config::plugin::{PluginConfigEntry, PluginManifest};
 use phux_plugin::activation::{self, LiveObserver, Observation};
 use phux_plugin::catalog::{CatalogRow, CatalogSnapshot, CatalogStatus};
 use phux_plugin::health::{HealthFact, HealthReport};
@@ -13,7 +13,7 @@ use super::{PackageEvidence, observe_packages};
 
 struct Inspection {
     source: CatalogSnapshot,
-    manifest_texts: std::collections::BTreeMap<std::path::PathBuf, String>,
+    configured: Vec<PluginConfigEntry>,
     packages: Result<PackageEvidence, String>,
     report: HealthReport,
 }
@@ -42,17 +42,6 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
     let path = phux_config::loader::config_path();
     let config = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
     let source = CatalogSnapshot::from_entries(&path, &config.plugins, 0);
-    let manifest_texts = config
-        .plugins
-        .iter()
-        .zip(&source.rows)
-        .map(|(entry, row)| {
-            (
-                row.manifest_path.clone(),
-                entry.manifest.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
     let packages = observe_packages(&source);
     let owner = packages.as_ref().ok().map(PackageEvidence::as_observation);
     let observation = observe_local(&source, socket);
@@ -61,7 +50,7 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
             .map_err(|err| err.to_string())?;
     Ok(Inspection {
         source,
-        manifest_texts,
+        configured: config.plugins,
         packages,
         report,
     })
@@ -131,18 +120,28 @@ fn select(inspection: &mut Inspection, name: Option<&str>) -> Result<(), String>
     Ok(())
 }
 fn print_json(inspection: &Inspection) -> ExitCode {
-    let plugins = inspection.report.plugins.iter().map(|health| {
-        let row = inspection.source.rows.iter().find(|row| row.manifest_path == health.manifest_path);
-        row.map_or_else(|| serde_json::json!({"id": health.plugin_id, "manifest_path": health.manifest_path}),
-            |row| legacy_row(inspection, row))
-    }).collect::<Vec<_>>();
+    // Health rows retain config order even after selection. Consume each match
+    // once: two entries for the same path can have different enabled states.
+    let mut rows = inspection.source.rows.iter().zip(&inspection.configured);
+    let mut plugins = Vec::with_capacity(inspection.report.plugins.len());
+    for health in &inspection.report.plugins {
+        let row = rows.find(|(row, _)| {
+            row.manifest_path == health.manifest_path && row.enabled == health.enabled
+        });
+        plugins.push(match row {
+            Some((row, entry)) => legacy_row(inspection, row, &entry.manifest),
+            None => {
+                serde_json::json!({"id": health.plugin_id, "manifest_path": health.manifest_path})
+            }
+        });
+    }
     let (available, reason, diagnostics) = match &inspection.packages {
         Ok(owner) => (
             true,
             "read-only package owner observed current intent",
-            owner.diagnostics.clone(),
+            owner.diagnostics.as_slice(),
         ),
-        Err(error) => (false, error.as_str(), Vec::new()),
+        Err(error) => (false, error.as_str(), &[][..]),
     };
     crate::output::json(&serde_json::json!({
         "schema_version": 1, "plugins": plugins, "health": inspection.report,
@@ -150,24 +149,19 @@ fn print_json(inspection: &Inspection) -> ExitCode {
             "reason": reason, "diagnostics": diagnostics },
     }))
 }
-fn legacy_row(inspection: &Inspection, row: &CatalogRow) -> serde_json::Value {
+fn legacy_row(inspection: &Inspection, row: &CatalogRow, path: &Path) -> serde_json::Value {
     let mut value = manifest_for_row(inspection, row).map_or_else(
         || serde_json::json!({
             "id": row.plugin_id, "name": null, "version": null, "min_phux_version": null,
-            "description": null, "manifest": row.manifest_path, "manifest_path": row.manifest_path,
-            "plugin_root": null, "enabled": row.enabled, "platforms": null, "build": null,
+            "description": null, "plugin_root": null, "platforms": null, "build": null,
+            "agents": null, "widgets": null, "sidebar": null, "themes": null, "startup": null,
             "actions": null, "events": null, "panes": null, "links": null, "profiles": null, "ui": null,
         }),
-        |manifest| super::json::plugin_json(&super::registry::RegistryEntry {
-            key: "plugins", index: 0,
-            manifest_text: inspection.manifest_texts.get(&row.manifest_path)
-                    .cloned().unwrap_or_else(|| row.manifest_path.display().to_string()),
-            manifest_path: row.manifest_path.clone(), enabled: row.enabled, manifest: manifest.clone(),
-        }),
+        |manifest| serde_json::json!(manifest),
     );
-    if let Some(text) = inspection.manifest_texts.get(&row.manifest_path) {
-        value["manifest"] = serde_json::json!(text);
-    }
+    value["manifest"] = serde_json::json!(path);
+    value["manifest_path"] = serde_json::json!(row.manifest_path);
+    value["enabled"] = row.enabled.into();
     value["catalog_status"] = serde_json::json!(row.status);
     value["diagnostics"] = serde_json::json!(row.diagnostics);
     value

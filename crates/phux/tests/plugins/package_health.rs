@@ -104,6 +104,18 @@ fn missing_invalid_disabled_and_duplicate_rows_remain_visible() {
             "duplicate path facts never become first-wins installed/linked"
         );
     }
+    let path = valid.display();
+    std::fs::write(
+        home.config_toml(),
+        format!(
+            "[[plugins]]\nmanifest = '{path}'\nenabled = false\n[[plugins]]\nmanifest = '{path}'\n"
+        ),
+    )
+    .unwrap();
+    let value = query(&home, &["plugin", "list", "--json"]);
+    assert_eq!(value["plugins"][0]["enabled"], false);
+    assert_eq!(value["plugins"][1]["enabled"], true);
+    assert_eq!(value["plugins"][1]["catalog_status"], "ready");
 }
 
 #[test]

@@ -159,6 +159,21 @@ fn example() -> PathBuf {
     repo_root().join("examples/plugins/lua-journal")
 }
 
+#[test]
+fn validate_reports_lua_grants_before_linking() {
+    let home = TestHome::new();
+    let plugin = repo_root().join("examples/plugins/lua-agent-bell");
+    let (code, out, err) = home.run(&["plugin", "validate", plugin.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let script = &doc["plugins"][0]["startup"][0];
+    assert_eq!(script["id"], "agent-bell");
+    assert_eq!(
+        script["lua"]["capabilities"]["exec"],
+        serde_json::json!(["phux"])
+    );
+}
+
 fn log_path(home: &TestHome) -> PathBuf {
     phux_plugin::startup_log::log_path(&home.scratch.join("state/phux"), ID, "journal")
 }

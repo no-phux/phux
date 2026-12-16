@@ -20,24 +20,11 @@ pub(super) fn print_validation_json(entries: &[RegistryEntry]) -> ExitCode {
     crate::output::json(&doc)
 }
 
-pub(super) fn plugin_json(entry: &RegistryEntry) -> serde_json::Value {
-    serde_json::json!({
-        "id": entry.manifest.id,
-        "name": entry.manifest.name,
-        "version": entry.manifest.version,
-        "min_phux_version": entry.manifest.min_phux_version,
-        "description": entry.manifest.description,
-        "manifest": entry.manifest_text,
-        "manifest_path": entry.manifest_path,
-        "plugin_root": entry.manifest.plugin_root,
-        "enabled": entry.enabled,
-        "platforms": entry.manifest.platforms,
-        "build": entry.manifest.build,
-        "actions": entry.manifest.actions,
-        "events": entry.manifest.events,
-        "panes": entry.manifest.panes,
-        "links": entry.manifest.links,
-        "profiles": entry.manifest.profiles,
-        "ui": entry.manifest.ui,
-    })
+fn plugin_json(entry: &RegistryEntry) -> serde_json::Value {
+    let mut value = serde_json::json!(entry.manifest);
+    // A registry path can name a directory rather than its canonical manifest.
+    value["manifest"] = serde_json::json!(entry.manifest_text);
+    value["manifest_path"] = serde_json::json!(entry.manifest_path);
+    value["enabled"] = entry.enabled.into();
+    value
 }
