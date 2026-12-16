@@ -186,6 +186,8 @@ const SURFACES: [(&str, Open); 13] = [
 #[test]
 fn ui_cycle_overlays() {
     let mut rt = window(true, None, true);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
     rt.update(|d, _| {
         d.connection.tabs.list = vec![crate::test_support::tab(1, true)];
         d.rename_active_tab();

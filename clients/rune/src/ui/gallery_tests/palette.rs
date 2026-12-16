@@ -91,6 +91,8 @@ fn ui_cycle_palette() {
     assert_eq!(STATES, cases.map(|(name, ..)| name));
     for (size, phone) in [WINDOWS[0], WINDOWS[2]] {
         let mut rt = window_on(size, true, None, Locale::En, phone);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.set_system_reduced_motion(true);
         for (state, mode, key, label) in cases {
             rt.update(|d, tx| {
@@ -125,6 +127,8 @@ fn ui_cycle_palette() {
                 crate::test_support::ui_cycle::creation_rows(&rt, "deploy staging");
             }
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert_eq!(rt.state.plugins.actions.loading.is_some(), !phone);
     }
 }
 
