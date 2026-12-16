@@ -21,8 +21,11 @@ use crate::features::opencode::launch::Status;
 use crate::test_support::terminal::{Replica, organized};
 use crate::test_support::{PHONE, SCALE, SIZE};
 
+mod intent;
 mod lifecycle;
 mod readiness;
+
+pub(super) use intent::palette_intent;
 
 /// The launch capability the launcher gates on.
 fn launch_caps() -> ServerCapabilities {
@@ -118,7 +121,9 @@ fn native_requests(frames: &[FrameKind]) -> Vec<(u32, phux_protocol::native_agen
 }
 
 fn native_request(rt: &Runtime<Desk>) -> (u32, phux_protocol::native_agent::NativeRequest) {
-    let mut requests = native_requests(&drain(rt));
+    let frames = drain(rt);
+    assert!(!text_input(&frames), "native action typed into a terminal");
+    let mut requests = native_requests(&frames);
     assert_eq!(requests.len(), 1, "one native request");
     requests.remove(0)
 }
@@ -209,6 +214,10 @@ fn start_new(rt: &mut Runtime<Desk>, wanted: &str, available: bool) -> u32 {
     rt.update(|d, tx| {
         crate::features::palette_run(d, "opencode:new", tx);
     });
+    expect_launch(rt, wanted, available)
+}
+
+fn expect_launch(rt: &mut Runtime<Desk>, wanted: &str, available: bool) -> u32 {
     settle(rt);
     assert_eq!(status(rt), Some("Checking OpenCode…"));
     let (request, native) = native_request(rt);

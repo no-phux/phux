@@ -227,6 +227,7 @@ fn a_phone_opens_the_timeline_from_its_sessions_row() {
         rt.find("opencode-open-terminal").is_some(),
         "the parent terminal stays one touch away"
     );
+    super::launch::palette_intent();
 }
 
 #[test]
