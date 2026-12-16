@@ -105,19 +105,17 @@ pub(crate) fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) ->
         Vec::new()
     };
     let lead = usize::from(leads(&hits, typed));
-    let mut order: Vec<&'static str> = vec![NEEDS_YOU];
-    for hit in &hits[lead..] {
-        let at = label(hit, typed, &urgent);
-        if !order.contains(&at) {
-            order.push(at);
-        }
-    }
-    let rank = |hit: &Hit| {
-        let at = label(hit, typed, &urgent);
-        order.iter().position(|o| *o == at).unwrap_or(order.len())
-    };
-    let rest = hits.split_off(lead);
-    let mut rest: Vec<_> = rest.into_iter().map(|hit| (rank(&hit), hit)).collect();
+    // Assign sections their first-seen rank while visiting hits in score order.
+    let mut order = std::collections::BTreeMap::from([(NEEDS_YOU, 0)]);
+    let mut rest: Vec<_> = hits
+        .split_off(lead)
+        .into_iter()
+        .enumerate()
+        .map(|(index, hit)| {
+            let section = label(&hit, typed, &urgent);
+            (*order.entry(section).or_insert(index + 1), hit)
+        })
+        .collect();
     // Stable: each group keeps its rows in their ranked order.
     rest.sort_by_key(|(rank, _)| *rank);
     let rest = rest.into_iter().map(|(_, hit)| hit).collect();

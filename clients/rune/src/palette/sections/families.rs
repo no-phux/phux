@@ -17,37 +17,20 @@ fn family(hit: &Hit) -> Option<(&'static str, usize)> {
 
 /// `hits` with each command family gathered at its best member's place.
 pub(super) fn gather(hits: Vec<Hit>) -> Vec<Hit> {
-    let families: Vec<_> = hits.iter().map(family).collect();
-    let mut placed: Vec<&'static str> = Vec::new();
-    let mut taken = vec![false; hits.len()];
-    let mut order = Vec::with_capacity(hits.len());
-    for (index, kin) in families.iter().enumerate() {
-        if taken[index] {
-            continue;
-        }
-        let Some((name, _)) = *kin else {
-            taken[index] = true;
-            order.push(index);
-            continue;
-        };
-        if placed.contains(&name) {
-            continue;
-        }
-        placed.push(name);
-        let mut members: Vec<usize> = (index..hits.len())
-            .filter(|&at| families[at].is_some_and(|(n, _)| n == name))
-            .collect();
-        members.sort_by_key(|&at| families[at].map(|(_, place)| place));
-        for &at in &members {
-            taken[at] = true;
-        }
-        order.extend(members);
-    }
-    let mut slots: Vec<Option<Hit>> = hits.into_iter().map(Some).collect();
-    order
+    let mut first = std::collections::BTreeMap::new();
+    let mut ranked: Vec<_> = hits
         .into_iter()
-        .filter_map(|at| slots[at].take())
-        .collect()
+        .enumerate()
+        .map(|(index, hit)| {
+            // Each family shares its first row's rank. Other rows keep their own.
+            let key = family(&hit).map_or((index, 0), |(name, place)| {
+                (*first.entry(name).or_insert(index), place)
+            });
+            (key, hit)
+        })
+        .collect();
+    ranked.sort_by_key(|(key, _)| *key);
+    ranked.into_iter().map(|(_, hit)| hit).collect()
 }
 
 #[cfg(test)]
