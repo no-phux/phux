@@ -471,6 +471,7 @@ fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
         "phone-sessions-large-text",
         "phone-sessions-keyboard",
         "phone-sessions-long-cwd-dark",
+        "phone-palette-long-cwd-dark",
     ] {
         put(format!("opencode-launch-{stem}"), g(393, 852, 2));
     }

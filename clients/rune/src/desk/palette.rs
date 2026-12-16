@@ -190,13 +190,19 @@ impl Desk {
         match self.palette_mode {
             Mode::All if self.phone.is_some() => {
                 let native = self.native.is_some();
-                let items = palette::phone::items(
+                let shown = self.addressable();
+                let mut items = palette::phone::items(
                     topology,
+                    &shown,
                     self.connection.reorder.order(),
                     native,
                     Self::resource_items(),
                 );
-                self.sectioned(palette::rank(self.effective_key_hints(items), query))
+                items.extend(crate::features::launch_items(self));
+                self.sectioned(
+                    palette::rank(self.effective_key_hints(items), query),
+                    &shown,
+                )
             }
             Mode::All => {
                 // Quick-terminal action leads; mirrors follow the native rows.
@@ -244,7 +250,7 @@ impl Desk {
                 items.extend(Self::resource_items());
                 let listed: Vec<_> = shown.iter().map(|r| r.id.clone()).collect();
                 let tabs = self.palette_tabs(&listed);
-                self.sectioned(palette::rank_grouped(items, &tabs, query))
+                self.sectioned(palette::rank_grouped(items, &tabs, query), &shown)
             }
             Mode::Mirror(source) => Self::mirror_items(source, query),
             Mode::Screens => self.screen_hits(query),
@@ -339,8 +345,9 @@ impl Desk {
     }
 
     /// The general palette's `hits` in sections (`palette::sections`).
-    fn sectioned(&self, hits: Vec<Hit>) -> Vec<Hit> {
+    fn sectioned(&self, mut hits: Vec<Hit>, shown: &[crate::addressable::Addressable]) -> Vec<Hit> {
         let query = &self.palette_query.text;
+        palette::sections::prefer_resume(&mut hits, shown, query.trim());
         palette::sections::arrange(hits, query, |item| self.palette_urgent(item))
     }
 

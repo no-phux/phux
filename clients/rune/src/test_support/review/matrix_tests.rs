@@ -77,7 +77,7 @@ fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
 
 #[test]
 fn opencode_launch_matrix_keeps_its_size_and_exporter() {
-    assert_matrix("navigation/opencode-launch-", 9, "opencode_launch");
+    assert_matrix("navigation/opencode-launch-", 10, "opencode_launch");
     assert_eq!(
         exporter_for("navigation", "opencode-launch-phone-sessions-keyboard"),
         "opencode_launch_visual_review_frames"

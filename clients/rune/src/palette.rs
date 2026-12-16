@@ -123,27 +123,11 @@ pub(crate) fn items(
     order: &[SessionKey],
     place: impl Fn(&Addressable) -> Option<String>,
 ) -> Vec<Item> {
-    let mut out: Vec<_> = shown
-        .iter()
-        .map(|resource| {
-            let kind = resource.work_kind();
-            let at = || place(resource).unwrap_or_else(|| resource.id.to_string());
-            let detail = match kind {
-                "conversation" => format!("Resume {} · {}", resource.mirror, resource.session),
-                "terminal" => format!("{} · {}", resource.session, at()),
-                _ => format!("{} · {} · {}", resource.session, at(), resource.mirror),
-            };
-            Item {
-                title: resource.label.clone(),
-                detail,
-                kind,
-                target: Target::Terminal {
-                    id: resource.id.clone(),
-                    session: resource.session.clone(),
-                },
-            }
-        })
-        .collect();
+    let mut out: Vec<_> = destinations(shown, |r| {
+        let at = place(r).unwrap_or_else(|| r.id.to_string());
+        format!("{} · {at}", r.session)
+    })
+    .collect();
     out.extend(session_items(topology, order));
     for command in COMMANDS.iter().filter(|command| command.listed) {
         out.push(Item {
@@ -157,20 +141,28 @@ pub(crate) fn items(
     out
 }
 
-/// Every terminal, with its session.
-pub(crate) fn terminal_items(topology: Option<&Topology>) -> Vec<Item> {
-    let panes = topology.into_iter().flat_map(|t| &t.panes);
-    panes
-        .map(|pane| Item {
-            title: pane_label(pane),
-            detail: format!("{} · {}", pane.session_name, pane.terminal_id),
-            kind: "terminal",
+/// Both palettes open the same work. Phones omit tab positions and raw ids.
+fn destinations(
+    shown: &[Addressable],
+    place: impl Fn(&Addressable) -> String,
+) -> impl Iterator<Item = Item> {
+    shown.iter().map(move |resource| {
+        let kind = resource.work_kind();
+        let detail = match kind {
+            "conversation" => format!("Resume {} · {}", resource.mirror, resource.session),
+            "terminal" => place(resource),
+            _ => format!("{} · {}", place(resource), resource.mirror),
+        };
+        Item {
+            title: resource.label.clone(),
+            detail,
+            kind,
             target: Target::Terminal {
-                id: pane.terminal_id.clone(),
-                session: pane.session_name.clone(),
+                id: resource.id.clone(),
+                session: resource.session.clone(),
             },
-        })
-        .collect()
+        }
+    })
 }
 
 /// Every theme, System first.

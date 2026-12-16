@@ -58,6 +58,7 @@ pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
         Target::Popup(_) | Target::RunInTab(_) => &icons::BOLT,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Target::Extension(..) => &icons::PUZZLE,
+        Target::Feature(_) if item.kind == "create" => &icons::PLUS,
         Target::Feature(_) => &icons::PUZZLE,
         Target::Setting(_) => &icons::SETTINGS,
         Target::Terminal { .. } | Target::Theme(_) => &icons::COMMAND,

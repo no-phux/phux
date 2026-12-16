@@ -6,7 +6,7 @@
 //! Grouping only reorders whole runs of [`Hit`]s; the ranking inside a
 //! group, and so what `rank` scored, is left as it was.
 
-use super::{Hit, Item, Target};
+use super::{Addressable, Hit, Item, Target};
 
 mod families;
 mod recent;
@@ -26,6 +26,28 @@ pub(crate) const FILES: &str = "Files";
 
 /// An item kind the palette puts first, ahead of its own section.
 pub(crate) const SUGGESTED_KIND: &str = "suggested";
+
+/// Return on a provider name should reopen work before creating more.
+/// Leave explicit creation, title matches and tab groups in ranked order.
+pub(crate) fn prefer_resume(hits: &mut [Hit], shown: &[Addressable], query: &str) {
+    if hits.first().is_none_or(|hit| hit.item.kind != "create") {
+        return;
+    }
+    let Some(index) = hits.iter().position(|hit| hit.item.kind == "conversation") else {
+        return;
+    };
+    let Target::Terminal { id, .. } = &hits[index].item.target else {
+        return;
+    };
+    let provider = shown
+        .iter()
+        .find(|r| r.id == *id)
+        .and_then(|r| r.agent.as_ref())
+        .and_then(|agent| agent.provider.as_deref());
+    if provider.is_some_and(|name| name.eq_ignore_ascii_case(query)) {
+        hits[..=index].rotate_right(1);
+    }
+}
 
 /// The section an item belongs to, by what it is.
 pub(crate) fn section(item: &Item) -> &'static str {

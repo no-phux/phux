@@ -237,10 +237,15 @@ fn a_secondary_click_offers_paste_only_over_the_terminal() {
 /// A pane's palette row names its session; its `@` id is a command line's.
 #[test]
 fn a_phones_palette_shows_no_pane_ids() {
-    let (client, _rt) = native();
+    let (client, mut rt) = native();
     let topology = client.topology().expect("panes");
-    let list = crate::palette::phone::items(Some(&topology), &[], true, Vec::new());
+    rt.update(|d, _| {
+        d.connection.topology = Some(topology.clone());
+        d.toggle_palette();
+    });
+    let list = rt.state.palette_hits();
     let panes: Vec<_> = (list.iter())
+        .map(|hit| &hit.item)
         .filter(|item| item.kind == "terminal")
         .collect();
     assert!(!panes.is_empty());

@@ -117,6 +117,35 @@ fn snap(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
 }
 
 #[test]
+fn provider_search_resumes_existing_work_and_new_stays_explicit() {
+    use crate::palette::Target;
+
+    for phone in [false, true] {
+        let replica = server();
+        listed_at(&replica, LONG_CWD);
+        let mut rt = window(&replica, phone, true, None);
+        rt.update(|d, _| {
+            d.toggle_palette();
+            d.palette_query = TextEdit::new("new opencode");
+        });
+        settle(&mut rt);
+        let create = Target::Feature("opencode:new".into());
+        assert_eq!(rt.state.palette_hits()[0].item.target, create);
+        rt.update(|d, _| d.palette_query = TextEdit::new("opencode"));
+        settle(&mut rt);
+        let hits = rt.state.palette_hits();
+        assert!(hits.iter().any(|hit| hit.item.target == create));
+        assert!(
+            matches!(&hits[0].item.target, Target::Terminal { id, .. } if *id == agent()),
+            "{hits:?}"
+        );
+        rt.update(|d, tx| d.palette_run(None, tx));
+        settle(&mut rt);
+        assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    }
+}
+
+#[test]
 fn opencode_launch_visual_review_frames() {
     for (tag, dark) in [("dark", true), ("light", false)] {
         let replica = server();
@@ -135,20 +164,22 @@ fn opencode_launch_visual_review_frames() {
         );
     }
 
-    let replica = server();
-    listed_at(&replica, LONG_CWD);
-    let mut rt = window(&replica, false, true, None);
-    rt.update(|d, _| {
-        d.toggle_palette();
-        d.palette_query = TextEdit::new("opencode");
-    });
-    settle(&mut rt);
-    snap(
-        &mut rt,
-        "opencode-launch-desktop-palette-long-cwd-dark",
-        SIZE,
-        "the desktop command palette keeping New's title beside a long cwd",
-    );
+    for (shell, size) in [("desktop", SIZE), ("phone", PHONE)] {
+        let replica = server();
+        listed_at(&replica, LONG_CWD);
+        let mut rt = window(&replica, shell == "phone", true, None);
+        rt.update(|d, _| {
+            d.toggle_palette();
+            d.palette_query = TextEdit::new("opencode");
+        });
+        settle(&mut rt);
+        snap(
+            &mut rt,
+            &format!("opencode-launch-{shell}-palette-long-cwd-dark"),
+            size,
+            "the palette offering Resume before New beside a long cwd",
+        );
+    }
 
     let replica = server();
     listed(&replica);

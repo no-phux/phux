@@ -5,7 +5,7 @@
 use phux_client_runtime::control::Topology;
 use phux_protocol::ids::SessionKey;
 
-use super::{Item, Target, session_items, terminal_items, theme_items};
+use super::{Addressable, Item, Target, destinations, session_items, theme_items};
 use crate::keys::{COMMANDS, Command, Shortcut, command};
 
 /// The first rows, in the order a phone reaches for them.
@@ -65,10 +65,11 @@ fn action(command: &Command, native: bool, kind: &'static str) -> Item {
 const SUGGESTED: usize = 4;
 
 /// A phone's empty-query order: its first few commands (suggested),
-/// terminals, sessions, the rest of its first commands and then the
+/// panes, sessions, the rest of its first commands and then the
 /// remaining ones, `extra` (the desk's own rows), then themes.
 pub(crate) fn items(
     topology: Option<&Topology>,
+    shown: &[Addressable],
     order: &[SessionKey],
     native: bool,
     extra: Vec<Item>,
@@ -78,17 +79,7 @@ pub(crate) fn items(
         .take(SUGGESTED)
         .map(|command| action(command, native, super::sections::SUGGESTED_KIND))
         .collect();
-    // A pane's id is for a command line, which a phone's palette isn't.
-    let panes = topology.into_iter().flat_map(|t| &t.panes);
-    out.extend(
-        terminal_items(topology)
-            .into_iter()
-            .zip(panes)
-            .map(|(item, pane)| Item {
-                detail: pane.session_name.clone(),
-                ..item
-            }),
-    );
+    out.extend(destinations(shown, |r| r.session.clone()));
     out.extend(session_items(topology, order));
     out.extend(
         first()
@@ -110,7 +101,7 @@ mod tests {
 
     #[test]
     fn a_phone_lists_its_commands_first_without_chords_or_desktop_rows() {
-        let list = items(None, &[], true, Vec::new());
+        let list = items(None, &[], &[], true, Vec::new());
         let titles: Vec<&str> = list.iter().map(|item| item.title.as_str()).collect();
         assert_eq!(&titles[..3], ["New tab", "Paste", "Find in terminal"]);
         // A short Suggested, so terminals and sessions follow it on screen.
@@ -132,7 +123,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         assert!(actions.into_iter().all(|item| seen.insert(&item.title)));
         // The desktop-hosted preview keeps the shared name.
-        let preview = items(None, &[], false, Vec::new());
+        let preview = items(None, &[], &[], false, Vec::new());
         assert!(
             preview
                 .iter()
