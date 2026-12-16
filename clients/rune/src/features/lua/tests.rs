@@ -61,7 +61,11 @@ fn until(rt: &mut Runtime<Desk>, what: &str, done: impl Fn(&Desk) -> bool) {
 
 /// The window, `INIT` loaded.
 fn window(name: &str) -> Runtime<Desk> {
-    let path = init(name, INIT);
+    window_with(name, INIT)
+}
+
+fn window_with(name: &str, source: &str) -> Runtime<Desk> {
+    let path = init(name, source);
     let mut rt = crate::test_support::live::live(
         crate::test_support::window(),
         GALLERY,
@@ -158,16 +162,59 @@ fn a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet() {
     assert!(!asking(&rt.state), "the sheet leaves with its answer");
 }
 
+fn edit(rt: &mut Runtime<Desk>, value: &str) {
+    rt.update(|d, _| {
+        d.features.lua.asking.as_mut().expect("open sheet").edit = rune::TextEdit::new(value);
+    });
+}
+
+fn multi_pick(name: &str) -> Runtime<Desk> {
+    let mut rt = window_with(
+        name,
+        r#"
+rex.bind("ctrl+alt+g", function()
+  local ids = rex.ui.pick{ title = "Fruit", multiple = true, items = {
+    { id = "a", title = "Apple" }, { id = "b", title = "Kiwi" },
+  } }
+  rex.log("warn", "picked " .. table.concat(ids, ","))
+end)
+"#,
+    );
+    rt.key(ctrl_alt('g'));
+    until(&mut rt, "the multi-select sheet", asking);
+    rt
+}
+
+#[test]
+fn unmatched_multiple_waits_for_a_choice() {
+    let mut rt = multi_pick("unmatched");
+    edit(&mut rt, "kiz");
+    rt.key(plain(Key::Enter));
+    rt.frame(0.0);
+    assert!(asking(&rt.state));
+    edit(&mut rt, "ki");
+    rt.key(plain(Key::Enter));
+    until(&mut rt, "the highlighted ID", |d| {
+        notice(d) == Some("picked b")
+    });
+}
+
+#[test]
+fn unmatched_multiple_still_returns_hidden_ticks() {
+    let mut rt = multi_pick("hidden");
+    rt.key(plain(Key::Tab));
+    rt.frame(0.0);
+    edit(&mut rt, "peach");
+    rt.key(plain(Key::Enter));
+    until(&mut rt, "the hidden ID", |d| notice(d) == Some("picked a"));
+}
+
 #[test]
 fn typing_narrows_the_pick() {
     let mut rt = window("filter");
     rt.key(ctrl_alt('g'));
     until(&mut rt, "the action's question", asking);
-    rt.update(|d, _| {
-        if let Some(asking) = d.features.lua.asking.as_mut() {
-            asking.edit = rune::TextEdit::new("longer");
-        }
-    });
+    edit(&mut rt, "longer");
     rt.key(plain(Key::Enter));
     until(&mut rt, "the action's answer", |d| {
         notice(d) == Some("picked hello")
@@ -194,11 +241,7 @@ fn a_function_key_asks_for_text() {
         rt.find("lua-submit").is_some(),
         "an input submits with a button"
     );
-    rt.update(|d, _| {
-        if let Some(asking) = d.features.lua.asking.as_mut() {
-            asking.edit = rune::TextEdit::new("Ada");
-        }
-    });
+    edit(&mut rt, "Ada");
     rt.key(plain(Key::Enter));
     until(&mut rt, "the key's answer", |d| {
         notice(d) == Some("hello Ada")
