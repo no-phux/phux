@@ -37,6 +37,34 @@ keep_phux_var() {
     return 1
 }
 
+# Only the occasional janitor needs Python (already used by the test tools).
+# Close Cargo's jobserver and any caller locks/pipes before the expensive walk.
+# Keep a single lock inode across scans: find inherits it through exec, so a
+# slow scan cannot overlap its successor and an interrupted scan unlocks too.
+prune_state() {
+    exec python3 -I -S -c '
+import fcntl, os, stat, sys, time
+
+os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+root = sys.argv[1]
+flags = os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+fd = os.open(os.path.join(root, ".prune"), flags, 0o600)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(0)
+stamp = os.fstat(fd)
+if not stat.S_ISREG(stamp.st_mode) or stamp.st_nlink != 1:
+    sys.exit(0)
+if stamp.st_size and 0 <= time.time() - stamp.st_mtime < 3600:
+    sys.exit(0)
+os.write(fd, b"1")
+os.set_inheritable(fd, True)
+os.execlp("find", "find", root, "-mindepth", "1", "-maxdepth", "1",
+          "!", "-name", ".prune", "-mmin", "+1440", "-exec", "rm", "-rf", "{}", "+")
+' "$1"
+}
+
 scrub=
 if [[ "${1:-}" == --all ]]; then
     shift
@@ -67,11 +95,11 @@ if [[ -n "$scrub" ]]; then
     # for. A test that needs a specific one still sets its own. Directories
     # left by earlier runs are pruned after a day, now and then.
     state_root="${TMPDIR:-/tmp}/phux-test-state"
-    mkdir -p "$state_root"
+    mkdir -p "$state_root" || exit 1
     if ((RANDOM % 64 == 0)); then
-        find "$state_root" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+        prune_state "$state_root" </dev/null >/dev/null 2>&1 &
     fi
-    XDG_STATE_HOME="$(mktemp -d "$state_root/XXXXXX")"
+    XDG_STATE_HOME="$(mktemp -d "$state_root/XXXXXX")" || exit 1
     export XDG_STATE_HOME
     unset state_root
 fi
