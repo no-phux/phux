@@ -56,6 +56,14 @@ fn only_a_dial_that_crosses_a_network_leaves_the_machine() {
     assert!(dial_leaves_the_machine(&ws_remote));
 }
 
+#[test]
+fn unreadable_attach_config_is_not_consent_to_remote_prediction() {
+    let remote = ws_dial("wss://example.invalid:8787");
+    assert!(prediction(&remote, &Ok(phux_config::Config::default())).enabled);
+    let unreadable = phux_config::ConfigError::Io(io::ErrorKind::PermissionDenied.into());
+    assert!(!prediction(&remote, &Err(unreadable)).enabled);
+}
+
 fn quic_dial(addr: &str) -> Dial {
     Dial::Quic(QuicDial {
         addr: addr.parse().expect("addr"),

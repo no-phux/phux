@@ -10,7 +10,7 @@ use phux_protocol::wire::frame::AttachTarget;
 use super::home::LocalTarget;
 use super::{
     attach_with_reconnect, finalize_recording, interactive_tty_preflight, nested_attach_guard,
-    predictive_config_for, report_attach_end,
+    prediction, report_attach_end,
 };
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote as host_registry;
@@ -18,7 +18,7 @@ use crate::commands::{print_attach_error, server::ensure_server};
 
 /// `phux attach [NAME]` without recording.
 pub(crate) fn run_attach(session: Option<String>, socket: Option<PathBuf>) -> ExitCode {
-    run_attach_rec(session, socket, None)
+    run_attach_rec(session, socket, None, None)
 }
 
 /// Report a configured session that could not be ensured, and whether its
@@ -39,6 +39,7 @@ pub(crate) fn run_attach_rec(
     session: Option<String>,
     socket: Option<PathBuf>,
     rec: Option<&RecordSpec>,
+    config: Option<super::AttachConfig>,
 ) -> ExitCode {
     if let Err(code) = interactive_tty_preflight() {
         return code;
@@ -62,10 +63,19 @@ pub(crate) fn run_attach_rec(
     if let Err(code) = nested_attach_guard(&socket_path) {
         return code;
     }
-    attach_local(&socket_path, LocalTarget::resolve(session), rec)
+    let config = config.unwrap_or_else(phux_config::loader::load);
+    attach_local(&socket_path, session, rec, config)
 }
 
-fn attach_local(socket_path: &Path, intent: LocalTarget, rec: Option<&RecordSpec>) -> ExitCode {
+fn attach_local(
+    socket_path: &Path,
+    session: Option<String>,
+    rec: Option<&RecordSpec>,
+    config: super::AttachConfig,
+) -> ExitCode {
+    let dial = Dial::uds(socket_path);
+    let predict_cfg = prediction(&dial, &config);
+    let intent = LocalTarget::resolve(session, config.ok().map(|cfg| cfg.defaults));
     let started = if let LocalTarget::Last { name, command, .. } = &intent {
         ensure_server(socket_path, name, command.as_deref(), false)
     } else {
@@ -81,8 +91,6 @@ fn attach_local(socket_path: &Path, intent: LocalTarget, rec: Option<&RecordSpec
         Err(code) => return code,
     };
 
-    let dial = Dial::uds(socket_path);
-    let predict_cfg = predictive_config_for(&dial);
     let session_name = intent.name().to_owned();
     let explicit = matches!(intent, LocalTarget::Explicit(_));
     let (first, target, default) = match intent {
@@ -220,9 +228,4 @@ pub(crate) fn missing_session_without_tty(
     }
     crate::output::error_block(missing_session_lines(name).iter().map(String::as_str));
     Some(ExitCode::FAILURE)
-}
-
-/// Naked `phux` shares the default attach policy and reconnect pacing.
-pub(crate) fn run_naked(socket: Option<PathBuf>, rec: Option<&RecordSpec>) -> ExitCode {
-    run_attach_rec(None, socket, rec)
 }

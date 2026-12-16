@@ -121,11 +121,13 @@ pub(super) enum LocalTarget {
 }
 
 impl LocalTarget {
-    pub(super) fn resolve(session: Option<String>) -> Self {
+    pub(super) fn resolve(
+        session: Option<String>,
+        defaults: Option<phux_config::DefaultsCfg>,
+    ) -> Self {
         if let Some(name) = session {
             return Self::Explicit(name);
         }
-        let defaults = config_loader::load().ok().map(|cfg| cfg.defaults);
         if let Some(home) = defaults
             .as_ref()
             .and_then(|d| target_for(d, std::env::current_dir().ok()))

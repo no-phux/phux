@@ -285,11 +285,18 @@ fn close_recorder(recorder: Option<RecorderHandle>) {
     }
 }
 
+/// An unreadable snapshot disables prediction, unlike a missing config file.
+pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigError>;
+
 /// The predictive-echo setting for one dial: the config's explicit value,
 /// else on for a dial that leaves the machine. A config that fails to load
 /// disables prediction: an unreadable file may well have said `false`.
 pub(crate) fn predictive_config_for(dial: &Dial) -> PredictiveConfig {
-    match config_loader::load() {
+    prediction(dial, &config_loader::load())
+}
+
+fn prediction(dial: &Dial, config: &AttachConfig) -> PredictiveConfig {
+    match config {
         Ok(cfg) => PredictiveConfig {
             enabled: cfg
                 .labs
@@ -332,7 +339,7 @@ pub(crate) use home::{
 };
 #[cfg(test)]
 use local::{missing_session_lines, session_is_missing};
-pub(crate) use local::{missing_session_without_tty, run_attach, run_attach_rec, run_naked};
+pub(crate) use local::{missing_session_without_tty, run_attach, run_attach_rec};
 pub(crate) use reconnect::attach_with_reconnect;
 pub(crate) use remote::{Repair, run_attach_remote, run_attach_remote_outcome};
 pub(crate) use stdio::run_attach_stdio;

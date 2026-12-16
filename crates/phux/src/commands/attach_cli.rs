@@ -141,7 +141,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     // Every ATTACH this process sends carries it, whichever transport the
     // flags below pick, so a reconnect keeps the role too.
     phux_tui::attach::set_attach_role(declared_attach_role(viewer, take));
-    declare_size_lock(lock_size);
+    let config = declare_size_lock(lock_size);
 
     // `phux attach` owns its own `--rec`; the root copy is reserved
     // for the naked invocation below.
@@ -207,7 +207,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             tls_server_name,
             rec_spec,
         ),
-        (None, None) => commands::attach::run_attach_rec(session, socket, rec_spec),
+        (None, None) => commands::attach::run_attach_rec(session, socket, rec_spec, config),
         (Some(_), Some(_)) => {
             error!("choose only one remote attach transport (--quic or --ws)");
             ExitCode::FAILURE
@@ -216,10 +216,16 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
 }
 
 /// `--lock-size` or `defaults.lock-size`: every ATTACH this process sends
-/// claims the view size lock.
-fn declare_size_lock(flag: bool) {
-    let configured = || phux_config::loader::load().is_ok_and(|cfg| cfg.defaults.lock_size);
-    phux_tui::attach::set_size_lock(flag || configured());
+/// claims the view size lock. Reuse the read for local attach, including
+/// failures. An explicit flag lets remote transports skip the read entirely.
+fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
+    if flag {
+        phux_tui::attach::set_size_lock(true);
+        return None;
+    }
+    let config = phux_config::loader::load();
+    phux_tui::attach::set_size_lock(config.as_ref().is_ok_and(|cfg| cfg.defaults.lock_size));
+    Some(config)
 }
 
 /// Run the naked `phux` — no verb, so attach to the user's session, locally
@@ -233,10 +239,10 @@ pub(crate) fn run_naked_invocation(
         Ok(spec) => spec,
         Err(code) => return code,
     };
-    declare_size_lock(false);
+    let config = declare_size_lock(false);
     if let Some(target) = root_remote {
         // The `--socket` collision was already refused post-parse.
         return attach_remote_target(&target, None, None, false, rec_spec.as_ref());
     }
-    commands::attach::run_naked(socket, rec_spec.as_ref())
+    commands::attach::run_attach_rec(None, socket, rec_spec.as_ref(), config)
 }
