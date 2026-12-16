@@ -120,22 +120,16 @@ macro_rules! row {
             listed: true,
         }
     };
-    (mac $action:expr, $title:expr, [$($mac:expr),*]) => {
+    (mac $action:expr, $title:expr, $mac:tt) => {
         Command {
-            action: $action,
-            title: $title,
-            mac: &[$($mac),*],
-            linux: &[],
             listed: cfg!(any(target_os = "macos", target_os = "ios")),
+            ..row!($action, $title, $mac, [])
         }
     };
-    (hidden $action:expr, $title:expr, [$($mac:expr),*], [$($linux:expr),*]) => {
+    (hidden $action:expr, $title:expr, $mac:tt, $linux:tt) => {
         Command {
-            action: $action,
-            title: $title,
-            mac: &[$($mac),*],
-            linux: &[$($linux),*],
             listed: false,
+            ..row!($action, $title, $mac, $linux)
         }
     };
 }
@@ -545,8 +539,6 @@ mod user;
 #[cfg(test)]
 pub(crate) use user::action_of;
 pub(crate) use user::{Keymap, bind, canonical, display, named};
-#[cfg(test)]
-use user::{lookup, user_keys};
 
 #[cfg(test)]
 mod tests;

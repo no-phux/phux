@@ -43,121 +43,6 @@ fn every_listed_chord_reaches_its_action() {
     }
 }
 
-/// Names every variant twice: as a list to walk, and as a match that stops
-/// compiling when a new variant is missing from it.
-macro_rules! every_shortcut {
-    ($($variant:ident),* $(,)?) => {
-        const EVERY_SHORTCUT: &[Shortcut] = &[$(Shortcut::$variant),*];
-
-        const fn _is_listed(action: Shortcut) {
-            match action {
-                $(Shortcut::$variant)|* | Shortcut::Tab(_) => {}
-            }
-        }
-    };
-}
-
-every_shortcut!(
-    Copy,
-    Paste,
-    NewTerminal,
-    NewSession,
-    NewWindow,
-    NextTerminal,
-    PreviousTerminal,
-    NextTerminalInSession,
-    PreviousTerminalInSession,
-    NextSplitTab,
-    PreviousSplitTab,
-    NextSession,
-    PreviousSession,
-    ZoomIn,
-    ZoomOut,
-    ZoomReset,
-    InterfaceBigger,
-    InterfaceSmaller,
-    InterfaceReset,
-    ScrollToTop,
-    ScrollToBottom,
-    ScrollPageUp,
-    ScrollPageDown,
-    ScrollHalfPageUp,
-    ScrollHalfPageDown,
-    ClearSelection,
-    Palette,
-    ToggleSidebar,
-    JumpToAttention,
-    SplitRight,
-    SplitDown,
-    SplitOnHost,
-    ZoomPane,
-    CloseTerminal,
-    CloseTab,
-    CloseOtherTabs,
-    CloseTabsToRight,
-    BreakPaneToTab,
-    CloseOtherPanes,
-    ReopenClosedTab,
-    NextTab,
-    PreviousTab,
-    FocusLeft,
-    ResizeLeft,
-    ResizeRight,
-    ResizeUp,
-    ResizeDown,
-    FocusRight,
-    FocusUp,
-    FocusDown,
-    Find,
-    FindNext,
-    FindPrevious,
-    FindSelection,
-    CopyMode,
-    CopyConfig,
-    RestoreSessions,
-    ReviewRawRelaunch,
-    Inbox,
-    Changes,
-    Popup,
-    Galaxy,
-    Settings,
-    ChangeTheme,
-    SwitchSession,
-    InsertPath,
-    Screenshot,
-    QuickLook,
-    RenameSession,
-    RenameTab,
-    LockTab,
-    CloseSession,
-    CheckForUpdates,
-    InstallUpdate,
-    Machines,
-    WhatWorksHere,
-    PairPhone,
-    RetryConnection,
-    CopyDiagnostics,
-    ToggleFullScreen,
-    KeyboardShortcuts,
-    EssentialShortcuts,
-    GetStarted,
-    SelectAll,
-    PromptUp,
-    PromptDown,
-    Bare,
-    DisplayPanes,
-    FocusSidebar,
-    SyncPanes,
-    LastPane,
-    LastTab,
-    FocusNextRegion,
-    FocusPreviousRegion,
-    MoveTabLeft,
-    MoveTabRight,
-    MoveSessionUp,
-    MoveSessionDown,
-);
-
 /// An essential with no chord here would teach a key that does nothing.
 #[test]
 fn every_essential_has_a_chord_on_both_platforms() {
@@ -176,8 +61,9 @@ fn every_essential_has_a_chord_on_both_platforms() {
 
 #[test]
 fn every_shortcut_has_a_row() {
-    let tabs = (0..9).map(Shortcut::Tab);
-    for action in EVERY_SHORTCUT.iter().copied().chain(tabs) {
+    // The generated list includes Tab(0); check the other eight slots too.
+    let tabs = (1..9).map(Shortcut::Tab);
+    for action in crate::keys::EVERY_SHORTCUT.iter().copied().chain(tabs) {
         assert!(command(action).is_some(), "{action:?}");
     }
 }
@@ -248,24 +134,24 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
     .into_iter()
     .map(|(chord, name)| (chord.to_owned(), name.to_owned()))
     .collect();
-    let (user, problems) = user_keys(&keys);
+    let (user, problems) = Keymap::read(&keys, true);
     assert_eq!(problems, ["cmd+y: no command named no-such-thing"]);
     assert_eq!(
-        lookup(&user, true, Chord::cmd(Cap::Char('j')).shift()),
+        user.action(Chord::cmd(Cap::Char('j')).shift()),
         Some(Shortcut::SplitRight)
     );
-    assert_eq!(lookup(&user, true, Chord::cmd(Cap::Char('d'))), None);
+    assert_eq!(user.action(Chord::cmd(Cap::Char('d'))), None);
     assert_eq!(
-        lookup(&user, true, Chord::ctrl(Cap::Char('9'))),
+        user.action(Chord::ctrl(Cap::Char('9'))),
         Some(Shortcut::Tab(2))
     );
     assert_eq!(
-        lookup(&user, true, Chord::shifted(Cap::PageUp)),
+        user.action(Chord::shifted(Cap::PageUp)),
         Some(Shortcut::ScrollPageUp)
     );
     // The name before `scroll-to-top` still binds.
     assert_eq!(
-        lookup(&user, true, Chord::cmd(Cap::Home)),
+        user.action(Chord::cmd(Cap::Home)),
         Some(Shortcut::ScrollToTop)
     );
     // The commands' pane and host words bind as well as their ids.
@@ -280,26 +166,28 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
         ),
         ("hosts", Shortcut::Machines),
     ] {
-        let (aliased, problems) = user_keys(&[("ctrl+alt+u".to_owned(), name.to_owned())].into());
+        let (aliased, problems) =
+            Keymap::read(&[("ctrl+alt+u".to_owned(), name.to_owned())].into(), true);
         assert!(problems.is_empty(), "{name}: {problems:?}");
         let chord = Chord::ctrl(Cap::Char('u')).alt();
-        assert_eq!(lookup(&aliased, true, chord), Some(action), "{name}");
+        assert_eq!(aliased.action(chord), Some(action), "{name}");
     }
     // So does the split's tab under its name before `next-split-tab`.
     assert_eq!(
-        lookup(&user, true, Chord::cmd(Cap::Char('u'))),
+        user.action(Chord::cmd(Cap::Char('u'))),
         Some(Shortcut::NextSplitTab)
     );
     // Without the built-in chords only yours act, and the palette and
     // Settings until you bind them.
     let first = |action| command(action).expect("a row").chords()[0];
-    assert_eq!(lookup(&user, false, first(Shortcut::NewTerminal)), None);
+    let user = Keymap::new(&keys, false);
+    assert_eq!(user.action(first(Shortcut::NewTerminal)), None);
     let palette = first(Shortcut::Palette);
-    assert_eq!(lookup(&user, false, palette), Some(Shortcut::Palette));
-    let (rebound, _) = user_keys(&[("cmd+y".to_owned(), "palette".to_owned())].into());
-    assert_eq!(lookup(&rebound, false, palette), None);
+    assert_eq!(user.action(palette), Some(Shortcut::Palette));
+    let rebound = Keymap::new(&[("cmd+y".to_owned(), "palette".to_owned())].into(), false);
+    assert_eq!(rebound.action(palette), None);
     assert_eq!(
-        lookup(&rebound, false, Chord::cmd(Cap::Char('y'))),
+        rebound.action(Chord::cmd(Cap::Char('y'))),
         Some(Shortcut::Palette)
     );
     // Every command has a name, and no two share one.
@@ -322,11 +210,15 @@ fn command_n_opens_a_window_and_can_go_back_to_sessions() {
         command(Shortcut::NewSession).expect("a row").mac,
         [n.shift()]
     );
-    assert_eq!(lookup(&[], true, n), Some(Shortcut::NewWindow));
-    assert_eq!(lookup(&[], true, n.shift()), Some(Shortcut::NewSession));
-    let (back, problems) = user_keys(&[("cmd+n".to_owned(), "new-session".to_owned())].into());
+    let default = Keymap::default();
+    assert_eq!(default.action(n), Some(Shortcut::NewWindow));
+    assert_eq!(default.action(n.shift()), Some(Shortcut::NewSession));
+    let (back, problems) = Keymap::read(
+        &[("cmd+n".to_owned(), "new-session".to_owned())].into(),
+        true,
+    );
     assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(lookup(&back, true, n), Some(Shortcut::NewSession));
+    assert_eq!(back.action(n), Some(Shortcut::NewSession));
 }
 
 /// The string lint for the chrome's casing: every in-app command label is

@@ -1,51 +1,77 @@
 //! `[rune.keys]` over the command table, and `[rune] key-defaults`.
 
-use super::{COMMANDS, Chord, Shortcut, id};
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Chords from `[rune.keys]`; `None` takes the chord away from the table.
-type Bound = Vec<(String, Option<Shortcut>)>;
+use super::{COMMANDS, Chord, Shortcut, id};
 
 /// Window-local effective bindings. Replacement removes old plugin defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Keymap {
-    user: Bound,
+    /// Canonical chords; `None` takes the chord away from the table.
+    user: Vec<(String, Option<Shortcut>)>,
     defaults: bool,
-    plugins: std::collections::BTreeMap<String, (String, String)>,
+    plugins: BTreeMap<String, (String, String)>,
     #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    explicit: std::collections::BTreeSet<String>,
+    explicit: BTreeSet<String>,
     /// `[rune.keys]` sequences and modes.
     sequences: crate::keys::sequence::Sequences,
 }
 
 impl Default for Keymap {
     fn default() -> Self {
-        Self::new(&std::collections::BTreeMap::new(), true)
+        Self::new(&BTreeMap::new(), true)
     }
 }
 
 impl Keymap {
-    pub(crate) fn new(keys: &std::collections::BTreeMap<String, String>, defaults: bool) -> Self {
-        let (user, _) = user_keys(keys);
-        let mut map = Self {
-            user,
-            defaults,
-            plugins: std::collections::BTreeMap::new(),
-            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-            explicit: keys.keys().map(|k| canonical(k)).collect(),
-            sequences: crate::keys::sequence::Sequences::default(),
-        };
-        let mut seen = std::collections::BTreeSet::new();
+    pub(crate) fn new(keys: &BTreeMap<String, String>, defaults: bool) -> Self {
+        Self::read(keys, defaults).0
+    }
+
+    /// Built-ins and plugins share one canonical chord namespace.
+    pub(super) fn read(keys: &BTreeMap<String, String>, defaults: bool) -> (Self, Vec<String>) {
+        let mut user = Vec::new();
+        let mut plugins = BTreeMap::new();
+        let mut problems = Vec::new();
+        let mut explicit = BTreeSet::new();
         for (chord, name) in keys {
-            if chord.parse::<rune::Shortcut>().is_err() || !seen.insert(canonical(chord)) {
+            // Sequences and invalid keys still reserve their spelling.
+            if chord.contains('>') {
+                explicit.insert(canonical(chord));
                 continue;
             }
-            if let Some((plugin, action)) = plugin_name(name) {
-                map.plugins.insert(canonical(chord), (plugin, action));
-                // Reserve the chord even when this plugin is currently unavailable.
-                map.user.push((canonical(chord), None));
+            let Ok(shortcut) = chord.parse::<rune::Shortcut>() else {
+                explicit.insert(chord.trim().to_ascii_lowercase());
+                problems.push(format!("{chord}: invalid native shortcut"));
+                continue;
+            };
+            let key = shortcut.to_string();
+            if !explicit.insert(key.clone()) {
+                problems.push(format!("{chord}: duplicate canonical shortcut"));
+                continue;
+            }
+            match (name.as_str(), plugin_name(name)) {
+                ("none", _) => user.push((key, None)),
+                (_, Some(plugin)) => {
+                    // Reserve the chord even when this plugin is currently unavailable.
+                    plugins.insert(key.clone(), plugin);
+                    user.push((key, None));
+                }
+                _ => match named(name) {
+                    Some(action) => user.push((key, Some(action))),
+                    None => problems.push(format!("{chord}: no command named {name}")),
+                },
             }
         }
-        map
+        let map = Self {
+            user,
+            defaults,
+            plugins,
+            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+            explicit,
+            sequences: crate::keys::sequence::Sequences::default(),
+        };
+        (map, problems)
     }
 
     /// `[rune]`'s keys: its chords, its sequences and modes, and the
@@ -80,10 +106,10 @@ impl Keymap {
     /// what it names. Binding a chord again replaces it.
     #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn bind_plugin(&mut self, chord: &str, plugin: &str, action: &str) {
-        if chord.parse::<rune::Shortcut>().is_err() {
+        let Ok(shortcut) = chord.parse::<rune::Shortcut>() else {
             return;
-        }
-        let chord = canonical(chord);
+        };
+        let chord = shortcut.to_string();
         if self.explicit.contains(&chord) {
             return;
         }
@@ -103,7 +129,7 @@ impl Keymap {
     }
 
     #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn occupied(&self) -> std::collections::BTreeSet<String> {
+    pub(crate) fn occupied(&self) -> BTreeSet<String> {
         let mut occupied = self.explicit.clone();
         occupied.extend(
             COMMANDS
@@ -125,11 +151,29 @@ impl Keymap {
 
     #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn plugin(&self, chord: Chord) -> Option<&(String, String)> {
+        if self.plugins.is_empty() {
+            return None;
+        }
         self.plugins.get(&canonical(&chord.accelerator()))
     }
 
     pub(crate) fn action(&self, chord: Chord) -> Option<Shortcut> {
-        lookup(&self.user, self.defaults, chord)
+        if !self.user.is_empty() {
+            let spelled = canonical(&chord.accelerator());
+            if let Some((_, action)) = self.user.iter().find(|(key, _)| *key == spelled) {
+                return *action;
+            }
+        }
+        COMMANDS
+            .iter()
+            .find(|c| c.chords().contains(&chord))
+            .map(|c| c.action)
+            .filter(|action| self.keeps_default(*action))
+    }
+
+    fn keeps_default(&self, action: Shortcut) -> bool {
+        self.defaults
+            || (ESCAPE_HATCH.contains(&action) && self.user.iter().all(|(_, a)| *a != Some(action)))
     }
 
     pub(crate) fn chords(&self, action: Shortcut) -> Vec<String> {
@@ -149,7 +193,7 @@ impl Keymap {
             );
         }
         chords.extend(self.sequences.spelled(action));
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         chords.retain(|chord| seen.insert(chord.clone()));
         chords
     }
@@ -157,7 +201,7 @@ impl Keymap {
     /// The command `chord` (any spelling) runs here, if any.
     pub(crate) fn owner_of(&self, chord: &str) -> Option<Shortcut> {
         let spelled = canonical(chord);
-        if let Some((_, action)) = self.user.iter().find(|(key, _)| canonical(key) == spelled) {
+        if let Some((_, action)) = self.user.iter().find(|(key, _)| *key == spelled) {
             return *action;
         }
         (COMMANDS.iter().flat_map(super::Command::chords))
@@ -257,31 +301,6 @@ pub(crate) fn canonical(chord: &str) -> String {
     )
 }
 
-/// Read `[rune.keys]`: the bindings, and a line for each one not understood.
-pub(super) fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (Bound, Vec<String>) {
-    let mut problems = Vec::new();
-    let mut bound = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    // A sequence is `Sequences`' to read.
-    for (chord, name) in keys.iter().filter(|(chord, _)| !chord.contains('>')) {
-        if chord.parse::<rune::Shortcut>().is_err() {
-            problems.push(format!("{chord}: invalid native shortcut"));
-            continue;
-        }
-        if !seen.insert(canonical(chord)) {
-            problems.push(format!("{chord}: duplicate canonical shortcut"));
-            continue;
-        }
-        match (name.as_str(), named(name)) {
-            ("none", _) => bound.push((canonical(chord), None)),
-            (_, Some(action)) => bound.push((canonical(chord), Some(action))),
-            (_, None) if plugin_name(name).is_some() => {}
-            (_, None) => problems.push(format!("{chord}: no command named {name}")),
-        }
-    }
-    (bound, problems)
-}
-
 /// The command `[rune.keys]` names `name`.
 pub(crate) fn named(name: &str) -> Option<Shortcut> {
     // Older names: before `scroll-to-top` and `scroll-to-bottom`, and the
@@ -305,31 +324,9 @@ pub(crate) fn named(name: &str) -> Option<Shortcut> {
 
 /// Validate preferences; effective bindings are installed per window by Keymap.
 pub(crate) fn bind(keys: &phux_config_core::RuneKeys, defaults: bool) -> Vec<String> {
-    let _ = defaults;
-    let mut problems = user_keys(keys).1;
+    let mut problems = Keymap::read(keys, defaults).1;
     problems.extend(crate::keys::sequence::Sequences::read(keys, None).1);
     problems
-}
-
-/// What `chord` does: a `[rune.keys]` binding, else the table's chord when
-/// `defaults` holds or it reaches an unbound [`ESCAPE_HATCH`] command.
-pub(super) fn lookup(
-    user: &[(String, Option<Shortcut>)],
-    defaults: bool,
-    chord: Chord,
-) -> Option<Shortcut> {
-    let spelled = canonical(&chord.accelerator());
-    if let Some((_, action)) = user.iter().find(|(key, _)| canonical(key) == spelled) {
-        return *action;
-    }
-    let kept = |action: Shortcut| {
-        defaults || (ESCAPE_HATCH.contains(&action) && user.iter().all(|(_, a)| *a != Some(action)))
-    };
-    COMMANDS
-        .iter()
-        .find(|command| command.chords().contains(&chord))
-        .map(|command| command.action)
-        .filter(|action| kept(*action))
 }
 
 /// What a chord does here, if anything.

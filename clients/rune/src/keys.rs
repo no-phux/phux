@@ -24,9 +24,25 @@ pub(crate) enum Typed {
     Key(KeyEvent),
 }
 
-/// An app shortcut rather than terminal input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shortcut {
+// Keep the command-table coverage test exhaustive as shortcuts are added.
+macro_rules! shortcuts {
+    ($( $(#[$doc:meta])* $variant:ident $(($payload:ident))?, )*) => {
+        /// An app shortcut rather than terminal input.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Shortcut {
+            $( $(#[$doc])* $variant $(($payload))?, )*
+        }
+
+        #[cfg(test)]
+        const EVERY_SHORTCUT: &[Shortcut] = &[
+            $( shortcuts!(@sample $variant $(($payload))?), )*
+        ];
+    };
+    (@sample Tab(u8)) => { Shortcut::Tab(0) };
+    (@sample $variant:ident) => { Shortcut::$variant };
+}
+
+shortcuts! {
     Copy,
     Paste,
     NewTerminal,
