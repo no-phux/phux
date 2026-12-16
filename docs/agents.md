@@ -270,9 +270,11 @@ hand-off is done.
 A `base_rev` that is not the file's current revision fails with
 `stale_revision` and `current_rev`. Read again. Do not invent a revision.
 Compare-and-swap write and edit wait on S05: a matching `base_rev` returns
-`not yet available` and does not change the file. `phux_share_grep` waits
-on S05. `phux_share_changes` waits on S06. None of those return an empty
-success.
+`not yet available` and does not change the file. `phux_share_changes`
+waits on S06.
+
+Use `phux_share_grep` with a regex `pattern` to search a share. If
+`truncated` is true, narrow the search with a file or directory `path`.
 
 The server answers only while `[share] enabled` is true. While it is off,
 every share tool returns `share disabled`.
@@ -360,7 +362,7 @@ workflow in [scripting](./scripting.md#durable-terminal-creation).
 `run`, `signal`, `snapshot`, `spawn`, `status`, `terminal create`,
 `terminal operation`, `update`, `wait`, `watch`,
 `whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
-`claim release`, `claim list`, `share ls`, `share read`, `share write`,
-`share rm`.
+`claim release`, `claim list`, `share ls`, `share read`, `share grep`,
+`share write`, `share rm`.
 
 Debugging agent state: [troubleshooting](./troubleshooting.md#debugging).

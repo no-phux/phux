@@ -179,14 +179,11 @@ pub(crate) const TOOLS: &[Row] = &[
         exec: Exec::InProcess,
         touches: Touches::Wire(&["SHARE"]),
     },
-    Row {
-        name: "phux_share_grep",
-        surface: Surface::AutomationOnly(
-            "share grep waits on S05 and does not invent an empty match list",
-        ),
-        exec: Exec::InProcess,
-        touches: Touches::Wire(&[SHARE_READ]),
-    },
+    cli(
+        "phux_share_grep",
+        "share grep",
+        Touches::Wire(&[SHARE_READ]),
+    ),
     Row {
         name: "phux_share_changes",
         surface: Surface::AutomationOnly(

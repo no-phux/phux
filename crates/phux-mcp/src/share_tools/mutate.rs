@@ -27,7 +27,6 @@ const EDIT_ARGS: &[&str] = &[
     "idempotency_key",
     "socket",
 ];
-const GREP_ARGS: &[&str] = &["name", "pattern", "path", "socket"];
 const CHANGES_ARGS: &[&str] = &["name", "since_seq", "socket"];
 const RM_ARGS: &[&str] = &["name", "path", "idempotency_key", "socket"];
 
@@ -72,24 +71,6 @@ pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
     // TODO(S05): apply the replacement under compare-and-swap. Until then a
     // matching base_rev does not write.
     Err(cas_unavailable(&socket, name, path, base_rev, "S05", "share edit").await)
-}
-
-pub(super) async fn grep(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, GREP_ARGS, &["name", "pattern"])?;
-    let name = share_name(args)?;
-    let pattern = required_str(args, "pattern")?;
-    if pattern.is_empty() {
-        return Err(ToolError::new("`pattern` must not be empty"));
-    }
-    if let Some(path) = args.get("path")
-        && !path.is_string()
-    {
-        return Err(ToolError::new("`path` must be a string"));
-    }
-    let socket = socket_arg(args)?;
-    // TODO(S05): share grep. Do not answer with an empty match list.
-    client::ensure_enabled(&socket, name).await?;
-    Err(client::not_yet("S05", "share grep"))
 }
 
 pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {

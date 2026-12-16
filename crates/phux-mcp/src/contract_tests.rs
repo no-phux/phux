@@ -329,15 +329,8 @@ async fn unpublishable_share_calls_fail_without_writing() {
             "phux_share_write",
             write(4),
             "not_yet_available",
-            s05.clone(),
-            Some("not yet available"),
-        ),
-        (
-            "phux_share_grep",
-            json!({"name": "notes", "pattern": "a"}),
-            "not_yet_available",
             s05,
-            None,
+            Some("not yet available"),
         ),
         (
             "phux_share_changes",
@@ -362,6 +355,45 @@ async fn unpublishable_share_calls_fail_without_writing() {
         if args.get("base_rev").is_some() {
             assert_eq!(*seen.0.lock().expect("seen"), ["read"], "{tool} {args}");
         }
+    }
+}
+
+#[tokio::test]
+async fn share_grep_forwards_scope_and_reports_partial_results() {
+    for prefix in ["", "docs"] {
+        let mut args = json!({"name": "notes", "pattern": "^todo"});
+        if !prefix.is_empty() {
+            args["path"] = json!(prefix);
+        }
+        let result = call_share("phux_share_grep", args, move || {
+            use phux_protocol::share::ShareRequest;
+            phux_client::testkit::ScriptSpec::new().share_responder(move |name, request| {
+                assert_eq!(name, "notes");
+                assert_eq!(
+                    request,
+                    &ShareRequest::Grep {
+                        prefix: prefix.to_owned(),
+                        pattern: "^todo".to_owned(),
+                        fixed: false,
+                        context: 0,
+                        max_matches: 0,
+                        all: false,
+                    }
+                );
+                json!({"op": "grep", "matches": [{"path": "docs/a", "line": 3, "text": "todo"}],
+                    "truncated": prefix.is_empty()})
+                .to_string()
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            result,
+            json!({
+                "schema_version": 1, "name": "notes", "truncated": prefix.is_empty(),
+                "matches": [{"path": "docs/a", "line": 3, "text": "todo"}]
+            })
+        );
     }
 }
 

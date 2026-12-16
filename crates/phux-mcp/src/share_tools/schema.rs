@@ -125,8 +125,8 @@ pub(super) fn edit_schema() -> Value {
 pub(super) fn grep_schema() -> Value {
     schema(
         "phux_share_grep",
-        "Search a share for pattern, optionally under path. The search waits on S05 \
-         and returns not_yet_available. It does not return an empty match list. \
+        "Search a share for a regex, optionally within a file or directory. \
+         Returns matching lines and whether the server truncated the results. \
          While [share] enabled is false, returns share disabled.",
         json!({
             "name": name_schema(),

@@ -1,4 +1,4 @@
-//! `phux_share_ls` and `phux_share_read`, including byte and line paging.
+//! Share listing, regex search, and byte and line paging.
 
 use std::path::Path;
 
@@ -7,9 +7,10 @@ use phux_protocol::share::{MAX_SHARE_DATA, MAX_SHARE_FILE, ShareAnswer, ShareReq
 use serde_json::{Value, json};
 
 use super::client::{self, entry_json, share_name, share_path};
-use crate::tools::{ToolError, contract_error, socket_arg, strict_object};
+use crate::tools::{ToolError, contract_error, required_str, socket_arg, strict_object};
 
 const LS_ARGS: &[&str] = &["name", "prefix", "socket"];
+const GREP_ARGS: &[&str] = &["name", "pattern", "path", "socket"];
 const READ_ARGS: &[&str] = &[
     "name",
     "path",
@@ -44,6 +45,38 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
         "prefix": prefix,
         "baselined": baselined,
         "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
+    }))
+}
+
+pub(super) async fn grep(args: &Value) -> Result<Value, ToolError> {
+    strict_object(args, GREP_ARGS, &["name", "pattern"])?;
+    let name = share_name(args)?;
+    let pattern = required_str(args, "pattern")?;
+    if pattern.is_empty() {
+        return Err(ToolError::new("`pattern` must not be empty"));
+    }
+    let prefix = match args.get("path") {
+        Some(_) => share_path(args)?.to_owned(),
+        None => String::new(),
+    };
+    let request = ShareRequest::Grep {
+        prefix,
+        pattern: pattern.to_owned(),
+        fixed: false,
+        context: 0,
+        max_matches: 0,
+        all: false,
+    };
+    let socket = socket_arg(args)?;
+    let answer = client::exchange(&socket, name, request).await?;
+    let ShareAnswer::Grep { matches, truncated } = answer else {
+        return Err(ToolError::new("share grep returned an unexpected answer"));
+    };
+    Ok(json!({
+        "schema_version": 1,
+        "name": name,
+        "matches": matches,
+        "truncated": truncated,
     }))
 }
 

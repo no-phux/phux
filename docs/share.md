@@ -232,7 +232,12 @@ Dropping the connection abandons a wait. The wait does not remove rows.
 write or edit reads the current revision and, when it differs, returns
 `stale_revision` and `current_rev`. Applying that write waits on S05: a
 matching revision returns `not yet available` and does not change the file.
-Grep waits on S05. The change feed waits on S06.
+The change feed waits on S06.
+
+`phux_share_grep` searches for a regex `pattern` in the whole share or
+within a file or directory named by `path`. Each match includes the
+share-relative path, one-based line number, and matching text. Check
+`truncated` before treating the results as complete.
 
 A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
 value. That process exposes the share tools only. An empty, blank, or

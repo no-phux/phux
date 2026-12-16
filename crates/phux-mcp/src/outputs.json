@@ -769,6 +769,7 @@
     "properties": {
       "schema_version": { "$reuse": "schema_version" },
       "name": { "type": "string" },
+      "truncated": { "type": "boolean" },
       "matches": {
         "type": "array",
         "items": {
@@ -782,7 +783,7 @@
         }
       }
     },
-    "required": ["schema_version", "name", "matches"]
+    "required": ["schema_version", "name", "matches", "truncated"]
   },
   "phux_share_changes": {
     "type": "object",

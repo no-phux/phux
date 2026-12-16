@@ -12,7 +12,7 @@
 //! on the owner Unix socket, with no credential check. An empty, blank, or
 //! non-UTF-8 value refuses to start instead of falling open to that catalog.
 //!
-//! Compare-and-swap edit, grep, and the change feed are not on this branch.
+//! Compare-and-swap edit and the change feed are not on this branch.
 //! Those tools keep their final schemas and return `not_yet_available`.
 //! A `base_rev` that does not match the file's current revision is a real
 //! `stale_revision` from the read. A match does not write.
@@ -115,7 +115,7 @@ async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
         "phux_share_read" => read::read(args).await,
         "phux_share_write" => mutate::write(args).await,
         "phux_share_edit" => mutate::edit(args).await,
-        "phux_share_grep" => mutate::grep(args).await,
+        "phux_share_grep" => read::grep(args).await,
         "phux_share_changes" => mutate::changes(args).await,
         "phux_share_rm" => mutate::rm(args).await,
         other => Err(ToolError::new(format!("unknown share tool: {other}"))),

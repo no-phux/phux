@@ -118,6 +118,7 @@ const AGENT_FACING: &[&str] = &[
     "claim list",
     "share ls",
     "share read",
+    "share grep",
     "share write",
     "share rm",
 ];
