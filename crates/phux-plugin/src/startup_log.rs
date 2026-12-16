@@ -144,14 +144,15 @@ fn read_log(path: &Path) -> io::Result<String> {
 }
 
 #[test]
-fn tail_reads_rotation_only_for_missing_lines() {
-    let dir = tempfile::tempdir().unwrap();
+fn tail_reads_rotation_only_for_missing_lines() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("journal.log");
     let old = generation_path(&path, 1);
-    fs::write(&path, "one\r\n\nthree\n").unwrap();
-    fs::write(&old, [0xff]).unwrap();
-    assert_eq!(tail(&path, 3).unwrap(), "one\n\nthree");
+    fs::write(&path, "one\r\n\nthree\n")?;
+    fs::write(&old, [0xff])?;
+    assert_eq!(tail(&path, 3)?, "one\n\nthree");
     assert!(tail(&path, 4).is_err());
-    fs::write(old, "older\nold\r").unwrap();
-    assert_eq!(tail(&path, 4).unwrap(), "old\none\n\nthree");
+    fs::write(old, "older\nold\r")?;
+    assert_eq!(tail(&path, 4)?, "old\none\n\nthree");
+    Ok(())
 }
