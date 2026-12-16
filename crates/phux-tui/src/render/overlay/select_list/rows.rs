@@ -45,7 +45,7 @@ impl SelectList {
         let row = self.cursor_row(&self.filtered_indices()).unwrap_or(0);
         let kept = self.selected_action();
         self.items = items.into();
-        self.declared.set(false);
+        self.ui.invalidate();
         let indices = self.filtered_indices();
         let followed = kept.as_ref().and_then(|action| {
             self.row_of_action(&indices, action)
@@ -68,7 +68,7 @@ impl SelectList {
             && let Some(checked) = &mut std::rc::Rc::make_mut(&mut self.items)[index].checked
         {
             *checked = !*checked;
-            self.declared.set(false);
+            self.ui.invalidate();
         }
     }
 
@@ -224,7 +224,7 @@ impl SelectList {
         let indices = self.filtered_indices();
         self.model.cursor = self.snap_from_row(&indices, 0);
         self.model.scroll.set(0);
-        self.declared.set(false);
+        self.ui.invalidate();
     }
 
     pub(super) fn modal_area(&self, outer: Rect) -> Rect {
@@ -284,8 +284,7 @@ impl SelectList {
 
     /// Char positions in `item.label` the query lit; `None` with an empty
     /// query or for a row kept only by its aliases or secondary.
-    pub(super) fn label_hits(&self, item: &SelectItem) -> Option<Vec<usize>> {
-        let query = Query::parse(self.query());
+    pub(super) fn label_hits(query: &Query, item: &SelectItem) -> Option<Vec<usize>> {
         if query.is_empty() {
             return None;
         }
@@ -293,7 +292,7 @@ impl SelectList {
             title: &item.label,
             ..Fields::default()
         };
-        score(&query, &fields)
+        score(query, &fields)
             .map(|hit| hit.title_positions)
             .filter(|lit| !lit.is_empty())
     }

@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use phux_design::palette::Query;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -99,16 +100,14 @@ impl SelectList {
     /// Declare the query field and the rows into `modal` (the box rect).
     /// The rows are this frame's filtered items, keyed by item index; the
     /// painter draws them with phux's row layout and match highlighting.
-    pub(super) fn declare(
+    fn declare(
         &self,
         modal: Rect,
+        indices: &[usize],
     ) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
-        let indices = self.filtered_indices();
         let items = Rc::clone(&self.items);
-        let hits: Rc<[Option<Vec<usize>>]> = indices
-            .iter()
-            .map(|&idx| self.label_hits(&items[idx]))
-            .collect();
+        // ratcn invokes the painter only for visible rows.
+        let query = Rc::new(Query::parse(self.query()));
         let rows: Vec<ListItem<usize>> = indices
             .iter()
             .map(|&idx| {
@@ -140,7 +139,7 @@ impl SelectList {
                 ctx.paint_widget(none, rows_area);
                 return;
             }
-            let (items, hits) = (Rc::clone(&items), Rc::clone(&hits));
+            let (items, query) = (Rc::clone(&items), Rc::clone(&query));
             let list = List::new(rows.clone())
                 .item_focus(|m: &Model| m.cursor, Msg::Cursor)
                 .selection(|_: &Model| None, Msg::Pick)
@@ -152,33 +151,31 @@ impl SelectList {
                         return header_line(&theme, item);
                     }
                     let selected = m.cursor == Some(*row.value);
-                    item_line(&theme, item, hits[row.index].as_deref(), selected, width)
+                    let hits = Self::label_hits(&query, item);
+                    item_line(&theme, item, hits.as_deref(), selected, width)
                 });
             ctx.component(ROWS, list, rows_area);
         }
     }
 
     /// Paint the ratcn surface into `modal` and retain it for routing.
-    pub(super) fn paint_surface(&self, buf: &mut Buffer, modal: Rect) {
+    pub(super) fn paint_surface(&self, buf: &mut Buffer, modal: Rect, indices: &[usize]) {
         let theme = kit::theme(&self.theme);
-        self.ui
-            .paint(buf, modal, &self.model, &theme, self.declare(modal));
-        self.declared.set(true);
+        let declare = self.declare(modal, indices);
+        self.ui.paint(buf, modal, &self.model, &theme, declare);
     }
 
     /// Route one ratcn event to the `target` component (keys follow focus;
     /// the pointer hit-tests), re-declaring first when the rows or query
     /// changed since the last paint, and fold its message into a command.
     pub(super) fn route(&mut self, event: Event, target: &'static str) -> OverlayCommand {
-        let outer = self.outer.get();
-        let modal = self.modal_area(outer);
-        if !self.declared.get() {
-            self.paint_surface(&mut Buffer::empty(outer), modal);
+        if self.ui.needs_paint() {
+            let outer = self.outer.get();
+            let modal = self.modal_area(outer);
+            self.paint_surface(&mut Buffer::empty(outer), modal, &self.filtered_indices());
         }
         self.model.focus = FocusState::intent([target]);
-        let declare = self.declare(modal);
-        let theme = kit::theme(&self.theme);
-        let result = self.ui.route(event, &self.model, &theme, declare);
+        let result = self.ui.route_painted(event, &self.model);
         self.model.focus = FocusState::intent([QUERY]);
         match result {
             EventResult::Emit(msg) => self.apply(msg),

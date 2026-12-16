@@ -94,9 +94,6 @@ pub(crate) struct SelectList {
     ui: Surface<Model, Msg>,
     /// The viewport of the last paint, which input is laid out against.
     outer: Cell<Rect>,
-    /// Whether the retained surface was declared from the current rows and
-    /// query; input re-declares first when they changed since.
-    declared: Cell<bool>,
 }
 
 impl Clone for SelectList {
@@ -120,7 +117,6 @@ impl Clone for SelectList {
             model: self.model.clone(),
             ui: surface(),
             outer: Cell::new(self.outer.get()),
-            declared: Cell::new(false),
         }
     }
 }
@@ -152,7 +148,6 @@ impl SelectList {
             model: Model::new(),
             ui: surface(),
             outer: Cell::new(Rect::new(0, 0, 80, 24)),
-            declared: Cell::new(false),
         };
         // Grouped pickers open on a header; start on the first selectable row.
         list.select_best_match();
@@ -292,7 +287,7 @@ impl RenderOverlay for SelectList {
         Modal::new(&self.theme, self.title.clone(), Vec::new())
             .footer(status, keys)
             .render_into(modal, buf);
-        self.paint_surface(buf, modal);
+        self.paint_surface(buf, modal, &indices);
         paint::rule_under_query(buf, modal, &self.theme);
         if let Some(row) = cursor_row.and_then(|row| row.checked_sub(offset)) {
             paint::selection_bar(buf, modal, Self::rows_area(modal), row, &self.theme);
@@ -312,11 +307,11 @@ impl RenderOverlay for SelectList {
 
     fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
         self.breakpoints = bp;
-        self.declared.set(false);
+        self.ui.invalidate();
     }
 
     fn on_viewport_resize(&mut self, _pane_cols: u16, _pane_rows: u16) {
-        self.declared.set(false);
+        self.ui.invalidate();
     }
 
     fn refresh_items(&mut self, key: &str, items: &[SelectItem]) -> bool {

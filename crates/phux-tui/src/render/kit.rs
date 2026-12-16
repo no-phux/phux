@@ -321,7 +321,7 @@ impl<S: 'static, M: 'static> Surface<S, M> {
         theme: &ratcn::Theme,
         declare: impl FnMut(&mut DeclareCtx<'_, S, M>),
     ) -> EventResult<M> {
-        if self.stale.get() || self.area.get().is_none() {
+        if self.needs_paint() {
             let area = self.area.get().unwrap_or(OFFSCREEN);
             // The overlay lays itself out against the last real viewport, so
             // the scratch buffer spans everything from the origin to the far
@@ -331,6 +331,16 @@ impl<S: 'static, M: 'static> Surface<S, M> {
             let mut scratch = Buffer::empty(Rect::new(0, 0, span.right(), span.bottom()));
             self.paint(&mut scratch, area, state, theme, declare);
         }
+        self.route_painted(event, state)
+    }
+
+    pub(crate) fn needs_paint(&self) -> bool {
+        self.stale.get() || self.area.get().is_none()
+    }
+
+    /// Route against an up-to-date paint when the caller manages its own layout.
+    pub(crate) fn route_painted(&mut self, event: Event, state: &S) -> EventResult<M> {
+        debug_assert!(!self.needs_paint());
         self.runtime.get_mut().handle_event(event, state)
     }
 
