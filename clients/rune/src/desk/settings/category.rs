@@ -27,45 +27,40 @@ impl Category {
         Self::About,
     ];
 
-    pub const fn name(self) -> &'static str {
+    const fn labels(self) -> (&'static str, &'static str, &'static str) {
+        macro_rules! labels {
+            ($name:literal, $id:literal) => {
+                (
+                    $name,
+                    concat!("settings-", $id),
+                    concat!("settings-content-", $id),
+                )
+            };
+        }
         match self {
-            Self::Appearance => "Appearance",
-            Self::Terminal => "Terminal",
-            Self::Keyboard => "Keyboard",
-            Self::Notifications => "Notifications",
-            Self::RemoteHosts => "Remote hosts",
-            Self::Developer => "Developer",
-            Self::Labs => "Labs",
-            Self::About => "About & updates",
+            Self::Appearance => labels!("Appearance", "appearance"),
+            Self::Terminal => labels!("Terminal", "terminal"),
+            Self::Keyboard => labels!("Keyboard", "keyboard"),
+            Self::Notifications => labels!("Notifications", "notifications"),
+            Self::RemoteHosts => labels!("Remote hosts", "hosts"),
+            Self::Developer => labels!("Developer", "developer"),
+            Self::Labs => labels!("Labs", "labs"),
+            Self::About => labels!("About & updates", "about"),
         }
     }
 
+    pub const fn name(self) -> &'static str {
+        self.labels().0
+    }
+
     pub const fn key(self) -> &'static str {
-        match self {
-            Self::Appearance => "settings-appearance",
-            Self::Terminal => "settings-terminal",
-            Self::Keyboard => "settings-keyboard",
-            Self::Notifications => "settings-notifications",
-            Self::RemoteHosts => "settings-hosts",
-            Self::Developer => "settings-developer",
-            Self::Labs => "settings-labs",
-            Self::About => "settings-about",
-        }
+        self.labels().1
     }
 
     /// The phone's scroller for this category's level: each level keeps
     /// its own place, apart from the list's.
     pub const fn scroller(self) -> &'static str {
-        match self {
-            Self::Appearance => "settings-content-appearance",
-            Self::Terminal => "settings-content-terminal",
-            Self::Keyboard => "settings-content-keyboard",
-            Self::Notifications => "settings-content-notifications",
-            Self::RemoteHosts => "settings-content-hosts",
-            Self::Developer => "settings-content-developer",
-            Self::Labs => "settings-content-labs",
-            Self::About => "settings-content-about",
-        }
+        self.labels().2
     }
 
     /// Whether a phone's Settings has this destination: Keyboard is the
