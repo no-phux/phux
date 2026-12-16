@@ -138,6 +138,7 @@ pub fn tail(path: &Path, lines: usize) -> io::Result<String> {
 fn read_log(path: &Path) -> io::Result<String> {
     if path.is_file() {
         fs::read_to_string(path)
+            .map_err(|err| io::Error::new(err.kind(), format!("{}: {err}", path.display())))
     } else {
         Ok(String::new())
     }
@@ -151,7 +152,9 @@ fn tail_reads_rotation_only_for_missing_lines() -> io::Result<()> {
     fs::write(&path, "one\r\n\nthree\n")?;
     fs::write(&old, [0xff])?;
     assert_eq!(tail(&path, 3)?, "one\n\nthree");
-    assert!(tail(&path, 4).is_err());
+    assert!(tail(&path, 4).is_err_and(|err| {
+        err.kind() == io::ErrorKind::InvalidData && err.to_string().contains("journal.log.1:")
+    }));
     fs::write(old, "older\nold\r")?;
     assert_eq!(tail(&path, 4)?, "old\none\n\nthree");
     Ok(())

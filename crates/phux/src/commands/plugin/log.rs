@@ -173,12 +173,7 @@ fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
     for log in logs.iter().filter(|log| matches_startup(log, id)) {
         let tail = match phux_plugin::startup_log::tail(&log.path, lines) {
             Ok(tail) => tail,
-            Err(err) => {
-                return super::fail(
-                    json,
-                    &format!("could not read {}: {err}", log.path.display()),
-                );
-            }
+            Err(err) => return super::fail(json, &format!("could not read {err}")),
         };
         rendered.push((log, tail));
     }
