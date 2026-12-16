@@ -125,6 +125,10 @@ impl RenderOverlay for Picker {
     fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
         self.list.set_breakpoints(bp);
     }
+
+    fn on_viewport_resize(&mut self, pane_cols: u16, pane_rows: u16) {
+        self.list.on_viewport_resize(pane_cols, pane_rows);
+    }
 }
 
 #[cfg(test)]
