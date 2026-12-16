@@ -79,6 +79,23 @@ pub enum PlacedSpawnError {
         /// Exact mutation identity.
         operation: OperationId,
     },
+    /// The pane was placed, but its command did not start. The pane is kept,
+    /// holding the failed launch.
+    #[error("couldn't start {program}: {reason}", reason = crate::session::launch_failure_reason(.diagnostic.as_ref()))]
+    LaunchFailed {
+        /// Authority whose arrangement was changed.
+        authority: AuthorityId,
+        /// Exact mutation identity.
+        operation: OperationId,
+        /// The command as the person names it: `` `make` ``, or `a shell`.
+        program: String,
+        /// Why, when the server recorded it.
+        diagnostic: Option<phux_protocol::api::LaunchDiagnostic>,
+        /// The kept pane's key, when the receipt names it.
+        pane: Option<ResourceKey>,
+        /// The command was the caller's own, so relaunching needs its OK.
+        raw: bool,
+    },
     /// Membership and placement committed, but no usable live handle was reported.
     #[error("placed spawn committed, but {reason}; reconcile operation {key} in session {session}", key = .operation.to_hex())]
     NoHandle {
@@ -242,6 +259,11 @@ impl SpawnIntent {
         placement: CreatePlacement,
     ) -> Result<SpawnResult, PlacedSpawnError> {
         let operation = self.operation;
+        let program = self
+            .launch
+            .command
+            .first()
+            .map(|program| format!("`{program}`"));
         let command = Command::ResourceCreate {
             operation,
             session,
@@ -254,6 +276,20 @@ impl SpawnIntent {
         };
         match org::commit(conn, request_id, command).await {
             Ok(receipt) if receipt.authority == Some(authority) => {
+                if let Some(activation) = receipt
+                    .activation
+                    .as_ref()
+                    .filter(|activation| activation.state == ExecState::Failed)
+                {
+                    return Err(PlacedSpawnError::LaunchFailed {
+                        authority,
+                        operation: receipt.operation,
+                        raw: program.is_some(),
+                        program: program.unwrap_or_else(|| "a shell".to_owned()),
+                        diagnostic: activation.diagnostic,
+                        pane: receipt.resource,
+                    });
+                }
                 legacy_result(receipt, authority, session)
             }
             Ok(_)
