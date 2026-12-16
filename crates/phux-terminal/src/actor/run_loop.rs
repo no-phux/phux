@@ -269,17 +269,30 @@ impl TerminalActor {
         ingress: NativeOrPty,
         state: &mut RunLoopState,
     ) -> std::ops::ControlFlow<()> {
-        let flow = self
-            .service_ingress(
-                ingress,
-                &mut state.prefer_native,
-                &mut state.native_step_due,
-            )
-            .await;
-        if flow.is_continue() {
-            self.flush_exit_resync_if_needed(&mut state.resync).await;
+        let output = matches!(ingress, NativeOrPty::Pty(Some(PtyEvent::Bytes { .. })));
+        self.service_ingress(
+            ingress,
+            &mut state.prefer_native,
+            &mut state.native_step_due,
+        )
+        .await?;
+        self.flush_exit_resync_if_needed(&mut state.resync).await;
+        if output && self.resize_echo_ready(&state.resync) {
+            self.fire_owed_resync(&mut state.resync);
         }
-        flow
+        std::ops::ControlFlow::Continue(())
+    }
+
+    // A reflow fences live bytes until the replacement snapshot. After a
+    // key, publish the first reply instead of waiting out the drag timer.
+    fn resize_echo_ready(&self, resync: &ResyncDebounce) -> bool {
+        resync.owes_resize()
+            && !self.native_bootstrap_pending()
+            && self
+                .process
+                .pty
+                .as_ref()
+                .is_some_and(|pty| pty.fast.input_since_reflow())
     }
 
     /// Service the native request or PTY event itself, alternating the

@@ -45,6 +45,9 @@ impl TerminalActor {
             self.install_cell_px(cell_w, cell_h);
             return false;
         }
+        if let Some(pty) = &self.process.pty {
+            pty.fast.begin_reflow();
+        }
         self.publication.reflow_tombstoned =
             self.invalidate_all_native_cursors(phux_protocol::wire::frame::TombstoneReason::Resize);
         self.cols = applied.0;

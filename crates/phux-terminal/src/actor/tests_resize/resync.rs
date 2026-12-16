@@ -1,5 +1,55 @@
 use super::*;
 
+/// A reply during reflow belongs in the replacement snapshot, without
+/// waiting for the drag timer or rotating the generation a second time.
+#[tokio::test(start_paused = true)]
+async fn input_echo_settles_a_pending_resize_before_the_debounce()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_local!(async {
+        let bundle = TerminalActor::new_with_command(CommandBuilder::new("/bin/cat"), 80, 24)?;
+        let handle = bundle.handle;
+        let mut out = handle.output.subscribe();
+        let pty = bundle.actor.process.pty.as_ref().ok_or("no PTY")?;
+        let master = std::sync::Arc::clone(&pty.master);
+        let join = tokio::task::spawn_local(bundle.actor.run());
+        resize(
+            &handle,
+            ResizeRequest {
+                cell_px: Some((9, 18)),
+                ..grid_resize(79, 24)
+            },
+        )
+        .await;
+        wait_for_winsize(&master, (79, 24, 711, 432)).await;
+        let start = tokio::time::Instant::now();
+        handle
+            .terminal()?
+            .ordered_input
+            .submit(EncodedInputRequest::legacy_probe(b"x".to_vec(), true))?;
+
+        // Keep paused time from auto-advancing while the real PTY responds.
+        let deadline = std::time::Instant::now() + ACTOR_EXIT_DEADLINE;
+        while !matches!(out.try_recv(), Ok(ResourceOutput::Live { .. })) {
+            assert!(std::time::Instant::now() < deadline, "no PTY echo");
+            tokio::task::yield_now().await;
+        }
+        let Ok(ResourceOutput::Resync {
+            bytes, cols, rows, ..
+        }) = out.try_recv()
+        else {
+            panic!("echo still fenced after the PTY turn");
+        };
+        assert_eq!((cols, rows), (79, 24));
+        assert_resync_bytes(&bytes, b"x");
+        assert!(start.elapsed() < RESIZE_RESYNC_DEBOUNCE);
+        settle_past_resync_debounce().await;
+        assert!(drain_resync_dims(&mut out).is_empty());
+        stop(&bundle.token, join).await;
+        Ok(())
+    })
+    .await
+}
+
 /// A cell-pixel change at the settled grid updates winsize and the input
 /// encoder, and publishes no resync. Text did not reflow; a snapshot would
 /// replace a scrolled client with the live screen and retire history cursors.

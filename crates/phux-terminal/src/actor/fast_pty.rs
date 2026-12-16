@@ -91,6 +91,8 @@ pub struct PtyFastPath {
     pending: AtomicUsize,
     /// Keys accepted by the input lane and not yet counted in `pending`.
     lane_ahead: AtomicUsize,
+    /// Scheduling hint only: either writer may be about to elicit a reply.
+    input_since_reflow: AtomicBool,
     closed: AtomicBool,
     /// Admission lock, holding this path's sender into the writer queue.
     /// [`Self::close`] takes it so the writer thread sees its channel close
@@ -111,6 +113,7 @@ impl PtyFastPath {
             phase: AtomicU8::new(IDLE),
             pending: AtomicUsize::new(0),
             lane_ahead: AtomicUsize::new(0),
+            input_since_reflow: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             admit: Mutex::new(Some(input_tx)),
             cv: Condvar::new(),
@@ -119,6 +122,14 @@ impl PtyFastPath {
                 writer: Some(std::mem::ManuallyDrop::new(writer)),
             }),
         })
+    }
+
+    pub(super) fn begin_reflow(&self) {
+        self.input_since_reflow.store(false, Ordering::Relaxed);
+    }
+
+    pub(super) fn input_since_reflow(&self) -> bool {
+        self.input_since_reflow.load(Ordering::Relaxed)
     }
 
     /// Queue `request` for the writer thread, counting it until that thread
@@ -251,6 +262,9 @@ impl PtyFastPath {
             }
             return WriterLoopControl::Continue;
         };
+        if request.echo_probe {
+            self.input_since_reflow.store(true, Ordering::Relaxed);
+        }
         service_write_request(&mut **writer, &self.master, request)
     }
 
@@ -273,6 +287,7 @@ impl PtyFastPath {
             );
             return DirectWrite::Handled;
         }
+        self.input_since_reflow.store(true, Ordering::Relaxed);
         let started = Instant::now();
         let outcome = spawn::write_all_pty(&mut **writer, &self.master, bytes)
             .and_then(|()| spawn::flush_pty(&mut **writer, &self.master));

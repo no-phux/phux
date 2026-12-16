@@ -40,6 +40,12 @@ impl ResyncDebounce {
         self.owed.is_some()
     }
 
+    pub(super) fn owes_resize(&self) -> bool {
+        self.owed
+            .as_ref()
+            .is_some_and(|debt| debt.reason == ResyncReason::Resize)
+    }
+
     /// Whether the owed snapshot may fire (none is blocked by a bootstrap).
     pub(super) const fn may_fire(&self, bootstrap_pending: bool) -> bool {
         self.is_owed() && !bootstrap_pending
