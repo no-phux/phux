@@ -71,6 +71,17 @@ fn resized(doc: &ArrangementDoc, group: u8, path: &[bool], ratio: f32) -> Layout
     set_ratio_at(tree(doc, group), &NodePath::from_sides(path), ratio).unwrap()
 }
 
+/// Start with a private 70/30 root split in the first group.
+fn resized_first_group(shared: &ArrangementDoc) -> ClientGeometry {
+    let mut geometry = ClientGeometry::default();
+    assert!(
+        geometry
+            .record(shared, [1; 16], &resized(shared, 1, &[], 0.7))
+            .unwrap()
+    );
+    geometry
+}
+
 #[test]
 fn independent_owners_project_existing_tiler_without_mutating_canonical() {
     let shared = shared();
@@ -112,10 +123,7 @@ fn no_change_creates_no_overrides_and_tracks_new_shared_defaults() {
 #[test]
 fn sequential_resizes_revert_only_the_changed_path_and_follow_defaults() {
     let mut shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     // Changing only the nested split must retain the root override.
     let next = resized(&geometry.project(&shared), 1, &[true], 0.8);
     assert!(geometry.record(&shared, [1; 16], &next).unwrap());
@@ -135,10 +143,7 @@ fn sequential_resizes_revert_only_the_changed_path_and_follow_defaults() {
 #[test]
 fn unchanged_effective_ratios_do_not_accidentally_pin_shared_defaults() {
     let mut shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     let unchanged = geometry.project(&shared).into_owned();
     assert!(
         !geometry
@@ -156,10 +161,7 @@ fn unchanged_effective_ratios_do_not_accidentally_pin_shared_defaults() {
 #[test]
 fn overridden_ratios_survive_shared_ratio_changes_even_when_temporarily_equal() {
     let mut shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     shared.groups[0].state.tree = Some(resized(&shared, 1, &[], 0.7));
     geometry.reconcile(&shared);
     assert!(!geometry.record(&shared, [1; 16], tree(&shared, 1)).unwrap());
@@ -174,10 +176,7 @@ fn overridden_ratios_survive_shared_ratio_changes_even_when_temporarily_equal() 
 #[test]
 fn stable_group_identity_survives_selection_reorder_rename_lock_and_focus() {
     let mut shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     shared.select(1);
     shared.move_group(0, 1);
     shared.select(1);
@@ -202,10 +201,7 @@ fn slot_selection_and_default_preserve_geometry_membership_invalidates_only_its_
         shown: 0,
         default: 0,
     });
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     geometry
         .record(&shared, [2; 16], &resized(&shared, 2, &[], 0.3))
         .unwrap();
@@ -278,10 +274,7 @@ fn topology_mutations_reject_stale_trees_and_invalidate_only_affected_group() {
 fn reconcile_each_topology_fold_prevents_roundtrip_resurrection() {
     let mut shared = shared();
     let original = shared.clone();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     split_one(&mut shared);
     geometry.reconcile(&shared);
     apply_mutation(&mut shared, &LayoutMutation::Close { target: id(6) }).unwrap();
@@ -293,10 +286,7 @@ fn reconcile_each_topology_fold_prevents_roundtrip_resurrection() {
 #[test]
 fn recording_after_missed_reconcile_starts_from_current_topology_defaults() {
     let mut shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     split_one(&mut shared);
     // Its old root override is incompatible, even though a root split remains.
     let candidate = resized(&geometry.project(&shared), 1, &[false], 0.8);
@@ -313,10 +303,7 @@ fn recording_after_missed_reconcile_starts_from_current_topology_defaults() {
 #[test]
 fn cross_group_move_invalidates_both_affected_groups() {
     let mut shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     geometry
         .record(&shared, [2; 16], &resized(&shared, 2, &[], 0.3))
         .unwrap();
@@ -337,10 +324,7 @@ fn cross_group_move_invalidates_both_affected_groups() {
 #[test]
 fn leaf_axis_and_shape_edits_are_rejected_atomically() {
     let shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     let before = geometry.project(&shared).into_owned();
     let replaced =
         tree(&before, 1).map(&mut |pane| if *pane == id(2) { id(99) } else { pane.clone() });
@@ -364,10 +348,7 @@ fn leaf_axis_and_shape_edits_are_rejected_atomically() {
 #[test]
 fn malformed_ratios_are_rejected_atomically_including_nested_splits() {
     let shared = shared();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     let before = geometry.project(&shared).into_owned();
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.1, 1.1] {
         let valid_root = resized(&before, 1, &[], 0.8);
@@ -399,10 +380,7 @@ fn client_banked_zero_and_one_ratios_are_valid() {
 fn removed_empty_and_replaced_groups_do_not_recover_obsolete_geometry() {
     let mut shared = shared();
     let original = shared.clone();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     shared.groups.remove(0);
     geometry.reconcile(&shared);
     assert_eq!(geometry.project(&original).as_ref(), &original);
@@ -431,10 +409,7 @@ fn later_canonical_topology_write_never_publishes_private_ratios() {
 
     let mut shared = shared();
     let original = shared.clone();
-    let mut geometry = ClientGeometry::default();
-    geometry
-        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
-        .unwrap();
+    let mut geometry = resized_first_group(&shared);
     assert_eq!(shared, original);
     apply_mutation(
         &mut shared,
