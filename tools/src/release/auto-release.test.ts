@@ -25,6 +25,8 @@ interface Fixture {
   releaseEpoch?: number;
   listError?: boolean;
   viewError?: boolean;
+  moved?: string;
+  compareError?: boolean;
 }
 
 const MOCK = `#!${process.execPath}
@@ -48,10 +50,14 @@ const gh = {
   "pr ready": () => {},
   "pr merge": () => {},
   "release list": () => output(fixture.last ?? ""),
+  api: () => {
+    if (fixture.compareError) process.exit(1);
+    output(fixture.moved ?? "");
+  },
 };
 const commands = {
   gh: () => {
-    const handler = gh[args.slice(0, 2).join(" ")];
+    const handler = args[0] === "api" ? gh.api : gh[args.slice(0, 2).join(" ")];
     if (!handler) throw new Error("unexpected gh command " + args);
     handler();
   },
@@ -123,6 +129,20 @@ test("a draft is armed once, never granted auto-merge in the arming run", () => 
   expect(mutations(result.calls)).toEqual([["gh", "pr", "ready", "42"]]);
   expect(result.calls.some(([command]) => command === "bun")).toBe(false);
   expect(result.stdout).toContain("waiting for genuine post-ready ci");
+});
+
+test("a draft built before main's lockfile change waits for Release Please to rebuild it", () => {
+  const draft = { pr: { ...READY, isDraft: true } };
+  const stale = execute({ ...draft, moved: "clients/rune/Cargo.lock" });
+  expect(stale.code).toBe(0);
+  expect(mutations(stale.calls)).toEqual([]);
+  expect(
+    stale.calls.some((call) => call.includes(`repos/no-phux/phux/compare/${HEAD}...main`)),
+  ).toBe(true);
+  expect(stale.stdout).toContain("predates main's change to clients/rune/Cargo.lock");
+  const unreadable = execute({ ...draft, compareError: true });
+  expect(unreadable.code).not.toBe(0);
+  expect(mutations(unreadable.calls)).toEqual([]);
 });
 
 test("guard pending, failed and unreadable outcomes leave the armed head alone", () => {
