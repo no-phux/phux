@@ -87,21 +87,35 @@ async fn settle_past_resync_debounce() {
     }
 }
 
-/// Drain every `ResourceOutput::Resync` currently queued on `out`, returning
-/// the grid each one carried. Live output and lag drops are not resyncs.
 fn drain_resync_dims(
     out: &mut tokio::sync::broadcast::Receiver<ResourceOutput>,
 ) -> Vec<(u16, u16)> {
-    let mut dims = Vec::new();
+    drain_resyncs(out)
+        .into_iter()
+        .map(|(cols, rows, _, _)| (cols, rows))
+        .collect()
+}
+
+/// Collect queued replacements in order, skipping live output and lag drops.
+fn drain_resyncs(
+    out: &mut tokio::sync::broadcast::Receiver<ResourceOutput>,
+) -> Vec<(u16, u16, ResyncReason, ResyncAudience)> {
+    let mut resyncs = Vec::new();
     loop {
         match out.try_recv() {
-            Ok(ResourceOutput::Resync { cols, rows, .. }) => dims.push((cols, rows)),
+            Ok(ResourceOutput::Resync {
+                cols,
+                rows,
+                reason,
+                audience,
+                ..
+            }) => resyncs.push((cols, rows, reason, audience)),
             Ok(ResourceOutput::Live { .. } | ResourceOutput::Control { .. })
             | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
             Err(_) => break,
         }
     }
-    dims
+    resyncs
 }
 
 mod geometry;

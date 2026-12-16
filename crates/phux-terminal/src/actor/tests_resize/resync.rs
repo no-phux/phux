@@ -119,14 +119,7 @@ async fn a_no_op_resize_publishes_no_resync_for_phux_a5xj() {
             .terminal()
             .expect("terminal facet")
             .resize
-            .try_send(ResizeRequest {
-                cols: 100,
-                rows: 40,
-                cell_px: None,
-                resync_clients: true,
-                resync_only: false,
-                resync_for: None,
-            })
+            .try_send(grid_resize(100, 40))
             .expect("transient geometry");
         // Exactly what the reflow emits for a pane the spawn already
         // sized: the geometry it is already at.
@@ -181,23 +174,8 @@ async fn targeted_gap_resyncs_coalesce_into_one_snapshot_for_exactly_their_pumps
         }
         settle_past_resync_debounce().await;
 
-        let mut resyncs = Vec::new();
-        loop {
-            match out.try_recv() {
-                Ok(ResourceOutput::Resync {
-                    cols,
-                    rows,
-                    reason,
-                    audience,
-                    ..
-                }) => resyncs.push((cols, rows, reason, audience)),
-                Ok(ResourceOutput::Live { .. } | ResourceOutput::Control { .. })
-                | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
-                Err(_) => break,
-            }
-        }
         assert_eq!(
-            resyncs,
+            drain_resyncs(&mut out),
             vec![(
                 80,
                 24,
