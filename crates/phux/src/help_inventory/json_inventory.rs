@@ -49,7 +49,6 @@ const ALWAYS_JSON: &[&str] = &[
     "phux agent respond-question",
     "phux api call",
     "phux api describe",
-    "phux api list",
     "phux archive export",
     "phux mail hook-context",
     "phux resource execution",

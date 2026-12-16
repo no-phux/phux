@@ -22,6 +22,11 @@ const SWEEP_SKIP: &[&str] = &[
 /// not an error document, by design.
 const REPORTS_ON_FAILURE: &[&str] = &["phux doctor", "phux status"];
 
+/// Public API verbs: they fail with the server's versioned operation error
+/// document (`schema_version`, `error.code`, `error.outcome`), which carries
+/// no `exit_code`, so `api describe` and `api call` read the same way.
+const PUBLIC_API_ERRORS: &[&str] = &["phux api list"];
+
 /// The per-verb ceiling; a verb that dials a dead socket answers in
 /// milliseconds, so this only catches a hang.
 const SWEEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -191,7 +196,12 @@ fn json_contract_violation(path: &str, out: &std::process::Output) -> Option<Str
         Err(err) => return Some(format!("exit {status}: stderr is not JSON ({err}): {line}")),
     };
     let coded = doc["error"]["code"].as_str().is_some_and(|code| !code.is_empty());
-    (!coded || doc["exit_code"] != status)
+    let accounted = if PUBLIC_API_ERRORS.contains(&path) {
+        doc["schema_version"] == 1 && doc["error"]["outcome"].is_string()
+    } else {
+        doc["exit_code"] == status
+    };
+    (!coded || !accounted)
         .then(|| format!("exit {status}: error document out of contract: {line}"))
 }
 

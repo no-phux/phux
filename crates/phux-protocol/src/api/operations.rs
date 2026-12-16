@@ -1,11 +1,11 @@
 //! Public operation names, independent of wire carriers.
 
 macro_rules! operations {
-    ($($(#[$doc:meta])* $variant:ident => $name:literal),+ $(,)?) => {
+    ($(#[doc = $doc:literal] $variant:ident => $name:literal),+ $(,)?) => {
         /// Operations with a public request and response contract.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum PublicOperation {
-            $($(#[$doc])* $variant),+
+            $(#[doc = $doc] $variant),+
         }
 
         impl PublicOperation {
@@ -13,6 +13,12 @@ macro_rules! operations {
             #[must_use]
             pub const fn name(self) -> &'static str {
                 match self { $(Self::$variant => $name),+ }
+            }
+
+            /// One-line summary, the variant's doc comment.
+            #[must_use]
+            pub const fn summary(self) -> &'static str {
+                match self { $(Self::$variant => $doc.trim_ascii()),+ }
             }
 
             /// Find a typed public operation, never a raw wire method.

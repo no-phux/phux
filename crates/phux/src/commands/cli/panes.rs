@@ -245,12 +245,14 @@ pub(crate) struct TerminalArgs {
 
 /// Discover and call this server's public operations
 ///
-/// Results are JSON. Select a registered server with `--remote`, or use the
-/// local socket. This does not start a server or enroll a new host.
-/// Discovery can display operations this CLI does not yet know how to call.
+/// Results are JSON, except `list`, which prints a table unless `--json`.
+/// Select a registered server with `--remote`, or use the local socket. This
+/// does not start a server or enroll a new host. Discovery can display
+/// operations this CLI does not yet know how to call.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux api list",
+    example = "phux api list --json",
     example = "phux api describe terminal.create",
     example = "phux api --remote mini list"
 )]
@@ -264,8 +266,18 @@ pub(crate) struct ApiArgs {
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum ApiAction {
-    /// List the connected server's public operations and their contracts
-    List,
+    /// List the connected server's public operations
+    ///
+    /// Prints each operation's name and a one-line summary. `phux api
+    /// describe NAME` prints one operation's full contract; `--json` prints
+    /// every contract.
+    List {
+        /// Print only operation names, one per line.
+        #[usage(short = 'q', long, conflicts("--json"))]
+        quiet: bool,
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
     /// Read the full input, output, authorization, and recovery contract for one operation
     Describe {
         /// Public operation name.

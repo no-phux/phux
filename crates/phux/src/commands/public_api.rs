@@ -45,8 +45,8 @@ pub(crate) fn run(args: ApiArgs, socket: Option<PathBuf>) -> ExitCode {
                 Ok(mut conn) => invoke(&mut conn, request).await,
                 Err(error) => request.target_error(ErrorCode::Transport, error, 1),
             },
-            Action::Catalog(operation) => match server.connect().await {
-                Ok(mut conn) => catalog(&mut conn, operation.as_deref()).await,
+            Action::Catalog(view) => match server.connect().await {
+                Ok(mut conn) => catalog(&mut conn, view).await,
                 Err(error) => fail(ErrorCode::Transport, error, 1),
             },
         }
@@ -54,7 +54,7 @@ pub(crate) fn run(args: ApiArgs, socket: Option<PathBuf>) -> ExitCode {
 }
 
 enum Action {
-    Catalog(Option<String>),
+    Catalog(Catalog),
     Invoke(Request),
     Questions(questions::Request),
     Execution(phux_protocol::api::ExecutionResultRequest),
@@ -63,8 +63,12 @@ enum Action {
 impl Action {
     fn prepare(action: ApiAction) -> Result<Self, (ErrorCode, String)> {
         match action {
-            ApiAction::List => Ok(Self::Catalog(None)),
-            ApiAction::Describe { operation } => Ok(Self::Catalog(Some(operation))),
+            ApiAction::List { quiet, json } => Ok(Self::Catalog(if json.json {
+                Catalog::Json
+            } else {
+                Catalog::List { quiet }
+            })),
+            ApiAction::Describe { operation } => Ok(Self::Catalog(Catalog::Describe(operation))),
             ApiAction::Call {
                 operation,
                 request_json,
@@ -121,18 +125,35 @@ impl Action {
     }
 }
 
-async fn catalog(conn: &mut Connection, name: Option<&str>) -> ExitCode {
+/// What [`catalog`] prints of the server's description.
+enum Catalog {
+    /// `api list`: names and summaries, or names alone.
+    List { quiet: bool },
+    /// `api list --json`: the whole description.
+    Json,
+    /// `api describe NAME`: one operation's contract.
+    Describe(String),
+}
+
+async fn catalog(conn: &mut Connection, view: Catalog) -> ExitCode {
     let document = match terminal::describe(conn).await {
         Ok(document) => document,
         Err(error) => return fail(error.api_code(), error, 1),
     };
-    let Some(name) = name else {
-        return crate::output::json(&document);
+    let name = match view {
+        Catalog::Json => return crate::output::json(&document),
+        Catalog::List { quiet } => {
+            for line in list_lines(&document, quiet) {
+                outln!("{line}");
+            }
+            return ExitCode::SUCCESS;
+        }
+        Catalog::Describe(name) => name,
     };
-    let Some(description) = describe(&document, name) else {
+    let Some(description) = describe(&document, &name) else {
         return fail(
             ErrorCode::Unsupported,
-            format!("server does not describe {}", crate::output::quoted(name)),
+            format!("server does not describe {}", crate::output::quoted(&name)),
             1,
         );
     };
@@ -214,6 +235,27 @@ fn check_request_size(input: &str) -> Result<(), String> {
         return Err("JSON input exceeds 1 MiB".into());
     }
     Ok(())
+}
+
+/// The `api list` rows: each operation's name and this build's summary of
+/// it, aligned, or only the names when `quiet`. An operation from a newer
+/// server has no summary here; `describe` still reads its contract.
+fn list_lines(document: &Value, quiet: bool) -> Vec<String> {
+    let names: Vec<&str> = document["operations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|operation| operation.get("name")?.as_str())
+        .collect();
+    let width = names.iter().map(|name| name.len()).max().unwrap_or(0);
+    names
+        .into_iter()
+        .map(|name| match PublicOperation::parse(name) {
+            _ if quiet => name.to_owned(),
+            Some(operation) => format!("{name:<width$}  {}", operation.summary()),
+            None => format!("{name:<width$}  (not known to this phux; see `phux api describe`)"),
+        })
+        .collect()
 }
 
 fn describe(document: &Value, name: &str) -> Option<Value> {
@@ -300,6 +342,25 @@ mod tests {
         assert_eq!(result["instance"], "epoch");
         assert_eq!(result["operation"]["retry"], "unknown");
         assert!(describe(&catalog, "missing").is_none());
+    }
+
+    #[test]
+    fn list_aligns_summaries_and_quiet_keeps_names() {
+        let catalog = json!({"operations": [
+            {"name": "resource.show"}, {"name": "terminal.create"}, {"name": "future.op"}
+        ]});
+        assert_eq!(
+            list_lines(&catalog, false),
+            [
+                "resource.show    Inspect a resource by exact durable key.",
+                "terminal.create  Commit a new terminal's placement and launch intent.",
+                "future.op        (not known to this phux; see `phux api describe`)",
+            ]
+        );
+        assert_eq!(
+            list_lines(&catalog, true),
+            ["resource.show", "terminal.create", "future.op"]
+        );
     }
 
     #[test]
