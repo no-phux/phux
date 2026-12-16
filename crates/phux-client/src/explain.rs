@@ -353,9 +353,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     #[ignore = "invoked only by the socket-owner regression test"]
-    fn socket_owner_fixture() {
+    fn socket_owner_fixture() -> std::io::Result<()> {
         let Some(socket) = std::env::var_os("PHUX_RECOVERY_TEST_SOCKET") else {
-            return;
+            return Ok(());
         };
         let socket = Path::new(&socket);
         let state = phux_config::instance::state_dir();
@@ -371,7 +371,7 @@ mod tests {
             "a live same-uid health-record pid is not proof of socket ownership"
         );
         let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind child socket");
-        std::fs::write(socket.with_extension("ready"), b"").expect("signal listener readiness");
+        std::fs::write(socket.with_extension("ready"), b"")?;
         // Keep this probe connected: macOS can no longer report peer credentials
         // once the remote stream has closed. The parent reaps this fixture.
         let (_peer, _) = listener.accept().expect("accept owner probe");
