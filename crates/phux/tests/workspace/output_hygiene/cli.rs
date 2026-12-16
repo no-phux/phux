@@ -32,7 +32,7 @@ const USAGE_REFUSALS: &[(&[&str], &[&str])] = &[
         &["--socket", "never dials a server"],
     ),
     (
-        &["--socket", SOCKETLESS_SOCKET, "plugin", "list"],
+        &["--socket", SOCKETLESS_SOCKET, "plugin", "validate"],
         &["--socket", "never dials a server"],
     ),
 ];

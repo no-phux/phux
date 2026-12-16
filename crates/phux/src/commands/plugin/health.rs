@@ -1,6 +1,6 @@
 //! Headless adapter for the shared owner-sourced health report, never a decoder
 //! of cached report files or an alternate activation interpretation.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -18,8 +18,13 @@ struct Inspection {
     report: HealthReport,
 }
 
-pub(super) fn run(name: Option<&str>, json: bool, inspect: bool) -> ExitCode {
-    match load() {
+pub(super) fn run(
+    name: Option<&str>,
+    json: bool,
+    inspect: bool,
+    socket: Option<PathBuf>,
+) -> ExitCode {
+    match load(socket) {
         Ok(mut inspection) => {
             if let Err(error) = select(&mut inspection, name) {
                 return super::fail(json, &error);
@@ -33,7 +38,7 @@ pub(super) fn run(name: Option<&str>, json: bool, inspect: bool) -> ExitCode {
         Err(error) => super::fail(json, &error),
     }
 }
-fn load() -> Result<Inspection, String> {
+fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
     let path = phux_config::loader::config_path();
     let config = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
     let source = CatalogSnapshot::from_entries(&path, &config.plugins, 0);
@@ -50,7 +55,7 @@ fn load() -> Result<Inspection, String> {
         .collect();
     let packages = observe_packages(&source);
     let owner = packages.as_ref().ok().map(PackageEvidence::as_observation);
-    let observation = observe_local(&source);
+    let observation = observe_local(&source, socket);
     let report =
         phux_plugin::health::project_health(&source, owner.as_ref(), None, Some(&observation))
             .map_err(|err| err.to_string())?;
@@ -61,12 +66,13 @@ fn load() -> Result<Inspection, String> {
         report,
     })
 }
-fn observe_local(source: &CatalogSnapshot) -> Observation {
+fn observe_local(source: &CatalogSnapshot, socket: Option<PathBuf>) -> Observation {
     let state = phux_config::instance::state_dir();
-    let socket = phux_config::socket::default_socket_path();
-    if remote_transport_selected()
-        || phux_config::socket::refuse_dev_on_production(&socket).is_err()
-    {
+    if socket.is_none() && remote_transport_selected() {
+        return activation::read_observation(&state, None);
+    }
+    let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+    if phux_config::socket::refuse_dev_on_production(&socket).is_err() {
         return activation::read_observation(&state, None);
     }
     let runtime = tokio::runtime::Builder::new_current_thread()

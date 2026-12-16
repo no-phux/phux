@@ -10,14 +10,18 @@ struct Removed {
     directory: Option<PathBuf>,
 }
 
-pub(in crate::commands::plugin) fn run_remove(id: &str, json: bool) -> ExitCode {
-    match remove(id) {
+pub(in crate::commands::plugin) fn run_remove(
+    id: &str,
+    json: bool,
+    socket: Option<PathBuf>,
+) -> ExitCode {
+    match remove(id, socket) {
         Ok(removed) => report(id, &removed, json),
         Err(err) => fail(json, &err),
     }
 }
 
-fn remove(id: &str) -> Result<Removed, String> {
+fn remove(id: &str, socket: Option<PathBuf>) -> Result<Removed, String> {
     let plugins = plugins_data_dir()?;
     let mut lock = read_lockfile(&plugins)?;
     let before_lock = lock.clone();
@@ -39,7 +43,7 @@ fn remove(id: &str) -> Result<Removed, String> {
     publication::publish(&plugins, doc, &lock, before_lock)?;
     if configured.is_some() {
         // Stop its `[[startup]]` sidecars and Lua scripts in a running server.
-        super::super::signal_startup_reload(true);
+        super::super::signal_startup_reload(true, socket);
     }
     Ok(Removed {
         unlinked: configured.is_some(),

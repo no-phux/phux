@@ -12,7 +12,7 @@ mod scaffold;
 pub(super) mod state;
 mod state_path;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_config::loader as config_loader;
@@ -25,7 +25,18 @@ use registry::{
     open_config, own_index, push_entry, remove_entry, set_enabled, update_entry,
 };
 
-pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
+pub(super) const fn socketless(action: &PluginAction) -> Option<&'static str> {
+    match action {
+        PluginAction::List { .. }
+        | PluginAction::Inspect { .. }
+        | PluginAction::Enable { .. }
+        | PluginAction::Disable { .. }
+        | PluginAction::Remove { .. } => None,
+        _ => Some("plugin"),
+    }
+}
+
+pub(crate) fn run(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
     let _writer = match mutation_json(action) {
         Some(json) => match publication::begin(matches!(
             action,
@@ -39,13 +50,13 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
         },
         None => None,
     };
-    dispatch(action)
+    dispatch(action, socket)
 }
 
-fn dispatch(action: &PluginAction) -> ExitCode {
+fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
     match action {
-        PluginAction::List { json } => health::run(None, *json, false),
-        PluginAction::Inspect { name, json } => health::run(name.as_deref(), *json, true),
+        PluginAction::List { json } => health::run(None, *json, false, socket),
+        PluginAction::Inspect { name, json } => health::run(name.as_deref(), *json, true, socket),
         PluginAction::New { name, dir, json } => scaffold::run_new(name, dir.as_deref(), *json),
         PluginAction::StatePath {
             manifest,
@@ -59,19 +70,6 @@ fn dispatch(action: &PluginAction) -> ExitCode {
             json,
             startup,
         } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
-        PluginAction::Install { .. }
-        | PluginAction::Update { .. }
-        | PluginAction::Restore { .. }
-        | PluginAction::Remove { .. } => run_package_action(action),
-        PluginAction::Link { .. }
-        | PluginAction::Unlink { .. }
-        | PluginAction::Enable { .. }
-        | PluginAction::Disable { .. } => run_registration(action),
-    }
-}
-
-fn run_package_action(action: &PluginAction) -> ExitCode {
-    match action {
         PluginAction::Install {
             reference,
             rev,
@@ -96,22 +94,15 @@ fn run_package_action(action: &PluginAction) -> ExitCode {
         PluginAction::Restore { name, yes, json } => {
             install::run_restore(name.as_deref(), *yes, *json)
         }
-        PluginAction::Remove { id, json } => install::run_remove(id, *json),
-        _ => fail(false, "not a managed package operation"),
-    }
-}
-
-fn run_registration(action: &PluginAction) -> ExitCode {
-    match action {
+        PluginAction::Remove { id, json } => install::run_remove(id, *json, socket),
         PluginAction::Link {
             manifest,
             disabled,
             json,
         } => run_link(manifest, !disabled, *json),
         PluginAction::Unlink { id, json } => run_unlink(id, *json),
-        PluginAction::Enable { id, json } => run_set_enabled(id, true, *json),
-        PluginAction::Disable { id, json } => run_set_enabled(id, false, *json),
-        _ => fail(false, "not a plugin registration operation"),
+        PluginAction::Enable { id, json } => run_set_enabled(id, true, *json, socket),
+        PluginAction::Disable { id, json } => run_set_enabled(id, false, *json, socket),
     }
 }
 
@@ -214,14 +205,14 @@ fn run_unlink(id: &str, json: bool) -> ExitCode {
     }
 }
 
-fn run_set_enabled(id: &str, enabled: bool, json: bool) -> ExitCode {
+fn run_set_enabled(id: &str, enabled: bool, json: bool, socket: Option<PathBuf>) -> ExitCode {
     let config_path = config_loader::config_path();
     let mut doc = match open_config(&config_path) {
         Ok(doc) => doc,
         Err(err) => return fail(json, &err),
     };
     if let Some(name) = builtin::target(&doc, &config_path, id) {
-        return run_set_builtin(doc, &config_path, name, enabled, json);
+        return run_set_builtin(doc, &config_path, name, enabled, json, socket);
     }
     let mut entry = match find_entry(&doc, &config_path, id) {
         Ok(entry) => entry,
@@ -236,7 +227,7 @@ fn run_set_enabled(id: &str, enabled: bool, json: bool) -> ExitCode {
     entry.enabled = enabled;
     // `[[startup]]` sidecars reconcile from this doorbell. No server is
     // not a failure: the next start reads the file.
-    signal_startup_reload(json);
+    signal_startup_reload(json, socket);
     if json {
         print_plugin_json("plugin", &entry)
     } else {
@@ -255,6 +246,7 @@ fn run_set_builtin(
     name: &str,
     enabled: bool,
     json: bool,
+    socket: Option<PathBuf>,
 ) -> ExitCode {
     if let Err(err) = builtin::set(&mut doc, name, enabled) {
         return fail(json, &err);
@@ -265,7 +257,7 @@ fn run_set_builtin(
     if enabled && let Err(err) = builtin::publish(config_path) {
         return fail(json, &err);
     }
-    signal_startup_reload(json);
+    signal_startup_reload(json, socket);
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
@@ -356,8 +348,8 @@ fn dead_entry_problems(entries: &[RegistryEntry]) -> Vec<String> {
 /// Ring the config-reload doorbell so a running server reconciles
 /// `[[startup]]` sidecars. A missing server is quiet: enable and disable
 /// still succeed, and the next server start reads the file.
-pub(super) fn signal_startup_reload(json: bool) {
-    let socket_path = phux_config::socket::default_socket_path();
+fn signal_startup_reload(json: bool, socket: Option<PathBuf>) {
+    let socket_path = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let Ok(rt) = crate::commands::cli_runtime() else {
         return;
     };
@@ -390,10 +382,4 @@ pub(super) fn fail(json: bool, message: &str) -> ExitCode {
     }
     error!("{message}");
     ExitCode::FAILURE
-}
-
-/// Run `phux plugin` as parsed.
-pub(crate) fn run(args: crate::commands::PluginArgs) -> ExitCode {
-    let crate::commands::PluginArgs { action } = args;
-    run_plugin(&action)
 }

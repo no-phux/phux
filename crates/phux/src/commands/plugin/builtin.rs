@@ -37,7 +37,7 @@ pub(super) fn set(doc: &mut DocumentMut, name: &str, enabled: bool) -> Result<()
 
 /// After switching a built-in on, publish the bundled snapshot it loads
 /// from, so the next config read (this server's reload) finds it. The
-/// caller (`run_plugin`) already holds the store's writer fence.
+/// caller (`plugin::run`) already holds the store's writer fence.
 pub(super) fn publish(config_path: &Path) -> Result<(), String> {
     let config = phux_config::loader::load_from(config_path).map_err(|err| err.to_string())?;
     crate::commands::config::bundled::ensure_builtins_held(&config).map(|_| ())

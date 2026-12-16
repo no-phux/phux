@@ -45,8 +45,13 @@ When changes apply:
   A queued reload is not proof that each connected client adopted a generation.
 - `[[events]]` hooks: server start in this source revision. Do not restart a
   production server just to qualify an example; use a disposable dev server.
-- `[[startup]]` sidecars: `phux plugin enable`, `disable`, and
-  `phux config reload` reconcile them in the running server.
+- `[[startup]]` sidecars and Lua scripts: `phux plugin enable`, `disable`,
+  `remove` and `phux config reload` signal the running server.
+
+With multiple local servers, `phux --socket PATH plugin inspect ID` shows
+that server's runtime state. `list`, `enable`, `disable` and `remove` also
+accept `--socket`. It selects the server to query or signal; config edits
+still apply to the current profile.
 
 ## Writing a plugin
 

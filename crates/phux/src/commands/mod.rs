@@ -234,7 +234,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ServiceAction::Logs { .. } => Some("service logs"),
             ServiceAction::PruneLogs { .. } => Some("service prune-logs"),
         },
-        Command::Plugin(..) => Some("plugin"),
+        Command::Plugin(PluginArgs { action }) => plugin::socketless(action),
         Command::Lua(LuaArgs { action }) => lua::socketless(action),
         // `set` rings the reload doorbell after editing the file.
         Command::Theme(ThemeArgs { action }) => match action {

@@ -119,7 +119,7 @@ pub(crate) fn dispatch(
         Some(Command::Run(args)) => commands::run::run(args, socket),
         Some(Command::Config(args)) => commands::config::run_config(&args.action, socket),
         Some(Command::Migrate(args)) => commands::migrate::run(args, socket),
-        Some(Command::Plugin(args)) => commands::plugin::run(args),
+        Some(Command::Plugin(args)) => commands::plugin::run(&args.action, socket),
         Some(Command::Lua(args)) => commands::lua::run(args, socket),
         Some(Command::Theme(args)) => commands::theme::run(args, socket),
         Some(Command::Omarchy(args)) => commands::omarchy::run_omarchy(&args.action, socket),

@@ -338,6 +338,16 @@ fn real_private_hello_observes_runtime_retries_not_another_clients_native_activi
         "{text}"
     );
     let report = home.scratch.join("state/phux/plugin-activation.json");
+    for verb in ["list", "inspect"] {
+        let (code, output, err) = home.run_with(&["plugin", verb, "--json"], |cmd| {
+            cmd.env("PHUX_SOCKET", server.tmp.path().join("absent.sock"))
+                .arg("--socket")
+                .arg(&server.socket);
+        });
+        assert_eq!(code, 0, "{err}");
+        let value: serde_json::Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["health"]["server"]["value"]["reload"], "reconciled");
+    }
     let cached = std::fs::read(&report).unwrap();
     let socket = server.socket.clone();
     drop(server);
