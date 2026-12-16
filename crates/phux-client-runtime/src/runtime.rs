@@ -319,7 +319,6 @@ impl Client {
     #[must_use]
     pub fn take_output(&self, terminal_id: &ResourceId) -> Vec<u8> {
         self.engine()
-            .map(|engine| engine.take_output(terminal_id))
-            .unwrap_or_default()
+            .map_or_default(|engine| engine.take_output(terminal_id))
     }
 }

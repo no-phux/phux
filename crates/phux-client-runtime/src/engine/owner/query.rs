@@ -26,8 +26,7 @@ impl Owner {
             let bytes = if self.visible.contains(&id) {
                 self.kernel
                     .published_engine_mut(&id)
-                    .map(|replica| std::mem::take(&mut replica.bytes))
-                    .unwrap_or_default()
+                    .map_or_default(|replica| std::mem::take(&mut replica.bytes))
             } else {
                 Vec::new()
             };
