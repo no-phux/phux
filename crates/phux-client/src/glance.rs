@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use phux_client_runtime::activation::core_exec_state;
 use phux_protocol::ids::{ResourceId, ResourceKey, ResourceKind};
 use phux_protocol::wire::frame::{
-    ExecState, Outcome, ResourceLifecycle, ResourceRecord, SessionLifetime,
+    ExecState, Outcome, ResourceLifecycle, ResourceRecord, SessionLifetime, SessionRecord,
 };
 use phux_protocol::wire::info::{AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot};
 
@@ -170,7 +170,7 @@ pub fn sessions(sources: Sources<'_>) -> Vec<(SessionGlance, &SessionInfo)> {
 /// One session's glance.
 #[must_use]
 pub fn session_glance(sources: Sources<'_>, session: &SessionInfo) -> SessionGlance {
-    session_with_members(sources, session).0
+    session_rows(&Agents::new(sources), session).0
 }
 
 /// The glance and the ordered pane rows it counted, for `phux ls SESSION`.
@@ -179,12 +179,15 @@ pub fn session_with_members(
     sources: Sources<'_>,
     session: &SessionInfo,
 ) -> (SessionGlance, Vec<MemberGlance>) {
-    session_rows(&Agents::new(sources), session)
+    let (glance, rows) = session_rows(&Agents::new(sources), session);
+    (glance, ordered(rows))
 }
 
+// Counts don't depend on order. Only sort rows a caller will display.
 fn session_rows(agents: &Agents<'_>, session: &SessionInfo) -> (SessionGlance, Vec<MemberGlance>) {
     let sources = agents.sources;
-    let members = member_rows(agents, session);
+    let record = record_of(sources.organization, session);
+    let members = member_rows(agents, session, record);
     let mut glance = SessionGlance {
         name: session.name.clone(),
         attached_clients: session.attached_client_count,
@@ -193,7 +196,6 @@ fn session_rows(agents: &Agents<'_>, session: &SessionInfo) -> (SessionGlance, V
     for member in &members {
         glance.count(member.condition);
     }
-    let record = record_of(sources.organization, session);
     let lifetime = record.map(|r| r.lifetime).or(session.lifetime);
     glance.ephemeral = lifetime == Some(SessionLifetime::Ephemeral);
     let is_intake = record.is_some_and(|r| {
@@ -228,15 +230,17 @@ pub fn terminals_glance<'a>(
 /// A session's terminals, exceptions first, then by selector.
 #[must_use]
 pub fn members(sources: Sources<'_>, session: &SessionInfo) -> Vec<MemberGlance> {
-    member_rows(&Agents::new(sources), session)
+    let record = record_of(sources.organization, session);
+    ordered(member_rows(&Agents::new(sources), session, record))
 }
 
-fn member_rows(agents: &Agents<'_>, session: &SessionInfo) -> Vec<MemberGlance> {
+fn member_rows(
+    agents: &Agents<'_>,
+    session: &SessionInfo,
+    record: Option<&SessionRecord>,
+) -> Vec<MemberGlance> {
     let sources = agents.sources;
-    let mut out: Vec<MemberGlance> = match (
-        sources.organization,
-        record_of(sources.organization, session),
-    ) {
+    match (sources.organization, record) {
         (Some(org), Some(record)) => org
             .members(&record.key)
             .filter(|member| member.kind != ResourceKind::AgentSession)
@@ -251,13 +255,16 @@ fn member_rows(agents: &Agents<'_>, session: &SessionInfo) -> Vec<MemberGlance> 
         _ => resource::terminals_in(sources.snapshot, session.id)
             .map(|info| from_snapshot(agents, info))
             .collect(),
-    };
-    out.sort_by(|a, b| {
+    }
+}
+
+fn ordered(mut rows: Vec<MemberGlance>) -> Vec<MemberGlance> {
+    rows.sort_by(|a, b| {
         a.condition
             .cmp(&b.condition)
             .then_with(|| live_order(a).cmp(&live_order(b)))
     });
-    out
+    rows
 }
 
 fn live_order(member: &MemberGlance) -> (bool, Option<u32>) {
@@ -270,7 +277,7 @@ fn live_order(member: &MemberGlance) -> (bool, Option<u32>) {
 fn record_of<'a>(
     organization: Option<&'a OrgInventory>,
     session: &SessionInfo,
-) -> Option<&'a phux_protocol::wire::frame::SessionRecord> {
+) -> Option<&'a SessionRecord> {
     let org = organization?;
     session
         .key
