@@ -76,7 +76,10 @@ impl Picker {
                 .filter_map(|action| action.args.get("input")?.as_str().map(str::to_owned))
                 .collect();
             if ids.is_empty() {
-                ids.extend(picked.map(str::to_owned));
+                let Some(picked) = picked else {
+                    return command;
+                };
+                ids.push(picked.to_owned());
             }
             Answer::Ids(ids)
         } else if self.list.allow_other && picked.is_none() && !self.list.query().is_empty() {
