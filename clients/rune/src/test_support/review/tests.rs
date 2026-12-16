@@ -104,12 +104,7 @@ fn fails(result: Result<Value, String>, expected: &str) {
     assert!(error.contains(expected), "{error}");
 }
 
-pub(super) fn prefixed(prefix: &str) -> Inventory {
-    inventory::required()
-        .into_iter()
-        .filter(|(path, _)| path.starts_with(prefix))
-        .collect()
-}
+pub(super) const FAMILY_COUNTS: [usize; 6] = [426, 649, 2980, 120, 1, 78];
 
 pub(super) fn stem(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap();
@@ -131,16 +126,9 @@ fn the_full_matrix_packages_every_family_with_hashes_and_honest_status() {
     let manifest = fixture.produce(&required).unwrap();
     let cases = manifest["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 4254);
-    let per_family: Vec<usize> = FAMILIES
-        .iter()
-        .map(|family| {
-            cases
-                .iter()
-                .filter(|case| case["family"] == *family)
-                .count()
-        })
-        .collect();
-    assert_eq!(per_family, [426, 649, 2980, 120, 1, 78]);
+    let per_family =
+        FAMILIES.map(|family| cases.iter().filter(|case| case["family"] == family).count());
+    assert_eq!(per_family, FAMILY_COUNTS);
     let case = cases.iter().find(|case| case["png"] == SUBJECT).unwrap();
     assert_eq!(case["physical"], json!([320, 568]));
     assert_eq!(case["scenario"], "exporter-owned scenario");
@@ -166,17 +154,16 @@ fn the_full_matrix_packages_every_family_with_hashes_and_honest_status() {
             "{line}"
         );
     }
+    let mut timed = 0;
     for case in cases.iter().filter(|case| case.get("motion").is_some()) {
         assert_eq!(case["motionSha256"].as_str().unwrap().len(), 64, "{case}");
+        timed += 1;
     }
-    let timed = cases
-        .iter()
-        .filter(|case| case.get("motion").is_some())
-        .count();
     assert_eq!(
         timed,
-        prefixed("navigation/")
+        required
             .keys()
+            .filter(|p| p.starts_with("navigation/"))
             .filter(|p| motion::frames(stem(p)).is_some())
             .count()
     );

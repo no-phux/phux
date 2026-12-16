@@ -4,15 +4,27 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::inventory::{self, Geometry, exporter_for, g};
+use super::inventory::{self, FAMILIES, Geometry, Inventory, exporter_for, g};
 use super::motion::stage_of;
 use super::navigation::zoomed;
 use super::package::validate_required_geometry;
-use super::tests::{prefixed, stem};
+use super::tests::{FAMILY_COUNTS, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 20] = [
+    let all = inventory::required();
+    let counts = FAMILIES.map(|family| {
+        let prefix = format!("{family}/");
+        all.keys().filter(|path| path.starts_with(&prefix)).count()
+    });
+    assert_eq!(counts, FAMILY_COUNTS);
+    assert_eq!(all.len(), FAMILY_COUNTS.iter().sum::<usize>());
+    for (path, &geometry) in &all {
+        for value in <[_; 3]>::from(geometry) {
+            assert!(value.is_finite() && value > 0.0, "{path}: {value}");
+        }
+    }
+    let matrices: [(&str, usize, &str); 21] = [
         ("navigation/native-keyboard-", 64, "phone_native_keyboard"),
         ("navigation/titles-", 72, "phone_resource_titles"),
         ("navigation/actions-", 216, "phone_actions"),
@@ -33,11 +45,11 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ("settings/machine-colour-", 76, "machine_colour"),
         ("settings/machine-picker-host-", 48, "machine_picker_host"),
         ("settings/machine-checklist-", 144, "machine_checklist"),
+        ("settings/machine-retry-", 112, "machine_retry"),
     ];
     for (prefix, count, exporter) in matrices {
-        assert_matrix(prefix, count, exporter);
+        assert_matrix(&all, prefix, count, exporter);
     }
-    assert_eq!(prefixed("settings/machine-retry-").len(), 112);
 }
 
 #[test]
@@ -66,18 +78,20 @@ fn case_exporter(path: &str) -> &'static str {
     exporter_for(family, stem(path))
 }
 
-fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
+fn assert_matrix(all: &Inventory, prefix: &str, count: usize, exporter: &str) {
     let exporter = format!("{exporter}_visual_review_frames");
-    let cases = prefixed(prefix);
-    assert_eq!(cases.len(), count, "{prefix}");
-    for path in cases.keys() {
+    let mut found = 0;
+    for path in all.keys().filter(|path| path.starts_with(prefix)) {
         assert_eq!(case_exporter(path), exporter, "{path}");
+        found += 1;
     }
+    assert_eq!(found, count, "{prefix}");
 }
 
 #[test]
 fn opencode_launch_matrix_keeps_its_size_and_exporter() {
-    assert_matrix("navigation/opencode-launch-", 10, "opencode_launch");
+    let all = inventory::required();
+    assert_matrix(&all, "navigation/opencode-launch-", 10, "opencode_launch");
     assert_eq!(
         exporter_for("navigation", "opencode-launch-phone-sessions-keyboard"),
         "opencode_launch_visual_review_frames"
@@ -181,8 +195,9 @@ fn stems_dispatch_to_their_exporters() {
 fn zoomed_and_keyboard_cases_keep_their_geometry() {
     let all = inventory::required();
     let at = |path: &str| -> Geometry { all[&format!("{path}.png")] };
+    let prefixed = |prefix: &'static str| all.iter().filter(move |(p, _)| p.starts_with(prefix));
     // Interface zoom moves logical size and scale, never physical pixels.
-    for (path, &(w, h, s)) in &prefixed("navigation/sidebar-hierarchy-") {
+    for (path, &(w, h, s)) in prefixed("navigation/sidebar-hierarchy-") {
         let physical = if path.contains("-1100x720-") {
             (2200.0, 1440.0)
         } else {
@@ -199,7 +214,7 @@ fn zoomed_and_keyboard_cases_keep_their_geometry() {
     for (path, geometry) in prefixed("navigation/reconnect-") {
         if path.contains("-native-true-") {
             assert!(
-                [g(320, 340, 2), g(393, 480, 2)].contains(&geometry),
+                [g(320, 340, 2), g(393, 480, 2)].contains(geometry),
                 "{path}"
             );
         } else if path.contains("-phone-false-") {
