@@ -52,6 +52,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The checkout falls back to main when the PR's merge ref is gone or
+      # stale (a run racing a merge or a force-push), and branch heads alone
+      # may not reach the event's SHAs. Fetch both so the checks below
+      # always see the commits they compare.
+      - name: Fetch the compared commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+
       # No package.json at the repo root, and none wanted: --no-save
       # installs into an untracked node_modules that exists only for this
       # job. Majors are pinned; extends resolution finds
@@ -70,8 +80,11 @@ jobs:
           # commitlint contract; exclude exactly that immutable ancestry while
           # continuing to lint every authored PR commit.
           import_tip="$(< .github/cockpit-history-tip)"
-          mapfile -t commits < <(git rev-list --no-merges --reverse "$BASE_SHA..$HEAD_SHA" --not "$import_tip")
+          # Not `< <(...)`: a failing rev-list there passes with no commits.
+          list="$(git rev-list --no-merges --reverse "$BASE_SHA..$HEAD_SHA" --not "$import_tip")"
+          mapfile -t commits <<< "$list"
           for commit in "${commits[@]}"; do
+            [[ -n $commit ]] || continue
             git show -s --format=%B "$commit" | npx commitlint --verbose
           done
 
