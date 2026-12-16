@@ -8,12 +8,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use phux_protocol::caps::OutputMode;
 use phux_protocol::wire::frame::{AttachTarget, FrameKind};
 use tracing::Instrument as _;
 
 use crate::attach::agent_forward::AgentLink;
-use crate::attach::connection::{Connection, Dial};
+use crate::attach::connection::{Connection, Dial, NegotiatedBootstrap};
 use crate::attach::outcome::{AttachEnd, AttachError};
 use crate::attach::record::{SessionRecorder, TeeSink};
 use crate::predict::PredictiveConfig;
@@ -148,15 +147,15 @@ async fn handshake(
     start: AttachStart<'_>,
     target: AttachTarget,
     probe_default_colors: bool,
-) -> Result<(Connection, FrameKind, OutputMode), AttachError> {
+) -> Result<(Connection, FrameKind, NegotiatedBootstrap), AttachError> {
     let mut conn = match start {
         AttachStart::Dial(dial) => connect_attach_dial(dial, probe_default_colors).await?,
         AttachStart::Connection(conn, _) => *conn,
     };
-    let output_mode = negotiated_output_mode(&conn)?;
+    let negotiated = attach_bootstrap(&conn)?;
     let attach_id = send_attach(&mut conn, target).await?;
     let attached = wait_for_attached(&mut conn, attach_id).await?;
-    Ok((conn, attached, output_mode))
+    Ok((conn, attached, negotiated))
 }
 
 /// Establish the production TUI HELLO contract without attaching, so a
@@ -190,7 +189,7 @@ async fn connect_attach_dial(
     Ok(conn)
 }
 
-fn negotiated_output_mode(conn: &Connection) -> Result<OutputMode, AttachError> {
+fn attach_bootstrap(conn: &Connection) -> Result<NegotiatedBootstrap, AttachError> {
     let negotiated = conn.negotiated_bootstrap().ok_or_else(|| {
         AttachError::Protocol(
             "production connection returned before bootstrap negotiation".to_owned(),
@@ -206,16 +205,7 @@ fn negotiated_output_mode(conn: &Connection) -> Result<OutputMode, AttachError> 
             "this server predates session records (ORGANIZATION); upgrade it to attach".to_owned(),
         ));
     }
-    Ok(
-        if matches!(
-            negotiated.profile,
-            phux_protocol::BootstrapProfile::SynthesizedVtStateSync
-        ) {
-            OutputMode::StateSync
-        } else {
-            OutputMode::Raw
-        },
-    )
+    Ok(negotiated)
 }
 
 /// Stop and join the off-loop stdout writer, if any, before reset writes.
@@ -266,10 +256,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
     // cooked terminal, so it first swallows the late replies the shell would
     // otherwise read as typed input; the raw-mode input loop absorbs them.
     crate::attach::terminal_probe::settle(handshake.is_err());
-    let (mut conn, attached, output_mode) = handshake?;
-    // Output mode is per-connection, so this holds across session switches;
-    // raw consumers skip `FRAME_ACK` (the server drops their acks).
-    let wants_state_sync = output_mode == OutputMode::StateSync;
+    let (mut conn, attached, negotiated) = handshake?;
 
     // Stage 2: attached. Only now enter raw mode + alt screen; the guard's
     // Drop and the signal arms both restore the terminal.
@@ -313,7 +300,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
             opts.predict,
             out,
             opts.resync,
-            wants_state_sync,
+            negotiated,
             claim,
             initial_notice.take(),
             std::mem::take(&mut pick),

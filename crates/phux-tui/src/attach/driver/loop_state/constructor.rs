@@ -18,7 +18,6 @@ impl SessionLoop {
         negotiated: NegotiatedBootstrap,
         mut settings: TuiSettings,
         predict_cfg: PredictiveConfig,
-        wants_state_sync: bool,
         onboarding_claim: Option<AttachClaim>,
         initial_pick: EntryPick,
         carried_sidebar: Option<CarriedSidebar>,
@@ -58,7 +57,8 @@ impl SessionLoop {
             host_refresh_request: false,
             satellite_probe_at: None,
             session_picker_dirty: false,
-            wants_state_sync,
+            wants_state_sync: negotiated.profile.terminal_stream().output_mode()
+                == phux_protocol::caps::OutputMode::StateSync,
             pending_attach_ready: None,
             pending_stream_binds: HashMap::new(),
             mirror: SessionMirror::new(

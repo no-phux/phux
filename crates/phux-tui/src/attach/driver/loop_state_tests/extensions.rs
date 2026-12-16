@@ -263,7 +263,6 @@ async fn open_target(socket: &std::path::Path, name: &str) -> (SessionLoop, Conn
         negotiated,
         crate::settings::TuiSettings::load_tolerant(),
         PredictiveConfig::disabled(),
-        false,
         None,
         EntryPick::default(),
         None,

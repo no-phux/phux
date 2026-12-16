@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::FrameKind;
 
-use crate::attach::connection::Connection;
+use crate::attach::connection::{Connection, NegotiatedBootstrap};
 use crate::attach::exec_widgets::spawn_exec_feed_runners;
 use crate::attach::outcome::AttachError;
 use crate::predict::PredictiveConfig;
@@ -65,10 +65,7 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     out: &mut W,
     // The stdout writer's backpressure flag (`None` for the test sink).
     needs_resync: Option<&std::sync::atomic::AtomicBool>,
-    // Whether this connection negotiated `OutputMode::StateSync`. Gates the
-    // per-frame `FRAME_ACK`: only a state-sync consumer's acks are tracked
-    // server-side, so a raw consumer skips them (see `should_emit_frame_ack`).
-    wants_state_sync: bool,
+    negotiated: NegotiatedBootstrap,
     // First-use moment consumed by this loop entry. Session switches receive
     // `None`, so they never repeat attach guidance.
     onboarding_claim: Option<crate::attach::onboarding::AttachClaim>,
@@ -91,14 +88,10 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     // This connection's forwarded ssh-agent, if the host has one.
     agent: Option<std::sync::Arc<crate::attach::agent_forward::AgentLink>>,
 ) -> Result<LoopExit, AttachError> {
-    let negotiated = conn.negotiated_bootstrap().ok_or_else(|| {
-        AttachError::Protocol("attach loop started before bootstrap negotiation".to_owned())
-    })?;
     let mut session = SessionLoop::new(
         negotiated,
         settings,
         predict_cfg,
-        wants_state_sync,
         onboarding_claim,
         initial_pick,
         carried.as_ref().map(|carry| carry.sidebar),

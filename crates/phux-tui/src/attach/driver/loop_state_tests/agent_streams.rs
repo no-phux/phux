@@ -92,7 +92,6 @@ async fn open_loop(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8
         negotiated,
         crate::settings::TuiSettings::load_tolerant(),
         PredictiveConfig::disabled(),
-        false,
         None,
         EntryPick::default(),
         None,
