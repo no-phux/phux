@@ -1,8 +1,9 @@
 use phux_protocol::ids::SatelliteHost;
-use phux_protocol::wire::info::{HostInventory, HostSessionInfo, ResourceInfo, WindowInfo};
+use phux_protocol::wire::info::{ResourceInfo, WindowInfo};
 use phux_protocol::{ResourceId, SessionId, WindowId};
 
 use super::*;
+use crate::testkit::federated_snapshot;
 use phux_protocol::wire::frame::SessionLifetime;
 
 fn session(name: &str, windows: u16, clients: u16) -> SessionInfo {
@@ -83,44 +84,6 @@ async fn listing_counts_windows_from_each_arrangement_with_one_inventory() {
             "{seen:?}"
         );
     }
-}
-
-/// A snapshot from a hub: one local session, a live satellite with one
-/// session, and one the hub could not reach.
-fn federated_snapshot() -> SessionSnapshot {
-    let work = SessionId::new(1);
-    SessionSnapshot::new(work, WindowId::new(10), ResourceId::local(7))
-        .with_sessions(vec![
-            SessionInfo::new(work, "work")
-                .with_window_count(1)
-                .with_active_window(Some(WindowId::new(10))),
-        ])
-        .with_windows(vec![
-            WindowInfo::new(WindowId::new(10), work, "shell")
-                .with_active_resource(Some(ResourceId::local(7))),
-        ])
-        .with_resources(vec![ResourceInfo::new(
-            ResourceId::local(7),
-            WindowId::new(10),
-            80,
-            24,
-        )])
-        .with_hosts(vec![
-            HostInventory::reachable(
-                SatelliteHost::new("edge"),
-                vec![
-                    HostSessionInfo::new(SessionId::new(1), "build")
-                        .with_window_count(2)
-                        .with_pane_count(3)
-                        .with_attached_client_count(1)
-                        .with_active_resource(Some(ResourceId::satellite(
-                            SatelliteHost::new("edge"),
-                            9,
-                        ))),
-                ],
-            ),
-            HostInventory::unreachable(SatelliteHost::new("down"), "link is down"),
-        ])
 }
 
 fn empty_snapshot() -> SessionSnapshot {

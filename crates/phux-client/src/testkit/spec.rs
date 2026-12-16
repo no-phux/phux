@@ -55,6 +55,50 @@ pub fn bearer_whoami() -> phux_protocol::wire::frame::WhoamiRecord {
     }
 }
 
+/// A snapshot from a hub: one local session, a live satellite with one
+/// session, and one the hub could not reach.
+#[must_use]
+pub fn federated_snapshot() -> SessionSnapshot {
+    use phux_protocol::ids::{SatelliteHost, SessionId, WindowId};
+    use phux_protocol::wire::info::{
+        HostInventory, HostSessionInfo, ResourceInfo, SessionInfo, WindowInfo,
+    };
+
+    let work = SessionId::new(1);
+    let window = WindowId::new(10);
+    SessionSnapshot::new(work, window, ResourceId::local(7))
+        .with_sessions(vec![
+            SessionInfo::new(work, "work")
+                .with_window_count(1)
+                .with_active_window(Some(window)),
+        ])
+        .with_windows(vec![
+            WindowInfo::new(window, work, "shell").with_active_resource(Some(ResourceId::local(7))),
+        ])
+        .with_resources(vec![ResourceInfo::new(
+            ResourceId::local(7),
+            window,
+            80,
+            24,
+        )])
+        .with_hosts(vec![
+            HostInventory::reachable(
+                SatelliteHost::new("edge"),
+                vec![
+                    HostSessionInfo::new(SessionId::new(1), "build")
+                        .with_window_count(2)
+                        .with_pane_count(3)
+                        .with_attached_client_count(1)
+                        .with_active_resource(Some(ResourceId::satellite(
+                            SatelliteHost::new("edge"),
+                            9,
+                        ))),
+                ],
+            ),
+            HostInventory::unreachable(SatelliteHost::new("down"), "link is down"),
+        ])
+}
+
 /// Session `work` (id 1) with one window `shell` (id 10) holding `@1`
 /// (focused) and `@2`.
 #[must_use]

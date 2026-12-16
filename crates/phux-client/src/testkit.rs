@@ -47,7 +47,9 @@ mod reply_correlation;
 #[cfg(test)]
 mod transport_tests;
 
-pub use spec::{agent_spawn_frame, baseline_features, bearer_whoami, two_pane_state};
+pub use spec::{
+    agent_spawn_frame, baseline_features, bearer_whoami, federated_snapshot, two_pane_state,
+};
 
 use reply::reference_reply;
 
