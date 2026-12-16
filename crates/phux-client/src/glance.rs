@@ -169,6 +169,15 @@ pub fn sessions(sources: Sources<'_>) -> Vec<(SessionGlance, &SessionInfo)> {
 /// One session's glance.
 #[must_use]
 pub fn session_glance(sources: Sources<'_>, session: &SessionInfo) -> SessionGlance {
+    session_with_members(sources, session).0
+}
+
+/// The glance and the ordered pane rows it counted, for `phux ls SESSION`.
+#[must_use]
+pub fn session_with_members(
+    sources: Sources<'_>,
+    session: &SessionInfo,
+) -> (SessionGlance, Vec<MemberGlance>) {
     let members = members(sources, session);
     let mut glance = SessionGlance {
         name: session.name.clone(),
@@ -188,7 +197,7 @@ pub fn session_glance(sources: Sources<'_>, session: &SessionInfo) -> SessionGla
     if is_intake {
         glance.to_organize = Some(u32::try_from(members.len()).unwrap_or(u32::MAX));
     }
-    glance
+    (glance, members)
 }
 
 /// A glance over bare `terminals`, named `name`: all a hub can tell of a

@@ -41,9 +41,10 @@ pub(super) fn one_session_lines(
     session: &SessionInfo,
     detail: bool,
 ) -> Vec<String> {
-    let names = sources.organization.map(KeyNames::of_inventory);
+    let mut names = None;
     let mut fields = vec![("Session", name_cell(&session.name))];
-    if detail {
+    let members = if detail {
+        names = sources.organization.map(KeyNames::of_inventory);
         let row = phux_client::session_list::session_json(
             sources.snapshot,
             sources.organization,
@@ -64,14 +65,15 @@ pub(super) fn one_session_lines(
         if let Some(key) = key {
             fields.push(("Key", key));
         }
+        glance::members(sources, session)
     } else {
-        let glance = glance::session_glance(sources, session);
+        let (glance, members) = glance::session_with_members(sources, session);
         fields.push(("Status", glance_status(&glance)));
         fields.push(("Clients", glance.attached_clients.to_string()));
-    }
+        members
+    };
     let mut lines = key_values(&fields);
     lines.push(String::new());
-    let members = glance::members(sources, session);
     if members.is_empty() {
         lines.push("(no panes)".to_owned());
         return lines;
