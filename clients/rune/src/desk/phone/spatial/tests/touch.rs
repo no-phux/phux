@@ -227,6 +227,11 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     no_input(&client);
 }
 
+pub(crate) fn grid_actions() {
+    a_hold_on_a_url_copies_it_with_its_scheme();
+    a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program();
+}
+
 #[test]
 fn a_hold_on_a_url_copies_it_with_its_scheme() {
     let (client, mut rt) = fixture(true);
@@ -238,6 +243,7 @@ fn a_hold_on_a_url_copies_it_with_its_scheme() {
     touch(&mut rt, Started, x, y);
     poll_at(&mut rt, 1.0);
     poll_at(&mut rt, 1.4);
+    assert!(rt.copy_request.is_none(), "copy waits for lift");
     touch(&mut rt, Ended, x, y);
     let copied = rt.copy_request.take().expect("lifting copies");
     assert_eq!(copied.content().text(), "https://phux.sh/a");
@@ -334,13 +340,23 @@ fn a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program() {
     output(&client, 1, 1, b"\x1b[?1000h\x1b[?1006h");
     poll(&mut rt);
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    no_input(&client);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Ended, x, y);
+    let click: Vec<_> = outbound(&client)
+        .into_iter()
+        .map(|frame| {
+            let FrameKind::InputMouse { terminal_id, event } = frame else {
+                panic!("unexpected tracking tap effect: {frame:?}");
+            };
+            (terminal_id, event.action, event.button)
+        })
+        .collect();
     assert_eq!(
-        mice(&outbound(&client)),
+        click,
         [
-            (MouseAction::Press, MouseButton::Left),
-            (MouseAction::Release, MouseButton::Left)
+            (id(1), MouseAction::Press, MouseButton::Left),
+            (id(1), MouseAction::Release, MouseButton::Left)
         ]
     );
     assert!(

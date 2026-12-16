@@ -370,3 +370,5 @@ impl Desk {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::touch::grid_actions;
