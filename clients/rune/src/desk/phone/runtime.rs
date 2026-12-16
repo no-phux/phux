@@ -13,7 +13,7 @@ mod dictation;
 mod ergonomics;
 mod native_glass;
 mod native_keyboard;
-mod navigation;
+pub(super) mod navigation;
 mod settings;
 mod sheets;
 

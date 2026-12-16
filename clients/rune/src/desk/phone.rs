@@ -440,6 +440,8 @@ impl Desk {
 
 #[cfg(test)]
 mod runtime;
+#[cfg(test)]
+pub(crate) use runtime::navigation::render::states::connection_states;
 
 #[cfg(test)]
 mod tests {
