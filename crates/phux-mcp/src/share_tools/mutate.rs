@@ -6,7 +6,6 @@ use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareRequest};
 use serde_json::{Value, json};
 
 use super::client::{self, share_name, share_path};
-use super::read::read_slice;
 use crate::tools::{ToolError, required_str, socket_arg, strict_object};
 
 const WRITE_ARGS: &[&str] = &[
@@ -37,24 +36,8 @@ pub(super) async fn write(args: &Value) -> Result<Value, ToolError> {
     let mode = write_mode(args)?;
     let text = client::text_bytes(args)?;
     let socket = socket_arg(args)?;
-    match mode {
-        WriteMode::IfAbsent => write_if_absent(&socket, name, path, &text, args).await,
-        WriteMode::Base(base_rev) => {
-            // TODO(S05): server compare-and-swap. A mismatch is refused from
-            // the read revision. A match must not write: this client cannot
-            // publish atomically.
-            drop(text);
-            Err(cas_unavailable(
-                &socket,
-                name,
-                path,
-                base_rev,
-                "S05",
-                "compare-and-swap write",
-            )
-            .await)
-        }
-    }
+    let key = client::optional_string(args, "idempotency_key")?;
+    upload(&socket, name, path, &text, mode, key).await
 }
 
 pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
@@ -66,11 +49,34 @@ pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
     if old.is_empty() {
         return Err(ToolError::new("`old` must not be empty"));
     }
-    let _new = required_str(args, "new")?;
+    let new = required_str(args, "new")?;
     let socket = socket_arg(args)?;
-    // TODO(S05): apply the replacement under compare-and-swap. Until then a
-    // matching base_rev does not write.
-    Err(cas_unavailable(&socket, name, path, base_rev, "S05", "share edit").await)
+    let request = ShareRequest::Edit {
+        path: path.to_owned(),
+        old: old.as_bytes().to_vec(),
+        new: new.as_bytes().to_vec(),
+        base_rev: Some(base_rev),
+    };
+    let answer = client::exchange(&socket, name, request).await?;
+    let ShareAnswer::Edited {
+        path,
+        rev,
+        sha256,
+        size,
+        ..
+    } = answer
+    else {
+        return Err(ToolError::new("share edit returned an unexpected answer"));
+    };
+    Ok(json!({
+        "schema_version": 1,
+        "name": name,
+        "path": path,
+        "base_rev": base_rev,
+        "rev": rev,
+        "sha256": sha256,
+        "size": size,
+    }))
 }
 
 pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {
@@ -129,14 +135,18 @@ fn write_mode(args: &Value) -> Result<WriteMode, ToolError> {
     }
 }
 
-async fn write_if_absent(
+async fn upload(
     socket: &Path,
     name: &str,
     path: &str,
     bytes: &[u8],
-    args: &Value,
+    mode: WriteMode,
+    key: Option<String>,
 ) -> Result<Value, ToolError> {
-    let key = client::optional_string(args, "idempotency_key")?;
+    let base_rev = match mode {
+        WriteMode::IfAbsent => None,
+        WriteMode::Base(rev) => Some(rev),
+    };
     let upload_id =
         (bytes.len() > MAX_SHARE_DATA).then(|| uuid::Uuid::new_v4().simple().to_string());
     let mut offset = 0u64;
@@ -150,10 +160,10 @@ async fn write_if_absent(
             name,
             ShareRequest::Write {
                 path: path.to_owned(),
-                if_absent: offset == 0,
-                idempotency_key: key.clone(),
+                if_absent: base_rev.is_none() && offset == 0,
+                idempotency_key: key.clone().filter(|_| finished),
                 upload_id: upload_id.clone(),
-                base_rev: None,
+                base_rev: base_rev.filter(|_| finished),
                 offset,
                 data,
                 end: finished,
@@ -183,30 +193,6 @@ async fn write_if_absent(
             }));
         }
         offset = end as u64;
-    }
-}
-
-/// Read `path` and refuse. A mismatched `base_rev` is `stale_revision`.
-/// A match is `not_yet_available` and does not write.
-async fn cas_unavailable(
-    socket: &Path,
-    name: &str,
-    path: &str,
-    base_rev: u64,
-    slice: &str,
-    what: &str,
-) -> ToolError {
-    match read_rev(socket, name, path).await {
-        Ok(rev) if rev != base_rev => client::stale_revision(rev),
-        Ok(_) => client::not_yet(slice, what),
-        Err(error) => error,
-    }
-}
-
-async fn read_rev(socket: &Path, name: &str, path: &str) -> Result<u64, ToolError> {
-    match read_slice(socket, name, path, 0, 1).await? {
-        ShareAnswer::Read { rev, .. } => Ok(rev),
-        _ => Err(ToolError::new("share read returned an unexpected answer")),
     }
 }
 

@@ -229,9 +229,10 @@ Dropping the connection abandons a wait. The wait does not remove rows.
 `[share] enabled` is false, each tool returns `share disabled`.
 
 `phux_share_write` with `if_absent` true creates a file. A `base_rev` on
-write or edit reads the current revision and, when it differs, returns
-`stale_revision` and `current_rev`. Applying that write waits on S05: a
-matching revision returns `not yet available` and does not change the file.
+write or edit tells the server which revision you read. If it has changed,
+the server returns `stale_revision` and `current_rev` without changing the
+file. For an edit, `old` must occur exactly once. Set `new` to an empty
+string to delete that occurrence.
 The change feed waits on S06.
 
 `phux_share_grep` searches for a regex `pattern` in the whole share or

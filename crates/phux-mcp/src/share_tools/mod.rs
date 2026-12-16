@@ -12,10 +12,8 @@
 //! on the owner Unix socket, with no credential check. An empty, blank, or
 //! non-UTF-8 value refuses to start instead of falling open to that catalog.
 //!
-//! Compare-and-swap edit and the change feed are not on this branch.
-//! Those tools keep their final schemas and return `not_yet_available`.
-//! A `base_rev` that does not match the file's current revision is a real
-//! `stale_revision` from the read. A match does not write.
+//! The server checks `base_rev` at publication for writes and edits.
+//! The change feed still returns `not_yet_available`.
 
 mod client;
 mod mutate;
