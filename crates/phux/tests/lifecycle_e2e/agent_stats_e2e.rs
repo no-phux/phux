@@ -10,12 +10,12 @@ use std::time::Duration;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::hermetic::{json_doc, phux_with, prepare_dirs, start_server};
+use crate::hermetic::{phux_with, prepare_dirs, start_server};
 
 const DEADLINE: Duration = Duration::from_secs(30);
 const ID: &str = "com.phux.agent-stats";
 
-fn phux(dir: &Path, args: &[&str]) -> std::process::Output {
+fn phux(dir: &Path, args: &[&str]) -> common::Out {
     phux_with(
         dir,
         args,
@@ -25,6 +25,7 @@ fn phux(dir: &Path, args: &[&str]) -> std::process::Output {
             ("PHUX_BIN", crate::runner::phux_bin()),
         ],
     )
+    .into()
 }
 
 fn stored(socket: &Path) -> Option<Value> {
@@ -66,17 +67,15 @@ fn start(dir: &Path) -> crate::hermetic::Server {
     )
 }
 
-fn create_pane(dir: &Path, sock: &str) -> String {
+fn create_pane(dir: &Path, sock: &str, session: &str) -> String {
     let created: Value = until("a pane", || {
         let out = phux(
             dir,
             &[
-                "--socket", sock, "new", "--json", "-s", "a", "--", "/bin/sh", "-c", "sleep 60",
+                "--socket", sock, "new", "--json", "-s", session, "--", "/bin/sh", "-c", "sleep 60",
             ],
         );
-        out.status
-            .success()
-            .then(|| serde_json::from_slice(&out.stdout).unwrap())
+        out.success().then(|| out.json())
     });
     created["terminal_id"]
         .as_u64()
@@ -85,18 +84,14 @@ fn create_pane(dir: &Path, sock: &str) -> String {
 }
 
 fn set_state(dir: &Path, sock: &str, pane: &str, state: &str) {
-    let out = phux(
+    phux(
         dir,
         &[
             "--socket", sock, "agent", "set", "--name", "fox", "--kind", "claude", "--state",
             state, pane,
         ],
-    );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    )
+    .ok();
 }
 
 #[test]
@@ -108,7 +103,7 @@ fn plugin_hooks_count_work_and_prune_exited_panes() {
     let _server = start(dir.path());
     let socket = dir.path().join("s.sock");
     let sock = socket.to_str().expect("utf-8 path");
-    let id = create_pane(dir.path(), sock);
+    let id = create_pane(dir.path(), sock, "a");
     let pane = format!("@{id}");
     set_state(dir.path(), sock, &pane, "working");
     until("the plugin recording work", || {
@@ -128,19 +123,11 @@ fn plugin_hooks_count_work_and_prune_exited_panes() {
     assert!(agent["working_s"].as_i64().unwrap() >= 1, "{doc}");
     assert!(agent["first_seen_ms"].as_i64().unwrap() <= agent["updated_ms"].as_i64().unwrap());
 
-    let legacy = phux(dir.path(), &["--socket", sock, "agent", "stats"]);
-    assert!(
-        legacy.status.success(),
-        "{}",
-        String::from_utf8_lossy(&legacy.stderr)
+    assert_eq!(
+        phux(dir.path(), &["--socket", sock, "agent", "stats"]).json(),
+        doc
     );
-    assert_eq!(json_doc(&legacy), doc);
-    let killed = phux(dir.path(), &["--socket", sock, "kill", "--yes", &pane]);
-    assert!(
-        killed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&killed.stderr)
-    );
+    phux(dir.path(), &["--socket", sock, "kill", "--yes", &pane]).ok();
 
     until("the exited pane is forgotten", || {
         stored(&socket).filter(|doc| doc["agents"].get(&id).is_none())
@@ -152,39 +139,36 @@ fn plugin_hooks_count_work_and_prune_exited_panes() {
 fn switching_off_bundled_agent_stats_removes_the_collector() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
-    let toggled = phux(dir.path(), &["plugin", "enable", "agent-stats"]);
-    assert!(
-        toggled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&toggled.stderr)
-    );
-    let listed = phux(dir.path(), &["plugin", "list", "--json"]);
-    assert_eq!(json_doc(&listed)["plugins"][0]["id"], ID);
-    let show = phux(dir.path(), &["config", "run", ID, "show"]);
-    assert!(
-        show.status.success(),
-        "{}",
-        String::from_utf8_lossy(&show.stderr)
-    );
-    assert_eq!(json_doc(&show), serde_json::json!({"agents": {}, "v": 1}));
+    phux(dir.path(), &["plugin", "enable", "agent-stats"]).ok();
+    let listed = phux(dir.path(), &["plugin", "list", "--json"]).json();
+    assert_eq!(listed["plugins"][0]["id"], ID);
+    let show = phux(dir.path(), &["config", "run", ID, "show"]).json();
+    assert_eq!(show, serde_json::json!({"agents": {}, "v": 1}));
 
     set_builtin(dir.path(), false);
     let _server = start(dir.path());
     let socket = dir.path().join("s.sock");
     let sock = socket.to_str().unwrap();
-    let id = create_pane(dir.path(), sock);
+    let id = create_pane(dir.path(), sock, "a");
     let pane = format!("@{id}");
     set_state(dir.path(), sock, &pane, "working");
     set_state(dir.path(), sock, &pane, "done");
 
-    let listed = phux(dir.path(), &["plugin", "list", "--json"]);
-    assert_eq!(json_doc(&listed)["plugins"], serde_json::json!([]));
-    assert!(
-        !phux(dir.path(), &["config", "run", ID, "show"])
-            .status
-            .success()
-    );
+    let listed = phux(dir.path(), &["plugin", "list", "--json"]).json();
+    assert_eq!(listed["plugins"], serde_json::json!([]));
+    assert!(!phux(dir.path(), &["config", "run", ID, "show"]).success());
     assert!(stored(&socket).is_none());
+}
+
+// Plugin commands queue a reload. Wait for this one, not an earlier success.
+fn toggle(dir: &Path, sock: &str, action: &str, previous: u64) -> u64 {
+    phux(dir, &["--socket", sock, "plugin", action, "agent-stats"]).ok();
+    until("server reconciled plugin change", || {
+        let report = phux(dir, &["--socket", sock, "plugin", "inspect", "--json"]).json();
+        let server = &report["health"]["server"]["value"];
+        let applied = server["reconciled"].as_u64()?;
+        (server["reload"] == "reconciled" && applied > previous).then_some(applied)
+    })
 }
 
 #[test]
@@ -196,26 +180,26 @@ fn enabling_agent_stats_installs_hooks_on_the_running_server() {
     let _server = start(dir);
     let socket = dir.join("s.sock");
     let sock = socket.to_str().unwrap();
-    let id = create_pane(dir, sock);
+    let id = create_pane(dir, sock, "first");
     assert!(stored(&socket).is_none());
 
-    let out = phux(dir, &["--socket", sock, "plugin", "enable", "agent-stats"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    // Enable queues the first reload. Don't fire the event while the
-    // server still has its empty startup catalog.
-    until("server reconciled plugin enable", || {
-        let out = phux(dir, &["--socket", sock, "plugin", "inspect", "--json"]);
-        let report = json_doc(&out);
-        let server = &report["health"]["server"]["value"];
-        let applied = server["reconciled"].as_u64()?;
-        (server["reload"] == "reconciled" && applied > 0).then_some(())
-    });
+    let enabled = toggle(dir, sock, "enable", 0);
     set_state(dir, sock, &format!("@{id}"), "working");
     until("the newly enabled hook recording work", || {
         stored(&socket).filter(|doc| doc["agents"][&id]["name"] == "fox")
     });
+
+    let disabled = toggle(dir, sock, "disable", enabled);
+    let skipped = create_pane(dir, sock, "disabled");
+    set_state(dir, sock, &format!("@{skipped}"), "working");
+
+    // Observe a later write before asserting that the disabled event was skipped.
+    toggle(dir, sock, "enable", disabled);
+    let resumed = create_pane(dir, sock, "resumed");
+    set_state(dir, sock, &format!("@{resumed}"), "working");
+    let doc = until("the re-enabled hook recording work", || {
+        stored(&socket).filter(|doc| doc["agents"][&resumed]["name"] == "fox")
+    });
+    assert_eq!(doc["agents"][&id]["name"], "fox", "{doc}");
+    assert!(doc["agents"].get(&skipped).is_none(), "{doc}");
 }
