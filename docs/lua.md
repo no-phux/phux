@@ -136,7 +136,10 @@ phux keeps focus, zoom, and floating panes in each client:
 | `client.url.open` | the system's opener |
 | `rex.ui.pick`, `rex.ui.input` | a list, or a one-line prompt |
 
-Type to filter up to 2,000 items. With `multiple = true`, Tab toggles a
+Pass up to 2,000 items with distinct IDs, numbered from 1 without gaps.
+Type to filter, or set `value` to start with a filter. `placeholder` hints
+at what to type when the field is empty. `confirm` labels the submit action.
+With `multiple = true`, Tab toggles a
 check and Enter returns checked IDs in list order, including hidden rows.
 If nothing is checked, Enter returns the highlighted ID in a list. For a
 single choice, `allow_other = true` accepts unmatched text as `{ text = ... }`.

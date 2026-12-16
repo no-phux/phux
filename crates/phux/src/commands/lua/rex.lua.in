@@ -84,9 +84,9 @@
 
 ---@class Rex.Prompt
 ---@field title string
----@field placeholder? string
----@field value? string
----@field confirm? string
+---@field placeholder? string Hint shown while the field is empty.
+---@field value? string Initial input text or picker filter.
+---@field confirm? string Submit label.
 ---@field timeout? number Seconds, greater than 0 and at most 3600. Default: 300.
 
 ---@class Rex.PickItem
@@ -98,7 +98,7 @@
 ---@field selected? boolean Initially checked in a multiple-choice picker.
 
 ---@class Rex.Pick: Rex.Prompt
----@field items (string|Rex.PickItem)[] Up to 2000 items with distinct IDs.
+---@field items (string|Rex.PickItem)[] Up to 2000 distinct IDs. Index from 1 without gaps.
 ---@field multiple? boolean Tab toggles items. Returns IDs in list order.
 ---@field allow_other? boolean Accept unmatched text as { text = ... }. Incompatible with multiple.
 
