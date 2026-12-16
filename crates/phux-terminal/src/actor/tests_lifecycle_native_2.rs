@@ -117,12 +117,8 @@ async fn an_attach_time_reflow_owes_a_resync_to_the_native_pumps_it_tombstoned()
         crate::actor::test_support::cursor_owner([1; crate::native_state::TOKEN_LEN], stream_id),
     );
     let attach_time_reflow = |cols, rows| ResizeRequest {
-        cols,
-        rows,
-        cell_px: None,
         resync_clients: false,
-        resync_only: false,
-        resync_for: None,
+        ..grid_resize(cols, rows)
     };
 
     let owed = actor.apply_resize_request(attach_time_reflow(30, 8));

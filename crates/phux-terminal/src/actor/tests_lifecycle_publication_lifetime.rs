@@ -123,8 +123,8 @@ async fn only_the_complete_pending_identity_consumes_one_resize_receipt() {
             .values()
             .map(|b| b.touched)
             .collect();
-        actor.apply_resize_request(resize(30, 8));
-        actor.apply_resize_request(resize(31, 9));
+        actor.apply_resize_request(grid_resize(30, 8));
+        actor.apply_resize_request(grid_resize(31, 9));
         assert_eq!(actor.publication.native_cursor_owners.len(), 2);
         let after: Vec<_> = actor
             .publication
@@ -343,7 +343,7 @@ async fn finished_and_superseded_waiters_share_the_existing_capacity_and_ttl() {
         actor.publication.native_cursor_owners.len(),
         MAX_NATIVE_HISTORY_CLIENTS
     );
-    actor.apply_resize_request(resize(30, 8));
+    actor.apply_resize_request(grid_resize(30, 8));
     refused_capture(&mut actor, 99);
     assert!(
         actor.publication.native_publications.is_empty(),
@@ -356,7 +356,7 @@ async fn finished_and_superseded_waiters_share_the_existing_capacity_and_ttl() {
             Some(NativeStateError::InvalidHandle)
         );
     }
-    actor.apply_resize_request(resize(31, 9));
+    actor.apply_resize_request(grid_resize(31, 9));
     tokio::time::advance(NATIVE_HISTORY_TTL / 2).await;
     for (pump, capture) in &captures {
         assert_eq!(

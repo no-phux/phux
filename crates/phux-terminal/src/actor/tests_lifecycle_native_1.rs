@@ -139,14 +139,7 @@ async fn teardown_drain_survives_an_in_flight_native_capture() {
         .terminal()
         .expect("terminal facet")
         .resize
-        .send(super::super::ResizeRequest {
-            cols: 100,
-            rows: 40,
-            cell_px: None,
-            resync_clients: true,
-            resync_only: false,
-            resync_for: None,
-        })
+        .send(grid_resize(100, 40))
         .await
         .expect("queue a resize behind the capture");
 

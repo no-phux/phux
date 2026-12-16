@@ -98,17 +98,6 @@ fn activate_replacements(
     })
 }
 
-fn resize(cols: u16, rows: u16) -> ResizeRequest {
-    ResizeRequest {
-        cols,
-        rows,
-        cell_px: None,
-        resync_clients: true,
-        resync_only: false,
-        resync_for: None,
-    }
-}
-
 /// Pin the post-capture window separately from mid-capture invalidation.
 /// A known resize must remain distinguishable from malformed publication identity.
 #[tokio::test(flavor = "current_thread")]
@@ -120,7 +109,7 @@ async fn admitted_resize_after_ready_is_recoverable_for_both_replacement_owners(
     let receivers = begin_replacements(&mut actor, pumps);
     terminal
         .resize
-        .try_send(resize(30, 8))
+        .try_send(grid_resize(30, 8))
         .expect("admit geometry while capture is pending");
     assert!(actor.native_bootstrap_pending());
     let captures = finish_captures(&mut actor, receivers);
@@ -154,7 +143,7 @@ async fn unchanged_geometry_preserves_both_replacement_publications() {
     let pumps = pumps(false);
     let receivers = begin_replacements(&mut actor, pumps);
     let captures = finish_captures(&mut actor, receivers);
-    assert!(actor.apply_resize_request(resize(20, 5)).is_empty());
+    assert!(actor.apply_resize_request(grid_resize(20, 5)).is_empty());
     assert_eq!(
         activate_replacements(&mut actor, pumps, &captures),
         [None; 2]
