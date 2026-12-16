@@ -58,7 +58,7 @@ pub(crate) struct PromptOverlay {
     /// The action name to run on commit (e.g. `"rename-tab"`).
     action: String,
     /// The committing button's label, naming what Enter does (`Rename`).
-    verb: &'static str,
+    verb: std::borrow::Cow<'static, str>,
     /// Dim text shown while the input is empty, saying what it wants.
     placeholder: std::borrow::Cow<'static, str>,
     /// The arg key the typed text is bound to (e.g. `"name"`).
@@ -99,7 +99,7 @@ impl PromptOverlay {
         Self {
             title: title.to_owned(),
             action: action.to_owned(),
-            verb: "OK",
+            verb: "OK".into(),
             placeholder: "".into(),
             arg_key: arg_key.to_owned(),
             fixed: BTreeMap::new(),
@@ -118,7 +118,7 @@ impl PromptOverlay {
     #[must_use]
     pub(crate) fn rename_window(current_name: &str, theme: &Theme) -> Self {
         Self {
-            verb: "Rename",
+            verb: "Rename".into(),
             placeholder: "Tab name".into(),
             ..Self::new("Rename tab", "rename-tab", "name", current_name, theme)
         }
@@ -128,7 +128,7 @@ impl PromptOverlay {
     #[must_use]
     pub(crate) fn rename_session(current_name: &str, theme: &Theme) -> Self {
         Self {
-            verb: "Rename",
+            verb: "Rename".into(),
             placeholder: "Session name".into(),
             ..Self::new(
                 "Rename session",
@@ -144,7 +144,7 @@ impl PromptOverlay {
     #[must_use]
     pub(crate) fn new_session(theme: &Theme) -> Self {
         Self {
-            verb: "Create",
+            verb: "Create".into(),
             placeholder: "Session name".into(),
             ..Self::new("New session", "new-session", "name", "", theme)
         }
@@ -154,7 +154,7 @@ impl PromptOverlay {
     #[must_use]
     pub(crate) fn popup(theme: &Theme) -> Self {
         Self {
-            verb: "Run",
+            verb: "Run".into(),
             placeholder: "Shell command".into(),
             ..Self::new("Run command in popup", "popup", "command", "", theme)
         }
@@ -165,7 +165,7 @@ impl PromptOverlay {
     #[must_use]
     pub(crate) fn new_worktree(theme: &Theme) -> Self {
         Self {
-            verb: "Create",
+            verb: "Create".into(),
             placeholder: "Branch name".into(),
             ..Self::new("New worktree", "new-worktree", "branch", "", theme)
         }
@@ -175,7 +175,7 @@ impl PromptOverlay {
     #[must_use]
     pub(crate) fn find_in_panes(theme: &Theme) -> Self {
         Self {
-            verb: "Find",
+            verb: "Find".into(),
             placeholder: "Text to find".into(),
             ..Self::new("Find in all panes", "find-in-panes", "text", "", theme)
         }
@@ -195,10 +195,19 @@ impl PromptOverlay {
         self
     }
 
-    /// Show `placeholder` while the field is empty.
+    /// Override the empty-field hint and submit button independently.
     #[must_use]
-    pub(crate) fn with_placeholder(mut self, placeholder: String) -> Self {
-        self.placeholder = placeholder.into();
+    pub(crate) fn with_labels(
+        mut self,
+        placeholder: Option<String>,
+        confirm: Option<String>,
+    ) -> Self {
+        if let Some(hint) = placeholder {
+            self.placeholder = hint.into();
+        }
+        if let Some(label) = confirm {
+            self.verb = label.into();
+        }
         self
     }
 
@@ -228,7 +237,7 @@ impl PromptOverlay {
 
     fn modal_area(&self, outer: Rect) -> Rect {
         let width = dialog_width(outer, 40, self.ui.breakpoints);
-        let stacked = stack_dialog_actions(width, CANCEL_LABEL, self.verb);
+        let stacked = stack_dialog_actions(width, CANCEL_LABEL, &self.verb);
         center_dialog(outer, width, PROMPT_ROWS + u16::from(stacked))
     }
 
@@ -236,8 +245,8 @@ impl PromptOverlay {
     fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
         let title = self.title.clone();
         let placeholder = self.placeholder.clone();
-        let verb = self.verb;
-        let stacked = stack_dialog_actions(area.width, CANCEL_LABEL, verb);
+        let verb = self.verb.clone();
+        let stacked = stack_dialog_actions(area.width, CANCEL_LABEL, &verb);
         let error = self.validation_message();
         let error_style = Style::default().fg(self.ui.theme.error);
         move |ctx| {
@@ -265,7 +274,7 @@ impl PromptOverlay {
             let cancel = Button::new(CANCEL_LABEL)
                 .secondary()
                 .on_press(|| Msg::Cancel);
-            let commit = Button::new(verb).on_press(|| Msg::Submit);
+            let commit = Button::new(verb.as_ref()).on_press(|| Msg::Submit);
             let dialog = dialog_actions(dialog, (CANCEL, cancel), (COMMIT, commit), stacked);
             ctx.component(DIALOG, dialog, area);
         }

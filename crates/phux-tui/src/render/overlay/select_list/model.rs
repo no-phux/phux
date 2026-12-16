@@ -115,7 +115,7 @@ impl SelectList {
         let theme = self.theme;
         let (query_area, rows_area) = (Self::query_area(modal), Self::rows_area(modal));
         let width = rows_area.width;
-        let placeholder = self.placeholder;
+        let placeholder = self.placeholder.clone();
         let empty = rows
             .is_empty()
             .then(|| empty_message(self.query(), usize::from(width)));
@@ -129,7 +129,7 @@ impl SelectList {
             let input = Input::new()
                 .value(|m: &Model| &m.query, Msg::Query)
                 .prefix(prompt)
-                .placeholder(placeholder)
+                .placeholder(placeholder.as_ref())
                 .style(input_style);
             ctx.component(QUERY, input, query_area);
             if let Some(empty) = &empty {

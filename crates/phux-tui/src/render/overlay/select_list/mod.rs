@@ -76,8 +76,10 @@ pub(crate) struct SelectList {
     session_management: bool,
     /// Replaces the `N of M` footer status when set (clipped from the left to fit).
     footer_status: Option<String>,
+    /// A custom key legend for lists with their own submission behavior.
+    key_legend: Option<String>,
     /// What the empty query field says.
-    placeholder: &'static str,
+    placeholder: std::borrow::Cow<'static, str>,
     /// Where a committed row is remembered as recent (the command palette).
     recents: Option<std::path::PathBuf>,
     /// The tallest box painted so far: a list sized to its rows never
@@ -107,7 +109,8 @@ impl Clone for SelectList {
             vi_navigation: self.vi_navigation,
             session_management: self.session_management,
             footer_status: self.footer_status.clone(),
-            placeholder: self.placeholder,
+            key_legend: self.key_legend.clone(),
+            placeholder: self.placeholder.clone(),
             recents: self.recents.clone(),
             tallest: Cell::new(self.tallest.get()),
             breakpoints: self.breakpoints,
@@ -137,7 +140,8 @@ impl SelectList {
             vi_navigation: true,
             session_management: false,
             footer_status: None,
-            placeholder: DEFAULT_PLACEHOLDER,
+            key_legend: None,
+            placeholder: DEFAULT_PLACEHOLDER.into(),
             recents: None,
             tallest: Cell::new(0),
             breakpoints: ChromeBreakpoints::default(),
@@ -172,10 +176,27 @@ impl SelectList {
         self
     }
 
+    #[must_use]
+    pub(crate) fn with_key_legend(mut self, legend: String) -> Self {
+        self.key_legend = Some(legend);
+        self
+    }
+
     /// Say `placeholder` in the empty query field (what can be searched).
     #[must_use]
-    pub(crate) const fn with_placeholder(mut self, placeholder: &'static str) -> Self {
-        self.placeholder = placeholder;
+    pub(crate) fn with_placeholder(
+        mut self,
+        placeholder: impl Into<std::borrow::Cow<'static, str>>,
+    ) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Start on the best match for the supplied filter.
+    #[must_use]
+    pub(crate) fn with_query(mut self, query: &str) -> Self {
+        self.model.query = ratcn::InputState::new(query);
+        self.select_best_match();
         self
     }
 
@@ -256,7 +277,10 @@ impl RenderOverlay for SelectList {
             cursor_visible_offset(indices.len(), height, self.model.scroll.get(), cursor_row);
         self.model.scroll.set(offset);
 
-        let keys = self.footer_keys();
+        let keys = self
+            .key_legend
+            .as_deref()
+            .unwrap_or_else(|| self.footer_keys());
         let status = self.footer_status.as_deref().map_or_else(
             || cursor_row.map_or_else(String::new, |row| self.footer(&indices, row)),
             |status| clip_left(status, footer_status_budget(modal.width, "⏎ select · Esc")),

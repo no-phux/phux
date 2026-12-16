@@ -329,7 +329,7 @@ impl super::SessionLoop {
                     theme,
                 )
                 .with_args(crate::lua::answer_args(question))
-                .with_placeholder(asked.placeholder.unwrap_or_default())
+                .with_labels(asked.placeholder, asked.confirm)
                 .allowing_empty(),
             ),
             Prompt::Pick {
@@ -339,7 +339,7 @@ impl super::SessionLoop {
                 allow_other,
             } => Box::new(crate::lua::Picker::new(
                 question,
-                text.title,
+                text,
                 items,
                 multiple,
                 allow_other,

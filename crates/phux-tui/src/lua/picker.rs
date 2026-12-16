@@ -1,6 +1,6 @@
 //! Lua's multi-select and free-text answers over the standard terminal list.
 
-use phux_lua::{Answer, PickItem};
+use phux_lua::{Answer, PickItem, PromptText};
 use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::input::mouse::MouseEvent;
 use ratatui::{buffer::Buffer, layout::Rect};
@@ -16,25 +16,43 @@ pub(crate) struct Picker {
     allow_other: bool,
 }
 
+fn pick_row(question: u64, item: PickItem, multiple: bool) -> SelectItem {
+    let mut row = SelectItem::new(item.title, answer_action(question, Some(item.id)));
+    row.checked = multiple.then_some(item.selected);
+    // Keep the subtitle searchable when the right-hand detail occupies its column.
+    if let Some(detail) = item.detail {
+        row.secondary = Some(detail);
+        row.keywords = item.subtitle;
+    } else {
+        row.secondary = item.subtitle;
+    }
+    row
+}
+
 impl Picker {
     pub(crate) fn new(
         question: u64,
-        title: String,
+        text: PromptText,
         items: Vec<PickItem>,
         multiple: bool,
         allow_other: bool,
         theme: &Theme,
     ) -> Self {
-        let mut rows = Vec::with_capacity(items.len());
-        for item in items {
-            let mut row = SelectItem::new(item.title, answer_action(question, Some(item.id)));
-            row.checked = multiple.then_some(item.selected);
-            row.secondary = item.detail.or(item.subtitle);
-            rows.push(row);
+        let rows = items
+            .into_iter()
+            .map(|item| pick_row(question, item, multiple))
+            .collect();
+        let mut list = SelectList::new(text.title, rows, theme).without_vi_navigation();
+        if let Some(hint) = text.placeholder {
+            list = list.with_placeholder(hint);
         }
-        let mut list = SelectList::new(title, rows, theme).without_vi_navigation();
-        if multiple {
-            list = list.with_footer_status("Tab toggle");
+        if let Some(query) = text.value {
+            list = list.with_query(&query);
+        }
+        if multiple || allow_other || text.confirm.is_some() {
+            let toggle = if multiple { "Tab toggle · " } else { "" };
+            let submit = text.confirm.as_deref().unwrap_or("submit");
+            list = list.with_key_legend(format!("↑↓ move · {toggle}⏎ {submit} · Esc"));
         }
         Self {
             list,
@@ -128,7 +146,13 @@ mod tests {
         });
         let picker = Picker::new(
             super::super::ask(tx),
-            "Pick".into(),
+            PromptText {
+                title: "Pick".into(),
+                placeholder: None,
+                value: None,
+                confirm: None,
+                timeout: 300.0,
+            },
             items.into(),
             multiple,
             !multiple,
