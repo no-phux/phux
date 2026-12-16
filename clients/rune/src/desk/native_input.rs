@@ -197,6 +197,11 @@ impl Bridge {
     }
 
     pub fn snapshot(&mut self, rt: &Runtime<Desk>) -> Snapshot {
+        self.snapshot_ref(rt).clone()
+    }
+
+    /// Borrow the revision baseline for synchronous validation or serialization.
+    pub fn snapshot_ref(&mut self, rt: &Runtime<Desk>) -> &Snapshot {
         let target = target::resolve(rt);
         if target != self.target {
             self.token += 1;
@@ -204,12 +209,13 @@ impl Bridge {
             self.previous = None;
             self.target = target;
         }
-        let (kind, edit, multiline) = match &self.target {
-            Some(Target::Field(field, _)) => ("field", field.edit(&rt.state), field.multiline()),
-            Some(Target::Terminal(_)) => ("terminal", None, false),
-            Some(Target::Control(_)) => ("control", None, false),
-            None => ("none", None, false),
+        let (kind, field) = match &self.target {
+            Some(Target::Field(field, _)) => ("field", Some(field)),
+            Some(Target::Terminal(_)) => ("terminal", None),
+            Some(Target::Control(_)) => ("control", None),
+            None => ("none", None),
         };
+        let edit = field.and_then(|field| field.edit(&rt.state));
         let text = edit.map_or_else(String::new, |e| e.text.clone());
         let anchor = edit.map_or(0, |e| e.text[..e.anchor].encode_utf16().count());
         let focus = edit.map_or(0, |e| e.text[..e.focus].encode_utf16().count());
@@ -222,18 +228,15 @@ impl Bridge {
         }
         let wanted =
             self.target.is_some() && (kind == "field" || rt.state.phone_keyboard_visible());
-        let snapshot = Snapshot {
+        self.previous.insert(Snapshot {
             token: self.token,
             revision: self.revision,
             kind,
-            label: match &self.target {
-                Some(Target::Field(field, _)) => field.label(),
-                _ => None,
-            },
+            label: field.and_then(target::Field::label),
             text,
             anchor,
             focus,
-            multiline,
+            multiline: field.is_some_and(target::Field::multiline),
             option_as_meta: rt.state.settings.option_as_meta,
             wanted,
             caret: if kind == "terminal" {
@@ -241,27 +244,25 @@ impl Bridge {
             } else {
                 rt.ime_area
             },
-        };
-        self.previous = Some(snapshot.clone());
-        snapshot
+        })
     }
 
     pub fn apply(&mut self, rt: &mut Runtime<Desk>, operation: Operation) -> Result<bool, String> {
         self.reconcile(rt);
-        let snapshot = self.snapshot(rt);
+        let snapshot = self.snapshot_ref(rt);
         if operation.token != snapshot.token || operation.revision != snapshot.revision {
             return Ok(false);
         }
-        let Some(target) = self.target.clone() else {
+        let Some(target) = &self.target else {
             return Ok(false);
         };
         if matches!(operation.action, Action::Dismiss) {
-            dismiss(rt, &target);
+            dismiss(rt, target);
             self.retire();
             return Ok(true);
         }
-        let accepted = Self::dispatch(rt, &target, operation.action)?;
-        self.snapshot(rt);
+        let accepted = Self::dispatch(rt, target, operation.action)?;
+        self.snapshot_ref(rt);
         Ok(accepted)
     }
 
@@ -302,15 +303,15 @@ impl Bridge {
         let Some(original) = field.edit(&rt.state) else {
             return Ok(false);
         };
-        let before = original.text.clone();
         let mut edited = original.clone();
         unicode::edit(&mut edited, action)?;
+        let changed = edited.text != original.text;
         rt.update(|d, tx| {
             let Some(model) = field.edit_mut(d) else {
                 return;
             };
             *model = edited;
-            if model.text != before {
+            if changed {
                 field.changed(d, tx);
             }
             tx.instant();

@@ -51,7 +51,14 @@ fn native_back_from_focused_prompt_opens_sessions_and_retires_its_input() {
     let (replica, mut rt, writes, _said) = fixture(true, true);
     assert_eq!(rt.state.phone_page(), None);
     let mut bridge = focus_prompt(&mut rt, "keep me");
+    let initial = bridge.snapshot(&rt);
+    let select = Action::Selection {
+        anchor: 4,
+        focus: 1,
+    };
+    assert!(submit(&mut bridge, &mut rt, &initial, select).unwrap());
     let old = bridge.snapshot(&rt);
+    assert_eq!((old.anchor, old.focus), (4, 1));
     assert_eq!(old.kind, "field");
     assert_eq!(old.label, Some("OpenCode prompt"));
     assert!(old.wanted);
@@ -76,20 +83,31 @@ fn native_back_from_focused_prompt_opens_sessions_and_retires_its_input() {
         rt.state.phone.as_ref().unwrap().keyboard,
         remembered_keyboard
     );
-    assert!(
-        !submit(
-            &mut bridge,
-            &mut rt,
-            &old,
-            Action::Text {
-                text: "stale".into(),
-            },
-        )
-        .unwrap()
-    );
+    let stale = Action::Text {
+        text: "stale".into(),
+    };
+    assert!(!submit(&mut bridge, &mut rt, &old, stale).unwrap());
     assert_eq!(rt.state.composer_edit().text, "keep me");
     assert!(writes.try_iter().next().is_none());
     assert!(replica.client.take_outbound().is_empty());
+    assert_reopened_selection(&mut rt, &mut bridge, &old);
+}
+
+fn assert_reopened_selection(rt: &mut Runtime<Desk>, bridge: &mut Bridge, old: &Snapshot) {
+    // Refocus through the same bridge without reseeding the draft.
+    tap_native(rt, &format!("phone-session-pane-{}", agent()));
+    settle_navigation(rt, bridge);
+    assert_eq!(rt.state.phone_page(), None);
+    assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
+    rt.frame(0.02);
+    let after = bridge.snapshot(rt);
+    assert_ne!(old.token, after.token);
+    assert_eq!(after.label, Some("OpenCode prompt"));
+    assert!(after.wanted);
+    assert_eq!(after.text, "keep me");
+    assert_eq!((after.anchor, after.focus), (4, 1));
+    assert!(!submit(bridge, rt, old, Action::SelectAll).unwrap());
+    assert_eq!(bridge.snapshot(rt), after);
 }
 
 #[test]
