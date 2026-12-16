@@ -359,7 +359,8 @@ async fn unpublishable_share_calls_fail_without_writing() {
 }
 
 #[tokio::test]
-async fn share_grep_forwards_scope_and_reports_partial_results() {
+async fn share_grep_forwards_scope_and_reports_partial_results()
+-> Result<(), crate::tools::ToolError> {
     for prefix in ["", "docs"] {
         let mut args = json!({"name": "notes", "pattern": "^todo"});
         if !prefix.is_empty() {
@@ -385,8 +386,7 @@ async fn share_grep_forwards_scope_and_reports_partial_results() {
                 .to_string()
             })
         })
-        .await
-        .unwrap();
+        .await?;
         assert_eq!(
             result,
             json!({
@@ -395,6 +395,7 @@ async fn share_grep_forwards_scope_and_reports_partial_results() {
             })
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
