@@ -338,25 +338,20 @@ fn enrich(sources: Sources<'_>, member: &mut MemberGlance, info: &ResourceInfo) 
         member.title.clone_from(&info.title);
     }
     member.cwd.clone_from(&info.cwd);
-    let record = sources.agents.get(&info.id);
-    let child =
-        resource::children_of(sources.snapshot, &info.id).find_map(|child| child.agent.as_ref());
-    let (name, state, attention) = match (record, child) {
-        (Some(record), _) => (
-            record.name.clone(),
+    let (name, state, attention) = if let Some(record) = sources.agents.get(&info.id) {
+        (
+            record.name.as_str(),
             record.state,
             record.effective_attention(),
-        ),
-        (None, Some(facet)) => {
-            let state = AgentMetaState::from(facet.state.clone());
-            let attention = AgentRecord {
-                state,
-                ..AgentRecord::default()
-            }
-            .effective_attention();
-            (facet.provider.clone(), state, attention)
-        }
-        (None, None) => return,
+        )
+    } else {
+        let Some(facet) = resource::children_of(sources.snapshot, &info.id)
+            .find_map(|child| child.agent.as_ref())
+        else {
+            return;
+        };
+        let state = AgentMetaState::from_word(&facet.state).unwrap_or_default();
+        (facet.provider.as_str(), state, state.default_attention())
     };
     member.agent = Some(format!("{name} {}", state.as_str()));
     if member.condition == Condition::Running && attention == AgentAttention::High {
