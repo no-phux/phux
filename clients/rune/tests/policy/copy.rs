@@ -29,7 +29,7 @@ use super::style::{is_test, sources};
 const CALLS: &[&str] = &[
     "say",
     "offer",
-    "offer_keyed",
+    "offer_for",
     "fail",
     "label",
     "help",

@@ -94,6 +94,11 @@ fn empty_tab_rename_restores_automatic_title() {
 
 /// [`two_tabs`] on a server that holds closes (`UNDO_CLOSE`).
 fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
+    two_tabs_held_on(false)
+}
+
+/// [`two_tabs_held`] in the window, or on a `phone`.
+fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
@@ -110,7 +115,7 @@ fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
     ]))
     .build();
     let records = mirrors([ResourceKind::Terminal; 3]);
-    let (client, mut rt) = super::super::fixture_from(&records, &arrangement, false, hello);
+    let (client, mut rt) = super::super::fixture_from(&records, &arrangement, phone, hello);
     rt.update(|d, _| {
         d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
         d.focus_pane(&id(2));
@@ -217,4 +222,37 @@ fn closing_the_last_tab_can_hold_the_session() {
     assert_eq!(held, Some((3, true)), "{sent:?}");
     let topology = rt.state.connection.topology.as_ref().unwrap();
     assert!(topology.sessions.is_empty(), "the held session is unlisted");
+}
+
+/// Undo stays offered for the whole time limit Settings sets, which the
+/// server holds the close for: in the window past a tip's 30 s, and on a
+/// phone past a glance (phux-kw8z8.27).
+#[test]
+fn undo_is_offered_for_the_whole_time_limit() -> Result<(), String> {
+    for phone in [false, true] {
+        let (client, mut rt) = two_tabs_held_on(phone);
+        rt.update(|d, _| d.set_undo_close_secs(120));
+        close_second_tab(&client, &mut rt);
+        rt.update(|d, tx| {
+            d.poll(1.0 + 110.0, tx);
+        });
+        let (toast, _) =
+            reopen_toast(&rt).ok_or_else(|| format!("phone {phone}: Undo gone early"))?;
+        rt.update(|d, _| d.take_offer_of(toast));
+        let reopened = undo_commands(&client).into_iter().map(|(_, c)| c);
+        let want = Command::ReopenClosed { ids: vec![id(3)] };
+        if !reopened.into_iter().any(|c| c == want) {
+            return Err(format!("phone {phone}: Undo asked for nothing"));
+        }
+
+        let (client, mut rt) = two_tabs_held_on(phone);
+        close_second_tab(&client, &mut rt);
+        rt.update(|d, tx| {
+            d.poll(1.0 + 61.0, tx);
+        });
+        if reopen_toast(&rt).is_some() {
+            return Err(format!("phone {phone}: Undo outlived the 60 s hold"));
+        }
+    }
+    Ok(())
 }

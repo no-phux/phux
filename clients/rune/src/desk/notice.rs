@@ -174,34 +174,19 @@ impl Desk {
         self.fail(NOT_CONNECTED, "Retry", Self::reconnect);
     }
 
-    /// [`Self::offer`] for an action `chord`'s command also runs: its button
-    /// shows that chord, so the toast teaches it.
-    pub(crate) fn offer_keyed(
-        &mut self,
-        text: impl Into<String>,
-        label: &'static str,
-        action: fn(&mut Self),
-        chord: crate::keys::Shortcut,
-    ) {
-        let offer = Some((label, action));
-        self.post(NoticeKind::Tip, text.into(), offer, Some(chord));
-    }
-
-    /// [`Self::offer`] for a moment only: an undo, gone in `secs`.
+    /// [`Self::offer`] for `secs`: an undo, gone with its time limit. A
+    /// `chord` whose command also runs the action shows on its button, so
+    /// the toast teaches it.
     pub(crate) fn offer_for(
         &mut self,
         secs: f64,
         text: impl Into<String>,
         label: &'static str,
         action: fn(&mut Self),
+        chord: Option<crate::keys::Shortcut>,
     ) {
-        self.post_for(
-            secs,
-            NoticeKind::Tip,
-            text.into(),
-            Some((label, action)),
-            None,
-        );
+        let offer = Some((label, action));
+        self.post_for(secs, NoticeKind::Tip, text.into(), offer, chord);
     }
 
     /// The window's toasts, for the toast region.
