@@ -6,11 +6,8 @@ use std::time::Duration;
 
 use phux_client::attach::{AttachError, Dial};
 
-use super::home::{fallback_lookup_name, requested_attach_target};
-use super::{
-    attach_with_reconnect, finalize_recording, predictive_config_for, report_attach_end,
-    resolved_default_session_name,
-};
+use super::home::remote_target;
+use super::{attach_with_reconnect, finalize_recording, predictive_config_for, report_attach_end};
 use crate::commands::rec::RecordSpec;
 
 /// Run the attach loop over an ssh stdio bridge to `destination`.
@@ -33,17 +30,13 @@ pub(crate) fn run_attach_stdio(
         remote_phux: remote_phux.to_owned(),
         askpass: None,
     };
-    let default_name = resolved_default_session_name();
-    let default = session
-        .is_none()
-        .then(|| fallback_lookup_name(&default_name))
-        .flatten();
+    let (target, default) = remote_target(session);
     let result = rt.block_on(attach_with_reconnect(
         &dial,
         None,
-        requested_attach_target(session),
+        target,
         predictive_config_for(&dial),
-        default,
+        default.as_deref(),
         rec,
     ));
     finalize_recording(rec);

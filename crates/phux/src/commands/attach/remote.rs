@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachEnd, AttachError};
 
-use super::home::{fallback_lookup_name, requested_attach_target, resolved_default_session_name};
+use super::home::remote_target;
 use super::native::{
     DialPlan, RelayHop, RemoteCredentials, plan_quic_dial, plan_ws_dial, reachability_hint,
 };
@@ -88,19 +88,14 @@ fn run_attach_ws_outcome(
 
     let predict_cfg = predictive_config_for(&dial);
 
-    let default_name = resolved_default_session_name();
-    let use_default = session.is_none();
-    let target = requested_attach_target(session);
-    let default = use_default
-        .then(|| fallback_lookup_name(&default_name))
-        .flatten();
+    let (target, default) = remote_target(session);
 
     let result = rt.block_on(attach_with_reconnect(
         &dial,
         None,
         target,
         predict_cfg,
-        default,
+        default.as_deref(),
         rec,
     ));
     finalize_recording(rec);
@@ -203,19 +198,14 @@ pub(crate) fn attach_quic_planned(
 ) -> RemoteAttachOutcome {
     let predict_cfg = predictive_config_for(&dial);
 
-    let default_name = resolved_default_session_name();
-    let use_default = session.is_none();
-    let attach_target = requested_attach_target(session);
-    let default = use_default
-        .then(|| fallback_lookup_name(&default_name))
-        .flatten();
+    let (attach_target, default) = remote_target(session);
 
     let result = rt.block_on(attach_with_reconnect(
         &dial,
         first,
         attach_target,
         predict_cfg,
-        default,
+        default.as_deref(),
         rec,
     ));
     finalize_recording(rec);

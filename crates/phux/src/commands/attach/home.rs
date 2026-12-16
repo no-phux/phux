@@ -9,7 +9,7 @@ use crate::commands::DEFAULT_SESSION_NAME;
 /// Creation intent for `defaults.attach-session`, never an attach wire target.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ConfiguredSession {
-    pub(super) name: String,
+    name: String,
     cwd: Option<String>,
     startup_command: Option<(String, String)>,
 }
@@ -107,10 +107,47 @@ impl ConfiguredSession {
     }
 }
 
-/// Configured home, created by host ensure only when missing.
-pub(super) fn configured_session() -> Option<ConfiguredSession> {
-    let defaults = config_loader::load().ok()?.defaults;
-    target_for(&defaults, std::env::current_dir().ok())
+/// Only `Last` can seed a new server. Configured sessions use host ensure;
+/// an explicit selector is always lookup-only.
+pub(super) enum LocalTarget {
+    Explicit(String),
+    Configured(ConfiguredSession),
+    Last {
+        name: String,
+        command: Option<String>,
+        // A freshly drawn random name cannot identify a previous session.
+        retry: bool,
+    },
+}
+
+impl LocalTarget {
+    pub(super) fn resolve(session: Option<String>) -> Self {
+        if let Some(name) = session {
+            return Self::Explicit(name);
+        }
+        let defaults = config_loader::load().ok().map(|cfg| cfg.defaults);
+        if let Some(home) = defaults
+            .as_ref()
+            .and_then(|d| target_for(d, std::env::current_dir().ok()))
+        {
+            return Self::Configured(home);
+        }
+        let template = defaults
+            .as_ref()
+            .map_or(DEFAULT_SESSION_NAME, |d| d.session_name_template.as_str());
+        Self::Last {
+            name: resolve_template(template),
+            retry: !phux_config::template_has_random_name(template),
+            command: defaults.and_then(|d| d.spawn_on_attach),
+        }
+    }
+
+    pub(super) fn name(&self) -> &str {
+        match self {
+            Self::Explicit(name) | Self::Last { name, .. } => name,
+            Self::Configured(home) => &home.name,
+        }
+    }
 }
 
 fn target_for(
@@ -137,26 +174,17 @@ fn target_for(
     })
 }
 
-/// `name` as the lookup-only retry for a server that cannot resolve
-/// `Last`, or `None` when the template draws `${random-name}`: a fresh
-/// pick names no existing session, so retrying it would only print a name
-/// nobody chose.
-pub(super) fn fallback_lookup_name(name: &str) -> Option<&str> {
-    let template = configured_session_name_template();
-    (!phux_config::template_has_random_name(&template)).then_some(name)
-}
-
 /// Resolve the auto-created default session's name from
 /// `defaults.session-name-template` (`${cwd-basename}`, `${random-name}`),
 /// falling back to [`DEFAULT_SESSION_NAME`] when the config or cwd is
 /// unreadable or the template renders empty.
 pub(crate) fn resolved_default_session_name() -> String {
+    resolve_template(&configured_session_name_template())
+}
+
+fn resolve_template(template: &str) -> String {
     let cwd = std::env::current_dir().unwrap_or_default();
-    render_default_session_name(
-        &configured_session_name_template(),
-        &cwd,
-        &mut phux_config::NameRng::from_entropy(),
-    )
+    render_default_session_name(template, &cwd, &mut phux_config::NameRng::from_entropy())
 }
 
 /// The configured `defaults.session-name-template`, or
@@ -197,8 +225,14 @@ pub(crate) fn configured_spawn_on_attach() -> Option<String> {
 ///
 /// An omitted name remains `Last`; the server owns default-seed resolution.
 /// This path never upgrades an attach into `CreateIfMissing`.
-pub(super) fn requested_attach_target(session: Option<String>) -> AttachTarget {
-    session.map_or(AttachTarget::Last, AttachTarget::ByName)
+pub(super) fn remote_target(session: Option<String>) -> (AttachTarget, Option<String>) {
+    if let Some(name) = session {
+        return (AttachTarget::ByName(name), None);
+    }
+    let template = configured_session_name_template();
+    let fallback =
+        (!phux_config::template_has_random_name(&template)).then(|| resolve_template(&template));
+    (AttachTarget::Last, fallback)
 }
 
 /// Build the compatibility fallback for a server that cannot resolve an

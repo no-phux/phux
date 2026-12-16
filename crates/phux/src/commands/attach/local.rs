@@ -1,18 +1,16 @@
 //! Local attach entry points and lookup-only diagnostics.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::attach::{AttachError, Dial};
+use phux_client::attach::{AttachEnd, AttachError, Dial};
 use phux_config::socket::default_socket_path;
+use phux_protocol::wire::frame::AttachTarget;
 
-use super::home::{
-    configured_spawn_on_attach, fallback_lookup_name, requested_attach_target,
-    resolved_default_session_name,
-};
+use super::home::LocalTarget;
 use super::{
-    attach_with_reconnect, finalize_recording, home, interactive_tty_preflight,
-    nested_attach_guard, predictive_config_for, report_attach_end,
+    attach_with_reconnect, finalize_recording, interactive_tty_preflight, nested_attach_guard,
+    predictive_config_for, report_attach_end,
 };
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote as host_registry;
@@ -64,27 +62,14 @@ pub(crate) fn run_attach_rec(
     if let Err(code) = nested_attach_guard(&socket_path) {
         return code;
     }
-    // Resolve only the auto-spawn seed before moving `session` into the wire
-    // target. With no name this is `defaults.attach-session`, else the
-    // configured template; the server owns that seed and resolves `Last`.
-    let home = session.is_none().then(home::configured_session).flatten();
-    let default_name = home
-        .as_ref()
-        .map_or_else(resolved_default_session_name, |home| home.name.clone());
-    let session_for_spawn = session.clone().unwrap_or_else(|| default_name.clone());
-    let explicit_name = session.clone();
-    // Only a naked/default Last attach may bootstrap the server's default seed.
-    // Explicit selection never creates; configured creation is the host ensure
-    // below, so an older peer cannot accept a hidden seed first.
-    let started = if home.is_some() || session.is_some() {
-        crate::commands::server::ensure_server_unseeded(&socket_path, false)
+    attach_local(&socket_path, LocalTarget::resolve(session), rec)
+}
+
+fn attach_local(socket_path: &Path, intent: LocalTarget, rec: Option<&RecordSpec>) -> ExitCode {
+    let started = if let LocalTarget::Last { name, command, .. } = &intent {
+        ensure_server(socket_path, name, command.as_deref(), false)
     } else {
-        ensure_server(
-            &socket_path,
-            &session_for_spawn,
-            configured_spawn_on_attach().as_deref(),
-            false,
-        )
+        crate::commands::server::ensure_server_unseeded(socket_path, false)
     };
     let startup = started.as_ref().ok().copied();
     if let Err(err) = started {
@@ -96,22 +81,24 @@ pub(crate) fn run_attach_rec(
         Err(code) => return code,
     };
 
-    let dial = Dial::uds(&socket_path);
+    let dial = Dial::uds(socket_path);
     let predict_cfg = predictive_config_for(&dial);
-    let (first, target, default) = if let Some(home) = home {
-        match rt.block_on(home.ensure_target(&dial, startup)) {
+    let session_name = intent.name().to_owned();
+    let explicit = matches!(intent, LocalTarget::Explicit(_));
+    let (first, target, default) = match intent {
+        LocalTarget::Explicit(name) => (None, AttachTarget::ByName(name), None),
+        LocalTarget::Last { retry, .. } => (
+            None,
+            AttachTarget::Last,
+            retry.then_some(session_name.as_str()),
+        ),
+        LocalTarget::Configured(home) => match rt.block_on(home.ensure_target(&dial, startup)) {
             Ok((connection, target)) => (Some(Box::new(connection)), target, None),
             Err(err) => {
-                report_configured_session_failure(&default_name, &err);
+                report_configured_session_failure(&session_name, &err);
                 return ExitCode::FAILURE;
             }
-        }
-    } else {
-        let default = session
-            .is_none()
-            .then(|| fallback_lookup_name(&default_name))
-            .flatten();
-        (None, requested_attach_target(session), default)
+        },
     };
     let result = rt.block_on(attach_with_reconnect(
         &dial,
@@ -122,7 +109,20 @@ pub(crate) fn run_attach_rec(
         rec,
     ));
     finalize_recording(rec);
-    let exit = match result {
+    let exit = report_local_result(result, &rt, socket_path, &session_name, explicit);
+    // An idle blocking stdin read cannot be cancelled after transport loss.
+    rt.shutdown_timeout(Duration::ZERO);
+    exit
+}
+
+fn report_local_result(
+    result: Result<AttachEnd, AttachError>,
+    rt: &tokio::runtime::Runtime,
+    socket_path: &Path,
+    name: &str,
+    explicit: bool,
+) -> ExitCode {
+    match result {
         Ok(end) => {
             report_attach_end(end);
             ExitCode::SUCCESS
@@ -133,32 +133,22 @@ pub(crate) fn run_attach_rec(
         // Attach never creates: a name the live server does not hold names
         // the verb that does, instead of only relaying the refusal.
         Err(AttachError::Refused(_))
-            if explicit_name.as_deref().is_some_and(|name| {
-                rt.block_on(phux_client::state::get_state(&socket_path))
-                    .is_ok_and(|view| session_is_missing(view.snapshot(), name))
-            }) =>
+            if explicit
+                && rt
+                    .block_on(phux_client::state::get_state(socket_path))
+                    .is_ok_and(|view| session_is_missing(view.snapshot(), name)) =>
         {
-            crate::output::error_block(
-                missing_session_lines(explicit_name.as_deref().unwrap_or_default())
-                    .iter()
-                    .map(String::as_str),
-            );
+            crate::output::error_block(missing_session_lines(name).iter().map(String::as_str));
             ExitCode::FAILURE
         }
         Err(err) => {
             // `phux-roz` (5): produce actionable text per variant. The
             // guard (if any) has already dropped, so this lands on the
             // cooked terminal.
-            print_attach_error(&err, &socket_path, &session_for_spawn);
+            print_attach_error(&err, socket_path, name);
             ExitCode::FAILURE
         }
-    };
-    // `tokio::io::stdin` delegates reads to a blocking-pool task. An attach
-    // whose transport disappears while stdin is idle has no way to cancel
-    // that OS read; dropping the runtime would therefore wait forever and
-    // leave the CLI stuck after it has already restored the terminal.
-    rt.shutdown_timeout(Duration::ZERO);
-    exit
+    }
 }
 
 /// Whether `snapshot` (a complete `GET_STATE`: session lists never
