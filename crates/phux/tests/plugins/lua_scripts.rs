@@ -95,6 +95,27 @@ fn json_reserves_stdout_for_the_result_even_when_lua_prints() {
 }
 
 #[test]
+fn action_list_locates_definitions_and_keeps_the_json_contract() {
+    let home = TestHome::new();
+    let action = "rex.action{name='go',title='Go',keywords='find',repeats=true,run=function() end}";
+    std::fs::write(home.scratch.join("init.lua"), action).unwrap();
+    let mut cmd = home.command(&["lua", "actions", "--config", "init.lua"]);
+    let text = crate::common::Out::of(&mut cmd).ok();
+    assert!(
+        text.contains("SOURCE") && text.contains("init.lua:1"),
+        "{text}"
+    );
+    let rows = crate::common::Out::of(cmd.arg("--json")).json();
+    assert_eq!(
+        rows,
+        serde_json::json!([{
+            "name":"go", "title":"Go", "description":null, "category":"Actions",
+            "args":null, "source":"init.lua:1"
+        }])
+    );
+}
+
+#[test]
 fn failed_config_does_not_publish_partial_lists() {
     let home = TestHome::new();
     std::fs::write(

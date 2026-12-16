@@ -169,27 +169,13 @@ fn check(loaded: &Loaded, json: bool, ok: bool) {
 
 fn actions(loaded: Loaded, json: bool) {
     if json {
-        let doc: Value = loaded
-            .actions
-            .iter()
-            .map(|a| {
-                json!({
-                    "name": a.name,
-                    "title": a.title,
-                    "description": a.description,
-                    "category": a.category,
-                    "args": a.args,
-                    "source": a.source,
-                })
-            })
-            .collect();
-        outln!("{doc:#}");
+        outln!("{:#}", json!(loaded.actions));
         return;
     }
-    let mut table = Table::new(&["NAME", "TITLE", "ARGS"]);
+    let mut table = Table::new(&["NAME", "TITLE", "ARGS", "SOURCE"]);
     for a in loaded.actions {
         let args = a.args.as_ref().map_or_default(phux_lua::args::describe);
-        table.row([a.name, a.title, args]);
+        table.row([a.name, a.title, args, a.source.unwrap_or_default()]);
     }
     if table.is_empty() {
         table.line("No Lua actions. Define one with rex.action.");

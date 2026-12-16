@@ -39,7 +39,8 @@ impl std::fmt::Debug for Runtime {
 }
 
 /// An action as the palette and `phux lua actions` show it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Serialization is the CLI listing, without palette and key-repeat metadata.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ActionInfo {
     /// Name.
     pub name: String,
@@ -50,10 +51,12 @@ pub struct ActionInfo {
     /// Category.
     pub category: String,
     /// Keywords.
+    #[serde(skip)]
     pub keywords: Option<String>,
     /// Argument schema.
     pub args: Option<Value>,
     /// Repeats while held.
+    #[serde(skip)]
     pub repeats: bool,
     /// Where it was defined.
     pub source: Option<String>,
