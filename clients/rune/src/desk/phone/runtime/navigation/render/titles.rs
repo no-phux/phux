@@ -128,6 +128,15 @@ fn session_resource_names_use_two_lines_without_growing_accessibility_rows() {
                     assert!(title.rect[3] > line * 1.5, "{title:?}");
                 }
             }
+            if text == "ax5" {
+                let current = element(&rt, "phone-session-pane-title-@1").rect;
+                let next = element(&rt, "phone-session-pane-title-@2").rect;
+                let check = element(&rt, "phone-session-current-@1").rect;
+                assert!(
+                    next[2] >= current[2] + check[2] - 0.5,
+                    "{next:?} vs {current:?}"
+                );
+            }
             assert_eq!(
                 rt.state.connection.shown.as_ref().unwrap().resource,
                 selected

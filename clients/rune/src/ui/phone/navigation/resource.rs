@@ -109,7 +109,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
             .wrap()
             .a11y_hidden()
     });
-    let content = resource_content(mark, title, grid::trail_slot(check, line, p), detail, p);
+    let content = resource_content(mark, title, check, detail, p);
     // Picked, it stays pressed while Sessions waits on its pane.
     let picking = desk.phone_picking() == Some(&resource.id);
     let row = control(&row_key, &label, p, move |d, _| {
@@ -142,29 +142,32 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
 /// At accessibility sizes status gets the full measure below the title,
 /// not the narrow space between two scaled marks. Keep every word without
 /// making a typical row taller than the keyboard-reduced viewport.
-fn resource_content(mark: El, title: El, check: El, detail: Option<El>, p: &Look) -> El {
-    let line = row().w_full().min_w(0.0).gap(p.space.s2).items_start();
+fn resource_content(mark: El, title: El, check: Option<El>, detail: Option<El>, p: &Look) -> El {
+    let trail = |mark| grid::trail_slot(mark, p.phone.body.line_px(), p);
+    let line = row()
+        .w_full()
+        .min_w(0.0)
+        .gap(p.space.s2)
+        .items_start()
+        .child(mark);
     if p.large_text() {
+        // Give the single-line name the width of an unused check column.
+        let check = check.map(|mark| trail(Some(mark)));
         return col()
             .w_full()
             .gap(p.space.s0_5)
-            .child(
-                line.child(mark)
-                    .child(title.grow(1.0).min_w(0.0))
-                    .child(check),
-            )
+            .child(line.child(title.grow(1.0).min_w(0.0)).children(check))
             .children(detail);
     }
-    line.child(mark)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(p.space.s0_5)
-                .child(title)
-                .children(detail),
-        )
-        .child(check)
+    line.child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(p.space.s0_5)
+            .child(title)
+            .children(detail),
+    )
+    .child(trail(check))
 }
 
 /// Give task names a second line, as the pane picker does. Accessibility
