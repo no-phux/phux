@@ -99,7 +99,8 @@ fn failed_config_does_not_publish_partial_lists() {
     let home = TestHome::new();
     std::fs::write(
         home.scratch.join("init.lua"),
-        "rex.bind('cmd+d', 'pane.split')\nrex.host(false)\nerror('broken config', 0)",
+        "rex.bind('cmd+d', 'pane.split')\nrex.host(false)\n\
+         rex.unbind('ctrl+b>c')\nrex.set('prefix', 'ctrl+g')\nerror('broken config', 0)",
     )
     .unwrap();
     for verb in ["actions", "keymap"] {
@@ -115,11 +116,18 @@ fn failed_config_does_not_publish_partial_lists() {
     let (code, out, err) = home.run(&["lua", "check", "--config", "init.lua"]);
     assert_eq!(code, 1);
     assert_eq!(format!("{out}{err}").matches("broken config").count(), 1);
+    assert!(
+        out.contains("Removals: 1") && out.contains("Settings: 1"),
+        "{out}"
+    );
+    assert!(out.contains("Loading stopped"), "{out}");
     let (code, out, _) = home.run(&["lua", "check", "--config", "init.lua", "--json"]);
     assert_eq!(code, 1);
     let check: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(check["ok"], false);
     assert_eq!(check["error"], "broken config");
+    assert_eq!(check["removals"], 1);
+    assert_eq!(check["settings"]["prefix"], "ctrl+g");
     assert_eq!(check["diagnostics"].as_array().unwrap().len(), 1);
     assert!(
         check["diagnostics"][0]["message"]

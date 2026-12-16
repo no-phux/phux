@@ -135,6 +135,7 @@ fn check(loaded: &Loaded, json: bool, ok: bool) {
             "rex_api": phux_lua::API_REVISION,
             "actions": loaded.actions.len(),
             "bindings": loaded.bindings.len(),
+            "removals": loaded.unbound.len(),
             "modes": loaded.modes.len(),
             "settings": loaded.settings,
             "error": loaded.error,
@@ -149,16 +150,19 @@ fn check(loaded: &Loaded, json: bool, ok: bool) {
     } else {
         outln!("{}", loaded.path.display());
         outln!(
-            "Actions: {}  Bindings: {}  Modes: {}",
+            "Actions: {}  Bindings: {}  Removals: {}  Modes: {}  Settings: {}",
             loaded.actions.len(),
             loaded.bindings.len(),
-            loaded.modes.len()
+            loaded.unbound.len(),
+            loaded.modes.len(),
+            loaded.settings.len()
         );
         for d in diagnostics {
             outln!("{d}");
         }
         if let Some(e) = &loaded.error {
             outln!("error: {e}");
+            outln!("Loading stopped. Counts include only declarations made before the error.");
         }
     }
 }
