@@ -121,13 +121,31 @@ fn pick(lua: &Lua, state: &State, spec: &Table) -> mlua::Result<Prompt> {
     })
 }
 
-fn pick_items(lua: &Lua, state: &State, list: &Table) -> mlua::Result<Vec<PickItem>> {
+fn picker_len(list: &Table) -> mlua::Result<usize> {
     let count = list.raw_len();
     if count > MAX_ITEMS {
         return Err(mlua::Error::runtime(format!(
             "rex.ui.pick: items has {count} entries, and the most a prompt can list is {MAX_ITEMS}"
         )));
     }
+    // Lua's length is a border, not a count. A later numeric key can sit
+    // beyond that border and would silently disappear from the prompt.
+    list.for_each::<LuaValue, LuaValue>(|key, _| {
+        let LuaValue::Integer(index) = key else {
+            return Err(mlua::Error::runtime("rex.ui.pick: items must be a list indexed from 1"));
+        };
+        if !usize::try_from(index).is_ok_and(|i| (1..=count).contains(&i)) {
+            return Err(mlua::Error::runtime(format!(
+                "rex.ui.pick: items[{index}] is outside the list; use consecutive indices starting at 1"
+            )));
+        }
+        Ok(())
+    })?;
+    Ok(count)
+}
+
+fn pick_items(lua: &Lua, state: &State, list: &Table) -> mlua::Result<Vec<PickItem>> {
+    let count = picker_len(list)?;
     let mut items = Vec::with_capacity(count);
     let mut seen = HashSet::with_capacity(count);
     for index in 1..=count {

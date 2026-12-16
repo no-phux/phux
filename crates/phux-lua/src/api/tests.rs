@@ -319,6 +319,17 @@ fn a_load_budget_stops_runaway_files() {
 }
 
 #[test]
+fn picker_rejects_rows_beyond_the_sequence_border() {
+    config(
+        r#"
+local items = { "first", [9999999] = "lost" }
+local ok, err = pcall(rex.ui.pick, { title = "Sparse", items = items })
+assert(not ok and tostring(err):find("items[9999999]", 1, true), tostring(err))
+"#,
+    );
+}
+
+#[test]
 fn oversized_picker_is_rejected_before_reading_item_fields() {
     config(
         r#"
