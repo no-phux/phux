@@ -52,12 +52,27 @@ fn spawn_lock_makes_a_private_runtime_dir_under_a_group_writable_umask() {
     let before = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o002));
     let lock = SpawnLock::acquire(&runtime.join("spawn.lock"));
     rustix::process::umask(before);
-    assert!(lock.0.is_some());
+    assert!(lock.is_some());
     let mode = std::fs::metadata(&runtime)
         .expect("runtime dir")
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o700);
+}
+
+#[test]
+fn spawn_lock_excludes_a_waiter_until_the_holder_drops() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("spawn.lock");
+    let holder = SpawnLock::acquire(&path);
+    let waiter = std::fs::File::options().write(true).open(path)?;
+    assert!(matches!(
+        waiter.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    drop(holder);
+    waiter.try_lock()?;
+    Ok(())
 }
 
 #[test]
@@ -67,7 +82,7 @@ fn spawn_lock_refuses_symlinks_and_fifos() {
     std::fs::write(&target, b"do not lock").expect("target");
     let symlink = dir.path().join("symlink.lock");
     std::os::unix::fs::symlink(&target, &symlink).expect("symlink");
-    assert!(SpawnLock::acquire(&symlink).0.is_none());
+    assert!(SpawnLock::acquire(&symlink).is_none());
 
     let fifo = dir.path().join("fifo.lock");
     let status = std::process::Command::new("mkfifo")
@@ -75,7 +90,7 @@ fn spawn_lock_refuses_symlinks_and_fifos() {
         .status()
         .expect("run mkfifo");
     assert!(status.success(), "mkfifo must create the hostile fixture");
-    assert!(SpawnLock::acquire(&fifo).0.is_none());
+    assert!(SpawnLock::acquire(&fifo).is_none());
 }
 
 fn connector(relay: &str, token: &str) -> phux_config::ConnectorConfigEntry {

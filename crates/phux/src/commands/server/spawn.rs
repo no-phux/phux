@@ -7,8 +7,7 @@ use phux_config::socket::{self, SocketState};
 
 use super::run::open_server_log;
 use super::{
-    AUTO_SPAWN_POLL_INTERVAL, AUTO_SPAWN_SOCKET_TIMEOUT, EnsureDisposition, SPAWN_LOCK_TIMEOUT,
-    ensure, socket_poll_interval,
+    AUTO_SPAWN_SOCKET_TIMEOUT, EnsureDisposition, SPAWN_LOCK_TIMEOUT, ensure, socket_poll_interval,
 };
 
 /// Environment variable that gives an auto-spawned daemon an idle backstop,
@@ -439,22 +438,21 @@ pub(super) fn skew_handover_lines(
 /// An advisory `flock` held for the duration of a spawn decision, scoped to
 /// the profile's runtime dir. The lock file is never unlinked (a new inode
 /// would not exclude holders of the old one).
-pub(super) struct SpawnLock(pub(super) Option<std::fs::File>);
+pub(super) struct SpawnLock(std::fs::File);
 
 impl SpawnLock {
     /// Take the lock, waiting up to [`SPAWN_LOCK_TIMEOUT`]; unlocked on failure.
-    pub(super) fn acquire(path: &Path) -> Self {
-        let Some(parent) = path.parent() else {
-            return Self(None);
-        };
+    pub(super) fn acquire(path: &Path) -> Option<Self> {
+        use std::os::unix::fs::DirBuilderExt as _;
+
         // Private from the start: the server refuses a socket directory that
         // a umask of 002 left group-writable.
-        let mut dirs = std::fs::DirBuilder::new();
-        std::os::unix::fs::DirBuilderExt::mode(&mut dirs, 0o700);
-        if dirs.recursive(true).create(parent).is_err() {
-            return Self(None);
-        }
-        let Ok(file) = rustix::fs::open(
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(path.parent()?)
+            .ok()?;
+        let file = rustix::fs::open(
             path,
             rustix::fs::OFlags::CREATE
                 | rustix::fs::OFlags::WRONLY
@@ -462,21 +460,21 @@ impl SpawnLock {
                 | rustix::fs::OFlags::NOFOLLOW
                 | rustix::fs::OFlags::NONBLOCK,
             rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-        ) else {
-            return Self(None);
-        };
+        )
+        .ok()?;
         let file = std::fs::File::from(file);
-        if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
-            return Self(None);
+        if !file.metadata().ok()?.is_file() {
+            return None;
         }
-        let deadline = Instant::now() + SPAWN_LOCK_TIMEOUT;
+        // The holder releases this lock as soon as its socket accepts.
+        let start = Instant::now();
         loop {
-            match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
-                Ok(()) => return Self(Some(file)),
-                Err(rustix::io::Errno::WOULDBLOCK) if Instant::now() < deadline => {
-                    std::thread::sleep(AUTO_SPAWN_POLL_INTERVAL);
+            match file.try_lock() {
+                Ok(()) => return Some(Self(file)),
+                Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < SPAWN_LOCK_TIMEOUT => {
+                    std::thread::sleep(socket_poll_interval(start.elapsed()));
                 }
-                Err(_) => return Self(None),
+                Err(_) => return None,
             }
         }
     }
@@ -484,10 +482,8 @@ impl SpawnLock {
 
 impl Drop for SpawnLock {
     fn drop(&mut self) {
-        if let Some(file) = self.0.take() {
-            // Best-effort: closing the descriptor releases the lock anyway.
-            let _ = rustix::fs::flock(&file, rustix::fs::FlockOperation::Unlock);
-        }
+        // Best-effort: closing the descriptor releases the lock anyway.
+        let _ = self.0.unlock();
     }
 }
 
