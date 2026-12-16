@@ -284,12 +284,7 @@ fn launch_connected() -> ControlPlane {
             ServerFeatureExt::NativeAgentLaunch,
         ]),
     );
-    let frames: Vec<FrameKind> = plane
-        .take_outbound()
-        .iter()
-        .map(|bytes| embedded::decode(bytes))
-        .collect();
-    if let Some(request_id) = super::state_read(&frames) {
+    if let Some(request_id) = super::state_read(&super::outbound(&mut plane)) {
         plane
             .feed(phux_wire_fixtures::command_value(
                 request_id,
@@ -324,12 +319,7 @@ fn native_request(plane: &mut ControlPlane) -> (u32, NativeRequest) {
 }
 
 fn state_reads(plane: &mut ControlPlane) -> usize {
-    let frames: Vec<FrameKind> = plane
-        .take_outbound()
-        .iter()
-        .map(|b| embedded::decode(b))
-        .collect();
-    super::state_read(&frames).into_iter().count()
+    super::state_read_ids(&super::outbound(plane)).count()
 }
 
 fn catalog_reply(request_id: u32) -> FrameKind {

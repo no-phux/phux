@@ -2,12 +2,16 @@
 
 use super::*;
 
+fn refreshed_home(snapshot: SessionSnapshot) -> ControlPlane {
+    let mut plane = home();
+    refresh_to(&mut plane, snapshot);
+    let _ = plane.take_outbound(); // Metadata discovery belongs to the refresh.
+    plane
+}
+
 #[test]
 fn live_session_switch_uses_the_same_socket_and_preserves_home_pumps() {
-    let mut plane = home();
-    refresh_to(&mut plane, two_session_snapshot(false));
-
-    let _ = plane.take_outbound(); // Metadata discovery belongs to the refresh.
+    let mut plane = refreshed_home(two_session_snapshot(false));
     assert!(!plane.attach_session(AttachTarget::ByName("beta".to_owned())));
     assert_eq!(plane.attached_session(), Some(1));
     assert_eq!(plane.selected_session(), Some(2));
@@ -82,9 +86,7 @@ fn detached(frames: &[FrameKind]) -> Vec<ResourceId> {
 
 #[test]
 fn the_two_foreign_sessions_viewed_last_stay_streamed() {
-    let mut plane = home();
-    refresh_to(&mut plane, four_sessions());
-    let _ = plane.take_outbound();
+    let mut plane = refreshed_home(four_sessions());
     for name in ["s2", "s3", "s4"] {
         assert!(!plane.attach_session(AttachTarget::ByName(name.to_owned())));
         assert!(
@@ -125,9 +127,7 @@ fn resized(frames: &[FrameKind]) -> Vec<ResourceId> {
 
 #[test]
 fn a_prefetch_streams_without_resizing_until_its_session_is_opened() {
-    let mut plane = home();
-    refresh_to(&mut plane, four_sessions());
-    let _ = plane.take_outbound();
+    let mut plane = refreshed_home(four_sessions());
     let two = ResourceId::local(2);
     assert_ne!(plane.prefetch_terminal(&two), 0);
     let asked = outbound(&mut plane);
@@ -152,9 +152,7 @@ fn a_prefetch_streams_without_resizing_until_its_session_is_opened() {
 
 #[test]
 fn a_prefetch_of_a_stream_on_its_way_keeps_its_geometry() {
-    let mut plane = home();
-    refresh_to(&mut plane, four_sessions());
-    let _ = plane.take_outbound();
+    let mut plane = refreshed_home(four_sessions());
     assert!(!plane.attach_session(AttachTarget::ByName("s2".to_owned())));
     let _ = outbound(&mut plane);
     let two = ResourceId::local(2);
@@ -164,9 +162,7 @@ fn a_prefetch_of_a_stream_on_its_way_keeps_its_geometry() {
 
 #[test]
 fn a_prefetch_nobody_opens_is_released_and_forgotten_with_its_connection() {
-    let mut plane = home();
-    refresh_to(&mut plane, four_sessions());
-    let _ = plane.take_outbound();
+    let mut plane = refreshed_home(four_sessions());
     let three = ResourceId::local(3);
     assert_ne!(plane.prefetch_terminal(&three), 0);
     let _ = outbound(&mut plane);
@@ -182,9 +178,7 @@ fn a_prefetch_nobody_opens_is_released_and_forgotten_with_its_connection() {
 
 #[test]
 fn a_picked_up_foreign_pane_is_not_attached_again_on_session_switch() {
-    let mut plane = home();
-    refresh_to(&mut plane, two_session_snapshot(false));
-    let _ = plane.take_outbound();
+    let mut plane = refreshed_home(two_session_snapshot(false));
 
     plane
         .feed(FrameKind::Event {

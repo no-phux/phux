@@ -131,7 +131,11 @@ fn browsing_with_ext(features: &[ServerFeatureExt]) -> ControlPlane {
 
 /// The `GET_STATE` among `frames`, if one was sent.
 fn state_read(frames: &[FrameKind]) -> Option<u32> {
-    frames.iter().find_map(|frame| match frame {
+    state_read_ids(frames).next()
+}
+
+fn state_read_ids(frames: &[FrameKind]) -> impl Iterator<Item = u32> {
+    frames.iter().filter_map(|frame| match frame {
         FrameKind::Command {
             request_id,
             command: Command::GetState { .. },
@@ -197,15 +201,6 @@ fn home() -> ControlPlane {
     let _ = plane.take_events();
     let _ = plane.take_outbound();
     plane
-}
-
-/// Every queued outbound frame, decoded.
-fn outbound(plane: &mut ControlPlane) -> Vec<FrameKind> {
-    plane
-        .take_outbound()
-        .iter()
-        .map(|bytes| decode(bytes))
-        .collect()
 }
 
 fn two_session_snapshot(include_own_spawn: bool) -> SessionSnapshot {

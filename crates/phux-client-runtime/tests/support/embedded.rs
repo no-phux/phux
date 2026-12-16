@@ -181,6 +181,15 @@ pub fn answer(plane: &mut ControlPlane, request_id: u32, result: CommandResult) 
         .expect("COMMAND_RESULT");
 }
 
+/// Every queued outbound frame, decoded.
+pub fn outbound(plane: &mut ControlPlane) -> Vec<FrameKind> {
+    plane
+        .take_outbound()
+        .iter()
+        .map(|bytes| decode(bytes))
+        .collect()
+}
+
 /// Every outbound `COMMAND`, with its request id.
 pub fn commands(plane: &mut ControlPlane) -> Vec<(u32, Command)> {
     plane
@@ -212,7 +221,7 @@ pub fn negotiate(
     assert_eq!(opening.len(), 1, "the opening is one HELLO");
     assert!(matches!(decode(&opening[0]), FrameKind::Hello { .. }));
     plane.feed(hello).expect("HELLO_OK");
-    let followups: Vec<FrameKind> = plane.take_outbound().iter().map(|b| decode(b)).collect();
+    let followups = outbound(&mut plane);
     if let Some(expected) = expected_followups {
         assert_eq!(followups.len(), expected, "{followups:?}");
     }
@@ -252,7 +261,7 @@ pub fn seed_durable_main(plane: &mut ControlPlane) -> u32 {
             _ => None,
         })
     }
-    let queued: Vec<FrameKind> = plane.take_outbound().iter().map(|b| decode(b)).collect();
+    let queued = outbound(plane);
     let seed = queued.iter().find_map(|frame| match frame {
         FrameKind::Command {
             request_id,
@@ -275,6 +284,6 @@ pub fn seed_durable_main(plane: &mut ControlPlane) -> u32 {
             CommandResult::OkWith(CommandValue::OrganizationPage(Box::new(page))),
         );
     }
-    let after: Vec<FrameKind> = plane.take_outbound().iter().map(|b| decode(b)).collect();
+    let after = outbound(plane);
     attach(&queued).or_else(|| attach(&after)).expect("ATTACH")
 }
