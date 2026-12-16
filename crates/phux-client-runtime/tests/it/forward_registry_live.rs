@@ -10,8 +10,7 @@ use phux_client_runtime::control::forward::{self, ListenerEvent};
 use phux_client_runtime::runtime::Listener;
 use phux_client_runtime::{Client, Runtime, Target};
 use phux_protocol::forward::{ForwardDirection, ForwardSpec};
-use phux_server_testkit::{run_local, spawn_server};
-use tempfile::TempDir;
+use phux_server_testkit::{SpawnedServer, run_local};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
@@ -81,16 +80,14 @@ fn spec(listen_port: u16, port: u16) -> ForwardSpec {
 #[test]
 fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let (owner, owner_activity) = connect(&socket, "phux-forward");
-        let (other, other_activity) = connect(&socket, "phux-forward-ls");
+        let server = SpawnedServer::builder().session("main").start();
+        let (owner, owner_activity) = connect(&server.socket, "phux-forward");
+        let (other, other_activity) = connect(&server.socket, "phux-forward-ls");
         attached(&owner, &owner_activity).await;
         attached(&other, &other_activity).await;
         assert!(owner.with_control(|control| control.forward_registry_supported()));
 
-        let target = echo().await;
+        let target = echo("").await;
         let listener = forward::listen(&owner, spec(0, target)).await.unwrap();
         assert_eq!(listener.direction, ForwardDirection::Remote);
         let port = listener.spec.listen_port;
@@ -155,13 +152,12 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
         // The server restarts: registrations do not survive it, and the
         // owner listens on the same port again once it is back.
         let port = listener.spec.listen_port;
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         until(&owner, &owner_activity, |client, _| {
             (client.status() != Status::Attached).then_some(())
         })
         .await;
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let server = SpawnedServer::builder().session("main").start_in(tmp);
         attached(&owner, &owner_activity).await;
         let again = forward::listen(&owner, spec(port, target)).await.unwrap();
         assert_eq!(again.spec.listen_port, port);
@@ -169,8 +165,7 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
 
         owner.close();
         other.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 

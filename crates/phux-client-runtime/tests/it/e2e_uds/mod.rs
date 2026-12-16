@@ -12,7 +12,7 @@ use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Listener, Runti
 use phux_protocol::ResourceId;
 use phux_protocol::wire::frame::{AttachTarget, FrameKind, SpawnResult, ViewportInfo};
 use phux_server_testkit::{
-    Spawn, recv_until, run_local, send_frame, spawn_server, wait_for_socket,
+    Spawn, SpawnedServer, recv_until, run_local, send_frame, wait_for_socket,
 };
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -205,7 +205,7 @@ impl Listener for Wakes {
 #[test]
 fn attaches_spawns_types_and_observes_the_published_frame() {
     run_local(async {
-        let live = Live::start();
+        let live = SpawnedServer::builder().session("main").start();
         let client = Runtime::connect(Target::uds(&live.socket), options()).expect("connect");
         let wakes = Arc::new(Wakes {
             count: AtomicUsize::new(0),
@@ -258,15 +258,13 @@ fn attaches_spawns_types_and_observes_the_published_frame() {
 )]
 fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let server_socket = tmp.path().join("server.sock");
-        let proxy_socket = tmp.path().join("proxy.sock");
-        let (shutdown, server) = spawn_server(server_socket.clone(), Some("main"));
+        let server = SpawnedServer::builder().session("main").start();
+        let proxy_socket = server.tmp.path().join("proxy.sock");
 
         // A second real client creates and owns beta. Its spawn below is
         // foreign to the runtime client, so only ATTACH_RESOURCE can open
         // that pane's stream on the runtime's existing socket.
-        let mut controller = wait_for_socket(&server_socket, DEADLINE).await;
+        let mut controller = wait_for_socket(&server.socket, DEADLINE).await;
         send_frame(
             &mut controller,
             &FrameKind::Attach {
@@ -296,7 +294,7 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
         let dials = Arc::new(AtomicUsize::new(0));
         let proxy_listener = UnixListener::bind(&proxy_socket).unwrap();
         let proxy_dials = Arc::clone(&dials);
-        let upstream_path = server_socket.clone();
+        let upstream_path = server.socket.clone();
         let proxy = tokio::task::spawn_local(async move {
             while let Ok((mut downstream, _)) = proxy_listener.accept().await {
                 proxy_dials.fetch_add(1, Ordering::SeqCst);
@@ -343,8 +341,7 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
         client.close();
         proxy.abort();
         drop(controller);
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 
@@ -458,12 +455,10 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
 fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
     use phux_client_runtime::control::DeliveryOutcome;
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let relay = tmp.path().join("relay.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        drop(wait_for_socket(&socket, DEADLINE).await);
-        let frozen_below = freezable_relay(socket.clone(), &relay);
+        let server = SpawnedServer::builder().session("main").start();
+        let relay = server.tmp.path().join("relay.sock");
+        drop(wait_for_socket(&server.socket, DEADLINE).await);
+        let frozen_below = freezable_relay(server.socket.clone(), &relay);
         // options() keeps the production probe timeout, so the bound below is
         // the real one.
         let client = Runtime::connect(Target::uds(&relay), options()).expect("connect");
@@ -498,8 +493,7 @@ fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
         wait_for_text(&client, &terminal, "through-the-black-hole").await;
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 

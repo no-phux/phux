@@ -8,8 +8,7 @@ use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward;
 use phux_client_runtime::local_forward::{LocalForwards, Port};
 use phux_protocol::forward::{ForwardDirection, ForwardListener};
-use phux_server_testkit::{run_local, spawn_server};
-use tempfile::TempDir;
+use phux_server_testkit::{SpawnedServer, run_local};
 
 use super::forward_support::{
     WAIT, connected, events_until_stopped, free_port, no_report, wait_for,
@@ -57,11 +56,9 @@ async fn remote_stop(
 #[test]
 fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let owner = connected(&socket, "rune").await;
-        let other = connected(&socket, "phux-forward-ls").await;
+        let server = SpawnedServer::builder().session("main").start();
+        let owner = connected(&server.socket, "rune").await;
+        let other = connected(&server.socket, "phux-forward-ls").await;
         let forwards = LocalForwards::new(owner.clone(), no_report()).unwrap();
 
         let kept_port = free_port();
@@ -100,12 +97,11 @@ fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
         // After a reconnect the forwards still running are announced again.
         let again = forwards.ensure(kept_port, Port::Same).unwrap();
         listed_until(&other, "the new forward", |listed| listed.len() == 1).await;
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         wait_for(&owner, Status::Connecting).await;
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let server = SpawnedServer::builder().session("main").start_in(tmp);
         wait_for(&owner, Status::Attached).await;
-        let other = connected(&socket, "phux-forward-ls").await;
+        let other = connected(&server.socket, "phux-forward-ls").await;
         for event in owner.take_events() {
             assert_eq!(forwards.handle_event(&event), []);
         }
@@ -115,8 +111,7 @@ fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
         drop(forwards);
         owner.close();
         other.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 
@@ -126,11 +121,9 @@ fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
 #[test]
 fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let owner = connected(&socket, "rune").await;
-        let other = connected(&socket, "phux-forward-ls").await;
+        let server = SpawnedServer::builder().session("main").start();
+        let owner = connected(&server.socket, "rune").await;
+        let other = connected(&server.socket, "phux-forward-ls").await;
         let forwards = LocalForwards::new(owner.clone(), no_report()).unwrap();
         let local = forwards.ensure(free_port(), Port::Same).unwrap();
         let listed = listed_until(&other, "the forward", |listed| listed.len() == 1).await;
@@ -139,10 +132,9 @@ fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
         // The stop is queued, not yet handed over, when the server restarts.
         let mut queued = events_until_stopped(&owner).await;
         other.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         wait_for(&owner, Status::Connecting).await;
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let server = SpawnedServer::builder().session("main").start_in(tmp);
         wait_for(&owner, Status::Attached).await;
         queued.extend(owner.take_events());
 
@@ -153,7 +145,7 @@ fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
         assert_eq!(closed.len(), 1, "{closed:?}");
         assert_eq!(closed[0].local, local);
         assert!(forwards.list().is_empty());
-        let other = connected(&socket, "phux-forward-ls").await;
+        let other = connected(&server.socket, "phux-forward-ls").await;
         assert!(
             forward::list(&other).await.unwrap().is_empty(),
             "not announced again"
@@ -162,7 +154,6 @@ fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
         drop(forwards);
         owner.close();
         other.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }

@@ -10,7 +10,7 @@ use phux_client_runtime::control::forward::{self, ForwardError, ListenerEvent};
 use phux_client_runtime::local_forward::LocalForwards;
 use phux_protocol::forward::ForwardSpec;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_server_testkit::{run_local, spawn_server_with};
+use phux_server_testkit::{SpawnedServer, run_local};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixListener};
@@ -49,16 +49,15 @@ async fn exchange(port: u16, greeting: &str) {
 fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
     run_local(async {
         let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
         let listed = tmp.path().join("app.sock");
         let unlisted = tmp.path().join("other.sock");
         unix_target(&listed, "app");
         unix_target(&unlisted, "other");
         let allow = listed.to_str().unwrap().to_owned();
-        let (shutdown, server) = spawn_server_with(socket.clone(), Some("main"), move |config| {
+        let server = SpawnedServer::start_in(tmp, Some("main"), move |config| {
             config.forward.allow = vec![allow];
         });
-        let client = connected(&socket, "phux-forward-unix").await;
+        let client = connected(&server.socket, "phux-forward-unix").await;
         assert!(client.with_control(|control| control.forward_unix_supported()));
 
         // Not listed, or not an absolute path: refused, nothing dialed.
@@ -95,8 +94,7 @@ fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
 
         drop(forwards);
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 
@@ -104,11 +102,10 @@ fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
 fn a_server_listener_reaches_a_unix_socket_here() {
     run_local(async {
         let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
         let here = tmp.path().join("here.sock");
         unix_target(&here, "here");
-        let (shutdown, server) = spawn_server_with(socket.clone(), Some("main"), |_| {});
-        let client = Arc::new(connected(&socket, "phux-forward-unix").await);
+        let server = SpawnedServer::start_in(tmp, Some("main"), |_| {});
+        let client = Arc::new(connected(&server.socket, "phux-forward-unix").await);
 
         // `-R PORT:/path`: the target is this machine's socket.
         let spec = ForwardSpec {
@@ -146,7 +143,6 @@ fn a_server_listener_reaches_a_unix_socket_here() {
         connecting.await.unwrap();
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }

@@ -37,12 +37,12 @@ async fn geometry(client: &Client, terminal: &ResourceId, size: (u16, u16)) {
 #[test]
 fn targeted_geometry_and_observer_reconnect_use_authoritative_server_frames() {
     run_local(async {
-        let live = Live::start();
-        let owner = live.attached(options()).await;
+        let live = SpawnedServer::builder().session("main").start();
+        let owner = attached(&live, options()).await;
         let first = spawn_cat(&owner).await;
         let second = spawn_cat(&owner).await;
 
-        let desktop = live.attached(resource_options(None)).await;
+        let desktop = attached(&live, resource_options(None)).await;
         assert_ne!(
             desktop.with_control(|control| control.attach_terminal_preserving_geometry(&first)),
             0
@@ -64,9 +64,7 @@ fn targeted_geometry_and_observer_reconnect_use_authoritative_server_frames() {
         geometry(&desktop, &second, (40, 8)).await;
         geometry(&owner, &second, (40, 8)).await;
 
-        let observer = live
-            .attached(resource_options(Some(RolePolicy::VIEWER)))
-            .await;
+        let observer = attached(&live, resource_options(Some(RolePolicy::VIEWER))).await;
         assert_ne!(
             observer.with_control(|control| control.attach_terminal_preserving_geometry(&first)),
             0

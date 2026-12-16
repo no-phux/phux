@@ -8,8 +8,7 @@ use std::time::Duration;
 use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward::{self, ForwardError};
 use phux_client_runtime::{Client, Runtime, Target};
-use phux_server_testkit::{run_local, spawn_server};
-use tempfile::TempDir;
+use phux_server_testkit::{SpawnedServer, run_local};
 
 use super::forward_support::{assert_echoes, browsing, echo, wait_for};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -39,11 +38,10 @@ async fn relayed(
 #[test]
 fn a_local_connection_is_carried_both_ways_and_ends_when_both_sides_have() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client =
-            Arc::new(Runtime::connect(Target::uds(&socket), browsing("phux-forward-e2e")).unwrap());
+        let server = SpawnedServer::builder().session("main").start();
+        let client = Arc::new(
+            Runtime::connect(Target::uds(&server.socket), browsing("phux-forward-e2e")).unwrap(),
+        );
         wait_for(&client, Status::Attached).await;
 
         let refused = forward::open(&client, "example.com", 80).await;
@@ -53,7 +51,7 @@ fn a_local_connection_is_carried_both_ways_and_ends_when_both_sides_have() {
             "{refused:?}"
         );
 
-        let id = forward::open(&client, "localhost", echo().await)
+        let id = forward::open(&client, "localhost", echo("").await)
             .await
             .unwrap();
         let (mut app, relay) = relayed(&client, id).await;
@@ -73,21 +71,19 @@ fn a_local_connection_is_carried_both_ways_and_ends_when_both_sides_have() {
         );
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 
 #[test]
 fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client =
-            Arc::new(Runtime::connect(Target::uds(&socket), browsing("phux-forward-e2e")).unwrap());
+        let server = SpawnedServer::builder().session("main").start();
+        let client = Arc::new(
+            Runtime::connect(Target::uds(&server.socket), browsing("phux-forward-e2e")).unwrap(),
+        );
         wait_for(&client, Status::Attached).await;
-        let port = echo().await;
+        let port = echo("").await;
 
         let id = forward::open(&client, "127.0.0.1", port).await.unwrap();
         let (mut app, relay) = relayed(&client, id).await;
@@ -96,8 +92,7 @@ fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
         app.read_exact(&mut pong).await.unwrap();
 
         // The server goes away mid-connection.
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         // A server that shuts down in order may still answer the parked
         // read `NOT_FOUND` before the socket closes; either way it failed.
         let ended = relay.await.unwrap();
@@ -113,7 +108,7 @@ fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
         assert_eq!(while_down, Err(ForwardError::NotConnected));
 
         // The same client serves a new connection once the server is back.
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let server = SpawnedServer::builder().session("main").start_in(tmp);
         wait_for(&client, Status::Attached).await;
         let id = forward::open(&client, "127.0.0.1", port).await.unwrap();
         let (mut app, relay) = relayed(&client, id).await;
@@ -125,7 +120,6 @@ fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
         assert_eq!(relay.await.unwrap(), Ok(()));
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }

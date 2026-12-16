@@ -83,38 +83,11 @@ pub(super) fn spawn_durable_server(
     })
 }
 
-/// A real server on a fresh socket, seeded with session `main`.
-pub(super) struct Live {
-    _tmp: TempDir,
-    pub(super) socket: std::path::PathBuf,
-    handles: phux_server_testkit::ServerHandles,
-}
-
-impl Live {
-    pub(super) fn start() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let handles = spawn_server(socket.clone(), Some("main"));
-        Self {
-            _tmp: tmp,
-            socket,
-            handles,
-        }
-    }
-
-    /// A runtime client on this server with `options`, once it attached.
-    pub(super) async fn attached(&self, options: ClientOptions) -> Client {
-        let client = Runtime::connect(Target::uds(&self.socket), options).expect("connect");
-        wait_for_status(&client, Status::Attached).await;
-        client
-    }
-
-    /// Shut the server down and wait for it to exit cleanly.
-    pub(super) async fn stop(self) {
-        let (shutdown, server) = self.handles;
-        drop(shutdown);
-        server.await.unwrap().unwrap();
-    }
+/// A runtime client on this server with `options`, once it attached.
+pub(super) async fn attached(server: &SpawnedServer, options: ClientOptions) -> Client {
+    let client = Runtime::connect(Target::uds(&server.socket), options).expect("connect");
+    wait_for_status(&client, Status::Attached).await;
+    client
 }
 
 /// A Unix-socket relay to `server` that can turn every connection it has

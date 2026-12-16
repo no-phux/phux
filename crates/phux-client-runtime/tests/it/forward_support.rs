@@ -57,13 +57,14 @@ pub(super) fn free_port() -> u16 {
         .port()
 }
 
-/// A target that echoes each connection until its peer finishes.
-pub(super) async fn echo() -> u16 {
+/// A target that sends a greeting, then echoes until its peer finishes.
+pub(super) async fn echo(greeting: &'static str) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             tokio::spawn(async move {
+                stream.write_all(greeting.as_bytes()).await.unwrap();
                 let (mut rd, mut wr) = stream.split();
                 let _ = tokio::io::copy(&mut rd, &mut wr).await;
             });

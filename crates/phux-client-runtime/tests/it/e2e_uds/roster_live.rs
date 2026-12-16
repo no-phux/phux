@@ -15,8 +15,8 @@ async fn declaration(client: &Client, terminal: &ResourceId, value: Option<&[u8]
 #[test]
 fn browsing_discovers_agent_metadata_recovers_on_reconnect_and_hears_retraction() {
     run_local(async {
-        let live = Live::start();
-        let writer = live.attached(options()).await;
+        let live = SpawnedServer::builder().session("main").start();
+        let writer = attached(&live, options()).await;
         let terminal = writer.topology().unwrap().panes[0].terminal_id.clone();
         declaration(&writer, &terminal, None).await;
         let record = br#"{"name":"roster-test","state":"working"}"#;
@@ -65,8 +65,8 @@ async fn asked_level(client: &Client, terminal: &ResourceId, level: bool) {
 #[test]
 fn a_question_missed_before_connecting_is_recovered_from_the_asked_flag() {
     run_local(async {
-        let live = Live::start();
-        let writer = live.attached(options()).await;
+        let live = SpawnedServer::builder().session("main").start();
+        let writer = attached(&live, options()).await;
         let terminal = writer.topology().unwrap().panes[0].terminal_id.clone();
         asked_level(&writer, &terminal, false).await;
         let _ = writer.with_control(|control| {

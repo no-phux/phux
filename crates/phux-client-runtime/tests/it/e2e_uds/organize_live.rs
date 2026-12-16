@@ -32,8 +32,8 @@ async fn drive(client: &Client, run: &mut Sequencer, first: Option<Report>) -> R
 #[test]
 fn a_plan_applies_and_undoes_through_the_runtime_lane() {
     run_local(async {
-        let live = Live::start();
-        let client = live.attached(options()).await;
+        let live = SpawnedServer::builder().session("main").start();
+        let client = attached(&live, options()).await;
         wait_until("the organization seed", || {
             let replica = client.organization();
             replica.authority().is_some() && !replica.resources().is_empty()

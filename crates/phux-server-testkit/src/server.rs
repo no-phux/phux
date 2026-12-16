@@ -314,8 +314,14 @@ impl SpawnedServer {
     /// Shut down, assert a clean join, and assert the socket was unlinked.
     /// Drop client streams first.
     pub async fn stop(self) {
+        drop(self.stop_for_restart().await);
+    }
+
+    /// Stop cleanly but keep the socket directory for [`Self::start_in`].
+    pub async fn stop_for_restart(self) -> TempDir {
         join_after_shutdown(self.shutdown, self.server).await;
         assert!(!self.socket.exists(), "socket leaked after shutdown");
+        self.tmp
     }
 }
 
