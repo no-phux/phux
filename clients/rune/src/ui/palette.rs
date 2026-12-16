@@ -314,8 +314,7 @@ fn rows<'a>(
         desk,
         t,
         grid: *g,
-        picked: desk.palette_picked.min(hits.len().saturating_sub(1)),
-        show_pick: desk.palette_pick_shown(),
+        picked: desk.palette_pick(hits.len()),
         ground: if g.phone {
             card_fill(t)
         } else {
@@ -430,7 +429,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let results = notes(desk, list(&rows, hits, &headings), hits, &g, t);
     let cap = half_row_cap(rows_h, hits, &headings, &g, t);
     if phone {
-        return page::view(desk, t, &g, scroller(results, &g, cap, t), top);
+        return page::view(&rows, scroller(results, &g, cap, t), top);
     }
     let scrim = el()
         .key("palette-scrim")
@@ -451,7 +450,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         // Its height eases to what the results take (the query's commits
         // animate on a desktop, `header::field`), the footer with it.
         .token_motion(t.motion.select.enter)
-        .child(super::motion::typed(desktop_header(desk, t, &g, found)))
+        .child(super::motion::typed(desktop_header(&rows, found)))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))

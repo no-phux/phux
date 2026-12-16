@@ -39,6 +39,7 @@ impl Desk {
             (Key::Escape, None) => {
                 self.close_palette();
                 tx.blur();
+                return true;
             }
             _ => return false,
         }
@@ -57,6 +58,19 @@ impl Desk {
             || !self.palette_query.text.trim().is_empty()
     }
 
+    /// A live catalog can shrink or move the selection past the rendered list.
+    pub(crate) fn palette_pick(&self, count: usize) -> Option<usize> {
+        let last = count.min(palette::ROWS).checked_sub(1)?;
+        self.palette_pick_shown()
+            .then_some(self.palette_picked.min(last))
+    }
+
+    pub(in crate::desk) fn palette_target(&self, index: Option<usize>) -> Option<Target> {
+        let hits = self.palette_hits();
+        let at = index.or_else(|| self.palette_pick(hits.len()))?;
+        hits.into_iter().nth(at).map(|hit| hit.item.target)
+    }
+
     /// Run the highlighted row, or the row at `index`. Return never runs a
     /// row nobody can see picked: on a phone's untouched list it shows the
     /// first one instead, and a second Return runs it.
@@ -69,12 +83,9 @@ impl Desk {
         if index.is_none() && self.hold_return_for_paths() {
             return;
         }
-        let hits = self.palette_hits();
-        let picked = self.palette_picked.min(hits.len().saturating_sub(1));
-        let Some(hit) = hits.get(index.unwrap_or(picked)).cloned() else {
-            return;
-        };
-        self.commit_palette(hit.item.target, tx);
+        if let Some(target) = self.palette_target(index) {
+            self.commit_palette(target, tx);
+        }
     }
 
     /// Pointer events name the row drawn, never the row at a now-stale index.

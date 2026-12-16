@@ -184,6 +184,21 @@ fn return_while_a_query_is_pending_takes_its_answers_first_row() {
     assert!(!rt.state.palette_open);
 }
 
+#[test]
+fn return_never_inserts_a_path_beyond_the_drawn_list() {
+    use crate::palette::ROWS;
+    let mut paths = [("/work/other", false); ROWS + 1];
+    paths[ROWS - 1].0 = "/work/visible";
+    paths[ROWS].0 = "/work/hidden";
+    let (client, mut rt) = live_picker(&paths, 0);
+    rt.update(|d, _| d.palette_picked = ROWS);
+    rt.frame(0.0);
+    let key = crate::ui::element_keys::palette_row(ROWS - 1);
+    assert!(crate::ui::element(&rt, &key).item_selected);
+    rt.update(|d, tx| d.palette_run(None, tx));
+    assert_eq!(pasted(&rt, &client), ["visible"]);
+}
+
 /// Return with no query pending runs the picked row straight away.
 #[test]
 fn return_over_an_answered_query_runs_at_once() {

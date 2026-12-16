@@ -28,11 +28,8 @@ pub(super) struct Rows<'a> {
     pub desk: &'a Desk,
     pub t: &'a Tokens,
     pub grid: Grid,
-    /// The keyboard's row: the one Return runs.
-    pub picked: usize,
-    /// A phone's untouched list has no selection until the keyboard
-    /// gives Return a row to run.
-    pub show_pick: bool,
+    /// The row Return runs, absent on an untouched phone list.
+    pub picked: Option<usize>,
     /// The fill under the rows: a status badge is ringed in it.
     pub ground: rune::Color,
     /// Theme rows drop their `Theme:` prefix under a Themes heading or in
@@ -54,7 +51,7 @@ impl Rows<'_> {
     /// The row for `hit`, the `index`th of the list.
     pub(super) fn row(&self, hit: &Hit, index: usize) -> El {
         let g = &self.grid;
-        let picked = self.picked == index && self.show_pick;
+        let picked = self.picked == Some(index);
         let (title, matched) = self.shown_title(hit);
         let spans = self.matched(&title, &matched);
         let target = hit.item.target.clone();

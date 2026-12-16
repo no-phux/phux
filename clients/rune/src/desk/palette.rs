@@ -101,19 +101,20 @@ impl Desk {
     /// shows the theme it opened with again once the highlight leaves the
     /// themes.
     pub(super) fn preview_picked(&mut self) {
-        self.prefetch_picked();
-        let general = self.palette_mode == Mode::All;
-        if !general && self.palette_mode != Mode::Themes {
+        if !matches!(self.palette_mode, Mode::All | Mode::Sessions | Mode::Themes) {
             return;
         }
-        let hits = self.palette_hits();
-        let theme = match hits.get(self.palette_picked).map(|h| &h.item.target) {
+        let picked = self.palette_target(None);
+        if let Some(Target::Session(name)) = &picked {
+            self.prefetch_session(name);
+        }
+        let theme = match picked {
             Some(Target::Theme(id)) => {
                 self.theme_before.get_or_insert(self.settings.theme);
                 id.and_then(crate::theme::find)
             }
             _ => match self.theme_before {
-                Some(before) if general => before,
+                Some(before) if self.palette_mode == Mode::All => before,
                 _ => return,
             },
         };
@@ -429,17 +430,5 @@ impl Desk {
                     .or_else(|| panes().next())
                     .map(|p| p.terminal_id.clone())
             })
-    }
-
-    /// The keyboard's highlight on a session is the intent to open it.
-    fn prefetch_picked(&mut self) {
-        if !matches!(self.palette_mode, Mode::All | Mode::Sessions) {
-            return;
-        }
-        let hits = self.palette_hits();
-        if let Some(Target::Session(name)) = hits.get(self.palette_picked).map(|h| &h.item.target) {
-            let name = name.clone();
-            self.prefetch_session(&name);
-        }
     }
 }

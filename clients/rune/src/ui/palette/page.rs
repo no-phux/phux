@@ -3,15 +3,16 @@
 
 use rune::{El, col};
 
-use super::Grid;
+use super::Rows;
 use super::header::phone_header;
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Away;
 use crate::ui::phone;
-use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::tokens::Paint;
 
 /// The page over `results`, `top` under the phone's top inset.
-pub(super) fn view(desk: &Desk, t: &Tokens, g: &Grid, results: El, top: f32) -> El {
+pub(super) fn view(rows: &Rows<'_>, results: El, top: f32) -> El {
+    let (desk, t) = (rows.desk, rows.t);
     let page = col()
         .key("palette")
         .w_full()
@@ -21,7 +22,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens, g: &Grid, results: El, top: f32) -> 
         .fill(t.roles.layer.ground.paint())
         .transition(phone::motion::sheet(t))
         .child(phone::sheet::grabber(top, t))
-        .child(phone_header(desk, t, g))
+        .child(phone_header(rows))
         .child(phone::swipe_list(desk, results, Away::Palette));
     // A swipe down, from its top, lowers it as Cancel does, clipped above
     // the key bar that ends the holder.

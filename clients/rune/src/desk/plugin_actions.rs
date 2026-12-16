@@ -150,11 +150,7 @@ impl Desk {
 
     fn install_action_catalog(&mut self, result: Catalog) {
         let picked = (self.palette_open && self.palette_picked != 0)
-            .then(|| {
-                self.palette_hits()
-                    .get(self.palette_picked)
-                    .map(|hit| hit.item.target.clone())
-            })
+            .then(|| self.palette_target(None))
             .flatten();
         let Some(loaded) = self.admit_plugin_catalog(result) else {
             return;
