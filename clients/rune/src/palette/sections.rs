@@ -77,25 +77,16 @@ fn leads(hits: &[Hit], typed: bool) -> bool {
 /// takes the first.
 fn no_match(query: &str) -> Vec<Hit> {
     let line = query.trim();
-    let session = Item {
-        title: format!("New session \u{201c}{line}\u{201d}"),
-        detail: "create".to_owned(),
-        kind: "action",
-        target: Target::NewSession(line.to_owned()),
-    };
     let run = Item {
         title: format!("Run \u{201c}{line}\u{201d} in a new tab"),
         detail: "shell".to_owned(),
         kind: "action",
         target: Target::RunInTab(line.to_owned()),
     };
-    [session, run]
+    super::new_session_item(None, line)
         .into_iter()
-        .map(|item| Hit {
-            item,
-            score: 0,
-            matched: Vec::new(),
-        })
+        .chain([run])
+        .map(Hit::unranked)
         .collect()
 }
 

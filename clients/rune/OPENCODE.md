@@ -41,6 +41,8 @@ just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 ### Opening a timeline
 
 Each conversation has its own row, even when several share a terminal.
+In the desktop session switcher, type a conversation title or `OpenCode`
+to resume work. Type `new opencode` to start a conversation instead.
 On phone, search for `OpenCode` plus part of the title to narrow the list,
 even if you renamed the conversation.
 

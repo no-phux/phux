@@ -256,15 +256,10 @@ impl Desk {
             }
             Mode::Themes => palette::rank(palette::theme_items(), query),
             Mode::Sessions => self.session_hits(query),
-            Mode::Popup => {
-                let item = super::popup::item(query);
-                let hit = item.map(|item| Hit {
-                    item,
-                    score: 0,
-                    matched: Vec::new(),
-                });
-                hit.into_iter().collect()
-            }
+            Mode::Popup => super::popup::item(query)
+                .into_iter()
+                .map(Hit::unranked)
+                .collect(),
             // The host already matched them, best first.
             Mode::Paths => {
                 let Some(search) = &self.connection.paths else {
@@ -278,15 +273,11 @@ impl Desk {
         }
     }
 
-    /// The session switcher's rows: with no query, where you were last
-    /// first and where you are last (`sections::recent_first`); then
-    /// what typing would create.
+    /// Return goes back to the last session. Typing also finds conversations
+    /// and offers creation, without changing the order of the empty switcher.
     fn session_hits(&self, query: &str) -> Vec<Hit> {
         let topology = self.connection.topology.as_ref();
-        let mut hits = palette::rank(
-            palette::session_items(topology, self.connection.reorder.order()),
-            query,
-        );
+        let mut items = palette::session_items(topology, self.connection.reorder.order());
         if query.trim().is_empty() {
             let touched = |name: &str| {
                 let sessions = topology.into_iter().flat_map(|t| &t.sessions);
@@ -295,16 +286,21 @@ impl Desk {
             let current = self.selected_session_name();
             let server = self.connection.view_server.as_deref().unwrap_or_default();
             let visited = |name: &str| self.machines.visited.rank(server, name);
-            hits = palette::sections::recent_first(hits, current.as_deref(), visited, touched);
+            let hits = palette::rank(items, query);
+            return palette::sections::recent_first(hits, current.as_deref(), visited, touched);
         }
+        let shown = self.addressable();
+        let conversations = shown.iter().filter(|r| r.agent.is_some());
+        items.extend(palette::destinations(conversations, |r| r.session.clone()));
+        items.extend(crate::features::launch_items(self));
+        let mut hits = palette::rank(items, query);
         let new = palette::new_session_item(topology, query);
         let new = new.into_iter().chain(palette::new_worktree_item(query));
-        hits.extend(new.map(|item| Hit {
-            item,
-            score: 0,
-            matched: Vec::new(),
-        }));
-        hits
+        hits.extend(new.map(Hit::unranked));
+        if hits.is_empty() {
+            return hits; // The general palette's shell fallback doesn't belong here.
+        }
+        self.sectioned(hits, &shown)
     }
 
     /// Remember the session the window is in now, however it got there (a

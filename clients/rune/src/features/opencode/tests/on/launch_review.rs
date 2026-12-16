@@ -42,11 +42,9 @@ const LONG_CWD: &str = "/home/developer/workspaces/example-company/native-openco
 
 /// The server's graph: the terminal at `/work/opencode`, and the agent it
 /// lists beside it, through the real topology refresh.
-fn listed(replica: &Replica) {
-    listed_at(replica, "/work/opencode");
-}
+const CWD: &str = "/work/opencode";
 
-/// [`listed`] with the terminal at `cwd`.
+/// List the fixture conversation beside the terminal at `cwd`.
 fn listed_at(replica: &Replica, cwd: &str) {
     let window = WindowId::new(1);
     let session = SessionId::new(1);
@@ -118,9 +116,13 @@ fn snap(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
 
 #[test]
 fn provider_search_resumes_existing_work_and_new_stays_explicit() {
-    use crate::palette::Target;
+    use crate::palette::{Mode, Target};
 
-    for phone in [false, true] {
+    for (phone, mode) in [
+        (false, Mode::All),
+        (true, Mode::All),
+        (false, Mode::Sessions),
+    ] {
         let replica = server();
         listed_at(&replica, LONG_CWD);
         let mut rt = window(&replica, phone, true, None);
@@ -128,19 +130,31 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
         let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
             d.toggle_palette();
+            d.palette_mode = mode;
             d.palette_query = TextEdit::new("new opencode");
         });
         settle(&mut rt);
         let create = Target::Feature("opencode:new".into());
         assert_eq!(rt.state.palette_hits()[0].item.target, create);
-        for query in ["OpenCode", "opencode"] {
+        if mode == Mode::Sessions {
+            let folder = "long-project-directory";
+            rt.update(|d, _| d.palette_query = TextEdit::new(folder));
+            let hits = rt.state.palette_hits();
+            assert_eq!(hits[0].item.target, Target::NewSession(folder.into()));
+            assert!(!hits.iter().any(|hit| hit.item.target == create));
+        }
+        for query in ["reconnect banner", "OpenCode", "opencode"] {
             rt.update(|d, _| d.palette_query = TextEdit::new(query));
             settle(&mut rt);
             let hits = rt.state.palette_hits();
-            assert!(hits.iter().any(|hit| hit.item.target == create));
+            assert_eq!(
+                hits.iter().any(|hit| hit.item.target == create),
+                query != "reconnect banner"
+            );
             assert!(
                 matches!(&hits[0].item.target, Target::Terminal { id, .. } if *id == agent()),
-                "{query}, phone={phone}: {hits:?}"
+                "{query}, phone={phone}, {:?}: {hits:?}",
+                rt.state.palette_mode
             );
         }
         rt.update(|d, tx| d.palette_run(None, tx));
@@ -151,10 +165,16 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
 
 #[test]
 fn opencode_launch_visual_review_frames() {
-    for (tag, dark) in [("dark", true), ("light", false)] {
+    for (shell, tag, dark, cwd) in [
+        ("desktop", "dark", true, CWD),
+        ("desktop", "light", false, CWD),
+        ("desktop", "long-cwd-dark", true, LONG_CWD),
+        ("phone", "long-cwd-dark", true, LONG_CWD),
+    ] {
         let replica = server();
-        listed(&replica);
-        let mut rt = window(&replica, false, dark, None);
+        listed_at(&replica, cwd);
+        let phone = shell == "phone";
+        let mut rt = window(&replica, phone, dark, None);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
@@ -164,33 +184,14 @@ fn opencode_launch_visual_review_frames() {
         settle(&mut rt);
         snap(
             &mut rt,
-            &format!("opencode-launch-desktop-palette-{tag}"),
-            SIZE,
-            "the desktop command palette listing New and Resume OpenCode",
-        );
-    }
-
-    for (shell, size) in [("desktop", SIZE), ("phone", PHONE)] {
-        let replica = server();
-        listed_at(&replica, LONG_CWD);
-        let mut rt = window(&replica, shell == "phone", true, None);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
-        rt.update(|d, _| {
-            d.toggle_palette();
-            d.palette_query = TextEdit::new("opencode");
-        });
-        settle(&mut rt);
-        snap(
-            &mut rt,
-            &format!("opencode-launch-{shell}-palette-long-cwd-dark"),
-            size,
-            "the palette offering Resume before New beside a long cwd",
+            &format!("opencode-launch-{shell}-palette-{tag}"),
+            if phone { PHONE } else { SIZE },
+            "the palette offering Resume before New beside the launch folder",
         );
     }
 
     let replica = server();
-    listed(&replica);
+    listed_at(&replica, CWD);
     let mut rt = window(&replica, false, true, None);
     snap(
         &mut rt,
@@ -199,10 +200,15 @@ fn opencode_launch_visual_review_frames() {
         "the desktop sidebar's New OpenCode session action",
     );
 
-    for (tag, dark) in [("dark", true), ("light", false)] {
+    for (tag, dark, cwd, large) in [
+        ("dark", true, CWD, None),
+        ("light", false, CWD, None),
+        ("long-cwd-dark", true, LONG_CWD, None),
+        ("large-text", true, CWD, Some("AccessibilityXXXL")),
+    ] {
         let replica = server();
-        listed(&replica);
-        let mut rt = window(&replica, true, dark, None);
+        listed_at(&replica, cwd);
+        let mut rt = window(&replica, true, dark, large);
         rt.update(|d, _| d.open_phone_sessions());
         settle(&mut rt);
         snap(
@@ -214,31 +220,7 @@ fn opencode_launch_visual_review_frames() {
     }
 
     let replica = server();
-    listed_at(&replica, LONG_CWD);
-    let mut rt = window(&replica, true, true, None);
-    rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
-    snap(
-        &mut rt,
-        "opencode-launch-phone-sessions-long-cwd-dark",
-        PHONE,
-        "phone Sessions keeping a long cwd target calm and complete",
-    );
-
-    let replica = server();
-    listed(&replica);
-    let mut rt = window(&replica, true, true, Some("AccessibilityXXXL"));
-    rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
-    snap(
-        &mut rt,
-        "opencode-launch-phone-sessions-large-text",
-        PHONE,
-        "Sessions at the largest content size: the launch action still fits",
-    );
-
-    let replica = server();
-    listed(&replica);
+    listed_at(&replica, CWD);
     let mut rt = window(&replica, true, true, None);
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);

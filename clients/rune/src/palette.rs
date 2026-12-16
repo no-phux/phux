@@ -78,7 +78,7 @@ pub enum Mode {
     Shortcuts,
     /// The keys worth learning first, then a row to the full list.
     Essentials,
-    /// Sessions, and one to create by name.
+    /// Recent sessions, with conversations and creation actions while searching.
     Sessions,
     /// Themes, previewed as the highlight moves.
     Themes,
@@ -113,6 +113,16 @@ pub struct Hit {
     pub matched: Vec<usize>,
 }
 
+impl Hit {
+    pub(crate) fn unranked(item: Item) -> Self {
+        Self {
+            item,
+            score: 0,
+            matched: Vec::new(),
+        }
+    }
+}
+
 /// Everything the palette lists, in its empty-query order: what `shown`
 /// can put on screen (terminals, then documents), then sessions (in the
 /// stored `order`), then actions, then themes. Each of `shown` is placed
@@ -123,7 +133,7 @@ pub(crate) fn items(
     order: &[SessionKey],
     place: impl Fn(&Addressable) -> Option<String>,
 ) -> Vec<Item> {
-    let mut out: Vec<_> = destinations(shown, |r| {
+    let mut out: Vec<_> = destinations(shown.iter(), |r| {
         let at = place(r).unwrap_or_else(|| r.id.to_string());
         format!("{} · {at}", r.session)
     })
@@ -137,11 +147,11 @@ pub(crate) fn items(
 }
 
 /// Both palettes open the same work. Phones omit tab positions and raw ids.
-fn destinations(
-    shown: &[Addressable],
+pub(crate) fn destinations<'a>(
+    shown: impl Iterator<Item = &'a Addressable>,
     place: impl Fn(&Addressable) -> String,
 ) -> impl Iterator<Item = Item> {
-    shown.iter().map(move |resource| {
+    shown.map(move |resource| {
         let kind = resource.work_kind();
         let detail = match kind {
             "conversation" => format!("Resume {} · {}", resource.mirror, resource.session),

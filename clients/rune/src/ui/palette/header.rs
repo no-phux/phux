@@ -21,7 +21,7 @@ const fn prompt(mode: Mode, phone: bool) -> &'static str {
         Mode::Mirror(source) => source.prompt(),
         Mode::Shortcuts => "Filter keyboard shortcuts…",
         Mode::Essentials => "The keys worth learning first; pick one to try it…",
-        Mode::Sessions => "Switch session, or name a new one…",
+        Mode::Sessions => "Find a session or conversation…",
         Mode::Themes => "Preview a theme…",
         Mode::Paths => "Find a file or folder…",
         Mode::Screens => "Filter displays and windows…",
