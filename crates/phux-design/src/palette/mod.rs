@@ -124,23 +124,18 @@ fn best_place(
     aliases: &[Vec<char>],
     detail: Option<&[char]>,
 ) -> Option<(i32, Vec<usize>)> {
-    let in_title = align::align(&word.chars, title, word.case_sensitive);
-    let in_alias = aliases
+    let align = |text: &[char]| align::align(&word.chars, text, word.case_sensitive);
+    let alias = aliases
         .iter()
-        .filter_map(|alias| align::align(&word.chars, alias, word.case_sensitive))
-        .map(|(s, _)| s * ALIAS_WEIGHT / 100)
-        .max();
-    let in_detail = detail
-        .and_then(|d| align::align(&word.chars, d, word.case_sensitive))
-        .map(|(s, _)| s * DETAIL_WEIGHT / 100);
-    let elsewhere = in_alias.into_iter().chain(in_detail).max();
-    let title_points = in_title.as_ref().map(|(points, _)| *points);
-    if let Some(other) = elsewhere
-        && title_points.is_none_or(|points| other > points)
-    {
-        return Some((other, Vec::new()));
-    }
-    in_title
+        .filter_map(|a| align(a))
+        .map(|(s, _)| s * ALIAS_WEIGHT / 100);
+    let detail = detail.and_then(align).map(|(s, _)| s * DETAIL_WEIGHT / 100);
+    // max_by_key keeps the last tie: a title match wins and lights its positions.
+    alias
+        .chain(detail)
+        .map(|s| (s, Vec::new()))
+        .chain(align(title))
+        .max_by_key(|(points, _)| *points)
 }
 
 /// Bonuses for the whole query: exactly the title, its start, or an alias.
