@@ -57,15 +57,19 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
         rt.frame(0.0);
     }
     let after_insert = rt.state.connection.find_query.text.clone();
-    if cfg!(target_os = "macos") {
-        assert_eq!(after_insert, "field sentinel");
-    } else {
-        assert_eq!(
-            after_insert.replacen("clipboard sentinel", "", 1),
-            "field sentinel",
-            "Shift+Insert pastes the clipboard into the field once"
-        );
-    }
+    assert_eq!(
+        after_insert.matches("clipboard sentinel").count(),
+        usize::from(!cfg!(target_os = "macos")),
+        "Shift+Insert is inert on macOS and pastes once elsewhere"
+    );
+    assert_eq!(
+        after_insert.replacen("clipboard sentinel", "", 1),
+        "field sentinel"
+    );
+    assert!(
+        client.take_outbound().is_empty(),
+        "field chord reached the terminal"
+    );
     // Menu/palette dispatch shares the same modal gate on every platform.
     for action in [Shortcut::Paste, Shortcut::SelectAll, Shortcut::Copy] {
         rt.update(|d, tx| d.modal_command(Modal::FindField, action, tx));
@@ -256,6 +260,7 @@ fn native_field_context_menu_edits_only_its_find_field_in_both_forms() {
 }
 
 pub(crate) fn desktop_clipboard() {
+    find_clipboard_commands_cannot_escape_to_the_terminal();
     a_cancelled_selection_drag_copies_nothing();
     a_paste_needs_the_epoch_of_the_displayed_pane();
     a_paste_refused_behind_an_unresolved_one_is_not_reported_sent();
