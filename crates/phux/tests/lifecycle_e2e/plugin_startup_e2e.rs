@@ -73,6 +73,13 @@ fn start_server(xdg: &XdgDirs, tag: &str) -> ServerGuard {
         .start()
 }
 
+// Dropping the guard sends SIGKILL, bypassing the supervisor's group cleanup.
+// Give the final server a chance to reap its replacement sidecar and children.
+fn stop_server(mut server: ServerGuard) {
+    server.success(&["kill", "--server"]);
+    assert!(server.wait_for_exit(Duration::from_secs(20)).is_some());
+}
+
 // The server records the sidecar while it waits before `exec`, so once the
 // sidecar has published its own pid the pidfile is already in place and a
 // SIGKILL from here on leaves the next start something to reap.
@@ -171,6 +178,13 @@ fn sidecar_death_dump(root: &Path, state: &Path, pids: &Path, second: i32, serve
 }
 
 struct Reap(i32);
+impl Reap {
+    // The supervisor already reaped this PID; it can now be reused.
+    fn disarm(mut self) {
+        self.0 = 0;
+    }
+}
+
 impl Drop for Reap {
     fn drop(&mut self) {
         if self.0 > 0 {
@@ -222,18 +236,7 @@ fn upgrade_restarts_the_sidecar_without_leaking_a_socket_fd() {
     let fds = std::fs::read_to_string(root.path().join(format!("fds.{first}"))).unwrap();
     assert_eq!(fds.trim(), "0", "sidecar inherited a socket fd: {fds}");
 
-    let upgrade = server
-        .cmd(&["upgrade"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .expect("run upgrade");
-    assert_eq!(
-        upgrade.status.code(),
-        Some(0),
-        "upgrade should ack: {}",
-        String::from_utf8_lossy(&upgrade.stderr)
-    );
+    server.success(&["upgrade"]);
     // #2576: a non-zero exit restarts, so the sidecar that stays up is the
     // latest live pid, not necessarily line 2. A kill-and-respawn still
     // fails the run-log checks below.
@@ -302,7 +305,9 @@ fn upgrade_restarts_the_sidecar_without_leaking_a_socket_fd() {
         !after_stopped.iter().any(|note| *note == "restarting"),
         "restarting after stopped; notes={notes:?}\n{dump}"
     );
-    drop(reap);
+    stop_server(server);
+    assert!(!alive(second), "replacement sidecar survived shutdown");
+    reap.disarm();
 }
 
 #[test]
@@ -328,8 +333,8 @@ fn sigkill_of_the_server_is_reaped_by_the_next_start() {
     assert!(alive(pid));
     let next = start_server(&xdg, "sreap2");
     assert!(common::eventually(Duration::from_secs(20), || !alive(pid)));
-    drop(next);
-    drop(reap);
+    reap.disarm();
+    stop_server(next);
 }
 
 /// A sidecar whose leader writes its pid, waits `delay`, forks a sleeping
@@ -378,9 +383,9 @@ fn assert_grandchild_reaped(tag: &str, delay: &str, survives: &str, reaped: &str
         common::eventually(Duration::from_secs(20), || !alive(leader) && !alive(grand)),
         "{tag}: {reaped}"
     );
-    drop(next);
-    drop(reap_grand);
-    drop(reap_leader);
+    reap_grand.disarm();
+    reap_leader.disarm();
+    stop_server(next);
 }
 
 fn read_pid(path: &Path) -> i32 {
