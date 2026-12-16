@@ -294,3 +294,46 @@ async fn input_interleaves_with_a_large_pty_output_burst() {
     })
     .await;
 }
+
+/// A new pane is named by what runs in it from its first output, not from
+/// the detector's first tick half a second later: lists show its name with
+/// its first frame instead of its folder alone. The record carries the
+/// tty's modes too, so an answer gate reading it early is not misled.
+#[tokio::test(flavor = "current_thread")]
+async fn the_first_output_names_the_pane_before_any_tick() -> Result<(), Box<dyn std::error::Error>>
+{
+    on_local!(async {
+        let (pid, dup_fd, _master) = adoptable_cat_pty();
+        let bundle = TerminalActor::new_with_adopted_pty(
+            dup_fd,
+            pid,
+            20,
+            5,
+            test_scrollback(1000),
+            CancellationToken::new(),
+            b"",
+        )?;
+        let mut actor = bundle.actor;
+        let (tx, mut rx) = mpsc::channel(8);
+        actor.set_agent_state_sink(tx);
+        actor.agent_detect = Some(AgentDetector::new(
+            crate::agent_detect::rules::global(),
+            std::time::Instant::now(),
+        ));
+        actor.feed_for_test(b"$ ");
+        let mut named = None;
+        while let Ok(event) = rx.try_recv() {
+            if let AgentDetectEvent::Occupant(occupant) = event {
+                named = Some((occupant.foreground, occupant.line_mode));
+            }
+        }
+        // `cat` leaves the tty in line mode, as a shell's `read` does.
+        assert_eq!(
+            named,
+            Some(("cat".to_owned(), true)),
+            "named with the first output, with its line mode"
+        );
+        Ok(())
+    })
+    .await
+}

@@ -235,6 +235,10 @@ pub struct TerminalActor {
     /// Grid-mutation flag for the detector's slower tick; distinct from
     /// `terminal_dirty_since_tick`, which `tick_emit` clears far more often.
     agent_dirty_since_detect: bool,
+    /// The detector has sampled the pane since its first output. A list
+    /// names a new pane by what runs in it, so the occupant is read with
+    /// the first output rather than at the first tick (`TICK_UNIDENTIFIED`).
+    occupant_sampled: bool,
     /// Where the current agent's output starts (`phux snapshot --since-agent`).
     agent_start: Option<agent_start::AgentStart>,
     /// Last `phux-ask` title marker, an edge filter so a stable title does
