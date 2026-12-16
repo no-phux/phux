@@ -125,7 +125,8 @@ fn downloaded(dest: &Path) -> Option<u64> {
         .filter(|size| *size > 0)
 }
 
-fn paint(line: &str) {
+/// Rewrite the stderr line with `line`; an empty one clears it.
+pub(crate) fn paint(line: &str) {
     eprint!("\r\x1b[K{line}");
     let _ = std::io::stderr().flush();
 }
