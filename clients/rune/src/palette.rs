@@ -406,7 +406,8 @@ fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>
     let fields = Fields {
         title: &item.title,
         aliases,
-        detail: Some(&item.detail),
+        // A launch folder describes where New will run, not a name for New.
+        detail: (item.kind != "create").then_some(item.detail.as_str()),
     };
     phux_design::palette::score(query, &fields).map(|hit| (hit.score, hit.title_positions))
 }

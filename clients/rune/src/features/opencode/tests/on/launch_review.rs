@@ -136,12 +136,12 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
         settle(&mut rt);
         let create = Target::Feature("opencode:new".into());
         assert_eq!(rt.state.palette_hits()[0].item.target, create);
+        let folder = "long-project-directory";
+        rt.update(|d, _| d.palette_query = TextEdit::new(folder));
+        let hits = rt.state.palette_hits();
+        assert!(!hits.iter().any(|hit| hit.item.target == create));
         if mode == Mode::Sessions {
-            let folder = "long-project-directory";
-            rt.update(|d, _| d.palette_query = TextEdit::new(folder));
-            let hits = rt.state.palette_hits();
             assert_eq!(hits[0].item.target, Target::NewSession(folder.into()));
-            assert!(!hits.iter().any(|hit| hit.item.target == create));
         }
         for query in ["reconnect banner", "OpenCode", "opencode"] {
             rt.update(|d, _| d.palette_query = TextEdit::new(query));
@@ -149,7 +149,8 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
             let hits = rt.state.palette_hits();
             assert_eq!(
                 hits.iter().any(|hit| hit.item.target == create),
-                query != "reconnect banner"
+                query != "reconnect banner",
+                "{query}, phone={phone}, {mode:?}: {hits:?}"
             );
             assert!(
                 matches!(&hits[0].item.target, Target::Terminal { id, .. } if *id == agent()),
