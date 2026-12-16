@@ -30,7 +30,10 @@ phux lua keymap           # its keys, and each in phux's key syntax
 
 Every flag is in the [CLI reference](./reference/cli.md#phux-lua).
 `check`, `actions` and `keymap` exit nonzero on configuration errors.
-Use `check --json` for diagnostics; a broken file never prints a partial list.
+`check` counts actions, bindings, default key removals, modes and settings.
+If loading stops, the counts cover only what ran. `check --json` includes
+diagnostics and the settings themselves. `actions` and `keymap` never print
+partial lists.
 With `--json`, Lua `print`, `io.write` and `io.stdout:write` are discarded
 so you can pipe the result to a JSON reader. This includes `lua do`.
 
