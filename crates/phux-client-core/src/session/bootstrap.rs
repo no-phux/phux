@@ -5,7 +5,8 @@ use super::lane::{BeginFrame, ChunkFrame, LaneCx, ReadyFrame};
 use super::staging_rules::{StagingClock, chunk_admission};
 use super::{
     EffectBuffer, EngineAdapter, EngineEffect, EngineEffectBuffer, HistoryCursor, KernelError,
-    ReplicaKey, Staging, TerminalState, generation_of, mismatch_error, progressive_finish_missing,
+    ReplicaKey, Staging, TerminalState, duplicate_error, generation_of, mismatch_error,
+    progressive_finish_missing,
 };
 
 impl<R> TerminalState<R> {
@@ -19,11 +20,7 @@ impl<R> TerminalState<R> {
         let generation = frame.generation;
         self.retired.reject(terminal_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
-            return Err(KernelError::DuplicateGeneration {
-                terminal_id: terminal_id.clone(),
-                stream_id: generation.stream_id,
-                bootstrap_id: generation.bootstrap_id,
-            });
+            return Err(duplicate_error(terminal_id, generation));
         }
 
         cx.engine_effects.clear();

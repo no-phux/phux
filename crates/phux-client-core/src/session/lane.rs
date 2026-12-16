@@ -245,7 +245,7 @@ impl<R> ResourceLane<R> {
         match frame {
             StreamFrame::Begin(begin) => match self {
                 Self::Terminal(lane) => lane.begin(cx, begin, effects),
-                Self::Agent(lane) => lane.on_begin(cx, begin),
+                Self::Agent(lane) => lane.begin(cx.resource_id, begin, cx.now_ms),
                 Self::Document(lane) => {
                     lane.begin(cx.resource_id, begin.generation, begin.base_seq, cx.now_ms)
                 }

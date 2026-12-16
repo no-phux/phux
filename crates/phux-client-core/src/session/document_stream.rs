@@ -18,7 +18,7 @@ use super::lane::{ChunkFrame, LaneCx, OutputFrame, ReadyFrame};
 use super::staging_rules::{GenerationFence, StagingClock, chunk_admission};
 use super::{
     DocumentPublication, EffectBuffer, EngineAdapter, GenerationId, KernelEffect, KernelError,
-    ResourceId, ResourceKind, mismatch_error,
+    ResourceId, ResourceKind, duplicate_error, mismatch_error,
 };
 use stall::RecutWatch;
 
@@ -92,11 +92,7 @@ impl DocumentStream {
     ) -> Result<(), KernelError<E>> {
         self.retired.reject(resource_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
-            return Err(KernelError::DuplicateGeneration {
-                terminal_id: resource_id.clone(),
-                stream_id: generation.stream_id,
-                bootstrap_id: generation.bootstrap_id,
-            });
+            return Err(duplicate_error(resource_id, generation));
         }
         self.recut_watch = None;
         let replaced = self.staging.replace(DocumentCut {

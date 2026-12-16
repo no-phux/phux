@@ -11,7 +11,7 @@ use super::super::lane::{BeginFrame, ChunkFrame};
 use super::super::staging_rules::{GenerationFence, StagingClock, chunk_admission};
 use super::super::{
     AgentSessionDeclaration, AgentStreamInfo, EffectBuffer, GenerationId, KernelError, ReplicaKey,
-    TombstoneRecord, generation_of, mismatch_error,
+    TombstoneRecord, duplicate_error, generation_of, mismatch_error,
 };
 use super::{
     AgentEventRecord, AgentLog, AgentPublication, AgentRecordMode, AgentSessionState,
@@ -126,11 +126,7 @@ impl AgentStream {
         let generation = frame.generation;
         self.retired.reject(resource_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
-            return Err(KernelError::DuplicateGeneration {
-                terminal_id: resource_id.clone(),
-                stream_id: generation.stream_id,
-                bootstrap_id: generation.bootstrap_id,
-            });
+            return Err(duplicate_error(resource_id, generation));
         }
         if let BootstrapStreamProfile::AgentEventsJsonlResumeV1 { after_seq } = frame.profile {
             self.require_resume_anchor(resource_id, after_seq)?;
@@ -471,11 +467,17 @@ impl AgentStream {
             .map(|staging| (staging.accepted_bytes, staging.accepted_chunks))
     }
 
-    /// The open staging generation, its clock, and its staged bytes.
-    pub(in crate::session) fn staging_clock(&self) -> Option<(GenerationId, StagingClock, usize)> {
+    pub(in crate::session) fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
         let staging = self.staging.as_ref()?;
-        let generation = generation_of(&staging.key);
-        Some((generation, staging.clock, staging.accepted_bytes))
+        staging
+            .clock
+            .expired(staging.accepted_bytes, now_ms)
+            .then(|| generation_of(&staging.key))
+    }
+
+    pub(in crate::session) fn deadline_ms(&self) -> Option<u64> {
+        let staging = self.staging.as_ref()?;
+        Some(staging.clock.deadline_ms(staging.accepted_bytes))
     }
 
     /// Staged record count while a generation is open.

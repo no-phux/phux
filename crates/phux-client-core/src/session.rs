@@ -380,6 +380,14 @@ const fn generation_of(key: &ReplicaKey) -> GenerationId {
     }
 }
 
+fn duplicate_error<E>(terminal_id: &ResourceId, generation: GenerationId) -> KernelError<E> {
+    KernelError::DuplicateGeneration {
+        terminal_id: terminal_id.clone(),
+        stream_id: generation.stream_id,
+        bootstrap_id: generation.bootstrap_id,
+    }
+}
+
 fn mismatch_error<E>(terminal_id: &ResourceId, generation: GenerationId) -> KernelError<E> {
     KernelError::GenerationMismatch {
         terminal_id: terminal_id.clone(),
