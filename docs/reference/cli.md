@@ -8845,7 +8845,8 @@ Read and write pane tags (address them with #tag)
 
 Tags are freeform strings attached to panes. Once a pane is tagged, the `#tag`
 selector addresses every pane carrying that tag — e.g. `phux kill #build`, `phux
-snapshot #web`.
+send-keys #web C-c`. A command that reads one pane (`snapshot`, `wait`) refuses
+a tag on several.
 
 Usage: phux tag <SUBCOMMAND>
 

@@ -380,7 +380,8 @@ pub(crate) struct ResourceArgs {
 ///
 /// Tags are freeform strings attached to panes. Once a pane is tagged,
 /// the `#tag` selector addresses every pane carrying that tag — e.g.
-/// `phux kill #build`, `phux snapshot #web`.
+/// `phux kill #build`, `phux send-keys #web C-c`. A command that reads one
+/// pane (`snapshot`, `wait`) refuses a tag on several.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux tag add @7 build",
