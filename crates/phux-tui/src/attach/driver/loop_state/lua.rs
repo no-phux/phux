@@ -13,7 +13,7 @@ use phux_protocol::wire::frame::{Command, CommandResult, FrameKind};
 use serde_json::{Value, json};
 
 use super::{AttachError, Connection, Notice, SidebarReservation, Step};
-use crate::render::overlay::{PromptOverlay, SelectItem, SelectList};
+use crate::render::overlay::PromptOverlay;
 
 /// What the Lua thread asked of this client and is waiting on.
 #[derive(Default)]
@@ -308,7 +308,7 @@ impl super::SessionLoop {
             }
             if held.until > now {
                 self.lua.asking_until = Some(held.until);
-                self.ask_lua(&held.prompt, held.reply, held.until);
+                self.ask_lua(held.prompt, held.reply, held.until);
                 return true;
             }
         }
@@ -316,7 +316,7 @@ impl super::SessionLoop {
     }
 
     /// Put a Lua question on screen; its answer or dismissal replies.
-    fn ask_lua(&mut self, prompt: &Prompt, reply: Sender<Answer>, until: Instant) {
+    fn ask_lua(&mut self, prompt: Prompt, reply: Sender<Answer>, until: Instant) {
         let question = crate::lua::ask(reply);
         let theme = &self.settings.theme;
         let inner: Box<dyn crate::render::overlay::RenderOverlay> = match prompt {
@@ -329,25 +329,22 @@ impl super::SessionLoop {
                     theme,
                 )
                 .with_args(crate::lua::answer_args(question))
-                .with_placeholder(asked.placeholder.clone().unwrap_or_default())
+                .with_placeholder(asked.placeholder.unwrap_or_default())
                 .allowing_empty(),
             ),
-            Prompt::Pick { text, items, .. } => {
-                let rows = items
-                    .iter()
-                    .map(|item| {
-                        let mut row = SelectItem::new(
-                            item.title.clone(),
-                            crate::lua::answer_action(question, Some(item.id.clone())),
-                        );
-                        if let Some(more) = item.detail.as_ref().or(item.subtitle.as_ref()) {
-                            row = row.secondary(more.clone());
-                        }
-                        row
-                    })
-                    .collect();
-                Box::new(SelectList::new(text.title.clone(), rows, theme))
-            }
+            Prompt::Pick {
+                text,
+                items,
+                multiple,
+                allow_other,
+            } => Box::new(crate::lua::Picker::new(
+                question,
+                text.title,
+                items,
+                multiple,
+                allow_other,
+                theme,
+            )),
         };
         self.overlays.push(Box::new(
             crate::lua::Asking::new(inner, question, until).with_owner(self.lua.owner.token()),

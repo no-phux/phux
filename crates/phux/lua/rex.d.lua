@@ -91,7 +91,7 @@
 ---@field placeholder? string
 ---@field value? string
 ---@field confirm? string
----@field timeout? number Timeout in seconds.
+---@field timeout? number Seconds, greater than 0 and at most 3600. Default: 300.
 
 ---@class Rex.PickItem
 ---@field id string
@@ -99,12 +99,12 @@
 ---@field subtitle? string
 ---@field icon? string
 ---@field detail? string
----@field selected? boolean
+---@field selected? boolean Initially checked in a multiple-choice picker.
 
 ---@class Rex.Pick: Rex.Prompt
----@field items (string|Rex.PickItem)[]
----@field multiple? boolean
----@field allow_other? boolean
+---@field items (string|Rex.PickItem)[] Up to 2000 items with distinct IDs.
+---@field multiple? boolean Tab toggles items. Returns IDs in list order.
+---@field allow_other? boolean Accept unmatched text as { text = ... }. Incompatible with multiple.
 
 ---@class Rex.Ui
 ---@field input fun(spec: Rex.Prompt): string?, string?, string?

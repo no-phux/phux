@@ -384,6 +384,8 @@ impl Drop for Asking {
 }
 
 mod overlay;
+mod picker;
+pub(crate) use picker::Picker;
 
 #[cfg(test)]
 mod tests;

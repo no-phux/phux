@@ -24,6 +24,8 @@ pub struct SelectItem {
     pub(crate) kind: SelectKind,
     /// Indent the label two spaces to nest under the header above it.
     pub(crate) indented: bool,
+    /// A check mark for a multiple-choice list, outside the searchable label.
+    pub(crate) checked: Option<bool>,
     /// Paint the label in the theme's `attention` slot (unless selected).
     pub(crate) attention: bool,
     /// Extra words a query matches but the row never shows (the palette's
@@ -47,6 +49,7 @@ impl SelectItem {
             action,
             kind: SelectKind::Item,
             indented: false,
+            checked: None,
             attention: false,
             keywords: None,
             boost: 0,
@@ -58,15 +61,11 @@ impl SelectItem {
     #[must_use]
     pub(crate) fn header(label: impl Into<String>) -> Self {
         Self {
-            label: label.into(),
-            secondary: None,
-            action: crate::attach::resolved("", std::collections::BTreeMap::new()),
             kind: SelectKind::Header,
-            indented: false,
-            attention: false,
-            keywords: None,
-            boost: 0,
-            browse_only: false,
+            ..Self::new(
+                label,
+                crate::attach::resolved("", std::collections::BTreeMap::new()),
+            )
         }
     }
 

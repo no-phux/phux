@@ -136,9 +136,14 @@ phux keeps focus, zoom, and floating panes in each client:
 | `client.url.open` | the system's opener |
 | `rex.ui.pick`, `rex.ui.input` | a list, or a one-line prompt |
 
-A question waits until no other question is on screen. It answers
-`cancelled` when you dismiss it, and `timeout` after its timeout, when it
-leaves the screen. Errors from an action show on the status bar.
+Type to filter up to 2,000 items. With `multiple = true`, Tab toggles a
+check and Enter returns checked IDs in list order, including hidden rows.
+If nothing is checked, Enter returns the highlighted ID in a list. For a
+single choice, `allow_other = true` accepts unmatched text as `{ text = ... }`.
+
+A question waits until no other question is on screen. Dismissal returns
+`cancelled`. The timeout includes time in the queue and defaults to 300
+seconds (maximum 3,600). Errors from an action show on the status bar.
 
 Lua reaches the server over the socket the client attached through. Attached
 over SSH or QUIC, Lua runs without a server: its server calls fail.

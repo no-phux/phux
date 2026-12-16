@@ -60,7 +60,12 @@ pub(super) fn item_line(
     if width == 0 {
         return Line::from(String::new());
     }
-    let indent = if item.indented { "  " } else { "" };
+    let indent = match item.checked {
+        Some(true) => "[x] ",
+        Some(false) => "[ ] ",
+        None if item.indented => "  ",
+        None => "",
+    };
     let label_full = format!("{indent}{}", item.label);
     let secondary_full = item.secondary.clone().unwrap_or_default();
 

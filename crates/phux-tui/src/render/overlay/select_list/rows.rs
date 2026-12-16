@@ -63,6 +63,22 @@ impl SelectList {
         (!item.is_header()).then_some(item)
     }
 
+    pub(crate) fn toggle_check(&mut self) {
+        if let Some(index) = self.model.cursor
+            && let Some(checked) = &mut std::rc::Rc::make_mut(&mut self.items)[index].checked
+        {
+            *checked = !*checked;
+            self.declared.set(false);
+        }
+    }
+
+    pub(crate) fn checked_actions(&self) -> impl Iterator<Item = &ResolvedAction> {
+        self.items
+            .iter()
+            .filter(|item| item.checked == Some(true))
+            .map(|item| &item.action)
+    }
+
     /// The action of the highlighted row, when it is a selectable item.
     pub(super) fn selected_action(&self) -> Option<ResolvedAction> {
         self.cursor_item().map(|item| item.action.clone())
