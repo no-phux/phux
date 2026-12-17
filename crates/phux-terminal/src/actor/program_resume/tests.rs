@@ -1,6 +1,8 @@
 use super::*;
 
 const NOW: u64 = 1_795_543_200;
+// Outside pid_t, owner_facts uses our effective UID instead of querying an unrelated process.
+const TEST_OWNER: u32 = u32::MAX;
 
 #[cfg(target_os = "macos")]
 #[test]
@@ -197,17 +199,15 @@ fn a_wrong_mac_does_not_remove_a_record_and_a_replay_inside_the_window_is_one_re
     scan.set_token(DUMMY_TOKEN.to_owned());
     scan.set_trust_override(Some(true));
     let mut rx = scan.subscribe();
-    let good = framed(&with_mac(&format!("pid=74877:time={NOW}:argv=bnZpbQ==")));
+    let body = format!("pid={TEST_OWNER}:time={NOW}:argv=bnZpbQ==");
+    let good = framed(&with_mac(&body));
     scan.observe(&good, NOW, |_| true);
     let Update::Put(first) = rx.try_recv().expect("record") else {
         panic!("put");
     };
     assert_eq!(first.argv, ["nvim"]);
-    assert!(first.trusted);
-    let forged = framed(&format!(
-        "pid=74877:time={NOW}:argv=bnZpbQ==:mac={}",
-        "0".repeat(64)
-    ));
+    assert_eq!(first.trusted, !rustix::process::geteuid().is_root());
+    let forged = framed(&format!("{body}:mac={}", "0".repeat(64)));
     scan.observe(&forged, NOW, |_| true);
     assert!(rx.try_recv().is_err(), "a wrong mac publishes nothing");
     scan.observe(&good, NOW, |_| true);
@@ -299,14 +299,21 @@ fn a_single_read_checks_each_signed_owner_separately() {
     let mut scan = ProgramResumeScan::default();
     scan.set_token(DUMMY_TOKEN.to_owned());
     let mut rx = scan.subscribe();
+    let owners = [TEST_OWNER, TEST_OWNER - 1];
     let reports =
-        [7, 8].map(|pid| framed(&with_mac(&format!("pid={pid}:time={NOW}:argv=bnZpbQ=="))));
-    scan.observe(&reports.concat(), NOW, |owner| owner == 7);
-    for expected in [true, false] {
+        owners.map(|pid| framed(&with_mac(&format!("pid={pid}:time={NOW}:argv=bnZpbQ=="))));
+    let checked = std::cell::RefCell::new(Vec::new());
+    scan.observe(&reports.concat(), NOW, |owner| {
+        checked.borrow_mut().push(owner);
+        owner == TEST_OWNER
+    });
+    assert_eq!(checked.into_inner(), owners);
+    let verdicts = [!rustix::process::geteuid().is_root(), false];
+    for (pid, expected) in owners.into_iter().zip(verdicts) {
         let Ok(Update::Put(record)) = rx.try_recv() else {
             panic!("expected an update for each signed report")
         };
-        assert_eq!(record.trusted, expected);
+        assert_eq!((record.pid, record.trusted), (pid, expected));
     }
 }
 
