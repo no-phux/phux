@@ -53,11 +53,14 @@ async fn check_reconnect() {
 }
 
 async fn try_default(dial: &Dial) {
+    let mut config = phux_config::Config::default();
+    "home".clone_into(&mut config.defaults.session_name_template);
+    let (target, fallback) = home::remote_target(None, Ok(config));
     let attempt = AttachAttempt {
         dial,
-        target: &AttachTarget::Last,
+        target: &target,
         predict_cfg: PredictiveConfig::disabled(),
-        default_name: Some("home"),
+        default_name: fallback.as_deref(),
         recorder: None,
         input_replay: None,
     };

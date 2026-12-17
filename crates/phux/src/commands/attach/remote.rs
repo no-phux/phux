@@ -2,15 +2,34 @@
 use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
-use phux_client::attach::{AttachEnd, AttachError};
+use phux_client::attach::{AttachEnd, AttachError, Dial};
 
 use super::home::remote_target;
 use super::native::{
     DialPlan, RelayHop, RemoteCredentials, plan_quic_dial, plan_ws_dial, reachability_hint,
 };
-use super::{attach_with_reconnect, finalize_recording, predictive_config_for, report_attach_end};
+use super::{attach_with_reconnect, finalize_recording, prediction, report_attach_end};
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote::{self as host_registry, Endpoint, RemoteEntry};
+
+/// Resolve prediction and the lookup-only fallback from one snapshot per attach.
+pub(super) fn attach_remote(
+    rt: &tokio::runtime::Runtime,
+    dial: &Dial,
+    first: Option<Box<Connection>>,
+    session: Option<String>,
+    rec: Option<&RecordSpec>,
+) -> Result<AttachEnd, AttachError> {
+    let config = phux_config::loader::load();
+    let predict = prediction(dial, &config);
+    let (target, default) = remote_target(session, config);
+    let fallback = default.as_deref();
+    let result = rt.block_on(attach_with_reconnect(
+        dial, first, target, predict, fallback, rec,
+    ));
+    finalize_recording(rec);
+    result
+}
 
 /// Turn a finished WebSocket attach into its exit code and repair hint,
 /// reporting the ending.
@@ -86,19 +105,7 @@ fn run_attach_ws_outcome(
         Err(code) => return RemoteAttachOutcome::terminal(code),
     };
 
-    let predict_cfg = predictive_config_for(&dial);
-
-    let (target, default) = remote_target(session);
-
-    let result = rt.block_on(attach_with_reconnect(
-        &dial,
-        None,
-        target,
-        predict_cfg,
-        default.as_deref(),
-        rec,
-    ));
-    finalize_recording(rec);
+    let result = attach_remote(&rt, &dial, None, session, rec);
     report_ws_attach_outcome(result, loopback)
 }
 
@@ -196,19 +203,7 @@ pub(crate) fn attach_quic_planned(
     rec: Option<&RecordSpec>,
     first: Option<Box<Connection>>,
 ) -> RemoteAttachOutcome {
-    let predict_cfg = predictive_config_for(&dial);
-
-    let (attach_target, default) = remote_target(session);
-
-    let result = rt.block_on(attach_with_reconnect(
-        &dial,
-        first,
-        attach_target,
-        predict_cfg,
-        default.as_deref(),
-        rec,
-    ));
-    finalize_recording(rec);
+    let result = attach_remote(rt, &dial, first, session, rec);
     let repair = remote_repair(&result);
     let code = match result {
         Ok(end) => {

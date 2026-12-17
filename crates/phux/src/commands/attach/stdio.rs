@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use phux_client::attach::{AttachError, Dial};
 
-use super::home::remote_target;
-use super::{attach_with_reconnect, finalize_recording, predictive_config_for, report_attach_end};
+use super::{remote::attach_remote, report_attach_end};
 use crate::commands::rec::RecordSpec;
 
 /// Run the attach loop over an ssh stdio bridge to `destination`.
@@ -30,16 +29,7 @@ pub(crate) fn run_attach_stdio(
         remote_phux: remote_phux.to_owned(),
         askpass: None,
     };
-    let (target, default) = remote_target(session);
-    let result = rt.block_on(attach_with_reconnect(
-        &dial,
-        None,
-        target,
-        predictive_config_for(&dial),
-        default.as_deref(),
-        rec,
-    ));
-    finalize_recording(rec);
+    let result = attach_remote(&rt, &dial, None, session, rec);
     // An idle stdin read cannot be cancelled; do not wait on it.
     rt.shutdown_timeout(Duration::ZERO);
     match result {

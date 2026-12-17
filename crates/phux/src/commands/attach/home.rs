@@ -195,7 +195,11 @@ fn resolve_template(template: &str) -> String {
 /// The configured `defaults.session-name-template`, or
 /// [`DEFAULT_SESSION_NAME`] when the config can't be loaded.
 pub(crate) fn configured_session_name_template() -> String {
-    config_loader::load().map_or_else(
+    session_name_template(config_loader::load())
+}
+
+fn session_name_template(config: super::AttachConfig) -> String {
+    config.map_or_else(
         |_| DEFAULT_SESSION_NAME.to_owned(),
         |cfg| cfg.defaults.session_name_template,
     )
@@ -224,11 +228,14 @@ pub(crate) fn render_default_session_name(
 ///
 /// An omitted name remains `Last`; the server owns default-seed resolution.
 /// This path never upgrades an attach into `CreateIfMissing`.
-pub(super) fn remote_target(session: Option<String>) -> (AttachTarget, Option<String>) {
+pub(super) fn remote_target(
+    session: Option<String>,
+    config: super::AttachConfig,
+) -> (AttachTarget, Option<String>) {
     if let Some(name) = session {
         return (AttachTarget::ByName(name), None);
     }
-    let template = configured_session_name_template();
+    let template = session_name_template(config);
     let fallback =
         (!phux_config::template_has_random_name(&template)).then(|| resolve_template(&template));
     (AttachTarget::Last, fallback)
