@@ -18,6 +18,8 @@ use crate::desk::{Desk, Tab};
 pub(in crate::ui) struct Item<'a> {
     tab: Option<&'a Tab>,
     members: Vec<&'a Addressable>,
+    /// A second view of a single pane, never another split member.
+    pub(in crate::ui) companion: Option<&'a Addressable>,
 }
 
 impl<'a> Item<'a> {
@@ -27,6 +29,7 @@ impl<'a> Item<'a> {
         (!members.is_empty()).then_some(Self {
             tab: Some(tab),
             members,
+            companion: None,
         })
     }
 
@@ -46,6 +49,7 @@ impl<'a> Item<'a> {
         Self {
             tab: None,
             members: vec![resource],
+            companion: None,
         }
     }
 
@@ -72,7 +76,13 @@ impl<'a> Item<'a> {
 
     /// The loudest mark among its panes worth telling.
     pub(in crate::ui) fn loudest(&self, activities: &Activities) -> Option<Mark> {
-        loudest(self.members.iter().map(|m| activities.mark(&m.id)))
+        loudest(
+            self.members
+                .iter()
+                .copied()
+                .chain(self.companion)
+                .map(|m| activities.mark(&m.id)),
+        )
     }
 
     /// Its mark: the loudest worth telling, else its lead's own, so a quiet
@@ -91,7 +101,7 @@ impl<'a> Item<'a> {
 
     /// Whether `id` is one of its panes.
     pub(in crate::ui) fn holds(&self, id: &ResourceId) -> bool {
-        self.members.iter().any(|m| &m.id == id)
+        self.companion.is_some_and(|c| &c.id == id) || self.members.iter().any(|m| &m.id == id)
     }
 
     /// Whether one of its panes is the one the window shows.

@@ -108,7 +108,7 @@ impl TimelineHost for Desk {
     }
 
     fn can_switch_model(&self) -> bool {
-        self.phone.is_none() && super::compose::writable_front(self).is_some()
+        super::compose::writable_front(self).is_some()
     }
 
     fn switch_model(&mut self, _tx: &mut Tx) {

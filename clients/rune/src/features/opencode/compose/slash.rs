@@ -144,7 +144,6 @@ fn all_items(desk: &Desk) -> Vec<Item> {
             immediate: false,
         })
         .collect();
-    let phone = desk.phone.is_some();
     let busy = desk.composer_busy();
     let builtins: [(&'static str, &'static str, bool, bool); 7] = [
         ("compact", "Compact the conversation history", false, true),
@@ -155,8 +154,8 @@ fn all_items(desk: &Desk) -> Vec<Item> {
             true,
         ),
         ("new", "Start a new OpenCode session", false, true),
-        ("model", "Choose model", false, !phone),
-        ("agent", "Choose agent", false, !phone),
+        ("model", "Choose model", false, true),
+        ("agent", "Choose agent", false, true),
         ("reload", "Reload OpenCode configuration", false, true),
         ("stop", "Stop the current response", false, busy),
     ];
@@ -468,26 +467,8 @@ fn run_builtin(desk: &mut Desk, session: &str, builtin: &str, args: &str, tx: &m
                 );
             }
         }
-        "model" => {
-            if desk.phone.is_none() {
-                desk.open_picker(Kind::Model);
-            } else {
-                desk.features.opencode.compose.status.insert(
-                    session.to_owned(),
-                    "Model switching is available on desktop.".to_owned(),
-                );
-            }
-        }
-        "agent" => {
-            if desk.phone.is_none() {
-                desk.open_picker(Kind::Agent);
-            } else {
-                desk.features.opencode.compose.status.insert(
-                    session.to_owned(),
-                    "Agent switching is available on desktop.".to_owned(),
-                );
-            }
-        }
+        "model" => desk.open_picker(Kind::Model),
+        "agent" => desk.open_picker(Kind::Agent),
         "stop" => {
             if desk.composer_busy() {
                 desk.composer_stop(tx);

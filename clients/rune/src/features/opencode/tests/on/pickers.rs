@@ -103,6 +103,55 @@ fn the_pickers_show_what_the_session_runs_with_from_its_servers_catalog() {
 }
 
 #[test]
+fn phone_drawers_choose_the_next_prompts_agent_model_and_effort() {
+    let (_replica, mut rt, writes, said) = super::phone::phone_timeline();
+    phone_catalog(&mut rt, &said);
+    press(&mut rt, "prompt");
+    type_text(&mut rt, "plan it");
+    rt.set_viewport((320.0, 568.0), crate::test_support::SCALE);
+    settle(&mut rt);
+    for (kind, option) in [
+        (Kind::Agent, "option-plan"),
+        (Kind::Model, "option-anthropic:haiku"),
+        (Kind::Effort, "option-high"),
+    ] {
+        let trigger = crate::ui::element(&rt, kind.key());
+        assert!(
+            trigger.visible[2] >= 44.0 && trigger.visible[3] >= 44.0,
+            "{trigger:?}"
+        );
+        press(&mut rt, kind.key());
+        assert_eq!(rt.state.pickers().open(), Some(kind));
+        assert!(rt.find("picker-drawer").is_some());
+        if kind == Kind::Model {
+            press(&mut rt, "picker-search");
+            type_text(&mut rt, "haiku");
+            assert!(rt.find("option-anthropic:sonnet").is_none());
+        }
+        press(&mut rt, option);
+        assert_eq!(rt.state.pickers().open(), None);
+        assert_eq!(rt.state.composer_edit().text, "plan it");
+    }
+    assert!(writes.try_recv().is_err());
+    press(&mut rt, "opencode-phone-send");
+    let write = writes.try_recv().unwrap();
+    let prompt = prompt_of(&write);
+    assert_eq!(prompt.agent.as_deref(), Some("plan"));
+    let model = prompt.model.as_ref().unwrap();
+    assert_eq!(model.id, "haiku");
+    assert_eq!(model.variant, "high");
+}
+
+pub(super) fn phone_catalog(rt: &mut Runtime<Desk>, said: &std::sync::mpsc::Sender<Incoming>) {
+    said.send(info("build", "sonnet")).unwrap();
+    settle(rt);
+    let (to, asked) = rt.state.features.opencode.live.catalog_lane(URL);
+    assert_eq!(asked, [DIR]);
+    to.send(catalog()).unwrap();
+    settle(rt);
+}
+
+#[test]
 fn a_pick_rides_on_the_next_prompt_and_goes_once_the_server_runs_it() {
     let (_replica, mut rt, lanes) = picking(false);
     press(&mut rt, "agent");

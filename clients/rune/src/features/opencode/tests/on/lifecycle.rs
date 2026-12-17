@@ -9,19 +9,6 @@ use session_view::composer::ComposerHost as _;
 use super::*;
 use crate::test_support::PHONE;
 
-fn phone_on(replica: Replica) -> (Replica, Runtime<Desk>) {
-    list_agent(&replica.client, &replica.terminal, "opencode");
-    let mut desk = replica.window().with_phone(true);
-    desk.settings_open = false;
-    replica.show(&mut desk);
-    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, PHONE, rune::Env::new(true, SCALE));
-    rt.on_key = Some(Desk::key);
-    settle(&mut rt);
-    (replica, rt)
-}
-
 #[test]
 fn disconnecting_client_retires_credentials_transcripts_and_queued_answers_immediately() {
     let (replica, mut rt) = timeline(true);
@@ -226,7 +213,7 @@ fn turning_the_lab_off_while_viewing_a_timeline_returns_to_parent_terminal() {
     let lab = phux_config_core::labs::lab(OPENCODE_TIMELINE).expect("registered lab");
 
     // 1. Desktop-hosted --phone via toggle_lab (the real Settings switch).
-    let (replica, mut rt) = phone_on(endpoint_server());
+    let (replica, mut rt) = super::phone::phone_window(true);
     rt.update(|d, _| d.show(&agent(), "work"));
     settle(&mut rt);
     connect_credential(&replica, &mut rt, "phone-lab-secret");

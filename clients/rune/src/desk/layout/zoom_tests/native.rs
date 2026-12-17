@@ -1,0 +1,141 @@
+//! Split placement, focus and stale native identities.
+use super::*;
+
+fn native_window() -> Runtime<Desk> {
+    use phux_client_runtime::control::{AgentSessionDescriptor, ResourceDescriptor};
+    let mut rt = window();
+    go(&mut rt, |rt| {
+        rt.update(|d, _| {
+            let topology = d.connection.topology.as_mut().unwrap();
+            for n in [1, 2] {
+                topology.agent_sessions.push(AgentSessionDescriptor {
+                    id: id(n + 40),
+                    parent: Some(id(n)),
+                    provider: Some("opencode".into()),
+                    native_id: Some(format!("ses_split_{n}")),
+                    state: Some("working".into()),
+                });
+                topology.resources.push(ResourceDescriptor {
+                    id: id(n + 40),
+                    kind: phux_protocol::ids::ResourceKind::AgentSession,
+                    session_id: 1,
+                    parent: Some(id(n)),
+                    title: Some(format!("Agent {n}")),
+                    cells: None,
+                });
+            }
+        });
+    });
+    rt
+}
+
+#[test]
+fn native_views_keep_split_geometry_and_terminal_leases() {
+    let mut rt = native_window();
+    let views = [1, 2].map(|n| rt.state.view_of(&id(n)).unwrap());
+    let tab = rt.state.shown_tab();
+    go(&mut rt, |rt| rt.update(|d, _| d.show(&id(41), "phux")));
+    let layout = |d: &Desk| leaves(d.connection.layout.as_ref().unwrap());
+    assert_eq!(layout(&rt.state), [id(41), id(2)]);
+    assert_eq!(rt.state.keyboard(), Some((&id(41), None)));
+    assert_eq!(rt.state.shown_tab(), tab);
+    let width = rt.state.pane_area(&id(1)).unwrap()[0];
+    go(&mut rt, |rt| {
+        rt.update(|d, _| d.drag_divider(vec![], 0.65, true));
+    });
+    assert!(rt.state.pane_area(&id(1)).unwrap()[0] > width);
+    go(&mut rt, |rt| rt.update(|d, _| d.show(&id(42), "phux")));
+    assert_eq!(layout(&rt.state), [id(41), id(42)]);
+    for key in ["pane-mode", "pane-mode-current", "opencode-open-terminal"] {
+        assert!(rt.find(key).is_some(), "{key}");
+        assert!(rt.find(&format!("{key}-{}", id(41))).is_some(), "{key}");
+    }
+    rt.set_viewport((1320.0, 820.0), crate::test_support::SCALE);
+    settle_springs(&mut rt);
+    assert_eq!(rt.state.keyboard(), Some((&id(42), None)));
+    assert!(!rt.state.layout_is_stale());
+    assert_eq!([1, 2].map(|n| rt.state.view_of(&id(n)).unwrap()), views);
+    go(&mut rt, |rt| rt.update(|d, _| d.select_tab(1)));
+    assert_eq!(layout(&rt.state), [id(3)]);
+    go(&mut rt, |rt| rt.update(|d, _| d.select_tab(0)));
+    assert_eq!(layout(&rt.state), [id(41), id(42)]);
+    assert_eq!(rt.state.keyboard(), Some((&id(42), None)));
+    go(&mut rt, |rt| {
+        rt.update(|d, _| {
+            let client = d.connection.client.clone().unwrap();
+            let (_, doc) = d.arrangement(&client).unwrap();
+            assert_eq!(
+                leaves(doc.active_group().unwrap().tree.as_ref().unwrap()),
+                [id(1), id(2)]
+            );
+            d.show(&id(1), "phux");
+        });
+    });
+    assert_eq!(layout(&rt.state), [id(1), id(42)]);
+    assert!(rt.state.view_of(&id(1)).is_some());
+    assert!(rt.state.view_of(&id(2)).is_some());
+    rt.update(|d, _| {
+        d.focus_pane(&id(42));
+        assert_eq!(d.keyboard(), Some((&id(42), None)));
+        d.split(SplitDir::Vertical);
+        assert!(
+            d.connection
+                .pending_splits
+                .values()
+                .any(|(_, place)| place == &Some((id(2), SplitDir::Vertical)))
+        );
+    });
+}
+
+#[test]
+fn explicit_native_leaf_is_not_projected_twice() {
+    let mut rt = native_window();
+    rt.update(|d, _| {
+        d.show(&id(41), "phux");
+        let mut tree = split(1, 41);
+        d.project_views(&mut tree);
+        assert_eq!(leaves(&tree), [id(1), id(41)]);
+    });
+}
+
+#[test]
+fn stale_companions_do_not_follow_reused_ids() {
+    let mut rt = native_window();
+    rt.update(|d, _| {
+        d.show(&id(41), "phux");
+        d.relayout();
+        d.focus_pane(&id(2));
+        d.relayout();
+        assert_eq!(d.tab_presentation(&id(1)), &id(41));
+        let topology = d.connection.topology.as_mut().unwrap();
+        topology
+            .agent_sessions
+            .iter_mut()
+            .find(|a| a.id == id(41))
+            .unwrap()
+            .native_id = Some("ses_reused".into());
+        assert_eq!(d.tab_presentation(&id(1)), &id(1));
+        d.relayout();
+        assert_eq!(
+            leaves(d.connection.layout.as_ref().unwrap()),
+            [id(1), id(2)]
+        );
+        let topology = d.connection.topology.as_mut().unwrap();
+        topology
+            .resources
+            .iter_mut()
+            .find(|r| r.id == id(41))
+            .unwrap()
+            .session_id = 99;
+        assert!(d.companion(&id(41)).is_none());
+        d.show(&id(42), "phux");
+        d.relayout();
+        d.focus_pane(&id(1));
+        d.connection.view_server = Some(vec![2; 16]);
+        d.relayout();
+        assert_eq!(
+            leaves(d.connection.layout.as_ref().unwrap()),
+            [id(1), id(2)]
+        );
+    });
+}

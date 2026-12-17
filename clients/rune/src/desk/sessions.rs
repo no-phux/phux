@@ -266,7 +266,7 @@ impl Desk {
             let cwd = topology.pane(id)?.cwd.clone();
             cwd.filter(|cwd| !cwd.is_empty())
         };
-        cwd(&shown.resource).or_else(|| {
+        cwd(self.layout_owner(&shown.resource)).or_else(|| {
             self.on_screen()
                 .iter()
                 .filter(|id| id.host() == shown.resource.host())

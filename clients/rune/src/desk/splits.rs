@@ -91,6 +91,18 @@ impl Desk {
         spawn: SpawnRequest,
         host: Option<SatelliteHost>,
     ) {
+        let target = self
+            .companion(&target)
+            .map(|(parent, _)| parent.clone())
+            .unwrap_or(target);
+        if self
+            .connection
+            .topology
+            .as_ref()
+            .is_some_and(|t| t.agent_sessions.iter().any(|a| a.id == target))
+        {
+            return;
+        }
         let Some(client) = self.connection.client.clone() else {
             return;
         };

@@ -8,6 +8,7 @@ use opencode_kit::model::Pending;
 use session_view::TimelineHost as _;
 use session_view::dock;
 use session_view::dock::DockHost as _;
+use session_view::pickers::PickerHost as _;
 
 use super::{
     PROMPT_KEY, QUESTION_INPUT_KEY, Slot, active_question_field, form_fingerprint, qualified_front,
@@ -22,16 +23,22 @@ pub(in crate::features::opencode) fn cancel_composition(
     desk: &mut Desk,
     owner: &super::NativeField,
 ) {
-    if desk.transcript_source_id() != owner.source_id {
+    if desk.transcript_source_id() != owner.front.source_id {
         return;
     }
     match &owner.slot {
         Slot::Prompt => {
-            let blur = desk.features.opencode.active.as_deref() != Some(owner.native_id.as_str());
+            let blur =
+                desk.features.opencode.active.as_deref() != Some(owner.front.native_id.as_str());
             desk.features
                 .opencode
                 .compose
-                .clear_draft_input(&owner.native_id, blur);
+                .clear_draft_input(&owner.front.native_id, blur);
+        }
+        Slot::ModelSearch(_) => {
+            if super::matches_current(desk, owner) {
+                desk.pickers_mut().search.cancel_composition();
+            }
         }
         Slot::Question {
             form_id,
@@ -63,11 +70,25 @@ pub(in crate::features::opencode) fn cancel_composition(
 /// committed draft text (used by phone Done and desktop `--phone` keyboard
 /// toggle).
 pub(in crate::features::opencode) fn blur(desk: &mut Desk) {
+    blur_search(desk);
     desk.features.opencode.compose.retire_draft_inputs(None);
     for edit in desk.dock_mut().typed.values_mut() {
         edit.cancel_composition();
         edit.focused = false;
     }
+}
+
+fn blur_search(desk: &mut Desk) {
+    let search = &mut desk.pickers_mut().search;
+    search.cancel_composition();
+    search.focused = false;
+}
+
+fn stale_search(desk: &Desk, mounted: &HashSet<String>) -> bool {
+    let search = &desk.pickers().search;
+    (search.focused || search.is_composing())
+        && (!mounted.contains(super::SEARCH_KEY)
+            || super::model_search(desk, &connection_key(desk)).is_none())
 }
 
 /// Live question storage key that may legitimately retain focus right now.
@@ -102,6 +123,9 @@ pub(in crate::features::opencode) fn needs_retire_unmounted(
     desk: &Desk,
     mounted: &HashSet<String>,
 ) -> bool {
+    if stale_search(desk, mounted) {
+        return true;
+    }
     let live_question = mounted_question_key(desk, mounted);
     if desk.dock().typed.iter().any(|(k, edit)| {
         (edit.focused || edit.is_composing()) && live_question.as_deref() != Some(k.as_str())
@@ -122,7 +146,10 @@ pub(in crate::features::opencode) fn retire_unmounted(
     mounted: &HashSet<String>,
 ) -> bool {
     let live_question = mounted_question_key(desk, mounted);
-    let mut retired = false;
+    let mut retired = stale_search(desk, mounted);
+    if retired {
+        blur_search(desk);
+    }
     for (k, edit) in &mut desk.dock_mut().typed {
         if (edit.focused || edit.is_composing()) && live_question.as_deref() != Some(k.as_str()) {
             edit.focused = false;

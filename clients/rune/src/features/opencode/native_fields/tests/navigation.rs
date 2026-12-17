@@ -34,6 +34,45 @@ fn composing_prompt(rt: &mut Runtime<Desk>) -> Bridge {
     bridge
 }
 
+#[test]
+fn native_model_search_owns_only_this_drawer_visit() {
+    use session_view::pickers::PickerHost as _;
+    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let mut bridge = focus_prompt(&mut rt, "keep me");
+    let prompt = bridge.snapshot(&rt);
+    tap_native(&mut rt, "model");
+    crate::test_support::drive::settle_animations(&mut rt);
+    tap_native(&mut rt, SEARCH_KEY);
+    let search = bridge.snapshot(&rt);
+    assert_eq!(search.label, Some("Search models"));
+    assert!(!search.multiline && search.wanted);
+    assert_ne!(search.token, prompt.token);
+    assert!(replace(&mut bridge, &mut rt, "haiku", 5, 5).unwrap());
+    assert_eq!(rt.state.pickers().search.text, "haiku");
+    let stale = bridge.snapshot(&rt);
+    rt.update(|d, _| {
+        d.close_picker(false);
+        d.open_picker(Kind::Model);
+    });
+    settle_navigation(&mut rt, &bridge);
+    tap_native(&mut rt, SEARCH_KEY);
+    for old in [prompt, stale] {
+        assert!(
+            !submit(
+                &mut bridge,
+                &mut rt,
+                &old,
+                Action::Paste {
+                    text: "stale".into()
+                }
+            )
+            .unwrap()
+        );
+    }
+    assert_eq!(rt.state.composer_edit().text, "keep me");
+    assert!(writes.try_recv().is_err());
+}
+
 fn assert_back_blocked(rt: &mut Runtime<Desk>) {
     assert!(crate::mobile::press(rt, "phone-back"));
     rt.frame(0.02);

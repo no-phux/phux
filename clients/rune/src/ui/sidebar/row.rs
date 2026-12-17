@@ -11,6 +11,8 @@ use super::outline::Satellite;
 use super::{Header, drag, return_from_sidebar};
 
 mod member;
+mod paired;
+pub(super) use paired::paired;
 mod place;
 mod status;
 use crate::activity::Mark;

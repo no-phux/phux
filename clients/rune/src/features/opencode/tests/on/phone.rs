@@ -84,24 +84,22 @@ fn phone_window_full(
     (replica, rt)
 }
 
-fn phone_window(lab: bool) -> (Replica, Runtime<Desk>) {
+pub(super) fn phone_window(lab: bool) -> (Replica, Runtime<Desk>) {
     phone_window_on(endpoint_server(), lab, false, &[])
 }
 
 /// The phone showing the OpenCode pane with the endpoint connected to a
 /// test's lanes.
-fn phone_timeline() -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
+pub(super) fn phone_timeline() -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
     let (replica, mut rt) = phone_window(true);
-    rt.update(|d, _| d.show(&agent(), "work"));
-    settle(&mut rt);
-    let (writes, said) = rt
-        .state
-        .features
-        .opencode
-        .live
-        .plug(&agent(), "http://127.0.0.1:9");
-    settle(&mut rt);
+    let (writes, said) = open_timeline(&mut rt, &agent());
     (replica, rt, writes, said)
+}
+
+fn open_timeline(rt: &mut Runtime<Desk>, id: &ResourceId) -> (Receiver<Write>, Sender<Incoming>) {
+    rt.update(|d, _| d.show(id, "work"));
+    settle(rt);
+    plug_session(rt, id)
 }
 
 fn phone_row() -> String {
@@ -156,12 +154,12 @@ fn search(rt: &mut Runtime<Desk>, query: &str) {
 }
 
 fn plug(rt: &mut Runtime<Desk>) -> (Receiver<Write>, Sender<Incoming>) {
-    let lanes = rt
-        .state
-        .features
-        .opencode
-        .live
-        .plug(&agent(), "http://127.0.0.1:9");
+    plug_session(rt, &agent())
+}
+
+fn plug_session(rt: &mut Runtime<Desk>, id: &ResourceId) -> (Receiver<Write>, Sender<Incoming>) {
+    let live = &mut rt.state.features.opencode.live;
+    let lanes = live.plug(id, "http://127.0.0.1:9");
     settle(rt);
     lanes
 }

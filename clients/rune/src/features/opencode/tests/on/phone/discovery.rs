@@ -73,7 +73,13 @@ fn a_live_title_replaces_the_placeholder_in_the_bar_and_cached_sessions() {
 #[test]
 fn terminal_header_returns_to_the_same_conversation_without_opening_sessions() {
     let (replica, mut rt) = phone_window(true);
-    assert!(open_from_sessions(&mut rt));
+    sessions(&mut rt);
+    let terminal = rt
+        .find(&format!("phone-session-pane-{}", replica.terminal))
+        .unwrap();
+    let native = agent_row(&rt).unwrap();
+    assert!(terminal.0 < native.0 && (terminal.1 - native.1).abs() < 2.0);
+    tap(&mut rt, native);
     assert!(rt.find("phone-add").is_none());
     let terminal = rt.find("opencode-open-terminal").expect("Terminal");
     tap(&mut rt, terminal);
@@ -166,4 +172,38 @@ fn sessions_finds_a_renamed_conversation_by_its_timeline_type() {
     let at = agent_row(&rt).expect("OpenCode timeline titled Embed the timeline");
     tap(&mut rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
+}
+
+#[test]
+fn slash_dismissal_and_highlight_stay_with_the_current_conversation() {
+    use super::super::writes::{key, press, type_text};
+
+    let other = ResourceId::local(41);
+    let agents = [(other.clone(), "opencode", "ses_other")];
+    let (_replica, mut rt) = phone_window_on(endpoint_server(), true, false, &agents);
+    let _first = open_timeline(&mut rt, &agent());
+    press(&mut rt, "prompt");
+    type_text(&mut rt, "/");
+    assert!(rt.find("opencode-slash").is_some());
+    key(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.find("opencode-slash").is_none());
+
+    let _second = open_timeline(&mut rt, &other);
+    press(&mut rt, "prompt");
+    assert!(rt.state.composer_edit().text.is_empty());
+    type_text(&mut rt, "/");
+    assert!(rt.find("opencode-slash").is_some());
+    key(&mut rt, Key::Down, Mods::default());
+    assert_eq!(
+        rt.state.composer_active_option().as_deref(),
+        Some("slash-builtin.rename")
+    );
+
+    let _back = open_timeline(&mut rt, &agent());
+    if !rt.state.composer_edit().focused {
+        press(&mut rt, "prompt");
+    }
+    assert_eq!(rt.state.composer_edit().text, "/");
+    key(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.composer_edit().text, "/compact ");
 }

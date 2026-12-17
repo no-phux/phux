@@ -75,6 +75,9 @@ fn shown(rt: &Runtime<Desk>) -> Option<ResourceId> {
     rt.state.shown_resource().cloned()
 }
 
+#[cfg(feature = "opencode-view")]
+mod native;
+
 /// Move with `how`, and lay out once the switch has landed, as the poll
 /// does when the server's news comes.
 fn go(rt: &mut Runtime<Desk>, how: impl FnOnce(&mut Runtime<Desk>)) {

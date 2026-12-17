@@ -271,7 +271,7 @@ pub(super) fn acp_holds(desk: &Desk, id: &ResourceId) -> bool {
 /// The prompt handles Done in its own toolbar. Any other foreground
 /// surface, including an ACP question, keeps its own keyboard controls.
 pub(super) fn inline_phone_controls(desk: &Desk) -> bool {
-    if !crate::desk::native_input::feature_input_allowed(desk) {
+    if desk.pickers().open().is_some() || !crate::desk::native_input::feature_input_allowed(desk) {
         return false;
     }
     let Some(id) = writable_front(desk) else {
@@ -308,13 +308,13 @@ pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tok
 pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     let oc = &desk.features.opencode;
     let writes = oc.front.as_ref().is_some_and(|front| writable(desk, front));
-    let mut changed = permission::sync(desk)
-        | pick::sync(desk, tx)
-        | pick::close_stray(desk, writes)
-        | attach::drain(desk);
+    let mut changed = permission::sync(desk) | pick::sync(desk, tx) | attach::drain(desk);
     changed |= session_view::pickers::hover::poll(desk, desk.features.opencode.clock, tx);
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();
+    let can_pick =
+        shown.is_none() && writable_front(desk).is_some_and(|id| acp_showing(desk, id).is_none());
+    changed |= pick::close_stray(desk, can_pick);
     if shown == desk.features.opencode.compose.shown {
         super::native_fields::sync_question_focus(desk, tx);
         return changed;

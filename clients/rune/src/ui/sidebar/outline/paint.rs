@@ -275,7 +275,14 @@ impl Painter<'_, '_> {
             .zip(owner)
             .map(|(id, key)| Grab::Resource(id, key));
         let carried = desk.carried(row.id);
-        self.slot(row::draw(&row, merged, t), grab, owner, carried)
+        let body = if let Unit::Local(item) = &self.model.units[index]
+            && let Some(child) = item.companion
+        {
+            row::paired(desk, row, child, merged, t)
+        } else {
+            row::draw(&row, merged, t)
+        };
+        self.slot(body, grab, owner, carried)
     }
 
     /// `e` as one row of the list's growth stack: it folds open and shut

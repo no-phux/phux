@@ -179,7 +179,11 @@ impl Desk {
             .active_tab_of()
             .map_or(&[][..], |tab| &tab.resources[..]);
         tab.iter()
-            .filter(|id| *id != focused && !self.is_document(id))
+            .filter(|id| {
+                *id != focused
+                    && !self.is_document(id)
+                    && !self.connection.tabs.presentations.contains_key(*id)
+            })
             .cloned()
             .collect()
     }

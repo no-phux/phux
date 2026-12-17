@@ -17,6 +17,7 @@ impl Desk {
         if self.connection.tabs.zoom_server.is_some() {
             self.connection.zoomed = None;
             self.connection.tabs.zoom_kept.clear();
+            self.connection.tabs.presentations.clear();
         }
         self.connection.tabs.zoom_server = Some(live.to_vec());
     }

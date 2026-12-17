@@ -15,7 +15,6 @@ use super::live::{Seen, Stream};
 use super::theme;
 use super::why::Why;
 use crate::desk::Desk;
-use crate::ui::Size;
 use crate::ui::tokens::{Paint, Tokens};
 
 mod chrome;
@@ -102,6 +101,32 @@ pub(super) fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
 /// that is about due doesn't spin.
 const LEAST_WAKE: Duration = Duration::from_millis(100);
 
+fn follow_pane(desk: &mut Desk, id: &ResourceId, native: &str) -> bool {
+    let front = (desk.shown_resource() == Some(id)).then_some(id);
+    let oc = &desk.features.opencode;
+    if oc.front.as_ref() == front && oc.active.as_deref() == Some(native) {
+        return false;
+    }
+    // The draft and model survive a switch. Menus belong to the old visit.
+    compose::pick::close_stray(desk, false);
+    let oc = &mut desk.features.opencode;
+    oc.compose.slash = compose::slash::Slash::default();
+    oc.front = front.cloned();
+    if oc.active.as_deref() != Some(native) {
+        oc.active = Some(native.to_owned());
+        oc.view.ends.reopen(native);
+    }
+    true
+}
+
+fn recover_and_schedule(oc: &mut super::state::OpenCode, now: Instant, tx: &mut Tx) -> bool {
+    let changed = oc.compose.recover_lost_receipts(&oc.live);
+    if let Some(wait) = oc.live.next(now) {
+        tx.wake_after(wait.max(LEAST_WAKE));
+    }
+    changed
+}
+
 /// Follow the sessions on screen and fold in what their servers sent:
 /// ask the phux server where each one's OpenCode server is, connect to
 /// the answers, and wake for the next retry. True when anything drawn may
@@ -143,47 +168,25 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     changed |= shown_changed;
     changed |= oc.fold_retiring_receipts(receipts);
     oc.mark_gapped(&retiring_sessions);
-    if panes.is_empty() {
-        let cleared = oc.active.take().is_some() | oc.front.take().is_some();
+    let Some((id, native)) = panes.first() else {
+        changed |= oc.active.take().is_some() | oc.front.take().is_some();
         oc.clear_media_fetcher();
         changed |= connect::drain(oc, now);
-        let recovered_receipts = oc.compose.recover_lost_receipts(&oc.live);
-        if let Some(wait) = oc.live.next(now) {
-            tx.wake_after(wait.max(LEAST_WAKE));
-        }
-        let closed_picker = compose::pick::close_stray(desk, false);
-        return changed | cleared | recovered_receipts | closed_picker;
-    }
-    let active = panes.first().map(|(_, native)| native.clone());
-    // The keyboard's pane, when it draws a timeline: the one that writes.
-    let front = panes.first().map(|(id, _)| id.clone()).filter(|id| {
-        desk.connection
-            .shown
-            .as_ref()
-            .is_some_and(|s| &s.resource == id)
-    });
+        changed |= recover_and_schedule(oc, now, tx);
+        return changed | compose::pick::close_stray(desk, false);
+    };
+    changed |= follow_pane(desk, id, native);
     let oc = &mut desk.features.opencode;
-    let switched_active = active.is_some() && oc.active != active;
-    changed |= oc.active != active || oc.front != front;
-    oc.active = active;
-    oc.front = front;
-    if switched_active && let Some(native) = oc.active.as_deref() {
-        oc.view.ends.reopen(native);
-    }
     // A fresh endpoint answer can replace a connection. Apply any write
     // receipts it has already supplied before dropping its inbox.
-    changed |= connect::drain(&mut desk.features.opencode, now);
-    changed |= desk.features.opencode.live.due_reads(now);
+    changed |= connect::drain(oc, now);
+    changed |= oc.live.due_reads(now);
     changed |= connect::ask(desk, client.as_ref(), now);
     changed |= connect::settle(desk, now);
     sync_media_fetcher(&mut desk.features.opencode);
     changed |= compose::sync(desk, tx);
     land_scroll_return(desk, clock, tx);
-    let oc = &mut desk.features.opencode;
-    changed |= oc.compose.recover_lost_receipts(&oc.live);
-    if let Some(wait) = oc.live.next(now) {
-        tx.wake_after(wait.max(LEAST_WAKE));
-    }
+    changed |= recover_and_schedule(&mut desk.features.opencode, now, tx);
     let view_changed = session_view::poll(desk, clock, tx);
     if view_changed {
         let oc = &mut desk.features.opencode;
@@ -374,7 +377,7 @@ fn header(desk: &Desk, id: &ResourceId, seen: Seen<'_>, status: &str, t: &Tokens
                 .grow(1.0)
                 .min_w(0.0),
         )
-        .children(open_terminal(desk, id, Size::SMALL, t))
+        .children(open_terminal(desk, id, t))
 }
 
 /// What sits under the timeline of a pane that writes: phux's own question
@@ -452,8 +455,10 @@ pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
         for overlay in compose::slash::layer(desk, p, cx) {
             crate::ui::kit_overlay(overlay);
         }
-        for overlay in session_view::pickers::view::layer(desk, p) {
-            crate::ui::kit_overlay(overlay);
+        if desk.phone.is_none() {
+            for overlay in session_view::pickers::view::layer(desk, p) {
+                crate::ui::kit_overlay(overlay);
+            }
         }
     }
 }

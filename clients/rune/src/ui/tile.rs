@@ -14,6 +14,66 @@ use crate::ui::tokens::Voice;
 #[path = "identity_marks.rs"]
 mod marks;
 
+/// The same two marks as the inventory, in a stable order in either mode.
+#[cfg(feature = "opencode-view")]
+pub(crate) fn pane_mode(native: bool, phone: bool, action: El, suffix: &str, t: &Tokens) -> El {
+    let selected = if native { "OpenCode" } else { "Terminal" };
+    let segment = |e: El, agent: bool| {
+        let mark = if agent {
+            &marks::OPENCODE
+        } else {
+            &icons::PROMPT
+        };
+        let active = native == agent;
+        let ink = if active {
+            t.roles.text.text
+        } else {
+            t.roles.text.dim
+        };
+        let control = e.center().radius(t.radius.md);
+        let control = if phone {
+            control.size(t.space.touch_min, t.space.touch_min).child(
+                rune::icon(mark, t.icon.size.lg.min(t.space.touch_min / 2.0))
+                    .color(ink.paint())
+                    .a11y_hidden(),
+            )
+        } else {
+            control.px(t.space.s2).py(t.space.s1).child(
+                text(if agent { "OpenCode" } else { "Terminal" })
+                    .font(t.ty.caption)
+                    .color(ink.paint())
+                    .a11y_hidden(),
+            )
+        };
+        if active {
+            super::lifted(control, t)
+        } else {
+            control
+        }
+    };
+    let current = segment(
+        el().key(format!("pane-mode-current{suffix}"))
+            .role("label")
+            .label(selected),
+        native,
+    );
+    let other = segment(action.role("button"), !native);
+    let halves = if native {
+        [other, current]
+    } else {
+        [current, other]
+    };
+    rune::row()
+        .key(format!("pane-mode{suffix}"))
+        .role("group")
+        .label("Pane view")
+        .items_center()
+        .radius(t.radius.lg)
+        .fill(t.roles.layer.ground.paint())
+        .border(t.space.hairline, t.roles.border.muted.paint())
+        .children(halves)
+}
+
 /// The declared tool slugs phux bundles a logo for, each with its logo.
 static LOGOS: [(&str, &Icon); 3] = [
     ("claude", &marks::CLAUDE),

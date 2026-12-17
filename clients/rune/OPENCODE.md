@@ -5,9 +5,11 @@ sidebar. To [start one](#starting-and-resuming-from-phux), choose **OpenCode**
 beside **Terminal**. Rune lists conversations reported by the connected
 phux server; it doesn't browse archived OpenCode sessions.
 
-**Terminal** returns to the original pane. When that pane
-has one conversation, tap **OpenCode** in the top bar to go back to it.
-When it has several, choose one in **Sessions**.
+Use the **Pane view** switch in the top bar. Terminal is on the left,
+OpenCode on the right. The highlighted side is the view you're using.
+Switching back leaves your draft in the conversation. On desktop, each
+side of a split keeps its own view when you move focus or resize it.
+When a terminal has several conversations, choose one in **Sessions**.
 When the view is authorized to write, **Send** and **Stop** go to OpenCode,
 not the terminal. On phone, Return adds a line, and **Done** lowers the
 keyboard without sending. Finish choosing marked text before sending.
@@ -40,7 +42,8 @@ just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 
 ### Opening a timeline
 
-Each conversation has its own row, even when several share a terminal.
+A single conversation and its terminal share a row. When several
+conversations share a terminal, each stays individually selectable.
 In the desktop session switcher, type a conversation title or `OpenCode`
 to resume work. Type `new opencode` to start a conversation instead.
 On phone, search for `OpenCode` plus part of the title to narrow the list,
@@ -199,9 +202,10 @@ that already types into the agent. A window without it, or a pane still
 looking or stopped, draws no composer and no dock and writes nothing; its
 caption says read-only.
 
-**Agent and model.** The composer's toolbar shows the agent and model the
-session runs with, as its server last said, and session-view's own
-pickers for them (`compose/pick.rs`). They list what that server offers
+**Agent and model.** Use the controls above the conversation on phone
+or in the composer toolbar on desktop. Choose the agent, model and, when
+available, effort for the next prompt. `/agent` and `/model` open the
+same pickers (`compose/pick.rs`). They list what that server offers
 for the session's directory: its providers, models, agents and
 configured model, read once per server and directory off the window's
 thread (`live/catalog.rs`). A read that comes back without models or

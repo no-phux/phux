@@ -193,9 +193,11 @@ impl<'a> Model<'a> {
             });
             self.sources.push(Source::Local(session));
             let rows = by_session.get(&session.id).map_or(&[][..], Vec::as_slice);
-            self.pane_counts.insert(session.id, rows.len());
             let tabs = desk.connection.tabs.by_session.get(&session.id);
-            for item in items(tabs.map_or(&[][..], Vec::as_slice), rows) {
+            let items = items(tabs.map_or(&[][..], Vec::as_slice), rows);
+            self.pane_counts
+                .insert(session.id, items.iter().map(|i| i.members().len()).sum());
+            for item in items {
                 self.leaves.push(Leaf {
                     session: index,
                     state: state(item.mark(&desk.activities)),

@@ -243,6 +243,12 @@ fn viewless_pane(desk: &Desk, id: &ResourceId, several: bool, content: El, t: &T
     } else {
         let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
         let lit = Lit::of(desk, several, focused);
+        let parent = desk.layout_owner(id);
+        let content = if parent == id {
+            content
+        } else {
+            measured_grid(el(), parent, terminal_padding(desk)).child(content)
+        };
         let content = headed(desk, id, several, focused, content, t);
         pane_card(desk, id, content, t.roles.layer.ground.paint(), lit, t)
     };
@@ -298,6 +304,18 @@ pub(super) fn bare_ground(desk: &Desk, t: &Tokens) -> Color {
         .map_or(fallback, |frame| grid::background(&frame))
 }
 
+fn measured_grid(host: El, id: &ResourceId, pad: f32) -> El {
+    let laid = id.clone();
+    host.w_full()
+        .h_full()
+        .on_layout(move |d: &mut Desk, [x, y, w, h]| {
+            d.laid_out(
+                laid.clone(),
+                [x + pad, y + pad, w - 2.0 * pad, h - 2.0 * pad],
+            );
+        })
+}
+
 fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
     let t = ink;
     // Under a switch's held picture, an id names the last host's terminal,
@@ -327,19 +345,9 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let frame = own
         .or_else(|| desk.held_frame(id).map(|f| (f, None)))
         .filter(|_| !desk.pane_wait_holds(id));
-    let laid = id.clone();
     let pad = terminal_padding(desk);
-    let host = super::questions::retirement_target(el(), super::questions::pane_focus(id))
-        .w_full()
-        .h_full()
-        .padding(pad)
-        .on_layout(move |d: &mut Desk, rect| {
-            let [x, y, w, h] = rect;
-            d.laid_out(
-                laid.clone(),
-                [x + pad, y + pad, w - 2.0 * pad, h - 2.0 * pad],
-            );
-        });
+    let host = super::questions::retirement_target(el(), super::questions::pane_focus(id));
+    let host = measured_grid(host, id, pad).padding(pad);
     let Some((frame, view)) = frame else {
         perf::ACQUIRE_REJECTED.incr();
         let ground = t.roles.layer.ground.paint();

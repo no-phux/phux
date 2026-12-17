@@ -259,26 +259,7 @@ fn command_updated_event_refreshes_catalog() {
 
 #[test]
 fn phone_slash_commands_open_popover_and_dispatch() {
-    let mut agents = vec![(agent(), "opencode", NATIVE)];
-    let replica = endpoint_server();
-    list_agents_on(&replica.client, &replica.terminal, &agents);
-    agents.clear();
-    let mut desk = replica.window().with_phone(true);
-    desk.settings_open = false;
-    replica.show(&mut desk);
-    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        crate::test_support::PHONE,
-        rune::Env::new(true, SCALE),
-    );
-    rt.on_key = Some(Desk::key);
-    settle(&mut rt);
-    rt.update(|d, _| d.show(&agent(), "work"));
-    settle(&mut rt);
-    let (writes, said) = rt.state.features.opencode.live.plug(&agent(), URL);
-    settle(&mut rt);
+    let (_replica, mut rt, writes, said) = super::phone::phone_timeline();
 
     said.send(info("build", "sonnet")).unwrap();
     settle(&mut rt);

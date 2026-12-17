@@ -65,6 +65,8 @@ mod tabs;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod texture;
 mod tile;
+#[cfg(feature = "opencode-view")]
+pub(crate) use tile::pane_mode;
 #[allow(clippy::disallowed_methods)] // owner path: the tokens' own raw values
 pub(crate) mod tokens;
 mod updates;

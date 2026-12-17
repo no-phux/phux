@@ -316,6 +316,7 @@ impl Desk {
             return None;
         }
         let under = |pane: &ResourceId| {
+            let pane = self.layout_owner(pane);
             let [x, y] = *self.connection.origins.get(pane)?;
             let [w, h] = *self.connection.areas.get(pane)?;
             contains([x, y, w, h], point)

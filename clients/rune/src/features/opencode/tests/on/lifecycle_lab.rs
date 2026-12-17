@@ -126,15 +126,7 @@ fn lab_off_clears_connection_scoped_compose_state_preserves_draft_and_works_on_n
 #[test]
 fn disconnected_retire_clears_stale_layout_and_phone_tree_and_respects_unrelated_wanted() {
     let lab = phux_config_core::labs::lab(OPENCODE_TIMELINE).expect("registered lab");
-    let replica = endpoint_server();
-    list_agent(&replica.client, &replica.terminal, "opencode");
-    let mut desk = replica.window().with_phone(true);
-    desk.settings_open = false;
-    replica.show(&mut desk);
-    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, PHONE, rune::Env::new(true, SCALE));
-    settle(&mut rt);
+    let (_replica, mut rt) = super::phone::phone_window(true);
 
     rt.update(|d, _| d.show(&agent(), "work"));
     settle(&mut rt);

@@ -60,6 +60,8 @@ pub enum Renaming {
 
 #[derive(Default, Debug)]
 pub struct Tabs {
+    /// Alternate views remembered alongside tab focus, never stored in arrangements.
+    pub(super) presentations: HashMap<ResourceId, (ResourceId, String)>,
     pub list: Vec<Tab>,
     /// Every session's tabs, by session id, for the sidebar's one list of
     /// work; the selected session's are `list`. A session whose arrangement
@@ -142,7 +144,7 @@ impl Desk {
         self.note_tab_strip(shown);
         self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
-        let shown = self.shown_resource().cloned();
+        let shown = self.shown_layout_owner().cloned();
         if let (Some(tab), Some(shown)) =
             (self.connection.tabs.list.iter().find(|t| t.active), shown)
         {
@@ -219,7 +221,7 @@ impl Desk {
         let target = remembered
             .filter(|id| tab.resources.contains(id))
             .or_else(|| tab.resources.first())
-            .cloned();
+            .map(|id| self.tab_presentation(id).clone());
         let session = self.selected_session_name();
         // The tab left keeps its zoom, and this one shows with its own
         // (`Desk::carry_zoom`).
@@ -231,22 +233,11 @@ impl Desk {
     /// The tab holding the pane on screen, as soon as a switch picks it,
     /// before the session's arrangement says so.
     pub(crate) fn shown_tab(&self) -> Option<[u8; 16]> {
-        let shown = self.shown_resource()?;
+        let shown = self.shown_layout_owner()?;
         let list = &self.connection.tabs.list;
         list.iter()
             .find(|t| t.resources.contains(shown))
             .map(|t| t.id)
-    }
-
-    /// The tab whose panes the stage draws: a split's new pane or a closed
-    /// one leaves it the same tab.
-    fn drawn_tab(&self) -> Option<[u8; 16]> {
-        let drawn = leaves(self.connection.layout.as_ref()?);
-        let list = &self.connection.tabs.list;
-        let tab = list
-            .iter()
-            .find(|t| t.resources.iter().any(|r| drawn.contains(r)));
-        tab.map(|t| t.id)
     }
 
     /// Land this poll's commit in its frame when the stage now draws
