@@ -68,40 +68,58 @@ pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Hold `$XDG_STATE_HOME` on `home` until drop. Share commands and the scan
-/// both read [`crate::telemetry::state_dir`], so two tests must not change it
-/// at once.
-#[cfg(test)]
-pub(crate) struct StateHome {
-    prev: Option<std::ffi::OsString>,
-    _lock: std::sync::MutexGuard<'static, ()>,
+/// Run the fixture in a fresh libtest process so workers inherit its state
+/// directory and unrelated tests never see it. Only the child runs `body`.
+pub(crate) fn with_private_state(test: impl Fn(), body: impl FnOnce()) {
+    let home = private_tempdir();
+    with_state_home(test, home.path(), body);
 }
 
-#[cfg(test)]
-pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
-    let lock = env_lock();
-    let prev = std::env::var_os("XDG_STATE_HOME");
-    // SAFETY: `env_lock`, not test isolation, makes this sound: plain `cargo
-    // test` runs these fixtures as threads of one process, and every lib test
-    // that changes the environment holds that lock. std serializes its own
-    // environment access, and the server reads this variable only through
-    // `std::env`. Callers install the guard before starting workers and drop
-    // it after they stop.
-    unsafe { std::env::set_var("XDG_STATE_HOME", home) };
-    StateHome { prev, _lock: lock }
+pub(crate) fn with_state_home(test: impl Fn(), home: &std::path::Path, body: impl FnOnce()) {
+    const CHILD: &str = "PHUX_TEST_PRIVATE_STATE";
+    let name = std::any::type_name_of_val(&test)
+        .split_once("::")
+        .expect("test function has a crate name")
+        .1;
+    if std::env::var(CHILD).as_deref() == Ok(name) {
+        body();
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, name)
+        .env("XDG_STATE_HOME", home)
+        .output()
+        .unwrap();
+    // A stale filter also exits successfully with zero tests.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{name}: {stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
-#[cfg(test)]
-impl Drop for StateHome {
-    fn drop(&mut self) {
-        // SAFETY: as in `hold_state_home`; this guard still holds the lock, and
-        // callers have stopped their workers before dropping it.
-        unsafe {
-            match self.prev.take() {
-                Some(value) => std::env::set_var("XDG_STATE_HOME", value),
-                None => std::env::remove_var("XDG_STATE_HOME"),
-            }
-        }
+#[test]
+fn state_home_is_private_to_the_fixture_process_and_its_workers() {
+    let original = std::env::var_os("XDG_STATE_HOME");
+    let home = private_tempdir();
+    with_state_home(
+        state_home_is_private_to_the_fixture_process_and_its_workers,
+        home.path(),
+        || {
+            std::thread::spawn(|| {
+                let dir = std::path::PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap());
+                std::fs::write(dir.join("worker.pid"), std::process::id().to_string()).unwrap();
+            })
+            .join()
+            .unwrap();
+        },
+    );
+    assert_eq!(std::env::var_os("XDG_STATE_HOME"), original);
+    if std::env::var_os("PHUX_TEST_PRIVATE_STATE").is_none() {
+        let worker = std::fs::read_to_string(home.path().join("worker.pid")).unwrap();
+        assert_ne!(worker, std::process::id().to_string());
     }
 }
 

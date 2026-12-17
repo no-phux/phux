@@ -386,15 +386,19 @@ fn a_scan_tick_reads_the_live_excludes() {
 
 #[test]
 fn a_scan_tick_does_not_journal_a_file_excluded_after_start() {
+    crate::test_support::with_private_state(
+        a_scan_tick_does_not_journal_a_file_excluded_after_start,
+        check_live_exclude,
+    );
+}
+
+fn check_live_exclude() {
     let _guard = scan_lock();
     let scratch = crate::test_support::share_test_scratch();
     let dir = scratch.path().to_path_buf();
     let root = dir.join("notes");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("secret"), b"one").unwrap();
-    let home = dir.join("xdg");
-    std::fs::create_dir_all(&home).unwrap();
-    let _held = crate::test_support::hold_state_home(&home);
     let config = dir.join("config.toml");
     let open = format!(
         "[share]\nenabled = true\n\n[[share.entries]]\nname = \"notes\"\npath = \"{}\"\n",
