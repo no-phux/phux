@@ -129,12 +129,7 @@ impl Desk {
     }
 
     pub(super) fn apply(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
-        // A background window shows nothing to anyone.
-        let on_screen = if self.focused {
-            self.on_screen()
-        } else {
-            Vec::new()
-        };
+        let on_screen = self.visible_panes();
         let marked = self.activities.apply(&event, &on_screen);
         let rang = self.ring_in_view(&event, &on_screen, tx);
         let inbox = self.inbox_event(client, &event);

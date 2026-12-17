@@ -87,6 +87,13 @@ impl Desk {
         }
     }
 
+    pub(in crate::desk) fn strip_tab_x(&self, grab: Grab) -> Option<f32> {
+        let Grab::Tab(id) = grab else { return None };
+        let tabs = &self.connection.tabs;
+        let index = self.tab_index(id)?;
+        tabs.strip.rects.get(index).map(|rect| rect[0])
+    }
+
     /// How wide the strip's tab at `index` last laid out, uncut by the
     /// strip's scroll.
     pub(crate) fn tab_width(&self, index: usize) -> Option<f32> {

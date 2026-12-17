@@ -89,7 +89,7 @@ pub struct Connection {
     pub reorder: reorder::Reorder,
     /// The server's keep-awake record; `None` while its mode is `off`.
     pub keep_awake: Option<super::keep_awake::Awake>,
-    /// The panes this attachment last reported showing (`phux.in-view/v1`).
+    /// Last exposed panes. Only local ones are reported (`phux.in-view/v1`).
     pub(super) in_view: HashSet<ResourceId>,
     /// This window holds the view size lock; claimed again on each attach.
     pub size_locked: bool,

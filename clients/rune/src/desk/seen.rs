@@ -9,6 +9,31 @@ use phux_protocol::wire::frame::{RESOURCE_IN_VIEW_KEY, Scope};
 use super::Desk;
 
 impl Desk {
+    /// A retained view behind a sheet or in a background window is not read.
+    fn panes_exposed(&self) -> bool {
+        self.focused && self.foreground().is_none()
+    }
+
+    pub(super) fn visible_panes(&self) -> Vec<ResourceId> {
+        if self.panes_exposed() {
+            self.on_screen()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(super) fn see_pane(&mut self, id: &ResourceId) {
+        if self.panes_exposed() {
+            self.activities.seen(id);
+        }
+    }
+
+    pub(super) fn see_visible_panes(&mut self) {
+        for id in self.visible_panes() {
+            self.activities.seen(&id);
+        }
+    }
+
     /// Report what came into and left view since the last report. A pane's
     /// own server keeps its marks, so a satellite's is not reported.
     pub(super) fn report_in_view(&mut self, client: &Client) {
@@ -18,20 +43,19 @@ impl Desk {
         let Some(topology) = &self.connection.topology else {
             return;
         };
-        let listed = |id: &ResourceId| id.is_local() && topology.pane(id).is_some();
-        // A sheet or a scene over the panes hides them, and a report reaches
-        // every device, so it claims no more than is in front of the person.
-        let shown: Vec<ResourceId> = if self.focused && self.foreground().is_none() {
-            self.on_screen().into_iter().filter(listed).collect()
-        } else {
-            Vec::new()
-        };
+        let listed = |id: &ResourceId| topology.pane(id).is_some();
+        let shown: Vec<_> = self.visible_panes().into_iter().filter(listed).collect();
         let told = &self.connection.in_view;
         let came = shown.iter().filter(|id| !told.contains(*id));
         // A closed pane left every view with it.
         let left = (told.iter()).filter(|id| !shown.contains(id) && listed(id));
+        // Dismissing a sheet need not cause a new layout. Clear locally on
+        // exposure too, including satellite panes, but never report those.
+        for id in came.clone() {
+            self.activities.seen(id);
+        }
         let reports = (came.map(|id| (id, "true"))).chain(left.map(|id| (id, "false")));
-        for (id, value) in reports {
+        for (id, value) in reports.filter(|(id, _)| id.is_local()) {
             let (scope, key) = (Scope::Resource(id.clone()), RESOURCE_IN_VIEW_KEY.to_owned());
             client.with_control(|control| control.set_metadata(scope, key, value.into()));
         }

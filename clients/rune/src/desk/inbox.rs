@@ -416,7 +416,7 @@ impl Desk {
         AlertInputs {
             marks: self.activities.revision(),
             listed: self.listed(),
-            on_screen: self.on_screen(),
+            on_screen: self.visible_panes(),
             focused: self.focused,
             open: self.inbox.open,
             enabled: self.settings.notifications,

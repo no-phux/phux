@@ -373,7 +373,7 @@ impl Desk {
         if !self.posts_alerts() || !note.alerts() || !self.settings.notifications {
             return false;
         }
-        !(self.focused && self.on_screen().contains(terminal))
+        !self.visible_panes().contains(terminal)
     }
 
     /// The front toast goes; the one behind it comes forward.

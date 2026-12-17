@@ -62,6 +62,7 @@ mod spatial;
 mod state_marks;
 mod status;
 mod tabs;
+pub(crate) use tabs::tab_hits;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod texture;
 mod tile;

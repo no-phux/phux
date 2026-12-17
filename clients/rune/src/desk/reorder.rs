@@ -46,6 +46,8 @@ pub enum Grab {
 #[derive(Debug)]
 struct Origin {
     point: [f32; 2],
+    /// Unclipped slot position at pickup, before any edge scrolling.
+    tab_x: Option<f32>,
     grab: Grab,
     /// A split may change while another client is editing its layout.
     members: Option<Vec<ResourceId>>,
@@ -207,6 +209,7 @@ impl Desk {
         if phase == Phase::Down {
             let members = self.row_tab(grab).map(|tab| tab.resources.clone());
             self.connection.reorder.origin = Some(Origin {
+                tab_x: self.strip_tab_x(grab),
                 point,
                 grab,
                 members,
@@ -214,13 +217,13 @@ impl Desk {
             return;
         }
         let over = self.drop_target(grab, point);
-        let reorder = &mut self.connection.reorder;
         if phase == Phase::Move {
-            reorder.held = over.map(|over| (grab, over));
-            let [x, y] = reorder.origin.as_ref().map_or(point, |start| start.point);
-            reorder.lift = Some((grab, [point[0] - x, point[1] - y]));
+            let moved = self.drag_distance(grab, point);
+            self.connection.reorder.held = over.map(|over| (grab, over));
+            self.connection.reorder.lift = Some((grab, moved));
             return;
         }
+        let reorder = &mut self.connection.reorder;
         if lifted {
             reorder.landed = Some((grab, self.clock));
         }
@@ -232,6 +235,19 @@ impl Desk {
         if let Some(target) = over.filter(|target| *target != grab) {
             self.finish_drop(grab, target);
         }
+    }
+
+    fn drag_distance(&self, grab: Grab, [x, y]: [f32; 2]) -> [f32; 2] {
+        let Some(start) = &self.connection.reorder.origin else {
+            return [0.0; 2];
+        };
+        // The lift is relative to the slot. A stationary pointer at the edge
+        // still moves relative to the tab as the viewport scrolls under it.
+        let scroll = start
+            .tab_x
+            .zip(self.strip_tab_x(grab))
+            .map_or(0.0, |(then, now)| then - now);
+        [x - start.point[0] + scroll, y - start.point[1]]
     }
 
     fn unchanged(&self, grab: Grab, start: &Origin) -> bool {

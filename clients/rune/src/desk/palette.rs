@@ -38,6 +38,10 @@ impl Desk {
         self.palette_query.focused = true;
     }
 
+    pub(crate) fn find_tab(&mut self) {
+        self.open_palette(Mode::Tabs);
+    }
+
     /// The palette listing every chord; picking one runs it.
     pub(super) fn show_shortcuts(&mut self) {
         self.open_palette(Mode::Shortcuts);
@@ -256,6 +260,7 @@ impl Desk {
                 palette::rank(self.effective_key_hints(palette::essential_items()), query)
             }
             Mode::Themes => palette::rank(palette::theme_items(), query),
+            Mode::Tabs => crate::ui::tab_hits(self, query),
             Mode::Sessions => self.session_hits(query),
             Mode::Popup => super::popup::item(query)
                 .into_iter()
@@ -386,6 +391,7 @@ impl Desk {
         self.link.uncertain_session = None;
         let id = self
             .session_pane(session.id)
+            .map(|pane| self.tab_presentation(&pane).clone())
             .or_else(|| self.default_document(session.id));
         let Some(id) = id else {
             if let Some(client) = self.connection.client.clone() {
@@ -420,9 +426,11 @@ impl Desk {
         let tab = (self.connection.tabs.by_session.get(&session))
             .and_then(|tabs| tabs.iter().find(|tab| tab.active))
             .and_then(|tab| self.tab_focus(tab));
+        // Prefetch needs the terminal slot. Only an actual selection restores
+        // the native view, after validating its parent and conversation ID.
         self.left_in(session)
-            .or(tab)
             .filter(|id| listed(id))
+            .or_else(|| tab.filter(|id| listed(id)))
             .cloned()
             .or_else(|| {
                 panes()

@@ -162,13 +162,8 @@ impl Desk {
         let mut tree = self.divider_shown(client, tree, context);
         self.project_views(&mut tree);
         let changed = self.connection.layout.as_ref() != Some(&tree);
-        // Everything on screen counts as seen, not only the keyboard's pane.
-        if self.focused {
-            for id in leaves(&tree) {
-                self.activities.seen(&id);
-            }
-        }
         self.connection.layout = Some(tree);
+        self.see_visible_panes();
         changed | self.sync_views(client)
     }
 
@@ -292,7 +287,7 @@ impl Desk {
         } else {
             false
         };
-        self.activities.seen(id);
+        self.see_pane(id);
         self.connection.shown = Some(super::Shown {
             resource: id.clone(),
             view,

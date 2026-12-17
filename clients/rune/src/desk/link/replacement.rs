@@ -132,6 +132,7 @@ impl Desk {
         if matches!(
             self.palette_mode,
             crate::palette::Mode::Paths
+                | crate::palette::Mode::Tabs
                 | crate::palette::Mode::Screens
                 | crate::palette::Mode::SplitHosts
         ) {

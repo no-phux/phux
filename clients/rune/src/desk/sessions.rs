@@ -432,9 +432,7 @@ impl Desk {
         // Back at the window: what's on screen has now been seen, and a
         // laptop's socket may have died while it was away.
         if focused {
-            for id in self.on_screen() {
-                self.activities.seen(&id);
-            }
+            self.see_visible_panes();
             self.hurry_link();
             self.recheck_pairing();
             // Back from System Settings, maybe having approved Open at login.

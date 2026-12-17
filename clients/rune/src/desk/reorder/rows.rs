@@ -25,6 +25,7 @@ impl Desk {
 
     pub(super) fn row_tab(&self, grab: Grab) -> Option<&Tab> {
         match grab {
+            Grab::Tab(id) => self.connection.tabs.list.iter().find(|tab| tab.id == id),
             Grab::Resource(id, owner) => self
                 .row_tabs(owner)?
                 .iter()

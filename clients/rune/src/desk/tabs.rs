@@ -213,15 +213,19 @@ impl Desk {
             )
     }
 
+    /// The strip and tab finder both return to the remembered split and
+    /// its current presentation, not necessarily the first terminal.
+    pub(crate) fn tab_destination(&self, tab: &Tab) -> Option<ResourceId> {
+        self.tab_focus(tab)
+            .or_else(|| tab.resources.first())
+            .map(|id| self.tab_presentation(id).clone())
+    }
+
     pub fn select_tab(&mut self, index: usize) {
         let Some(tab) = self.connection.tabs.list.get(index) else {
             return;
         };
-        let remembered = self.connection.tabs.focus.get(&tab.id);
-        let target = remembered
-            .filter(|id| tab.resources.contains(id))
-            .or_else(|| tab.resources.first())
-            .map(|id| self.tab_presentation(id).clone());
+        let target = self.tab_destination(tab);
         let session = self.selected_session_name();
         // The tab left keeps its zoom, and this one shows with its own
         // (`Desk::carry_zoom`).

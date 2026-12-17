@@ -265,7 +265,9 @@ impl Rows<'_> {
     fn status(&self, item: &Item, session: Option<&session::SessionState>) -> Status {
         let mark = match &item.target {
             Target::Session(_) => session?.attention()?,
-            Target::Terminal { id, .. } if item.kind != "tab" => self.desk.activities.mark(id),
+            Target::Tab { id, .. } | Target::Terminal { id, .. } if item.kind != "tab" => {
+                self.desk.activities.mark(id)
+            }
             _ => return None,
         };
         if !tells(mark) {
@@ -294,7 +296,7 @@ impl Rows<'_> {
     /// its session, the theme Escape keeps.
     fn current(&self, item: &Item) -> bool {
         match &item.target {
-            Target::Terminal { id, .. } if item.kind != "tab" => {
+            Target::Tab { id, .. } | Target::Terminal { id, .. } if item.kind != "tab" => {
                 self.current_terminal.as_ref() == Some(id)
             }
             Target::Session(name) => self.current_session.as_deref() == Some(name),
@@ -310,7 +312,7 @@ impl Rows<'_> {
         let size = self.mark_size();
         match &item.target {
             Target::Theme(id) => return swatch(*id, size, t),
-            Target::Terminal { id, .. } => return self.identity(item, id),
+            Target::Tab { id, .. } | Target::Terminal { id, .. } => return self.identity(item, id),
             _ => {}
         }
         if let Some(mark) = session.and_then(|s| self.session_mark(s)) {
@@ -366,7 +368,7 @@ fn grey(ink: phux_design::Rgba8) -> bool {
 pub(super) fn can_be_current(item: &Item) -> bool {
     match &item.target {
         Target::Terminal { .. } => item.kind != "tab",
-        Target::Session(_) | Target::Theme(_) => true,
+        Target::Tab { .. } | Target::Session(_) | Target::Theme(_) => true,
         _ => false,
     }
 }

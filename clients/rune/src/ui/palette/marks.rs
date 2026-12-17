@@ -61,7 +61,7 @@ pub(super) fn glyph(item: &Item) -> &'static Icon {
         Target::Feature(_) if item.kind == "create" => &icons::PLUS,
         Target::Feature(_) => &icons::PUZZLE,
         Target::Setting(_) => &icons::SETTINGS,
-        Target::Terminal { .. } | Target::Theme(_) => &icons::COMMAND,
+        Target::Tab { .. } | Target::Terminal { .. } | Target::Theme(_) => &icons::COMMAND,
     }
 }
 

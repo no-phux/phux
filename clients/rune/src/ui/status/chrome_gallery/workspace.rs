@@ -92,6 +92,18 @@ fn crowded_tabs_visual_review_frames() {
                 renderer.set_srgb_blend(true);
                 let name = format!("workspace-tabs-{theme}-{mode}-end-{}x{}-2x", size.0, size.1);
                 sidebar_focus::capture(gpu, &mut renderer, &mut rt, size, &name);
+                if mode == "normal" && size.0 == 1100 {
+                    rt.update(|d, _| {
+                        // The fixture's live terminal is the first destination.
+                        for (index, tab) in d.connection.tabs.list.iter_mut().enumerate() {
+                            tab.active = index == 0;
+                        }
+                        d.find_tab();
+                    });
+                    let name = format!("tab-finder-{theme}-1100x720-2x");
+                    sidebar_focus::capture(gpu, &mut renderer, &mut rt, size, &name);
+                    assert!(rt.find("palette-row-0").is_some());
+                }
             }
         }
     }

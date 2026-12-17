@@ -3,6 +3,21 @@
 use super::*;
 
 #[test]
+fn reopening_a_session_keeps_the_open_conversation_and_unsent_draft() {
+    use session_view::composer::ComposerHost as _;
+    let (_, mut rt, lanes) = writes::writing(true);
+    writes::press(&mut rt, "prompt");
+    writes::type_text(&mut rt, "keep this draft");
+    let _ = lanes.taken();
+    rt.update(|d, _| d.show_session("work"));
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    assert_eq!(rt.state.composer_edit().text, "keep this draft");
+    assert!(lanes.taken().is_empty());
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
 fn classic_tabs_and_zoom_leave_the_conversation_and_its_terminal_reachable() {
     use crate::keys::Shortcut;
     use crate::test_support::live;

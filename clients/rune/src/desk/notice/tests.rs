@@ -88,6 +88,8 @@ fn a_programs_osc_notification_posts_out_of_sight_but_not_in_front() {
     desk.focused = true;
     desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(pane.clone()));
     assert!(!desk.posts_note(&pane, &osc), "you're looking at it");
+    desk.settings_open = true;
+    assert!(desk.posts_note(&pane, &osc), "settings cover the pane");
 }
 
 #[test]

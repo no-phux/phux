@@ -82,10 +82,13 @@ session (or `--session NAME`). It never creates a session on its own.
 - **On the Mac.** Open With, services, Dock, menu bar, notification
   replies, AppleScript, privacy: [MAC.md](./MAC.md).
 - **Tabs.** The session's tabs, shared with the terminal UI.
-  ⌘T opens a pane in a new tab, ⌘1–⌘9 switch, clicking the shown tab
-  goes back, double-click renames, and a drag reorders them on the server.
+  ⌘T opens a pane in a new tab, ⌘1–⌘9 switch, double-click renames, and a
+  drag reorders tabs on the server. In a crowded strip, use the mouse wheel,
+  hold a dragged tab at either edge to scroll, or click the chevron beside
+  **+** to find a tab in this session by name or number.
   Prefer a plain terminal? Press ⌘K and choose **Classic tabs**. The sidebar
-  folds and the first tab and **+** stay at the top. Choose it again to
+  folds and the first tab and **+** stay at the top. Clicking the active tab
+  stays put in Classic tabs; otherwise it goes back. Choose Classic tabs again to
   restore the previous layout. Without Classic tabs the strip starts at two tabs.
 - **Zoom.** ⌘+ (or ⌘=) and ⌘− zoom the whole window, including OpenCode.
   ⌘0 returns to your chosen terminal and interface sizes.

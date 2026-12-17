@@ -88,6 +88,49 @@ fn native_views_keep_split_geometry_and_terminal_leases() {
 }
 
 #[test]
+fn session_return_checks_the_original_terminal_and_native_identity() {
+    for reused in [false, true] {
+        let mut rt = native_window();
+        go(&mut rt, |rt| rt.update(|d, _| d.show(&id(42), "phux")));
+        rt.update(|d, _| {
+            let topology = d.connection.topology.as_mut().unwrap();
+            let pane = topology
+                .panes
+                .iter_mut()
+                .find(|p| p.terminal_id == id(3))
+                .unwrap();
+            pane.session_id = 2;
+            pane.session_name = "website".into();
+            topology
+                .resources
+                .iter_mut()
+                .find(|r| r.id == id(3))
+                .unwrap()
+                .session_id = 2;
+            d.show(&id(3), "website");
+            assert_eq!(d.displayed_session(), Some(2));
+            if reused {
+                let topology = d.connection.topology.as_mut().unwrap();
+                let agent = topology
+                    .agent_sessions
+                    .iter_mut()
+                    .find(|a| a.id == id(42))
+                    .unwrap();
+                agent.parent = Some(id(1));
+                agent.native_id = Some("new-conversation".into());
+            }
+            assert_eq!(
+                d.session_pane(1),
+                Some(id(2)),
+                "prefetch the original terminal"
+            );
+            d.show_session("phux");
+        });
+        assert_eq!(shown(&rt), Some(id(if reused { 2 } else { 42 })));
+    }
+}
+
+#[test]
 fn explicit_native_leaf_is_not_projected_twice() {
     let mut rt = native_window();
     rt.update(|d, _| {

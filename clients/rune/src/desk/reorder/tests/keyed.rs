@@ -113,6 +113,24 @@ fn reordering_a_background_session_updates_only_its_rows_and_document() {
 }
 
 #[test]
+fn a_strip_drag_cannot_transfer_a_pane_added_after_pickup() {
+    let (client, mut desk) = connected();
+    let id = [9; 16];
+    push_tab(&mut desk, id, "split", vec![live(7)]);
+    let grab = Grab::Tab(id);
+    desk.drag_at(grab, Phase::Down, [250.0, 15.0], false);
+    desk.drag_at(grab, Phase::Move, [50.0, 160.0], false);
+    assert_eq!(
+        desk.connection.reorder.target(),
+        Some(Grab::Session(key(2)))
+    );
+    desk.connection.tabs.list[0].resources.push(live(8));
+    desk.drag_at(grab, Phase::Up, [50.0, 160.0], false);
+    assert!(outbound(&client).is_empty());
+    assert!(desk.connection.reorder.held.is_none());
+}
+
+#[test]
 fn editing_a_split_while_it_is_held_cancels_its_move() {
     let (client, mut desk) = connected();
     let tab = [9; 16];

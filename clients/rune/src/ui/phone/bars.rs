@@ -464,7 +464,7 @@ fn tab_pill(
     // Rename, a move and Close in VoiceOver's rotor, as the desktop strip
     // offers them.
     let count = desk.connection.tabs.list.len();
-    let pill = crate::ui::tabs::actions(pill, index, count, tab.locked);
+    let pill = crate::ui::tabs::actions(pill, index, count, tab);
     touchable(pill, p)
 }
 

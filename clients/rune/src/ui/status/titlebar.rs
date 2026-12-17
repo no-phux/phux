@@ -92,6 +92,22 @@ fn swapped(desk: &Desk, session: &str, caption: El) -> El {
     }
 }
 
+/// At high zoom the strip gets the full width below the window controls.
+fn stacked_tabs(desk: &Desk) -> bool {
+    desk.compact_toolbar()
+        && desk.tab_bar() == TabBar::Top
+        && (desk.classic_tabs() || desk.has_tab_strip())
+}
+
+fn band_height(desk: &Desk, t: &Tokens, chrome: ChromeInsets) -> f32 {
+    let height = t.space.titlebar_h.max(chrome.height);
+    if stacked_tabs(desk) {
+        height + t.space.titlebar_h
+    } else {
+        height
+    }
+}
+
 /// With "Show toolbar on hover", the top edge reveals the toolbar over
 /// the panes. It changes no terminal bounds.
 pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
@@ -106,7 +122,7 @@ pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Op
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h(if shown {
-                    t.space.titlebar_h.max(chrome.height)
+                    band_height(desk, t, chrome)
                 } else {
                     t.space.icon_gap
                 }),
@@ -291,10 +307,7 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
     let [left, right] = stage_gutters(desk, s);
     chrome.leading = caption_leading(desk, chrome.leading);
     chrome.height = s.titlebar_h.max(chrome.height);
-    // At high zoom the strip gets the full width below the window controls.
-    let stacked = desk.compact_toolbar()
-        && desk.tab_bar() == TabBar::Top
-        && (desk.classic_tabs() || desk.has_tab_strip());
+    let stacked = stacked_tabs(desk);
     let mut bar = WindowTitlebar::from_insets(chrome)
         .height(chrome.height)
         .leading_padding((left + PAD - chrome.leading).max(s.s2))
@@ -349,6 +362,7 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         row()
             .w_full()
             .h(s.titlebar_h)
+            .fill(fill)
             .px(s.s2)
             .items_center()
             .child(tab_lane(desk, t)),

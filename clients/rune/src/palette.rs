@@ -27,6 +27,12 @@ pub enum Target {
         Option<phux_protocol::ids::SatelliteHost>,
         phux_client_core::layout::SplitDir,
     ),
+    /// The tab ID and the destination drawn together. Moving a split to
+    /// another tab must invalidate the old finder row even if its pane lives.
+    Tab {
+        tab: [u8; 16],
+        id: ResourceId,
+    },
     Terminal {
         id: ResourceId,
         session: String,
@@ -78,6 +84,8 @@ pub enum Mode {
     Shortcuts,
     /// The keys worth learning first, then a row to the full list.
     Essentials,
+    /// One destination per tab in the displayed session, in strip order.
+    Tabs,
     /// Recent sessions, with conversations and creation actions while searching.
     Sessions,
     /// Themes, previewed as the highlight moves.
@@ -92,7 +100,19 @@ pub enum Mode {
     Popup,
 }
 
-/// The most rows the palette renders; the highlight stays within them.
+impl Mode {
+    /// The tab finder lists the strip itself, including its last tab. Other
+    /// searches bound the potentially much larger workspace result set.
+    pub(crate) fn rendered_rows(self, count: usize) -> usize {
+        if self == Self::Tabs {
+            count
+        } else {
+            count.min(ROWS)
+        }
+    }
+}
+
+/// The most rows a general search renders; the highlight stays within them.
 /// The shortcut list, every bound command, must fit.
 pub(crate) const ROWS: usize = 72;
 
@@ -390,6 +410,11 @@ fn score(query: &Query, text: &str) -> Option<(i32, Vec<usize>)> {
 /// How well `item` matches `query`: its title (lit), else, for less, its
 /// detail (the session, or an action's keys).
 fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>)> {
+    // Tab numbers are resolved exactly by the finder. Never fuzzy-match
+    // the common ‘Tab’ detail or generic terminal type on every row.
+    if matches!(item.target, Target::Tab { .. }) {
+        return score(query, &item.title);
+    }
     // Only explicit type words: a fuzzy "tm" must not match every terminal.
     let aliases: &[&str] = match &item.target {
         Target::Terminal { .. } => words

@@ -432,7 +432,7 @@ impl Desk {
         } else {
             false
         };
-        self.activities.seen(&target);
+        self.see_pane(&target);
         self.connection.shown = Some(Shown {
             resource: target,
             view,

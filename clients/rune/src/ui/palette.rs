@@ -417,7 +417,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     } else {
         hits.len()
     };
-    let hits = &hits[..hits.len().min(crate::palette::ROWS)];
+    let hits = &hits[..mode.rendered_rows(hits.len())];
     let headings = desk.palette_headings(hits);
     let bare = mode == Mode::Themes || !headings.is_empty();
     let (width, rows_h) = if mode == Mode::Paths {
@@ -535,6 +535,7 @@ fn at_cursor(desk: &Desk, panel: El, x: f32, y: f32, t: &Tokens) -> El {
 const fn try_hint(mode: Mode) -> &'static str {
     match mode {
         Mode::All => "Try a command, session or pane name.",
+        Mode::Tabs => "Try another tab name or number.",
         Mode::Sessions => "Type a new session name or search for a conversation.",
         Mode::Themes => "Try a theme name.",
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
