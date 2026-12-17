@@ -338,8 +338,8 @@ fn a_copied_store_cannot_activate_while_the_prior_lease_is_active() {
 
 #[test]
 fn one_writer_holds_the_lock_and_others_refuse_cleanly() {
-    if std::env::var_os("PHUX_COORDINATOR_CHILD_BUSY").is_some() {
-        let path = std::env::var("PHUX_COORDINATOR_PATH").expect("path");
+    if std::env::var_os("PHUX_TEST_COORD_CHILD_BUSY").is_some() {
+        let path = std::env::var("PHUX_TEST_COORD_PATH").expect("path");
         let result = Coordinator::try_open(std::path::Path::new(&path));
         match result {
             Err(Error::Busy) => return,
@@ -366,8 +366,8 @@ fn one_writer_holds_the_lock_and_others_refuse_cleanly() {
     let child = spawn_self(
         &name,
         &[
-            ("PHUX_COORDINATOR_CHILD_BUSY", "1"),
-            ("PHUX_COORDINATOR_PATH", &setup.path.display().to_string()),
+            ("PHUX_TEST_COORD_CHILD_BUSY", "1"),
+            ("PHUX_TEST_COORD_PATH", &setup.path.display().to_string()),
         ],
     );
     let output = child.wait_with_output().expect("wait");

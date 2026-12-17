@@ -39,10 +39,10 @@ fn run_child(mode: &str, path: &Path, witness_path: &Path) {
     let child = spawn_self(
         &current_test_name(),
         &[
-            ("PHUX_COORDINATOR_CRASH_CHILD", mode),
-            ("PHUX_COORDINATOR_CRASH_PATH", &path.display().to_string()),
+            ("PHUX_TEST_COORD_CRASH_CHILD", mode),
+            ("PHUX_TEST_COORD_CRASH_PATH", &path.display().to_string()),
             (
-                "PHUX_COORDINATOR_CRASH_WITNESS",
+                "PHUX_TEST_COORD_CRASH_WITNESS",
                 &witness_path.display().to_string(),
             ),
         ],
@@ -55,10 +55,10 @@ fn run_child(mode: &str, path: &Path, witness_path: &Path) {
 }
 
 fn child_entrypoint() -> Option<()> {
-    let mode = std::env::var("PHUX_COORDINATOR_CRASH_CHILD").ok()?;
-    let path = PathBuf::from(std::env::var("PHUX_COORDINATOR_CRASH_PATH").expect("path"));
+    let mode = std::env::var("PHUX_TEST_COORD_CRASH_CHILD").ok()?;
+    let path = PathBuf::from(std::env::var("PHUX_TEST_COORD_CRASH_PATH").expect("path"));
     let witness_path =
-        PathBuf::from(std::env::var("PHUX_COORDINATOR_CRASH_WITNESS").expect("witness path"));
+        PathBuf::from(std::env::var("PHUX_TEST_COORD_CRASH_WITNESS").expect("witness path"));
     let clock = Arc::new(ManualClock::new(START));
     let witness = FileWitness::open(&witness_path);
     let mut coordinator = Coordinator::open_with_clock(&path, clock).expect("child open");
