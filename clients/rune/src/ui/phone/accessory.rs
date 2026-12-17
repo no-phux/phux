@@ -320,7 +320,8 @@ fn pad_finger(phone: &Phone, p: &Look) -> El {
 
 /// The lesson's words, over the pad while its finger shows.
 fn pad_caption(phone: &Phone, p: &Look) -> El {
-    let w = p.round() + p.space.s16 * 2.0;
+    // The pad and a margin either side, for the words to centre over it.
+    let w = p.round() + p.space.s16 + p.space.s16;
     el().key("phone-pad-caption")
         .absolute((p.round() - w) / 2.0, -p.space.s10)
         .w(w)

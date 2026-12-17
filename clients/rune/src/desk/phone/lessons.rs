@@ -85,8 +85,8 @@ fn finger_at(elapsed: f64) -> Option<[f32; 2]> {
 
 impl Desk {
     /// A poll: start this launch's lessons when the bar first shows, and
-    /// move whatever is playing along.
-    /// True when the finger came or went, so the view mounts or drops it.
+    /// move whatever is playing along. True when the finger came or went,
+    /// so the view mounts or drops it.
     pub(super) fn lessons_tick(&mut self, tx: &mut Tx) -> bool {
         let now = tx.clock();
         let typing = self.phone_typing();
