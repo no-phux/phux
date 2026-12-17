@@ -1,7 +1,11 @@
 //! Answering a pane's ask: typed only into the question it names, and
 //! withdrawn once delivered or once the asker is gone.
 
-use super::{Command, ControlPlane, Pending, ResourceId};
+use phux_protocol::caps::ServerFeatureExt;
+use phux_protocol::native_agent::questions::{CurrentQuestion, CurrentQuestions, QuestionTarget};
+use phux_protocol::native_agent::{NativeRequest, NativeRequestPayload};
+
+use super::{AgentEvent, Command, CommandResult, CommandValue, ControlPlane, Pending, ResourceId};
 
 impl ControlPlane {
     /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
@@ -71,5 +75,71 @@ impl ControlPlane {
             },
             Pending::Call(None),
         );
+    }
+}
+
+impl ControlPlane {
+    /// A pane is asking but this connection never heard the question (it was
+    /// asked before the connection started, or during a gap): read the pane's
+    /// current question, the read `phux agent questions` makes. The reply
+    /// lands as the asked event would have. Nothing on a server without it.
+    pub(super) fn read_current_question(&mut self, terminal_id: &ResourceId) {
+        let supported = (self.server.as_ref())
+            .is_some_and(|server| server.has_ext(ServerFeatureExt::CurrentQuestions));
+        let in_flight = self.pending.values().any(
+            |pending| matches!(pending, Pending::CurrentQuestion(pane) if pane == terminal_id),
+        );
+        if !supported || in_flight {
+            return;
+        }
+        let Ok(request) = NativeRequestPayload::new(NativeRequest::CurrentQuestions {
+            target: QuestionTarget::Handle {
+                resource: terminal_id.clone(),
+            },
+        }) else {
+            return;
+        };
+        self.queue_command(
+            Command::NativeAgent { request },
+            Pending::CurrentQuestion(terminal_id.clone()),
+        );
+    }
+
+    /// The pane's current question, announced unless a live asked event
+    /// already did.
+    pub(super) fn resolve_current_question(
+        &mut self,
+        terminal_id: ResourceId,
+        result: CommandResult,
+    ) {
+        let CommandResult::OkWith(CommandValue::Json(json)) = result else {
+            return;
+        };
+        let asked = serde_json::from_str::<CurrentQuestions>(&json)
+            .ok()
+            .and_then(|current| {
+                current
+                    .questions
+                    .into_iter()
+                    .find_map(|question| match question {
+                        CurrentQuestion::PtyEvidence {
+                            id,
+                            question,
+                            suggestions,
+                            ..
+                        } => Some(AgentEvent::Asked {
+                            id,
+                            question,
+                            suggestions,
+                            elapsed_seconds: None,
+                        }),
+                        CurrentQuestion::Provider { .. } => None,
+                    })
+            });
+        if let Some(event) = asked
+            && !self.live_asks.contains_key(&terminal_id)
+        {
+            self.fold_agent_event(terminal_id, event);
+        }
     }
 }

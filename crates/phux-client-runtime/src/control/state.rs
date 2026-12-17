@@ -145,6 +145,7 @@ impl ControlPlane {
             | Pending::Checkout(_)
             | Pending::Call(_)
             | Pending::AgentSubscription(_)
+            | Pending::CurrentQuestion(_)
             | Pending::AgentRelease => {}
             Pending::Extension => {
                 self.push_event(Event::CommandResult {
