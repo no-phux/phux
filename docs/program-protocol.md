@@ -311,7 +311,7 @@ Each pane mints its own token, and a new one each time that pane starts. The
 token is carried across `phux upgrade` so a later report still verifies.
 
 phux stores a record when the MAC, the time, and the grammar pass. The record
-is trusted only when the reported owner is the foreground group leader,
+is trusted only when the reported PID matches the terminal's foreground PGID,
 its process start time is available, and it is a same-uid direct child of the
 pane's shell. Other records are stored as untrusted. A record is cleared
 only by `clear=1` or when its owning process exits. OSC 133 `A`, RIS, DECSTR,
