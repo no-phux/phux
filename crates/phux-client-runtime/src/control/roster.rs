@@ -341,6 +341,8 @@ impl ControlPlane {
                 let asked = value.is_some();
                 if !asked {
                     self.live_asks.remove(&terminal_id);
+                } else if !self.live_asks.contains_key(&terminal_id) {
+                    self.read_current_question(&terminal_id);
                 }
                 Event::AgentAskedState { terminal_id, asked }
             }

@@ -312,7 +312,9 @@ pub enum Event {
     /// terminal: no question is pending, so none may be shown or resurrected.
     /// `asked: true` says a question is pending without identifying it: the
     /// latest `AgentAsked` is its best description, and after a gap or a
-    /// reconnect that description may predate the pending question.
+    /// reconnect that description may predate the pending question. When this
+    /// connection heard none (asked before it connected), the runtime reads the
+    /// pane's current question and announces it as an `AgentAsked`.
     AgentAskedState {
         /// The terminal.
         terminal_id: ResourceId,

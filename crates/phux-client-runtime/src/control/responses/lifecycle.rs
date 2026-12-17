@@ -180,6 +180,9 @@ impl ControlPlane {
                 self.resolve_checkout(request_id, terminal_id, result);
             }
             Pending::Call(Some(answer)) => self.resolve_call(answer, result),
+            Pending::CurrentQuestion(terminal_id) => {
+                self.resolve_current_question(terminal_id, result);
+            }
             pending @ (Pending::PutFile(_) | Pending::Transcribe(_)) => {
                 self.resolve_extension_result(&pending, request_id, result);
             }

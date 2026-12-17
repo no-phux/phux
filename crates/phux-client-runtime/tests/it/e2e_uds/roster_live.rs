@@ -93,3 +93,74 @@ fn a_question_missed_before_connecting_is_recovered_from_the_asked_flag() {
         live.stop().await;
     });
 }
+
+/// `phux ask … && read x` asked before this client connected (a fresh launch,
+/// a newly added host): the asked event is gone, yet the question's text and
+/// choices still arrive, and answering it types into the waiting `read`.
+#[test]
+fn a_question_asked_before_connecting_arrives_with_its_text_and_takes_an_answer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDir::new()?;
+    let mut outcome = Ok(());
+    run_local(async { outcome = asked_before_connecting(&dir.path().join("got")).await });
+    outcome
+}
+
+async fn asked_before_connecting(got: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let script = format!(
+        "read x; printf %s \"$x\" > '{}'; {}",
+        got.display(),
+        phux_server_testkit::hangup_proof_script()
+    );
+    let live = SpawnedServer::builder()
+        .session("main")
+        .seed(phux_server_testkit::sh(&script))
+        .start();
+    let writer = attached(&live, options()).await;
+    let terminal = (writer.topology().ok_or("no topology")?.panes.first())
+        .ok_or("no pane")?
+        .terminal_id
+        .clone();
+    let _ = writer.with_control(|control| {
+        control.send_command(phux_protocol::wire::frame::Command::ReportAsked {
+            terminal_id: terminal.clone(),
+            id: "q1".into(),
+            question: "Deploy the branch to staging?".into(),
+            suggestions: vec!["Yes".into(), "No".into()],
+            elapsed_seconds: None,
+        })
+    });
+    asked_level(&writer, &terminal, true).await;
+    writer.close();
+
+    let reader = attached(&live, options()).await;
+    let asked = wait_for_event(&reader, "the question's text", |event| match event {
+        Event::AgentAsked {
+            terminal_id,
+            question_id,
+            text,
+            suggestions,
+            ..
+        } if terminal_id == &terminal => {
+            Some((question_id.clone(), text.clone(), suggestions.clone()))
+        }
+        _ => None,
+    })
+    .await;
+    let expected = (
+        "q1".to_owned(),
+        "Deploy the branch to staging?".to_owned(),
+        vec!["Yes".to_owned(), "No".to_owned()],
+    );
+    if asked != expected {
+        return Err(format!("asked {asked:?}, expected {expected:?}").into());
+    }
+    reader.with_control(|control| control.apply_answer(&terminal, "q1", "No"));
+    wait_until("the answer typed into read", || {
+        std::fs::read_to_string(got).is_ok_and(|text| text == "No")
+    })
+    .await;
+    reader.close();
+    live.stop().await;
+    Ok(())
+}
