@@ -10,18 +10,11 @@ use super::*;
 fn other_machines_append_as_switchable_segments() {
     use phux_core::host_list::HostKind;
     let f = fixture();
-    let origin = crate::attach::hosts::AttachOrigin::Remote("mini".to_owned());
-    let hosts = vec![
+    let roster = f.mini_roster(&[
         machine("local", "laptop", HostKind::Local, true, &["work"]),
         machine("mini", "mini", HostKind::Remote, true, &["here", "peer"]),
         machine("xps", "xps", HostKind::Remote, false, &[]),
-    ];
-    let peers = PeerInputs {
-        origin: Some(&origin),
-        remote_hosts: &hosts,
-        ..f.inputs()
-    };
-    let roster = session_roster(&peers, &[]);
+    ]);
     let rows: Vec<_> = roster
         .iter()
         .map(|r| {
