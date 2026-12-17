@@ -303,8 +303,8 @@ fn a_single_read_checks_each_signed_owner_separately() {
         [7, 8].map(|pid| framed(&with_mac(&format!("pid={pid}:time={NOW}:argv=bnZpbQ=="))));
     scan.observe(&reports.concat(), NOW, |owner| owner == 7);
     for expected in [true, false] {
-        let Update::Put(record) = rx.try_recv().unwrap() else {
-            panic!("expected put")
+        let Ok(Update::Put(record)) = rx.try_recv() else {
+            panic!("expected an update for each signed report")
         };
         assert_eq!(record.trusted, expected);
     }

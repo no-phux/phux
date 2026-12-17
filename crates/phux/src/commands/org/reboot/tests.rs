@@ -22,7 +22,9 @@ fn a_shell_does_not_preserve_its_foreground_job() {
     );
     assert!(coverage_issue(&state, Some(RebootAction::Program), Some(25)).is_some());
     assert!(coverage_issue(&state, Some(RebootAction::Program), None).is_some());
-    let mut fg = state.foreground.take().unwrap();
+    let Some(mut fg) = state.foreground.take() else {
+        panic!("missing fixture foreground")
+    };
     fg.pgid = 18;
     state.foreground = Some(fg.clone());
     assert!(
@@ -36,10 +38,10 @@ fn a_shell_does_not_preserve_its_foreground_job() {
 }
 
 #[test]
-fn no_optimistic_fallback_from_a_missing_or_refused_plan() {
+fn no_optimistic_fallback_from_a_missing_or_refused_plan() -> Result<(), &'static str> {
     let pane = ResourceRecord::new(
-        ResourceKey::new([1; 16]).unwrap(),
-        SessionKey::new([2; 16]).unwrap(),
+        ResourceKey::new([1; 16]).ok_or("invalid test resource key")?,
+        SessionKey::new([2; 16]).ok_or("invalid test session key")?,
         Revision::new(1),
     );
     assert!(relevant(&pane));
@@ -61,4 +63,5 @@ fn no_optimistic_fallback_from_a_missing_or_refused_plan() {
         assert!(policy_issue(&pane, false, Some(action)).is_some());
         assert_eq!(policy_issue(&pane, true, Some(action)), None);
     }
+    Ok(())
 }

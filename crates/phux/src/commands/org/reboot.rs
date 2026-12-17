@@ -53,17 +53,25 @@ struct Pane {
 }
 
 #[derive(serde::Serialize)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "independent observations in the CLI's flat JSON report, not state transitions"
-)]
+struct Startup {
+    supervised: bool,
+    policy_current: bool,
+    on_start: bool,
+}
+
+impl Startup {
+    const fn automatic(&self) -> bool {
+        self.supervised && self.policy_current && self.on_start
+    }
+}
+
+#[derive(serde::Serialize)]
 struct Report {
     schema_version: u8,
     ready: bool,
     sessions: usize,
-    supervised: bool,
-    policy_current: bool,
-    on_start: bool,
+    #[serde(flatten)]
+    startup: Startup,
     program_resume: bool,
     scrollback: u32,
     panes: Vec<Pane>,
@@ -101,16 +109,16 @@ async fn inspect(
             issue,
         });
     }
-    Report {
-        schema_version: 1,
-        ready: supervised
-            && plan.policy_current
-            && plan.on_start
-            && panes.iter().all(|p| p.issue.is_none()),
-        sessions: inventory.sessions.len(),
+    let startup = Startup {
         supervised,
         policy_current: plan.policy_current,
         on_start: plan.on_start,
+    };
+    Report {
+        schema_version: 1,
+        ready: startup.automatic() && panes.iter().all(|p| p.issue.is_none()),
+        sessions: inventory.sessions.len(),
+        startup,
         program_resume: plan.program_resume,
         scrollback: plan.scrollback,
         panes,
@@ -241,13 +249,13 @@ impl Report {
             self.sessions,
             self.panes.len()
         );
-        if !self.supervised {
+        if !self.startup.supervised {
             outln!("  ! Automatic server startup not verified: phux service status");
         }
-        if !self.policy_current {
+        if !self.startup.policy_current {
             outln!("  ! Saved restore policy changed or unreadable: run phux config check");
         }
-        if !self.on_start {
+        if !self.startup.on_start {
             outln!("  ! Automatic restore disabled: check [restore] on-start");
         }
         let protocol = if self.program_resume { "on" } else { "off" };

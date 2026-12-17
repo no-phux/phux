@@ -123,23 +123,9 @@ exec sleep 600
     server.sigkill();
 }
 
-#[test]
-#[ignore = "restarts a real PTY server twice; e2e lane, requires non-root"]
-fn program_resume_allowlisted_child_runs_once_then_returns_to_shell() {
-    assert_ne!(
-        rustix::process::geteuid().as_raw(),
-        0,
-        "program resume intentionally refuses to execute commands as root"
-    );
-    let root = tempfile::tempdir().expect("tempdir");
-    let dir = root.path().canonicalize().expect("canonical");
-    hermetic::prepare_dirs(&dir);
-    let cwd = dir.join("explicit-cwd");
-    std::fs::create_dir(&cwd).expect("cwd");
-    let helper = dir.join("resume-helper");
-    let marker = dir.join("resume-runs");
+fn install_reporter(dir: &Path, helper: &Path, marker: &Path) {
     std::fs::write(
-        &helper,
+        helper,
         format!(
             r#"#!/bin/sh
 set -eu
@@ -160,7 +146,7 @@ IFS= read -r unused
         ),
     )
     .expect("helper");
-    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::fs::set_permissions(helper, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     std::fs::write(
         dir.join("config/phux/config.toml"),
         format!(
@@ -171,6 +157,34 @@ IFS= read -r unused
         ),
     )
     .expect("config");
+}
+
+fn assert_shell_cwd(dir: &Path, label: &str, expected: &str) {
+    let output = dir.join(label);
+    let probe = format!("pwd -P > '{}'", output.display());
+    phux(dir, &["send-keys", "work", &probe, "Enter"]);
+    common::until(BUDGET, || {
+        (std::fs::read_to_string(&output).ok().as_deref() == Some(expected)).then_some(())
+    })
+    .expect("the restored shell accepts commands in the reported cwd");
+}
+
+#[test]
+#[ignore = "restarts a real PTY server twice; e2e lane, requires non-root"]
+fn program_resume_allowlisted_child_runs_once_then_returns_to_shell() {
+    assert_ne!(
+        rustix::process::geteuid().as_raw(),
+        0,
+        "program resume intentionally refuses to execute commands as root"
+    );
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().canonicalize().expect("canonical");
+    hermetic::prepare_dirs(&dir);
+    let cwd = dir.join("explicit-cwd");
+    std::fs::create_dir(&cwd).expect("cwd");
+    let helper = dir.join("resume-helper");
+    let marker = dir.join("resume-runs");
+    install_reporter(&dir, &helper, &marker);
 
     let mut server = start(&dir);
     phux(
@@ -237,14 +251,7 @@ IFS= read -r unused
         (std::fs::read_to_string(&marker).ok().as_deref() == Some(expected.as_str())).then_some(())
     })
     .expect("the resumed command ran once in its reported cwd");
-    let first_shell = dir.join("first-shell");
-    let probe = format!("pwd -P > '{}'", first_shell.display());
-    phux(&dir, &["send-keys", "work", &probe, "Enter"]);
-    common::until(BUDGET, || {
-        (std::fs::read_to_string(&first_shell).ok().as_deref() == Some(expected.as_str()))
-            .then_some(())
-    })
-    .expect("the resumed command exited into a usable shell in the same cwd");
+    assert_shell_cwd(&dir, "first-shell", &expected);
     std::fs::write(&config, manual).unwrap();
     server.sigkill();
     drop(server);
@@ -257,14 +264,7 @@ IFS= read -r unused
         "second cold restart must admit only the shell: {plan}"
     );
     phux(&dir, &["restore", "--json"]);
-    let second_shell = dir.join("second-shell");
-    let probe = format!("pwd -P > '{}'", second_shell.display());
-    phux(&dir, &["send-keys", "work", &probe, "Enter"]);
-    common::until(BUDGET, || {
-        (std::fs::read_to_string(&second_shell).ok().as_deref() == Some(expected.as_str()))
-            .then_some(())
-    })
-    .expect("the second cold restart restored a usable shell");
+    assert_shell_cwd(&dir, "second-shell", &expected);
     assert_eq!(
         std::fs::read_to_string(&marker).expect("resume marker"),
         expected,
