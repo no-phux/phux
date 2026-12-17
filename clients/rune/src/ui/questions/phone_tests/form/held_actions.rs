@@ -22,8 +22,7 @@ const ACTIONS: [(&str, &str); 7] = [
 
 fn write_field(rt: &mut Runtime<Desk>, id: &str) {
     let part = Widget::Field(id);
-    let key = key(rt, part);
-    show(rt, part, true);
+    let key = show(rt, part, true);
     assert!(rt.accessibility_action(&key, rune::accesskit::Action::Focus, None));
     settle_animations(rt);
     rt.ime(rune::Ime::Commit(NOTE.into()));
@@ -132,15 +131,14 @@ fn held_touch(view: View, kind: &str, action: &str, reason: Held, keyboard: bool
     } else {
         Widget::Action(action)
     };
-    let key = key(&rt, widget);
     let context = format!("{} {kind} {action} {reason:?}", view.name);
-    show(&mut rt, widget, true);
+    let key = show(&mut rt, widget, true);
     let before = crate::ui::element(&rt, &key);
     let draft = draft_state(&rt);
     let pending = rt.state.inbox.questions.pending.clone();
     let status = rt.state.inbox.questions.status.clone();
     let error = rt.state.inbox.questions.error.clone();
-    press(&mut rt, &key, TouchPhase::Ended);
+    press_visible(&mut rt, &key, TouchPhase::Ended);
     // Check wire/state invariants before the error equality that is known red
     // on the old product. No callback is invoked directly.
     assert_no_input(&client);
@@ -210,9 +208,7 @@ fn desktop() -> (Arc<Client>, Runtime<Desk>) {
 fn held_desktop_action(action: &str, reason: Held) {
     let (client, mut rt) = desktop();
     hold(&mut rt, reason);
-    let widget = Widget::Action(action);
-    let key = key(&rt, widget);
-    show(&mut rt, widget, false);
+    let key = show(&mut rt, Widget::Action(action), false);
     let _ = client.take_outbound();
     let draft = draft_state(&rt);
     let pending = rt.state.inbox.questions.pending.clone();
@@ -349,10 +345,9 @@ fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
         });
         settle_animations(&mut rt);
         publish(&client, &rt);
-        let widget = Widget::Action(action);
-        show(&mut rt, widget, false);
+        let key = show(&mut rt, Widget::Action(action), false);
         let _ = client.take_outbound();
-        let (x, y) = rt.find(&key(&rt, widget)).unwrap();
+        let (x, y) = rt.find(&key).unwrap();
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);
         rt.frame(1.0 / 60.0);
