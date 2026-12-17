@@ -35,6 +35,32 @@ pub(super) struct Placing {
 
 const PLACEMENT_WAIT: Duration = Duration::from_secs(3);
 
+fn tab_placement(
+    organization: &phux_client_runtime::control::OrganizationReplica,
+    tab: &crate::desk::Tab,
+) -> ArrangementDoc {
+    let mut fallback = ArrangementDoc::default();
+    let source_group =
+        tab.resources
+            .first()
+            .and_then(|live| organization.resource_by_live(live))
+            .and_then(|record| organization.arrangement_document(&record.session))
+            .and_then(|(_, _, doc, _)| doc.groups.into_iter().find(|group| group.id == tab.id))
+            .filter(|group| {
+                group.state.tree.as_ref().is_some_and(|tree| {
+                    leaves(tree).iter().all(|live| tab.resources.contains(live))
+                })
+            });
+    if let Some(group) = source_group {
+        fallback.groups.push(group);
+    } else {
+        for live in &tab.resources {
+            fallback.add_group(fallback.default_group_name(), live.clone());
+        }
+    }
+    fallback
+}
+
 impl Desk {
     /// The client, once it is attached and can carry an organization write.
     pub(in crate::desk) fn attached_client(&self) -> Option<&Arc<Client>> {
@@ -87,10 +113,26 @@ impl Desk {
     }
 
     pub(in crate::desk) fn move_sidebar_tab(&mut self, id: [u8; 16], to: SessionKey) {
-        let Some(client) = self.attached_client().cloned() else {
+        let Some(tab) = self
+            .connection
+            .tabs
+            .list
+            .iter()
+            .find(|tab| tab.id == id)
+            .cloned()
+        else {
             return;
         };
-        let Some(tab) = self.connection.tabs.list.iter().find(|tab| tab.id == id) else {
+        self.transfer_tab(&tab, None, to);
+    }
+
+    pub(super) fn transfer_tab(
+        &mut self,
+        tab: &crate::desk::Tab,
+        source: Option<SessionKey>,
+        to: SessionKey,
+    ) {
+        let Some(client) = self.attached_client().cloned() else {
             return;
         };
         let organization = client.organization();
@@ -102,6 +144,9 @@ impl Desk {
             .map(|live| {
                 live.local_id()?;
                 let resource = organization.resource_by_live(live)?;
+                if source.is_some_and(|key| resource.session != key) {
+                    return None;
+                }
                 (resource.session != to).then_some(resource.key)
             })
             .collect::<Option<Vec<_>>>();
@@ -114,26 +159,7 @@ impl Desk {
             .as_ref()
             .filter(|s| tab.resources.contains(&s.resource) && self.follows(&s.resource))
             .map(|s| (s.resource.clone(), to));
-        let mut fallback = ArrangementDoc::default();
-        let source_group = tab
-            .resources
-            .first()
-            .and_then(|live| organization.resource_by_live(live))
-            .and_then(|record| organization.arrangement_document(&record.session))
-            .and_then(|(_, _, doc, _)| doc.groups.into_iter().find(|group| group.id == id))
-            .filter(|group| {
-                group.state.tree.as_ref().is_some_and(|tree| {
-                    leaves(tree).iter().all(|live| tab.resources.contains(live))
-                })
-            });
-        if let Some(group) = source_group {
-            fallback.groups.push(group);
-        } else {
-            for live in &tab.resources {
-                fallback.add_group(fallback.default_group_name(), live.clone());
-            }
-        }
-        let fallback = Arc::new(fallback);
+        let fallback = Arc::new(tab_placement(&organization, tab));
         match client.with_control(|control| control.move_resources(&resources, to)) {
             Ok(operations) => {
                 let last = operations.last().copied();

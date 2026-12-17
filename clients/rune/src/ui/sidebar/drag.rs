@@ -26,6 +26,20 @@ pub(super) fn region(handle: El) -> El {
     })
 }
 
+/// Drag the title of a split as a unit, even with the tab strip hidden.
+pub(super) fn row(row: El, pane: &super::row::Row<'_>) -> El {
+    match pane.grab() {
+        Some(grab @ Grab::Split(_, key)) => resource_target(
+            row.help("Open · drag the whole tab to reorder or move it to another session")
+                .on_drag(move |d: &mut Desk, event, tx| dragging(d, grab, event, tx)),
+            pane.id,
+            key,
+        ),
+        Some(Grab::Resource(_, key)) => resource(row, pane.id, key),
+        _ => row,
+    }
+}
+
 /// A local resource row drags its resource, not the session it belongs to.
 pub(super) fn resource(handle: El, id: &ResourceId, session: SessionKey) -> El {
     let Some(id) = id.local_id() else {
@@ -34,14 +48,14 @@ pub(super) fn resource(handle: El, id: &ResourceId, session: SessionKey) -> El {
     let grab = Grab::Resource(id, session);
     resource_target(
         handle
-            .help("Open · drag to another session, or onto a pane as a tab")
+            .help("Open · drag to reorder, move to another session, or join a pane")
             .on_drag(move |d: &mut Desk, drag, tx| dragging(d, grab, drag, tx)),
         &ResourceId::local(id),
         session,
     )
 }
 
-/// Split rows accept session drops without pretending to drag their lead alone.
+/// A split and a single row both publish their lead as a drop target.
 pub(super) fn resource_target(handle: El, id: &ResourceId, session: SessionKey) -> El {
     let Some(id) = id.local_id() else {
         return handle;

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId;
-use rune::{El, el, row, text};
+use rune::{El, Key, el, row, text};
 
 use super::super::super::item::Item;
 use super::super::super::state_marks::face;
@@ -11,6 +11,40 @@ use super::super::super::{Paint, Tokens, element_keys};
 use super::super::return_from_sidebar;
 use crate::activity::Mark;
 use crate::desk::Desk;
+
+/// Left and Right step through a split's members; either is consumed
+/// rather than sent to a terminal behind the list.
+pub(super) fn member_keys(row: El, pane: &super::Row<'_>) -> El {
+    let members: Vec<_> = (pane.members.iter())
+        .map(|m| (m.id.clone(), m.selected))
+        .collect();
+    let session = pane.session.to_owned();
+    row.on_key(move |d: &mut Desk, event, _| {
+        let next = match event.key {
+            Key::Left => false,
+            Key::Right => true,
+            _ => return false,
+        };
+        if let Some(id) = step(&members, next) {
+            d.show(&id.clone(), &session);
+        }
+        true
+    })
+}
+
+/// The member after (`next`) or before the shown one, round the split.
+fn step(members: &[(ResourceId, bool)], next: bool) -> Option<&ResourceId> {
+    if members.is_empty() {
+        return None;
+    }
+    let at = members.iter().position(|(_, shown)| *shown).unwrap_or(0);
+    let index = if next {
+        (at + 1) % members.len()
+    } else {
+        (at + members.len() - 1) % members.len()
+    };
+    Some(&members[index].0)
+}
 
 #[derive(Hash)]
 pub(in crate::ui::sidebar) struct Member {

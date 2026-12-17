@@ -122,6 +122,32 @@ fn searching_during_launch_keeps_the_filter_and_keyboard() {
 }
 
 #[test]
+fn recovery_during_launch_does_not_give_the_new_agent_the_keyboard() {
+    let (replica, mut rt) = settled_desktop("/work/opencode");
+    let request = start_new(&mut rt, "/work/opencode", true);
+    let choice = rt.state.view_choice();
+    answer_launch(&mut rt, request);
+    let other = ResourceId::local(74);
+    let prior = (other.clone(), "opencode", "ses_prior");
+    graph(&replica, "/work/opencode", std::slice::from_ref(&prior));
+    settle(&mut rt);
+    rt.update(|d, _| {
+        d.connection.shown = Some(crate::desk::Shown {
+            resource: other.clone(),
+            view: None,
+        });
+    });
+    graph(&replica, "/work/opencode", &[prior, arrived_agent()]);
+    settle(&mut rt);
+    assert_eq!(rt.state.view_choice(), choice);
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode started. Open it from Sessions.")
+    );
+    assert_eq!(rt.state.shown_resource(), Some(&other));
+}
+
+#[test]
 fn navigating_midflight_reports_started_without_stealing_the_view() {
     let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);

@@ -271,17 +271,9 @@ impl Painter<'_, '_> {
         };
         row.level = depth;
         let owner = row.key;
-        let grab = (row.id.local_id())
-            .zip(owner)
-            .map(|(id, key)| Grab::Resource(id, key));
+        let grab = row.grab();
         let carried = desk.carried(row.id);
-        let body = if let Unit::Local(item) = &self.model.units[index]
-            && let Some(child) = item.companion
-        {
-            row::paired(desk, row, child, merged, t)
-        } else {
-            row::draw(&row, merged, t)
-        };
+        let body = row::draw(&row, merged, t);
         self.slot(body, grab, owner, carried)
     }
 
@@ -297,7 +289,7 @@ impl Painter<'_, '_> {
             .key(key.unwrap_or_default())
             .w_full()
             .pb(t.list.gap)
-            .radius(t.radius.sm)
+            .radius(t.radius.md)
             .fold_glide(motion::fold(t))
             // What changes along a row in place (a state's word for its
             // place, a folded session's dot) moves and fades in rather

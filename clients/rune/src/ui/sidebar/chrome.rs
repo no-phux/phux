@@ -160,12 +160,7 @@ fn foot(
 ) -> El {
     // Nothing can be made until the link is up: dimmed, saying why.
     let up = desk.can_create();
-    let title = if action == Shortcut::NewSession {
-        "Terminal"
-    } else {
-        label
-    };
-    let button = plus(title, key, up, press, t).label(format!("New {label}"));
+    let button = plus(label, key, up, press, t).label(format!("New {label}"));
     if !up {
         return button.help("Connecting…");
     }

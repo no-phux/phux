@@ -39,7 +39,7 @@ pub struct Addressable {
 }
 
 /// What an `AgentSession` resource declares about itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Agent {
     /// The terminal that owns this view, distinct from terminal ancestry.
     pub(crate) guardian: Option<ResourceId>,

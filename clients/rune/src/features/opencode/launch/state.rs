@@ -39,6 +39,8 @@ pub(super) struct Fence {
     pub(super) machine: (u64, Option<String>),
     /// The person's choice when they asked: auto-open only if they stayed.
     pub(super) choice: (u64, u64),
+    /// Recovery can replace the pane without an explicit navigation action.
+    pub(super) origin: Option<phux_protocol::ids::ResourceId>,
 }
 
 #[derive(Debug)]
@@ -75,6 +77,7 @@ impl Fence {
             server: desk.live_server_identity(),
             machine: (desk.machine_generation(), desk.machines.current.clone()),
             choice: desk.view_choice(),
+            origin: desk.shown_resource().cloned(),
         }
     }
 

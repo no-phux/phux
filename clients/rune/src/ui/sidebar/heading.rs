@@ -1,8 +1,7 @@
 //! The sidebar's one section heading: a machine's, a project's, a state or
 //! kind group's and a session's, each a level in one table of type, ink
-//! and spacing, with one disclosure. A heading's fold is a trailing
-//! chevron after its counts: shown while folded, under the pointer while
-//! open, saying what it shows or hides.
+//! and spacing. Sessions keep their own leading fold control; other
+//! groups disclose at the trailing edge.
 
 use rune::{El, TextStyle, el, row, text};
 
@@ -31,7 +30,7 @@ impl Level {
     const fn top(self, t: &Tokens) -> f32 {
         match self {
             Self::Host | Self::Project | Self::Group => t.space.s3,
-            Self::Session => t.space.s1,
+            Self::Session => t.space.s2,
         }
     }
 
@@ -47,8 +46,7 @@ impl Level {
         match self {
             Self::Host => t.ty.label,
             Self::Project => t.ty.label.semibold(),
-            Self::Group => t.ty.caption.semibold(),
-            Self::Session => t.ty.caption.medium(),
+            Self::Group | Self::Session => t.ty.caption.semibold(),
         }
     }
 
@@ -84,7 +82,7 @@ impl Level {
             .pl(s.s1)
             .pr(s.s2)
             .gap(self.gap(t))
-            .radius(t.radius.sm)
+            .radius(t.radius.md)
             .items_center()
             .hover_group()
     }

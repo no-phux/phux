@@ -34,11 +34,11 @@ window controls.
 
 ## Folding
 
-Any group folds: press a host, project, state or kind heading; a session
-folds from its chevron, or Left and Right on its header. Every heading's
-chevron sits after its counts: shown while folded, under the pointer while
-open. A folded group keeps its counts. The group holding what you are looking at and the host
-you are on start open; a group you fold or open stays that way, per view.
+Any group folds: press a host, project, state or kind heading. A session
+keeps its chevron on the left, open or closed. Click it or use Left and
+Right on the session name. A folded group keeps its counts. The current
+host and the group containing the selected pane start open. Rune remembers
+which groups you fold or open in each view.
 
 ## States and attention
 
@@ -56,11 +56,13 @@ folded or not.
 
 ## Sessions and moving work
 
-Every session is the same shape: a quiet label over its rows, however many
-it has, its left edge on the rows' tiles. At rest the label is all it
-shows ("empty" when it has no rows); hovering it offers a new terminal and
-the fold. A row is one line: an app tile in the program's colour (a
-shell's terminal, an agent's brand, another tool's initial), its name, and
+Session names line up with the titles underneath. The count is panes, not
+tabs. **+** adds a pane to that session; **+ Session** in the footer makes
+a separate session. Turn off **Always show session actions** in Appearance
+to reveal **+** and **×** only on hover.
+
+A row is one line: an app tile in the program's colour (a shell's terminal,
+an agent's brand, another tool's initial), its name, and
 where it is in dim ink, which gives way first. State rides on the tile's
 badge, and what needs you also takes the detail's place in its tone. A
 view that nests by project (**Projects**, or your own) draws a project
@@ -69,13 +71,21 @@ the one filled row; when its session is folded, the session label takes
 the fill instead. An open session's rows show their own state, so only a
 folded session keeps a dot for what waits inside. `merge-single = true` draws a one-row session as that row,
 its name beside it; the name is still its select, rename and reorder handle.
-Every local session keeps a **×** close action on hover. Closing asks before
+Every local session has a **×** close action. Closing asks before
 ending the named session and its running work. Click a header to open it,
 double-click its name to rename it, or drag it to reorder. Right-click a
 local session for its menu, as the phone's held menu offers: **New Tab in
 Session**, **Rename Session…**, **Move Up** and **Move Down** (the same order
 a drag writes), and **Close Session**. It acts on that session without
 selecting it.
+
+When a terminal has one paired OpenCode conversation, the terminal keeps
+its name. Click the conversation title beside it to open OpenCode, or the
+terminal name to go back. Discovering a conversation does not open it.
+
+Drag a tab row onto a sibling tab to reorder it inside the session. Drag
+a split by its title to move the whole tab; click the individual pane names
+to focus them. These gestures work with the top tab strip hidden.
 
 Drag a terminal or document row onto another session's header or rows to
 move it there; an empty session accepts drops too. Dragging a tab onto a

@@ -2,8 +2,10 @@
 
 Tap a conversation by name in **Sessions** on phone or in the desktop
 sidebar. To [start one](#starting-and-resuming-from-phux), choose **OpenCode**
-beside **Terminal**. Rune lists conversations reported by the connected
-phux server; it doesn't browse archived OpenCode sessions.
+beside **Session** on desktop or **Terminal** on phone. Rune lists
+conversations reported by the connected phux server; it doesn't browse
+archived OpenCode sessions. If the pane changes while a launch is pending,
+the new conversation stays in the list instead of taking focus.
 
 Use the **Pane view** switch in the top bar. Terminal is on the left,
 OpenCode on the right. The highlighted side is the view you're using.

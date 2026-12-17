@@ -96,7 +96,7 @@ session (or `--session NAME`). It never creates a session on its own.
   action by fuzzy search ([keys, menus and sequences](./KEYBOARD.md)).
   **Keyboard Shortcuts: Essentials** lists the keys
   worth learning first, each row runnable, with every chord one row further;
-  the first time a window connects, a tip offers it. Hovering **+ Terminal**
+  the first time a window connects, a tip offers it. Hovering **+ Pane**
   or **+ Session** at the foot of the sidebar shows their keys in a tooltip,
   without shifting either button.
 - **Changes.** **Show Changes** in the palette opens what Git says changed

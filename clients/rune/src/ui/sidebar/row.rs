@@ -2,7 +2,7 @@
 
 use phux_client_runtime::outline::Density;
 use phux_protocol::ids::{ResourceId, SessionKey};
-use rune::{Color, El, Key, el, memo, row, text};
+use rune::{Color, El, el, memo, row, text};
 
 use super::super::item::Item;
 use super::super::state_marks::face;
@@ -12,7 +12,7 @@ use super::{Header, drag, return_from_sidebar};
 
 mod member;
 mod paired;
-pub(super) use paired::paired;
+use paired::Conversation;
 mod place;
 mod status;
 use crate::activity::Mark;
@@ -20,7 +20,7 @@ use crate::addressable::Identity;
 use crate::desk::Desk;
 use crate::ui::tokens::Voice;
 pub(super) use member::Member;
-use member::member;
+use member::{member, member_keys};
 pub(super) use status::Arrival;
 pub(super) use status::selection_group;
 use status::{chrome, room};
@@ -80,6 +80,9 @@ pub(super) struct Row<'a> {
     pub(super) mark: Mark,
     /// How many panes the tab splits into.
     pub(super) panes: usize,
+    /// The whole tab to lift from a split title. Members keep their own clicks.
+    pub(super) split: Option<[u8; 16]>,
+    pub(super) conversation: Option<Conversation<'a>>,
     pub(super) selected: bool,
     /// The selection pill's group: it fades rather than slides into
     /// another session ([`Desk::selection_parity`]).
@@ -118,11 +121,16 @@ impl<'a> Row<'a> {
             let detail = lead.cwd().map(phux_client_core::pane_label::home_path);
             place(desk, detail.unwrap_or(presentation.detail), owner.name)
         };
-        let selected = desk.selection_target().is_some_and(|id| item.holds(id));
+        let conversation = item
+            .companion
+            .and_then(|child| Conversation::new(desk, child));
+        let selected = desk.selection_target().is_some_and(|id| item.holds(id))
+            && !conversation.as_ref().is_some_and(|c| c.selected);
         let failed = item.members().iter().any(|m| desk.switch_failed_for(&m.id));
         Self {
             id,
             target: press_target(desk, item, id),
+            conversation,
             session: &lead.session,
             name: item.name(desk),
             place,
@@ -133,6 +141,10 @@ impl<'a> Row<'a> {
             identity: presentation.identity,
             mark: item.mark(activities),
             panes: item.members().len(),
+            split: item
+                .as_tab()
+                .filter(|tab| tab.resources.len() > 1)
+                .map(|tab| tab.id),
             selected,
             group: selection_group(desk),
             arrival: Arrival::of(
@@ -166,6 +178,8 @@ impl<'a> Row<'a> {
             identity: presentation.identity,
             mark: desk.activities.mark(id),
             panes: 1,
+            split: None,
+            conversation: None,
             selected: desk.selection_target() == Some(id),
             group: selection_group(desk),
             arrival: Arrival::Here,
@@ -433,7 +447,10 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     );
     let one_line = session.is_none() && pane.members.is_empty();
     let row = row
-        .inline(one_line.then(|| pane.inline(t)))
+        .inline(pane.conversation.as_ref().map_or_else(
+            || one_line.then(|| pane.inline(t)),
+            |view| Some(view.action(pane, session.is_some(), t)),
+        ))
         .title_key("sidebar-resource-title")
         .leading(pane.lead(sidebar, t))
         .selected(pane.selected)
@@ -442,8 +459,10 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
         .description(spoken_detail(pane, &said))
         .help(tip);
-    let row = pressed(row, pane).build(t).level(pane.level);
-    dragged(member_keys(row, pane), pane)
+    let row = pressed(row, pane)
+        .with_radius(t.radius.md, t)
+        .level(pane.level);
+    drag::row(member_keys(row, pane), pane)
 }
 
 /// What a screen reader hears after a row's name: its session, then what
@@ -469,47 +488,17 @@ fn pressed(row: ListRow, pane: &Row<'_>) -> ListRow {
     })
 }
 
-/// Left and Right step through a split's members; either is consumed
-/// rather than sent to a terminal behind the list.
-fn member_keys(row: El, pane: &Row<'_>) -> El {
-    let members: Vec<_> = (pane.members.iter())
-        .map(|m| (m.id.clone(), m.selected))
-        .collect();
-    let session = pane.session.to_owned();
-    row.on_key(move |d: &mut Desk, event, _| {
-        let next = match event.key {
-            Key::Left => false,
-            Key::Right => true,
-            _ => return false,
-        };
-        if let Some(id) = step(&members, next) {
-            d.show(&id.clone(), &session);
-        }
-        true
-    })
-}
-
-/// A split moves as its tab, from the tab strip; a lone pane drags here.
-fn dragged(row: El, pane: &Row<'_>) -> El {
-    match pane.key {
-        Some(key) if pane.panes == 1 => drag::resource(row, pane.id, key),
-        Some(key) => drag::resource_target(row, pane.id, key),
-        None => row,
+impl Row<'_> {
+    pub(super) fn grab(&self) -> Option<crate::desk::Grab> {
+        let key = self.key?;
+        let id = self.id.local_id()?;
+        Some(
+            self.split
+                .map_or(crate::desk::Grab::Resource(id, key), |tab| {
+                    crate::desk::Grab::Split(tab, key)
+                }),
+        )
     }
-}
-
-/// The member after (`next`) or before the shown one, round the split.
-fn step(members: &[(ResourceId, bool)], next: bool) -> Option<&ResourceId> {
-    if members.is_empty() {
-        return None;
-    }
-    let at = members.iter().position(|(_, shown)| *shown).unwrap_or(0);
-    let index = if next {
-        (at + 1) % members.len()
-    } else {
-        (at + members.len() - 1) % members.len()
-    };
-    Some(&members[index].0)
 }
 
 /// What tells a row apart beside its name, where the view shows detail:

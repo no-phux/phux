@@ -360,8 +360,19 @@ impl ListRow {
         self
     }
 
-    pub(crate) fn build(mut self, t: &Tokens) -> El {
+    pub(crate) fn build(self, t: &Tokens) -> El {
         let m = self.rhythm.metrics(t);
+        self.build_with(m, t)
+    }
+
+    /// Keep the focus, hover and selection contours concentric with an inset tile.
+    pub(crate) fn with_radius(self, radius: f32, t: &Tokens) -> El {
+        let mut m = self.rhythm.metrics(t);
+        m.radius = radius;
+        self.build_with(m, t)
+    }
+
+    fn build_with(mut self, m: Metrics, t: &Tokens) -> El {
         let base = self.shell(&m);
         let off = self.disabled;
         let base = match (self.selected, self.slides) {

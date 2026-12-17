@@ -389,7 +389,7 @@ pub(super) fn poll(desk: &mut Desk, now: Instant, tx: &mut Tx) -> bool {
 /// Show the arrived conversation if the person is still where they asked from.
 fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &ResourceId) -> bool {
     desk.refresh_labs();
-    if desk.view_choice() != fence.choice {
+    if desk.view_choice() != fence.choice || desk.shown_resource() != fence.origin.as_ref() {
         finish(desk, Some(Status::Elsewhere));
         return true;
     }

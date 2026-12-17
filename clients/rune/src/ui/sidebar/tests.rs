@@ -145,6 +145,8 @@ fn twins_with_an_agent_still_name_their_pane() {
             },
             mark: crate::activity::Mark::Done,
             panes: 1,
+            split: None,
+            conversation: None,
             selected: false,
             group: crate::ui::element_keys::SIDEBAR_SELECTION,
             arrival: row::Arrival::Here,
@@ -216,7 +218,13 @@ fn a_clicked_row_hands_the_keyboard_back_to_the_terminal() {
 #[test]
 fn a_clicked_new_button_hands_the_keyboard_back_to_the_terminal() {
     let mut rt = listed(true);
-    for key in ["new-terminal", "new-session"] {
+    for (key, title) in [("new-terminal", "Pane"), ("new-session", "Session")] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.path.contains(key) && el.text.as_deref() == Some(title)),
+            "{key} must name what it creates"
+        );
         let (x, y) = rt.find(key).expect("footer button");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
