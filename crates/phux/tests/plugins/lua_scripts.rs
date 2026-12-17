@@ -113,6 +113,9 @@ fn action_list_locates_definitions_and_keeps_the_json_contract() {
             "args":null, "source":"init.lua:1"
         }])
     );
+    let (code, out, err) = home.run(&["lua", "do", "go", "--config", "init.lua", "-a", "other"]);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("--action requires a script"), "{err}");
 }
 
 #[test]

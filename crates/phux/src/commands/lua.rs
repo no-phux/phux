@@ -58,6 +58,9 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
                 (_, target) => (target, pairs),
             };
             let result = work(target, eval).and_then(|work| {
+                if matches!(work, Work::Action(_)) && action.is_some() {
+                    return Err("--action requires a script path, stdin (-), or -e CODE".to_owned());
+                }
                 let request = DoRequest {
                     json,
                     pairs,
