@@ -138,7 +138,7 @@ pub(super) fn desktop_header(rows: &Rows<'_>, count: usize) -> El {
     let search = if t.increased_contrast {
         search.border(s.hairline, r.border.control.paint())
     } else {
-        search
+        t.well(search)
     };
     el().key("palette-header")
         .w_full()
@@ -201,7 +201,7 @@ pub(super) fn phone_header(rows: &Rows<'_>) -> El {
     let search = if t.increased_contrast {
         search.border(s.hairline, t.roles.border.control.paint())
     } else {
-        search
+        t.well(search)
     };
     let cancel = row()
         .key("palette-cancel")

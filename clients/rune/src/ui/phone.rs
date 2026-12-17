@@ -463,7 +463,9 @@ fn floating_round(
     let ink = p.roles.text.text.paint();
     if !native_glass(desk, p) {
         let dot = (p.space.touch_min - p.space.s4, p.space.s2);
-        return surface(round_target(key, name, p), p)
+        let face = surface(round_target(key, name, p), p);
+        return p
+            .key_finish(face)
             .child(glyph(icon, p.icon.grid, ink))
             .children(badge.map(|tone| news::dot(dot, p.space.s2, tone)));
     }

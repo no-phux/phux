@@ -105,6 +105,22 @@ Families outside the package (gallery, onboarding, toast, composer, …) are
 in the same output directory, unpackaged: shared phone notice layout, for
 one, is `toast/`.
 
+## Material checks
+
+Compare `gallery/window-{light,dark}.png`, `gallery/palette-{light,dark}.png`
+against the same theme before the change. The pane and selection should
+have distinct edges without competing with focus. Check the palette rim
+against **both** the panel and the dimmed window, especially halfway down
+the light panel. The search field should look recessed, its footer keys
+raised. Labels should sit on the unshaded part of each face.
+
+In `gallery/phone-terminal-typing.png`, compare the narrow modifier keys,
+letters and wide space bar. Keep the caps clear of the scrolling cue. Check
+forced colours, increased contrast and reduced transparency without the
+extra finish. The two small GPU probes in `ui::tokens::finish::tests` check
+light direction and flat fallback; compare `terminal/*.png` separately to
+confirm chrome changes don't tint the grid.
+
 ## Judging
 
 Tests establish behavior and geometry, not an aesthetic score. Look at the

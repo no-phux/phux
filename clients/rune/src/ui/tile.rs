@@ -272,7 +272,7 @@ pub(in crate::ui) fn app(
         .center()
         .child(glyph_in(identity, t.icon.size.sm, paint.ink, t));
     let front = match paint.fill {
-        Some(fill) => front.fill(fill),
+        Some(fill) => t.enamel(front.fill(fill)),
         None => front.border(t.space.hairline, paint.ink),
     };
     // The badge scales from the glyph a 14 point mark would be, so it

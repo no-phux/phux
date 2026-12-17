@@ -20,17 +20,14 @@ const SYMBOLS: [&str; 3] = ["1234567890", "-/:;()$&@\"", ".,?!'`|~"];
 
 /// A keyboard key; `fill` sets letters apart from the keys around them.
 fn cap(key: String, name: String, content: El, fill: Color, p: &Look) -> El {
-    touchable(
-        el().key(key)
-            .h(p.space.touch_min)
-            .radius(p.radius.sm)
-            .continuous_corners()
-            .center()
-            .fill(fill),
-        p,
-    )
-    .label(name)
-    .child(content)
+    let face = el()
+        .key(key)
+        .h(p.space.touch_min)
+        .radius(p.radius.sm)
+        .center()
+        .fill(fill);
+    let cap = touchable(p.key_finish(face), p).label(name).child(content);
+    p.key_travel(cap)
 }
 
 /// A wide key (the page and return keys): two of the grid's steps.
