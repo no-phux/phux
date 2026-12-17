@@ -421,6 +421,7 @@ fn help_topics_render_their_sources() {
 
     let env = crate::help_topic("environment").expect("environment topic");
     assert_eq!(env, crate::environment::environment_section());
+    assert!(env.contains("PHUX_PROFILE"), "missing profile selector");
     assert_eq!(crate::help_topic("env"), Some(env));
 
     let targets = crate::help_topic("targets").expect("targets topic");

@@ -86,10 +86,19 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
     EnvVarSpec {
         name: "PHUX_SOCKET",
         lines: &[
-            "Server socket for the CLI verbs and the server. `--socket`",
-            "overrides it. Default: $XDG_RUNTIME_DIR/phux/phux.sock; when",
-            "XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux.sock if",
-            "that directory exists, else /tmp/phux-$USER/phux.sock.",
+            "Server socket. `--socket` wins. The `default` profile",
+            "uses $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR",
+            "is unset, /run/user/<uid>/phux/phux.sock if that directory",
+            "exists, else /tmp/phux-$USER/phux.sock.",
+        ],
+    },
+    EnvVarSpec {
+        name: "PHUX_PROFILE",
+        lines: &[
+            "Selects the default socket and state directories, keeping",
+            "sessions and logs separate. If blank or unset, debug builds",
+            "and binaries under Cargo's target/ use `dev`; others use",
+            "`default`. Run `phux doctor` to see the active profile.",
         ],
     },
     EnvVarSpec {
