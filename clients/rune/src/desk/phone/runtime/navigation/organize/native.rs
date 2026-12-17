@@ -40,31 +40,23 @@ fn native_menu_checks_live_transport_before_the_next_poll() {
 
 #[test]
 fn native_menu_rejects_changed_client_epoch_server_and_target_identity() {
-    let (_, mut rt, request) = asked();
-    rt.state.connection.epoch += 1;
-    refused(&mut rt, request);
+    use crate::test_support::terminal::Replica;
 
-    let (_, mut rt, request) = asked();
-    rt.state.link.server += 1;
-    refused(&mut rt, request);
+    // Keep only one window on the test thread's stack at a time.
+    fn reject_after(change: fn(&mut Desk)) {
+        let (_, mut rt, request) = asked();
+        change(&mut rt.state);
+        refused(&mut rt, request);
+    }
 
-    let (_, mut rt, request) = asked();
-    let (other, _) = fixture();
-    rt.state.connection.client = Some(other);
-    refused(&mut rt, request);
-
-    let (_, mut rt, request) = asked();
-    rt.state
-        .connection
-        .topology
-        .as_mut()
-        .unwrap()
-        .sessions
-        .iter_mut()
-        .find(|s| s.id == 2)
-        .unwrap()
-        .key = Some(phux_protocol::ids::SessionKey::new([99; 16]).unwrap());
-    refused(&mut rt, request);
+    reject_after(|d| d.connection.epoch += 1);
+    reject_after(|d| d.link.server += 1);
+    reject_after(|d| d.connection.client = Some(Replica::new(120, 40, 1).client));
+    reject_after(|d| {
+        let sessions = &mut d.connection.topology.as_mut().unwrap().sessions;
+        let target = sessions.iter_mut().find(|s| s.id == 2).unwrap();
+        target.key = Some(phux_protocol::ids::SessionKey::new([99; 16]).unwrap());
+    });
 }
 
 #[test]
