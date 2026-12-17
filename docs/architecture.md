@@ -95,6 +95,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-crash` | fatal-signal handler that restores the terminal |
 | `phux-dial` | outbound QUIC and WebSocket dialing, TLS pinning, and the binding to [quictun](https://github.com/no-phux/quictun), the blind QUIC relay, a pinned git dependency |
 | `phux-work` | SQLite work store with a single-writer keeper, and missions |
+| `phux-coordinator` | durable work-coordinator event authority: activation witness fence, typed command admission, ordered event log, projection, and bounded retention |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts on a phux server and client |

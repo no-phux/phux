@@ -3828,6 +3828,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-coordinator"
+version = "0.181.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "phux-core"
 version = "0.181.0"
 dependencies = [
