@@ -1,87 +1,18 @@
 use super::*;
+use phux_protocol::ids::{BootstrapId, StreamId};
+use phux_protocol::wire::frame::TombstoneReason;
 
-#[tokio::test(flavor = "current_thread")]
-async fn two_native_pumps_from_one_client_do_not_tombstone_each_other() {
-    let bundle = TerminalActor::new(20, 5).expect("new actor");
-    let mut actor = bundle.actor;
-    let mut output = bundle.handle.output.subscribe();
-    let owner = 7_u64;
-    let stream_a = phux_protocol::ids::StreamId::new(1).expect("stream");
-    let stream_b = phux_protocol::ids::StreamId::new(2).expect("stream");
-    let bootstrap_a = phux_protocol::ids::BootstrapId::new(1).expect("bootstrap");
-    let bootstrap_b = phux_protocol::ids::BootstrapId::new(2).expect("bootstrap");
+const OWNER: u64 = 7;
+const STREAM_A: StreamId = StreamId::new(1).expect("stream");
+const STREAM_B: StreamId = StreamId::new(2).expect("stream");
+const BOOT_A: BootstrapId = BootstrapId::new(1).expect("bootstrap");
+const BOOT_B: BootstrapId = BootstrapId::new(2).expect("bootstrap");
+const REPLACEMENT_A: BootstrapId = BootstrapId::new(3).expect("bootstrap");
 
-    let first = capture_native_for_pump(&mut actor, owner, stream_a, bootstrap_a);
-    let second = capture_native_for_pump(&mut actor, owner, stream_b, bootstrap_b);
-
+fn drain_tombstones(
+    output: &mut tokio::sync::broadcast::Receiver<ResourceOutput>,
+) -> Vec<(StreamId, BootstrapId, TombstoneReason)> {
     let mut tombstones = Vec::new();
-    while let Ok(message) = output.try_recv() {
-        if let ResourceOutput::Control {
-            frame: FrameKind::BootstrapTombstone { stream_id, .. },
-            ..
-        } = message
-        {
-            tombstones.push(stream_id);
-        }
-    }
-    assert!(
-        tombstones.is_empty(),
-        "a sibling pump must not tombstone the first: {tombstones:?}"
-    );
-    assert!(
-        actor
-            .publication
-            .native_cursor_owners
-            .contains_key(&NativeCursorKey::new(owner, stream_a))
-            && actor
-                .publication
-                .native_cursor_owners
-                .contains_key(&NativeCursorKey::new(owner, stream_b)),
-        "both pumps keep a live binding"
-    );
-    activate_native_for_pump(
-        &mut actor,
-        owner,
-        stream_a,
-        bootstrap_a,
-        first.capture.cursor,
-    )
-    .expect("first pump still activates publication");
-    activate_native_for_pump(
-        &mut actor,
-        owner,
-        stream_b,
-        bootstrap_b,
-        second.capture.cursor,
-    )
-    .expect("second pump activates publication");
-
-    actor.release_native_owner(owner);
-    assert!(
-        actor.publication.native_cursor_owners.is_empty(),
-        "client detach still releases every pump for that owner"
-    );
-}
-
-/// Recapturing one `(owner, stream_id)` tombstones only that binding.
-#[tokio::test(flavor = "current_thread")]
-async fn recapturing_the_same_owner_stream_tombstones_only_that_binding() {
-    let bundle = TerminalActor::new(20, 5).expect("new actor");
-    let mut actor = bundle.actor;
-    let mut output = bundle.handle.output.subscribe();
-    let owner = 7_u64;
-    let stream_a = phux_protocol::ids::StreamId::new(1).expect("stream");
-    let stream_b = phux_protocol::ids::StreamId::new(2).expect("stream");
-    let bootstrap_a = phux_protocol::ids::BootstrapId::new(1).expect("bootstrap");
-    let bootstrap_b = phux_protocol::ids::BootstrapId::new(2).expect("bootstrap");
-    let bootstrap_a2 = phux_protocol::ids::BootstrapId::new(3).expect("bootstrap");
-
-    let first = capture_native_for_pump(&mut actor, owner, stream_a, bootstrap_a);
-    let sibling = capture_native_for_pump(&mut actor, owner, stream_b, bootstrap_b);
-    while output.try_recv().is_ok() {}
-
-    let replacement = capture_native_for_pump(&mut actor, owner, stream_a, bootstrap_a2);
-    let mut tombstoned = Vec::new();
     while let Ok(message) = output.try_recv() {
         if let ResourceOutput::Control {
             frame:
@@ -94,58 +25,80 @@ async fn recapturing_the_same_owner_stream_tombstones_only_that_binding() {
             ..
         } = message
         {
-            tombstoned.push((stream_id, bootstrap_id, reason));
+            tombstones.push((stream_id, bootstrap_id, reason));
         }
     }
+    tombstones
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn two_native_pumps_from_one_client_do_not_tombstone_each_other() {
+    let bundle = TerminalActor::new(20, 5).expect("new actor");
+    let mut actor = bundle.actor;
+    let mut output = bundle.handle.output.subscribe();
+    let first = capture_native_for_pump(&mut actor, OWNER, STREAM_A, BOOT_A);
+    let second = capture_native_for_pump(&mut actor, OWNER, STREAM_B, BOOT_B);
+
+    let tombstones = drain_tombstones(&mut output);
+    assert!(
+        tombstones.is_empty(),
+        "a sibling pump must not tombstone the first: {tombstones:?}"
+    );
+    let bindings = &actor.publication.native_cursor_owners;
+    assert!(
+        bindings.contains_key(&NativeCursorKey::new(OWNER, STREAM_A))
+            && bindings.contains_key(&NativeCursorKey::new(OWNER, STREAM_B)),
+        "both pumps keep a live binding"
+    );
+    activate_native_for_pump(&mut actor, OWNER, STREAM_A, BOOT_A, first.capture.cursor)
+        .expect("first pump still activates publication");
+    activate_native_for_pump(&mut actor, OWNER, STREAM_B, BOOT_B, second.capture.cursor)
+        .expect("second pump activates publication");
+
+    actor.release_native_owner(OWNER);
+    assert!(
+        actor.publication.native_cursor_owners.is_empty(),
+        "client detach still releases every pump for that owner"
+    );
+}
+
+/// Recapturing one `(owner, stream_id)` tombstones only that binding.
+#[tokio::test(flavor = "current_thread")]
+async fn recapturing_the_same_owner_stream_tombstones_only_that_binding() {
+    let bundle = TerminalActor::new(20, 5).expect("new actor");
+    let mut actor = bundle.actor;
+    let mut output = bundle.handle.output.subscribe();
+    let first = capture_native_for_pump(&mut actor, OWNER, STREAM_A, BOOT_A);
+    let sibling = capture_native_for_pump(&mut actor, OWNER, STREAM_B, BOOT_B);
+    while output.try_recv().is_ok() {}
+
+    let replacement = capture_native_for_pump(&mut actor, OWNER, STREAM_A, REPLACEMENT_A);
     assert_eq!(
-        tombstoned,
-        [(
-            stream_a,
-            bootstrap_a,
-            phux_protocol::wire::frame::TombstoneReason::ExplicitReattach
-        )],
+        drain_tombstones(&mut output),
+        [(STREAM_A, BOOT_A, TombstoneReason::ExplicitReattach)],
         "recapture tombstones only the same (owner, stream) generation"
     );
-    assert_eq!(
+    let bound_bootstrap = |stream| {
         actor
             .publication
             .native_cursor_owners
-            .get(&NativeCursorKey::new(owner, stream_a))
-            .map(|binding| binding.bootstrap_id),
-        Some(bootstrap_a2)
-    );
-    assert_eq!(
-        actor
-            .publication
-            .native_cursor_owners
-            .get(&NativeCursorKey::new(owner, stream_b))
-            .map(|binding| binding.bootstrap_id),
-        Some(bootstrap_b)
-    );
+            .get(&NativeCursorKey::new(OWNER, stream))
+            .map(|binding| binding.bootstrap_id)
+    };
+    assert_eq!(bound_bootstrap(STREAM_A), Some(REPLACEMENT_A));
+    assert_eq!(bound_bootstrap(STREAM_B), Some(BOOT_B));
     assert!(
-        activate_native_for_pump(
-            &mut actor,
-            owner,
-            stream_a,
-            bootstrap_a,
-            first.capture.cursor,
-        )
-        .is_err(),
+        activate_native_for_pump(&mut actor, OWNER, STREAM_A, BOOT_A, first.capture.cursor)
+            .is_err(),
         "the recaptured generation cannot activate publication"
     );
+    activate_native_for_pump(&mut actor, OWNER, STREAM_B, BOOT_B, sibling.capture.cursor)
+        .expect("sibling pump still activates");
     activate_native_for_pump(
         &mut actor,
-        owner,
-        stream_b,
-        bootstrap_b,
-        sibling.capture.cursor,
-    )
-    .expect("sibling pump still activates");
-    activate_native_for_pump(
-        &mut actor,
-        owner,
-        stream_a,
-        bootstrap_a2,
+        OWNER,
+        STREAM_A,
+        REPLACEMENT_A,
         replacement.capture.cursor,
     )
     .expect("replacement pump activates");
@@ -157,13 +110,8 @@ async fn recapturing_the_same_owner_stream_tombstones_only_that_binding() {
 async fn two_same_client_pumps_can_share_one_pending_capture() {
     let bundle = TerminalActor::new(20, 5).expect("new actor");
     let mut actor = bundle.actor;
-    let owner = 7_u64;
-    let stream_a = phux_protocol::ids::StreamId::new(1).expect("stream");
-    let stream_b = phux_protocol::ids::StreamId::new(2).expect("stream");
-    let bootstrap_a = phux_protocol::ids::BootstrapId::new(1).expect("bootstrap");
-    let bootstrap_b = phux_protocol::ids::BootstrapId::new(2).expect("bootstrap");
-    let mut response_a = begin_capture(&mut actor, owner, stream_a, bootstrap_a);
-    let mut response_b = begin_capture(&mut actor, owner, stream_b, bootstrap_b);
+    let mut response_a = begin_capture(&mut actor, OWNER, STREAM_A, BOOT_A);
+    let mut response_b = begin_capture(&mut actor, OWNER, STREAM_B, BOOT_B);
     assert_eq!(
         actor
             .publication
@@ -195,20 +143,8 @@ async fn two_same_client_pumps_can_share_one_pending_capture() {
     let first = first.expect("first capture finished");
     let second = second.expect("second capture finished");
     assert_eq!(first.capture.cursor, second.capture.cursor);
-    activate_native_for_pump(
-        &mut actor,
-        owner,
-        stream_a,
-        bootstrap_a,
-        first.capture.cursor,
-    )
-    .expect("first shared waiter activates");
-    activate_native_for_pump(
-        &mut actor,
-        owner,
-        stream_b,
-        bootstrap_b,
-        second.capture.cursor,
-    )
-    .expect("second shared waiter activates");
+    activate_native_for_pump(&mut actor, OWNER, STREAM_A, BOOT_A, first.capture.cursor)
+        .expect("first shared waiter activates");
+    activate_native_for_pump(&mut actor, OWNER, STREAM_B, BOOT_B, second.capture.cursor)
+        .expect("second shared waiter activates");
 }
