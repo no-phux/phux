@@ -341,7 +341,9 @@ impl ControlPlane {
                 let asked = value.is_some();
                 if !asked {
                     self.live_asks.remove(&terminal_id);
-                } else if !self.live_asks.contains_key(&terminal_id) {
+                } else if !live || !self.live_asks.contains_key(&terminal_id) {
+                    // A read (a connect or reconnect) may find a question that
+                    // replaced the one held while this connection was away.
                     self.read_current_question(&terminal_id);
                 }
                 Event::AgentAskedState { terminal_id, asked }
