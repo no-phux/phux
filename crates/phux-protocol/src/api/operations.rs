@@ -9,6 +9,9 @@ macro_rules! operations {
         }
 
         impl PublicOperation {
+            /// Operation names understood by this build, in declaration order.
+            pub const NAMES: &'static [&'static str] = &[$($name),+];
+
             /// Name reported by connected discovery and accepted by public clients.
             #[must_use]
             pub const fn name(self) -> &'static str {
