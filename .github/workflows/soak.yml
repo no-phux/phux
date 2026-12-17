@@ -144,6 +144,9 @@ jobs:
       - name: just soak-long 1h
         env:
           PARTICIPANTS: ${{ steps.participants.outputs.on }}
+          # The default filter plus why a connection or publication ended,
+          # in server.stderr.log. An older serve clears it and logs as before.
+          RUST_LOG: phux=info,quictun=info,warn,phux_server::runtime::connections=debug,phux_server::publication_diagnostics=debug
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/release-soak"
