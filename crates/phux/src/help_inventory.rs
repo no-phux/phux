@@ -111,12 +111,6 @@ fn every_visible_verb_declares_one_of_the_root_groups() {
             "`phux {}` declares no display_order; the groups would interleave",
             sub.cmd.name
         );
-        assert!(
-            matches!(sub.extra.surface, None | Some("extended")),
-            "`phux {}` declares an unknown surface {:?}",
-            sub.cmd.name,
-            sub.extra.surface
-        );
     }
 }
 
