@@ -28,6 +28,24 @@ fn the_plan_says_shell_or_why_a_relaunch_is_refused() {
         .unwrap();
         record.key
     });
+    let bytes = ctx.state.with(reboot_plan).unwrap();
+    let preview: RebootPlan = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        preview.panes[&shell.to_string()].action,
+        RebootAction::Shell
+    );
+    assert_eq!(
+        preview.panes[&ow::core_resource_key(&resource).to_string()].action,
+        RebootAction::Refused
+    );
+    let text = String::from_utf8(bytes).unwrap();
+    for private in [
+        "archived-untrusted-binary",
+        "resume-123",
+        "EXECUTABLE_INPUT",
+    ] {
+        assert!(!text.contains(private));
+    }
     let plan: serde_json::Value = serde_json::from_slice(&ctx.state.with(restore_plan)).unwrap();
     assert_eq!(plan[shell.to_string()]["action"], "shell");
     let refused = plan[ow::core_resource_key(&resource).to_string()]["refused"]

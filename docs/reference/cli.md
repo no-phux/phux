@@ -3373,9 +3373,12 @@ check failed; warnings alone exit 0. "What works here" then lists each
 capability with its reason and fix (`checklist` in `--json`); `--remote HOST`
 asks that machine's server for its list instead.
 
-Usage: phux doctor [--json] [--remote <HOST>]
+Usage: phux doctor [FLAGS]
 
 Flags:
+      --reboot         Check automatic recovery of live and waiting local panes.
+                       Read-only; exits 1 if anything needs attention. Does not
+                       reboot the machine.
       --json           Print JSON instead of text (`phux help json`).
       --remote <HOST>  Use the server on another machine (`phux help remote`).
   -h, --help           Print help
@@ -3388,6 +3391,8 @@ Examples:
     $ phux doctor
 
     $ phux doctor --json
+
+    $ phux doctor --reboot
 
     $ phux doctor --remote mini
 ```

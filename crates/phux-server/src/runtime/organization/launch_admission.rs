@@ -3,6 +3,7 @@ use crate::org_wire as ow;
 use crate::state::ServerState;
 use phux_core::{LaunchSpec, Refusal};
 use phux_protocol::ids::{OperationId, ResourceKey, Revision};
+use phux_protocol::wire::frame::{RebootAction, RebootEntry, RebootPlan};
 
 #[cfg(test)]
 use raw::{INHERITED_ENV_COUNT_FIELD, INHERITED_ENV_SHA256_FIELD, launch_from_execution};
@@ -56,7 +57,7 @@ pub(super) fn terminal(
     let Some(launch) = relaunchable(record) else {
         return Ok(None);
     };
-    admit(s, record, launch).map(|(spec, _)| Some(spec))
+    admit(s, record, launch).map(|(spec, _, _)| Some(spec))
 }
 
 /// The saved Terminal recipe of a record a relaunch may start now.
@@ -80,20 +81,20 @@ fn admit(
 ) -> Result<integration::Admitted, Refusal> {
     match terminal_recipe(s, launch) {
         Ok(spec) => {
-            let action = action(launch, &spec);
-            Ok((spec, action))
+            let (description, kind) = action(launch, &spec);
+            Ok((spec, description, kind))
         }
         Err(refusal) => integration::launched(s, record, launch).unwrap_or(Err(refusal)),
     }
 }
 
 /// `phux restore --dry-run`'s words for an admitted recipe.
-fn action(launch: &phux_core::TerminalLaunch, spec: &LaunchSpec) -> String {
+fn action(launch: &phux_core::TerminalLaunch, spec: &LaunchSpec) -> (String, RebootAction) {
     let LaunchSpec::Terminal(admitted) = spec else {
-        return "relaunch".to_owned();
+        return ("relaunch".to_owned(), RebootAction::Refused);
     };
     if admitted.argv.is_empty() {
-        return "shell".to_owned();
+        return ("shell".to_owned(), RebootAction::Shell);
     }
     let provenance = launch
         .restore
@@ -107,13 +108,27 @@ fn action(launch: &phux_core::TerminalLaunch, spec: &LaunchSpec) -> String {
             .map(str::to_owned)
     };
     if let (Some(integration), Some(native_id)) = (field("integration_id"), field("native_id")) {
-        return format!("resume {integration} session {native_id}");
+        return (
+            format!("resume {integration} session {native_id}"),
+            RebootAction::Agent,
+        );
     }
     let resumed = |record: Option<&phux_core::ProgramResume>| record.is_some_and(|r| r.tried);
     if resumed(admitted.program_resume.as_deref()) && !resumed(launch.program_resume.as_deref()) {
-        return format!("resume: {}", phux_core::escape_command(&admitted.argv));
+        return (
+            format!("resume: {}", phux_core::escape_command(&admitted.argv)),
+            RebootAction::Program,
+        );
     }
-    format!("run: {}", phux_core::escape_command(&admitted.argv))
+    let kind = if launch.resume.is_some() {
+        RebootAction::Legacy
+    } else {
+        RebootAction::Shell
+    };
+    (
+        format!("run: {}", phux_core::escape_command(&admitted.argv)),
+        kind,
+    )
 }
 
 /// The [`phux_protocol::wire::frame::RESTORE_PLAN_KEY`] document: what a
@@ -126,7 +141,7 @@ pub(in crate::runtime) fn restore_plan(s: &ServerState) -> Vec<u8> {
             continue;
         };
         let entry = match admit(s, record, launch) {
-            Ok((_, action)) => serde_json::json!({ "action": action }),
+            Ok((_, action, _)) => serde_json::json!({ "action": action }),
             Err(refusal) => serde_json::json!({ "refused": refusal.to_string() }),
         };
         plan.insert(record.key.to_string(), entry);
@@ -134,63 +149,86 @@ pub(in crate::runtime) fn restore_plan(s: &ServerState) -> Vec<u8> {
     serde_json::to_vec(&plan).unwrap_or_else(|_| b"{}".to_vec())
 }
 
+/// A prediction, never permission to start a running pane. Do not relax
+/// `relaunchable` for this: both mutation and the stopped-only plan use it.
+pub(in crate::runtime) fn reboot_plan(s: &ServerState) -> Option<Vec<u8>> {
+    let restore = &s.config().restore;
+    let mut plan = RebootPlan {
+        policy_current: phux_config::loader::load().is_ok_and(|cfg| cfg.restore == *restore),
+        on_start: restore.on_start,
+        program_resume: restore.program_resume,
+        scrollback: restore.scrollback,
+        panes: std::collections::BTreeMap::new(),
+    };
+    for record in s.org().resources() {
+        let Some(LaunchSpec::Terminal(launch)) = &record.launch else {
+            continue;
+        };
+        let action = match admit(s, record, launch) {
+            Ok((LaunchSpec::Terminal(spec), _, kind)) => check_recipe(s, &spec, kind),
+            _ => RebootAction::Refused,
+        };
+        let owner_pid = launch.program_resume.as_deref().and_then(|owner| {
+            let pid = i32::try_from(owner.pid).ok()?;
+            (action == RebootAction::Program
+                && phux_resource::proc_query::process_start_time(pid) == Some(owner.started))
+            .then_some(pid)
+        });
+        plan.panes.insert(
+            record.key.to_string(),
+            RebootEntry {
+                revision: record.revision.get(),
+                action,
+                owner_pid,
+            },
+        );
+    }
+    serde_json::to_vec(&plan).ok()
+}
+
+fn check_recipe(
+    s: &ServerState,
+    spec: &phux_core::TerminalLaunch,
+    kind: RebootAction,
+) -> RebootAction {
+    if spec.relaunch_cwd().is_some_and(|dir| !dir.is_dir()) {
+        return RebootAction::MissingDirectory;
+    }
+    let command = spec
+        .argv
+        .first()
+        .map_or_else(|| s.config().shell.as_str(), String::as_str);
+    if kind == RebootAction::Program && phux_plugin::executable_path(&s.config().shell).is_none() {
+        return RebootAction::MissingExecutable;
+    }
+    if phux_plugin::executable_path(command).is_none() {
+        return RebootAction::MissingExecutable;
+    }
+    kind
+}
+
+fn deny() -> Refusal {
+    Refusal::InvalidArgument {
+        field: "archived_recipe",
+        reason: "phux won't run this saved command again until you approve it".into(),
+    }
+}
+
 fn terminal_recipe(
     s: &ServerState,
     launch: &phux_core::TerminalLaunch,
 ) -> Result<LaunchSpec, Refusal> {
-    let deny = || Refusal::InvalidArgument {
-        field: "archived_recipe",
-        reason: "phux won't run this saved command again until you approve it".into(),
-    };
     let uid = rustix::process::geteuid().as_raw();
     let mut admitted = launch.clone();
     if uid_changed(launch, uid) {
         admitted.program_resume = None;
     }
     if let Some(bytes) = &launch.restore {
-        let provenance: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| deny())?;
-        let integration = provenance
-            .get("integration_id")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(deny)?;
-        let plugin = provenance
-            .get("plugin_id")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(deny)?;
-        let native_id = provenance
-            .get("native_id")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(deny)?;
-        let cwd = launch.relaunch_cwd().ok_or_else(deny)?;
-        let resolved = phux_plugin::resolve_launch(
-            &phux_config::loader::config_path(),
-            integration,
-            &[],
-            cwd,
-            phux_plugin::LaunchMode::Terminal,
-        )
-        .map_err(|_| deny())?;
-        if resolved.plugin_id != plugin {
-            return Err(deny());
-        }
-        admitted.argv = resolved.resume_argv(native_id).map_err(|_| deny())?;
-        admitted.cwd = Some(resolved.cwd);
-        let expected_env = vec![(
-            resolved
-                .session_identity
-                .as_ref()
-                .ok_or_else(deny)?
-                .native_env
-                .clone(),
-            native_id.to_owned(),
-        )];
-        if !launch.env.is_empty() && launch.env != expected_env {
-            return Err(deny());
-        }
-        admitted.env = expected_env;
-        admitted.last_cwd = None;
-        admitted.resume = None;
+        apply_agent_recipe(&mut admitted, bytes)?;
     } else if let Some(spec) = program_resume_launch(s, &admitted, uid) {
+        // A direct launch would close the pane on exit instead of returning
+        // to its shell. Require the same wrapper the executor will use.
+        s.config().native_host_executable().map_err(|_| deny())?;
         return Ok(spec);
     } else if let Some(resume) = admitted.resume.as_ref() {
         if !launch.env.is_empty() {
@@ -209,6 +247,44 @@ fn terminal_recipe(
         return shell_recipe(s, launch, admitted).ok_or_else(deny);
     }
     Ok(LaunchSpec::Terminal(admitted))
+}
+
+/// Provenance names an identity, never an executable or arbitrary environment.
+fn apply_agent_recipe(
+    admitted: &mut phux_core::TerminalLaunch,
+    bytes: &[u8],
+) -> Result<(), Refusal> {
+    let provenance: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| deny())?;
+    let field = |key: &str| {
+        provenance
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(deny)
+    };
+    let native_id = field("native_id")?;
+    let resolved = phux_plugin::resolve_launch(
+        &phux_config::loader::config_path(),
+        field("integration_id")?,
+        &[],
+        admitted.relaunch_cwd().ok_or_else(deny)?,
+        phux_plugin::LaunchMode::Terminal,
+    )
+    .map_err(|_| deny())?;
+    if resolved.plugin_id != field("plugin_id")? {
+        return Err(deny());
+    }
+    let argv = resolved.resume_argv(native_id).map_err(|_| deny())?;
+    let identity = resolved.session_identity.ok_or_else(deny)?;
+    let expected_env = vec![(identity.native_env, native_id.to_owned())];
+    if !admitted.env.is_empty() && admitted.env != expected_env {
+        return Err(deny());
+    }
+    admitted.argv = argv;
+    admitted.cwd = Some(resolved.cwd);
+    admitted.env = expected_env;
+    admitted.last_cwd = None;
+    admitted.resume = None;
+    Ok(())
 }
 
 /// A plain shell pane: the current shell template, another listed interactive

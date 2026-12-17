@@ -311,8 +311,9 @@ Each pane mints its own token, and a new one each time that pane starts. The
 token is carried across `phux upgrade` so a later report still verifies.
 
 phux stores a record when the MAC, the time, and the grammar pass. The record
-is trusted only when the reporter is a same-uid direct child of the pane's
-shell. Any other parent is stored as untrusted. A record is cleared
+is trusted only when the reported owner is the foreground group leader,
+its process start time is available, and it is a same-uid direct child of the
+pane's shell. Other records are stored as untrusted. A record is cleared
 only by `clear=1` or when its owning process exits. OSC 133 `A`, RIS, DECSTR,
 and the alternate screen do not clear it.
 
@@ -339,7 +340,10 @@ retry it. An agent integration's own resume is first, then a trusted OSC 7577
 record, then a legacy `resume=` entry, then the shell.
 
 `phux ls -l` and `phux restore --dry-run` show the command with controls and
-bidirectional overrides escaped.
+bidirectional overrides escaped. Use `phux doctor --reboot` for a redacted
+preflight of **running** panes. A program that wants to resume again must
+send a new report after it starts. An existing shell cannot acquire a token
+retroactively: enable reporting before creating the pane.
 
 One correction to the spec's advice on command execution: phux passes the
 reported argv directly, with no shell and without running shell startup files.

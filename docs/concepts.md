@@ -131,6 +131,27 @@ key, new process.
 | `phux update` or `phux upgrade`              | keep running | kept                  | kept       |
 | server crash, `phux kill --server`, reboot   | end          | come back             | lost, unless [`restore.scrollback`](#kept-scrollback) |
 
+### Before a reboot
+
+Run `phux doctor --reboot` **before** stopping the server. Unlike `phux restore
+--dry-run`, it includes running local panes. It checks service supervision,
+automatic startup and the server's relaunch policy. It never starts a process
+in a pane. `--json` gives a verdict, resource keys, live pane ids, actions and
+issues without printing the commands or conversation ids. Exit 1 means the
+check could not verify recovery or something needs attention.
+
+A shell returning does not save the build, editor or agent you launched in it.
+Finish that work or save a checkpoint first. A fresh agent is not a resumed
+conversation. A refused command needs review, not a blanket approval. Run the
+check again after changes. An older server without a plan cannot give a pass.
+
+This is a snapshot of local recipes, not a guarantee. It cannot check unsaved
+buffers, background jobs, credentials, external session files, remote hosts or
+whether the machine will be reachable. Arrange disk unlock and login access
+before rebooting a remote machine (especially a Mac with FileVault).
+
+### After a restart
+
 When the server stops, its programs stop. The next server brings back
 sessions, tabs, panes, and each pane's directory, and starts every pane
 again in every session, as `phux restore` would. With

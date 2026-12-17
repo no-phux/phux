@@ -165,7 +165,7 @@ IFS= read -r unused
         dir.join("config/phux/config.toml"),
         format!(
             "[defaults]\nshell = \"/bin/sh\"\n\
-             [restore]\nprogram-resume = true\n\
+             [restore]\non-start = false\nprogram-resume = true\n\
              [[restore.trust]]\ncommand = {:?}\n",
             helper.display(),
         ),
@@ -194,21 +194,44 @@ IFS= read -r unused
         (text.contains("resume:") && text.contains("resume-helper")).then_some(())
     })
     .expect("the signed report was accepted as a trusted direct shell child");
+    let preflight = || {
+        let check = hermetic::phux_with(
+            &dir,
+            &["doctor", "--reboot", "--json"],
+            b"",
+            &[("PHUX_SOCKET", dir.join("s.sock"))],
+        );
+        assert_eq!(
+            check.status.code(),
+            Some(1),
+            "manual-only restore is not ready"
+        );
+        hermetic::json_doc(&check)
+    };
+    let report = preflight();
+    assert_eq!(report["on_start"], false);
+    assert_eq!(report["policy_current"], true);
+    assert_eq!(report["panes"][0]["action"], "program");
+    assert_eq!(report["panes"][0]["issue"], serde_json::Value::Null);
+    assert!(!report.to_string().contains("resume-helper"));
     assert!(
         !marker.exists(),
-        "reporting must not execute the resume command"
+        "preflight must not execute the resume command"
     );
+    // Change the next boot's policy without changing the running server.
+    let config = dir.join("config/phux/config.toml");
+    let manual = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        manual.replace("on-start = false", "on-start = true"),
+    )
+    .unwrap();
+    assert_eq!(preflight()["policy_current"], false);
     server.sigkill();
     drop(server);
 
+    // The first restart must restore automatically, without any client command.
     let mut server = start(&dir);
-    let dry = phux(&dir, &["restore", "--dry-run"]);
-    let plan = String::from_utf8_lossy(&dry.stdout);
-    assert!(
-        plan.contains("resume-helper"),
-        "expected admitted resume: {plan}"
-    );
-    phux(&dir, &["restore", "--json"]);
     let expected = format!("{}\n", cwd.display());
     common::until(BUDGET, || {
         (std::fs::read_to_string(&marker).ok().as_deref() == Some(expected.as_str())).then_some(())
@@ -222,6 +245,7 @@ IFS= read -r unused
             .then_some(())
     })
     .expect("the resumed command exited into a usable shell in the same cwd");
+    std::fs::write(&config, manual).unwrap();
     server.sigkill();
     drop(server);
 

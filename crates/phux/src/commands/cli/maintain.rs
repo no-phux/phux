@@ -103,9 +103,15 @@ pub(crate) struct UpgradeArgs {
 #[usage(
     example = "phux doctor",
     example = "phux doctor --json",
+    example = "phux doctor --reboot",
     example = "phux doctor --remote mini"
 )]
 pub(crate) struct DoctorArgs {
+    /// Check automatic recovery of live and waiting local panes. Read-only;
+    /// exits 1 if anything needs attention. Does not reboot the machine.
+    #[usage(long, conflicts("--remote"))]
+    pub(crate) reboot: bool,
+
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,

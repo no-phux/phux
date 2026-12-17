@@ -60,6 +60,59 @@ pub(crate) fn supervision(socket_path: &Path) -> Supervision {
     }
 }
 
+/// A running job may have been disabled since login. Check the persistent
+/// setting separately; a runtime-only enablement won't survive a reboot.
+pub(crate) fn automatic_start(socket: &Path) -> bool {
+    let Supervision::Running {
+        manager,
+        linger: true,
+    } = supervision(socket)
+    else {
+        return false;
+    };
+    match manager {
+        "systemd" => std::process::Command::new("systemctl")
+            .args(["--user", "is-enabled", &systemd_unit()])
+            .output()
+            .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"enabled"),
+        "launchd" => launchd_automatic(),
+        _ => false,
+    }
+}
+
+fn launchd_automatic() -> bool {
+    let Ok(unit) = Manager::Launchd.unit_path(profile_suffix().as_deref()) else {
+        return false;
+    };
+    let runs_at_load = std::process::Command::new("plutil")
+        .args(["-extract", "RunAtLoad", "raw"])
+        .arg(unit)
+        .output()
+        .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"true");
+    runs_at_load
+        && std::process::Command::new("launchctl")
+            .args(["print-disabled", &format!("gui/{}", uid())])
+            .output()
+            .is_ok_and(|out| {
+                out.status.success()
+                    && launchd_enabled(
+                        &String::from_utf8_lossy(&out.stdout),
+                        &super::launchd_label(),
+                    )
+            })
+}
+
+fn launchd_enabled(settings: &str, label: &str) -> bool {
+    if !settings.contains("disabled services = {") {
+        return false;
+    }
+    let key = format!("\"{label}\"");
+    settings
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(&key))
+        .is_none_or(|value| value.trim() == "=> enabled")
+}
+
 /// The init-system call `phux server restart` brings the unit back with once
 /// its server has stopped, or `None` when the server starts the ordinary way:
 /// no unit supervises it, or one is armed and that start hands over to it. A
@@ -106,6 +159,16 @@ mod tests {
 
     /// Only a unit the init system knows restarts through it; an armed one
     /// takes over at the ordinary start, and no unit means start by hand.
+    #[test]
+    fn disabled_job_and_unknown_launchctl_output_are_not_boot_evidence() {
+        let settings =
+            "disabled services = {\n  \"server\" => disabled\n  \"server.dev\" => enabled\n}";
+        assert!(!launchd_enabled(settings, "server"));
+        assert!(launchd_enabled(settings, "server.dev"));
+        assert!(launchd_enabled(settings, "other"));
+        assert!(!launchd_enabled("", "server"));
+    }
+
     #[test]
     fn only_an_installed_unit_restarts_through_the_init_system() {
         for by_hand in [

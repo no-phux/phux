@@ -10,11 +10,12 @@
 
 use phux_core::{LaunchSpec, Refusal, Resource, ResourceKind, TerminalLaunch};
 use phux_plugin::LaunchMode;
+use phux_protocol::wire::frame::RebootAction;
 
 use crate::state::ServerState;
 
 /// An admitted recipe, with the words `phux restore --dry-run` shows for it.
-pub(super) type Admitted = (LaunchSpec, String);
+pub(super) type Admitted = (LaunchSpec, String, RebootAction);
 
 /// The integration launch `record` resumes or restarts, a refusal that says
 /// why its reported session cannot resume, or `None` when no enabled
@@ -29,12 +30,11 @@ pub(super) fn launched(
     }
     let cwd = launch.relaunch_cwd()?;
     let config = phux_config::loader::config_path();
-    let resumed = reported_session(s, record)
-        .map(|(provider, native_id)| resume(&config, launch, cwd, provider, native_id));
-    match resumed {
-        Some(Ok(admitted)) => Some(Ok(admitted)),
-        resumed => fresh(&config, launch, cwd).map(Ok).or(resumed),
+    // A known conversation that cannot be resumed is not a new conversation.
+    if let Some((provider, native_id)) = reported_session(s, record) {
+        return Some(resume(&config, launch, cwd, provider, native_id));
     }
+    fresh(&config, launch, cwd).map(Ok)
 }
 
 /// The provider and native id of the newest `AgentSession` under `record`
@@ -98,7 +98,7 @@ fn resume(
     admitted.last_cwd = None;
     admitted.resume = None;
     let action = format!("resume {} session {native_id}", resolved.integration_id);
-    Ok((LaunchSpec::Terminal(admitted), action))
+    Ok((LaunchSpec::Terminal(admitted), action, RebootAction::Agent))
 }
 
 /// The agent never reported a session: start the integration whose current
@@ -134,5 +134,5 @@ fn fresh(
     admitted.env.clear();
     admitted.last_cwd = None;
     admitted.resume = None;
-    Some((LaunchSpec::Terminal(admitted), action))
+    Some((LaunchSpec::Terminal(admitted), action, RebootAction::Fresh))
 }

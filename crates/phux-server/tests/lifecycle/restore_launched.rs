@@ -220,6 +220,44 @@ fn restore(root: &Path, native_id: Option<&str>) -> (serde_json::Value, String) 
 }
 
 #[test]
+fn a_reported_session_never_falls_back_to_a_fresh_agent() {
+    let Some(root) =
+        isolated("restore_launched::a_reported_session_never_falls_back_to_a_fresh_agent")
+    else {
+        return;
+    };
+    let store = root.join("org.sqlite3");
+    let work = root.join("work").canonicalize().unwrap();
+    let key = crashed_run(&store, &work, Some("conv-7"));
+    // The argv still matches the fresh template, but the integration no
+    // longer provides this session's provider.
+    std::fs::write(
+        root.join("plugin/integrations/fake-agent.toml"),
+        AGENT.replace("fakeprov", "replacement"),
+    )
+    .unwrap();
+    run_local(async {
+        let socket = root.join("phux.sock");
+        let (shutdown, handle) = spawn_server_with(socket.clone(), None, move |cfg| {
+            cfg.org_store = OrgStoreLocation::Path(store);
+        });
+        let mut client = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
+        let value = read_metadata(&mut client, 1, Scope::Global, RESTORE_PLAN_KEY)
+            .await
+            .unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&value).unwrap();
+        let entry = &plan[key.to_string()];
+        assert!(
+            entry["refused"].as_str().unwrap().contains("cannot resume"),
+            "{entry}"
+        );
+        assert!(entry.get("action").is_none());
+        drop(client);
+        join_after_shutdown(shutdown, handle).await;
+    });
+}
+
+#[test]
 fn a_launched_agent_resumes_its_reported_session_after_a_cold_restart() {
     let Some(root) = isolated(
         "restore_launched::a_launched_agent_resumes_its_reported_session_after_a_cold_restart",
