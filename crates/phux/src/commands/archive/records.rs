@@ -27,8 +27,12 @@ impl ImportFailure {
     }
 }
 
-/// Import every archived pane as inert records. Archived host placement is
+/// Import the session and its archived panes. An archive import creates
+/// inert records (`LaunchMode::Deferred`): archived host placement is
 /// descriptive data, not authorization to execute locally or on a satellite.
+/// A project open starts the trusted recipe's panes at creation
+/// (`LaunchMode::Immediate`), on the explicit create path, never through
+/// archive restore admission.
 async fn create_imported_session(
     socket_path: &Path,
     create: &model::CreateRequest,
@@ -72,7 +76,7 @@ async fn create_imported_session(
     if matches!(kind, ImportKind::Archive) {
         tag_session(socket_path, create).await?;
     }
-    let warnings = import_dormant_panes(&mut conn, create).await;
+    let warnings = import_panes(&mut conn, socket_path, create, kind).await;
     drop(conn);
     let warnings = warnings?;
     Ok(ImportOutcome {
@@ -142,14 +146,17 @@ fn pane_launch(
         .with_restore(restore))
 }
 
-/// Create every archived pane of the imported session `create` as a dormant
-/// resource record and place them in its arrangement as the archive laid
-/// them out. A failure removes the records made and deletes the session, so
-/// a failed import leaves nothing behind. Returns the agent fallback
-/// warnings.
-async fn import_dormant_panes(
+/// Create every imported pane of the session `create` and place them in its
+/// arrangement as the archive laid them out. A project open verifies the
+/// session's checkout directory before any pane starts and starts the panes
+/// immediately; an archive import leaves them dormant. A failure terminates
+/// or removes what was made and deletes the session, so a failed import
+/// leaves nothing behind. Returns the agent fallback warnings.
+async fn import_panes(
     conn: &mut Connection,
+    socket_path: &Path,
     create: &model::CreateRequest,
+    kind: ImportKind<'_>,
 ) -> Result<Vec<String>, String> {
     let session = phux_client::org::fetch(conn, OrgFilter::All, 1)
         .await
@@ -159,37 +166,118 @@ async fn import_dormant_panes(
         .ok_or_else(|| format!("session {} is gone", crate::output::quoted(&create.name)))?;
     let mut warnings = Vec::new();
     let mut made = Vec::new();
-    let result = match create_dormant_records(conn, session, create, &mut made, &mut warnings).await
-    {
-        Ok(keys) if keys.iter().all(Vec::is_empty) => Ok(()),
-        Ok(keys) => {
-            let document = imported_arrangement(&create.windows, &keys);
-            phux_client::org::replace_session_arrangement(conn, session, &document)
-                .await
-                .map(drop)
-                .map_err(|err| format!("could not arrange the imported panes: {err}"))
-        }
+    let result = match verify_project_directory(socket_path, create, kind).await {
+        Ok(()) => place_panes(conn, session, create, kind, &mut made, &mut warnings).await,
         Err(err) => Err(err),
     };
     if let Err(err) = result {
-        for key in made {
-            let _ = phux_client::org::remove_resource(conn, key).await;
-        }
-        let _ = phux_client::org::delete_session(conn, session).await;
+        rollback_import(conn, session, &made, kind).await;
         return Err(err);
     }
     Ok(warnings)
 }
 
-/// Create the dormant records, one row of keys per archived window. A
-/// session with no windows but a seed command or agent gets one seed pane.
-async fn create_dormant_records(
+/// A project session's checkout directory must be the one the open asked
+/// for, checked before any recipe pane starts.
+async fn verify_project_directory(
+    socket_path: &Path,
+    create: &model::CreateRequest,
+    kind: ImportKind<'_>,
+) -> Result<(), String> {
+    let ImportKind::Project { directory } = kind else {
+        return Ok(());
+    };
+    phux_client::session::check_session_directory(socket_path, &create.name, directory, false)
+        .await
+        .map(drop)
+}
+
+/// Create the pane records, then write the arrangement that places them.
+async fn place_panes(
     conn: &mut Connection,
     session: SessionKey,
     create: &model::CreateRequest,
+    kind: ImportKind<'_>,
+    made: &mut Vec<ResourceKey>,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
+    let keys = create_pane_records(conn, session, create, kind, made, warnings).await?;
+    if keys.iter().all(Vec::is_empty) {
+        return Ok(());
+    }
+    let document = imported_arrangement(&create.windows, &keys);
+    phux_client::org::replace_session_arrangement(conn, session, &document)
+        .await
+        .map(drop)
+        .map_err(|err| format!("could not arrange the imported panes: {err}"))
+}
+
+/// Undo a failed import of `session`. Project panes started immediately, so
+/// the session kill terminates them; archive panes are dormant records that
+/// `remove_resource` can delete.
+async fn rollback_import(
+    conn: &mut Connection,
+    session: SessionKey,
+    made: &[ResourceKey],
+    kind: ImportKind<'_>,
+) {
+    if matches!(kind, ImportKind::Project { .. }) {
+        let _ = phux_client::kill::kill_session(conn, session, "project open").await;
+        let _ = phux_client::org::delete_session(conn, session).await;
+        return;
+    }
+    for &key in made {
+        let _ = phux_client::org::remove_resource(conn, key).await;
+    }
+    let _ = phux_client::org::delete_session(conn, session).await;
+}
+
+/// Create the pane records, one row of keys per archived window. A session
+/// with no windows but a seed command or agent gets one seed pane.
+async fn create_pane_records(
+    conn: &mut Connection,
+    session: SessionKey,
+    create: &model::CreateRequest,
+    kind: ImportKind<'_>,
     made: &mut Vec<ResourceKey>,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Vec<ResourceKey>>, String> {
+    let (launch_mode, failure) = match kind {
+        ImportKind::Archive => (LaunchMode::Deferred, "could not import an archived pane"),
+        ImportKind::Project { .. } => (LaunchMode::Immediate, "could not start a recipe pane"),
+    };
+    let mut keys = Vec::new();
+    for row in pane_rows(create) {
+        let mut row_keys = Vec::with_capacity(row.len());
+        for source in row {
+            if matches!(kind, ImportKind::Project { .. }) && source.native_launch.is_some() {
+                return Err(
+                    "native integration panes are not started by `phux project open`".to_owned(),
+                );
+            }
+            let launch = pane_launch(&source, &create.name, warnings)?;
+            let committed = phux_client::org::create_resource(
+                conn,
+                session,
+                ResourceKind::Terminal,
+                Some(launch),
+                launch_mode,
+            )
+            .await
+            .map_err(|err| format!("{failure}: {err}"))?;
+            let key = committed
+                .resource
+                .ok_or_else(|| "the server created no pane record".to_owned())?;
+            made.push(key);
+            row_keys.push(key);
+        }
+        keys.push(row_keys);
+    }
+    Ok(keys)
+}
+
+/// Each archived window's panes in order.
+fn pane_rows(create: &model::CreateRequest) -> Vec<Vec<PaneSource<'_>>> {
     let mut rows: Vec<Vec<PaneSource<'_>>> = create
         .windows
         .iter()
@@ -216,29 +304,7 @@ async fn create_dormant_records(
     {
         rows.push(vec![PaneSource::seed(create)]);
     }
-    let mut keys = Vec::with_capacity(rows.len());
-    for row in rows {
-        let mut row_keys = Vec::with_capacity(row.len());
-        for source in row {
-            let launch = pane_launch(&source, &create.name, warnings)?;
-            let committed = phux_client::org::create_resource(
-                conn,
-                session,
-                ResourceKind::Terminal,
-                Some(launch),
-                LaunchMode::Deferred,
-            )
-            .await
-            .map_err(|err| format!("could not import an archived pane: {err}"))?;
-            let key = committed
-                .resource
-                .ok_or_else(|| "the server created no pane record".to_owned())?;
-            made.push(key);
-            row_keys.push(key);
-        }
-        keys.push(row_keys);
-    }
-    Ok(keys)
+    rows
 }
 
 /// The imported session's arrangement: one group per archived window with
@@ -310,30 +376,6 @@ fn wire_chain(keys: &[ResourceKey]) -> Option<ArrangementNode> {
         };
     }
     Some(tree)
-}
-
-/// Relaunch the dormant panes of the imported session `name` in place.
-async fn relaunch_dormant_session(
-    socket_path: &Path,
-    name: &str,
-) -> Result<SessionOutcome, String> {
-    let results = phux_client::org::restore_session_on(socket_path, name)
-        .await
-        .map_err(|err| format!("could not relaunch its panes: {err}"))?;
-    let refused: Vec<String> = results
-        .into_iter()
-        .filter_map(|(key, result)| result.err().map(|err| format!("{key}: {err}")))
-        .collect();
-    if refused.is_empty() {
-        Ok(SessionOutcome {
-            warnings: Vec::new(),
-        })
-    } else {
-        Err(format!(
-            "could not relaunch its panes: {}",
-            refused.join("; ")
-        ))
-    }
 }
 
 /// Attributes belong to the session record, not the legacy singleton tags.
