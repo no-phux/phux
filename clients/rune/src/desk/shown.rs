@@ -460,8 +460,6 @@ impl Desk {
 
 #[cfg(test)]
 mod reconnect;
-#[cfg(test)]
-pub(crate) use reconnect::a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen as replay_recovery;
 
 #[cfg(test)]
 mod unstreamed;

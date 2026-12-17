@@ -99,7 +99,7 @@ fn type_x(rt: &mut rune::Runtime<Desk>) {
 }
 
 #[test]
-pub(crate) fn a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen() {
+fn a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen() {
     reconnects_in_place(false, (1100.0, 720.0));
     reconnects_in_place(true, (393.0, 852.0));
 }
