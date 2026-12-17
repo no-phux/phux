@@ -53,7 +53,6 @@ fn path(p: &Path) -> String {
 /// The licenses and the third-party notice for `target`, into `dir`.
 fn notices(rune: &Path, repo: &Path, features: &str, target: &str, dir: &Path) -> Result<()> {
     copy(&repo.join("LICENSE"), dir)?;
-    copy(&repo.join("NOTICE"), dir)?;
     let mut fonts: Vec<PathBuf> = std::fs::read_dir(rune.join("assets/fonts"))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
@@ -74,7 +73,36 @@ fn notices(rune: &Path, repo: &Path, features: &str, target: &str, dir: &Path) -
     if !out.stderr.is_empty() {
         eprint!("{}", out.stderr);
     }
-    std::fs::write(dir.join("THIRD-PARTY-NOTICES.txt"), out.stdout)?;
+    write_notices(repo, dir, &out.stdout)
+}
+
+fn write_notices(repo: &Path, dir: &Path, payload: &str) -> Result<()> {
+    const BUNDLED: &str = "THIRD-PARTY-NOTICES.txt";
+    let notice = std::fs::read_to_string(repo.join("NOTICE"))?;
+    std::fs::write(dir.join(BUNDLED), payload)?;
+    std::fs::write(
+        dir.join("NOTICE"),
+        notice.replace("THIRD-PARTY-NOTICES.md", BUNDLED),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn packaged_notice_points_to_the_bundled_licenses() -> Result<()> {
+    let repo = crate::paths::repo();
+    let dir = tempfile::tempdir()?;
+    write_notices(&repo, dir.path(), "license text")?;
+    let notice = std::fs::read_to_string(dir.path().join("NOTICE"))?;
+    let bundled = "THIRD-PARTY-NOTICES.txt";
+    assert!(notice.contains(bundled));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(bundled))?,
+        "license text"
+    );
+    assert_eq!(
+        notice.replace(bundled, "THIRD-PARTY-NOTICES.md"),
+        std::fs::read_to_string(repo.join("NOTICE"))?
+    );
     Ok(())
 }
 
