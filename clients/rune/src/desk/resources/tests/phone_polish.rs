@@ -1,5 +1,6 @@
 //! Wave-8 phone polish, driven as the iPhone app is: Pane actions rows that
-//! stay put and pane chips beside a hardware keyboard.
+//! stay put, pane chips beside a hardware keyboard, and a header subtitle
+//! that fits.
 
 use super::*;
 
@@ -112,6 +113,32 @@ fn pane_chips_stay_up_beside_a_hardware_keyboard() -> Checked {
     step(&mut rt);
     if rt.find("phone-pane-chip-0").is_some() {
         return Err("typing on glass wants the rows".to_owned());
+    }
+    Ok(())
+}
+
+fn detail(rt: &Runtime<Desk>) -> Result<rune::ElementInfo, String> {
+    (rt.elements().into_iter())
+        .find(|e| (e.key.as_deref()).is_some_and(|k| k.starts_with("phone-place-detail-")))
+        .ok_or_else(|| "no subtitle".to_owned())
+}
+
+/// The header's subtitle fits on an iPhone: it doesn't repeat the place
+/// the chips already show, and stays whole with them tucked away.
+#[test]
+fn the_header_subtitle_fits() -> Checked {
+    let (_, mut rt) = split_second_tab();
+    hardware_keyboard(&mut rt);
+    let line = detail(&rt)?;
+    let words = line.text.clone().unwrap_or_default();
+    if words.contains("pane ") || words.contains("tab ") {
+        return Err(format!("the chips say where: {words:?}"));
+    }
+    crate::mobile::keyboard(&mut rt, 300.0, 300.0);
+    step(&mut rt);
+    let line = detail(&rt)?;
+    if line.text_cut {
+        return Err(format!("cut off: {:?} {:?}", line.text, line.text_size));
     }
     Ok(())
 }

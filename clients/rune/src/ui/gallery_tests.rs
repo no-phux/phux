@@ -149,7 +149,7 @@ fn phone_terminal_chrome_visual_review_frames() {
         let said = rt
             .elements()
             .iter()
-            .any(|e| e.text.as_deref().is_some_and(|t| t.ends_with("tab 2 of 3")));
+            .any(|e| e.text.as_deref().is_some_and(|t| t.ends_with("tab 2/3")));
         if typing {
             assert!(height("phone-accessory") <= 48.5);
             assert!(rt.presented("phone-tab-strip").is_none(), "tucked away");

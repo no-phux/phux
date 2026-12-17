@@ -110,7 +110,9 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     let mut detail = state
         .filter(|word| !word.is_empty())
         .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
+    // "1 / 1" says nothing, and the line has no room to spare.
     if desk.settings.session_indicators
+        && desk.ordered_sessions().len() > 1
         && let Some(position) = session_position(desk, session)
     {
         detail = format!("{detail} · {position}");
@@ -118,11 +120,14 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     // With the strip tucked away the title says which tab this is; a
     // sideways swipe still pages between them.
     if let Some((at, of)) = tucked_tab(desk) {
-        detail = format!("{detail} · tab {at} of {of}");
+        detail = format!("{detail} · tab {at}/{of}");
     }
-    // A split tab shows one pane at a time: the title says which.
-    if let Some((at, of)) = desk.phone_pane_place() {
-        detail = format!("{detail} · pane {at} of {of}");
+    // A split tab shows one pane at a time: with its chips tucked away,
+    // the title says which.
+    if desk.phone_panes_tucked()
+        && let Some((at, of)) = desk.phone_pane_place()
+    {
+        detail = format!("{detail} · pane {at}/{of}");
     }
     detail
 }
