@@ -303,24 +303,11 @@ async fn every_retirement_reaches_publication_only_waiters_after_history_finish(
 }
 
 fn refused_capture(actor: &mut TerminalActor, owner: u64) {
-    let (reply, mut response) = oneshot::channel();
-    actor.handle_native_bootstrap(native_request(
-        owner,
-        phux_protocol::ids::ResourceId::local(1),
-        (StreamId::new(1).unwrap(), replacement_id()),
-        reply,
-    ));
-    for _ in 0..64 {
-        match response.try_recv() {
-            Ok(result) => {
-                assert_eq!(result.err(), Some(NativeStateError::Saturated));
-                return;
-            }
-            Err(oneshot::error::TryRecvError::Empty) => actor.cooperative_native_step(),
-            Err(oneshot::error::TryRecvError::Closed) => panic!("capture reply dropped"),
-        }
-    }
-    panic!("capture refusal deadline");
+    let response = begin_capture(actor, owner, StreamId::new(1).unwrap(), replacement_id());
+    assert_eq!(
+        native_reply(actor, response).err(),
+        Some(NativeStateError::Saturated)
+    );
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -389,13 +376,7 @@ async fn history_finish_keeps_capture_ready_and_finish_replay_then_live_exactly_
     let mut actor = populated_actor();
     let pump = pumps(false)[0];
     write(&mut actor, b"before-capture\r\n").await;
-    let (reply, response) = oneshot::channel();
-    actor.handle_native_bootstrap(native_request(
-        pump.0,
-        phux_protocol::ids::ResourceId::local(1),
-        (pump.1, replacement_id()),
-        reply,
-    ));
+    let response = begin_capture(&mut actor, pump.0, pump.1, replacement_id());
     write(&mut actor, b"during-capture\r\n").await;
     let capture = finish_capture(&mut actor, response);
     assert_eq!(capture.base_seq, 1);
@@ -487,13 +468,7 @@ fn old_consumer_withdrawal_keeps_replacement_native_capture_waiters() {
     let stream = StreamId::new(8).unwrap();
     let old = BootstrapId::new(1).unwrap();
     let new = BootstrapId::new(2).unwrap();
-    let (reply, mut response) = oneshot::channel();
-    actor.handle_native_bootstrap(native_request(
-        owner,
-        phux_protocol::ids::ResourceId::local(1),
-        (stream, new),
-        reply,
-    ));
+    let mut response = begin_capture(&mut actor, owner, stream, new);
     actor.release_native_consumer_generation(owner, stream, old);
     for _ in 0..64 {
         actor.cooperative_native_step();

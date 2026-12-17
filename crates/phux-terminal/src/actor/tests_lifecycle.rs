@@ -375,35 +375,52 @@ fn native_request(
     NativeBootstrapRequest::full_budget(owner, terminal_id, stream_id, bootstrap_id, limits, reply)
 }
 
-/// Two native pumps from one client on one pane do not invalidate each
-/// other.
-fn capture_native_for_pump(
+type CaptureReceiver = oneshot::Receiver<
+    Result<NativeBootstrapReply, phux_terminal_api::native_state::NativeStateError>,
+>;
+
+fn begin_capture(
     actor: &mut TerminalActor,
     owner: u64,
     stream_id: phux_protocol::ids::StreamId,
     bootstrap_id: phux_protocol::ids::BootstrapId,
-) -> NativeBootstrapReply {
-    let (reply, mut response) = oneshot::channel();
+) -> CaptureReceiver {
+    let (reply, response) = oneshot::channel();
     actor.handle_native_bootstrap(native_request(
         owner,
         phux_protocol::ids::ResourceId::local(1),
         (stream_id, bootstrap_id),
         reply,
     ));
+    response
+}
+
+/// Poll before each cooperative turn so a synchronous reply never advances the actor.
+fn native_reply<T>(actor: &mut TerminalActor, mut response: oneshot::Receiver<T>) -> T {
     for _ in 0..64 {
         match response.try_recv() {
-            Ok(result) => {
-                let mut capture = result.expect("native capture");
-                capture.capture.published();
-                return capture;
-            }
+            Ok(reply) => return reply,
             Err(oneshot::error::TryRecvError::Empty) => actor.cooperative_native_step(),
-            Err(oneshot::error::TryRecvError::Closed) => {
-                panic!("native bootstrap reply dropped")
-            }
+            Err(oneshot::error::TryRecvError::Closed) => panic!("native reply dropped"),
         }
     }
-    panic!("native capture did not finish")
+    panic!("native reply did not arrive within 64 cooperative turns")
+}
+
+fn finish_capture(actor: &mut TerminalActor, response: CaptureReceiver) -> NativeBootstrapReply {
+    let mut capture = native_reply(actor, response).expect("native capture");
+    capture.capture.published();
+    capture
+}
+
+fn capture_native_for_pump(
+    actor: &mut TerminalActor,
+    owner: u64,
+    stream_id: phux_protocol::ids::StreamId,
+    bootstrap_id: phux_protocol::ids::BootstrapId,
+) -> NativeBootstrapReply {
+    let response = begin_capture(actor, owner, stream_id, bootstrap_id);
+    finish_capture(actor, response)
 }
 
 fn activate_native_for_pump(

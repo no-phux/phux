@@ -162,18 +162,8 @@ async fn two_same_client_pumps_can_share_one_pending_capture() {
     let stream_b = phux_protocol::ids::StreamId::new(2).expect("stream");
     let bootstrap_a = phux_protocol::ids::BootstrapId::new(1).expect("bootstrap");
     let bootstrap_b = phux_protocol::ids::BootstrapId::new(2).expect("bootstrap");
-    let request = |stream_id, bootstrap_id, reply| {
-        native_request(
-            owner,
-            phux_protocol::ids::ResourceId::local(1),
-            (stream_id, bootstrap_id),
-            reply,
-        )
-    };
-    let (reply_a, mut response_a) = oneshot::channel();
-    actor.handle_native_bootstrap(request(stream_a, bootstrap_a, reply_a));
-    let (reply_b, mut response_b) = oneshot::channel();
-    actor.handle_native_bootstrap(request(stream_b, bootstrap_b, reply_b));
+    let mut response_a = begin_capture(&mut actor, owner, stream_a, bootstrap_a);
+    let mut response_b = begin_capture(&mut actor, owner, stream_b, bootstrap_b);
     assert_eq!(
         actor
             .publication
