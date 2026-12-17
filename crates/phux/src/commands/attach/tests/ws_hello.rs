@@ -1,14 +1,30 @@
 use super::*;
+use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 
 #[tokio::test]
 async fn reconnect_preserves_initial_tui_hello_and_reuses_the_connection() {
-    use futures_util::{SinkExt, StreamExt};
-    use phux_protocol::caps::{
-        BootstrapCapabilities, ServerCapabilities, select_bootstrap_profile,
-    };
-    use phux_protocol::wire::frame::FrameKind;
-    use tokio_tungstenite::tungstenite::Message;
+    // Production attach starts an update check. Opt out in an isolated
+    // process without changing the environment of concurrent tests.
+    if std::env::var_os("PHUX_NO_UPDATE_CHECK").is_none_or(|v| v.is_empty()) {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env("PHUX_NO_UPDATE_CHECK", "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed"),
+            "{child:?}"
+        );
+        return;
+    }
 
+    tokio::time::timeout(Duration::from_secs(5), check_reconnect())
+        .await
+        .unwrap();
+}
+
+async fn check_reconnect() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let dial = Dial::Ws(WsDial {
         url: format!("ws://{}", listener.local_addr().unwrap()),
@@ -17,65 +33,115 @@ async fn reconnect_preserves_initial_tui_hello_and_reuses_the_connection() {
         tls_server_name: None,
         identity: None,
     });
-    let peer = tokio::spawn(async move {
-        let mut offers = Vec::new();
-        for _ in 0..2 {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            let message = socket.next().await.unwrap().unwrap();
-            let (hello, _) = FrameKind::decode(&message.into_data()).unwrap();
-            let FrameKind::Hello { client_caps, .. } = &hello else {
-                panic!("first protocol frame must be HELLO");
-            };
-            let (selected_profile, bootstrap_limits) =
-                select_bootstrap_profile(client_caps, &BootstrapCapabilities::new()).unwrap();
-            let mut bytes = bytes::BytesMut::new();
-            FrameKind::HelloOk {
-                protocol_major: phux_protocol::PROTOCOL_VERSION.major,
-                protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
-                protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
-                server_caps: ServerCapabilities::new(),
-                server_id: Vec::new(),
-                selected_profile: Some(selected_profile),
-                bootstrap_limits,
-            }
-            .encode(&mut bytes);
-            socket.send(Message::Binary(bytes.freeze())).await.unwrap();
-            offers.push(hello);
-            let message = socket.next().await.unwrap().unwrap();
-            assert!(
-                matches!(
-                    FrameKind::decode(&message.into_data()).unwrap().0,
-                    FrameKind::Ping { nonce: 42 }
-                ),
-                "connection was renegotiated instead of reused"
-            );
-            let mut bytes = bytes::BytesMut::new();
-            FrameKind::Pong { nonce: 42 }.encode(&mut bytes);
-            socket.send(Message::Binary(bytes.freeze())).await.unwrap();
-        }
-        offers
-    });
-    let mut initial = phux_tui::attach::connect_for_attach(&dial).await.unwrap();
-    initial.send(&FrameKind::Ping { nonce: 42 }).await.unwrap();
-    assert!(matches!(
-        initial.recv().await.unwrap(),
-        FrameKind::Pong { nonce: 42 }
-    ));
-    drop(initial);
-    let ReconnectOutcome::Connectable(Some(mut resumed)) =
-        wait_until_connectable(&dial, with_deadline(Duration::from_secs(2))).await
+    let mut offers = Vec::new();
+    // Keep accepting until the client returns, so a fourth dial cannot
+    // masquerade as a terminal refusal from a closed listener.
+    tokio::select! {
+        biased;
+        () = refuse_attaches(listener, &mut offers) => panic!("unexpected fourth dial"),
+        () = try_default(&dial) => {}
+    }
+    assert_eq!(offers.len(), 3);
+    assert_eq!(
+        offers[0], offers[1],
+        "fallback changed the TUI HELLO contract"
+    );
+    assert_eq!(
+        offers[0], offers[2],
+        "reconnect changed the TUI HELLO contract"
+    );
+}
+
+async fn try_default(dial: &Dial) {
+    let attempt = AttachAttempt {
+        dial,
+        target: &AttachTarget::Last,
+        predict_cfg: PredictiveConfig::disabled(),
+        default_name: Some("home"),
+        recorder: None,
+        input_replay: None,
+    };
+    let initial = phux_tui::attach::connect_for_attach(dial).await.unwrap();
+    let result = attempt
+        .run(Some(Box::new(initial)), Some(Notice::info("connected")))
+        .await;
+    assert!(
+        matches!(&result, Err(AttachError::Refused(message)) if message == "no home"),
+        "{result:?}"
+    );
+    let ReconnectOutcome::Connectable(Some(resumed)) =
+        wait_until_connectable(dial, with_deadline(Duration::from_secs(2))).await
     else {
         panic!("remote reconnect did not retain its negotiated connection");
     };
-    resumed.send(&FrameKind::Ping { nonce: 42 }).await.unwrap();
-    assert!(matches!(
-        resumed.recv().await.unwrap(),
-        FrameKind::Pong { nonce: 42 }
-    ));
-    let offers = peer.await.unwrap();
-    assert_eq!(
-        offers[0], offers[1],
-        "reconnect changed the TUI HELLO contract"
+    let result = attempt
+        .run(Some(resumed), Some(Notice::info("reconnected")))
+        .await;
+    assert!(
+        matches!(&result, Err(AttachError::IncompatibleProtocol(message)) if message == "old server"),
+        "{result:?}"
     );
+}
+
+async fn refuse_attaches(listener: tokio::net::TcpListener, offers: &mut Vec<FrameKind>) {
+    use futures_util::{SinkExt, StreamExt};
+    use phux_protocol::caps::{
+        BootstrapCapabilities, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
+        select_bootstrap_profile,
+    };
+    use tokio_tungstenite::tungstenite::Message;
+
+    for (target, code, reason) in [
+        (AttachTarget::Last, ErrorCode::SessionNotFound, "no last"),
+        (
+            AttachTarget::ByName("home".into()),
+            ErrorCode::SessionNotFound,
+            "no home",
+        ),
+        (
+            AttachTarget::Last,
+            ErrorCode::VersionIncompatible,
+            "old server",
+        ),
+    ] {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let message = socket.next().await.unwrap().unwrap();
+        let (hello, _) = FrameKind::decode(&message.into_data()).unwrap();
+        let FrameKind::Hello { client_caps, .. } = &hello else {
+            panic!("first protocol frame must be HELLO");
+        };
+        let (selected_profile, bootstrap_limits) =
+            select_bootstrap_profile(client_caps, &BootstrapCapabilities::new()).unwrap();
+        let mut bytes = bytes::BytesMut::new();
+        FrameKind::HelloOk {
+            protocol_major: phux_protocol::PROTOCOL_VERSION.major,
+            protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
+            protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
+            server_caps: ServerCapabilities::new()
+                .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization])),
+            server_id: Vec::new(),
+            selected_profile: Some(selected_profile),
+            bootstrap_limits,
+        }
+        .encode(&mut bytes);
+        socket.send(Message::Binary(bytes.freeze())).await.unwrap();
+        offers.push(hello);
+        let message = socket.next().await.unwrap().unwrap();
+        let FrameKind::Attach { target: actual, .. } =
+            FrameKind::decode(&message.into_data()).unwrap().0
+        else {
+            panic!("expected ATTACH on the negotiated connection");
+        };
+        assert_eq!(actual, target);
+        let mut bytes = bytes::BytesMut::new();
+        FrameKind::Error {
+            request_id: None,
+            code,
+            message: reason.into(),
+        }
+        .encode(&mut bytes);
+        socket.send(Message::Binary(bytes.freeze())).await.unwrap();
+    }
+    let _ = listener.accept().await.unwrap();
 }
