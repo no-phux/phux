@@ -1,11 +1,12 @@
 //! Real disposable server + child stdio + native attach/key handlers. No installed
 //! server, fixture-only authority, process-global Jobs, or plugin-specific dispatch.
 use super::*;
+use phux_client::org::OrgInventory;
 use phux_plugin::wire::{
     ChildMessage, Effect, EffectReply, EffectResult, EffectValue, PickItem, PluginPanePlacement,
     ResizeDirection,
 };
-use phux_protocol::wire::frame::{LaunchMode, LaunchSpec, SessionLifetime};
+use phux_protocol::wire::frame::{LaunchMode, LaunchSpec, OrgFilter, SessionLifetime};
 use phux_server_testkit::{
     SOCKET_CONNECT_DEADLINE, ServerHandles, join_after_shutdown, spawn_server_seed_pty_no_cmd,
     wait_for_raw_socket,
@@ -171,6 +172,12 @@ role = "context"
     }
 }
 
+async fn fetch_all(control: &mut Connection, first_request_id: u32) -> OrgInventory {
+    phux_client::org::fetch(control, OrgFilter::All, first_request_id)
+        .await
+        .unwrap()
+}
+
 async fn seed(socket: &std::path::Path) -> (ResourceId, ResourceId, ResourceId) {
     seed_at(socket, None).await
 }
@@ -206,13 +213,9 @@ async fn seed_at(
     .target
     .unwrap()
     .resource;
-    let inventory = phux_client::org::fetch(
-        &mut control,
-        phux_protocol::wire::frame::OrgFilter::Session(session),
-        50,
-    )
-    .await
-    .unwrap();
+    let inventory = phux_client::org::fetch(&mut control, OrgFilter::Session(session), 50)
+        .await
+        .unwrap();
     let live = inventory.session(&session).unwrap().live.unwrap();
     let mut ops = phux_client::layout_ops::LayoutOps::new(&mut control, live, 100);
     let mut workspace = ops.read_arrangement().await.unwrap().document;
@@ -436,13 +439,7 @@ fn portable_real_attach_keys_dialogs_scope_and_disposable_panes() {
         settle_read(&mut observer, &mut observer_client, &mut observer_out).await;
         assert_eq!(observer.mirror.focused_resource, Some(a.clone()));
         let mut control = Connection::connect(&socket).await.unwrap();
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            500,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 500).await;
         assert!(
             inventory.resource_by_live(&a).is_some() && inventory.resource_by_live(&b).is_some()
         );

@@ -77,13 +77,7 @@ fn portable_real_captured_presentation_retirement_never_falls_back_to_another_vi
             "neither resize nor split may choose the first matching handle"
         );
         let mut control = Connection::connect(&socket).await.unwrap();
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            1000,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 1000).await;
         assert_eq!(inventory.resources.len(), 3, "no late disposable execution");
         drop((state, client, control));
         server.stop().await;

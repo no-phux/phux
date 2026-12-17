@@ -66,10 +66,7 @@ async fn adopt(state: &mut SessionLoop, client: &mut Connection, out: &mut Vec<u
 }
 async fn add_third(socket: &std::path::Path) -> ResourceId {
     let mut control = Connection::connect(socket).await.unwrap();
-    let inventory =
-        phux_client::org::fetch(&mut control, phux_protocol::wire::frame::OrgFilter::All, 1)
-            .await
-            .unwrap();
+    let inventory = fetch_all(&mut control, 1).await;
     let session = inventory
         .sessions
         .iter()
