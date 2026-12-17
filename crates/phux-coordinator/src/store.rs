@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 
 use crate::command::{
     BindingEndReason, BindingRef, Command, CommandEnvelope, ObjectKind, OperationDigest,
-    Precondition, RetentionPolicy, canonical_preconditions, operation_digest,
+    Precondition, RetentionPolicy,
 };
 use crate::error::{ActivationRefusal, Error, StaleReason};
 use crate::event::{self, Event, EventKind};
@@ -72,16 +72,12 @@ struct AuthorityRow {
 ///
 /// Holds the exclusive `flock` for its lifetime. Dropping it releases the
 /// lock and leaves the durable store untouched.
-#[allow(
-    clippy::struct_field_names,
-    reason = "coordinator_id names the durable lineage id"
-)]
 #[derive(Debug)]
 pub struct Coordinator {
     conn: Connection,
     _lock: FileLock,
     clock: Arc<dyn Clock>,
-    coordinator_id: CoordinatorId,
+    lineage: CoordinatorId,
     active: Option<ActiveAuthority>,
     projection: Projection,
 }
@@ -134,7 +130,7 @@ impl Coordinator {
     /// The coordinator lineage id, stable across restart.
     #[must_use]
     pub const fn coordinator_id(&self) -> CoordinatorId {
-        self.coordinator_id
+        self.lineage
     }
 
     /// The guard of the current activation, if activated.
@@ -182,17 +178,11 @@ impl Coordinator {
                 reason: "this handle is already activated".to_owned(),
             });
         }
-        let row = load_authority_row(&self.conn)?
-            .ok_or_else(|| Error::Corrupt("authority row is missing".to_owned()))?;
-        if row.coordinator_id != self.coordinator_id {
-            return Err(Error::Corrupt(
-                "authority coordinator id changed under the lock".to_owned(),
-            ));
-        }
-        let proposed = proposed_epoch(&row, witness, self.coordinator_id)?;
+        let row = self.authority_row()?;
+        let proposed = proposed_epoch(&row, witness, self.lineage)?;
         let incarnation_id = IncarnationId::generate()?;
         let request = ActivationRequest {
-            coordinator_id: self.coordinator_id,
+            coordinator_id: self.lineage,
             authority_epoch: proposed,
             incarnation_id,
         };
@@ -211,7 +201,7 @@ impl Coordinator {
             return Err(err);
         }
         let guard = AuthorityGuard {
-            coordinator_id: self.coordinator_id,
+            coordinator_id: self.lineage,
             authority_epoch: proposed,
             activation_sequence: certificate.activation_sequence,
             fencing_token_sha256: token_sha256,
@@ -246,67 +236,20 @@ impl Coordinator {
         envelope: CommandEnvelope,
     ) -> Result<OperationResult, Error> {
         self.check_guard(guard)?;
-        let CommandEnvelope {
-            operation_id,
-            principal,
-            command,
-            preconditions,
-        } = envelope;
-        command.validate()?;
-        let preconditions = canonical_preconditions(&preconditions)?;
-        let digest = operation_digest(&command, &preconditions)?;
+        let (envelope, digest) = envelope.prepare()?;
         let now = self.clock.now_secs();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         verify_authority_row(&tx, guard, now)?;
-        if let Some(stored) = operation::load(&tx, guard.coordinator_id, operation_id)? {
-            return replay(stored, &principal, &digest, operation_id);
+        if let Some(stored) = operation::load(&tx, guard.coordinator_id, envelope.operation_id)? {
+            return replay(stored, &envelope.principal, &digest, envelope.operation_id);
         }
-        check_preconditions(&self.projection, &preconditions)?;
-        let plan = plan_command(&self.projection, &command, now)?;
-        let result = command_result(&command);
-        operation::admit(
-            &tx,
-            guard.coordinator_id,
-            operation_id,
-            command.kind().code(),
-            principal,
-            digest,
-            guard.authority_epoch,
-            command.created_object(),
-            now,
-        )?;
-        let events = append_plan(&tx, now, principal, operation_id, &plan)?;
-        let first = events.first().map(|event| EventCut::after(event.sequence));
-        let last = events.last().map(|event| EventCut::after(event.sequence));
-        let (Some(first), Some(last)) = (first, last) else {
-            return Err(Error::Corrupt("command planned no events".to_owned()));
-        };
-        operation::finalize(
-            &tx,
-            guard.coordinator_id,
-            operation_id,
-            &result,
-            first,
-            last,
-            now,
-        )?;
-        let mut next = self.projection.clone();
-        for event in &events {
-            next.apply(event)?;
-        }
+        check_preconditions(&self.projection, &envelope.preconditions)?;
+        let (result, next) = record_command(&tx, &self.projection, guard, &envelope, digest, now)?;
         tx.commit()?;
         self.projection = next;
-        Ok(OperationResult {
-            operation_id,
-            command_digest: digest,
-            state: OperationState::Succeeded,
-            admitted_epoch: guard.authority_epoch,
-            admitted_sequence: first,
-            completed_sequence: last,
-            outcome: OperationOutcome::Succeeded { result },
-        })
+        Ok(result)
     }
 
     /// Look one operation up under `guard` without mutating anything.
@@ -402,6 +345,17 @@ impl Coordinator {
         })
     }
 
+    fn authority_row(&self) -> Result<AuthorityRow, Error> {
+        let row = load_authority_row(&self.conn)?
+            .ok_or_else(|| Error::Corrupt("authority row is missing".to_owned()))?;
+        if row.coordinator_id != self.lineage {
+            return Err(Error::Corrupt(
+                "authority coordinator id changed under the lock".to_owned(),
+            ));
+        }
+        Ok(row)
+    }
+
     fn check_guard(&self, guard: &AuthorityGuard) -> Result<(), Error> {
         let Some(active) = &self.active else {
             return Err(Error::NotActivated);
@@ -479,7 +433,7 @@ impl Coordinator {
             conn,
             _lock: lock,
             clock,
-            coordinator_id,
+            lineage: coordinator_id,
             active: None,
             projection,
         })

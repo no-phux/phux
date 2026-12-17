@@ -102,13 +102,11 @@ impl EventKind {
     }
 }
 
+pub use DurableEvent as Event;
+
 /// One durable event.
-#[allow(
-    clippy::struct_field_names,
-    reason = "event_id names the event identity in stored rows and on the wire"
-)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
+pub struct DurableEvent {
     /// Dense, strictly increasing position in this coordinator's log.
     pub sequence: EventSequence,
     /// Minted event identity, distinct from the sequence.

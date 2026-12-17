@@ -38,8 +38,8 @@ mod envelope;
 mod tests;
 mod types;
 
+pub(crate) use digest::check_text;
 pub use digest::{OperationDigest, operation_digest};
-pub(crate) use digest::{canonical_preconditions, check_text};
 pub use envelope::{Command, CommandEnvelope, CommandKind};
 pub(crate) use types::RETENTION_OBJECT_ID;
 pub use types::{

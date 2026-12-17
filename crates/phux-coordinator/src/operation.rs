@@ -14,9 +14,9 @@
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::command::{ObjectKind, ObjectRef, OperationDigest};
+use crate::command::{CommandEnvelope, ObjectKind, ObjectRef, OperationDigest};
 use crate::error::Error;
-use crate::id::{AuthorityEpoch, EventCut, OperationId, Principal};
+use crate::id::{AuthorityEpoch, AuthorityGuard, EventCut, OperationId, Principal};
 use crate::schema::{sql_int, sql_u64};
 
 const STATE_PENDING: i64 = 0;
@@ -183,18 +183,14 @@ impl StoredOperation {
 }
 
 /// Insert the `PENDING` admission row inside the command's transaction.
-#[allow(clippy::too_many_arguments, reason = "one row's columns, written once")]
 pub(crate) fn admit(
     tx: &Transaction<'_>,
-    coordinator_id: crate::id::CoordinatorId,
-    operation_id: OperationId,
-    kind_code: u16,
-    principal: Principal,
+    guard: &AuthorityGuard,
+    envelope: &CommandEnvelope,
     digest: OperationDigest,
-    admitted_epoch: AuthorityEpoch,
-    created: Option<ObjectRef>,
     now: u64,
 ) -> Result<(), Error> {
+    let created = envelope.command.created_object();
     let (created_kind, created_id) = created.map_or((None, None), |object| {
         (
             Some(i64::from(object.kind().code())),
@@ -208,13 +204,13 @@ pub(crate) fn admit(
             created_object_id, final_state, created_at, completed_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, NULL, ?8, ?9, NULL, ?10, NULL)",
         params![
-            coordinator_id.as_bytes().as_slice(),
-            operation_id.as_bytes().as_slice(),
-            i64::from(kind_code),
-            principal.as_bytes().as_slice(),
+            guard.coordinator_id.as_bytes().as_slice(),
+            envelope.operation_id.as_bytes().as_slice(),
+            i64::from(envelope.command.kind().code()),
+            envelope.principal.as_bytes().as_slice(),
             digest.as_bytes().as_slice(),
             STATE_PENDING,
-            sql_int(admitted_epoch.get())?,
+            sql_int(guard.authority_epoch.get())?,
             created_kind,
             created_id,
             sql_int(now)?,

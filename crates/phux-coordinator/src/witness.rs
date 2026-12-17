@@ -237,10 +237,6 @@ impl AuthorityWitness for LocalWitness {
         }
     }
 
-    #[allow(
-        clippy::significant_drop_tightening,
-        reason = "the witness mutex stays held across token minting so one activation is atomic"
-    )]
     fn activate(
         &self,
         request: &ActivationRequest,
@@ -290,13 +286,10 @@ impl AuthorityWitness for LocalWitness {
         entry.lease = Some(Lease {
             certificate: certificate.clone(),
         });
+        drop(state);
         Ok(certificate)
     }
 
-    #[allow(
-        clippy::significant_drop_tightening,
-        reason = "the witness mutex stays held across validation and save so one relinquishment is atomic"
-    )]
     fn relinquish(&self, certificate: &ActivationCertificate) -> Result<(), Error> {
         let mut state = self.lock();
         let Some(entry) = state.get_mut(certificate.coordinator_id.as_bytes()) else {
@@ -319,6 +312,7 @@ impl AuthorityWitness for LocalWitness {
             ));
         }
         entry.lease = None;
+        drop(state);
         Ok(())
     }
 }

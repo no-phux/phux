@@ -450,59 +450,49 @@ const fn hex_value(byte: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AuthorityEpoch, CoordinatorId, EventCut, EventSequence, ObjectiveId, OperationId, Principal,
+        AuthorityEpoch, CoordinatorId, Error, EventCut, EventSequence, ObjectiveId, OperationId,
+        Principal,
     };
 
     #[test]
-    fn ids_are_nonzero_16_bytes_and_round_trip_hex() {
-        let id = ObjectiveId::generate().expect("id");
+    fn ids_are_nonzero_16_bytes_and_round_trip_hex() -> Result<(), Error> {
+        let id = ObjectiveId::generate()?;
         assert!(id.as_bytes().iter().any(|byte| *byte != 0));
         assert_eq!(id.to_hex().len(), 32);
-        assert_eq!(
-            ObjectiveId::parse(&id.to_hex()).expect("parse"),
-            id,
-            "hex round trip"
-        );
+        assert_eq!(ObjectiveId::parse(&id.to_hex())?, id, "hex round trip");
         assert!(ObjectiveId::parse(&"0".repeat(32)).is_err());
         assert!(ObjectiveId::parse("abcd").is_err());
         assert!(ObjectiveId::parse(&"g".repeat(32)).is_err());
-        let raw = ObjectiveId::from_slice(id.as_bytes()).expect("from bytes");
-        assert_eq!(raw, id);
+        assert_eq!(ObjectiveId::from_slice(id.as_bytes())?, id);
         assert!(ObjectiveId::from_slice(&[0; 16]).is_err());
-        assert_ne!(
-            CoordinatorId::generate().expect("id"),
-            CoordinatorId::generate().expect("id")
-        );
-        assert_ne!(
-            OperationId::generate().expect("id"),
-            OperationId::generate().expect("id")
-        );
+        assert_ne!(CoordinatorId::generate()?, CoordinatorId::generate()?);
+        assert_ne!(OperationId::generate()?, OperationId::generate()?);
+        Ok(())
     }
 
     #[test]
-    fn principals_are_nonzero_32_bytes() {
-        let principal = Principal::generate().expect("principal");
+    fn principals_are_nonzero_32_bytes() -> Result<(), Error> {
+        let principal = Principal::generate()?;
         assert_eq!(principal.to_hex().len(), 64);
-        assert_eq!(
-            Principal::parse(&principal.to_hex()).expect("parse"),
-            principal
-        );
+        assert_eq!(Principal::parse(&principal.to_hex())?, principal);
         assert!(Principal::parse(&"0".repeat(64)).is_err());
         assert!(Principal::from_slice(&[1; 16]).is_err());
+        Ok(())
     }
 
     #[test]
-    fn counters_refuse_zero_and_wrap_at_the_top() {
+    fn counters_refuse_zero_and_wrap_at_the_top() -> Result<(), Error> {
         assert!(AuthorityEpoch::new(0).is_err());
-        let epoch = AuthorityEpoch::new(2).expect("epoch");
+        let epoch = AuthorityEpoch::new(2)?;
         assert_eq!(epoch.get(), 2);
-        assert_eq!(epoch.next().expect("next").get(), 3);
-        let max = AuthorityEpoch::new(u64::MAX).expect("max");
+        assert_eq!(epoch.next()?.get(), 3);
+        let max = AuthorityEpoch::new(u64::MAX)?;
         assert!(max.next().is_err());
         assert!(EventSequence::new(0).is_err());
-        let sequence = EventSequence::new(7).expect("sequence");
+        let sequence = EventSequence::new(7)?;
         assert_eq!(EventCut::after(sequence).get(), 7);
         assert!(EventCut::ZERO.is_empty());
         assert_eq!(EventCut::from_raw(9).get(), 9);
+        Ok(())
     }
 }

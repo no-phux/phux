@@ -62,6 +62,22 @@ pub fn operation_digest(
     command: &Command,
     preconditions: &[Precondition],
 ) -> Result<OperationDigest, Error> {
+    validated_digest(command, preconditions).map(|(digest, _)| digest)
+}
+
+impl CommandEnvelope {
+    /// Check revisions in the same canonical order used for the digest.
+    pub(crate) fn prepare(mut self) -> Result<(Self, OperationDigest), Error> {
+        let (digest, sorted) = validated_digest(&self.command, &self.preconditions)?;
+        self.preconditions = sorted;
+        Ok((self, digest))
+    }
+}
+
+fn validated_digest(
+    command: &Command,
+    preconditions: &[Precondition],
+) -> Result<(OperationDigest, Vec<Precondition>), Error> {
     command.validate()?;
     let sorted = canonical_preconditions(preconditions)?;
     let payload = command.canonical_payload();
@@ -86,13 +102,11 @@ pub fn operation_digest(
     }
     // No unknown COORD_COMMAND envelope fields are emitted by v0.1 encoders.
     input.extend_from_slice(&0_u32.to_be_bytes());
-    Ok(OperationDigest::from_bytes(sha256(&input)))
+    Ok((OperationDigest::from_bytes(sha256(&input)), sorted))
 }
 
 /// Sort preconditions canonically and refuse duplicates or excess count.
-pub(crate) fn canonical_preconditions(
-    preconditions: &[Precondition],
-) -> Result<Vec<Precondition>, Error> {
+fn canonical_preconditions(preconditions: &[Precondition]) -> Result<Vec<Precondition>, Error> {
     if preconditions.len() > MAX_PRECONDITIONS {
         return Err(Error::LimitExceeded {
             requested: u64::try_from(preconditions.len()).unwrap_or(u64::MAX),

@@ -40,7 +40,51 @@ pub(super) fn command_result(command: &Command) -> CommandResult {
         })
 }
 
-pub(super) fn append_plan(
+/// Record a new operation and stage its projection for publication after commit.
+pub(super) fn record_command(
+    tx: &Transaction<'_>,
+    projection: &Projection,
+    guard: &AuthorityGuard,
+    envelope: &CommandEnvelope,
+    digest: OperationDigest,
+    now: u64,
+) -> Result<(OperationResult, Projection), Error> {
+    let plan = plan_command(projection, &envelope.command, now)?;
+    let result = command_result(&envelope.command);
+    operation::admit(tx, guard, envelope, digest, now)?;
+    let operation_id = envelope.operation_id;
+    let events = append_plan(tx, now, envelope.principal, operation_id, &plan)?;
+    let (Some(first), Some(last)) = (events.first(), events.last()) else {
+        return Err(Error::Corrupt("command planned no events".to_owned()));
+    };
+    let first = EventCut::after(first.sequence);
+    let last = EventCut::after(last.sequence);
+    operation::finalize(
+        tx,
+        guard.coordinator_id,
+        operation_id,
+        &result,
+        first,
+        last,
+        now,
+    )?;
+    let mut next = projection.clone();
+    for event in &events {
+        next.apply(event)?;
+    }
+    let operation = OperationResult {
+        operation_id,
+        command_digest: digest,
+        state: OperationState::Succeeded,
+        admitted_epoch: guard.authority_epoch,
+        admitted_sequence: first,
+        completed_sequence: last,
+        outcome: OperationOutcome::Succeeded { result },
+    };
+    Ok((operation, next))
+}
+
+fn append_plan(
     tx: &Transaction<'_>,
     now: u64,
     principal: Principal,
