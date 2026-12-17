@@ -237,12 +237,6 @@ pub(super) fn remote_target(session: Option<String>) -> (AttachTarget, Option<St
     (AttachTarget::Last, fallback)
 }
 
-/// Build the compatibility fallback for a server that cannot resolve an
-/// untouched `Last`. The fallback can only look up an existing session.
-pub(super) fn default_lookup_target(default_name: &str) -> AttachTarget {
-    AttachTarget::ByName(default_name.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::ConfiguredSession;
