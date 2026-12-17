@@ -141,7 +141,6 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     // Every ATTACH this process sends carries it, whichever transport the
     // flags below pick, so a reconnect keeps the role too.
     phux_tui::attach::set_attach_role(declared_attach_role(viewer, take));
-    let config = declare_size_lock(lock_size);
 
     // `phux attach` owns its own `--rec`; the root copy is reserved
     // for the naked invocation below.
@@ -176,6 +175,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             return ExitCode::from(exit_codes::EXIT_USAGE);
         }
     };
+    let config = declare_size_lock(lock_size);
     if let Some(destination) = ssh {
         return commands::ssh_bootstrap::run(commands::ssh_bootstrap::SshAttach {
             destination,
