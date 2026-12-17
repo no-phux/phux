@@ -32,9 +32,7 @@ pub(crate) fn run_request(request: &Request, socket: Option<PathBuf>) -> ExitCod
         ctx.rt.block_on(async {
             let mut conn = ctx.connect("organize").await?;
             let host = super::ls::local_hostname();
-            let config = phux_config::loader::load().unwrap_or_default();
-            let (judge, key_error) =
-                organize::configured_judge(config.organize, request.offline).await;
+            let (judge, key_error) = organize::request_judge(request.offline).await;
             let options = Options {
                 session: request.session.clone(),
                 judge,
