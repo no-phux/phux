@@ -282,7 +282,9 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
         } => {
             enc.write_u8(crate::wire::frame::COMMAND_TAG_SEND_DOCUMENT_INPUT);
             encode_terminal_id(terminal_id, enc);
-            intent.encode(enc);
+            // Not the last element of its field: a record, so a newer
+            // `DocumentInput` variant can grow it past these trailing fields.
+            enc.write_record(|enc| intent.encode(enc));
             match (control, on_behalf_of) {
                 (Some(control), _) => enc.write_u8(control.bits()),
                 (None, Some(_)) => enc.write_u8(crate::wire::frame::CONTROL_UNRESTRICTED),

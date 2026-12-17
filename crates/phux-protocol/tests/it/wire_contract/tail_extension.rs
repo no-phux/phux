@@ -12,7 +12,10 @@ use phux_protocol::ids::{IdempotencyKey, ResourceId};
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::wire::decode::Decoder;
-use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, FrameKind, KillPrecondition};
+use phux_protocol::wire::frame::{
+    Command, CommandResult, ControlClass, ControlClasses, DocumentInput, DocumentKey, ErrorCode,
+    FrameKind, KillPrecondition, OnBehalfOf,
+};
 
 use crate::common::{decode, encode, framed_tlv, record, tlv_field};
 
@@ -93,6 +96,67 @@ fn a_grown_kill_precondition_keeps_the_trailing_key_in_place() {
     let body = field(&encode(&kill), 2);
     let grown = grow_record(&body, 1 + LOCAL_ID_LEN, &[1, 2, 3, 4]);
     assert_eq!(decode(&frame(TYPE_COMMAND, 4, &grown)).unwrap(), kill);
+}
+
+#[test]
+fn a_grown_document_input_record_keeps_the_trailing_fields_in_place() {
+    let send = FrameKind::Command {
+        request_id: 5,
+        command: Command::SendDocumentInput {
+            terminal_id: ResourceId::local(9),
+            intent: DocumentInput::Type { text: "hi".into() },
+            control: Some(ControlClasses::EMPTY.with(ControlClass::Window)),
+            on_behalf_of: Some(OnBehalfOf {
+                credential: "sha256:phone".to_owned(),
+                name: "iPhone".to_owned(),
+            }),
+        },
+    };
+    let body = field(&encode(&send), 2);
+    // Command tag, terminal id, then the intent record: the control byte and
+    // the relayed identity follow it, so a newer intent grows the record only.
+    let grown = grow_record(&body, 1 + LOCAL_ID_LEN, &[0xEE; 3]);
+    assert_ne!(grown, body);
+    assert_eq!(decode(&frame(TYPE_COMMAND, 5, &grown)).unwrap(), send);
+}
+
+#[test]
+fn a_send_document_input_round_trips_with_and_without_its_trailing_fields() {
+    let identity = || OnBehalfOf {
+        credential: "sha256:phone".to_owned(),
+        name: "iPhone".to_owned(),
+    };
+    let window = ControlClasses::EMPTY.with(ControlClass::Window);
+    for (control, on_behalf_of) in [
+        (None, None),
+        (Some(window), None),
+        (None, Some(identity())),
+        (Some(window), Some(identity())),
+    ] {
+        let bare = control.is_none() && on_behalf_of.is_none();
+        let send = FrameKind::Command {
+            request_id: 6,
+            command: Command::SendDocumentInput {
+                terminal_id: ResourceId::local(9),
+                intent: DocumentInput::Key {
+                    key: DocumentKey::Tab,
+                },
+                control,
+                on_behalf_of,
+            },
+        };
+        let body = field(&encode(&send), 2);
+        // The intent is a record: u32 body length after the command tag and
+        // the terminal id, and nothing trails a sender that wrote no
+        // control byte and no identity.
+        let at = 1 + LOCAL_ID_LEN;
+        let intent_len =
+            usize::try_from(u32::from_be_bytes(body[at..at + 4].try_into().unwrap())).unwrap();
+        if bare {
+            assert_eq!(body.len(), at + 4 + intent_len);
+        }
+        assert_eq!(decode(&frame(TYPE_COMMAND, 6, &body)).unwrap(), send);
+    }
 }
 
 #[test]

@@ -89,9 +89,9 @@ does.
 
 The class is `SPAWN_RESOURCE` field 18 and `RESOURCE_STATE` field 6
 (`page` 1, `window` 2, `display` 3; absent is none). The hub's stamp is one
-trailing byte on `SEND_DOCUMENT_INPUT`, bit `1 << class` per allowed class
-(`0xff` for all), followed by the relayed credential and name, each at most
-255 bytes. An older peer ignores them.
+trailing byte on `SEND_DOCUMENT_INPUT`, after the `DocumentInput` record, bit
+`1 << class` per allowed class (`0xff` for all), followed by the relayed
+credential and name, each at most 255 bytes. An older peer ignores them.
 
 ## In Rune
 

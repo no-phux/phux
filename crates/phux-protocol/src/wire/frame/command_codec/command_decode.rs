@@ -151,7 +151,9 @@ pub(super) fn decode_resource_command(
         COMMAND_TAG_PUBLISH_RESOURCE_STATE => decode_publish_resource_state_command(dec)?,
         crate::wire::frame::COMMAND_TAG_SEND_DOCUMENT_INPUT => Command::SendDocumentInput {
             terminal_id: decode_terminal_id(dec)?,
-            intent: crate::wire::frame::DocumentInput::decode(dec)?,
+            // A record, so a newer intent's trailing bytes are skipped and
+            // the optional fields after it stay in place.
+            intent: dec.read_record(|dec| crate::wire::frame::DocumentInput::decode(dec))?,
             // Trailing and optional: an older sender writes no byte.
             control: if dec.at_body_end() {
                 None
