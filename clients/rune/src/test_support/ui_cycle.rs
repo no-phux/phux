@@ -131,7 +131,7 @@ fn phone_pages() {
             open(d);
             tx.instant();
         });
-        settle_ticks(&mut rt);
+        rt.frame(2.0 * super::drive::TICK);
         assert_eq!(rt.state.phone_page(), Some(page));
         assert!(rt.find(key).is_some(), "{page:?}: missing {key}");
     }
