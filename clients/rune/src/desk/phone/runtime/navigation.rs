@@ -10,7 +10,7 @@ mod dismiss;
 mod feedback;
 mod layout;
 mod organize;
-pub(in crate::desk::phone) mod render;
+mod render;
 mod review;
 mod search;
 mod swipe;

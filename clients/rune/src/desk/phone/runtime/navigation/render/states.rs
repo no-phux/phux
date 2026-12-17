@@ -98,7 +98,8 @@ fn stage_words(rt: &Runtime<Desk>) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn connection_states() {
+#[test]
+fn connection_states() {
     for (state, expected) in STAGES {
         let (client, mut rt) = detailed();
         rt.update(|d, tx| {
