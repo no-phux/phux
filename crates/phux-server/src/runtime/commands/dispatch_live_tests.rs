@@ -118,8 +118,8 @@ fn write_secret(disk: &Disk) {
 }
 
 #[test]
-fn a_disk_exclude_withholds_the_next_read() {
-    with_private_state(a_disk_exclude_withholds_the_next_read, check_read);
+fn a_disk_exclude_withholds_the_next_read() -> std::io::Result<()> {
+    with_private_state(a_disk_exclude_withholds_the_next_read, check_read)
 }
 
 fn check_read() {
@@ -146,8 +146,8 @@ fn check_read() {
 }
 
 #[test]
-fn a_disk_exclude_withholds_the_next_ls() {
-    with_private_state(a_disk_exclude_withholds_the_next_ls, check_ls);
+fn a_disk_exclude_withholds_the_next_ls() -> std::io::Result<()> {
+    with_private_state(a_disk_exclude_withholds_the_next_ls, check_ls)
 }
 
 fn check_ls() {
@@ -170,8 +170,8 @@ fn check_ls() {
 }
 
 #[test]
-fn a_disk_exclude_withholds_the_next_changes() {
-    with_private_state(a_disk_exclude_withholds_the_next_changes, check_changes);
+fn a_disk_exclude_withholds_the_next_changes() -> std::io::Result<()> {
+    with_private_state(a_disk_exclude_withholds_the_next_changes, check_changes)
 }
 
 fn check_changes() {

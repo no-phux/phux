@@ -70,27 +70,35 @@ pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 
 /// Run the fixture in a fresh libtest process so workers inherit its state
 /// directory and unrelated tests never see it. Only the child runs `body`.
-pub(crate) fn with_private_state(test: impl Fn(), body: impl FnOnce()) {
+pub(crate) fn with_private_state(
+    test: impl Fn() -> std::io::Result<()>,
+    body: impl FnOnce(),
+) -> std::io::Result<()> {
     let home = private_tempdir();
-    with_state_home(test, home.path(), body);
+    with_state_home(test, home.path(), || {
+        body();
+        Ok(())
+    })
 }
 
-pub(crate) fn with_state_home(test: impl Fn(), home: &std::path::Path, body: impl FnOnce()) {
+pub(crate) fn with_state_home(
+    test: impl Fn() -> std::io::Result<()>,
+    home: &std::path::Path,
+    body: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
     const CHILD: &str = "PHUX_TEST_PRIVATE_STATE";
     let name = std::any::type_name_of_val(&test)
         .split_once("::")
         .expect("test function has a crate name")
         .1;
     if std::env::var(CHILD).as_deref() == Ok(name) {
-        body();
-        return;
+        return body();
     }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
+    let output = std::process::Command::new(std::env::current_exe()?)
         .args(["--exact", name, "--nocapture"])
         .env(CHILD, name)
         .env("XDG_STATE_HOME", home)
-        .output()
-        .unwrap();
+        .output()?;
     // A stale filter also exits successfully with zero tests.
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
@@ -98,29 +106,35 @@ pub(crate) fn with_state_home(test: impl Fn(), home: &std::path::Path, body: imp
         "{name}: {stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    Ok(())
 }
 
 #[test]
-fn state_home_is_private_to_the_fixture_process_and_its_workers() {
+fn state_home_is_private_to_the_fixture_process_and_its_workers() -> std::io::Result<()> {
+    fn write_worker_pid() -> std::io::Result<()> {
+        let home = std::env::var_os("XDG_STATE_HOME")
+            .ok_or_else(|| std::io::Error::other("worker did not inherit XDG_STATE_HOME"))?;
+        let pid = std::path::PathBuf::from(home).join("worker.pid");
+        std::fs::write(pid, std::process::id().to_string())
+    }
+
     let original = std::env::var_os("XDG_STATE_HOME");
     let home = private_tempdir();
     with_state_home(
         state_home_is_private_to_the_fixture_process_and_its_workers,
         home.path(),
         || {
-            std::thread::spawn(|| {
-                let dir = std::path::PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap());
-                std::fs::write(dir.join("worker.pid"), std::process::id().to_string()).unwrap();
-            })
-            .join()
-            .unwrap();
+            std::thread::spawn(write_worker_pid)
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         },
-    );
+    )?;
     assert_eq!(std::env::var_os("XDG_STATE_HOME"), original);
     if std::env::var_os("PHUX_TEST_PRIVATE_STATE").is_none() {
-        let worker = std::fs::read_to_string(home.path().join("worker.pid")).unwrap();
+        let worker = std::fs::read_to_string(home.path().join("worker.pid"))?;
         assert_ne!(worker, std::process::id().to_string());
     }
+    Ok(())
 }
 
 /// A generation-1 credential `id`, its own principal, holding `scopes`.

@@ -385,11 +385,11 @@ fn a_scan_tick_reads_the_live_excludes() {
 }
 
 #[test]
-fn a_scan_tick_does_not_journal_a_file_excluded_after_start() {
+fn a_scan_tick_does_not_journal_a_file_excluded_after_start() -> std::io::Result<()> {
     crate::test_support::with_private_state(
         a_scan_tick_does_not_journal_a_file_excluded_after_start,
         check_live_exclude,
-    );
+    )
 }
 
 fn check_live_exclude() {

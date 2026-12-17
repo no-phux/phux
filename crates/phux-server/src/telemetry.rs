@@ -378,11 +378,11 @@ mod tests {
     }
 
     #[test]
-    fn log_paths_honor_xdg_state_home_and_scope_the_client_by_pid() {
+    fn log_paths_honor_xdg_state_home_and_scope_the_client_by_pid() -> std::io::Result<()> {
         crate::test_support::with_private_state(
             log_paths_honor_xdg_state_home_and_scope_the_client_by_pid,
             check_log_paths,
-        );
+        )
     }
 
     fn check_log_paths() {
@@ -398,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_state_home_uses_the_default_log_directory() {
+    fn empty_state_home_uses_the_default_log_directory() -> std::io::Result<()> {
         crate::test_support::with_state_home(
             empty_state_home_uses_the_default_log_directory,
             "".as_ref(),
@@ -406,8 +406,9 @@ mod tests {
                 let dir = state_dir();
                 let expected = PathBuf::from(".local/state").join(dir.file_name().unwrap());
                 assert!(server_log_path().ends_with(expected.join("server.log")));
+                Ok(())
             },
-        );
+        )
     }
 
     /// The synchronous crash record lands without a guard, at 0o600, and

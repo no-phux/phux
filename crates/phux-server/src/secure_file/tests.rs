@@ -67,11 +67,11 @@ fn a_group_writable_directory_is_not_an_owner_controlled_lock() {
 /// is repaired by a write and by a read; any other such directory is still
 /// refused (above).
 #[test]
-fn phux_repairs_its_own_group_writable_state_directory() {
+fn phux_repairs_its_own_group_writable_state_directory() -> std::io::Result<()> {
     crate::test_support::with_private_state(
         phux_repairs_its_own_group_writable_state_directory,
         check_state_directory_repair,
-    );
+    )
 }
 
 fn check_state_directory_repair() {
