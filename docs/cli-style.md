@@ -36,10 +36,11 @@ beside each rule. Pull requests are reviewed against the rest.
 
 ## Help pages
 
-- The root page lists about 45 commands in named groups. Every other
-  command is `surface = "extended"`: it keeps its page and completions,
-  and `phux help all` lists it.
-  Tests: `root_page_lists_the_core_verbs_and_points_at_the_rest`,
+- The root page (`phux -h`, `phux --help`, `phux help`) is the short
+  Start here list of at most 12 commands; `--help` ends with the Learn
+  more topics. `phux help all` lists every command in named groups, with
+  the global options, and the reference's root section prints it.
+  Tests: `root_page_is_the_start_page_and_points_at_the_rest`,
   `help_all_has_one_complete_grouped_inventory`.
 - Every command page has an Examples section after the flags, and every
   example parses.
