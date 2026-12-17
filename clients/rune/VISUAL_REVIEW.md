@@ -7,12 +7,10 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 66 exact cases on macOS and Linux (63 elsewhere)
-on two threads. A renamed, ignored or missing case fails the recipe.
-For just the replay, from
-`clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
-These are ordinary tests in `just rune-check` too.
+`just ui-test` builds once and runs 67 all-feature tests on macOS and Linux
+(64 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just rune-check` also runs them. To replay only the native menu, run this in
+`clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 
 Beyond the catalogs below, the sweep checks keyboard and pointer help,
 phone toast dismissal and multiline draft cancellation, source wrapping
@@ -35,8 +33,8 @@ checks blocked navigation behind dialogs, search, pickers and stale fields,
 plus the read-only and Done paths.
 
 The identity sheet checks glyph order and stack depth in light and dark
-mode. The inventory test checks family counts, geometry and exporter
-routing without painting the review frames.
+mode. Inventory tests check family counts, geometry and exporter routing,
+including ten OpenCode launch frames, without painting them.
 
 The fixtures drive `Desk` and the app view against in-memory clients.
 `src/test_support/ui_cycle.rs` replays session holds and server changes,

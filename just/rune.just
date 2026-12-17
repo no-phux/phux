@@ -75,6 +75,7 @@ ui-test: worktree-claim
         ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
         ui::tile::tests::declared_tools_and_resource_kinds_have_honest_fallbacks
         test_support::review::matrix_tests::each_matrix_keeps_its_size_and_exporter
+        test_support::review::matrix_tests::opencode_launch_matrix_keeps_its_size_and_exporter
         features::opencode::tests::on::launch::intent::palette_intent
         features::opencode::tests::on::phone::a_phones_parent_fallback_is_a_touch_target_and_opens_it
         features::opencode::tests::on::phone::a_phone_hides_the_terminal_keyboard_on_the_timeline_and_restores_it_on_return
@@ -89,14 +90,14 @@ ui-test: worktree-claim
         features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
         features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
-    expected=63
+    expected=64
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=66
+        expected=67
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
