@@ -133,3 +133,5 @@ impl TerminalProcess {
 
 mod input;
 mod lifecycle;
+
+pub(super) use lifecycle::spawn_detached_reaper;

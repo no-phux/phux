@@ -13,26 +13,15 @@ pub(super) fn channel() -> io::Result<(OwnedFd, OwnedFd)> {
 }
 
 pub(super) fn confirm(pid: libc::pid_t, reader: OwnedFd) -> Result<(), LaunchDiagnostic> {
-    // `recv` still blocks this LocalSet thread until the status verdict is
-    // sent. That wait is only the bounded status read: the verdict goes out
-    // before SIGKILL/waitpid, so a D-state child cannot hold the caller past
-    // the deadline.
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("phux-exec-status".to_owned())
-        .spawn(move || {
-            let result = read_status(UnixStream::from(reader), Duration::from_secs(2));
-            let _ = tx.send(result);
-            if result.is_err() {
-                // This exact child was spawned above and has not been handed to an
-                // actor/reaper. Never spawn again: timeout may follow an executed effect.
-                let child = nix::unistd::Pid::from_raw(pid);
-                let _ = nix::sys::signal::kill(child, nix::sys::signal::Signal::SIGKILL);
-                while nix::sys::wait::waitpid(child, None) == Err(nix::errno::Errno::EINTR) {}
-            }
-        })
-        .map_err(|_| uncertain())?;
-    rx.recv().unwrap_or_else(|_| Err(uncertain()))
+    // The caller already waits for the verdict. Only reaping a failed launch
+    // can block past the status deadline, so keep that wait off the LocalSet.
+    read_status(UnixStream::from(reader), Duration::from_secs(2)).inspect_err(|_| {
+        // This child has not been handed to an actor. Never retry the launch:
+        // a timeout may follow an executed effect.
+        let child = nix::unistd::Pid::from_raw(pid);
+        let _ = nix::sys::signal::kill(child, nix::sys::signal::Signal::SIGKILL);
+        crate::actor::process::spawn_detached_reaper(u32::try_from(pid).ok());
+    })
 }
 
 const fn uncertain() -> LaunchDiagnostic {
@@ -164,15 +153,21 @@ mod tests {
             .unwrap();
         let pid = libc::pid_t::try_from(child.id()).unwrap();
         let (reader, writer) = channel().unwrap();
-        let holder = std::thread::spawn(move || {
-            std::thread::park();
-            drop(writer);
-        });
         let started = Instant::now();
         let result = confirm(pid, reader);
         let elapsed = started.elapsed();
-        holder.thread().unpark();
-        let _ = holder.join();
+        drop(writer);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // Signal zero observes without stealing the detached reaper's wait.
+        let pid = nix::unistd::Pid::from_raw(pid);
+        while Instant::now() < deadline && nix::sys::signal::kill(pid, None).is_ok() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let status = child.try_wait();
+        if matches!(status, Ok(None)) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         assert!(result.is_err());
         assert!(
             elapsed < Duration::from_secs(5),
@@ -182,30 +177,9 @@ mod tests {
             elapsed >= Duration::from_millis(1500),
             "deadline collapsed to {elapsed:?}"
         );
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline && child_still_running(pid) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let running = child_still_running(pid);
-        if matches!(child.try_wait(), Ok(None)) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         assert!(
-            !running,
-            "confirm must SIGKILL a child that never reports status"
+            matches!(status, Err(err) if err.raw_os_error() == Some(libc::ECHILD)),
+            "confirm must kill and reap the silent child"
         );
-    }
-
-    fn child_still_running(pid: libc::pid_t) -> bool {
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            return false;
-        };
-        let Some(rest) = stat.rsplit(')').next() else {
-            return true;
-        };
-        rest.split_whitespace()
-            .next()
-            .is_some_and(|state| state != "Z")
     }
 }
