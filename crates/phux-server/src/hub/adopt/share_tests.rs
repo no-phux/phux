@@ -220,9 +220,10 @@ fn an_unreadable_marker_source_grants_no_full_join() {
 }
 
 #[test]
-fn inactive_credentials_refuse_mutations_but_deny_reads_as_unauthorized() {
-    let dir = tempfile::tempdir().unwrap();
-    let registry = ReloadingWorkloadRegistry::load(dir.path().join("registry")).unwrap();
+fn inactive_credentials_refuse_mutations_but_deny_reads_as_unauthorized()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let registry = ReloadingWorkloadRegistry::load(dir.path().join("registry"))?;
     let principal = Principal::Share {
         id: "revoked".to_owned(),
     };
@@ -240,10 +241,12 @@ fn inactive_credentials_refuse_mutations_but_deny_reads_as_unauthorized() {
     ] {
         let line = format!(r#"{{"op":"{op}","share":"notes","path":"a"}}"#);
         let reply = answer(line.as_bytes(), &registry, &principal, &door);
-        let response: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        let response: serde_json::Value = serde_json::from_str(&reply)?;
         assert_eq!(response["error"], expected, "{op}: {reply}");
     }
-    assert_eq!(*door.inner.commits.lock().unwrap(), 0);
+    let commits = *door.inner.commits.lock().map_err(|err| err.to_string())?;
+    assert_eq!(commits, 0);
+    Ok(())
 }
 
 #[test]
