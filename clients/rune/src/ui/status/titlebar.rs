@@ -97,7 +97,7 @@ fn swapped(desk: &Desk, session: &str, caption: El) -> El {
 pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
     let t = p;
     let shown = desk.pointer.toolbar || (desk.sidebar_narrow() && desk.sidebar_shown());
-    (desk.settings.title_bar == TitleBar::Hover).then(|| {
+    (desk.title_bar() == TitleBar::Hover).then(|| {
         // The strip is where the pointer reveals the band: it takes the
         // band's height at once, and the band drops into it from the top
         // edge, fading up, and goes back up the same way.
@@ -138,7 +138,7 @@ pub(crate) fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
         let strip = el().key("window-drag").w_full().h(height).window_drag();
         folder_drop(strip, desk, p)
     };
-    match desk.settings.title_bar {
+    match desk.title_bar() {
         TitleBar::Shown => Some(band(desk, p, chrome, Color::TRANSPARENT)),
         TitleBar::Hover => (chrome.height > 0.0).then(|| drag_strip(chrome.height)),
         TitleBar::Hidden => {
@@ -166,8 +166,8 @@ pub(crate) fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
 /// the panes moving with it ([`Desk::tab_strip_moving`]); it closes the
 /// same way.
 pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar, heights: [f32; 2]) -> Option<El> {
-    let here = desk.tab_bar() == at
-        && (at == TabBar::Bottom || desk.settings.title_bar == TitleBar::Hidden);
+    let here =
+        desk.tab_bar() == at && (at == TabBar::Bottom || desk.title_bar() == TitleBar::Hidden);
     if !here {
         return None;
     }
@@ -202,7 +202,7 @@ pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar, heights: [f32; 2]) ->
 /// A folder dropped on `e`, where the tabs are or would be, opens a new
 /// tab at it. The title bar's lane, the strip that stands for a hidden
 /// title bar and the tab row are there with one tab as well as many; the
-/// tab strip itself only arrives with a second.
+/// strip arrives with a second tab, or the first in Classic tabs.
 fn folder_drop(e: El, desk: &Desk, t: &Tokens) -> El {
     crate::features::tab_strip_drop(e.radius(t.radius.xs), desk, t)
 }
@@ -210,6 +210,54 @@ fn folder_drop(e: El, desk: &Desk, t: &Tokens) -> El {
 fn caption_leading(desk: &Desk, lights: f32) -> f32 {
     // Only a docked sidebar owns the space under the traffic lights.
     if desk.sidebar_docked() { 0.0 } else { lights }
+}
+
+fn tab_lane(desk: &Desk, t: &Tokens) -> El {
+    // Where a ⌘-click goes, as a browser shows it: in the room the tabs
+    // leave, so pointing at a link never squeezes them.
+    let link = desk.pointer.hover.as_ref().map(|(_, link)| {
+        text(link.url.clone())
+            .font(t.ty.caption)
+            .color(t.roles.accent.accent_text.paint())
+            .truncate()
+    });
+    // Everything between the sidebar's button and the window's own words:
+    // its width is the room the tabs are cut from.
+    let lane_gap = t.space.icon_gap;
+    let caption_add = desk.classic_tabs()
+        && !desk.has_tab_strip()
+        && desk.connection.client.is_some()
+        && desk.can_create();
+    folder_drop(row().key("titlebar-lane"), desk, t)
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .gap(lane_gap)
+        .items_center()
+        .on_layout(move |d: &mut Desk, rect| {
+            if d.tab_bar() == TabBar::Top {
+                // The link preview occupies a sibling lane and its gap,
+                // even when it has no text. Budget that gap before sizing tabs.
+                d.connection.tabs.room = (rect[2] - lane_gap).max(0.0);
+            }
+        })
+        .children(
+            (desk.tab_bar() == TabBar::Top)
+                .then(|| tabs::strip(desk, t))
+                .flatten()
+                .or_else(|| Some(place(desk, t))),
+        )
+        // Until the arrangement arrives the caption names the terminal.
+        // Keep the same new-tab action without inventing a tab identity.
+        .children(caption_add.then(|| tabs::new_tab_button(desk, t)))
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .justify_end()
+                .items_center()
+                .children(link),
+        )
 }
 
 /// The draggable band stays clear of the platform's window controls.
@@ -240,47 +288,13 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         t,
         Desk::toggle_settings,
     );
-    // Where a ⌘-click goes, as a browser shows it: in the room the tabs
-    // leave, so pointing at a link never squeezes them.
-    let link = desk.pointer.hover.as_ref().map(|(_, link)| {
-        text(link.url.clone())
-            .font(t.ty.caption)
-            .color(t.roles.accent.accent_text.paint())
-            .truncate()
-    });
-    // Everything between the sidebar's button and the window's own words:
-    // its width is the room the tabs are cut from.
-    let lane_gap = s.icon_gap;
-    let lane = folder_drop(row().key("titlebar-lane"), desk, p)
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .gap(lane_gap)
-        .items_center()
-        .on_layout(move |d: &mut Desk, rect| {
-            if d.tab_bar() == TabBar::Top {
-                // The link preview occupies a sibling lane and its gap,
-                // even when it has no text. Budget that gap before sizing tabs.
-                d.connection.tabs.room = (rect[2] - lane_gap).max(0.0);
-            }
-        })
-        .children(
-            (desk.tab_bar() == TabBar::Top)
-                .then(|| tabs::strip(desk, p))
-                .flatten()
-                .or_else(|| Some(place(desk, t))),
-        )
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .justify_end()
-                .items_center()
-                .children(link),
-        );
     let [left, right] = stage_gutters(desk, s);
     chrome.leading = caption_leading(desk, chrome.leading);
     chrome.height = s.titlebar_h.max(chrome.height);
+    // At high zoom the strip gets the full width below the window controls.
+    let stacked = desk.compact_toolbar()
+        && desk.tab_bar() == TabBar::Top
+        && (desk.classic_tabs() || desk.has_tab_strip());
     let mut bar = WindowTitlebar::from_insets(chrome)
         .height(chrome.height)
         .leading_padding((left + PAD - chrome.leading).max(s.s2))
@@ -293,32 +307,50 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
             "Sidebar",
             Shortcut::ToggleSidebar,
         ))
-        .tabs(lane);
+        .tabs(if stacked {
+            el().grow(1.0)
+        } else {
+            tab_lane(desk, t)
+        });
     for item in crate::features::titlebar(desk, p) {
         bar = bar.trailing(item);
     }
     if let Some(pill) = super::super::updates::pill(desk, p) {
         bar = bar.trailing(pill);
     }
-    bar.trailing(
-        text(geometry)
-            .font(t.ty.readout)
-            .color(t.roles.text.dim.paint())
-            .opacity(if sizing { 1.0 } else { 0.0 })
-            .a11y_hidden(),
-    )
-    .trailing(
+    if !desk.compact_toolbar() {
+        bar = bar.trailing(
+            text(geometry)
+                .font(t.ty.readout)
+                .color(t.roles.text.dim.paint())
+                .opacity(if sizing { 1.0 } else { 0.0 })
+                .a11y_hidden(),
+        );
+    }
+    let toolbar = bar
+        .trailing(
+            row()
+                .gap(s.s0_5)
+                .items_center()
+                .child(super::super::news::bell(desk, p))
+                .child(tip(
+                    &desk.features.keys,
+                    settings,
+                    "Settings",
+                    Shortcut::Settings,
+                )),
+        )
+        .build(&t.kit)
+        .label("Toolbar");
+    if !stacked {
+        return toolbar;
+    }
+    rune::col().w_full().child(toolbar).child(
         row()
-            .gap(s.s0_5)
+            .w_full()
+            .h(s.titlebar_h)
+            .px(s.s2)
             .items_center()
-            .child(super::super::news::bell(desk, p))
-            .child(tip(
-                &desk.features.keys,
-                settings,
-                "Settings",
-                Shortcut::Settings,
-            )),
+            .child(tab_lane(desk, t)),
     )
-    .build(&t.kit)
-    .label("Toolbar")
 }

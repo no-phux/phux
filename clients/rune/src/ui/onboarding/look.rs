@@ -140,7 +140,7 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
                         .gap(s.s6)
                         .flex_wrap()
                         .child(group("Colour scheme", schemes(scheme, t), t))
-                        .child(group("Sidebar", sidebars(desk.sidebar_open, t), t)),
+                        .child(group("Sidebar", sidebars(desk.sidebar_preferred(), t), t)),
                 )
                 .children(
                     cfg!(target_os = "macos")

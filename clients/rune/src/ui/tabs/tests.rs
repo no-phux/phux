@@ -117,6 +117,35 @@ fn the_active_tab_fits_beside_native_controls_at_maximum_zoom() {
 }
 
 #[test]
+fn classic_tabs_keeps_the_first_tab_focusable_and_the_sidebar_reachable() {
+    use crate::test_support::drive::settle;
+    use phux_config_core::rune::{TabBar, TitleBar};
+    let mut rt = laid_out(1, 0, (1100.0, 720.0));
+    assert!(rt.find("tab-0").is_none());
+    rt.update(|d, _| {
+        d.settings.tab_bar = TabBar::Hidden;
+        d.settings.title_bar = TitleBar::Hidden;
+        d.set_sidebar_open(true);
+        d.toggle_classic_tabs();
+    });
+    settle(&mut rt);
+    assert!(!rt.state.sidebar_shown());
+    assert!(rt.find("tab-0").unwrap().1 < 50.0);
+    assert!(rt.find("tab-new").is_some());
+    rt.update(|d, tx| d.shortcut(Shortcut::FocusNextRegion, tx));
+    settle(&mut rt);
+    assert!(crate::ui::element(&rt, "tab-0").focused);
+    let (x, y) = rt.find("sidebar-toggle").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.sidebar_shown());
+    assert!(!rt.state.classic_tabs());
+    assert!(rt.find("tab-0").is_none());
+    assert_eq!(rt.state.connection.tabs.list.len(), 1);
+}
+
+#[test]
 fn the_tab_bar_goes_where_the_file_puts_it() {
     use phux_config_core::rune::{TabBar, TitleBar};
     fn at(tab_bar: TabBar, title_bar: TitleBar, open: bool) -> (Option<f32>, bool) {

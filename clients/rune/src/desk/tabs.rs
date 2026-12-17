@@ -135,7 +135,7 @@ pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
 
 impl Desk {
     pub(super) fn sync_tabs(&mut self, client: &Client, listed: &[ResourceId]) {
-        let shown = self.connection.tabs.list.len() > 1;
+        let shown = self.has_tab_strip();
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));

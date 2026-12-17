@@ -1,6 +1,20 @@
 //! Saved keyboard tools and session chrome choices.
 use super::{Category, Desk, Row, Spec, always, desktop_only, never};
 
+pub(super) const CLASSIC_TABS: Spec = Spec {
+    category: Category::Appearance,
+    title: "Classic tabs",
+    detail: |_| "Hide the sidebar. Keep tabs and the new tab button at the top, even with one tab.",
+    aliases: "layout traditional tabs on top tab bar no sidebar panes",
+    shown: Desk::has_desktop_toolbar,
+    managed: never,
+    row: Row::Switch {
+        key: "set-classic-tabs",
+        on: Desk::classic_tabs,
+        press: Desk::toggle_classic_tabs,
+    },
+};
+
 pub(super) const SQUARE_CORNERS: Spec = Spec {
     category: Category::Appearance,
     title: "Square corners",

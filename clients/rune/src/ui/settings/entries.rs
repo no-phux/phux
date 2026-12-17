@@ -25,8 +25,8 @@ use choice::{Choice, DENSITY, FONT, FONT_FEATURES};
 use closing::{LAST_TAB, UNDO_CLOSE};
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
-    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
-    SESSION_INDICATORS, SQUARE_CORNERS,
+    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, CLASSIC_TABS, GLASS, MOTION, PIN_ARROWS,
+    SESSION_ACTIONS, SESSION_INDICATORS, SQUARE_CORNERS,
 };
 use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE, SECURE_INPUT};
 pub(crate) use palette::{palette_aliases, palette_items, palette_run};
@@ -132,7 +132,7 @@ const HOVER_TOOLBAR: Spec = Spec {
          the window."
     },
     aliases: "titlebar tab bar hide reveal edge to edge full window chrome",
-    shown: desktop_only,
+    shown: |d| desktop_only(d) && !d.classic_tabs(),
     managed: |d| d.file.title_bar.is_some(),
     row: Row::Switch {
         key: "set-hover-toolbar",
@@ -399,10 +399,11 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 51] = [
+static SPECS: [&Spec; 52] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
+    &CLASSIC_TABS,
     &HOVER_TOOLBAR,
     &DENSITY,
     &MOTION,

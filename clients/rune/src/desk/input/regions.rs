@@ -53,7 +53,9 @@ impl Desk {
     fn region_shown(&self, region: Region) -> bool {
         match region {
             Region::Sidebar => self.sidebar_shown(),
-            Region::Tabs => self.connection.tabs.list.len() > 1,
+            Region::Tabs => {
+                self.has_tab_strip() && self.tab_bar() != phux_config_core::rune::TabBar::Hidden
+            }
             Region::Terminals => true,
         }
     }

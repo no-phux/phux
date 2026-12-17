@@ -357,6 +357,26 @@ fn the_general_palette_previews_a_highlighted_theme_and_puts_it_back() {
 }
 
 #[test]
+fn classic_tabs_is_a_saved_searchable_layout_not_a_config_edit() {
+    use phux_config_core::rune::{TabBar, TitleBar};
+    let mut desk = settings_desk();
+    desk.settings.title_bar = TitleBar::Hover;
+    desk.settings.tab_bar = TabBar::Bottom;
+    desk.settings_ui.query = rune::TextEdit::new("classic tabs");
+    let mut rt = runtime(desk);
+    click(&mut rt, "set-classic-tabs");
+    assert_eq!(rt.state.prefs.get::<bool>("classic_tabs"), Some(true));
+    assert!(!rt.state.sidebar_shown());
+    assert_eq!(rt.state.title_bar(), TitleBar::Shown);
+    assert_eq!(rt.state.tab_bar(), TabBar::Top);
+    click(&mut rt, "set-classic-tabs");
+    assert_eq!(rt.state.prefs.get::<bool>("classic_tabs"), Some(false));
+    assert!(rt.state.sidebar_shown());
+    assert_eq!(rt.state.title_bar(), TitleBar::Hover);
+    assert_eq!(rt.state.tab_bar(), TabBar::Bottom);
+}
+
+#[test]
 fn interface_size_zooms_the_chrome_and_not_the_terminal() {
     let mut desk = settings_desk();
     desk.set_interface_size(None);

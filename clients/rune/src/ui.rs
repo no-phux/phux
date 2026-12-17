@@ -297,7 +297,7 @@ fn stage_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
         drawer_spring(desk, t)
     } else if desk.tab_strip_moving() {
         // The tabs' own row opening (or closing) pushes the panes.
-        if desk.connection.tabs.list.len() > 1 {
+        if desk.has_tab_strip() {
             t.motion.drawer.enter
         } else {
             t.motion.drawer.exit

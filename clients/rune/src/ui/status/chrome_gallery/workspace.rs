@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn classic_tabs_visual_review_frames() {
+    if crate::test_support::snap::dir("navigation").is_none() {
+        return;
+    }
+    let gpu = crate::test_support::gpu();
+    for (dark, theme) in [(true, "dark"), (false, "light")] {
+        let mut rt = window(dark);
+        rt.set_viewport((1100.0, 720.0), SCALE);
+        rt.set_titlebar_inset(
+            rune::Chrome {
+                traffic_lights: Some((14.0, 14.0)),
+                ..rune::Chrome::DEFAULT
+            }
+            .titlebar_inset(),
+        );
+        rt.set_system_reduced_motion(true);
+        rt.update(|d, _| {
+            d.pending = None;
+            d.connection.layout = Some(LayoutNode::Leaf(ResourceId::local(1)));
+            d.toggle_classic_tabs();
+        });
+        let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
+        let mut renderer = rune::render::Renderer::new(&gpu.device, format);
+        renderer.set_srgb_blend(true);
+        for (count, tag) in [(3, "several"), (1, "one")] {
+            rt.update(|d, _| d.connection.tabs.list.truncate(count));
+            let name = format!("classic-tabs-{theme}-{tag}-1100x720-2x");
+            sidebar_focus::capture(gpu, &mut renderer, &mut rt, (1100, 720), &name);
+            assert!(rt.find("tab-0").is_some() && rt.find("tab-new").is_some());
+            assert!(!rt.state.sidebar_shown());
+        }
+    }
+}
+
+#[test]
 fn crowded_tabs_visual_review_frames() {
     if crate::test_support::snap::dir("navigation").is_none() {
         return;

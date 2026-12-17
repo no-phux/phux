@@ -1,4 +1,4 @@
-//! The tab strip, shown once a session has more than one tab, and the
+//! The tab strip, shown from the first tab in Classic tabs, and the
 //! rename dialog. Roomy tabs lead with the tile their sidebar row has.
 //!
 //! Tabs are phux's own (OWN), on tokens: phux keeps `tab-N`, `Grab::Tab`,
@@ -386,7 +386,7 @@ fn divider(before: &[u8; 16], shown: bool, t: &Tokens) -> El {
 pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let tabs = &desk.connection.tabs.list;
-    if tabs.len() < 2 {
+    if !desk.has_tab_strip() {
         return None;
     }
     let room = desk.connection.tabs.room;
@@ -424,7 +424,6 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
         let slot = tab(desk, item, index, width, t, &all);
         line = line.child(motion::stance(slot, stance, true, ground, t));
     }
-    let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
     Some(
         row()
             .shrink()
@@ -432,13 +431,13 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
             .gap(t.space.s1)
             .items_center()
             .child(line)
-            .child(tip(
-                &desk.features.keys,
-                add,
-                "New tab",
-                Shortcut::NewTerminal,
-            )),
+            .child(new_tab_button(desk, t)),
     )
+}
+
+pub(super) fn new_tab_button(desk: &Desk, t: &Tokens) -> El {
+    let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
+    tip(&desk.features.keys, add, "New tab", Shortcut::NewTerminal)
 }
 
 mod rename;

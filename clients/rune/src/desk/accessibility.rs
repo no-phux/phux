@@ -121,6 +121,8 @@ pub(crate) struct Accessibility {
     /// iOS Bold Text, as the phone's host reports it.
     bold_text: bool,
     content_size: ContentSize,
+    /// This window's zoom, in percent, on top of saved font and interface sizes.
+    pub(super) window_zoom: u16,
     /// The desktop chrome's text size, one of `TEXT_SCALES`.
     text_scale: f32,
     /// macOS's Text size as one of `TEXT_SCALES`; 1.0 elsewhere.
@@ -139,6 +141,7 @@ impl Accessibility {
             bold_text: false,
             content_size: ContentSize::default(),
             text_scale: snap(prefs.get::<f32>(TEXT_SCALE_PREF).unwrap_or(1.0)),
+            window_zoom: 100,
             system_scale: 1.0,
             read: None,
             reading: Reading::load(prefs),

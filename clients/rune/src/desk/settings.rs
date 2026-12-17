@@ -108,7 +108,7 @@ pub struct SettingsUi {
 )]
 pub struct Settings {
     pub theme: Option<&'static Theme>,
-    /// Terminal text size in points; zooming changes it.
+    /// Terminal text size in points before the window's zoom.
     pub font_size: f32,
     /// The chrome's size in percent (`INTERFACE_SIZES`): the view's zoom,
     /// which the terminal's text is held against.
@@ -250,9 +250,15 @@ impl Desk {
             .set("interface_size", &self.settings.interface_size);
     }
 
-    /// Move `steps` along `INTERFACE_SIZES` from the current size.
     pub fn step_interface_size(&mut self, steps: i32) {
-        let mut size = self.settings.interface_size;
+        self.set_interface_size(Some(Self::stepped_size(
+            self.settings.interface_size,
+            steps,
+        )));
+    }
+
+    /// Move `steps` along `INTERFACE_SIZES`, including from a custom percentage.
+    fn stepped_size(mut size: u16, steps: i32) -> u16 {
         for _ in 0..steps.unsigned_abs() {
             let next = if steps > 0 {
                 INTERFACE_SIZES.iter().find(|&&s| s > size)
@@ -261,7 +267,21 @@ impl Desk {
             };
             size = next.copied().unwrap_or(size);
         }
-        self.set_interface_size(Some(size));
+        size
+    }
+
+    /// A desktop zoom never rewrites the saved terminal or interface sizes.
+    /// On a phone the hardware keyboard still controls just the terminal.
+    pub(super) fn zoom_window(&mut self, step: i8) {
+        if self.phone.is_some() {
+            self.zoom((step != 0).then_some(self.settings.font_size + f32::from(step)));
+            return;
+        }
+        self.accessibility.window_zoom = if step == 0 {
+            100
+        } else {
+            Self::stepped_size(self.accessibility.window_zoom, i32::from(step))
+        };
     }
 
     // A file's `font-size` is where each window starts; zooming still works.

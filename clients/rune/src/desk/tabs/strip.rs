@@ -53,10 +53,15 @@ impl Desk {
         self.connection.tabs.strip.revealed = now;
     }
 
-    /// The strip shows from two tabs on: note when it comes or goes, given
-    /// whether it showed before the list changed.
+    /// Classic keeps the first tab and its new-tab button in place.
+    pub(crate) const fn has_tab_strip(&self) -> bool {
+        let count = self.connection.tabs.list.len();
+        count > 1 || (count == 1 && self.classic_tabs())
+    }
+
+    /// Note when the strip comes or goes as the list changes.
     pub(crate) const fn note_tab_strip(&mut self, shown: bool) {
-        if shown != (self.connection.tabs.list.len() > 1) {
+        if shown != self.has_tab_strip() {
             self.connection.tabs.strip.moved = Some(self.clock);
         }
     }
@@ -66,7 +71,7 @@ impl Desk {
     pub fn tab_strip_moving(&self) -> bool {
         let own_row = match self.tab_bar() {
             TabBar::Bottom => true,
-            TabBar::Top => self.settings.title_bar == TitleBar::Hidden,
+            TabBar::Top => self.title_bar() == TitleBar::Hidden,
             _ => false,
         };
         own_row && (self.connection.tabs.strip.moved).is_some_and(|at| self.clock - at < MOVING)

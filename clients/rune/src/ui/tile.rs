@@ -16,7 +16,14 @@ mod marks;
 
 /// The same two marks as the inventory, in a stable order in either mode.
 #[cfg(feature = "opencode-view")]
-pub(crate) fn pane_mode(native: bool, phone: bool, action: El, suffix: &str, t: &Tokens) -> El {
+pub(crate) fn pane_mode(
+    native: bool,
+    desk: &crate::desk::Desk,
+    action: El,
+    suffix: &str,
+    t: &Tokens,
+) -> El {
+    let phone = desk.phone.is_some();
     let selected = if native { "OpenCode" } else { "Terminal" };
     let segment = |e: El, agent: bool| {
         let mark = if agent {
@@ -31,9 +38,14 @@ pub(crate) fn pane_mode(native: bool, phone: bool, action: El, suffix: &str, t: 
             t.roles.text.dim
         };
         let control = e.center().radius(t.radius.md);
-        let control = if phone {
-            control.size(t.space.touch_min, t.space.touch_min).child(
-                rune::icon(mark, t.icon.size.lg.min(t.space.touch_min / 2.0))
+        let control = if phone || desk.compact_toolbar() {
+            let side = if phone {
+                t.space.touch_min
+            } else {
+                t.space.pointer_min
+            };
+            control.size(side, side).child(
+                rune::icon(mark, t.icon.size.lg.min(side / 2.0))
                     .color(ink.paint())
                     .a11y_hidden(),
             )

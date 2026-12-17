@@ -32,7 +32,7 @@ fn current(desk: &Desk) -> Option<&ResourceId> {
 }
 
 fn in_bar(desk: &Desk) -> bool {
-    desk.phone.is_none() && desk.settings.title_bar == TitleBar::Shown
+    desk.has_desktop_toolbar() && desk.title_bar() == TitleBar::Shown
 }
 
 pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
@@ -82,7 +82,7 @@ fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
                 d.show(&terminal, &session);
             }
         });
-    Some(pane_mode(true, desk.phone.is_some(), action, &suffix, t))
+    Some(pane_mode(true, desk, action, &suffix, t))
 }
 
 fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
@@ -103,7 +103,7 @@ fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
                 d.show(&target.id, &target.session);
             }
         });
-    Some(pane_mode(false, desk.phone.is_some(), action, "", t))
+    Some(pane_mode(false, desk, action, "", t))
 }
 
 fn guidance(desk: &Desk) -> Option<&'static str> {

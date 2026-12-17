@@ -393,18 +393,27 @@ impl Desk {
         desk
     }
 
-    /// The view's zoom: the interface size, except on a phone.
+    fn window_zoom(&self) -> f32 {
+        f32::from(self.accessibility.window_zoom) / 100.0
+    }
+
+    /// Rune applies the whole window's zoom to layout, painting and hit testing.
     pub fn ui_zoom(&self) -> f32 {
         if self.phone.is_some() {
             return 1.0;
         }
-        f32::from(self.settings.interface_size) / 100.0
+        // A large saved interface and a zoomed window must not multiply
+        // past the supported chrome range and crowd out navigation.
+        let combined = f32::from(self.settings.interface_size) * self.window_zoom();
+        let min = f32::from(INTERFACE_SIZES[0]);
+        let max = f32::from(INTERFACE_SIZES[INTERFACE_SIZES.len() - 1]);
+        combined.clamp(min, max) / 100.0
     }
 
-    /// The terminal's cells. `scale` is the zoomed view's, so the cells are
-    /// measured at the window's and carried into the zoom unchanged.
+    /// Cancel only the interface preference: the terminal joins window zoom
+    /// but keeps its own font size when the user adjusts just the chrome.
     pub fn metrics(&self) -> Metrics {
-        let k = self.ui_zoom();
+        let k = self.ui_zoom() / self.window_zoom();
         let typography = self
             .settings
             .terminal

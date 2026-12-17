@@ -7,6 +7,39 @@ use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::wire::frame::FrameKind;
 
 #[test]
+fn zoom_chords_resize_the_window_and_grid_without_changing_preferences() {
+    use crate::test_support::{drive::settle, live, no_terminal_input};
+    let (_, mut rt) = crate::test_support::input_fixture();
+    rt.update(|d, _| {
+        d.zoom(Some(16.0));
+        d.set_interface_size(Some(110));
+    });
+    settle(&mut rt);
+    let before = rt.state.settings.clone();
+    let cell = rt.state.metrics().cell_px();
+    let scale = rt.zoom();
+    let mut plus = live::chord(Shortcut::ZoomIn);
+    plus.key = Key::Command('+');
+    plus.mods.shift = true;
+    rt.key(plus);
+    settle(&mut rt);
+    assert!(rt.zoom() > scale);
+    assert!(rt.state.metrics().cell_px().1 > cell.1);
+    for _ in 0..2 {
+        live::press(&mut rt, Shortcut::ZoomOut);
+        settle(&mut rt);
+    }
+    assert!(rt.zoom() < scale);
+    assert!(rt.state.metrics().cell_px().1 < cell.1);
+    live::press(&mut rt, Shortcut::ZoomReset);
+    settle(&mut rt);
+    assert!((rt.zoom() - scale).abs() < 0.001);
+    assert_eq!(rt.state.metrics().cell_px(), cell);
+    assert_eq!(rt.state.settings, before);
+    no_terminal_input(&rt.state);
+}
+
+#[test]
 fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.update(|d, _| {
