@@ -29,7 +29,7 @@ pub(crate) fn run_attach_stdio(
         remote_phux: remote_phux.to_owned(),
         askpass: None,
     };
-    let result = attach_remote(&rt, &dial, None, session, rec);
+    let result = attach_remote(&rt, &dial, None, session, rec, None);
     // An idle stdin read cannot be cancelled; do not wait on it.
     rt.shutdown_timeout(Duration::ZERO);
     match result {
