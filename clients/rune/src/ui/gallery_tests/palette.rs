@@ -124,7 +124,7 @@ fn ui_cycle_palette() {
                 "{state}, phone={phone}"
             );
             if state == "no-match" {
-                crate::test_support::ui_cycle::creation_rows(&rt, "deploy staging");
+                crate::test_support::ui_cycle::creation_rows(frame, "deploy staging");
             }
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]

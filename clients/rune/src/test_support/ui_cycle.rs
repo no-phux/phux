@@ -7,7 +7,7 @@ use crate::desk::phone::navigation::{Held, Page};
 use crate::desk::surfaces::Surface;
 use crate::desk::{Desk, SettingsCategory as Category};
 use crate::mobile;
-use rune::Runtime;
+use rune::{ElementInfo, Runtime};
 
 /// Keep an in-memory refresh pending so opening the desktop palette never
 /// starts a worker to read the developer's plugin configuration.
@@ -30,8 +30,8 @@ fn window(phone: bool) -> Runtime<Desk> {
 }
 
 /// Tree order, not a set: a move, duplicate or disappearing row matters.
-pub(crate) fn keys(rt: &Runtime<Desk>, prefix: &str) -> Vec<String> {
-    rt.elements()
+pub(crate) fn keys(frame: Vec<ElementInfo>, prefix: &str) -> Vec<String> {
+    frame
         .into_iter()
         .filter(|e| !e.exiting)
         .filter_map(|e| e.key)
@@ -39,13 +39,19 @@ pub(crate) fn keys(rt: &Runtime<Desk>, prefix: &str) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn session_panes(rt: &Runtime<Desk>) -> Vec<String> {
-    keys(rt, "phone-session-pane-@")
+pub(crate) fn session_panes(frame: Vec<ElementInfo>) -> Vec<String> {
+    keys(frame, "phone-session-pane-@")
 }
 
-pub(crate) fn creation_rows(rt: &Runtime<Desk>, query: &str) {
-    let labels: Vec<_> = rt
-        .elements()
+pub(crate) fn in_frame<'a>(frame: &'a [ElementInfo], key: &str) -> &'a ElementInfo {
+    frame
+        .iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no {key}"))
+}
+
+pub(crate) fn creation_rows(frame: Vec<ElementInfo>, query: &str) {
+    let labels: Vec<_> = frame
         .into_iter()
         .filter(|e| !e.exiting)
         .filter(|e| matches!(&e.key, Some(k) if k.starts_with("palette-row-")))
@@ -65,7 +71,7 @@ fn settings() {
     use rune::accesskit::Action::Click;
     let destinations = |rt: &Runtime<Desk>| {
         let all = Category::ALL.map(Category::key);
-        let mut actual = keys(rt, "settings-");
+        let mut actual = keys(rt.elements(), "settings-");
         actual.retain(|key| all.contains(&key.as_str()));
         actual
     };
@@ -90,7 +96,8 @@ fn settings() {
             );
             // Category changes can combine both ticks. Back needs the second scroll pass.
             rt.frame(2.0 * super::drive::TICK);
-            assert_eq!(keys(&rt, "settings-content-"), [category.scroller()]);
+            let content = keys(rt.elements(), "settings-content-");
+            assert_eq!(content, [category.scroller()]);
             if phone {
                 assert!(rt.accessibility_action("settings-back", Click, None));
                 settle_ticks(&mut rt);
@@ -137,9 +144,9 @@ fn phone_pages() {
     }
     rt.update(|d, _| d.connection.topology = Some(crate::desk::topology(vec![], vec![])));
     settle_ticks(&mut rt);
-    let empty = format!("{}/", crate::ui::element(&rt, "phone-session-empty").path);
-    let heading = rt
-        .elements()
+    let frame = rt.elements();
+    let empty = format!("{}/", in_frame(&frame, "phone-session-empty").path);
+    let heading = frame
         .into_iter()
         .find(|e| !e.exiting && e.role == "heading" && e.path.starts_with(&empty))
         .and_then(|e| e.text);
@@ -207,7 +214,7 @@ fn replay(inputs: &[Input]) -> Vec<Frame> {
             request = Some(id);
         }
         frames.push(Frame {
-            rows: session_panes(&rt),
+            rows: session_panes(rt.elements()),
             menu: effects["menu"]["title"].clone(),
             haptics: effects["haptics"].clone(),
             accepted,

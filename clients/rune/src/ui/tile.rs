@@ -355,7 +355,7 @@ mod tests {
         for dark in [true, false] {
             let rt = sheet(dark);
             assert_eq!(
-                keys(&rt, ""),
+                keys(rt.elements(), ""),
                 [
                     "identity-layer-2",
                     "identity-layer-1",
