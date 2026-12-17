@@ -393,31 +393,22 @@ impl ControlPlane {
         for upload in self.extensions.uploads.values_mut() {
             upload.in_flight = None;
         }
-        let transcribes: Vec<(u32, u64)> = self
-            .pending
-            .iter()
-            .filter_map(|(request_id, pending)| {
-                if let Pending::Transcribe(transfer_id) = pending {
-                    Some((*request_id, *transfer_id))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        for (request_id, transfer_id) in transcribes {
-            self.pending.remove(&request_id);
+        self.pending.retain(|&request_id, pending| {
+            let Pending::Transcribe(transfer_id) = pending else {
+                return true;
+            };
             self.extensions.transcribe_receipts.push(TranscribeReceipt {
                 request_id,
-                transfer_id,
+                transfer_id: *transfer_id,
                 outcome: TranscribeOutcome::Unknown,
                 text: None,
                 pasted: false,
                 code: None,
                 message: message.to_owned(),
             });
-        }
-        let pending: Vec<_> = self.extensions.pending_listings.drain().collect();
-        for (request_id, path) in pending {
+            false
+        });
+        for (request_id, path) in self.extensions.pending_listings.drain() {
             self.extensions.directory_listings.push(DirectoryListing {
                 request_id,
                 path,

@@ -170,46 +170,15 @@ impl ControlPlane {
     }
 
     pub(super) fn fail_native_pending(&mut self, message: &str) {
-        // Every native correlation retires as Unknown here: the socket that
-        // carried it is gone, so a launch may have run and must never be
-        // replayed. Collect first so no slot count can strand a later one.
-        let request_ids: Vec<u32> = self
-            .pending
-            .iter()
-            .filter_map(|(&request_id, pending)| {
-                matches!(
-                    pending,
-                    Pending::NativeAgent { .. }
-                        | Pending::NativeListIntegrations
-                        | Pending::NativeLaunchIntegration
-                )
-                .then_some(request_id)
-            })
-            .collect();
-        for request_id in request_ids {
-            match self.pending.remove(&request_id) {
-                Some(Pending::NativeAgent {
-                    agent_session_id,
-                    operation_id,
-                }) => self.resolve_native_agent(
-                    agent_session_id,
-                    operation_id,
-                    CommandResult::Error {
-                        code: ErrorCode::InputDeliveryUnknown,
-                        message: message.to_owned(),
-                    },
-                ),
-                Some(Pending::NativeListIntegrations | Pending::NativeLaunchIntegration) => self
-                    .push_event(Event::CommandResult {
-                        request_id,
-                        result: CommandResult::Error {
-                            code: ErrorCode::InputDeliveryUnknown,
-                            message: message.to_owned(),
-                        },
-                    }),
-                _ => {}
-            }
-        }
+        // A launch may have run. Report Unknown immediately and never replay it.
+        self.fail_matching(message, |pending| {
+            matches!(
+                pending,
+                Pending::NativeAgent { .. }
+                    | Pending::NativeListIntegrations
+                    | Pending::NativeLaunchIntegration
+            )
+        });
     }
 
     pub(super) fn resolve_native_agent(
