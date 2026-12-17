@@ -32,8 +32,14 @@ pub(crate) fn help_sections() -> Vec<(String, String)> {
     entries
         .into_iter()
         .map(|(path, cmd)| {
-            let help = crate::render_help_page(cmd.cmd, true, usage::help::Style::PLAIN)
-                .unwrap_or_default();
+            // The root section is the full `phux help all` inventory, not
+            // the short start page `phux --help` leads with.
+            let help = if path == "phux" {
+                crate::help::render_inventory(usage::help::Style::PLAIN)
+            } else {
+                crate::render_help_page(cmd.cmd, true, usage::help::Style::PLAIN)
+                    .unwrap_or_default()
+            };
             // Preserve every visible byte of help while keeping generated
             // Markdown free of trailing whitespace. Drop the live crate version
             // from the root banner so a release-please bump cannot fail the
