@@ -2,7 +2,7 @@
 //! `ListIntegrations` and `LaunchIntegration`.
 
 use super::{
-    TestResult, alpha_session_key, native_cmd, open_owner_connection, owner_policy,
+    TestResult, alpha_session_key, launch_cmd, native_cmd, open_owner_connection, owner_policy,
     sample_spawn_spec,
 };
 use crate::runtime::commands::native_agent::tests::integration_test_hooks;
@@ -57,6 +57,18 @@ async fn wait_for_pong(conn: &Connection, nonce: u64, limit: Duration) -> bool {
     false
 }
 
+async fn assert_resolver_held(conn: &Connection, request_id: u32, nonce: u64, operation: &str) {
+    conn.send(&FrameKind::Ping { nonce });
+    assert!(
+        wait_for_pong(conn, nonce, PROBE_WAIT).await,
+        "expected PONG while {operation} resolver is held; handle_client frame loop was starved"
+    );
+    assert!(
+        conn.results(request_id).is_empty(),
+        "{operation} must not reply before resolver finishes"
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn slow_list_integrations_does_not_starve_wire_ping_and_correlates_reply_once() -> TestResult
 {
@@ -88,16 +100,7 @@ async fn slow_list_integrations_does_not_starve_wire_ping_and_correlates_reply_o
         conn.send(&command(1, native_cmd(NativeRequest::ListIntegrations {})?));
         await_signal(entered_rx, "list resolver entered").await;
 
-        let nonce = 0x1111_u64;
-        conn.send(&FrameKind::Ping { nonce });
-        assert!(
-            wait_for_pong(&conn, nonce, PROBE_WAIT).await,
-            "expected PONG while ListIntegrations resolver is held; handle_client frame loop was starved"
-        );
-        assert!(
-            conn.results(1).is_empty(),
-            "ListIntegrations must not reply before resolver finishes"
-        );
+        assert_resolver_held(&conn, 1, 0x1111, "ListIntegrations").await;
 
         release_tx.send(())?;
         let reply = conn.result(1).await;
@@ -143,26 +146,10 @@ async fn slow_launch_integration_does_not_starve_wire_ping_and_correlates_reply_
 
         let conn = open_owner_connection(&state, &root, false);
         conn.hello().await;
-        conn.send(&command(
-            2,
-            native_cmd(NativeRequest::LaunchIntegration {
-                integration: "opencode".into(),
-                session,
-                cwd: "/".into(),
-            })?,
-        ));
+        conn.send(&command(2, launch_cmd(session)?));
         await_signal(entered_rx, "launch resolver entered").await;
 
-        let nonce = 0x2222_u64;
-        conn.send(&FrameKind::Ping { nonce });
-        assert!(
-            wait_for_pong(&conn, nonce, PROBE_WAIT).await,
-            "expected PONG while LaunchIntegration resolver is held; handle_client frame loop was starved"
-        );
-        assert!(
-            conn.results(2).is_empty(),
-            "LaunchIntegration must not reply before resolver finishes"
-        );
+        assert_resolver_held(&conn, 2, 0x2222, "LaunchIntegration").await;
 
         release_tx.send(())?;
         let reply = conn.result(2).await;
@@ -213,14 +200,7 @@ async fn detached_launch_rechecks_authority_after_yield_before_spawn() -> TestRe
 
         let conn = open_owner_connection(&state, &root, false);
         conn.hello().await;
-        conn.send(&command(
-            3,
-            native_cmd(NativeRequest::LaunchIntegration {
-                integration: "opencode".into(),
-                session,
-                cwd: "/".into(),
-            })?,
-        ));
+        conn.send(&command(3, launch_cmd(session)?));
         await_signal(entered_rx, "launch resolver entered").await;
 
         // Seal upgrade cut while resolver is yielded; post-yield recheck must refuse before spawn.

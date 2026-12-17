@@ -41,6 +41,14 @@ fn native_cmd(request: NativeRequest) -> TestResult<Command> {
     })
 }
 
+fn launch_cmd(session: SessionKey) -> TestResult<Command> {
+    native_cmd(NativeRequest::LaunchIntegration {
+        integration: "opencode".into(),
+        session,
+        cwd: "/".into(),
+    })
+}
+
 fn alpha_session_key(state: &crate::state::SharedState) -> TestResult<SessionKey> {
     state.with(|s| {
         let session = s
@@ -278,11 +286,7 @@ async fn detached_native_integration_requests_cannot_be_held_under_any_valid_sco
 
         for cmd in [
             native_cmd(NativeRequest::ListIntegrations {})?,
-            native_cmd(NativeRequest::LaunchIntegration {
-                integration: "opencode".into(),
-                session,
-                cwd: "/".into(),
-            })?,
+            launch_cmd(session)?,
         ] {
             let admission = state.with(|s| crate::policy::authorize_command(s, client, &cmd));
             assert_eq!(admission, Ok(Admission::Run), "{cmd:?}");
@@ -318,16 +322,7 @@ async fn dispatch_guard_refuses_unauthorized_native_integration_before_detaching
         conn.attach(1).await;
         state.with_mut(|s| s.set_attached_viewer(conn.client, true));
 
-        let reply = conn
-            .command(
-                5,
-                native_cmd(NativeRequest::LaunchIntegration {
-                    integration: "opencode".into(),
-                    session,
-                    cwd: "/".into(),
-                })?,
-            )
-            .await;
+        let reply = conn.command(5, launch_cmd(session)?).await;
         assert!(
             matches!(
                 reply,
@@ -390,16 +385,7 @@ async fn detached_native_requests_respect_global_64_task_bound() -> TestResult {
             "expected ResourceExhausted for saturated ListIntegrations, got {list_reply:?}"
         );
 
-        let launch_reply = conn
-            .command(
-                7,
-                native_cmd(NativeRequest::LaunchIntegration {
-                    integration: "opencode".into(),
-                    session,
-                    cwd: "/".into(),
-                })?,
-            )
-            .await;
+        let launch_reply = conn.command(7, launch_cmd(session)?).await;
         assert!(
             matches!(
                 launch_reply,
