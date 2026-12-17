@@ -9,9 +9,13 @@
 use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
-use phux_protocol::ids::ResourceId;
+use phux_client_core::engine::{CanonicalGeometry, ghostty::GhosttyAdapter};
+use phux_client_core::session::{
+    EffectBuffer, KernelInput, PublishedReplica, ReplicaKey, SessionKernel,
+};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::{AttachTarget, FrameKind, SpawnResult, ViewportInfo};
+use phux_protocol::{BootstrapId, ResourceId, StreamId};
 use phux_server::DEFAULT_GROUP_ID;
 use tempfile::TempDir;
 use tokio::time::{Instant, timeout};
@@ -123,28 +127,54 @@ async fn spawn_unbound_pane(connection: &mut Connection) -> ResourceId {
     }
 }
 
-async fn wait_for_output(connection: &mut Connection, terminal: &ResourceId, needle: &[u8]) {
-    let mut began = false;
-    let mut tail = Vec::new();
+const RESIZED: CanonicalGeometry = CanonicalGeometry {
+    cols: 100,
+    rows: 30,
+};
+
+fn shows_reply(view: &PublishedReplica<'_, GhosttyAdapter>) -> bool {
+    if view.geometry() != RESIZED {
+        return false;
+    }
+    let vt = view.engine().terminal().expect("published terminal");
+    let mut formatter = libghostty_vt::fmt::Formatter::new(vt).expect("viewport formatter");
+    let text = formatter.format_alloc(None).expect("viewport");
+    text.split(|&byte| byte == b'\n')
+        .any(|line| line.trim_ascii() == b"got:hello")
+}
+
+// Reflow can fold the first reply into the replacement snapshot. Check what
+// the client actually published, whether the reply arrived at READY or live.
+async fn resized_reply(connection: &mut Connection, terminal: &ResourceId) -> ReplicaKey {
+    let negotiated = connection
+        .negotiated_bootstrap()
+        .expect("negotiated profile");
+    let mut kernel = SessionKernel::new(GhosttyAdapter::new(negotiated.limits), negotiated.profile);
+    let mut effects = EffectBuffer::new();
+    let mut bound = None;
     let deadline = Instant::now() + STEP_DEADLINE;
     while Instant::now() < deadline {
-        match recv_step(connection).await {
-            FrameKind::BootstrapBegin { terminal_id, .. } if &terminal_id == terminal => {
-                began = true;
-            }
-            FrameKind::ResourceOutput {
-                terminal_id, bytes, ..
-            } if &terminal_id == terminal => {
-                tail.extend_from_slice(&bytes);
-                if tail.windows(needle.len()).any(|part| part == needle) {
-                    assert!(began, "output arrived without a bound generation");
-                    return;
-                }
-            }
-            _ => {}
+        let frame = recv_step(connection).await;
+        if content_terminal(&frame) != Some(terminal) {
+            continue;
+        }
+        if let FrameKind::BootstrapBegin { stream_id, .. } = &frame {
+            assert_eq!(
+                *bound.get_or_insert(*stream_id),
+                *stream_id,
+                "bound stream changed"
+            );
+        }
+        let input = KernelInput::from_stream_frame(&frame).expect("terminal frame");
+        kernel
+            .update(input, &mut effects)
+            .expect("import bound pane");
+        if let Some(view) = kernel.published(terminal).filter(shows_reply) {
+            assert_eq!(Some(view.key().stream_id), bound);
+            return view.key().clone();
         }
     }
-    panic!("timed out waiting for {needle:?}; tail={tail:?}");
+    panic!("no got:hello in the resized pane");
 }
 
 async fn prove_spawned_pane_binds() {
@@ -171,23 +201,17 @@ async fn prove_spawned_pane_binds() {
     connection
         .send(&FrameKind::ResizeTerminal {
             terminal_id: spawned.clone(),
-            cols: 100,
-            rows: 30,
+            cols: RESIZED.cols,
+            rows: RESIZED.rows,
             cell_px: None,
         })
         .await
         .expect("resize the spawned pane on its stream");
-    connection
-        .send(&FrameKind::InputPaste {
-            terminal_id: spawned.clone(),
-            event: PasteEvent {
-                trust: PasteTrust::Trusted,
-                data: b"hello\n".to_vec(),
-            },
-        })
-        .await
-        .expect("type into the spawned pane");
-    wait_for_output(&mut connection, &spawned, b"got:hello").await;
+    paste_line(&mut connection, &spawned, "hello").await;
+    let key = resized_reply(&mut connection, &spawned).await;
+    paste_line(&mut connection, &spawned, "live").await;
+    let live = wait_for_live(&mut connection, &spawned, "got:live", None).await;
+    assert_eq!(live, (key.stream_id, key.bootstrap_id));
 
     connection.shutdown().await;
     server.stop().await;
@@ -206,12 +230,7 @@ fn quic_spawned_pane_publishes_on_its_bound_stream() {
     });
 }
 
-async fn echo_generation(
-    connection: &mut Connection,
-    terminal: &ResourceId,
-    text: &str,
-    retired: Option<phux_protocol::StreamId>,
-) -> phux_protocol::StreamId {
+async fn paste_line(connection: &mut Connection, terminal: &ResourceId, text: &str) {
     connection
         .send(&FrameKind::InputPaste {
             terminal_id: terminal.clone(),
@@ -222,11 +241,31 @@ async fn echo_generation(
         })
         .await
         .expect("paste on bound stream");
+}
+
+async fn echo_generation(
+    connection: &mut Connection,
+    terminal: &ResourceId,
+    text: &str,
+    retired: Option<StreamId>,
+) -> StreamId {
+    paste_line(connection, terminal, text).await;
+    wait_for_live(connection, terminal, text, retired).await.0
+}
+
+async fn wait_for_live(
+    connection: &mut Connection,
+    terminal: &ResourceId,
+    text: &str,
+    retired: Option<StreamId>,
+) -> (StreamId, BootstrapId) {
+    let mut generation = None;
     let mut tail = Vec::new();
     loop {
         if let FrameKind::ResourceOutput {
             terminal_id,
             stream_id,
+            bootstrap_id,
             bytes,
             ..
         } = recv_step(connection).await
@@ -237,9 +276,15 @@ async fn echo_generation(
                 retired,
                 "an old bound origin survived ATTACHED"
             );
+            let identity = (stream_id, bootstrap_id);
+            assert_eq!(
+                *generation.get_or_insert(identity),
+                identity,
+                "mixed live generations"
+            );
             tail.extend_from_slice(&bytes);
             if tail.windows(text.len()).any(|part| part == text.as_bytes()) {
-                return stream_id;
+                return identity;
             }
         }
     }
