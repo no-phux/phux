@@ -15,6 +15,7 @@ pub(crate) mod dictation;
 pub(crate) mod dismiss;
 pub(crate) mod follow;
 pub(crate) mod haptics;
+pub(crate) mod lessons;
 pub(crate) mod navigation;
 mod overscroll;
 mod pad;
@@ -112,6 +113,8 @@ pub struct Phone {
     pub symbols: bool,
     /// The arrow pad's drag, while a finger is on it.
     pad: Option<pad::Pad>,
+    /// The accessory bar's first-use lessons.
+    pub lessons: lessons::Lessons,
     /// Text size by pinch, and the canvas's live scale under it.
     pub pinch: pinch::Pinch,
     /// The system keyboard's edge, as the native host reports it.
@@ -156,6 +159,7 @@ impl Default for Phone {
             keyboard: true,
             symbols: false,
             pad: None,
+            lessons: lessons::Lessons::default(),
             pinch: pinch::Pinch::default(),
             ride: ride::Ride::default(),
         }

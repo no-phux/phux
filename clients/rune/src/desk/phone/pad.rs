@@ -46,6 +46,8 @@ pub(super) struct Pad {
     settled: ([f32; 2], f64),
     /// The axis repeating and when its next arrow is due.
     repeat: Option<(usize, f64)>,
+    /// The furthest the finger got from where it landed.
+    far: f32,
 }
 
 impl Pad {
@@ -68,6 +70,7 @@ impl Pad {
     pub(super) fn moved(&mut self, travel: [f32; 2], now: f64) -> [i32; 2] {
         let delta = [travel[0] - self.travel[0], travel[1] - self.travel[1]];
         self.travel = travel;
+        self.far = self.far.max(travel[0].hypot(travel[1]));
         let (from, at) = self.sampled;
         if now > at {
             let moved = (travel[0] - from[0]).hypot(travel[1] - from[1]);
@@ -93,6 +96,11 @@ impl Pad {
             self.owed[axis] -= whole;
             crate::num::sat_i32(whole)
         })
+    }
+
+    /// A touch that never left where it landed: a tap, not a drag.
+    fn tapped(&self) -> bool {
+        self.far < STILL
     }
 
     /// The repeats due by `now`, signed on their axis, and how long until
@@ -161,6 +169,7 @@ impl Desk {
         // A move during a repeat steers it, and the tick has already moved
         // past the repeats come due: send them, or jitter eats the repeat.
         let (due, wake) = pad.tick(now);
+        let tapped = phase == Phase::Up && pad.tapped();
         if phase == Phase::Up {
             phone.pad = None;
         } else if let Some(wake) = wake {
@@ -168,7 +177,14 @@ impl Desk {
         }
         let mut sent = vec![arrows(0, sent[0]), arrows(1, sent[1])];
         sent.extend(due.map(|(axis, count)| arrows(axis, count)));
+        if sent.iter().any(|(_, count)| *count > 0) {
+            self.stop_pad_lesson();
+        }
         self.send_arrows(&sent, tx);
+        // A tap sends nothing: it asks how the pad works.
+        if tapped {
+            self.replay_pad_lesson(tx);
+        }
     }
 
     /// A poll: the repeats a resting finger has come due for.

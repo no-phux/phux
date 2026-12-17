@@ -236,7 +236,9 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     .label("Arrow keys: drag")
     .touch_drags_at_once()
     .on_drag(|d: &mut Desk, drag, tx| d.pad_drag(drag.phase, drag.dx, drag.dy, tx))
-    .child(glyph(&icons::PAD, p.icon.size.md, ink));
+    .child(glyph(&icons::PAD, p.icon.size.md, ink))
+    .children(phone.lessons.playing().then(|| pad_finger(phone, p)))
+    .children(phone.lessons.playing().then(|| pad_caption(phone, p)));
     // Reserve the complete Done label, not a 44-point fragment of it.
     // Moving the pad into the strip leaves enough room to reveal every
     // field key, even on a small phone at the largest text size. Its
@@ -298,6 +300,47 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .child(keys)
 }
 
+/// The pad's lesson: a fingertip dragging right, left, up and down over
+/// it (`desk::phone::lessons`). Mounted only while it plays.
+fn pad_finger(phone: &Phone, p: &Look) -> El {
+    let size = p.space.s5;
+    let at = (p.round() - size) / 2.0;
+    let lessons = &phone.lessons;
+    el().key("phone-pad-finger")
+        .absolute(at, at)
+        .size(size, size)
+        .radius(p.radius.full)
+        .fill(p.alpha(p.roles.accent.accent.paint(), 0.6))
+        .border(p.space.hairline, p.roles.accent.accent.paint())
+        .inert()
+        .a11y_hidden()
+        .live_offset(lessons.finger.smooth(p.motion.control.enter))
+        .live_opacity(lessons.shown.smooth(p.motion.control.enter))
+}
+
+/// The lesson's words, over the pad while its finger shows.
+fn pad_caption(phone: &Phone, p: &Look) -> El {
+    let w = p.round() + p.space.s16 * 2.0;
+    el().key("phone-pad-caption")
+        .absolute((p.round() - w) / 2.0, -p.space.s10)
+        .w(w)
+        .center()
+        .inert()
+        .a11y_hidden()
+        .live_opacity(phone.lessons.shown.smooth(p.motion.control.enter))
+        .child(
+            el().px(p.space.s2)
+                .py(p.space.s1)
+                .radius(p.radius.full)
+                .fill(p.roles.text.text.paint())
+                .child(
+                    text("Drag for arrows")
+                        .font(p.phone.label.medium())
+                        .color(p.roles.layer.ground.paint()),
+                ),
+        )
+}
+
 fn leading_tools(desk: &Desk, p: &Look) -> El {
     let s = &p.space;
     let ink = p.roles.text.text.paint();
@@ -320,7 +363,17 @@ fn leading_tools(desk: &Desk, p: &Look) -> El {
     .child(if desk.settings_open {
         text("✓").font(p.phone.label.medium()).color(ink)
     } else {
-        glyph(&icons::COMMAND, p.icon.size.md, ink)
+        // Inverted, a light disc with a dark mark: a menu, not one more key.
+        el().key("phone-command-face")
+            .size(s.s8, s.s8)
+            .radius(p.radius.full)
+            .fill(ink)
+            .center()
+            .child(glyph(
+                &icons::COMMAND,
+                p.icon.size.md,
+                p.roles.layer.ground.paint(),
+            ))
     })
     .on_press(Desk::phone_commands);
     let command = if desk.settings_open {
