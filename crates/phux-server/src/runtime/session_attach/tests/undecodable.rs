@@ -124,12 +124,7 @@ async fn an_undecodable_kind_is_listed_but_never_streamed_or_attached() {
                 .subscribers_for(surface)
                 .contains(&connection.client)
         }));
-        connection.send(FrameKind::Ping { nonce: 3 }).await;
-        assert!(matches!(
-            connection.next().await,
-            FrameKind::Pong { nonce: 3 }
-        ));
-        connection.finish().await;
+        connection.ping_and_finish(3).await;
     })
     .await;
 }
@@ -209,12 +204,7 @@ async fn a_spawner_is_streamed_only_the_kinds_it_lists() {
                 ..
             }
         ));
-        connection.send(FrameKind::Ping { nonce: 4 }).await;
-        assert!(matches!(
-            connection.next().await,
-            FrameKind::Pong { nonce: 4 }
-        ));
-        connection.finish().await;
+        connection.ping_and_finish(4).await;
     })
     .await;
 }
