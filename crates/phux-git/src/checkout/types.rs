@@ -97,54 +97,6 @@ pub struct FileDiff {
     pub binary: bool,
 }
 
-/// One commit.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Commit {
-    pub sha: String,
-    pub short_sha: String,
-    pub subject: String,
-    pub author_name: String,
-    pub author_email: String,
-    /// Author time, Unix seconds.
-    pub time: i64,
-    /// Decorations, e.g. `HEAD -> main`, `origin/main`, `tag: v1`.
-    pub refs: Vec<String>,
-}
-
-/// One commit in full: its message, the files it changed against its first
-/// parent, and the patch.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommitDetail {
-    pub commit: Commit,
-    /// The whole message, subject included.
-    pub message: String,
-    pub files: Vec<CommitFile>,
-    /// Unified diff against the first parent, cut at a line boundary to
-    /// [`MAX_TEXT_BYTES`](super::MAX_TEXT_BYTES).
-    pub diff: String,
-    /// The diff or the file list was cut.
-    pub truncated: bool,
-}
-
-/// One file a commit changed, with its line counts.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommitFile {
-    pub path: String,
-    /// Where a rename or copy came from.
-    pub from: Option<String>,
-    /// `None` for a binary file.
-    pub added: Option<u32>,
-    pub deleted: Option<u32>,
-    pub binary: bool,
-}
-
-/// One page of history.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LogPage {
-    pub commits: Vec<Commit>,
-    pub has_more: bool,
-}
-
 /// One branch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BranchRef {
