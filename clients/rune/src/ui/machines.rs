@@ -94,24 +94,30 @@ fn works(machine: Option<String>, phone: bool, t: &Tokens) -> El {
 
 /// What the current machine's row says: how the connection is, and a way
 /// to retry when it's down. Down is the `failed` tone with the word `lost`
-/// when the link is gone.
+/// when the link is gone; coming up is the `working` tone, and offers Retry
+/// only once the wait is long enough to notice.
 fn current_state(desk: &Desk, t: &Tokens) -> Vec<El> {
+    use phux_design::State;
     let word = desk.link_word();
-    let up = word == "connected";
-    if up {
+    let state = desk.link_state();
+    if state == State::Done {
         let color = host_color::on(desk.machines.label(), t.roles.layer.raised.paint());
         return vec![text(word).font(t.ty.caption).color(color)];
     }
-    vec![
-        super::badge::tone_badge(t, phux_design::State::Lost, Some(word.to_owned())),
-        chip(
-            "Retry",
-            "machine-retry".to_owned(),
-            desk.phone.is_some(),
-            t,
-            Desk::reconnect,
-        ),
-    ]
+    let working = state == State::Working;
+    let badge = if working { State::Working } else { State::Lost };
+    let mut marks = vec![super::badge::tone_badge(t, badge, Some(word.to_owned()))];
+    if working && !desk.connection_wait_is_slow() {
+        return marks;
+    }
+    marks.push(chip(
+        "Retry",
+        "machine-retry".to_owned(),
+        desk.phone.is_some(),
+        t,
+        Desk::reconnect,
+    ));
+    marks
 }
 
 /// A registered machine's removal, asked once.
