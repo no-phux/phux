@@ -330,7 +330,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
 /// shown: the phone shows one pane at a time and this is how to change it.
 pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
     let panes = desk.phone_split_panes();
-    if panes.is_empty() || desk.phone_typing() {
+    if panes.is_empty() || desk.phone_panes_tucked() {
         return None;
     }
     let s = &p.space;

@@ -394,6 +394,12 @@ impl Desk {
         self.phone_typing() && !(several && self.hardware_keys_only())
     }
 
+    /// Whether a split tab's pane chips step aside while typing. A
+    /// hardware keyboard takes no rows, so they stay, in every tab.
+    pub fn phone_panes_tucked(&self) -> bool {
+        self.phone_typing() && !self.hardware_keys_only()
+    }
+
     /// A hardware keyboard types with no on-screen keyboard up: at most
     /// iOS's short shortcuts strip sits at the bottom.
     pub(crate) fn hardware_keys_only(&self) -> bool {

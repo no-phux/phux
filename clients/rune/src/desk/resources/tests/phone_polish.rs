@@ -1,5 +1,5 @@
 //! Wave-8 phone polish, driven as the iPhone app is: Pane actions rows that
-//! stay put.
+//! stay put and pane chips beside a hardware keyboard.
 
 use super::*;
 
@@ -35,6 +35,32 @@ fn split_in_one_tab() -> (Arc<Client>, Runtime<Desk>) {
     native(&doc(split(1, 2)), 2, 2)
 }
 
+/// A first tab of one pane, then a second tab split in two, `3` shown.
+fn split_second_tab() -> (Arc<Client>, Runtime<Desk>) {
+    let mut arrangement = doc(LayoutNode::Leaf(id(1)));
+    arrangement.add_group("2".to_owned(), id(2));
+    if let Some(group) = arrangement.groups.get_mut(1) {
+        group.state.tree = Some(split(2, 3));
+    }
+    let (client, mut rt) = native(&arrangement, 3, 1);
+    rt.update(|d, _| d.select_tab(1));
+    step(&mut rt);
+    rt.update(|d, _| d.focus_pane(&id(3)));
+    step(&mut rt);
+    outbound(&client);
+    (client, rt)
+}
+
+fn hardware_keyboard(rt: &mut Runtime<Desk>) {
+    rt.update(|d, _| {
+        if let Some(phone) = d.phone.as_mut() {
+            phone.keyboard = true;
+        }
+    });
+    crate::mobile::set_hardware_keyboard(rt, true);
+    step(rt);
+}
+
 const STABLE: [&str; 6] = [
     "phone-show-commands",
     "phone-action-NewTerminal",
@@ -66,6 +92,26 @@ fn pane_actions_rows_stay_put_whatever_the_tab_holds() -> Checked {
     }
     if !(one.elements().into_iter()).any(|e| e.key.as_deref() == Some("phone-pane-picker")) {
         return Err("Choose pane keeps its place in a lone tab".to_owned());
+    }
+    Ok(())
+}
+
+/// A split tab's pane chips stay up beside a hardware keyboard, which takes
+/// no rows, as its tab chips do, in every tab.
+#[test]
+fn pane_chips_stay_up_beside_a_hardware_keyboard() -> Checked {
+    let (_, mut rt) = split_second_tab();
+    hardware_keyboard(&mut rt);
+    if rt.find("phone-tab-0").is_none() {
+        return Err("tab chips up".to_owned());
+    }
+    if rt.find("phone-pane-chip-0").is_none() {
+        return Err("pane chips up beside a hardware keyboard".to_owned());
+    }
+    crate::mobile::keyboard(&mut rt, 300.0, 300.0);
+    step(&mut rt);
+    if rt.find("phone-pane-chip-0").is_some() {
+        return Err("typing on glass wants the rows".to_owned());
     }
     Ok(())
 }
