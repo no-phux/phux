@@ -190,6 +190,25 @@ fn lua_config_errors_locate_each_file_once() {
     }
 }
 
+#[test]
+fn lua_config_errors_expand_only_lua_abbreviations() {
+    let home = TestHome::new();
+    let check = |name: &str, code: &str, expected: &str| {
+        std::fs::write(home.scratch.join(name), code).unwrap();
+        let (status, out, err) = home.run(&["lua", "actions", "--config", name]);
+        assert_eq!((status, out.as_str()), (1, ""));
+        assert!(err.contains(&format!("{name}:{expected}")), "{err}");
+    };
+    check("init.lua", "error('...a:7: keep', 0)", " ...a:7: keep");
+    for (keep, code) in [(52, "error('stop')"), (72, "local =")] {
+        let exact = "x".repeat(keep);
+        let literal = format!("...{exact}:7: keep");
+        let script = format!("error('{literal}', 0)");
+        check(&exact, &script, &format!(" {literal}"));
+        check(&format!("é{}", &exact[1..]), code, "1: ");
+    }
+}
+
 fn example() -> PathBuf {
     repo_root().join("examples/plugins/lua-journal")
 }

@@ -217,8 +217,17 @@ fn config_location(path: &str, source: &str) -> Option<String> {
         || Path::new(path).file_name().is_some_and(|name| name == file)
         || file
             .strip_prefix("...")
-            .is_some_and(|tail| path.ends_with(tail));
+            .is_some_and(|tail| lua_suffix(path, tail));
     local.then(|| format!("{path}:{line}"))
+}
+
+// Lua 5.1 luaO_chunkid reserves 8 bytes of LUA_IDSIZE (60) or lexer MAXSRC
+// (80). Match mlua's lossy decoding when the cut splits a UTF-8 character.
+fn lua_suffix(path: &str, tail: &str) -> bool {
+    let bytes = path.as_bytes();
+    [52, 72].into_iter().any(|keep| {
+        bytes.len() > keep && String::from_utf8_lossy(&bytes[bytes.len() - keep..]) == tail
+    })
 }
 
 fn keymap(loaded: Loaded, json: bool) {
