@@ -435,7 +435,7 @@ fn a_bad_config_value_is_one_plain_sentence() {
 }
 
 #[test]
-fn blocked_config_read_is_bounded_by_the_overall_deadline() {
+fn blocked_config_read_is_bounded_by_the_overall_deadline() -> std::io::Result<()> {
     let fixture = Fixture::new();
     let status = Command::new("mkfifo")
         .arg(fixture.dir.path().join("phux/config.toml"))
@@ -449,6 +449,11 @@ fn blocked_config_read_is_bounded_by_the_overall_deadline() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(ENSURE_TIMEOUT_RENDERED), "{stderr}");
     assert!(!fixture.socket.exists());
+
+    // Once a coordinator accepts, the same unreadable seed must not block reuse.
+    let _listener = UnixListener::bind(&fixture.socket)?;
+    assert_success(&fixture.ensure_blocked());
+    Ok(())
 }
 
 #[test]

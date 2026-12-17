@@ -247,8 +247,7 @@ mod reconnect;
 pub(crate) mod remote;
 mod stdio;
 pub(crate) use home::{
-    configured_session_name_template, configured_spawn_on_attach, render_default_session_name,
-    resolved_default_session_name,
+    configured_seed, configured_session_name_template, render_default_session_name,
 };
 #[cfg(test)]
 use local::{missing_session_lines, session_is_missing};

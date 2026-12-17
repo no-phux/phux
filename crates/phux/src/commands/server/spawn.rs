@@ -248,17 +248,22 @@ fn wait_until_accepting(
     }
 }
 
-/// Ensure a server is accepting on `socket_path`, starting one if not. The
-/// single entry point every client verb uses: a stale socket is reaped rather
-/// than trusted, and a profile-scoped lock elects one spawner among
-/// concurrent invocations. A live server costs one probe and no lock.
+#[derive(Clone, Copy)]
+pub(super) enum Seed<'a> {
+    Configured,
+    Named(&'a str, Option<&'a str>),
+    None,
+}
+
+/// Attach already resolved the seed alongside its target and prediction policy.
 pub(crate) fn ensure_server(
     socket_path: &Path,
     session: &str,
     seed_command: Option<&str>,
     quiet: bool,
 ) -> std::io::Result<EnsureDisposition> {
-    ensure_server_with(socket_path, Some(session), seed_command, quiet, false)
+    let seed = Seed::Named(session, seed_command);
+    ensure_server_with(socket_path, seed, quiet, false)
 }
 
 /// [`ensure_server`] without a seed session (`phux new --empty`, ADR-0105).
@@ -266,28 +271,20 @@ pub(crate) fn ensure_server_unseeded(
     socket_path: &Path,
     quiet: bool,
 ) -> std::io::Result<EnsureDisposition> {
-    ensure_server_with(socket_path, None, None, quiet, false)
+    ensure_server_with(socket_path, Seed::None, quiet, false)
 }
 
 /// [`ensure_server`] for `phux bootstrap` (`phux attach --ssh`, ADR-0120): a
 /// server started here gets the login-shell marker, because ssh ran it
 /// non-interactively.
 pub(crate) fn ensure_server_for_bootstrap(socket_path: &Path) -> std::io::Result<()> {
-    ensure_server_with(
-        socket_path,
-        Some(&crate::commands::attach::resolved_default_session_name()),
-        crate::commands::attach::configured_spawn_on_attach().as_deref(),
-        false,
-        true,
-    )
-    .map(|_| ())
+    ensure_server_with(socket_path, Seed::Configured, false, true).map(|_| ())
 }
 
-/// The shared body of the `ensure_server*` entry points.
-fn ensure_server_with(
+/// A live server costs one probe and no seed lookup or spawn lock.
+pub(super) fn ensure_server_with(
     socket_path: &Path,
-    session: Option<&str>,
-    seed_command: Option<&str>,
+    seed: Seed<'_>,
     quiet: bool,
     login_shell: bool,
 ) -> std::io::Result<EnsureDisposition> {
@@ -300,6 +297,17 @@ fn ensure_server_with(
         }
         return Ok(EnsureDisposition::Reused);
     }
+
+    // A slow config read must not hold the spawn lock.
+    let configured;
+    let (session, seed_command) = match seed {
+        Seed::Configured => {
+            configured = crate::commands::attach::configured_seed();
+            (Some(configured.0.as_str()), configured.1.as_deref())
+        }
+        Seed::Named(name, command) => (Some(name), command),
+        Seed::None => (None, None),
+    };
 
     // Serialise the spawn decision. Failing to lock is not fatal: the server's
     // own bind-time probe still rejects a duplicate.

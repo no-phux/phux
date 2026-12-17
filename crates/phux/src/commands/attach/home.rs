@@ -176,12 +176,15 @@ fn target_for(
     })
 }
 
-/// Resolve the auto-created default session's name from
-/// `defaults.session-name-template` (`${cwd-basename}`, `${random-name}`),
-/// falling back to [`DEFAULT_SESSION_NAME`] when the config or cwd is
-/// unreadable or the template renders empty.
-pub(crate) fn resolved_default_session_name() -> String {
-    resolve_template(&configured_session_name_template())
+/// Read the seed name and startup command from the same config snapshot.
+pub(crate) fn configured_seed() -> (String, Option<String>) {
+    let Ok(cfg) = config_loader::load() else {
+        return (DEFAULT_SESSION_NAME.to_owned(), None);
+    };
+    (
+        resolve_template(&cfg.defaults.session_name_template),
+        cfg.defaults.spawn_on_attach,
+    )
 }
 
 fn resolve_template(template: &str) -> String {
@@ -215,12 +218,6 @@ pub(crate) fn render_default_session_name(
     } else {
         name
     }
-}
-
-/// Read `defaults.spawn-on-attach`: the auto-spawned seed pane's program.
-/// `None` runs the user's `$SHELL`.
-pub(crate) fn configured_spawn_on_attach() -> Option<String> {
-    config_loader::load().ok()?.defaults.spawn_on_attach
 }
 
 /// Build the sole attach target for an optional session selector.
