@@ -48,6 +48,10 @@ ui-test: worktree-claim
         ui::overlay::tests::ui_cycle_overlays
         ui::gallery_tests::sheets::ui_cycle_sheets
         ui::gallery_tests::palette::ui_cycle_palette
+        ui::tabs::finder::tests::find_an_offscreen_tab_by_name_or_number_without_creating_anything
+        ui::tabs::finder::tests::numbers_are_exact_and_shared_labels_are_not_search_terms
+        ui::tabs::finder::tests::up_from_the_first_row_reaches_the_last_tab_beyond_the_general_cap
+        ui::tabs::finder::tests::a_disappearing_search_result_cannot_activate_its_replacement
         ui::onboarding::tests::ui_cycle_onboarding
         features::opencode::tests::on::a_shown_pane_asks_once_and_says_it_is_looking
         features::opencode::tests::on::a_denied_request_says_what_access_it_needs
@@ -90,14 +94,14 @@ ui-test: worktree-claim
         features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
         features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
-    expected=64
+    expected=68
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=67
+        expected=71
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

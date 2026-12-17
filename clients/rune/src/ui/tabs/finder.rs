@@ -54,6 +54,11 @@ mod tests {
         let replica = Replica::new(80, 24, 12);
         let mut desk = replica.window();
         replica.show(&mut desk);
+        // No Desk::poll here: the installed receiver blocks plugin scans across searches.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        drop(crate::test_support::ui_cycle::hold_plugin_catalog(
+            &mut desk,
+        ));
         desk.toggle_classic_tabs();
         for n in 1..=12_u8 {
             let mut item = tab(n, n == 1);
