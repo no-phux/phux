@@ -3,7 +3,7 @@
 use super::super::questions::Owner;
 use super::super::{Desk, input::Modal, phone::Soft};
 use super::target::Field;
-use rune::{Key, KeyEvent, Runtime, Tx};
+use rune::{ElementInfo, Key, KeyEvent, Runtime, Tx};
 use std::collections::HashSet;
 
 pub(crate) const IDLE_FIELD_FOCUS: &str = "phone-field-idle";
@@ -266,23 +266,26 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     true
 }
 
-/// Move Rune runtime focus from a feature's custom-answer entry control (such
-/// as `q-custom` / `q-custom-mark`) onto the mounted textbox it enabled.
-pub(super) fn sync_feature_focus(rt: &mut Runtime<Desk>) -> bool {
-    let elements = rt.elements();
-    let focused = elements
-        .iter()
-        .find(|e| e.focused && !e.inert && !e.exiting)
-        .and_then(|e| e.key.clone());
-    let mounted: HashSet<_> = elements
-        .into_iter()
-        .filter(|e| e.role == "textbox" && !e.inert && !e.exiting)
-        .filter_map(|e| e.key)
-        .collect();
+fn textboxes<'a>(elements: impl Iterator<Item = &'a ElementInfo>) -> HashSet<String> {
+    elements
+        .filter(|e| e.role == "textbox" && !e.exiting)
+        .filter_map(|e| e.key.clone())
+        .collect()
+}
+
+/// Held fields stay mounted for retirement but cannot receive focus.
+pub(super) fn reconcile_fields(rt: &mut Runtime<Desk>) -> bool {
+    let mut elements = rt.elements();
+    let retired = retire_unmounted(rt, &mut elements);
+    let active = elements.iter().filter(|e| !e.inert && !e.exiting);
+    let focused = active
+        .clone()
+        .find(|e| e.focused)
+        .and_then(|e| e.key.as_deref());
     let Some(target) =
-        crate::features::native_field_focus_target(&rt.state, &mounted, focused.as_deref())
+        crate::features::native_field_focus_target(&rt.state, &textboxes(active), focused)
     else {
-        return false;
+        return retired;
     };
     rt.update(|_, tx| {
         tx.focus(target, false);
@@ -294,16 +297,11 @@ pub(super) fn sync_feature_focus(rt: &mut Runtime<Desk>) -> bool {
 /// Retained ACP drafts survive navigation, but their focus must not. Rune
 /// does not clear the model's flag when its bound field is unmounted. Keep
 /// mounted held fields fail-closed; retire only fields absent from the view.
-pub(super) fn retire_unmounted(rt: &mut Runtime<Desk>) -> bool {
+fn retire_unmounted(rt: &mut Runtime<Desk>, elements: &mut Vec<ElementInfo>) -> bool {
     if rt.state.native.is_none() {
         return false;
     }
-    let mounted: HashSet<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.role == "textbox" && !e.exiting)
-        .filter_map(|e| e.key)
-        .collect();
+    let mounted = textboxes(elements.iter());
     let hidden = unmounted_fields(&rt.state, &mounted);
     let feature_needs = crate::features::native_field_needs_retire_unmounted(&rt.state, &mounted);
     if hidden.is_empty() && !feature_needs {
@@ -328,6 +326,8 @@ pub(super) fn retire_unmounted(rt: &mut Runtime<Desk>) -> bool {
             tx.instant();
         }
     });
+    // Never carry pre-update focus across a runtime mutation.
+    *elements = rt.elements();
     retired
 }
 

@@ -168,13 +168,12 @@ impl Bridge {
         if closed_composer {
             rt.update(|d, _| d.retire_composer());
         }
-        let retired = accessory::retire_unmounted(rt);
-        let focused = accessory::sync_feature_focus(rt);
+        let fields_changed = accessory::reconcile_fields(rt);
         let changed = self.target != target::resolve(rt);
         if changed {
             self.cancel_preedit(rt);
         }
-        closed_composer || retired || focused || changed
+        closed_composer || fields_changed || changed
     }
 
     pub fn cancel_preedit(&self, rt: &mut Runtime<Desk>) {
