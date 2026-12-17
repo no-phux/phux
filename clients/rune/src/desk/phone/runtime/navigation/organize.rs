@@ -390,22 +390,28 @@ fn a_session_menu_starts_a_pane_in_that_session() {
     );
 }
 
-#[test]
-fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
-    let (_, mut rt) = detailed();
+fn hold_request(rt: &mut Runtime<Desk>, key: &str, at: f64) -> u64 {
+    hold(rt, key, at);
+    crate::mobile::take_requests(rt)["menu"]["request"]
+        .as_u64()
+        .expect("native request")
+}
+
+fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
+    let (client, mut rt) = detailed();
     keyed(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     open(&mut rt);
-    hold(&mut rt, "phone-session-2", 0.1);
-    let old = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let request = hold_request(&mut rt, "phone-session-2", 0.1);
+    (client, rt, request)
+}
+
+#[test]
+fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
+    let (_, mut rt, old) = asked();
     rt.update(|d, _| d.close_phone_navigation());
     open(&mut rt);
-    hold(&mut rt, "phone-session-1", 2.0);
-    let new = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let new = hold_request(&mut rt, "phone-session-1", 2.0);
     assert_ne!(old, new);
     assert!(!crate::mobile::menu_pick(&mut rt, old, "fold"));
     crate::mobile::menu_dismiss(&mut rt, old);

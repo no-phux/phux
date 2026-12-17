@@ -1,17 +1,5 @@
 use super::*;
 
-fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
-    let (client, mut rt) = detailed();
-    keyed(&mut rt);
-    rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
-    open(&mut rt);
-    hold(&mut rt, "phone-session-2", 0.1);
-    let request = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .expect("native request");
-    (client, rt, request)
-}
-
 fn refused(rt: &mut Runtime<Desk>, request: u64) {
     assert!(!crate::mobile::menu_pick(rt, request, "fold"));
     assert!(!folded(rt, 2));
@@ -82,10 +70,7 @@ fn native_menu_rejects_changed_client_epoch_server_and_target_identity() {
 #[test]
 fn native_menu_rejects_unoffered_verbs_without_consuming_the_request() {
     let (_, mut rt, _) = asked();
-    hold(&mut rt, "phone-session-pane-@3", 2.0);
-    let request = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let request = hold_request(&mut rt, "phone-session-pane-@3", 2.0);
     assert!(!crate::mobile::menu_pick(&mut rt, request, "fold"));
     assert_eq!(
         menu(&rt),
@@ -101,10 +86,7 @@ fn native_menu_can_dismiss_without_selection_and_a_new_hold_gets_new_identity() 
     crate::mobile::menu_dismiss(&mut rt, request);
     assert_eq!(menu(&rt), None);
     assert!(!folded(&rt, 2));
-    hold(&mut rt, "phone-session-2", 2.0);
-    let next = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let next = hold_request(&mut rt, "phone-session-2", 2.0);
     assert_ne!(request, next);
     refused(&mut rt, request);
     assert!(crate::mobile::menu_pick(&mut rt, next, "fold"));
@@ -142,10 +124,7 @@ fn native_menu_preserves_a_satellite_panes_open_only_offer() {
 fn native_menu_close_after_visual_dismissal_still_names_the_original_pane() {
     let (_, mut rt, _) = asked();
     rt.update(|d, _| d.settings.confirm_close = true);
-    hold(&mut rt, "phone-session-pane-@3", 2.0);
-    let request = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let request = hold_request(&mut rt, "phone-session-pane-@3", 2.0);
     crate::mobile::menu_dismiss(&mut rt, request);
     assert!(crate::mobile::menu_pick(&mut rt, request, "close"));
     assert_eq!(

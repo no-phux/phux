@@ -8,7 +8,7 @@ Judge against a real live build whenever possible, not gallery frames alone.
 ## Fast UI loop
 
 Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 55 exact cases on macOS and Linux (52 elsewhere)
+library tests once and runs 64 exact cases on macOS and Linux (61 elsewhere)
 on two threads. A renamed, ignored or missing case fails the recipe.
 For just the replay, from
 `clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
@@ -47,6 +47,8 @@ numbers. Machines starts open to avoid reading the host's SSH config.
 On macOS and Linux the catalogs below cover 91 overlapping entries.
 Three native menu traces check exact pane order after reorder and fold, rejection after removal,
 and a second hold on the same row that supersedes the first request.
+Native menu tests also check the offered actions, anchor, satellite limits,
+late answers, reconnects, app inactivity and changes of target or server.
 
 | Catalog | States checked |
 | --- | --- |
