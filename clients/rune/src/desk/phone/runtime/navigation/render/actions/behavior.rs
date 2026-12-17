@@ -291,7 +291,8 @@ fn phone_action_icons_follow_the_first_line_at_every_requested_text_size() {
                     "phone-show-composer",
                     "phone-show-commands",
                 ] {
-                    if rt.find(key).is_some() {
+                    // A row with nothing to do here keeps its place, dimmed.
+                    if rt.find(key).is_some() && !element(&rt, key).inert {
                         focus(&mut rt, key);
                         first_line(&rt, key);
                     }

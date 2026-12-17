@@ -76,26 +76,28 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
 }
 
 /// Keep every canvas action reachable without leaving controls over the grid.
+/// A row that does nothing here stays in its place, dimmed, so the rows
+/// under it never move with the pane count: a tap from memory lands on
+/// the action it meant.
 fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
     let mut rows = Vec::new();
     if desk.shown_resource().is_some() {
-        if desk.phone_has_splits() {
-            rows.push(canvas_action(
-                "phone-pane-picker",
-                "Choose pane",
-                &icons::SESSIONS,
-                p,
-                |d, tx| {
-                    d.close_phone_navigation();
-                    d.phone_picker();
-                    tx.blur();
-                },
-            ));
-        }
+        rows.push(canvas_action(
+            "phone-pane-picker",
+            "Choose pane",
+            &icons::SESSIONS,
+            !desk.phone_has_splits(),
+            p,
+            |d, tx| {
+                d.close_phone_navigation();
+                d.phone_picker();
+                tx.blur();
+            },
+        ));
         if desk.keyboard().is_some_and(|(_, view)| view.is_some()) {
             let key = "phone-show-keyboard";
             let label = "Show keyboard";
-            let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, p, |d, tx| {
+            let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, false, p, |d, tx| {
                 d.close_phone_navigation();
                 // UIKit can hide its keyboard while Rune still wants it.
                 // An explicit request must show it, not toggle that intent off.
@@ -109,26 +111,26 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 keyboard,
                 crate::mobile::Control::painted(key, label, true),
             ));
-            if desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
-                && desk.composer_terminal_owner().is_some()
-            {
-                rows.push(canvas_action(
-                    "phone-show-composer",
-                    "Show composer",
-                    &icons::PENCIL,
-                    p,
-                    |d, tx| {
-                        d.close_phone_navigation();
-                        d.toggle_composer(tx);
-                    },
-                ));
-            }
+            let composer = desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
+                && desk.composer_terminal_owner().is_some();
+            rows.push(canvas_action(
+                "phone-show-composer",
+                "Show composer",
+                &icons::PENCIL,
+                !composer,
+                p,
+                |d, tx| {
+                    d.close_phone_navigation();
+                    d.toggle_composer(tx);
+                },
+            ));
         }
     }
     rows.push(canvas_action(
         "phone-show-commands",
         "Commands",
         &icons::COMMAND,
+        false,
         p,
         Desk::phone_commands,
     ));
@@ -139,28 +141,35 @@ fn canvas_action(
     key: &str,
     label: &str,
     icon: &'static rune::Icon,
+    disabled: bool,
     p: &Look,
     action: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
 ) -> El {
+    let (ink, glyph_ink) = if disabled {
+        (p.roles.text.faint.paint(), p.roles.text.faint.paint())
+    } else {
+        (p.roles.text.text.paint(), p.roles.text.dim.paint())
+    };
     let body = row()
         .w_full()
         .gap(p.space.s2)
         .items_start()
-        .child(lead_icon(icon, p.roles.text.dim.paint(), p))
+        .child(lead_icon(icon, glyph_ink, p))
         .child(
             text(label.to_owned())
                 .grow(1.0)
                 .min_w(0.0)
                 .font(p.phone.label.medium())
-                .color(p.roles.text.text.paint())
+                .color(ink)
                 .wrap()
                 .a11y_hidden(),
         );
-    control(key, label, p, action)
+    let row = control(key, label, p, action)
         .w_full()
         .px(grid::inset(p))
         .py(p.space.s1)
-        .child(body)
+        .child(body);
+    if disabled { row.inert() } else { row }
 }
 
 /// An action's icon in the rows' leading column.
