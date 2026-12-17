@@ -52,6 +52,20 @@ mod tests {
     }
 
     #[test]
+    fn hello_extension_words_decode_their_own_bits_in_wire_order() {
+        // The same low bits have different meanings; features_ext retired 0x1000.
+        let second = ServerFeatureExtSet::from_wire(0x1003);
+        assert_eq!(second.as_wire(), 3);
+        let names = second.iter().map(ServerFeatureExt::wire_name);
+        assert!(names.eq(["PATH_QUERY", "RESIZE_CELL_PX"]));
+
+        let third = ServerFeatureExt2Set::from_wire(3);
+        let names = third.iter().map(ServerFeatureExt2::wire_name);
+        assert!(names.eq(["ARCHIVED_LAUNCH_ADMISSION", "SESSION_ENSURE"]));
+        assert_eq!(third.without(ServerFeatureExt2::SessionEnsure).as_wire(), 1);
+    }
+
+    #[test]
     fn color_support_detection_from_env() {
         let cases: &[(&[(&str, &str)], ColorSupport)] = &[
             (

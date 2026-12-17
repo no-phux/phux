@@ -277,83 +277,87 @@ define_server_features! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ServerFeatureSet(u32);
 
-impl ServerFeatureSet {
-    const KNOWN: u32 = Self::with(ServerFeature::ALL).0;
+macro_rules! impl_server_feature_set {
+    ($set:ident, $feature:ident) => {
+        impl $set {
+            const KNOWN: u32 = Self::with($feature::ALL).0;
 
-    /// Empty set for servers that advertise no additive features.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self(0)
-    }
+            /// Empty set for servers that advertise no additive features.
+            #[must_use]
+            pub const fn new() -> Self {
+                Self(0)
+            }
 
-    /// Every known feature, transport-gated ones included; a server clears
-    /// those per connection with [`Self::without`].
-    #[must_use]
-    pub const fn all() -> Self {
-        Self(Self::KNOWN)
-    }
+            /// Every known feature, transport-gated ones included; a server clears
+            /// those per connection with [`Self::without`].
+            #[must_use]
+            pub const fn all() -> Self {
+                Self(Self::KNOWN)
+            }
 
-    /// Build a set containing all listed features.
-    #[must_use]
-    pub const fn with(features: &[ServerFeature]) -> Self {
-        let mut bits = 0;
-        let mut i = 0;
-        while i < features.len() {
-            bits |= features[i] as u32;
-            i += 1;
+            /// Build a set containing all listed features.
+            #[must_use]
+            pub const fn with(features: &[$feature]) -> Self {
+                let mut bits = 0;
+                let mut i = 0;
+                while i < features.len() {
+                    bits |= features[i] as u32;
+                    i += 1;
+                }
+                Self(bits)
+            }
+
+            /// Copy of this set with `feature` cleared.
+            #[must_use]
+            pub const fn without(self, feature: $feature) -> Self {
+                Self(self.0 & !(feature as u32))
+            }
+
+            /// Test whether `feature` is advertised.
+            #[must_use]
+            pub const fn contains(self, feature: $feature) -> bool {
+                self.0 & (feature as u32) != 0
+            }
+
+            /// True when no feature bits are set.
+            #[must_use]
+            pub const fn is_empty(self) -> bool {
+                self.0 == 0
+            }
+
+            /// Raw wire bits, with unknown bits excluded.
+            #[must_use]
+            pub const fn as_wire(self) -> u32 {
+                self.0 & Self::KNOWN
+            }
+
+            /// Decode known feature bits while ignoring future unknown bits.
+            #[must_use]
+            pub const fn from_wire(bits: u32) -> Self {
+                Self(bits & Self::KNOWN)
+            }
+
+            /// Known features in this set, in declaration order.
+            pub fn iter(self) -> impl Iterator<Item = $feature> {
+                $feature::ALL
+                    .iter()
+                    .copied()
+                    .filter(move |feature| self.contains(*feature))
+            }
         }
-        Self(bits)
-    }
-
-    /// Copy of this set with `feature` cleared.
-    #[must_use]
-    pub const fn without(self, feature: ServerFeature) -> Self {
-        Self(self.0 & !(feature as u32))
-    }
-
-    /// Test whether `feature` is advertised.
-    #[must_use]
-    pub const fn contains(self, feature: ServerFeature) -> bool {
-        self.0 & (feature as u32) != 0
-    }
-
-    /// True when no feature bits are set.
-    #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    /// Raw wire bits, with unknown bits excluded.
-    #[must_use]
-    pub const fn as_wire(self) -> u32 {
-        self.0 & Self::KNOWN
-    }
-
-    /// Decode known feature bits while ignoring future unknown bits.
-    #[must_use]
-    pub const fn from_wire(bits: u32) -> Self {
-        Self(bits & Self::KNOWN)
-    }
-
-    /// Known features in this set, in declaration order.
-    pub fn iter(self) -> impl Iterator<Item = ServerFeature> {
-        ServerFeature::ALL
-            .iter()
-            .copied()
-            .filter(move |feature| self.contains(*feature))
-    }
+    };
 }
+
+impl_server_feature_set!(ServerFeatureSet, ServerFeature);
 
 #[path = "server_features/ext.rs"]
 mod ext;
 pub use ext::ServerFeatureExt;
 
-#[path = "server_features/ext_set.rs"]
-mod ext_set;
-
 /// Known bits in `HELLO_OK.server_caps.features_ext`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ServerFeatureExtSet(u32);
+impl_server_feature_set!(ServerFeatureExtSet, ServerFeatureExt);
 
 #[path = "server_features/ext2.rs"]
 mod ext2;
