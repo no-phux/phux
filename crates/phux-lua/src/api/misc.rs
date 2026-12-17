@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{at_load, fail};
 use crate::host::Level;
-use crate::runtime::{Diagnostic, Kind, State, caller};
+use crate::runtime::{Kind, State, caller};
 
 pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result<()> {
     let st = Rc::clone(state);
@@ -107,8 +107,7 @@ fn set(lua: &Lua, state: &State, key: &LuaValue, value: &LuaValue) -> mlua::Resu
     let key = key.to_string_lossy();
     let source = caller(lua);
     if value.is_nil() {
-        report(
-            state,
+        state.error(
             source,
             format!(
                 "rex.set({key:?}): expected a value, got nil. Set an item to false to remove it"
@@ -123,18 +122,9 @@ fn set(lua: &Lua, state: &State, key: &LuaValue, value: &LuaValue) -> mlua::Resu
         Ok(json) => {
             state.settings.borrow_mut().insert(key, json);
         }
-        Err(e) => report(state, source, format!("rex.set({key:?}): {e}")),
+        Err(e) => state.error(source, format!("rex.set({key:?}): {e}")),
     }
     Ok(())
-}
-
-fn report(state: &State, source: Option<String>, message: String) {
-    state.host.log(Level::Error, &message);
-    state.diagnostics.borrow_mut().push(Diagnostic {
-        level: Level::Error,
-        source,
-        message,
-    });
 }
 
 fn host(lua: &Lua, state: &State, spec: &LuaValue) -> mlua::Result<()> {
@@ -147,8 +137,7 @@ fn host(lua: &Lua, state: &State, spec: &LuaValue) -> mlua::Result<()> {
     }
     let source = caller(lua);
     let LuaValue::Table(_) = spec else {
-        report(
-            state,
+        state.error(
             source,
             format!(
                 "rex.host: expected a table, got {}, so no host was declared",
@@ -158,27 +147,18 @@ fn host(lua: &Lua, state: &State, spec: &LuaValue) -> mlua::Result<()> {
         return Ok(());
     };
     let Ok(Value::Object(mut map)) = crate::json::to_json(spec) else {
-        report(
-            state,
-            source,
-            "rex.host: expected a table of fields".to_owned(),
-        );
+        state.error(source, "rex.host: expected a table of fields");
         return Ok(());
     };
     if !map.get("label").is_some_and(Value::is_string) {
-        report(
-            state,
-            source,
-            "rex.host: member \"label\" is required".to_owned(),
-        );
+        state.error(source, "rex.host: member \"label\" is required");
         return Ok(());
     }
     match (map.remove("endpoint"), map.contains_key("endpoints")) {
         (Some(_), true) => {
-            report(
-                state,
+            state.error(
                 source,
-                "rex.host: set \"endpoint\" or \"endpoints\", not both".to_owned(),
+                "rex.host: set \"endpoint\" or \"endpoints\", not both",
             );
             return Ok(());
         }
@@ -187,11 +167,7 @@ fn host(lua: &Lua, state: &State, spec: &LuaValue) -> mlua::Result<()> {
         }
         (None, true) => {}
         (None, false) => {
-            report(
-                state,
-                source,
-                "rex.host: member \"endpoints\" is required".to_owned(),
-            );
+            state.error(source, "rex.host: member \"endpoints\" is required");
             return Ok(());
         }
     }

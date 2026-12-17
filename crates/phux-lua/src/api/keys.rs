@@ -5,9 +5,8 @@ use std::rc::Rc;
 use mlua::{Function, Lua, Table, Value as LuaValue};
 
 use super::at_load;
-use crate::host::Level;
 use crate::keys::KeySpec;
-use crate::runtime::{Binding, Diagnostic, Kind, Mode, State, Target, caller};
+use crate::runtime::{Binding, Kind, Mode, State, Target, caller};
 
 pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result<()> {
     let st = Rc::clone(state);
@@ -46,15 +45,6 @@ pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result
     Ok(())
 }
 
-fn error(state: &State, source: Option<String>, message: String) {
-    state.host.log(Level::Error, &message);
-    state.diagnostics.borrow_mut().push(Diagnostic {
-        level: Level::Error,
-        source,
-        message,
-    });
-}
-
 fn bind(
     lua: &Lua,
     state: &State,
@@ -75,7 +65,7 @@ fn bind(
     let spec = match KeySpec::parse(key) {
         Ok(spec) => spec,
         Err(e) => {
-            error(state, source, e.to_string());
+            state.error(source, e.to_string());
             return Ok(());
         }
     };
@@ -87,7 +77,7 @@ fn bind(
                 other => Some(crate::json::to_json(other).map_err(mlua::Error::external)?),
             };
             if let Err(e) = check_action(state, &name, args.as_ref()) {
-                error(state, source, format!("rex.bind {key:?}: {e}"));
+                state.error(source, format!("rex.bind {key:?}: {e}"));
                 return Ok(());
             }
             Target::Action { name, args }
@@ -187,7 +177,7 @@ fn unbind_key(lua: &Lua, state: &State, key: &str, target: &LuaValue) -> mlua::R
     let spec = match KeySpec::parse(key) {
         Ok(spec) => spec,
         Err(e) => {
-            error(state, caller(lua), e.to_string());
+            state.error(caller(lua), e.to_string());
             return Ok(0);
         }
     };
@@ -276,7 +266,7 @@ fn bindings(lua: &Lua, state: &State, filter: Option<&Table>) -> mlua::Result<Ta
     let key = match key.as_deref().map(filter_key).transpose() {
         Ok(key) => key,
         Err(message) => {
-            error(state, caller(lua), format!("rex.bindings: {message}"));
+            state.error(caller(lua), format!("rex.bindings: {message}"));
             return lua.create_table();
         }
     };

@@ -283,6 +283,16 @@ impl State {
             .map_or_else(|| Scope::new(Origin::Script), |f| f.scope.clone())
     }
 
+    pub(crate) fn error(&self, source: Option<String>, message: impl Into<String>) {
+        let message = message.into();
+        self.host.log(Level::Error, &message);
+        self.diagnostics.borrow_mut().push(Diagnostic {
+            level: Level::Error,
+            source,
+            message,
+        });
+    }
+
     pub(crate) fn warn(&self, source: Option<String>, message: impl Into<String>) {
         let message = message.into();
         if let Some(source) = &source {
