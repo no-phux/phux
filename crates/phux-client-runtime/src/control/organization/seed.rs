@@ -60,8 +60,13 @@ impl OrganizationReplica {
             return ReplicaAction::None;
         };
         self.install(seed.filter, first);
+        self.replay_buffered(seed.filter)
+    }
+
+    fn replay_buffered(&mut self, filter: OrgFilter) -> ReplicaAction {
         let buffered = std::mem::take(&mut self.buffered);
         let mut arrangements = HashSet::new();
+        let mut refresh = None;
         for (seq, event) in buffered {
             // A reseed requested while replaying wins; the rest is moot.
             match self.apply_event(seq, &event) {
@@ -69,13 +74,27 @@ impl OrganizationReplica {
                 ReplicaAction::RefetchArrangement(key) => {
                     arrangements.insert(key);
                 }
+                ReplicaAction::RefetchSession(key) => {
+                    // Only one seed can run. Widen the read only when replay
+                    // needs records from more than one session.
+                    let scope = OrgFilter::Session(key);
+                    refresh = Some(match refresh {
+                        Some(previous) if previous != scope => OrgFilter::All,
+                        _ => scope,
+                    });
+                }
                 _ => {}
             }
         }
+        self.replay_refresh = refresh;
         ReplicaAction::Seeded {
-            filter: seed.filter,
+            filter,
             arrangements,
         }
+    }
+
+    pub(in crate::control) const fn take_replay_refresh(&mut self) -> Option<OrgFilter> {
+        self.replay_refresh.take()
     }
 
     /// The seed was refused or failed: drop it. The replica keeps what it

@@ -51,6 +51,73 @@ fn seeded() -> OrganizationReplica {
 }
 
 #[test]
+fn replay_refreshes_created_resources_in_one_follow_up_seed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::control::{ControlOptions, ControlPlane};
+    use phux_protocol::wire::frame::{CommandResult, CommandValue, FrameKind};
+
+    let reply = |page| CommandResult::OkWith(CommandValue::OrganizationPage(Box::new(page)));
+    for second in [skey(2), skey(3)] {
+        let mut control = ControlPlane::new(std::time::Instant::now(), ControlOptions::default());
+        control.organization = seeded();
+        let request = control.queue_org_seed(OrgFilter::Session(skey(1)));
+        control.take_outbound();
+        for (n, session) in [(2, skey(2)), (3, second)] {
+            control.organization_event(
+                Some(4 + u64::from(n)),
+                &AgentEvent::ResourceCreated {
+                    resource: rkey(n),
+                    session,
+                    kind: ResourceKind::Terminal,
+                },
+            );
+        }
+        assert!(control.take_outbound().is_empty());
+        let work = SessionRecord::new(skey(1), "work", Revision::new(2)).with_members(1);
+        control.command_result(
+            request,
+            reply(page(7, vec![work.clone()], vec![running(1, skey(1))])),
+        )?;
+        let frames = control.take_outbound();
+        assert_eq!(frames.len(), 1);
+        let FrameKind::Command {
+            request_id,
+            command:
+                Command::GetOrganization {
+                    filter,
+                    cursor: None,
+                    ..
+                },
+            ..
+        } = FrameKind::decode(&frames[0])?.0
+        else {
+            panic!("expected a fresh organization read");
+        };
+        let mut sessions = vec![SessionRecord::new(skey(2), "other", Revision::new(3))];
+        let mut resources = vec![running(2, skey(2)), running(3, second)];
+        if second == skey(2) {
+            assert_eq!(filter, OrgFilter::Session(second));
+        } else {
+            assert_eq!(filter, OrgFilter::All);
+            sessions.extend([work, SessionRecord::new(second, "third", Revision::new(3))]);
+            resources.push(running(1, skey(1)));
+        }
+        control.command_result(request_id, reply(page(7, sessions, resources)))?;
+        for (n, session) in [(1, skey(1)), (2, skey(2)), (3, second)] {
+            assert_eq!(
+                control
+                    .organization()
+                    .resource_by_live(&ResourceId::local(u32::from(n))),
+                Some(&running(n, session))
+            );
+        }
+        assert!(!control.organization().seeding());
+        assert!(control.take_outbound().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_paged_seed_installs_records_and_the_handle_map() {
     let mut replica = OrganizationReplica::new();
     assert_eq!(replica.state(), ReplicaState::Empty);

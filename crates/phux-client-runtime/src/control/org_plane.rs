@@ -287,6 +287,9 @@ impl ControlPlane {
             } => {
                 self.refresh_seeded_arrangements(filter, arrangements);
                 self.org_seeded();
+                if let Some(scope) = self.organization.take_replay_refresh() {
+                    self.queue_org_seed(scope);
+                }
             }
             ReplicaAction::Reseed => {
                 self.queue_org_seed(OrgFilter::All);
