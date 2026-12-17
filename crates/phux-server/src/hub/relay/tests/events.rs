@@ -6,21 +6,9 @@ use super::*;
 fn hub_restamps_a_satellite_pane_closed_with_the_consumers_actor_by_operation_id() {
     let journal = crate::state::SharedState::new();
     let consumer = journal.with_mut(|s| s.clients_mut().new_client_id());
-    let (registry_tx, mut registry_rx) = mpsc::channel(8);
     let fence = crate::hub::operation_fence::OperationFence::default();
     let mut session = keyed_session(&[ServerFeature::KeyedSignal], [1; 16], &fence);
-    session.set_journal(Some(journal.clone()));
-    journal.with_mut(|s| {
-        s.subscribe_satellite_events(
-            consumer,
-            ResourceId::satellite("devbox", 9),
-            crate::state::EventFilter::all(),
-            None,
-            registry_tx,
-        );
-    });
-    let (proxy_tx, _proxy_rx) = mpsc::channel(8);
-    subscribe(&mut session, 9, consumer, proxy_tx);
+    let (mut registry_rx, _proxy_rx) = event_receivers(&mut session, &journal, consumer, &[9], 8);
     let (wire, _rx) = send_keyed(&mut session, keyed_kill(7), consumer);
     assert!(wire.is_some());
 
@@ -70,24 +58,10 @@ fn hub_restamps_a_satellite_pane_closed_with_the_consumers_actor_by_operation_id
 fn satellite_event_ids_are_retagged_or_vetted_before_hub_consumers_see_them() {
     let journal = crate::state::SharedState::new();
     let consumer = journal.with_mut(|s| s.clients_mut().new_client_id());
-    let (registry_tx, mut registry_rx) = mpsc::channel(32);
     let fence = crate::hub::operation_fence::OperationFence::default();
     let mut session = keyed_session(&[ServerFeature::KeyedSignal], [1; 16], &fence);
-    session.set_journal(Some(journal.clone()));
-    for terminal in [5, 9] {
-        journal.with_mut(|s| {
-            s.subscribe_satellite_events(
-                consumer,
-                ResourceId::satellite("devbox", terminal),
-                crate::state::EventFilter::all(),
-                None,
-                registry_tx.clone(),
-            );
-        });
-    }
-    let (proxy_tx, _proxy_rx) = mpsc::channel(8);
-    subscribe(&mut session, 9, consumer, proxy_tx.clone());
-    subscribe(&mut session, 5, consumer, proxy_tx);
+    let (mut registry_rx, _proxy_rx) =
+        event_receivers(&mut session, &journal, consumer, &[9, 5], 32);
     let (wire, _rx) = send_keyed(&mut session, keyed_kill(7), consumer);
     assert!(wire.is_some(), "the kill for terminal 9 is forwarded");
     let mut relay = |terminal: u32, event: AgentEvent, stamp: Option<Box<_>>| {
@@ -299,21 +273,9 @@ fn prune_abandoned_covers_pending_spawns() {
 fn native_results_name_the_satellite_session_and_unknown_events_stay_there() {
     let journal = crate::state::SharedState::new();
     let consumer = journal.with_mut(|s| s.clients_mut().new_client_id());
-    let (registry_tx, mut registry_rx) = mpsc::channel(8);
     let fence = crate::hub::operation_fence::OperationFence::default();
     let mut session = keyed_session(&[ServerFeature::KeyedSignal], [1; 16], &fence);
-    session.set_journal(Some(journal.clone()));
-    journal.with_mut(|s| {
-        s.subscribe_satellite_events(
-            consumer,
-            ResourceId::satellite("devbox", 9),
-            crate::state::EventFilter::all(),
-            None,
-            registry_tx,
-        );
-    });
-    let (proxy_tx, _proxy_rx) = mpsc::channel(8);
-    subscribe(&mut session, 9, consumer, proxy_tx);
+    let (mut registry_rx, _proxy_rx) = event_receivers(&mut session, &journal, consumer, &[9], 8);
     let mut relay = |event: AgentEvent| {
         session.feed(&FrameKind::Event {
             terminal: Some(ResourceId::local(9)),
