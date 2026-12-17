@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use phux_client::attach::AttachError;
 use phux_client::resource::cursor::{Cursor, ResumeState};
-use phux_client::watch::{WatchItem, WatchOutcome};
+use phux_client::watch::{CONTROLLER_EVENT, EVENT_NAMES, PORTS_EVENT, WatchItem, WatchOutcome};
 use phux_config::socket::default_socket_path;
 
 use crate::commands::{block_on, json_err, parse_selector, resolve_target};
@@ -40,59 +40,26 @@ pub(crate) use render::{print_watch_item, watch_item_event};
 /// The `event` name emitted for a `phux.agent/v1` record change.
 const AGENT_STATE_EVENT: &str = "agent_state";
 
-/// The `event` names this stream emits, and so exactly the words `--until`
-/// accepts. The stream carries no `schema_version`, so this vocabulary is its
-/// compatibility unit (frozen by ADR-0071): names are only ever added. Keep
-/// it sorted and a superset of [`phux_client::watch::EVENT_NAMES`] plus the
-/// record items; `unknown` is included because the stream really prints it
-/// for an event tag this binary predates.
-pub(crate) const WATCH_EVENT_NAMES: &[&str] = &[
-    "activation_changed",
-    "agent_request",
-    AGENT_STATE_EVENT,
-    "approval_decided",
-    "approval_requested",
-    "arrangement_changed",
-    "asked",
-    "bell",
-    "command_finished",
-    "command_started",
-    "controller_changed",
-    "cwd_changed",
-    "dirty",
-    "document_input",
-    "forward_accepted",
-    "forward_stopped",
-    "idle",
-    "input_activity",
-    "intake_changed",
-    "journal_gap",
-    "lease_changed",
-    "membership_changed",
-    "native_agent_result",
-    "open_url",
-    "pane_closed",
-    "pane_spawned",
-    "ports_changed",
-    "resource_created",
-    "resource_removed",
-    "resource_renamed",
-    "session_created",
-    "session_deleted",
-    "session_lifetime_changed",
-    "session_project_set",
-    "session_renamed",
-    "source_gap",
-    "terminal_control",
-    "title_changed",
-    "unknown",
-];
+/// `--until` accepts journal events plus these record updates. Names are
+/// additive only: the stream carries no schema version (ADR-0071).
+const RECORD_NAMES: [&str; 3] = [AGENT_STATE_EVENT, CONTROLLER_EVENT, PORTS_EVENT];
+
+fn is_watch_event(name: &str) -> bool {
+    EVENT_NAMES.contains(&name) || RECORD_NAMES.contains(&name)
+}
+
+/// Only a rejected gate needs a sorted list for its diagnostic.
+fn watch_event_names() -> Vec<&'static str> {
+    let mut names = [EVENT_NAMES, &RECORD_NAMES].concat();
+    names.sort_unstable();
+    names
+}
 
 /// The names of server-wide events: organization changes, which the server
 /// journals with no pane, and forward notices. A pane's subscription never
 /// carries them, so `--until` accepts them only with `--all`, and `phux on`
 /// (always one pane) does not dispatch them. Sorted; a subset of
-/// [`WATCH_EVENT_NAMES`].
+/// [`EVENT_NAMES`].
 pub(crate) const SERVER_EVENT_NAMES: &[&str] = &[
     "activation_changed",
     "arrangement_changed",
@@ -139,14 +106,12 @@ pub(crate) fn gate_matches(name: &str, item: &WatchItem) -> bool {
 /// pane's stream, would otherwise buy the caller a silent wait to the
 /// deadline instead of an answer.
 fn gate_refusal(until: &[String], all: bool) -> Option<json_err::Refusal> {
-    let unknown = until
-        .iter()
-        .find(|name| !WATCH_EVENT_NAMES.contains(&name.as_str()));
+    let unknown = until.iter().find(|name| !is_watch_event(name));
     if let Some(name) = unknown {
         return Some(json_err::Refusal::new(
             json_err::codes::UNKNOWN_EVENT_NAME,
             format!("'{name}' is not an event this stream emits"),
-            format!("use one of: {}", WATCH_EVENT_NAMES.join(", ")),
+            format!("use one of: {}", watch_event_names().join(", ")),
             crate::exit_codes::EXIT_USAGE,
         ));
     }

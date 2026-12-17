@@ -2,7 +2,7 @@
 //! and JSON.
 
 use phux_client::resource::control_action_name;
-use phux_client::watch::{AgentStateUpdate, WatchEvent, WatchItem};
+use phux_client::watch::{AgentStateUpdate, WatchEvent, WatchItem, event_name};
 use phux_protocol::wire::frame::AgentEvent;
 
 use super::AGENT_STATE_EVENT;
@@ -11,7 +11,7 @@ use super::AGENT_STATE_EVENT;
 /// `--json` line carries.
 pub(crate) const fn watch_item_event(item: &WatchItem) -> &'static str {
     match item {
-        WatchItem::Event(ev) => watch_event_kind(&ev.event),
+        WatchItem::Event(ev) => event_name(&ev.event),
         WatchItem::AgentState(_) => AGENT_STATE_EVENT,
         WatchItem::Controller(_) => phux_client::watch::CONTROLLER_EVENT,
         WatchItem::Ports(_) => phux_client::watch::PORTS_EVENT,
@@ -145,7 +145,7 @@ pub(crate) fn print_watch_event(ev: &WatchEvent, json: bool) {
     let scope = terminal.as_deref().unwrap_or("server");
     outln!(
         "{scope}\t{}{}",
-        watch_event_kind(&ev.event),
+        event_name(&ev.event),
         human_detail(&ev.event)
     );
 }
@@ -208,12 +208,6 @@ fn org_detail(event: &AgentEvent) -> String {
 
 pub(super) fn exit_suffix(code: Option<i32>) -> String {
     code.map_or_else(String::new, |code| format!(" exit={code}"))
-}
-
-/// The stable `event` name of an event, shared with MCP `phux_watch`; an
-/// unknown tag renders as `unknown`.
-pub(super) const fn watch_event_kind(event: &AgentEvent) -> &'static str {
-    phux_client::watch::event_name(event)
 }
 
 /// Build the `--json` line for a watch event via

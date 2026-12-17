@@ -1,11 +1,11 @@
 //! Unit tests for `phux watch`.
 
 use phux_client::agent_meta::{AgentMetaState, AgentRecord};
-use phux_client::watch::{AgentStateUpdate, WatchEvent, WatchItem};
+use phux_client::watch::{AgentStateUpdate, WatchEvent, WatchItem, event_name};
 use phux_protocol::wire::frame::AgentEvent;
 
-use super::render::{agent_state_json, watch_event_json, watch_event_kind, watch_item_event};
-use super::{AGENT_STATE_EVENT, WATCH_EVENT_NAMES};
+use super::render::{agent_state_json, watch_event_json, watch_item_event};
+use super::{AGENT_STATE_EVENT, is_watch_event, watch_event_names};
 
 fn pane(selector: &str) -> phux_protocol::ids::ResourceId {
     phux_protocol::ids::ResourceId::local(selector.trim_start_matches('@').parse().unwrap())
@@ -205,14 +205,14 @@ fn every_event() -> Vec<AgentEvent> {
 #[test]
 fn event_vocabulary_covers_every_rendered_name() {
     for event in every_event() {
-        let kind = watch_event_kind(&event);
+        let kind = event_name(&event);
         assert!(
-            WATCH_EVENT_NAMES.contains(&kind),
+            is_watch_event(kind),
             "`{kind}` is printed by watch but is not in the --until vocabulary"
         );
     }
     assert!(
-        WATCH_EVENT_NAMES.contains(&AGENT_STATE_EVENT),
+        is_watch_event(AGENT_STATE_EVENT),
         "the agent_state line must be waitable too"
     );
 }
@@ -221,12 +221,12 @@ fn event_vocabulary_covers_every_rendered_name() {
 /// stays sorted so `--until`'s error message reads well.
 #[test]
 fn vocabulary_is_sorted_and_covers_every_client_event_name() {
+    let names = watch_event_names();
     for name in phux_client::watch::EVENT_NAMES {
-        assert!(WATCH_EVENT_NAMES.contains(name), "{name}");
+        assert!(is_watch_event(name), "{name}");
+        assert!(names.contains(name), "{name}");
     }
-    let mut sorted = WATCH_EVENT_NAMES.to_vec();
-    sorted.sort_unstable();
-    assert_eq!(sorted, WATCH_EVENT_NAMES);
+    assert!(names.is_sorted_by(|a, b| a < b));
 }
 
 /// The name `--until` matches is byte-for-byte the `event` value on the
@@ -250,7 +250,7 @@ fn items_and_journal_era_events_are_named_and_unknown_tags_stay_unknown() {
         previous: None,
     });
     assert_eq!(watch_item_event(&item), "agent_state");
-    let names: Vec<_> = every_event().iter().map(watch_event_kind).collect();
+    let names: Vec<_> = every_event().iter().map(event_name).collect();
     assert_eq!(
         names,
         [
@@ -399,7 +399,7 @@ fn a_server_wide_until_needs_all() {
 #[test]
 fn server_event_names_are_sorted_and_waitable() {
     for name in super::SERVER_EVENT_NAMES {
-        assert!(WATCH_EVENT_NAMES.contains(name), "{name}");
+        assert!(is_watch_event(name), "{name}");
     }
     assert!(super::SERVER_EVENT_NAMES.is_sorted());
 }
@@ -425,7 +425,7 @@ fn the_frozen_gate_names_are_adr_0071_point_6() {
         ]
     );
     for name in super::FROZEN_GATE_NAMES {
-        assert!(WATCH_EVENT_NAMES.contains(name), "{name}");
+        assert!(is_watch_event(name), "{name}");
     }
 }
 

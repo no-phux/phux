@@ -7,9 +7,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
-use phux_client::watch::{
-    CONTROLLER_EVENT, PORTS_EVENT, WatchEvent, WatchOutcome, event_name, watch_live_async,
-};
+use phux_client::watch::{EVENT_NAMES, WatchEvent, WatchOutcome, event_name, watch_live_async};
 use phux_config::socket::default_socket_path;
 use phux_protocol::{
     ids::ResourceId,
@@ -17,8 +15,8 @@ use phux_protocol::{
 };
 use tokio::signal::unix::{SignalKind, signal};
 
+use super::SERVER_EVENT_NAMES;
 use super::render::watch_event_json;
-use super::{AGENT_STATE_EVENT, SERVER_EVENT_NAMES, WATCH_EVENT_NAMES};
 use crate::commands::{OnArgs, cli_runtime, json_err, parse_selector, resolve_target};
 
 mod handler;
@@ -26,19 +24,16 @@ mod handler;
 const HANDLER_TIMEOUT: Duration = Duration::from_secs(30);
 const GAPS: [&str; 2] = ["journal_gap", "source_gap"];
 
-/// Whether `phux on` can fire for `name`: a journal event one pane's
-/// subscription carries. Gaps stop the subscription, metadata items are
-/// not journal events, and server-wide events never reach a pane's stream.
+/// Only journal events can fire handlers. Gaps stop the subscription and
+/// server-wide events never reach a pane's stream.
 fn dispatchable(name: &str) -> bool {
-    !GAPS.contains(&name)
-        && ![AGENT_STATE_EVENT, CONTROLLER_EVENT, PORTS_EVENT].contains(&name)
-        && !SERVER_EVENT_NAMES.contains(&name)
+    !GAPS.contains(&name) && !SERVER_EVENT_NAMES.contains(&name)
 }
 
 /// Why `phux on EVENT` can never fire, before touching the network; a
 /// server-wide name is pointed at `phux watch --all`.
 fn event_refusal(event: &str) -> Option<json_err::Refusal> {
-    if WATCH_EVENT_NAMES.contains(&event) && dispatchable(event) {
+    if EVENT_NAMES.contains(&event) && dispatchable(event) {
         return None;
     }
     if SERVER_EVENT_NAMES.contains(&event) {
@@ -49,7 +44,7 @@ fn event_refusal(event: &str) -> Option<json_err::Refusal> {
             crate::exit_codes::EXIT_USAGE,
         ));
     }
-    let names: Vec<_> = WATCH_EVENT_NAMES
+    let names: Vec<_> = EVENT_NAMES
         .iter()
         .copied()
         .filter(|name| dispatchable(name))
@@ -211,6 +206,15 @@ mod tests {
         }
         assert!(event_refusal("command_finished").is_none());
         assert!(event_refusal("no_such_event").is_some());
+    }
+
+    #[test]
+    fn record_updates_are_waitable_but_never_dispatch_handlers() {
+        for name in ["agent_state", "controller_changed", "ports_changed"] {
+            assert!(super::super::gate_refusal(&[name.to_owned()], false).is_none());
+            assert!(super::super::watch_event_names().contains(&name));
+            assert!(event_refusal(name).is_some(), "{name}");
+        }
     }
 
     #[tokio::test]
