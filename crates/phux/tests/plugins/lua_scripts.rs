@@ -157,7 +157,7 @@ fn failed_config_does_not_publish_partial_lists() {
 }
 
 #[test]
-fn lua_list_errors_locate_each_file_once() {
+fn lua_config_errors_locate_each_file_once() {
     let home = TestHome::new();
     let init = home.scratch.join("init.lua");
     std::fs::create_dir(home.scratch.join("sub")).unwrap();
@@ -173,6 +173,10 @@ fn lua_list_errors_locate_each_file_once() {
             assert!(err.contains(&format!("{config}:2: oops")), "{err}");
             assert_eq!(err.matches("init.lua").count(), 2, "{err}");
         }
+        let (code, out, err) = home.run(&["lua", "do", "go", "--config", config]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert!(err.contains(&format!("{config}:2: oops")), "{err}");
+        assert!(!err.contains(&format!("{config}: ")), "{err}");
     }
 }
 

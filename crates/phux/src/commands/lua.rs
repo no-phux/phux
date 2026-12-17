@@ -193,14 +193,18 @@ fn report_errors(loaded: &Loaded) {
         }
     }
     if let Some(e) = &loaded.error {
-        if let Some((source, message)) = e.split_once(": ")
-            && let Some(full) = config_location(&path, source)
-        {
-            error!("{full}: {message}");
-        } else {
-            error!("{path}: {e}");
-        }
+        error!("{}", config_error(&loaded.path, e));
     }
+}
+
+fn config_error(path: &Path, error: &str) -> String {
+    let path = path.to_string_lossy();
+    if let Some((source, message)) = error.split_once(": ")
+        && let Some(full) = config_location(&path, source)
+    {
+        return format!("{full}: {message}");
+    }
+    format!("{path}: {error}")
 }
 
 // Diagnostics are config-relative; Lua abbreviates long runtime paths with `...`.
@@ -449,7 +453,7 @@ fn load_config(path: &Path, host: Rc<dyn Host>, json: bool) -> Result<Runtime, A
         .map_err(|e| ApiError::new("internal", e.to_string()))?;
     runtime
         .load_file(path)
-        .map_err(|e| ApiError::new("config", format!("{}: {e}", path.display())))?;
+        .map_err(|e| ApiError::new("config", config_error(path, &e.to_string())))?;
     Ok(runtime)
 }
 
