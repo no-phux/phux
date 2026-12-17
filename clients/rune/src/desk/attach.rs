@@ -120,6 +120,12 @@ impl Desk {
             return;
         }
         if !content.files().is_empty() {
+            if self.remote(terminal) {
+                return self.say(
+                    NoticeKind::Error,
+                    "File paths from this computer can't be pasted into a pane on another computer.",
+                );
+            }
             return self.paste(terminal, &paths_line(content.files()));
         }
         if let Some(image) = content.image().filter(|_| content.text().is_empty()) {
@@ -449,6 +455,19 @@ mod tests {
     fn several_paths_make_one_line() {
         let paths = [PathBuf::from("/a"), PathBuf::from("/b c")];
         assert_eq!(paths_line(&paths), "/a '/b c'");
+    }
+
+    #[test]
+    fn local_file_paths_are_not_pasted_into_a_pane_on_another_computer() {
+        let mut desk = desk();
+        on_screen(&mut desk, 1);
+        desk.machines.current = Some("mini".to_owned());
+        let content = ClipboardContent::default().with_files([PathBuf::from("/tmp/a b.txt")]);
+        let server = desk.link.server;
+        desk.paste_answered(&ResourceId::local(1), server, &content);
+        assert_eq!(desk.pending, None, "no local path is pasted remotely");
+        let notice = &desk.notice.as_ref().expect("the person hears why").text;
+        assert!(notice.contains("another computer"), "{notice}");
     }
 
     #[test]
