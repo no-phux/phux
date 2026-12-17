@@ -12,12 +12,13 @@ fn repo_distros_dir() -> PathBuf {
         .expect("repo distros/ exists")
 }
 
-/// Run phux with an isolated `XDG_CONFIG_HOME` and a pinned
-/// `PHUX_DISTROS_DIR` so bundled-name resolution is hermetic.
+/// Keep config and bundled plugin data in sibling directories under the
+/// test's tempdir. Pinning `PHUX_DISTROS_DIR` alone still consults user data.
 fn run(args: &[&str], xdg_config_home: &Path, distros_dir: &Path) -> (i32, String, String) {
     crate::common::Out::of(
         crate::common::phux_cmd(crate::runner::phux_bin())
             .env("XDG_CONFIG_HOME", xdg_config_home)
+            .env("XDG_DATA_HOME", xdg_config_home.with_file_name("data"))
             .env("PHUX_DISTROS_DIR", distros_dir)
             .args(args),
     )
