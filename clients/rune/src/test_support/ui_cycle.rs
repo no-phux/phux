@@ -88,7 +88,8 @@ fn settings() {
                 rt.accessibility_action(category.key(), Click, None),
                 "{category:?}"
             );
-            settle_ticks(&mut rt);
+            // Category changes can combine both ticks. Back needs the second scroll pass.
+            rt.frame(2.0 * super::drive::TICK);
             assert_eq!(keys(&rt, "settings-content-"), [category.scroller()]);
             if phone {
                 assert!(rt.accessibility_action("settings-back", Click, None));
