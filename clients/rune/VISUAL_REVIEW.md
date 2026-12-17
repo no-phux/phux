@@ -7,8 +7,8 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-`just ui-test` builds once and runs 73 all-feature tests on macOS and Linux
-(70 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just ui-test` builds once and runs 74 all-feature tests on macOS and Linux
+(71 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
 `just rune-check` also runs them. To replay only the native menu, run this in
 `clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 
@@ -18,7 +18,9 @@ name and terminal.
 
 The session tests move an OpenCode conversation to another terminal while
 keeping its resource and conversation IDs. On return, desktop restores the
-original terminal and phone opens the listed terminal.
+original terminal and phone opens the listed terminal. On phone, a downward
+swipe preserves an edited session name. Restoring the original name lets
+the same swipe dismiss the sheet.
 
 Beyond the catalogs below, the sweep checks keyboard and pointer help,
 phone toast dismissal and multiline draft cancellation, source wrapping
