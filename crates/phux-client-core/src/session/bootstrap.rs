@@ -86,18 +86,17 @@ impl<R> TerminalState<R> {
     }
 
     /// Drop the staging generation after its engine failed and ask for a recut.
-    pub(super) fn retire_staging_codec_failure(
+    pub(super) fn retire_staging_codec_failure<E: EngineAdapter<Replica = R>>(
         &mut self,
-        terminal_id: &phux_protocol::ResourceId,
+        cx: &mut LaneCx<'_, E>,
         generation: super::GenerationId,
         last_valid_seq: u64,
-        engine_effects: &mut EngineEffectBuffer,
         effects: &mut EffectBuffer,
     ) {
-        engine_effects.clear();
+        cx.engine_effects.clear();
         self.staging = None;
         self.retired
-            .retire_for_codec_failure(terminal_id, generation, last_valid_seq, effects);
+            .retire_for_codec_failure(cx.resource_id, generation, last_valid_seq, effects);
     }
 
     pub(super) fn on_chunk<E: EngineAdapter<Replica = R>>(
@@ -137,13 +136,7 @@ impl<R> TerminalState<R> {
             Ok(progress) => progress,
             Err(error) => {
                 let last_valid_seq = staging.base_seq;
-                self.retire_staging_codec_failure(
-                    terminal_id,
-                    generation,
-                    last_valid_seq,
-                    cx.engine_effects,
-                    effects,
-                );
+                self.retire_staging_codec_failure(cx, generation, last_valid_seq, effects);
                 return Err(KernelError::Engine(error));
             }
         };
@@ -178,6 +171,7 @@ impl<R> TerminalState<R> {
             self.retire_for_limit(terminal_id, generation, effects);
             return Err(KernelError::BootstrapStagingLimitExceeded);
         }
+        let last_valid_seq = staging.base_seq;
         cx.engine_effects.clear();
         let progress = match cx
             .adapter
@@ -185,27 +179,13 @@ impl<R> TerminalState<R> {
         {
             Ok(progress) => progress,
             Err(error) => {
-                let last_valid_seq = staging.base_seq;
-                self.retire_staging_codec_failure(
-                    terminal_id,
-                    generation,
-                    last_valid_seq,
-                    cx.engine_effects,
-                    effects,
-                );
+                self.retire_staging_codec_failure(cx, generation, last_valid_seq, effects);
                 return Err(KernelError::Engine(error));
             }
         };
         let has_history_cursor = frame.history_cursor.is_some();
         if progressive_finish_missing(staging.key.profile, progress, has_history_cursor) {
-            let last_valid_seq = staging.base_seq;
-            self.retire_staging_codec_failure(
-                terminal_id,
-                generation,
-                last_valid_seq,
-                cx.engine_effects,
-                effects,
-            );
+            self.retire_staging_codec_failure(cx, generation, last_valid_seq, effects);
             return Err(KernelError::HistoryCompletionMismatch {
                 progress,
                 has_more: false,
@@ -215,14 +195,7 @@ impl<R> TerminalState<R> {
         staging.protocol_ready = true;
         staging.engine_ready |= progress.is_ready();
         if !staging.engine_ready {
-            let last_valid_seq = staging.base_seq;
-            self.retire_staging_codec_failure(
-                terminal_id,
-                generation,
-                last_valid_seq,
-                cx.engine_effects,
-                effects,
-            );
+            self.retire_staging_codec_failure(cx, generation, last_valid_seq, effects);
             return Err(KernelError::EngineNotReady);
         }
         Self::buffer_bootstrap_effects(staging, cx.engine_effects);
