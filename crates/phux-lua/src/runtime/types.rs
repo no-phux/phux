@@ -285,12 +285,11 @@ impl State {
 
     pub(crate) fn warn(&self, source: Option<String>, message: impl Into<String>) {
         let message = message.into();
-        self.host.log(
-            Level::Warn,
-            &source
-                .as_ref()
-                .map_or_else(|| message.clone(), |s| format!("{s}: {message}")),
-        );
+        if let Some(source) = &source {
+            self.host.log(Level::Warn, &format!("{source}: {message}"));
+        } else {
+            self.host.log(Level::Warn, &message);
+        }
         self.diagnostics.borrow_mut().push(Diagnostic {
             level: Level::Warn,
             source,

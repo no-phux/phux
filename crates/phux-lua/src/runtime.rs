@@ -467,17 +467,15 @@ pub(crate) fn run_action(
 
 /// The message of a Lua error, without mlua's traceback decoration.
 pub(crate) fn lua_message(error: &mlua::Error) -> String {
-    let message = match error {
+    let message: &str = match error {
         mlua::Error::CallbackError { cause, .. } => return lua_message(cause),
-        mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => {
-            message.clone()
-        }
-        mlua::Error::ExternalError(e) => e.to_string(),
-        other => other.to_string(),
+        mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => message,
+        other => &other.to_string(),
     };
     message
         .split_once("\nstack traceback:")
-        .map_or_else(|| message.clone(), |(head, _)| head.to_owned())
+        .map_or(message, |(head, _)| head)
+        .to_owned()
 }
 
 /// Makes `os.getenv("REX_BIN_DIR")` name `dir`, where phux's `rex` is.
