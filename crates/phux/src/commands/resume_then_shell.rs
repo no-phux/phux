@@ -58,11 +58,14 @@ fn wait_in_foreground(child: u32) {
         }
     }
     // This group is in the background now, where SIGTTOU would stop it; with
-    // the signal blocked the change goes through. `exec` clears the mask.
+    // the signal blocked the change goes through. Exec preserves the mask,
+    // so put it back before handing control to the interactive shell.
     let mut ttou = nix::sys::signal::SigSet::empty();
     ttou.add(nix::sys::signal::Signal::SIGTTOU);
-    let _ = ttou.thread_block();
-    let _ = rustix::termios::tcsetpgrp(&tty, rustix::process::getpgrp());
+    if let Ok(previous) = ttou.thread_swap_mask(nix::sys::signal::SigmaskHow::SIG_BLOCK) {
+        let _ = rustix::termios::tcsetpgrp(&tty, rustix::process::getpgrp());
+        let _ = previous.thread_set_mask();
+    }
 }
 
 #[cfg(test)]

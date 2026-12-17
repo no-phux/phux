@@ -96,7 +96,7 @@ impl TerminalActor {
             .map_or(0, |duration| duration.as_secs());
         let process = &self.process;
         self.program_resume
-            .observe(bytes, now, || process.reporter_trusted());
+            .observe(bytes, now, |pid| process.reporter_trusted(pid));
     }
 
     /// Subscribe to OSC 9 / OSC 777 notifications before starting this
