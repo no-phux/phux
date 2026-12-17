@@ -163,19 +163,29 @@ fn lua_config_errors_locate_each_file_once() {
     std::fs::create_dir(home.scratch.join("sub")).unwrap();
     std::fs::write(home.scratch.join("sub/init.lua"), "rex.host(false)").unwrap();
     std::fs::write(home.scratch.join("more.lua"), "rex.mode('Bad')").unwrap();
-    std::fs::write(&init, "require('more'); require('sub')\nerror('oops')").unwrap();
-    for config in ["init.lua", init.to_str().unwrap()] {
+    let message = "oops: 42: other.lua:7: stop";
+    let script = format!("require('more'); require('sub')\nerror('{message}')");
+    let spaced = home.scratch.join("dev: init.lua");
+    std::fs::write(&init, &script).unwrap();
+    std::fs::write(&spaced, &script).unwrap();
+    for config in [
+        "init.lua",
+        init.to_str().unwrap(),
+        "dev: init.lua",
+        spaced.to_str().unwrap(),
+    ] {
+        let expected = format!("{config}:2: {message}");
         for verb in ["actions", "keymap"] {
             let (code, out, err) = home.run(&["lua", verb, "--config", config]);
             assert_eq!((code, out.as_str()), (1, ""));
             assert!(err.contains("more.lua:1: invalid key mode"), "{err}");
             assert!(err.contains("sub/init.lua:1: rex.host"), "{err}");
-            assert!(err.contains(&format!("{config}:2: oops")), "{err}");
+            assert!(err.contains(&expected), "{err}");
             assert_eq!(err.matches("init.lua").count(), 2, "{err}");
         }
         let (code, out, err) = home.run(&["lua", "do", "go", "--config", config]);
         assert_eq!((code, out.as_str()), (1, ""));
-        assert!(err.contains(&format!("{config}:2: oops")), "{err}");
+        assert!(err.contains(&expected), "{err}");
         assert!(!err.contains(&format!("{config}: ")), "{err}");
     }
 }

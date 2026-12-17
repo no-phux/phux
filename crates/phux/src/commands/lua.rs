@@ -199,10 +199,12 @@ fn report_errors(loaded: &Loaded) {
 
 fn config_error(path: &Path, error: &str) -> String {
     let path = path.to_string_lossy();
-    if let Some((source, message)) = error.split_once(": ")
-        && let Some(full) = config_location(&path, source)
-    {
-        return format!("{full}: {message}");
+    // The separator can also occur in the filename or the message.
+    for (end, _) in error.match_indices(": ") {
+        let (source, suffix) = error.split_at(end);
+        if let Some(full) = config_location(&path, source) {
+            return format!("{full}{suffix}");
+        }
     }
     format!("{path}: {error}")
 }
