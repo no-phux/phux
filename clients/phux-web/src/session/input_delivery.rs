@@ -190,10 +190,13 @@ impl Connection {
     }
 
     pub(crate) fn present_input(&self, terminal: &ResourceId, identity: &(ReplicaKey, u64)) {
+        // A scrolled viewport still paints fresh authoritative frames, and a
+        // fresh presentation is what releases an ambiguous-delivery fence;
+        // gating this on `viewport_scrolled` left Enter permanently refused
+        // after scrolling back (phux-downs). Stale generation, hidden, and
+        // clipped presentations are still refused before this point.
         if self.input_presentation(terminal).as_ref() != Some(identity)
-            || self
-                .pane_terminal(terminal)
-                .is_none_or(Terminal::viewport_scrolled)
+            || self.pane_terminal(terminal).is_none()
         {
             return;
         }
