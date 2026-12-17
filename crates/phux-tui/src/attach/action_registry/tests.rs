@@ -159,34 +159,38 @@ fn plugin_entry(keys: Option<&str>) -> PluginActionEntry {
     }
 }
 
-#[test]
-fn plugin_actions_inject_namespaced_rows_under_plugin_header() {
-    let items = palette_items(None, &[plugin_entry(None)], &[]);
-    // The static categories are unchanged and the Plugin header trails.
+fn assert_plugin_header(items: &[SelectItem]) {
     let headers: Vec<&str> = items
         .iter()
         .filter(|i| i.is_header())
         .map(|i| i.label.as_str())
         .collect();
     assert_eq!(headers, vec!["Pane", "Tab", "Session", "phux", "Plugin"]);
+}
 
-    let row = items
-        .iter()
-        .find(|i| !i.is_header() && i.label.starts_with("plugin: "))
-        .expect("plugin row present");
-    assert_eq!(row.label, "plugin: Agent Tools: Summarize pane");
+fn assert_plugin_dispatch(row: &SelectItem, action: &str, key: &str, id: &str) {
     assert!(row.indented, "plugin rows nest under their header");
-    // The committed action is the shared dispatcher action with the
-    // plugin/id args — same shape a merged keybinding produces.
-    assert_eq!(row.action.action, "plugin-action");
+    assert_eq!(row.action.action, action);
     assert_eq!(
         row.action.args.get("plugin"),
         Some(&toml::Value::String("com.example.tools".to_owned()))
     );
     assert_eq!(
-        row.action.args.get("id"),
-        Some(&toml::Value::String("summarize".to_owned()))
+        row.action.args.get(key),
+        Some(&toml::Value::String(id.to_owned()))
     );
+}
+
+#[test]
+fn plugin_actions_inject_namespaced_rows_under_plugin_header() {
+    let items = palette_items(None, &[plugin_entry(None)], &[]);
+    assert_plugin_header(&items);
+    let row = items
+        .iter()
+        .find(|i| !i.is_header() && i.label.starts_with("plugin: "))
+        .expect("plugin row present");
+    assert_eq!(row.label, "plugin: Agent Tools: Summarize pane");
+    assert_plugin_dispatch(row, "plugin-action", "id", "summarize");
 }
 
 #[test]
@@ -220,28 +224,13 @@ fn pane_entry() -> PluginPaneEntry {
 fn plugin_panes_inject_namespaced_rows_under_shared_plugin_header() {
     let items = palette_items(None, &[plugin_entry(None)], &[pane_entry()]);
     // One shared Plugin header for actions and panes together.
-    let headers: Vec<&str> = items
-        .iter()
-        .filter(|i| i.is_header())
-        .map(|i| i.label.as_str())
-        .collect();
-    assert_eq!(headers, vec!["Pane", "Tab", "Session", "phux", "Plugin"]);
-
+    assert_plugin_header(&items);
     let row = items
         .iter()
         .find(|i| !i.is_header() && i.label.starts_with("plugin pane: "))
         .expect("plugin pane row present");
     assert_eq!(row.label, "plugin pane: Agent Tools: Agent Board");
-    assert!(row.indented, "plugin pane rows nest under their header");
-    assert_eq!(row.action.action, "plugin-pane");
-    assert_eq!(
-        row.action.args.get("plugin"),
-        Some(&toml::Value::String("com.example.tools".to_owned()))
-    );
-    assert_eq!(
-        row.action.args.get("pane"),
-        Some(&toml::Value::String("board".to_owned()))
-    );
+    assert_plugin_dispatch(row, "plugin-pane", "pane", "board");
 }
 
 /// Every row's description, parameters, palette title and hidden reason say
