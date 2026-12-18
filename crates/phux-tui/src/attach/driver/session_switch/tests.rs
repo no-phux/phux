@@ -65,6 +65,22 @@ fn assert_no_selection_or_cleanup(seen: &[FrameKind]) {
     );
 }
 
+#[track_caller]
+fn assert_one_create(seen: &[FrameKind]) {
+    assert_eq!(
+        seen.iter()
+            .filter(|frame| matches!(
+                frame,
+                FrameKind::Command {
+                    command: Command::SessionCreate { .. },
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn name_collision_refuses_without_selecting_existing_or_detaching() {
     let mut fixture = OrgFixture::new();
@@ -81,18 +97,7 @@ async fn name_collision_refuses_without_selecting_existing_or_detaching() {
     drop(conn);
     let seen = server.await.unwrap();
     assert_no_selection_or_cleanup(&seen);
-    assert_eq!(
-        seen.iter()
-            .filter(|frame| matches!(
-                frame,
-                FrameKind::Command {
-                    command: Command::SessionCreate { .. },
-                    ..
-                }
-            ))
-            .count(),
-        1
-    );
+    assert_one_create(&seen);
     assert!(!seen.iter().any(|frame| matches!(
         frame,
         FrameKind::Command {
@@ -221,18 +226,7 @@ async fn unavailable_committed_key_is_reported_without_name_fallback_or_kill() {
     drop(conn);
     let seen = server.await.unwrap();
     assert_no_selection_or_cleanup(&seen);
-    assert_eq!(
-        seen.iter()
-            .filter(|frame| matches!(
-                frame,
-                FrameKind::Command {
-                    command: Command::SessionCreate { .. },
-                    ..
-                }
-            ))
-            .count(),
-        1
-    );
+    assert_one_create(&seen);
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -27,6 +27,12 @@ pub enum Target {
         Option<phux_protocol::ids::SatelliteHost>,
         phux_client_core::layout::SplitDir,
     ),
+    /// The tab ID and the destination drawn together. Moving a split to
+    /// another tab must invalidate the old finder row even if its pane lives.
+    Tab {
+        tab: [u8; 16],
+        id: ResourceId,
+    },
     Terminal {
         id: ResourceId,
         session: String,
@@ -78,7 +84,9 @@ pub enum Mode {
     Shortcuts,
     /// The keys worth learning first, then a row to the full list.
     Essentials,
-    /// Sessions, and one to create by name.
+    /// One destination per tab in the displayed session, in strip order.
+    Tabs,
+    /// Recent sessions, with conversations and creation actions while searching.
     Sessions,
     /// Themes, previewed as the highlight moves.
     Themes,
@@ -92,7 +100,19 @@ pub enum Mode {
     Popup,
 }
 
-/// The most rows the palette renders; the highlight stays within them.
+impl Mode {
+    /// The tab finder lists the strip itself, including its last tab. Other
+    /// searches bound the potentially much larger workspace result set.
+    pub(crate) fn rendered_rows(self, count: usize) -> usize {
+        if self == Self::Tabs {
+            count
+        } else {
+            count.min(ROWS)
+        }
+    }
+}
+
+/// The most rows a general search renders; the highlight stays within them.
 /// The shortcut list, every bound command, must fit.
 pub(crate) const ROWS: usize = 72;
 
@@ -113,6 +133,16 @@ pub struct Hit {
     pub matched: Vec<usize>,
 }
 
+impl Hit {
+    pub(crate) const fn unranked(item: Item) -> Self {
+        Self {
+            item,
+            score: 0,
+            matched: Vec::new(),
+        }
+    }
+}
+
 /// Everything the palette lists, in its empty-query order: what `shown`
 /// can put on screen (terminals, then documents), then sessions (in the
 /// stored `order`), then actions, then themes. Each of `shown` is placed
@@ -123,30 +153,25 @@ pub(crate) fn items(
     order: &[SessionKey],
     place: impl Fn(&Addressable) -> Option<String>,
 ) -> Vec<Item> {
-    let mut out: Vec<_> = destinations(shown, |r| {
+    let mut out: Vec<_> = destinations(shown.iter(), |r| {
         let at = place(r).unwrap_or_else(|| r.id.to_string());
         format!("{} · {at}", r.session)
     })
     .collect();
     out.extend(session_items(topology, order));
     for command in COMMANDS.iter().filter(|command| command.listed) {
-        out.push(Item {
-            title: command.label(),
-            detail: command.hint(),
-            kind: "action",
-            target: Target::Action(command.action),
-        });
+        out.push(action_item(command, command.hint()));
     }
     out.extend(theme_items());
     out
 }
 
 /// Both palettes open the same work. Phones omit tab positions and raw ids.
-fn destinations(
-    shown: &[Addressable],
+pub(crate) fn destinations<'a>(
+    shown: impl Iterator<Item = &'a Addressable>,
     place: impl Fn(&Addressable) -> String,
 ) -> impl Iterator<Item = Item> {
-    shown.iter().map(move |resource| {
+    shown.map(move |resource| {
         let kind = resource.work_kind();
         let detail = match kind {
             "conversation" => format!("Resume {} · {}", resource.mirror, resource.session),
@@ -319,14 +344,7 @@ pub(crate) fn shortcut_items() -> Vec<Item> {
     let bound = COMMANDS
         .iter()
         .filter(|c| !c.chords().is_empty() && c.action != Shortcut::Bare);
-    bound
-        .map(|command| Item {
-            title: command.label(),
-            detail: command.hints(),
-            kind: "action",
-            target: Target::Action(command.action),
-        })
-        .collect()
+    bound.map(|c| action_item(c, c.hints())).collect()
 }
 
 /// Whether `item`'s detail is its command's built-in chords: one chord or
@@ -339,24 +357,23 @@ pub(crate) fn built_in_keys(item: &Item) -> bool {
         .is_some_and(|c| item.detail == c.hint() || item.detail == c.hints())
 }
 
-/// `actions` in order, each with its chords beside it.
-pub(crate) fn action_items(actions: &[Shortcut]) -> Vec<Item> {
-    actions
-        .iter()
-        .filter_map(|action| crate::keys::command(*action))
-        .map(|command| Item {
-            title: command.label(),
-            detail: command.hints(),
-            kind: "action",
-            target: Target::Action(command.action),
-        })
-        .collect()
+pub(crate) fn action_item(command: &crate::keys::Command, detail: String) -> Item {
+    Item {
+        title: command.label(),
+        detail,
+        kind: "action",
+        target: Target::Action(command.action),
+    }
 }
 
 /// The essentials in teaching order, ending with the row that opens every
 /// chord. Picking any row runs it, so reading the list is also trying it.
 pub(crate) fn essential_items() -> Vec<Item> {
-    let mut out = action_items(ESSENTIALS);
+    let mut out: Vec<_> = ESSENTIALS
+        .iter()
+        .filter_map(|action| crate::keys::command(*action))
+        .map(|c| action_item(c, c.hints()))
+        .collect();
     out.push(Item {
         title: "All Keyboard Shortcuts".to_owned(),
         detail: "every chord".to_owned(),
@@ -393,6 +410,11 @@ fn score(query: &Query, text: &str) -> Option<(i32, Vec<usize>)> {
 /// How well `item` matches `query`: its title (lit), else, for less, its
 /// detail (the session, or an action's keys).
 fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>)> {
+    // Tab numbers are resolved exactly by the finder. Never fuzzy-match
+    // the common ‘Tab’ detail or generic terminal type on every row.
+    if matches!(item.target, Target::Tab { .. }) {
+        return score(query, &item.title);
+    }
     // Only explicit type words: a fuzzy "tm" must not match every terminal.
     let aliases: &[&str] = match &item.target {
         Target::Terminal { .. } => words
@@ -403,13 +425,16 @@ fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>
         Target::Action(Shortcut::ReopenClosedTab) => {
             &["reopen closed tab", "reopen pane", "reopen session"]
         }
+        Target::Action(Shortcut::LastPane) => &["back", "go back", "previous pane"],
+        Target::Action(Shortcut::JumpToAttention) => &["unread", "next unread"],
         Target::Setting(title) => crate::ui::setting_aliases(title),
         _ => &[],
     };
     let fields = Fields {
         title: &item.title,
         aliases,
-        detail: Some(&item.detail),
+        // A launch folder describes where New will run, not a name for New.
+        detail: (item.kind != "create").then_some(item.detail.as_str()),
     };
     phux_design::palette::score(query, &fields).map(|hit| (hit.score, hit.title_positions))
 }
@@ -451,31 +476,33 @@ pub(crate) fn rank_grouped(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> 
             return hits;
         }
         crate::perf::PALETTE_RANKS.incr();
-        let hits = ranked_now(items.clone(), tabs, query);
+        let hits = ranked_now(&items, tabs, query);
         ranked.insert(0, (items, tabs.to_vec(), query.to_owned(), hits.clone()));
         ranked.truncate(KEEP);
         hits
     })
 }
 
-/// [`rank_grouped`], run.
-fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
-    let tab_of = |item: &Item| match &item.target {
+fn tab_of(item: &Item, tabs: &[TabGroup]) -> Option<usize> {
+    match &item.target {
         Target::Terminal { id, .. } if item.kind == "terminal" => {
             tabs.iter().position(|tab| tab.panes.contains(id))
         }
         _ => None,
-    };
+    }
+}
+
+fn ranked_now(items: &[Item], tabs: &[TabGroup], query: &str) -> Vec<Hit> {
     let words: Vec<_> = query.split_whitespace().collect();
     let query = Query::parse(query);
-    let titled: Vec<_> = tabs.iter().map(|tab| score(&query, &tab.title)).collect();
+    let mut titled: Vec<_> = tabs.iter().map(|tab| score(&query, &tab.title)).collect();
     let mut hits: Vec<Hit> = items
-        .into_iter()
+        .iter()
         .filter_map(|item| {
-            let by_tab = || Some((titled[tab_of(&item)?].as_ref()?.0 - 1, Vec::new()));
-            let (score, matched) = scored(&item, &query, &words).or_else(by_tab)?;
+            let by_tab = || Some((titled[tab_of(item, tabs)?].as_ref()?.0 - 1, Vec::new()));
+            let (score, matched) = scored(item, &query, &words).or_else(by_tab)?;
             Some(Hit {
-                item,
+                item: item.clone(),
                 score,
                 matched,
             })
@@ -487,39 +514,43 @@ fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
     if tabs.is_empty() {
         return hits;
     }
-    let at: Vec<_> = hits.iter().map(|hit| tab_of(&hit.item)).collect();
-    let mut placed = vec![false; tabs.len()];
-    let mut out = Vec::with_capacity(hits.len() + tabs.len());
-    for (hit, tab) in hits.iter().zip(&at) {
-        let Some(tab) = *tab else {
-            out.push(hit.clone());
+    // The first pane fixes its tab's position. Later panes join it in rank order.
+    let mut positions = vec![None; tabs.len()];
+    let mut rows = Vec::with_capacity(hits.len());
+    for mut hit in hits {
+        let Some(tab) = tab_of(&hit.item, tabs) else {
+            rows.push((hit, Vec::new()));
             continue;
         };
-        if std::mem::replace(&mut placed[tab], true) {
-            continue;
-        }
-        let group = &tabs[tab];
-        out.push(Hit {
+        let at = positions[tab].get_or_insert_with(|| {
+            let matched = titled[tab].take().map_or_default(|(_, m)| m);
+            rows.push((tabs[tab].heading(matched), Vec::new()));
+            rows.len() - 1
+        });
+        hit.item.kind = "pane";
+        rows[*at].1.push(hit);
+    }
+    rows.into_iter()
+        .flat_map(|(row, panes)| std::iter::once(row).chain(panes))
+        .collect()
+}
+
+impl TabGroup {
+    fn heading(&self, matched: Vec<usize>) -> Hit {
+        Hit {
             item: Item {
-                title: group.title.clone(),
-                detail: group.session.clone(),
+                title: self.title.clone(),
+                detail: self.session.clone(),
                 kind: "tab",
                 target: Target::Terminal {
-                    id: group.panes[0].clone(),
-                    session: group.session.clone(),
+                    id: self.panes[0].clone(),
+                    session: self.session.clone(),
                 },
             },
             score: 0,
-            matched: titled[tab].clone().map_or_default(|(_, m)| m),
-        });
-        let panes = hits.iter().zip(&at).filter(|(_, at)| **at == Some(tab));
-        out.extend(panes.map(|(hit, _)| {
-            let mut hit = hit.clone();
-            hit.item.kind = "pane";
-            hit
-        }));
+            matched,
+        }
     }
-    out
 }
 
 #[cfg(test)]

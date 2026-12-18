@@ -23,5 +23,9 @@ schemars = "1.2.3"
 # `forbid(unsafe_code)`.
 nix = { version = "0.31", default-features = false, features = ["user", "hostname"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Read kern.uuid without launching another process or adding unsafe code.
+sysctl = "0.7.1"
+
 [dev-dependencies]
 tempfile.workspace = true

@@ -19,7 +19,7 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         .or_else(|| desk.selected_session_name());
     // With no terminal on screen the title names the computer instead.
     let title = if desk.connection.shown.is_some() {
-        pane_title(desk)
+        asking(desk).unwrap_or_else(|| pane_title(desk))
     } else {
         desk.machines.label().to_owned()
     };
@@ -36,7 +36,11 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         (detail, Some(machine)) if session.is_none() && title.trim().is_empty() => {
             return (machine.to_owned(), detail, false);
         }
-        (Some(detail), Some(machine)) if session.as_deref() != Some(machine) => {
+        // Naming both the tab and the pane leaves no room for the
+        // computer; it is back once the keyboard goes down.
+        (Some(detail), Some(machine))
+            if session.as_deref() != Some(machine) && !both_places(desk) =>
+        {
             Some(format!("{detail} · {machine}"))
         }
         (detail, _) => detail,
@@ -80,6 +84,14 @@ fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
     Some((title, Some(detail), true))
 }
 
+/// What the pane on screen asks now, while it asks: an agent's own title
+/// names its first task and goes stale over a run of questions.
+fn asking(desk: &Desk) -> Option<String> {
+    let ask = desk.activities.ask(desk.shown_resource()?)?;
+    let line = ask.text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.to_owned())
+}
+
 /// The shown pane's own name, in the frame it shows: the window title
 /// only follows it a poll later, and names the pane's session after it.
 pub(in crate::ui::phone) fn pane_title(desk: &Desk) -> String {
@@ -110,7 +122,9 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     let mut detail = state
         .filter(|word| !word.is_empty())
         .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
+    // "1 / 1" says nothing, and the line has no room to spare.
     if desk.settings.session_indicators
+        && desk.ordered_sessions().len() > 1
         && let Some(position) = session_position(desk, session)
     {
         detail = format!("{detail} · {position}");
@@ -118,13 +132,22 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     // With the strip tucked away the title says which tab this is; a
     // sideways swipe still pages between them.
     if let Some((at, of)) = tucked_tab(desk) {
-        detail = format!("{detail} · tab {at} of {of}");
+        detail = format!("{detail} · tab {at}/{of}");
     }
-    // A split tab shows one pane at a time: the title says which.
-    if let Some((at, of)) = desk.phone_pane_place() {
-        detail = format!("{detail} · pane {at} of {of}");
+    // A split tab shows one pane at a time: with its chips tucked away,
+    // the title says which.
+    if desk.phone_panes_tucked()
+        && let Some((at, of)) = desk.phone_pane_place()
+    {
+        detail = format!("{detail} · pane {at}/{of}");
     }
     detail
+}
+
+/// Whether the line names both the tab and the pane: the on-screen
+/// keyboard has tucked both strips away.
+fn both_places(desk: &Desk) -> bool {
+    tucked_tab(desk).is_some() && desk.phone_panes_tucked() && desk.phone_pane_place().is_some()
 }
 
 pub(super) fn session_position(desk: &Desk, session: &str) -> Option<String> {

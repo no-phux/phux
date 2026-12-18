@@ -10,22 +10,24 @@ use super::access::{allows, probe_scope, valid_share_name};
 use super::{Decision, Principal, ShareDoor, ShareView, authority, share_is_active};
 use crate::workload::ReloadingWorkloadRegistry;
 
+fn parse_request(line: &[u8]) -> Option<Request> {
+    let text = std::str::from_utf8(line)
+        .ok()?
+        .trim_end_matches(['\r', '\n']);
+    if text.is_empty() || text.contains('\n') {
+        return None;
+    }
+    serde_json::from_str(text).ok()
+}
+
 pub(super) fn answer(
     line: &[u8],
     registry: &ReloadingWorkloadRegistry,
     principal: &Principal,
     door: &ShareDoor,
 ) -> String {
-    let Ok(text) = std::str::from_utf8(line) else {
+    let Some(request) = parse_request(line) else {
         return reply(&Response::bad("bad request"));
-    };
-    let text = text.trim_end_matches(['\r', '\n']);
-    if text.is_empty() || text.contains('\n') {
-        return reply(&Response::bad("bad request"));
-    }
-    let request: Request = match serde_json::from_str(text) {
-        Ok(request) => request,
-        Err(_) => return reply(&Response::bad("bad request")),
     };
     if !door.view().enabled {
         return reply(&Response::bad("unavailable"));
@@ -33,19 +35,18 @@ pub(super) fn answer(
     let response = match request.op.as_str() {
         "ping" => ping(registry, principal, &door.view()),
         "ls" => ls(registry, principal, &door.view()),
-        // TODO(S04): read and write call the share store. Until that crate
-        // is wired, an authorized call is not_yet_available, never a success.
-        "read" => pending(registry, principal, door, &request, false, "S04"),
-        "write" => write(registry, principal, door, request.share, request.path),
-        // TODO(S05): edit is a mutation; grep is a read.
-        "edit" => pending(registry, principal, door, &request, true, "S05"),
-        "grep" => pending(registry, principal, door, &request, false, "S05"),
+        // Until the S04/S05 store operations land, authorize each call
+        // through its normal gate without reporting a successful operation.
+        "read" | "grep" => pending_read(registry, principal, door, &request),
+        "write" | "edit" => {
+            pending_mutation(registry, principal, door, request.share, request.path)
+        }
         // TODO(S06/#3146): Filter the journal query before collecting rows.
         "changes" => super::feed::changes(
             registry,
             principal,
             door,
-            pending(registry, principal, door, &request, false, "S06"),
+            pending_read(registry, principal, door, &request),
         ),
         _ => Response::bad("bad request"),
     };
@@ -81,7 +82,7 @@ fn ls(registry: &ReloadingWorkloadRegistry, principal: &Principal, view: &ShareV
     }
 }
 
-fn write(
+fn pending_mutation(
     registry: &ReloadingWorkloadRegistry,
     principal: &Principal,
     door: &ShareDoor,
@@ -120,13 +121,11 @@ fn write(
 }
 
 /// An authorized read-shaped call whose store op is not on this branch.
-fn pending(
+fn pending_read(
     registry: &ReloadingWorkloadRegistry,
     principal: &Principal,
     door: &ShareDoor,
     request: &Request,
-    write: bool,
-    _slice: &str,
 ) -> Response {
     let Some(share) = request
         .share
@@ -147,7 +146,7 @@ fn pending(
     if grants.iter().all(|grant| grant.share != share) {
         return Response::bad("not found");
     }
-    if allows(&grants, &share, &path, write) {
+    if allows(&grants, &share, &path, false) {
         Response::bad("not_yet_available")
     } else {
         Response::bad("forbidden")

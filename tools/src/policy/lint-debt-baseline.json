@@ -31,7 +31,7 @@
   },
   "phux-client-runtime": {
     "allow": 21,
-    "unwrap": 725,
+    "unwrap": 720,
     "expect": 352
   },
   "phux-client": {
@@ -137,12 +137,12 @@
   "phux-terminal": {
     "allow": 41,
     "unwrap": 303,
-    "expect": 877
+    "expect": 868
   },
   "phux-tui": {
     "allow": 40,
-    "unwrap": 802,
-    "expect": 838
+    "unwrap": 782,
+    "expect": 835
   },
   "phux-usage": {
     "allow": 0,

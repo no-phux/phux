@@ -82,10 +82,16 @@ session (or `--session NAME`). It never creates a session on its own.
 - **On the Mac.** Open With, services, Dock, menu bar, notification
   replies, AppleScript, privacy: [MAC.md](./MAC.md).
 - **Tabs.** The session's tabs, shared with the terminal UI.
-  ⌘T opens a pane in a new tab, ⌘1–⌘9 switch, clicking the shown tab
-  goes back, double-click renames, and a drag reorders them on the server. The strip appears from two tabs up; a
-  dot marks a tab that needs you, and a jump from anywhere lands on the
-  right tab.
+  ⌘T opens a pane in a new tab, ⌘1–⌘9 switch, double-click renames, and a
+  drag reorders tabs on the server. In a crowded strip, use the mouse wheel,
+  hold a dragged tab at either edge to scroll, or click the chevron beside
+  **+** to find a tab in this session by name or number.
+  Prefer a plain terminal? Press ⌘K and choose **Classic tabs**. The sidebar
+  folds and the first tab and **+** stay at the top. Clicking the active tab
+  stays put in Classic tabs; otherwise it goes back. Choose Classic tabs again to
+  restore the previous layout. Without Classic tabs the strip starts at two tabs.
+- **Zoom.** ⌘+ (or ⌘=) and ⌘− zoom the whole window, including OpenCode.
+  ⌘0 returns to your chosen terminal and interface sizes.
 - **Sidebar.** Compact sessions and their panes, always visible locally,
   each with its tool's icon and whether it needs you. Sessions and panes
   drag separately.
@@ -96,7 +102,7 @@ session (or `--session NAME`). It never creates a session on its own.
   action by fuzzy search ([keys, menus and sequences](./KEYBOARD.md)).
   **Keyboard Shortcuts: Essentials** lists the keys
   worth learning first, each row runnable, with every chord one row further;
-  the first time a window connects, a tip offers it. Hovering **+ Terminal**
+  the first time a window connects, a tip offers it. Hovering **+ Pane**
   or **+ Session** at the foot of the sidebar shows their keys in a tooltip,
   without shifting either button.
 - **Changes.** **Show Changes** in the palette opens what Git says changed

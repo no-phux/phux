@@ -5,6 +5,7 @@ mod agents;
 mod attach;
 mod clipboard;
 mod credentials;
+mod fleet;
 mod git;
 mod machines;
 mod maintain;
@@ -28,6 +29,7 @@ pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::credentials::*;
+pub(crate) use self::fleet::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
@@ -58,17 +60,13 @@ pub(crate) enum Command {
         publish: bool,
     },
 
-    #[usage(help_heading = "Scripting", display_order = 147, surface = "extended")]
+    #[usage(help_heading = "Scripting", display_order = 147)]
     RuntimeInfo(RuntimeInfoArgs),
     #[usage(alias = "a")]
     #[usage(help_heading = "Sessions", display_order = 10)]
     Attach(AttachArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 50,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 50)]
     Native(super::native_terminal::NativeArgs),
 
     #[usage(help_heading = "Machines", display_order = 91)]
@@ -78,7 +76,7 @@ pub(crate) enum Command {
     #[usage(help_heading = "Sessions", display_order = 12)]
     Ls(LsArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 148, surface = "extended")]
+    #[usage(help_heading = "Scripting", display_order = 148)]
     Whoami(WhoamiArgs),
 
     #[usage(help_heading = "Maintain", display_order = 117)]
@@ -87,7 +85,7 @@ pub(crate) enum Command {
     #[usage(help_heading = "Maintain", display_order = 110)]
     Status(StatusArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 126, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 126)]
     Perf(PerfArgs),
 
     #[usage(help_heading = "Sessions", display_order = 11)]
@@ -103,75 +101,51 @@ pub(crate) enum Command {
     Kill(KillArgs),
 
     #[usage(name = "insert-pane")]
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 44,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 44)]
     InsertPane(InsertPaneArgs),
 
     #[usage(help_heading = "Tabs and panes", display_order = 38)]
     Mv(MvArgs),
 
     #[usage(name = "swap-pane")]
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 43,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 43)]
     SwapPane(SwapPaneArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 45,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 45)]
     Slot(SlotArgs),
 
     #[usage(help_heading = "Tabs and panes", display_order = 37)]
     Resize(ResizeArgs),
 
     #[usage(name = "open-url")]
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 49,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 49)]
     OpenUrl(OpenUrlArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 51,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 51)]
     Clipboard(ClipboardArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 53,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 53)]
     Pane(PaneArgs),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),
 
-    #[usage(help_heading = "Agents", display_order = 70, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 70)]
     Take(TakeArgs),
 
-    #[usage(help_heading = "Agents", display_order = 71, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 71)]
     Give(GiveArgs),
 
     #[usage(help_heading = "Agents", display_order = 63)]
     Signal(SignalArgs),
 
-    #[usage(help_heading = "Agents", display_order = 74, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 74)]
     Notify(NotifyArgs),
 
-    #[usage(help_heading = "Agents", display_order = 75, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 75)]
     NotifyMode(NotifyModeArgs),
 
-    #[usage(help_heading = "Agents", display_order = 76, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 76)]
     Seen(SeenArgs),
 
     #[usage(help_heading = "Agents", display_order = 64)]
@@ -180,7 +154,7 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 
-    #[usage(help_heading = "Agents", display_order = 73, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 73)]
     Chat(super::chat::ChatArgs),
 
     #[usage(help_heading = "Agents", display_order = 66)]
@@ -189,19 +163,19 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 67)]
     Approvals(ApprovalsArgs),
 
-    #[usage(help_heading = "Agents", display_order = 79, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 79)]
     Credentials(CredentialsArgs),
 
-    #[usage(help_heading = "Agents", display_order = 77, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 77)]
     Approve(ApproveArgs),
 
-    #[usage(help_heading = "Agents", display_order = 78, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 78)]
     Deny(DenyArgs),
 
     #[usage(help_heading = "Maintain", display_order = 115)]
     Update(UpdateArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 120, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 120)]
     Channel(ChannelArgs),
 
     #[usage(help_heading = "Maintain", display_order = 116)]
@@ -210,37 +184,25 @@ pub(crate) enum Command {
     #[usage(help_heading = "Sessions", display_order = 16)]
     Rename(RenameArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 46,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 46)]
     Lock(LockArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 47,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 47)]
     Unlock(UnlockArgs),
 
     #[usage(help_heading = "Sessions", display_order = 14)]
     Rm(RmArgs),
 
-    #[usage(help_heading = "Sessions", display_order = 20, surface = "extended")]
+    #[usage(help_heading = "Sessions", display_order = 20)]
     Relaunch(RelaunchArgs),
 
     #[usage(help_heading = "Sessions", display_order = 17)]
     Restore(RestoreArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 52,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 52)]
     Reopen(ReopenArgs),
 
-    #[usage(help_heading = "Sessions", display_order = 21, surface = "extended")]
+    #[usage(help_heading = "Sessions", display_order = 21)]
     Organize(OrganizeArgs),
 
     #[usage(help_heading = "Tabs and panes", display_order = 31)]
@@ -250,41 +212,29 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 32)]
     SendKeys(SendKeysArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 40,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 40)]
     Upload(UploadArgs),
 
-    #[usage(help_heading = "Machines", display_order = 97, surface = "extended")]
+    #[usage(help_heading = "Machines", display_order = 97)]
     Download(DownloadArgs),
 
     #[usage(help_heading = "Machines", display_order = 94)]
     Cp(CpArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 48,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 48)]
     Git(GitArgs),
 
     #[usage(help_heading = "Machines", display_order = 95)]
     Forward(ForwardArgs),
 
-    #[usage(help_heading = "Machines", display_order = 98, surface = "extended")]
+    #[usage(help_heading = "Machines", display_order = 98)]
     Share(super::share::ShareArgs),
 
     #[usage(alias = "send")]
     #[usage(help_heading = "Tabs and panes", display_order = 33)]
     Paste(PasteArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 39,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 39)]
     Search(SearchArgs),
 
     #[usage(help_heading = "Tabs and panes", display_order = 35)]
@@ -293,17 +243,13 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 36)]
     Watch(WatchArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 42,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 42)]
     On(OnArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 146, surface = "extended")]
+    #[usage(help_heading = "Scripting", display_order = 146)]
     Resource(ResourceArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 145, surface = "extended")]
+    #[usage(help_heading = "Scripting", display_order = 145)]
     Terminal(TerminalArgs),
 
     #[usage(help_heading = "Scripting", display_order = 140)]
@@ -339,7 +285,7 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 62)]
     Ask(AskArgs),
 
-    #[usage(help_heading = "Agents", display_order = 72, surface = "extended")]
+    #[usage(help_heading = "Agents", display_order = 72)]
     Pick(PickArgs),
 
     #[usage(help_heading = "Agents", display_order = 60)]
@@ -351,32 +297,28 @@ pub(crate) enum Command {
     #[usage(help_heading = "Maintain", display_order = 114)]
     Config(ConfigArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 123, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 123)]
     Migrate(MigrateArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 121, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 121)]
     Plugin(PluginArgs),
 
     #[usage(help_heading = "Maintain", display_order = 127)]
     Lua(LuaArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 122, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 122)]
     Theme(ThemeArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 125, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 125)]
     Omarchy(OmarchyArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 128, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 128)]
     Terminfo(TerminfoArgs),
 
-    #[usage(help_heading = "Sessions", display_order = 23, surface = "extended")]
+    #[usage(help_heading = "Sessions", display_order = 23)]
     Archive(ArchiveArgs),
 
-    #[usage(
-        help_heading = "Tabs and panes",
-        display_order = 41,
-        surface = "extended"
-    )]
+    #[usage(help_heading = "Tabs and panes", display_order = 41)]
     Tag(TagArgs),
 
     /// Bridge stdin/stdout to the local server socket for SSH-stdio transport.
@@ -395,14 +337,17 @@ pub(crate) enum Command {
     #[usage(name = "bootstrap", hide)]
     Bootstrap(BootstrapArgs),
 
-    #[usage(help_heading = "Machines", display_order = 99, surface = "extended")]
+    #[usage(help_heading = "Machines", display_order = 99)]
     Relay(RelayArgs),
 
     #[usage(help_heading = "Machines", display_order = 93)]
     Pair(PairArgs),
 
-    #[usage(help_heading = "Machines", display_order = 100, surface = "extended")]
+    #[usage(help_heading = "Machines", display_order = 100)]
     Workload(WorkloadArgs),
+
+    #[usage(help_heading = "Machines", display_order = 101)]
+    Fleet(FleetArgs),
 
     #[usage(alias = "machine", help_heading = "Machines", display_order = 90)]
     Host(HostArgs),
@@ -410,12 +355,12 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 92)]
     Service(ServiceArgs),
 
-    #[usage(help_heading = "Machines", display_order = 96, surface = "extended")]
+    #[usage(help_heading = "Machines", display_order = 96)]
     Policy(PolicyArgs),
     #[usage(help_heading = "Scripting", display_order = 143)]
     Completion(CompletionArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 149, surface = "extended")]
+    #[usage(help_heading = "Scripting", display_order = 149)]
     Man(ManArgs),
 
     #[usage(help_heading = "Scripting", display_order = 141)]
@@ -431,13 +376,13 @@ pub(crate) enum Command {
     #[usage(help_heading = "Sessions", display_order = 18)]
     Project(ProjectArgs),
 
-    #[usage(help_heading = "Sessions", display_order = 22, surface = "extended")]
+    #[usage(help_heading = "Sessions", display_order = 22)]
     Worktree(WorktreeArgs),
 
     #[usage(help_heading = "Maintain", display_order = 112)]
     Logs(LogsArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 124, surface = "extended")]
+    #[usage(help_heading = "Maintain", display_order = 124)]
     Audit(AuditArgs),
 
     #[usage(alias = "bug")]

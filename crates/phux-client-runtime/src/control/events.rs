@@ -310,9 +310,10 @@ pub enum Event {
     ///
     /// `asked: false` retracts every earlier [`Event::AgentAsked`] for the
     /// terminal: no question is pending, so none may be shown or resurrected.
-    /// `asked: true` says a question is pending without identifying it: the
-    /// latest `AgentAsked` is its best description, and after a gap or a
-    /// reconnect that description may predate the pending question.
+    /// `asked: true` says a question is pending without identifying it. On a
+    /// read (connect, reconnect) or when none is held, the runtime reads the
+    /// pane's current question and announces it as an `AgentAsked` unless it
+    /// is the one held.
     AgentAskedState {
         /// The terminal.
         terminal_id: ResourceId,

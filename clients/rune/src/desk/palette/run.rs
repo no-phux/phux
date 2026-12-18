@@ -5,7 +5,7 @@ use rune::{Key, KeyEvent, Tx};
 use super::PathSearch;
 use crate::desk::input::list_nav;
 use crate::desk::{Desk, NoticeKind};
-use crate::palette::{self, Mode, Target};
+use crate::palette::{Mode, Target};
 
 impl Desk {
     /// Put a picked path at its pane's prompt as one shell word.
@@ -28,7 +28,7 @@ impl Desk {
     /// Arrow keys and Escape inside the palette's field.
     pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Only the rendered rows can be highlighted.
-        let count = self.palette_hits().len().min(palette::ROWS);
+        let count = self.palette_mode.rendered_rows(self.palette_hits().len());
         let typed = !self.palette_query.text.is_empty();
         let moved = list_nav(count, self.palette_picked, event, typed);
         match (&event.key, moved) {
@@ -39,6 +39,7 @@ impl Desk {
             (Key::Escape, None) => {
                 self.close_palette();
                 tx.blur();
+                return true;
             }
             _ => return false,
         }
@@ -57,6 +58,19 @@ impl Desk {
             || !self.palette_query.text.trim().is_empty()
     }
 
+    /// A live catalog can shrink or move the selection past the rendered list.
+    pub(crate) fn palette_pick(&self, count: usize) -> Option<usize> {
+        let last = self.palette_mode.rendered_rows(count).checked_sub(1)?;
+        self.palette_pick_shown()
+            .then_some(self.palette_picked.min(last))
+    }
+
+    pub(in crate::desk) fn palette_target(&self, index: Option<usize>) -> Option<Target> {
+        let hits = self.palette_hits();
+        let at = index.or_else(|| self.palette_pick(hits.len()))?;
+        hits.into_iter().nth(at).map(|hit| hit.item.target)
+    }
+
     /// Run the highlighted row, or the row at `index`. Return never runs a
     /// row nobody can see picked: on a phone's untouched list it shows the
     /// first one instead, and a second Return runs it.
@@ -69,12 +83,9 @@ impl Desk {
         if index.is_none() && self.hold_return_for_paths() {
             return;
         }
-        let hits = self.palette_hits();
-        let picked = self.palette_picked.min(hits.len().saturating_sub(1));
-        let Some(hit) = hits.get(index.unwrap_or(picked)).cloned() else {
-            return;
-        };
-        self.commit_palette(hit.item.target, tx);
+        if let Some(target) = self.palette_target(index) {
+            self.commit_palette(target, tx);
+        }
     }
 
     /// Pointer events name the row drawn, never the row at a now-stale index.
@@ -109,6 +120,11 @@ impl Desk {
             Target::Screens => self.open_screens(),
             Target::Screen(host, target) => self.start_screen(host, &target),
             Target::SplitHost(host, dir) => self.split_on(dir, host),
+            Target::Tab { tab, .. } => {
+                if let Some(index) = self.tab_index(tab) {
+                    self.select_tab(index);
+                }
+            }
             Target::Terminal { id, session } => self.show(&id, &session),
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),

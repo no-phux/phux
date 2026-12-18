@@ -12,7 +12,8 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 
 | Variable | Meaning |
 |---|---|
-| `PHUX_SOCKET` | Server socket for the CLI verbs and the server. `--socket` overrides it. Default: $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux.sock if that directory exists, else /tmp/phux-$USER/phux.sock. |
+| `PHUX_SOCKET` | Server socket. `--socket` wins. The `default` profile uses $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux.sock if that directory exists, else /tmp/phux-$USER/phux.sock. |
+| `PHUX_PROFILE` | Selects the default socket and state directories, keeping sessions and logs separate. If blank or unset, debug builds and binaries under Cargo's target/ use `dev`; others use `default`. Run `phux doctor` to see the active profile. |
 | `PHUX_TIMEOUT` | Seconds to wait for the server to answer the handshake and each request (default 10; `0` waits forever). On expiry the verb exits 4; a value that is not a number exits 2. Streams (attach, watch, forward) are bounded only until their handshake. |
 | `PHUX_CHAT_RECORD` | Private record selected by `phux chat run` (absolute path). Scopes mail only, never path claims or terminal authority. A bad record fails closed; no fallback to another store. |
 | `PHUX_WS_ADDR` | Also accept WebSocket clients on HOST:PORT. Equivalent to `phux server --listen`, which overrides it. |
@@ -58,7 +59,7 @@ phux owns every name that starts with `PHUX_`. A plugin, a distro or a script of
 
 The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` is the pane's id as bare digits; `phux` verbs read it to mean "this pane".
 
-`PHUX_FD_SHRINK_CWD`, `PHUX_FD_SHRINK_STRICT_CWD`, `PHUX_PROFILE`, `PHUX_TERMINAL_ID`, `PHUX_ZDOTDIR`
+`PHUX_FD_SHRINK_CWD`, `PHUX_FD_SHRINK_STRICT_CWD`, `PHUX_TERMINAL_ID`, `PHUX_ZDOTDIR`
 
 ### Set for an agent
 

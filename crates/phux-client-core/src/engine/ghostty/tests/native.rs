@@ -58,6 +58,25 @@ fn native_decoder_accepts_arbitrary_fragment_cuts_and_multiple_records() {
 }
 
 #[test]
+fn before_ready_configuration_succeeds_but_view_operations_require_a_terminal()
+-> Result<(), GhosttyEngineError> {
+    let (mut adapter, mut replica, _) = started(native_profile());
+    replica.apply_theme(None)?;
+    adapter.configure_history_budget(&mut replica, 64 * 1024, 100)?;
+    for result in [
+        replica.set_cell_pixels(8, 16),
+        replica.release_render_hold(),
+        replica.scroll_viewport(ScrollViewport::Bottom),
+    ] {
+        assert!(matches!(
+            result,
+            Err(GhosttyEngineError::LiveOutputBeforeReady)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn publication_requires_authenticated_ready_and_one_shot_continuation_replay() {
     let captured = capture_snapshot();
     let (mut adapter, mut replica, mut effects) = started(native_profile());

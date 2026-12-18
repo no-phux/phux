@@ -32,6 +32,8 @@ pub struct Lift {
     moved: [f32; 2],
     /// The sessions a held session passes, each with how far it steps.
     passing: Vec<(SessionKey, f32)>,
+    /// Sibling tabs making room in the vertical list.
+    rows: Vec<(Grab, f32)>,
     /// The tabs a held tab passes, each with how far it steps across.
     tabs: Vec<([u8; 16], f32)>,
     /// Dropped a moment ago, not held.
@@ -49,6 +51,9 @@ impl Lift {
             } else {
                 Stance::Lifted(self.moved[1])
             };
+        }
+        if let Some((_, dy)) = self.rows.iter().find(|(row, _)| Some(*row) == grab) {
+            return Stance::Aside(*dy);
         }
         let passed = (self.passing.iter()).find(|(key, _)| Some(*key) == owner);
         passed.map_or(Stance::Rest, |(_, dy)| Stance::Aside(*dy))
@@ -86,22 +91,28 @@ impl Desk {
                 held,
                 moved: [0.0; 2],
                 passing: Vec::new(),
+                rows: Vec::new(),
                 tabs: Vec::new(),
                 landing: true,
             });
         };
         let (mut passing, mut tabs) = (Vec::new(), Vec::new());
+        let mut rows = Vec::new();
         match (held, self.connection.reorder.target()) {
             (Grab::Session(from), Some(Grab::Session(to))) => {
                 passing = self.passing(from, to, gap);
             }
             (Grab::Tab(from), Some(Grab::Tab(to))) => tabs = self.passing_tabs(from, to, gap),
+            (_, Some(Grab::Resource(id, owner))) => {
+                rows = self.passing_rows(held, id, owner, gap).unwrap_or_default();
+            }
             _ => {}
         }
         Some(Lift {
             held,
             moved,
             passing,
+            rows,
             tabs,
             landing: false,
         })

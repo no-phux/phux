@@ -438,3 +438,70 @@ async fn presentation_send_text_bounds_utf8_and_refuses_unavailable_input() {
     assert!(client.send_text("echo actual").is_err());
     client.close();
 }
+
+#[wasm_bindgen_test]
+async fn scrolled_fresh_presentation_clears_delivery_fence_and_admits_enter() {
+    use phux_client_core::input_replay::InputSubmission;
+    use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
+    let client = fixture_with_server(1, Some(7)).await;
+    let terminal = ResourceId::new(1);
+    let mut app = client.app.borrow_mut();
+    let mut lines = String::new();
+    for row in 0..40 {
+        lines.push_str(&format!("line-{row}\r\n"));
+    }
+    app.session.on_frame(phux_wire_fixtures::output_on(
+        &terminal,
+        [1, 1],
+        1,
+        lines.as_bytes(),
+    ));
+    assert!(app.session.scroll_viewport(-5));
+    assert!(
+        app.session.viewport_scrolled(),
+        "the viewport is in scrollback"
+    );
+    let enter = InputEvent::Key(KeyEvent {
+        action: KeyAction::Press,
+        key: PhysicalKey::Enter,
+        mods: ModSet::empty(),
+        consumed_mods: ModSet::empty(),
+        composing: false,
+        text: None,
+        unshifted_codepoint: None,
+    });
+    let _ = app.session.submit_browser_input(paste_input("ambiguous"));
+    let attempt = app.session.input_attempts().remove(0);
+    app.session.on_frame(FrameKind::CommandResult {
+        request_id: input_attempt(&attempt).0,
+        result: phux_protocol::wire::frame::CommandResult::Error {
+            code: phux_protocol::wire::frame::ErrorCode::InputDeliveryUnknown,
+            message: "write completion was lost".to_owned(),
+        },
+    });
+    assert!(matches!(
+        app.session.submit_browser_input(enter.clone()).0,
+        InputSubmission::Refused { .. }
+    ));
+    app.session.on_frame(phux_wire_fixtures::output_on(
+        &terminal,
+        [1, 1],
+        2,
+        b"fresh",
+    ));
+    let fresh = app
+        .session
+        .input_presentation(&terminal)
+        .expect("a fenced terminal still exposes its fresh identity");
+    app.session.present_input(&terminal, &fresh);
+    assert!(
+        app.session.viewport_scrolled(),
+        "the viewport is still in scrollback"
+    );
+    let (submission, frame) = app.session.submit_browser_input(enter);
+    assert!(
+        matches!(submission, InputSubmission::QueuedRaw),
+        "fresh scrolled presentation releases the fence: {submission:?}"
+    );
+    assert!(frame.is_some(), "the admitted Enter is sent");
+}

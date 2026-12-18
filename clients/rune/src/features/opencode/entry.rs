@@ -5,11 +5,10 @@ use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_config_core::rune::TitleBar;
 use phux_protocol::ids::ResourceId;
 use rune::{El, text};
-use rune_kit::ButtonVariant;
 
 use crate::desk::Desk;
 use crate::ui::tokens::Paint;
-use crate::ui::{Size, Tokens, button};
+use crate::ui::{Tokens, pane_mode, pressable};
 
 fn current(desk: &Desk) -> Option<&ResourceId> {
     let parent = desk.shown_resource()?;
@@ -33,7 +32,7 @@ fn current(desk: &Desk) -> Option<&ResourceId> {
 }
 
 fn in_bar(desk: &Desk) -> bool {
-    desk.phone.is_none() && desk.settings.title_bar == TitleBar::Shown
+    desk.has_desktop_toolbar() && desk.title_bar() == TitleBar::Shown
 }
 
 pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
@@ -45,7 +44,7 @@ pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
     }
     let shown = desk.shown_resource()?;
     if super::shows(desk, shown) {
-        return open_terminal(desk, shown, Size::SMALL, t);
+        return open_terminal(desk, shown, t);
     }
     conversation(desk, t)
 }
@@ -56,42 +55,34 @@ pub(super) fn in_title_bar(desk: &Desk, id: &ResourceId) -> bool {
 
 /// Unfocused splits and windows without a permanent bar keep the switch
 /// inside the pane. The focused conversation has just one switch.
-pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option<El> {
+pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
     if in_title_bar(desk, id) {
         return None;
     }
-    open_terminal(desk, id, size, t)
+    open_terminal(desk, id, t)
 }
 
-fn parent(desk: &Desk, id: &ResourceId) -> Option<ResourceId> {
-    let topology = desk.connection.topology.as_ref()?;
-    let agent = topology.agent_sessions.iter().find(|a| &a.id == id)?;
-    super::native_id(agent)?;
-    agent.parent.clone()
-}
-
-fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option<El> {
-    let terminal = parent(desk, id)?;
+fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    let (parent, native) = desk.companion(id)?;
+    let (terminal, native) = (parent.clone(), native.to_owned());
     desk.session_of_terminal(&terminal)?;
     let source = id.clone();
-    Some(
-        button(
-            "opencode-open-terminal",
-            "Terminal",
-            ButtonVariant::Outline,
-            size.touch(desk.phone.is_some()),
-            t,
-        )
+    let suffix = if desk.shown_resource() == Some(id) {
+        String::new()
+    } else {
+        format!("-{id}")
+    };
+    let action = pressable(format!("opencode-open-terminal{suffix}"), t)
+        .focusable(true)
         .label("Back to terminal")
-        .radius(t.radius.lg)
         .on_press(move |d: &mut Desk| {
-            if parent(d, &source).as_ref() == Some(&terminal)
+            if d.companion(&source) == Some((&terminal, native.as_str()))
                 && let Some(session) = d.session_of_terminal(&terminal)
             {
                 d.show(&terminal, &session);
             }
-        }),
-    )
+        });
+    Some(pane_mode(true, desk, action, &suffix, t))
 }
 
 fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
@@ -99,26 +90,20 @@ fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
         return None;
     }
     let entry = desk.addressable_of(current(desk)?)?;
-    let size = Size::SMALL.touch(desk.phone.is_some());
-    Some(
-        button(
-            "opencode-entry",
-            "OpenCode",
-            ButtonVariant::Outline,
-            size,
-            t,
-        )
+    desk.companion(&entry.id)?;
+    let action = pressable("opencode-entry", t)
+        .focusable(true)
         .label("OpenCode conversation")
-        .radius(t.radius.lg)
         .on_press(move |d: &mut Desk| {
             if current(d) == Some(&entry.id)
+                && d.companion(&entry.id).is_some()
                 && let Some(target) = d.addressable_of(&entry.id)
                 && target.agent == entry.agent
             {
                 d.show(&target.id, &target.session);
             }
-        }),
-    )
+        });
+    Some(pane_mode(false, desk, action, "", t))
 }
 
 fn guidance(desk: &Desk) -> Option<&'static str> {

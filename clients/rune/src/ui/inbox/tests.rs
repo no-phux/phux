@@ -2,7 +2,7 @@
 //! populated full-window cases, not an empty drawer over a shell prompt.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use phux_client_runtime::Client;
 use phux_client_runtime::approvals::{Approval, Requester};
@@ -10,8 +10,8 @@ use phux_client_runtime::control::Event;
 use rune::{Key, Runtime};
 
 use crate::desk::Desk;
-use crate::test_support::assert_no_typing;
 use crate::test_support::drive::{press, reveal, settle_layout};
+use crate::test_support::{QUESTION_TIME, assert_no_typing};
 
 mod delivery;
 mod grid;
@@ -101,6 +101,39 @@ fn prepare(rt: &mut Runtime<Desk>, scene: Scene, light: bool) {
     scene.check(rt);
 }
 
+// Rendering and waiting for the real ApplyInput request can cross a second.
+// Freeze only question time, leaving delivery and its deadlines untouched.
+struct QuestionClock(Option<Instant>);
+
+impl QuestionClock {
+    fn freeze(now: Instant) -> Self {
+        Self(QUESTION_TIME.replace(Some(now)))
+    }
+}
+
+impl Drop for QuestionClock {
+    fn drop(&mut self) {
+        QUESTION_TIME.set(self.0);
+    }
+}
+
+#[test]
+fn pending_answer_keeps_the_gallery_question_age() {
+    let (_, mut rt) = fixture((1100, 720), false, 1.0);
+    let start = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+    let _clock = QuestionClock::freeze(start);
+    prepare(&mut rt, Scene::Sending, false);
+    let items = rt.state.inbox_items();
+    assert_eq!(items[0].clock().as_deref(), Some("0s"));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("sending… · 0s"))
+    );
+    QUESTION_TIME.set(Some(start + Duration::from_secs(2)));
+    assert_eq!(items[0].clock().as_deref(), Some("2s"));
+}
+
 fn render_case(
     gpu: &rune::render::Gpu,
     phone: bool,
@@ -109,6 +142,7 @@ fn render_case(
     light: bool,
     scene: Scene,
 ) {
+    let _clock = QuestionClock::freeze(Instant::now());
     let (_, mut rt) = fixture(size, phone, scale as f32);
     if phone && size.1 <= 420 {
         rt.state.native = Some(crate::mobile::Platform::test());
@@ -323,10 +357,14 @@ fn inline_phone_answers_scroll_within_the_pane_and_no_choices_has_an_honest_hint
         "the scroll boundary is not a phantom button"
     );
     let before = rt.presented(&key).unwrap().0[1];
+    // The header names the question too; the swipe is on the card's.
     let question = rt
         .elements()
         .into_iter()
-        .find(|e| e.text.as_deref() == Some(WORDS))
+        .find(|e| {
+            e.text.as_deref() == Some(WORDS)
+                && !(e.key.as_deref()).is_some_and(|k| k.starts_with("phone-place-"))
+        })
         .unwrap();
     let [x, y, w, h] = question.visible;
     assert!(h > 0.0, "the swipe starts on actual question text");

@@ -375,13 +375,8 @@ pub(crate) fn filter_snapshot(
         snapshot.focused_window = phux_protocol::ids::WindowId::new(0);
         snapshot.focused_resource = WireResourceId::local(0);
     }
-    let hosts: Vec<_> = snapshot
-        .hosts()
-        .iter()
-        .filter(|row| view.admits(verb, &Point::SatelliteHost(row.host.as_str().to_owned())))
-        .cloned()
-        .collect();
-    snapshot = snapshot.with_hosts(hosts);
+    snapshot
+        .retain_hosts(|row| view.admits(verb, &Point::SatelliteHost(row.host.as_str().to_owned())));
     if !view.admits(verb, &Point::Global) {
         snapshot = snapshot.without_listeners();
     }

@@ -58,6 +58,8 @@ sha2 = "0.11"
 phux-wire-fixtures = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Decode the bound pane's published resize snapshot in the QUIC acceptance test.
+phux-client-core = { workspace = true, features = ["native-engine"] }
 # `testkit` also compiles under `cfg(test)`, without the feature.
 phux-wire-fixtures.workspace = true
 # `testing`: the scripted `FnPolicy` HELLO engine.

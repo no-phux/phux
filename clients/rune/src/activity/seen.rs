@@ -6,7 +6,7 @@ use phux_client_core::agent_record::AgentState;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::PaneUnseen;
 
-use super::{Activities, Activity};
+use super::{Activities, Activity, Mark};
 
 impl Activity {
     /// Someone looked.
@@ -60,6 +60,13 @@ impl Activities {
             entry.see();
         }
         self.settled(id, before)
+    }
+
+    /// Whether `id` waits on a person: a mark that needs you, but not a
+    /// bell rung where no agent runs, which asks nobody anything.
+    pub fn waits_on_you(&self, id: &ResourceId) -> bool {
+        let mark = self.mark(id);
+        mark.needs_you() && !(mark == Mark::Bell && self.agent_name(id).is_none())
     }
 }
 

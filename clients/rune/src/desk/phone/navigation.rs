@@ -162,6 +162,7 @@ impl Desk {
             phone.reset_navigation();
             phone.release();
             phone.swipe.arrival = None;
+            phone.navigation_choice += 1;
             phone.page = Some(page);
             phone.switcher = None;
             phone.menu = None;
@@ -183,9 +184,10 @@ impl Desk {
     pub fn close_phone_navigation(&mut self) {
         if let Some(phone) = &mut self.phone {
             phone.swipe.switch.picked = None;
-        }
-        if self.phone_page().is_some() {
-            self.retire_phone_dismissal();
+            if phone.page.is_some() {
+                phone.navigation_choice += 1;
+                self.retire_phone_dismissal();
+            }
         }
         self.close_phone_menu();
         if let Some(phone) = &mut self.phone {
@@ -231,7 +233,10 @@ impl Desk {
     /// A filter starts at its first result, not the old inventory's offset.
     /// Shared by drawn, hardware and `UIKit` editing.
     pub fn phone_search_edited(&mut self, tx: &mut Tx) {
-        if self.phone_page() == Some(Page::Sessions) {
+        if let Some(phone) = &mut self.phone
+            && phone.page == Some(Page::Sessions)
+        {
+            phone.navigation_choice += 1;
             tx.scroll_to_instant("phone-session-list", 0.0, 0.0);
             tx.instant();
         }

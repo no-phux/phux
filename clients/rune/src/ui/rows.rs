@@ -15,10 +15,11 @@ mod list_row;
 
 pub(crate) use list_row::{ListRow, Rhythm};
 
-/// A flat fill distinguishes selection from hover. Increased contrast also
+/// A rimmed wash distinguishes selection from hover. Increased contrast
 /// draws a leading mark, which remains visible when forced colours drop fills.
 pub(crate) fn lifted(e: El, t: &Tokens) -> El {
-    contrast_cue(e.fill(t.roles.wash.selected.paint()), t)
+    let selected = e.fill(t.roles.wash.selected.paint());
+    contrast_cue(t.selection_finish(selected), t)
 }
 
 /// A row, mark or line out of reach: dimmed as the kit dims a disabled

@@ -112,6 +112,7 @@ export class PhuxLifecycle {
   private timer: unknown;
   private tail: Promise<void> = Promise.resolve();
   private generation = 0;
+  private retriedGeneration = -1;
   private active = false;
   private preserveOnStop = false;
   private abandoned = false;
@@ -172,13 +173,15 @@ export class PhuxLifecycle {
 
   /**
    * Append one AgentSession record. No-ops when this instance did not open
-   * the session (missing verb, failed open, or no pane yet). Never writes
-   * detector `state`.
+   * the session. On a prompt, reconcile a failed open once for this binding.
+   * Never writes detector `state`.
    */
   emit(type: AgentEventType, data?: Readonly<Record<string, unknown>>): void {
     if (!this.active || this.session.isUnavailable) return;
+    const generation = this.generation;
     this.enqueueWork(async () => {
       if (this.abandoned || (!this.active && this.preserveOnStop)) return;
+      if (type === "prompt") await this.retryOpen(generation);
       await this.runCommand((options) => this.session.emit(type, data, options));
     });
   }
@@ -217,12 +220,24 @@ export class PhuxLifecycle {
     return this.active && !this.abandoned && generation === this.generation;
   }
 
-  private async restoreReload(binding: Binding, sessionId: string, generation: number): Promise<void> {
+  private async retryOpen(generation: number): Promise<void> {
+    if (this.session.isOpen || this.session.isUnavailable || !this.reloadIsCurrent(generation)) return;
+    const binding = this.desired;
+    if (binding === null || this.sessionId === null || this.retriedGeneration === generation) return;
+    if (this.applied === null || !sameOwnerTarget(this.applied, binding)) return;
+    this.retriedGeneration = generation;
+    // Open is not idempotent: a lost response can leave a live child. Verify
+    // our declaration and adopt that child before attempting another open.
+    await this.restoreReload(binding, this.sessionId, generation, true);
+  }
+
+  private async restoreReload(binding: Binding, sessionId: string, generation: number, requireOwner = false): Promise<void> {
     if (!this.reloadIsCurrent(generation)) return;
     const projection = await this.runCommand((options) =>
       this.cli.agentShow({ target: binding.target.selector, ...options }));
     if (!this.reloadIsCurrent(generation)) return;
     const restored = reloadBinding(binding, projection, sessionId);
+    if (requireOwner && !restored.ownsRecord) return;
     if (restored.session !== null) {
       this.session.adopt(binding.target.selector, sessionId, {
         schema_version: 1, parent: binding.target.selector, ...restored.session,

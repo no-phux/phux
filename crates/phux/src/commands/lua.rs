@@ -58,6 +58,9 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
                 (_, target) => (target, pairs),
             };
             let result = work(target, eval).and_then(|work| {
+                if matches!(work, Work::Action(_)) && action.is_some() {
+                    return Err("--action requires a script path, stdin (-), or -e CODE".to_owned());
+                }
                 let request = DoRequest {
                     json,
                     pairs,
@@ -169,27 +172,13 @@ fn check(loaded: &Loaded, json: bool, ok: bool) {
 
 fn actions(loaded: Loaded, json: bool) {
     if json {
-        let doc: Value = loaded
-            .actions
-            .iter()
-            .map(|a| {
-                json!({
-                    "name": a.name,
-                    "title": a.title,
-                    "description": a.description,
-                    "category": a.category,
-                    "args": a.args,
-                    "source": a.source,
-                })
-            })
-            .collect();
-        outln!("{doc:#}");
+        outln!("{:#}", json!(loaded.actions));
         return;
     }
-    let mut table = Table::new(&["NAME", "TITLE", "ARGS"]);
+    let mut table = Table::new(&["NAME", "TITLE", "ARGS", "SOURCE"]);
     for a in loaded.actions {
         let args = a.args.as_ref().map_or_default(phux_lua::args::describe);
-        table.row([a.name, a.title, args]);
+        table.row([a.name, a.title, args, a.source.unwrap_or_default()]);
     }
     if table.is_empty() {
         table.line("No Lua actions. Define one with rex.action.");
@@ -207,17 +196,23 @@ fn report_errors(loaded: &Loaded) {
         }
     }
     if let Some(e) = &loaded.error {
-        if let Some((source, message)) = e.split_once(": ")
-            && let Some(full) = config_location(&path, source)
-        {
-            error!("{full}: {message}");
-        } else {
-            error!("{path}: {e}");
-        }
+        error!("{}", config_error(&loaded.path, e));
     }
 }
 
-// Diagnostics use basenames; Lua runtime errors abbreviate long paths with `...`.
+fn config_error(path: &Path, error: &str) -> String {
+    let path = path.to_string_lossy();
+    // The separator can also occur in the filename or the message.
+    for (end, _) in error.match_indices(": ") {
+        let (source, suffix) = error.split_at(end);
+        if let Some(full) = config_location(&path, source) {
+            return format!("{full}{suffix}");
+        }
+    }
+    format!("{path}: {error}")
+}
+
+// Diagnostics are config-relative; Lua abbreviates long runtime paths with `...`.
 fn config_location(path: &str, source: &str) -> Option<String> {
     let (file, line) = source.rsplit_once(':')?;
     line.parse::<u32>().ok()?;
@@ -225,8 +220,17 @@ fn config_location(path: &str, source: &str) -> Option<String> {
         || Path::new(path).file_name().is_some_and(|name| name == file)
         || file
             .strip_prefix("...")
-            .is_some_and(|tail| path.ends_with(tail));
+            .is_some_and(|tail| lua_suffix(path, tail));
     local.then(|| format!("{path}:{line}"))
+}
+
+// Lua 5.1 luaO_chunkid reserves 8 bytes of LUA_IDSIZE (60) or lexer MAXSRC
+// (80). Match mlua's lossy decoding when the cut splits a UTF-8 character.
+fn lua_suffix(path: &str, tail: &str) -> bool {
+    let bytes = path.as_bytes();
+    [52, 72].into_iter().any(|keep| {
+        bytes.len() > keep && String::from_utf8_lossy(&bytes[bytes.len() - keep..]) == tail
+    })
 }
 
 fn keymap(loaded: Loaded, json: bool) {
@@ -463,7 +467,7 @@ fn load_config(path: &Path, host: Rc<dyn Host>, json: bool) -> Result<Runtime, A
         .map_err(|e| ApiError::new("internal", e.to_string()))?;
     runtime
         .load_file(path)
-        .map_err(|e| ApiError::new("config", format!("{}: {e}", path.display())))?;
+        .map_err(|e| ApiError::new("config", config_error(path, &e.to_string())))?;
     Ok(runtime)
 }
 

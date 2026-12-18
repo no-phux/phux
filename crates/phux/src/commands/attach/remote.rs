@@ -2,15 +2,37 @@
 use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
-use phux_client::attach::{AttachEnd, AttachError};
+use phux_client::attach::{AttachEnd, AttachError, Dial};
 
 use super::home::remote_target;
 use super::native::{
     DialPlan, RelayHop, RemoteCredentials, plan_quic_dial, plan_ws_dial, reachability_hint,
 };
-use super::{attach_with_reconnect, finalize_recording, predictive_config_for, report_attach_end};
+use super::{
+    AttachConfig, attach_with_reconnect, finalize_recording, prediction, report_attach_end,
+};
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote::{self as host_registry, Endpoint, RemoteEntry};
+
+/// Resolve prediction and the lookup-only fallback from one snapshot per attach.
+pub(super) fn attach_remote(
+    rt: &tokio::runtime::Runtime,
+    dial: &Dial,
+    first: Option<Box<Connection>>,
+    session: Option<String>,
+    rec: Option<&RecordSpec>,
+    config: Option<AttachConfig>,
+) -> Result<AttachEnd, AttachError> {
+    let config = config.unwrap_or_else(phux_config::loader::load);
+    let predict = prediction(dial, &config);
+    let (target, default) = remote_target(session, config);
+    let fallback = default.as_deref();
+    let result = rt.block_on(attach_with_reconnect(
+        dial, first, target, predict, fallback, rec,
+    ));
+    finalize_recording(rec);
+    result
+}
 
 /// Turn a finished WebSocket attach into its exit code and repair hint,
 /// reporting the ending.
@@ -55,6 +77,7 @@ pub(crate) fn run_attach_ws(
     token: Option<String>,
     cert_fingerprint: Option<String>,
     tls_server_name: Option<String>,
+    config: Option<AttachConfig>,
     rec: Option<&RecordSpec>,
 ) -> ExitCode {
     let credentials = RemoteCredentials {
@@ -64,7 +87,7 @@ pub(crate) fn run_attach_ws(
         authority: phux_client_runtime::target::AuthorityPin::default(),
         identity: None,
     };
-    run_attach_ws_outcome(session, url, credentials, tls_server_name, rec).code
+    run_attach_ws_outcome(session, url, credentials, tls_server_name, rec, config).code
 }
 
 fn run_attach_ws_outcome(
@@ -73,6 +96,7 @@ fn run_attach_ws_outcome(
     credentials: RemoteCredentials,
     tls_server_name: Option<String>,
     rec: Option<&RecordSpec>,
+    config: Option<AttachConfig>,
 ) -> RemoteAttachOutcome {
     let DialPlan { dial, loopback } = match plan_ws_dial(url, credentials, tls_server_name) {
         Ok(plan) => plan,
@@ -86,19 +110,7 @@ fn run_attach_ws_outcome(
         Err(code) => return RemoteAttachOutcome::terminal(code),
     };
 
-    let predict_cfg = predictive_config_for(&dial);
-
-    let (target, default) = remote_target(session);
-
-    let result = rt.block_on(attach_with_reconnect(
-        &dial,
-        None,
-        target,
-        predict_cfg,
-        default.as_deref(),
-        rec,
-    ));
-    finalize_recording(rec);
+    let result = attach_remote(&rt, &dial, None, session, rec, config);
     report_ws_attach_outcome(result, loopback)
 }
 
@@ -117,7 +129,7 @@ pub(crate) fn run_attach_quic(
     token: Option<String>,
     cert_fingerprint: Option<String>,
     relay: Option<RelayHop>,
-    identity: Option<phux_dial::TlsClientIdentity>,
+    config: Option<AttachConfig>,
     rec: Option<&RecordSpec>,
 ) -> ExitCode {
     let server_name = relay.as_ref().map(|hop| hop.route.clone());
@@ -132,9 +144,9 @@ pub(crate) fn run_attach_quic(
         token,
         cert_fingerprint,
         authority,
-        identity,
+        identity: None,
     };
-    run_attach_quic_outcome(session, target, credentials, server_name, rec).code
+    run_attach_quic_outcome(session, target, credentials, server_name, rec, config).code
 }
 
 #[allow(
@@ -147,6 +159,7 @@ fn run_attach_quic_outcome(
     credentials: RemoteCredentials,
     server_name: Option<String>,
     rec: Option<&RecordSpec>,
+    config: Option<AttachConfig>,
 ) -> RemoteAttachOutcome {
     let rt = match crate::commands::cli_runtime() {
         Ok(rt) => rt,
@@ -159,7 +172,7 @@ fn run_attach_quic_outcome(
             return RemoteAttachOutcome::repairable(refusal.report_for_attach());
         }
     };
-    attach_quic_planned(&rt, plan, &target, session, rec, None)
+    attach_quic_planned(&rt, plan, &target, session, rec, None, config)
 }
 
 /// Attach directly over iroh to endpoint `id`, the server verified end to
@@ -182,7 +195,7 @@ fn run_attach_iroh_outcome(
         Err(refusal) => return RemoteAttachOutcome::terminal(refusal.report_for_attach()),
     };
     let endpoint = format!("{}{id}", phux_client_runtime::target::IROH_SCHEME);
-    let outcome = attach_quic_planned(&rt, plan, &endpoint, session, rec, None);
+    let outcome = attach_quic_planned(&rt, plan, &endpoint, session, rec, None, None);
     RemoteAttachOutcome::terminal(outcome.code)
 }
 
@@ -195,20 +208,9 @@ pub(crate) fn attach_quic_planned(
     session: Option<String>,
     rec: Option<&RecordSpec>,
     first: Option<Box<Connection>>,
+    config: Option<AttachConfig>,
 ) -> RemoteAttachOutcome {
-    let predict_cfg = predictive_config_for(&dial);
-
-    let (attach_target, default) = remote_target(session);
-
-    let result = rt.block_on(attach_with_reconnect(
-        &dial,
-        first,
-        attach_target,
-        predict_cfg,
-        default.as_deref(),
-        rec,
-    ));
-    finalize_recording(rec);
+    let result = attach_remote(rt, &dial, first, session, rec, config);
     let repair = remote_repair(&result);
     let code = match result {
         Ok(end) => {
@@ -326,9 +328,11 @@ pub(crate) fn run_attach_remote_outcome(
 
     match endpoint {
         Endpoint::Quic(target) => {
-            run_attach_quic_outcome(session, target, credentials, server_name, rec)
+            run_attach_quic_outcome(session, target, credentials, server_name, rec, None)
         }
-        Endpoint::Ws(url) => run_attach_ws_outcome(session, url, credentials, server_name, rec),
+        Endpoint::Ws(url) => {
+            run_attach_ws_outcome(session, url, credentials, server_name, rec, None)
+        }
         Endpoint::Iroh(id) => run_attach_iroh_outcome(session, &id, &credentials, rec),
         // ADR-0120: bootstrap a direct QUIC attach over ssh first, and only
         // fall back to `exec`ing `ssh -t HOST phux attach` when that cannot

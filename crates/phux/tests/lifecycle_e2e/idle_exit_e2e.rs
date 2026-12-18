@@ -71,13 +71,11 @@ impl HeartbeatServer {
         let dir = tempfile::tempdir().expect("create temp dir");
         let heartbeat = dir.path().join("heartbeat");
 
-        // The pane's program. `$SHELL -c` wraps this (that is what
-        // `--seed-command` does), so it must be POSIX-portable: no bashisms,
-        // no `$'...'`. It never exits on its own, so nothing in this file
-        // can be confused with the last-pane self-exit.
+        // Append one byte per tick. Teardown can kill the shell between a
+        // redirect and printf; truncating would erase proof of earlier ticks.
         let seed = format!(
-            "i=0; while :; do i=$((i+1)); echo $i > {}; sleep {HEARTBEAT_TICK}; done",
-            heartbeat.display()
+            "while :; do printf x >> {}; sleep {HEARTBEAT_TICK}; done",
+            shell_words::quote(&heartbeat.to_string_lossy())
         );
 
         Self {
@@ -92,8 +90,8 @@ impl HeartbeatServer {
 
     /// The seed pane's heartbeat counter, or `None` before its first tick.
     fn heartbeat(&self) -> Option<u64> {
-        let raw = std::fs::read_to_string(&self.heartbeat).ok()?;
-        raw.trim().parse().ok()
+        let ticks = self.heartbeat.metadata().ok()?.len();
+        (ticks > 0).then_some(ticks)
     }
 
     /// Block until the seed pane has ticked at least once, proving the PTY

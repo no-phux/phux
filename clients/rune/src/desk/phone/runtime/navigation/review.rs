@@ -11,13 +11,7 @@ fn closing_from_actions_confirms_the_exact_pane_and_cancel_sends_no_close() {
     });
     settle_ticks(&mut rt);
     let _ = client.take_outbound();
-    assert!(rt.accessibility_action(
-        "phone-action-CloseTerminal",
-        rune::accesskit::Action::Click,
-        None,
-    ));
-    settle_ticks(&mut rt);
-    assert!(rt.state.phone_page().is_none());
+    click_action(&mut rt, "phone-action-CloseTerminal");
     assert_eq!(
         rt.state.pending,
         Some(crate::desk::Pending::Close(ResourceId::local(1)))
@@ -116,7 +110,7 @@ fn connections_keyboard_activation_requests_native_setup_without_terminal_input(
 
 #[test]
 fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
-    use crate::desk::native_input::{Action, Bridge, Operation};
+    use crate::desk::native_input::Bridge;
     let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.update(|d, _| {
@@ -137,23 +131,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
         settle_ticks(&mut rt);
         let snap = bridge.snapshot(&rt);
         assert_eq!(snap.kind, "field");
-        assert!(
-            bridge
-                .apply(
-                    &mut rt,
-                    Operation {
-                        token: snap.token,
-                        revision: snap.revision,
-                        action: Action::Replace {
-                            expected: snap.text,
-                            text: text.into(),
-                            anchor: text.len(),
-                            focus: text.len(),
-                        },
-                    },
-                )
-                .unwrap()
-        );
+        assert!(replace_field(&mut bridge, &mut rt, snap, text));
         rt.settle_all();
         settle_ticks(&mut rt);
         assert_eq!(bridge.snapshot(&rt).text, text);

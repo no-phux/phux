@@ -87,6 +87,19 @@ jobs:
                 fi
               fi
             fi
+            # Ready freezes the branch, and its ci runs merged with main: a
+            # release commit whose lockfile bump predates a lock change on
+            # main fails --locked (#3508). Arm only a branch Release Please
+            # built after main's last manifest or lockfile change; the next
+            # green main push rebuilds it. The compare lists at most 300 files,
+            # so a list that long counts as moved.
+            moved=$(gh api "repos/$GH_REPO/compare/$head...main" --jq '
+              if (.files | length) >= 300 then "more than 300 files"
+              else [.files[].filename | select(test("(^|/)Cargo\\.(lock|toml)$"))] | join(" ") end')
+            if [ -n "$moved" ]; then
+              echo "release PR #$pr predates main's change to $moved; waiting for Release Please to rebuild it"
+              exit 0
+            fi
             gh pr ready "$pr"
             echo "release PR #$pr is armed; waiting for genuine post-ready ci"
             exit 0

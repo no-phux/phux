@@ -223,6 +223,9 @@ impl Desk {
     /// focus. `None` also while waiting on one of those.
     pub(super) fn target(&mut self, client: &Client) -> Option<ResourceId> {
         self.connection.topology.as_ref()?;
+        if self.connection.shown.is_none() && self.phone_session_ended() {
+            return None;
+        }
         if let Some(target) = self.wanted_target() {
             return Some(target);
         }
@@ -378,6 +381,7 @@ impl Desk {
 
     /// Open the target once its replica is ready.
     pub(super) fn open_wanted(&mut self, client: &Client) -> bool {
+        self.phone_note_session();
         let Some(target) = self.target(client) else {
             return false;
         };
@@ -432,7 +436,7 @@ impl Desk {
         } else {
             false
         };
-        self.activities.seen(&target);
+        self.see_pane(&target);
         self.connection.shown = Some(Shown {
             resource: target,
             view,
@@ -460,8 +464,6 @@ impl Desk {
 
 #[cfg(test)]
 mod reconnect;
-#[cfg(test)]
-pub(crate) use reconnect::a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen as replay_recovery;
 
 #[cfg(test)]
 mod unstreamed;
@@ -527,3 +529,6 @@ mod source_admission;
 
 #[cfg(test)]
 mod session_context;
+
+#[cfg(test)]
+mod session_ended;

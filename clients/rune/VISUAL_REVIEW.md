@@ -7,11 +7,44 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-Run `just ui-test` from the repository root. It builds the all-feature
-library tests once and runs 13 exact cases on two threads. A renamed,
-ignored or missing case fails the recipe. For just the replay, from
-`clients/rune` run `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
-These are ordinary tests in `just rune-check` too.
+`just ui-test` builds once and runs 74 all-feature tests on macOS and Linux
+(71 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just rune-check` also runs them. To replay only the native menu, run this in
+`clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
+
+Find Tab checks offscreen names, exact tab numbers, no matches and keyboard
+wrap to row 73. A stale result cannot open a replacement tab with the same
+name and terminal.
+
+The session tests move an OpenCode conversation to another terminal while
+keeping its resource and conversation IDs. On return, desktop restores the
+original terminal and phone opens the listed terminal. On phone, a downward
+swipe preserves an edited session name. Restoring the original name lets
+the same swipe dismiss the sheet.
+
+Beyond the catalogs below, the sweep checks keyboard and pointer help,
+phone toast dismissal and multiline draft cancellation, source wrapping
+and copy, document accessibility labels, predictive echo and terminal
+screen-reader output. On macOS and Linux it also checks sidebar widgets,
+the plugin permission prompt and a Lua picker. The prompt reads a temporary
+manifest and scripts; the Lua worker loads a temporary `init.lua`.
+
+Phone actions open Galaxy or Settings. Cancelling the close dialog sends
+no close command. Desktop and phone offer Undo until the close expires. Reconnect
+releases a held selection or program drag without copying or replaying input.
+The phone switcher keeps its preview across reconnects, offers Sessions
+when the selected session disappears, and stops waiting after a failed read
+or when there are no panes. The composer keeps a newer draft when an older
+send completes. Returning from a live OpenCode timeline opens its parent
+terminal. A keyboard hidden by the timeline comes back on return.
+With the OpenCode prompt focused, Back, More and Switcher preserve the
+draft. Back cancels composition and rejects stale edits. The sweep also
+checks blocked navigation behind dialogs, search, pickers and stale fields,
+plus the read-only and Done paths.
+
+The identity sheet checks glyph order and stack depth in light and dark
+mode. Inventory tests check family counts, geometry and exporter routing,
+including ten OpenCode launch frames, without painting them.
 
 The fixtures drive `Desk` and the app view against in-memory clients.
 `src/test_support/ui_cycle.rs` replays session holds and server changes,
@@ -19,9 +52,11 @@ reads ordered element keys before GPU paint and answers the native menu
 request from that run. It compares rows, haptics and decisions, not request
 numbers. Machines starts open to avoid reading the host's SSH config.
 
-On macOS and Linux the catalogs below cover 89 overlapping entries.
+On macOS and Linux the catalogs below cover 91 overlapping entries.
 Three native menu traces check exact pane order after reorder and fold, rejection after removal,
 and a second hold on the same row that supersedes the first request.
+Native menu tests also check the offered actions, anchor, satellite limits,
+late answers, reconnects, app inactivity and changes of target or server.
 
 | Catalog | States checked |
 | --- | --- |
@@ -31,12 +66,12 @@ and a second hold on the same row that supersedes the first request.
 | Terminal recovery (2) | Desktop and phone keep the first row visible through a disconnect, suppress typing while offline and send one key to the recovered pane |
 | Phone grid (3) | Lift after holding a URL copies the full link; a tap restores the keyboard or sends a left press and release to the tracking program |
 | Desktop clipboard (5) | Escape preserves the clipboard, release copies the selected text, a stale pane rejects paste, a second paste cannot overtake a pending one and Find keeps field edits out of the terminal |
-| ACP answers (4) | Cancelled touches on Submit and Cancel preserve the phone draft and its owner; desktop clicks send exactly one matching native answer each |
+| ACP answers (4) | Cancelled touches on Submit and Cancel preserve the draft on two phone sizes with the keyboard shown and hidden; desktop clicks send exactly one matching native answer each |
 | Desktop overlays (14) | Palette, sessions, no match, resize, matches; context menu; find, long query, miss; toast, error, inbox, news, empty inbox |
 | Sheets (7) | Machines and news on both forms; chief, grant and raw relaunch on desktop |
 | Palette (10) | Empty, typed, no match, themes and sessions on both forms; switching sessions opens the phone's own Sessions page |
 | Desktop onboarding (6) | Welcome, Look, Agents, Migrate, Machines and Done; Escape from Machines skips Migrate when no agent can migrate |
-| OpenCode (4) | Desktop endpoint lookup and access denial; phone Sessions row before authorization and transcript over injected live lanes |
+| OpenCode (6) | Desktop endpoint lookup and access denial; phone Sessions row before authorization and transcript over injected live lanes; with no conversation, searching for OpenCode and pressing Enter on desktop or tapping on phone requests a launch in the exact session and folder |
 | Surface transitions (6) | Close Settings back to Galaxy on both forms, cancel a partial Sessions pull, focus and dismiss Rename, and on macOS/Linux dismiss extension diagnostics back to a terminal popup |
 
 These samples exercise all 15 `desk::surfaces::Surface` variants on macOS
@@ -77,6 +112,22 @@ only it; judge a rendering change by its before/after frames there.
 Families outside the package (gallery, onboarding, toast, composer, …) are
 in the same output directory, unpackaged: shared phone notice layout, for
 one, is `toast/`.
+
+## Material checks
+
+Compare `gallery/window-{light,dark}.png`, `gallery/palette-{light,dark}.png`
+against the same theme before the change. The pane and selection should
+have distinct edges without competing with focus. Check the palette rim
+against **both** the panel and the dimmed window, especially halfway down
+the light panel. The search field should look recessed, its footer keys
+raised. Labels should sit on the unshaded part of each face.
+
+In `gallery/phone-terminal-typing.png`, compare the narrow modifier keys,
+letters and wide space bar. Keep the caps clear of the scrolling cue. Check
+forced colours, increased contrast and reduced transparency without the
+extra finish. The two small GPU probes in `ui::tokens::finish::tests` check
+light direction and flat fallback; compare `terminal/*.png` separately to
+confirm chrome changes don't tint the grid.
 
 ## Judging
 

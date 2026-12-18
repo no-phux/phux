@@ -7,11 +7,15 @@ fn typ(p: &mut PromptOverlay, ch: char) -> OverlayCommand {
     p.handle_key(&press(PhysicalKey::A, Some(&ch.to_string())))
 }
 
-fn committed_name(p: &mut PromptOverlay) -> Option<toml::Value> {
+#[track_caller]
+fn assert_committed_name(p: &mut PromptOverlay, expected: &str) {
     let OverlayCommand::Commit(action) = p.handle_key(&press(PhysicalKey::Enter, None)) else {
         panic!("expected Commit");
     };
-    action.args.get("name").cloned()
+    assert_eq!(
+        action.args.get("name"),
+        Some(&toml::Value::String(expected.to_owned()))
+    );
 }
 
 /// Where `needle` is painted lowest in `buf`, as a cell (the buttons sit
@@ -96,10 +100,7 @@ fn readline_keys_edit_the_prompt() {
     for ch in "new".chars() {
         typ(&mut p, ch);
     }
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("new".to_owned()))
-    );
+    assert_committed_name(&mut p, "new");
 
     let mut p = PromptOverlay::rename_session("work tmp", &Theme::default());
     p.handle_key(&ctrl(PhysicalKey::W));
@@ -107,10 +108,7 @@ fn readline_keys_edit_the_prompt() {
     typ(&mut p, 'x');
     p.handle_key(&ctrl(PhysicalKey::E));
     typ(&mut p, 'y');
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("xwork y".to_owned()))
-    );
+    assert_committed_name(&mut p, "xwork y");
 
     // C-u kills only what is before the cursor; C-k what is after.
     let mut p = PromptOverlay::rename_session("abcd", &Theme::default());
@@ -118,18 +116,12 @@ fn readline_keys_edit_the_prompt() {
         p.handle_key(&ctrl(key));
     }
     p.handle_key(&ctrl(PhysicalKey::U));
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("cd".to_owned()))
-    );
+    assert_committed_name(&mut p, "cd");
     let mut p = PromptOverlay::rename_session("abcd", &Theme::default());
     p.handle_key(&ctrl(PhysicalKey::A));
     p.handle_key(&ctrl(PhysicalKey::F));
     p.handle_key(&ctrl(PhysicalKey::K));
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("a".to_owned()))
-    );
+    assert_committed_name(&mut p, "a");
 }
 
 /// Movement and deletion step over whole characters, and Ctrl+Backspace
@@ -146,10 +138,7 @@ fn edits_respect_char_boundaries() {
     p.handle_key(&ctrl(PhysicalKey::Backspace));
     p.handle_key(&ctrl(PhysicalKey::H));
     typ(&mut p, 'ü');
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("hlü".to_owned()))
-    );
+    assert_committed_name(&mut p, "hlü");
 }
 
 /// Backspace edits, Esc cancels, and a blank submission keeps the field open.
@@ -160,10 +149,7 @@ fn backspace_edits_and_blank_submission_can_be_corrected() {
         p.handle_key(&press(PhysicalKey::Backspace, None)),
         OverlayCommand::Stay
     );
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("a".to_owned()))
-    );
+    assert_committed_name(&mut p, "a");
 
     let theme = Theme::default();
     let mut escaped = PromptOverlay::rename_window("x", &theme);
@@ -189,10 +175,7 @@ fn backspace_edits_and_blank_submission_can_be_corrected() {
     empty.handle_key(&key_event(PhysicalKey::U, ModSet::CTRL, None));
     empty.handle_paste("build");
     assert!(!rendered(&empty, 24, 10).contains("Enter a name."));
-    assert_eq!(
-        committed_name(&mut empty),
-        Some(toml::Value::String("build".to_owned()))
-    );
+    assert_committed_name(&mut empty, "build");
 }
 
 /// A paste lands at the cursor as text, never as keys; so does key text
@@ -208,10 +191,7 @@ fn pastes_and_multi_character_text_insert_literally() {
         "typing continues after the paste"
     );
     p.handle_key(&press(PhysicalKey::A, Some("日本")));
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("abcx日本d".to_owned()))
-    );
+    assert_committed_name(&mut p, "abcx日本d");
 }
 
 /// Tab is inert, as it always was: it never moves focus off the field (nor
@@ -222,10 +202,7 @@ fn tab_stays_inert_and_enter_still_commits() {
     let mut p = PromptOverlay::rename_window("build", &Theme::default());
     assert_eq!(p.handle_key(&tab), OverlayCommand::Stay);
     typ(&mut p, 'x');
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("x".to_owned()))
-    );
+    assert_committed_name(&mut p, "x");
 }
 
 /// Shift, Ctrl or Alt held on Enter still commits.
@@ -299,20 +276,14 @@ fn clicking_the_buttons_presses_them_and_clicking_the_field_moves_the_cursor() {
     assert_eq!(click(&mut p, (at.0 + 1, at.1)), OverlayCommand::Stay);
     assert!(rendered(&p, area.width, area.height).contains("Enter a name."));
     typ(&mut p, 'x');
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("x".to_owned()))
-    );
+    assert_committed_name(&mut p, "x");
 
     // A click before the `u` puts the cursor there: typing lands in it.
     let mut p = PromptOverlay::rename_window("build", &Theme::default());
     let at = find(&painted(&p), "build").expect("the field text");
     assert_eq!(click(&mut p, (at.0 + 1, at.1)), OverlayCommand::Stay);
     typ(&mut p, 'x');
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("bxuild".to_owned()))
-    );
+    assert_committed_name(&mut p, "bxuild");
 }
 
 /// A pre-filled name is selected: typing replaces it instead of appending
@@ -323,17 +294,11 @@ fn typing_replaces_a_prefilled_name_and_an_arrow_keeps_it() {
     for ch in "work".chars() {
         typ(&mut p, ch);
     }
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("work".to_owned()))
-    );
+    assert_committed_name(&mut p, "work");
 
     let plain = |key| key_event(key, ModSet::empty(), None);
     let mut p = PromptOverlay::rename_window("api", &Theme::default());
     p.handle_key(&plain(PhysicalKey::End));
     typ(&mut p, '2');
-    assert_eq!(
-        committed_name(&mut p),
-        Some(toml::Value::String("api2".to_owned()))
-    );
+    assert_committed_name(&mut p, "api2");
 }

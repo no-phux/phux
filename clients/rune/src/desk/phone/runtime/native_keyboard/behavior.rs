@@ -1,7 +1,7 @@
 //! Independent keyboard signals, transitions and field ownership.
 
 use super::*;
-use crate::desk::native_input::{Action, Bridge, Operation};
+use crate::desk::native_input::Bridge;
 use serde_json::json;
 
 fn exports(rt: &Runtime<Desk>, id: &str) -> bool {
@@ -98,23 +98,7 @@ fn hardware_and_software_keyboards_keep_settings_input_in_its_field() {
     let mut bridge = Bridge::default();
     let field = bridge.snapshot(&rt);
     assert_eq!(field.kind, "field");
-    assert!(
-        bridge
-            .apply(
-                &mut rt,
-                Operation {
-                    token: field.token,
-                    revision: field.revision,
-                    action: Action::Replace {
-                        expected: field.text,
-                        text: "theme".into(),
-                        anchor: 5,
-                        focus: 5,
-                    },
-                },
-            )
-            .unwrap()
-    );
+    assert!(replace_field(&mut bridge, &mut rt, field, "theme"));
     settle_ticks(&mut rt);
     assert_eq!(rt.state.settings_ui.query.text, "theme");
     tap(&mut rt, "phone-native-done", 1.0);

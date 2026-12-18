@@ -413,10 +413,15 @@ fn run_journey(harness: &mut Harness) {
         "short help grew full:\n{short}"
     );
 
-    let full = harness.capture("full-help", &["--help"]);
-    let full = assert_success("phux --help", &full);
+    let long = harness.capture("long-help", &["--help"]);
+    let long = assert_success("phux --help", &long);
+    assert!(long.contains("Start here:"), "long help:\n{long}");
+    assert!(long.contains("Learn more:"), "long help:\n{long}");
+    assert!(!long.contains("Sessions:"), "long help grew full:\n{long}");
+
+    let full = harness.capture("full-help", &["help", "all"]);
+    let full = assert_success("phux help all", &full);
     assert!(full.contains("Sessions:"), "full help:\n{full}");
-    assert!(full.contains("Learn more:"), "full help:\n{full}");
     assert!(
         !full.contains("EXIT STATUS"),
         "the exit-code table moved to `phux help exit-codes`:\n{full}"

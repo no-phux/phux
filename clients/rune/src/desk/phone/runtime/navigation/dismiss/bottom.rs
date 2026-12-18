@@ -70,12 +70,15 @@ fn an_edited_rename_stays_under_a_downward_swipe() {
     assert_eq!(rt.state.swipe_away(), None);
     let panel = crate::ui::element(&rt, Bottom::Rename.key()).rect;
     let header = [panel[0] + panel[2] / 3.0, panel[1] + 24.0];
-    drag(&mut rt, header, [0.0, panel[3] * 0.6], 1.0);
+    let down = [0.0, panel[3] * 0.6];
+    drag(&mut rt, header, down, 1.0);
     assert!(rt.state.modal().is_some(), "the edited name stays");
     assert_eq!(rt.state.connection.tabs.rename_field.text, "phux mobile");
     rt.update(|d, _| d.connection.tabs.rename_field.replace_text("phux"));
     settle_ticks(&mut rt);
     assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(Bottom::Rename)));
+    drag(&mut rt, header, down, 2.0);
+    assert_eq!(rt.state.modal(), None, "the restored name allows dismissal");
     no_terminal_input(&client);
 }
 

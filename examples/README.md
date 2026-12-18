@@ -2,6 +2,8 @@
 
 Small, runnable programs that demonstrate one interface at a time:
 
+- [Thermite bare-metal console](./thermite/README.md): generate a host-local
+  phux workspace from the systemd services placed on each machine.
 - [Drive a terminal from a script](../docs/scripting.md) and try the
   [agent examples](./agents/README.md) for waits, status, and questions.
 - [A theme plugin](./plugins/theme-pack/README.md): a manifest and one theme,

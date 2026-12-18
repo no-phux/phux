@@ -106,6 +106,31 @@ fn ordinary_new_terminal_after_a_ready_header_spawn_targets_that_session() {
 }
 
 #[test]
+fn classic_tabs_plus_targets_the_current_session_without_an_arrangement() {
+    let replica = two_sessions();
+    let mut desk = window(&replica);
+    let request = header_spawn(&mut desk, &replica.client);
+    let mut rt = complete(&replica, desk, request);
+    rt.update(|d, _| d.toggle_classic_tabs());
+    test_support::drive::settle(&mut rt);
+    assert!(rt.state.connection.tabs.list.is_empty());
+    outbound(&replica.client);
+    let (x, y) = rt.find("tab-new").expect("New tab beside the caption");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    test_support::drive::settle(&mut rt);
+    let owners: Vec<_> = outbound(&replica.client)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::SpawnResource { owner_terminal, .. } => Some(owner_terminal),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(owners, [Some(id(2))]);
+    assert_eq!(replica.client.selected_session(), Some(2));
+}
+
+#[test]
 fn ordinary_new_tab_after_a_ready_header_spawn_targets_and_places_in_that_session() {
     let replica = two_sessions();
     let mut desk = window(&replica);

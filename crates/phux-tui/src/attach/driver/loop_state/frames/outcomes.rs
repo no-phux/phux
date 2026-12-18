@@ -21,9 +21,11 @@ impl super::super::SessionLoop {
         defer_paint: bool,
         repaint: &mut RepaintAccumulator,
     ) -> Result<FrameStep, AttachError> {
-        // Pre-frame, zoom-honoring leaf rects, so a close/spawn can resize
-        // survivors whose dims changed.
-        let prev_rects = self.leaf_rects(sidebar);
+        // A close or spawn may resize survivors. Output never requests reflow.
+        let prev_rects = match frame {
+            FrameKind::ResourceOutput { .. } => None,
+            _ => self.leaf_rects(sidebar),
+        };
         let focused_before_frame = self.mirror.focused_resource.clone();
         let outcome = self.handle_frame(out, frame, sidebar, defer_paint)?;
         self.record_frame_focus(focused_before_frame);

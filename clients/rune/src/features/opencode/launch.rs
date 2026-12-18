@@ -107,11 +107,11 @@ const fn set(desk: &mut Desk, status: Option<Status>) {
 
 /// End the current launch with `status` and release its budget, so no later
 /// poll or late reply can reopen it.
-const fn finish(desk: &mut Desk, status: Option<Status>) {
-    let launch = &mut desk.features.opencode.launch;
-    launch.status = status;
-    launch.deadline = None;
-    launch.preflight = None;
+fn finish(desk: &mut Desk, status: Option<Status>) {
+    desk.features.opencode.launch = Launch {
+        status,
+        ..Launch::default()
+    };
 }
 
 /// Whether the person has explicitly turned the OpenCode timeline off.
@@ -135,8 +135,7 @@ pub(super) fn start(desk: &mut Desk) {
             return;
         }
     };
-    desk.features.opencode.launch.preflight = None;
-    let Some(client) = desk.connection.client.clone() else {
+    let Some(client) = desk.connection.client.as_ref() else {
         set(desk, Some(Status::Unavailable));
         return;
     };
@@ -148,10 +147,10 @@ pub(super) fn start(desk: &mut Desk) {
         set(desk, Some(Status::Unavailable));
         return;
     };
-    let fence = Fence::new(desk, &client, request_id, desk.view_choice());
+    let fence = Fence::new(desk, client, request_id);
+    set(desk, Some(Status::Checking));
     let launch = &mut desk.features.opencode.launch;
     launch.pending = Some(Pending::Catalog { fence, target });
-    launch.status = Some(Status::Checking);
     launch.deadline = Some(Instant::now() + DEADLINE);
 }
 
@@ -390,7 +389,7 @@ pub(super) fn poll(desk: &mut Desk, now: Instant, tx: &mut Tx) -> bool {
 /// Show the arrived conversation if the person is still where they asked from.
 fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &ResourceId) -> bool {
     desk.refresh_labs();
-    if desk.view_choice() != fence.choice {
+    if desk.view_choice() != fence.choice || desk.shown_resource() != fence.origin.as_ref() {
         finish(desk, Some(Status::Elsewhere));
         return true;
     }
@@ -417,25 +416,14 @@ fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &Resourc
 /// synchronously, before anything reads the graph. True when it changed.
 pub(super) fn retire(desk: &mut Desk) -> bool {
     let changed = refresh_preflight(desk);
-    let held = desk
-        .features
-        .opencode
-        .launch
-        .pending
-        .as_ref()
-        .is_some_and(|pending| pending.holds(desk));
-    if held {
-        return changed;
-    }
-    let pending = desk.features.opencode.launch.pending.take();
-    let Some(pending) = pending else {
+    let Some(pending) = &desk.features.opencode.launch.pending else {
         return changed;
     };
+    if pending.holds(desk) {
+        return changed;
+    }
     forget(desk, pending.fence());
-    let launch = &mut desk.features.opencode.launch;
-    launch.status = Some(pending.lost());
-    launch.deadline = None;
-    launch.preflight = None;
+    finish(desk, Some(pending.lost()));
     true
 }
 
@@ -457,8 +445,6 @@ fn refresh_preflight(desk: &mut Desk) -> bool {
     if !clear {
         return false;
     }
-    let launch = &mut desk.features.opencode.launch;
-    launch.status = None;
-    launch.preflight = None;
+    set(desk, None);
     true
 }

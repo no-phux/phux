@@ -132,6 +132,7 @@ pub(crate) fn dispatch(
         Some(Command::Pair(args)) => commands::pair::run(args, socket),
         Some(Command::Policy(args)) => commands::policy::run(&args),
         Some(Command::Workload(args)) => commands::workload::run(args),
+        Some(Command::Fleet(args)) => commands::fleet::run(&args, socket),
         Some(Command::Completion(args)) => commands::completion::run(args),
         Some(Command::Man(_)) => commands::man::run(),
         // Returned above, before process-global setup.

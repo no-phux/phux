@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
 
@@ -21,6 +21,9 @@ mod types;
 pub use budget::{Budget, Exceeded};
 pub use types::*;
 
+/// Keep module locations relative to the file that added the search path.
+struct SourceDir(PathBuf);
+
 /// A Lua state with the `rex` API, and what its files declared.
 pub struct Runtime {
     lua: Lua,
@@ -36,7 +39,8 @@ impl std::fmt::Debug for Runtime {
 }
 
 /// An action as the palette and `phux lua actions` show it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Serialization is the CLI listing, without palette and key-repeat metadata.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ActionInfo {
     /// Name.
     pub name: String,
@@ -47,10 +51,12 @@ pub struct ActionInfo {
     /// Category.
     pub category: String,
     /// Keywords.
+    #[serde(skip)]
     pub keywords: Option<String>,
     /// Argument schema.
     pub args: Option<Value>,
     /// Repeats while held.
+    #[serde(skip)]
     pub repeats: bool,
     /// Where it was defined.
     pub source: Option<String>,
@@ -213,9 +219,11 @@ impl Runtime {
     }
 
     fn add_search_dir(&self, dir: Option<&Path>) {
-        let Some(dir) = dir.filter(|d| !d.as_os_str().is_empty()) else {
-            return;
-        };
+        // A bare `init.lua` has an empty parent but needs `./?/init.lua` too.
+        let dir = dir
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        self.lua.set_app_data(SourceDir(dir.to_owned()));
         let Ok(package) = self.lua.globals().get::<Table>("package") else {
             return;
         };
@@ -459,17 +467,15 @@ pub(crate) fn run_action(
 
 /// The message of a Lua error, without mlua's traceback decoration.
 pub(crate) fn lua_message(error: &mlua::Error) -> String {
-    let message = match error {
+    let message: &str = match error {
         mlua::Error::CallbackError { cause, .. } => return lua_message(cause),
-        mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => {
-            message.clone()
-        }
-        mlua::Error::ExternalError(e) => e.to_string(),
-        other => other.to_string(),
+        mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => message,
+        other => &other.to_string(),
     };
     message
         .split_once("\nstack traceback:")
-        .map_or_else(|| message.clone(), |(head, _)| head.to_owned())
+        .map_or(message, |(head, _)| head)
+        .to_owned()
 }
 
 /// Makes `os.getenv("REX_BIN_DIR")` name `dir`, where phux's `rex` is.

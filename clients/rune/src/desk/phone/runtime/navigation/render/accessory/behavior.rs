@@ -48,7 +48,8 @@ fn whole_accessory(rt: &Runtime<Desk>, key: &str) {
     let children: Vec<_> = rt
         .elements()
         .into_iter()
-        .filter(|e| !e.exiting && e.path.starts_with(&format!("{}/", control.path)))
+        // Inert decorations (the pad's lesson) may reach past the key.
+        .filter(|e| !e.exiting && !e.inert && e.path.starts_with(&format!("{}/", control.path)))
         .collect();
     if children.is_empty() {
         let controls = crate::mobile::controls(rt);

@@ -116,7 +116,7 @@ fn window_on(replica: Replica, provider: &str, lab: bool, dark: bool) -> (Replic
 }
 
 /// Poll and paint as the app loop would, a quarter second at a time.
-fn settle(rt: &mut Runtime<Desk>) {
+pub(super) fn settle(rt: &mut Runtime<Desk>) {
     for _ in 0..8 {
         let t = rt.clock + 0.25;
         rt.update(|d, tx| {

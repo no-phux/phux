@@ -57,6 +57,82 @@ test("the app half reads the fleet with documented commands and provides it", as
     assert.deepEqual(host.notifications, [], "what already waits at launch is not announced");
 });
 
+const snapshot = (host) => host.app.GetService("Contracts").Use("phux").Get().snapshot;
+const agents = (count, blocked) => Array.from({ length: count }, (_, i) => ({
+    terminal: `@${i + 1}`,
+    agent: { kind: "claude" },
+    state: i < blocked ? "blocked" : "working",
+}));
+
+function pollingHost(rows, questions) {
+    return create((args) => {
+        if (args[1] === "list") return ok(JSON.stringify({ schema_version: 1, agents: rows }));
+        if (args[1] === "questions") return questions(args[2]);
+        return ok(JSON.stringify({ schema_version: 1, approvals: [] }));
+    });
+}
+
+for (const [count, blocked, polls] of [[33, 33, 2], [1000, 1000, 32], [33, 32, 6], [1000, 32, 156]]) {
+    test(`bounded polls reach ${count} targets (${blocked} blocked) in ${polls} reads`, async () => {
+        const seen = new Set();
+        const asked = ok(fixture("questions-pty.json"));
+        const host = pollingHost(agents(count, blocked), (target) => {
+            seen.add(target);
+            return target === "@1" || target === `@${count}` ? asked : noQuestions;
+        });
+        for (let i = 0; i < polls; i++) {
+            host.runs.length = 0;
+            if (i === 0) await host.start();
+            else await host.tick();
+            const batch = host.runs.filter((run) => run.args[1] === "questions");
+            assert.equal(batch.length, 32);
+            if (i % 5 !== 0) assert.ok(batch.every((run) => Number(run.args[2].slice(1)) <= blocked));
+            if (i === 0) assert.ok(texts(host.panel()).includes(snapshot(host).message));
+            assert.equal(snapshot(host).questions[0].target, "@1");
+        }
+        assert.equal(seen.size, count);
+        assert.equal(snapshot(host).message, "");
+        assert.deepEqual(snapshot(host).questions.map((q) => q.target), ["@1", `@${count}`]);
+    });
+}
+
+test("partial reads retain questions until a valid empty reply or removal of the binding", async () => {
+    const rows = agents(2, 2);
+    rows[0].agent_session = { resource: "@3" };
+    let reply = ok(fixture("questions-pty.json"));
+    const host = await pollingHost(rows, () => {
+        if (reply instanceof Error) throw reply;
+        return reply;
+    }).start();
+    for (reply of [
+        new Error("disconnected"), refuse("unavailable"), ok("{"),
+        ok('{"schema_version":2,"questions":[]}'), ok('{"schema_version":1,"questions":[null]}'),
+    ]) {
+        await host.tick();
+        assert.equal(snapshot(host).questions.length, 3);
+        assert.match(snapshot(host).message, /3 of 3/);
+    }
+    rows.pop();
+    delete rows[0].agent_session;
+    await host.tick();
+    assert.deepEqual(snapshot(host).questions.map((q) => q.target), ["@1"]);
+    reply = noQuestions;
+    await host.tick();
+    assert.deepEqual(snapshot(host).questions, []);
+    assert.equal(snapshot(host).message, "");
+    assert.deepEqual(host.notifications, []);
+});
+
+test("changing sockets discards cached questions even when terminal numbers match", async () => {
+    let reply = ok(fixture("questions-pty.json"));
+    const host = await pollingHost(agents(33, 33), () => reply).start();
+    assert.equal(snapshot(host).questions.length, 32);
+    reply = refuse("unavailable");
+    host.store("socket", "").Set("/other.sock");
+    await host.settle();
+    assert.deepEqual(snapshot(host).questions, []);
+});
+
 test("a custom program and socket reach every command", async () => {
     const host = create(fleet(ok("{}")));
     host.store("executable", "phux").Set("/opt/phux/bin/phux");

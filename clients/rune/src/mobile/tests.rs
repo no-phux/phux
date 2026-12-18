@@ -208,6 +208,7 @@ fn relay_configuration_rejects_invalid_sni_without_dropping_it() {
 fn config(endpoint: &str) -> Configuration {
     Configuration {
         app: None,
+        device: None,
         endpoint: endpoint.into(),
         name: None,
         tls_server_name: None,

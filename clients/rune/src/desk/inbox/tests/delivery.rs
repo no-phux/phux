@@ -212,6 +212,18 @@ fn a_bell_in_view_lights_its_pane_and_one_out_of_view_does_not() {
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     rt.update(|d, tx| {
         d.focused = true;
+        // This delivery fixture starts in the reply sheet, not the pane.
+        assert!(d.inbox.open);
+        d.apply(
+            &client,
+            Event::Bell {
+                terminal_id: terminal.clone(),
+            },
+            tx,
+        );
+        assert!(!d.inbox.alerts.bell.lit(&terminal));
+        d.close_inbox();
+        assert!(d.visible_panes().contains(&terminal));
         let bell = Event::Bell {
             terminal_id: terminal.clone(),
         };

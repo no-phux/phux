@@ -149,16 +149,10 @@ impl super::SessionLoop {
         sidebar: Option<SidebarReservation>,
         level: RepaintLevel,
     ) -> Option<StatusBarPaint> {
-        if self
-            .mirror
-            .workspace
-            .render_group(self.mirror.zoomed.as_ref())
-            .is_none()
-        {
-            return self.paint_empty_state(out, sidebar, level);
-        }
         let projected = self.mirror.geometry.project(&self.mirror.workspace);
-        let ls = projected.render_group(self.mirror.zoomed.as_ref())?;
+        let Some(ls) = projected.render_group(self.mirror.zoomed.as_ref()) else {
+            return self.paint_empty_state(out, sidebar, level);
+        };
         // Each pane's place among its slot's tabs, for its title rule.
         for (id, pane) in &mut self.mirror.panes {
             pane.slot_tab = self.mirror.workspace.slot_of(id).map(|slot| {
@@ -211,11 +205,7 @@ impl super::SessionLoop {
             self.project_window_chrome(sidebar, &rows);
             self.refresh_command_palette(out, sidebar);
         }
-        let has_window = self
-            .mirror
-            .workspace
-            .render_group(self.mirror.zoomed.as_ref())
-            .is_some();
+        let has_window = self.mirror.workspace.active_group().is_some();
         // A failed reload always leaves its toast on top.
         let painted = if self.overlays.is_active() {
             self.paint_overlay_layer(out, sidebar)

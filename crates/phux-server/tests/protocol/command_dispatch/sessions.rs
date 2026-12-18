@@ -27,7 +27,7 @@ fn session_create_via_metadata_seeds_session_and_validates_cwd() {
         .await;
         assert_eq!(result["name"], "scratch");
         let scratch = created_terminal(&result);
-        let provenance = get_metadata(
+        let provenance = read_metadata(
             &mut stream,
             3,
             Scope::Resource(scratch),
@@ -141,7 +141,7 @@ fn correlated_session_create_results_cannot_reuse_another_creators_success() {
             "{listed:?}"
         );
         assert!(
-            get_metadata(&mut loser, 29, Scope::Global, &result_key(winner_token))
+            read_metadata(&mut loser, 29, Scope::Global, &result_key(winner_token))
                 .await
                 .is_none()
         );
@@ -156,18 +156,18 @@ fn correlated_session_create_results_cannot_reuse_another_creators_success() {
         .await;
         let _ = snapshot(&mut loser, 31).await;
 
-        let won = get_metadata(&mut winner, 30, Scope::Global, &result_key(winner_token))
+        let won = read_metadata(&mut winner, 30, Scope::Global, &result_key(winner_token))
             .await
             .expect("winner owns its correlated result");
         let won: serde_json::Value = serde_json::from_slice(&won).unwrap();
         assert_eq!(won["request_token"], winner_token);
         assert!(
-            get_metadata(&mut loser, 31, Scope::Global, &result_key(loser_token))
+            read_metadata(&mut loser, 31, Scope::Global, &result_key(loser_token))
                 .await
                 .is_none()
         );
         assert!(
-            get_metadata(&mut winner, 32, Scope::Global, &result_key(winner_token))
+            read_metadata(&mut winner, 32, Scope::Global, &result_key(winner_token))
                 .await
                 .is_none(),
             "consumed on read"

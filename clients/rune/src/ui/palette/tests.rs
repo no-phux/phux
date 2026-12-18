@@ -221,6 +221,17 @@ fn the_search_field_names_the_picked_row_for_a_screen_reader() {
     rt.key(crate::keys::plain(rune::Key::Down));
     rt.frame(0.0);
     assert_eq!(active(&rt).as_deref(), Some("palette-row-1"));
+    // A live refresh can leave fewer results without a query edit.
+    rt.update(|d, _| {
+        d.palette_mode = crate::palette::Mode::Popup;
+        d.palette_query.replace_text("pwd");
+    });
+    rt.frame(0.0);
+    assert!(crate::ui::element(&rt, "palette-row-0").item_selected);
+    assert_eq!(active(&rt).as_deref(), Some("palette-row-0"));
+    rt.update(|d, _| d.palette_query.clear());
+    rt.frame(0.0);
+    assert!(active(&rt).is_none_or(|key| key.is_empty()));
 }
 
 /// A phone has no keys to press, so its rows carry no Mac chords: a

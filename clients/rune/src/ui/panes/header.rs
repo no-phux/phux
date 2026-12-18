@@ -27,7 +27,7 @@ pub(super) const fn shows(desk: &Desk, several: bool) -> bool {
 /// "Show toolbar on hover" chrome waits for the pointer, and revealing it
 /// never changes a terminal's bounds.
 pub(super) fn floats(desk: &Desk) -> bool {
-    desk.settings.title_bar == TitleBar::Hover
+    desk.title_bar() == TitleBar::Hover
 }
 
 /// `id`'s header; `focused` when the pane has the keyboard.

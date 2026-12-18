@@ -93,7 +93,7 @@ fn waiting_elsewhere(desk: &Desk) -> usize {
     let shown = desk.shown_resource();
     desk.addressable()
         .iter()
-        .filter(|r| Some(&r.id) != shown && desk.activities.mark(&r.id).needs_you())
+        .filter(|r| Some(&r.id) != shown && desk.activities.waits_on_you(&r.id))
         .count()
 }
 
@@ -330,7 +330,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
 /// shown: the phone shows one pane at a time and this is how to change it.
 pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
     let panes = desk.phone_split_panes();
-    if panes.is_empty() || desk.phone_typing() {
+    if panes.is_empty() || desk.phone_panes_tucked() {
         return None;
     }
     let s = &p.space;
@@ -464,7 +464,7 @@ fn tab_pill(
     // Rename, a move and Close in VoiceOver's rotor, as the desktop strip
     // offers them.
     let count = desk.connection.tabs.list.len();
-    let pill = crate::ui::tabs::actions(pill, index, count, tab.locked);
+    let pill = crate::ui::tabs::actions(pill, index, count, tab);
     touchable(pill, p)
 }
 

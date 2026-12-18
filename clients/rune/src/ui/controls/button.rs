@@ -123,6 +123,7 @@ impl Button {
             None => kit,
         };
         let built = kit.build(&t.kit).key(self.key).min_h(self.size.least(t));
+        let built = t.button_finish(built, self.variant, self.disabled);
         let built = if t.touch() {
             built.continuous_corners()
         } else {

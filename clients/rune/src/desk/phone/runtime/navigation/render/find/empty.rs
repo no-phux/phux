@@ -155,7 +155,7 @@ fn empty_desktop_find_mouse_keeps_editing_and_tab_skips_navigation() {
 
 #[test]
 fn disabled_phone_find_taps_keep_drawn_and_native_replacement_typing_in_the_field() {
-    use crate::desk::native_input::{Action, Bridge, Operation};
+    use crate::desk::native_input::Bridge;
     for native in [false, true] {
         let size = if native { (320, 340) } else { (320, 568) };
         let (client, mut rt) = scene(size, true, native, true, false);
@@ -174,23 +174,12 @@ fn disabled_phone_find_taps_keep_drawn_and_native_replacement_typing_in_the_fiel
         let mut bridge = Bridge::default();
         let field = bridge.snapshot(&rt);
         assert!(field.wanted && field.kind == "field" && field.text.is_empty());
-        assert!(
-            bridge
-                .apply(
-                    &mut rt,
-                    Operation {
-                        token: field.token,
-                        revision: field.revision,
-                        action: Action::Replace {
-                            expected: field.text,
-                            text: "permission denied".into(),
-                            anchor: 17,
-                            focus: 17,
-                        },
-                    }
-                )
-                .unwrap()
-        );
+        assert!(replace_field(
+            &mut bridge,
+            &mut rt,
+            field,
+            "permission denied"
+        ));
         settle_for_snapshot(&mut rt);
         assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(1));
         assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);

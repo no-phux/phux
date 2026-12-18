@@ -20,7 +20,6 @@ pub mod paths;
 pub mod session;
 pub mod wire;
 mod wire_bounds;
-mod wire_effect;
 pub use session::{
     ActionSession, SessionOutcome, SessionOutput, start_action_session,
     start_action_session_blocking, start_catalog_action_session,

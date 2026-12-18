@@ -67,7 +67,7 @@ each run as a process with no shell:
 | For | Command |
 | --- | --- |
 | The fleet | `phux agent list --json` |
-| Questions | `phux agent questions TARGET` for each pane that waits, and for every agent pane on every fifth read |
+| Questions | `phux agent questions TARGET` for up to 32 targets per read, rotating through waiting panes and their conversations |
 | Held actions | `phux approvals --json` |
 | Answer a pane's question | `phux agent answer --id=ID --choice=N --json TARGET` |
 | Answer a structured question | `phux agent respond-question --request-json=…` with the question's exact reference |
@@ -75,9 +75,11 @@ each run as a process with no shell:
 | New session, jump | `phux new --json --session=NAME --cwd=DIR`, `phux attach NAME` |
 
 It reads every 4 seconds while a server answers, every 15 without a server,
-and every 60 when `phux` is not found. It polls rather than running
-`phux watch`, because a watch follows one pane and the docs prescribe a poll
-for a fleet.
+and every 60 when `phux` is not found. The first read and every fifth read
+thereafter include all agent targets in the rotation. Counts reflect the
+last known questions; the panel flags unqueried targets or failed reads.
+`phux watch --all` follows one server and does not replace an inventory
+of current questions across linked hosts.
 
 Answers go through phux's own stale-question gate: the command names the
 question's id, and phux types nothing unless the pane still asks it. The
@@ -92,7 +94,7 @@ suggestions say to answer in the pane.
 - **The plugin has the app's full plugin rights.** OpenCode (Rune) does not
   sandbox plugins: one can read and change files, run programs and reach
   the network. This one runs only `phux`, and starts terminals that run
-  `phux attach`. Read the five files in `plugin/` before you enable it.
+  `phux attach`. Read the files in `plugin/` before you enable it.
 - **Agent text is untrusted.** Questions, suggestions, names, titles and
   folders are reduced to one line of visible text (control characters,
   bidirectional overrides and invisible marks removed, length bounded) and

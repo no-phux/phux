@@ -1,15 +1,15 @@
-use std::io::Write as _;
-
 use phux_config::{Action, KeybindingsCfg};
 
 use super::*;
 
+#[track_caller]
 fn loaded(source: &str) -> Loaded {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("init.lua");
-    let mut file = std::fs::File::create(&path).expect("create");
-    file.write_all(source.as_bytes()).expect("write");
-    phux_lua::worker::inspect(&path)
+    std::fs::write(&path, source).expect("write Lua test config");
+    let file = phux_lua::worker::inspect(&path);
+    assert!(file.error.is_none(), "{:?}", file.error);
+    file
 }
 
 fn args_of(action: &Action) -> BTreeMap<String, toml::Value> {
@@ -31,7 +31,6 @@ fn lua_keys_join_the_global_table_and_config_wins() {
         rex.bind("ctrl+q", "pick_file")
         "#,
     );
-    assert!(file.error.is_none(), "{:?}", file.error);
     let mut kb = KeybindingsCfg::default();
     kb.global
         .insert("C-q".to_owned(), Action::Bare("detach".to_owned()));
@@ -69,7 +68,6 @@ fn a_bad_mode_and_conflicting_sequence_leave_newer_and_unrelated_keys_working() 
         rex.bind("ctrl+k", "other")
     "#,
     );
-    assert!(file.error.is_none(), "{:?}", file.error);
     assert_eq!(file.diagnostics.len(), 1);
     assert_eq!(file.diagnostics[0].source.as_deref(), Some("init.lua:4"));
     assert!(file.diagnostics[0].message.contains("Bad"));
@@ -97,7 +95,6 @@ fn lua_aliases_respect_table_scoped_unbinds() -> Result<(), phux_config::ConfigE
         rex.bind("pick/ctrl+alt+9", "local_action")
     "#,
     );
-    assert!(file.error.is_none(), "{:?}", file.error);
     merge_bindings(&mut kb, &file);
     assert!(kb.global.contains_key("C-M-8"));
     assert!(!kb.global.contains_key("C-M-9"));
@@ -167,7 +164,6 @@ fn modes_and_unbinds_map_onto_phux_keys() {
         rex.unbind("resize/j")
         "#,
     );
-    assert!(file.error.is_none(), "{:?}", file.error);
     let shipped =
         phux_config::parse_str(phux_config::DEFAULT_CONFIG_TOML, Path::new("default.toml"))
             .expect("defaults parse")

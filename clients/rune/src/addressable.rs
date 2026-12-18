@@ -39,8 +39,10 @@ pub struct Addressable {
 }
 
 /// What an `AgentSession` resource declares about itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Agent {
+    /// The terminal that owns this view, distinct from terminal ancestry.
+    pub(crate) guardian: Option<ResourceId>,
     /// The provider slug (`opencode`).
     pub(crate) provider: Option<String>,
     /// The provider's own session id.
@@ -114,6 +116,7 @@ fn entry(
         parent: pane.and_then(|pane| pane.parent.clone()),
         program: pane.map(Program::of),
         agent: agent.map(|agent| Agent {
+            guardian: agent.parent.clone(),
             provider: agent.provider.clone(),
             native_id: agent.native_id.clone(),
         }),

@@ -10,52 +10,12 @@ use super::*;
 use crate::desk::native_input::{Action, Bridge, done, field_focused};
 use crate::desk::phone::Soft;
 
-fn durable_fixture() -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
-    let replica = durable_endpoint_server();
-    list_native_agent(&replica);
-    let mut desk = replica.window().with_phone(true);
-    desk.settings_open = false;
-    replica.show(&mut desk);
-    desk.native = Some(crate::mobile::Platform::test());
-    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    desk.show(&agent(), "work");
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        crate::test_support::PHONE,
-        rune::Env::new(true, SCALE),
-    );
-    rt.on_key = Some(Desk::key);
-    let mut lanes = None;
-    rt.update(|d, tx| {
-        d.poll(0.25, tx);
-        let oc = &mut d.features.opencode;
-        assert_eq!(oc.front.as_ref(), Some(&agent()));
-        lanes = Some(oc.live.plug(&agent(), URL));
-    });
-    let (writes, said) = lanes.expect("plugged lanes");
-    rt.frame(0.25);
-    crate::test_support::drive::settle_animations(&mut rt);
-    let _ = replica.client.take_outbound();
-    (replica, rt, writes, said)
-}
-
-pub(super) fn tap_native(rt: &mut Runtime<Desk>, key: &str) {
-    let (x, y) = rt
-        .find(key)
-        .unwrap_or_else(|| panic!("{key} must be mounted for native touch"));
-    let start = rt.clock + 0.01;
-    crate::mobile::touch(rt, 1, rune::TouchPhase::Started, x, y, start);
-    crate::mobile::touch(rt, 1, rune::TouchPhase::Ended, x, y, start + 0.05);
-    rt.frame(start + 0.06);
-}
-
 fn assert_pre_poll_rejected(
     mut mutate: impl FnMut(&Replica, &mut Runtime<Desk>),
     text: &str,
     why: &str,
 ) {
-    let (replica, mut rt, _writes, _said) = durable_fixture();
+    let (replica, mut rt, _writes, _said) = fixture_on(durable_endpoint_server(), true, true);
     tap_native(&mut rt, PROMPT_KEY);
     let mut bridge = Bridge::default();
     let snap = bridge.snapshot(&rt);
@@ -143,7 +103,7 @@ fn blocker2_native_accessory_routes_acp_question_on_exact_opencode_agent_only() 
             .insert(terminal.clone(), (agent(), view));
         d.inbox.questions.reconcile();
     });
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     let owner = rt
         .state
         .inbox
@@ -157,7 +117,7 @@ fn blocker2_native_accessory_routes_acp_question_on_exact_opencode_agent_only() 
         "ACP editor mounted in OpenCode dock"
     );
     assert!(rt.accessibility_action(&acp_key, Accessibility::Focus, None));
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert!(
         field_focused(&rt.state),
         "ACP editor focus must be reported even under Modal::FeatureField"

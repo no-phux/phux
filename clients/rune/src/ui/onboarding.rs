@@ -142,8 +142,7 @@ fn page(desk: &Desk, t: &Tokens) -> El {
                 .gap(s.s4)
                 .items_center()
                 .transition(super::motion::fade(t))
-                .child(body)
-                .children(nav(desk, t)),
+                .child(body),
         );
     let page = col().w_full().h_full().role("dialog").label("Set up phux");
     let page = if step == Step::Welcome {
@@ -151,8 +150,11 @@ fn page(desk: &Desk, t: &Tokens) -> El {
     } else {
         page
     };
+    // Back and Continue stay under the step, in sight however it scrolls.
+    let nav = nav(desk, t).map(|nav| col().w_full().pb(s.s5).items_center().child(nav));
     page.child(el().grow(1.0))
         .child(content)
+        .children(nav)
         .child(el().grow(1.0))
         .children(
             desk.onboarding

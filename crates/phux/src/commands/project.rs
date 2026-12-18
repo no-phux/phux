@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
-use crate::commands::archive::{ImportKind, RestoreError, import_archive, relaunch_imported};
+use crate::commands::archive::{ImportKind, RestoreError, import_archive, model::WorkspaceArchive};
 use crate::commands::json_err::{self, codes};
 use crate::commands::worktree::{live_session_names, session_name_for};
 use crate::commands::{ProjectAction, cli_runtime};
@@ -429,6 +429,15 @@ fn create(
             "fix the recipe, then open the project again",
         )
     })?;
+    if has_native_pane(&archive) {
+        return Err(refuse(
+            json,
+            codes::WORKSPACE,
+            "the recipe starts a native integration pane; `phux project open` starts only \
+             command and shell panes",
+            "give that pane a `command`, or start its integration with `phux launch --native`",
+        ));
+    }
 
     if let Err(err) = super::server::ensure_server_unseeded(socket_path, json) {
         tracing::debug!(error = %err, "auto-spawn failed on the project open path");
@@ -441,8 +450,8 @@ fn create(
         &super::ls::local_hostname(),
         project.name.as_deref(),
     );
-    // R16: import the recipe's session without starting anything, then start
-    // its panes, as two explicit steps.
+    // The trusted recipe's panes start with the session, through the
+    // explicit create path; archive restore admission is never asked.
     let built = rt.block_on(async {
         let imported = import_archive(
             socket_path,
@@ -455,14 +464,14 @@ fn create(
         )
         .await?;
         // A colliding session can appear between the first lookup and import.
-        // Check before relaunching any panes or attaching to it.
+        // Check before attaching to it.
         phux_client::session::check_session_directory(socket_path, session, &project.root, false)
             .await
             .map_err(RestoreError::Failed)?;
         if imported.skipped_existing(session) || imported.name_taken(session) {
             return Ok::<_, RestoreError>(None);
         }
-        Ok(Some(relaunch_imported(socket_path, imported).await))
+        Ok(Some(imported.summary()))
     });
     let summary = match built {
         Ok(Some(summary)) => summary,
@@ -492,6 +501,17 @@ fn create(
         ));
     }
     Ok(OpenDisposition::Created)
+}
+
+/// Whether the compiled recipe has a native integration launch, which needs
+/// its own spawn transaction rather than an immediate terminal create.
+fn has_native_pane(archive: &WorkspaceArchive) -> bool {
+    archive.sessions.iter().any(|session| {
+        session
+            .windows
+            .iter()
+            .any(|window| window.panes.iter().any(|pane| pane.native_launch.is_some()))
+    })
 }
 
 /// Admit `loaded` for this open: config-owned, already approved, or approved

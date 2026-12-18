@@ -176,12 +176,15 @@ fn target_for(
     })
 }
 
-/// Resolve the auto-created default session's name from
-/// `defaults.session-name-template` (`${cwd-basename}`, `${random-name}`),
-/// falling back to [`DEFAULT_SESSION_NAME`] when the config or cwd is
-/// unreadable or the template renders empty.
-pub(crate) fn resolved_default_session_name() -> String {
-    resolve_template(&configured_session_name_template())
+/// Read the seed name and startup command from the same config snapshot.
+pub(crate) fn configured_seed() -> (String, Option<String>) {
+    let Ok(cfg) = config_loader::load() else {
+        return (DEFAULT_SESSION_NAME.to_owned(), None);
+    };
+    (
+        resolve_template(&cfg.defaults.session_name_template),
+        cfg.defaults.spawn_on_attach,
+    )
 }
 
 fn resolve_template(template: &str) -> String {
@@ -192,7 +195,11 @@ fn resolve_template(template: &str) -> String {
 /// The configured `defaults.session-name-template`, or
 /// [`DEFAULT_SESSION_NAME`] when the config can't be loaded.
 pub(crate) fn configured_session_name_template() -> String {
-    config_loader::load().map_or_else(
+    session_name_template(config_loader::load())
+}
+
+fn session_name_template(config: super::AttachConfig) -> String {
+    config.map_or_else(
         |_| DEFAULT_SESSION_NAME.to_owned(),
         |cfg| cfg.defaults.session_name_template,
     )
@@ -217,30 +224,21 @@ pub(crate) fn render_default_session_name(
     }
 }
 
-/// Read `defaults.spawn-on-attach`: the auto-spawned seed pane's program.
-/// `None` runs the user's `$SHELL`.
-pub(crate) fn configured_spawn_on_attach() -> Option<String> {
-    config_loader::load().ok()?.defaults.spawn_on_attach
-}
-
 /// Build the sole attach target for an optional session selector.
 ///
 /// An omitted name remains `Last`; the server owns default-seed resolution.
 /// This path never upgrades an attach into `CreateIfMissing`.
-pub(super) fn remote_target(session: Option<String>) -> (AttachTarget, Option<String>) {
+pub(super) fn remote_target(
+    session: Option<String>,
+    config: super::AttachConfig,
+) -> (AttachTarget, Option<String>) {
     if let Some(name) = session {
         return (AttachTarget::ByName(name), None);
     }
-    let template = configured_session_name_template();
+    let template = session_name_template(config);
     let fallback =
         (!phux_config::template_has_random_name(&template)).then(|| resolve_template(&template));
     (AttachTarget::Last, fallback)
-}
-
-/// Build the compatibility fallback for a server that cannot resolve an
-/// untouched `Last`. The fallback can only look up an existing session.
-pub(super) fn default_lookup_target(default_name: &str) -> AttachTarget {
-    AttachTarget::ByName(default_name.to_owned())
 }
 
 #[cfg(test)]

@@ -111,19 +111,23 @@ impl ProgramResumeScan {
     }
 
     /// Scan `bytes`. `trusted` is the kernel's reporter answer; a test override wins.
-    pub(super) fn observe(&mut self, bytes: &[u8], now: u64, trusted: impl FnOnce() -> bool) {
+    pub(super) fn observe(&mut self, bytes: &[u8], now: u64, trusted: impl Fn(u32) -> bool) {
         let Some(token) = self.token.clone() else {
             return;
         };
         // The trust check queries the kernel: only an accepted report pays.
         let trust_override = self.trust_override;
-        let trusted = std::cell::LazyCell::new(|| trust_override.unwrap_or_else(trusted));
+        // One PTY read can contain reports for different owners. Never reuse
+        // a foreground decision for a different pid in the same buffer.
         let mut last = std::mem::take(&mut self.last_time);
         let mut updates = Vec::new();
         self.osc.scan(bytes, |body| {
             let outcome = classify(body, token.as_bytes(), now, &last);
-            let accepted = matches!(outcome, Outcome::Accepted(_));
-            if let Some(update) = apply(outcome, accepted && *trusted, &mut last) {
+            let verified = match &outcome {
+                Outcome::Accepted(parsed) => trust_override.unwrap_or_else(|| trusted(parsed.pid)),
+                _ => false,
+            };
+            if let Some(update) = apply(outcome, verified, &mut last) {
                 updates.push(update);
             }
         });
@@ -480,10 +484,15 @@ fn owner_facts(pid: u32) -> OwnerFacts {
 }
 
 /// Whether the foreground process of `master` is a same-uid direct child of `shell`.
-pub(super) fn reporter_trusted(shell_pid: i32, master_fd: std::os::fd::RawFd) -> bool {
+pub(super) fn reporter_trusted(shell_pid: i32, master_fd: std::os::fd::RawFd, owner: u32) -> bool {
     let Some(leader) = phux_resource::proc_query::foreground_pgid(master_fd) else {
         return false;
     };
+    if u32::try_from(leader) != Ok(owner)
+        || phux_resource::proc_query::process_start_time(leader).is_none()
+    {
+        return false;
+    }
     let Some((parent, uid)) = parent_and_uid(leader) else {
         return false;
     };

@@ -141,7 +141,6 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     // Every ATTACH this process sends carries it, whichever transport the
     // flags below pick, so a reconnect keeps the role too.
     phux_tui::attach::set_attach_role(declared_attach_role(viewer, take));
-    let config = declare_size_lock(lock_size);
 
     // `phux attach` owns its own `--rec`; the root copy is reserved
     // for the naked invocation below.
@@ -176,6 +175,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             return ExitCode::from(exit_codes::EXIT_USAGE);
         }
     };
+    let config = declare_size_lock(lock_size);
     if let Some(destination) = ssh {
         return commands::ssh_bootstrap::run(commands::ssh_bootstrap::SshAttach {
             destination,
@@ -196,7 +196,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             token,
             cert_fingerprint,
             relay,
-            None,
+            config,
             rec_spec,
         ),
         (None, Some(url)) => commands::attach::remote::run_attach_ws(
@@ -205,6 +205,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             token,
             cert_fingerprint,
             tls_server_name,
+            config,
             rec_spec,
         ),
         (None, None) => commands::attach::run_attach_rec(session, socket, rec_spec, config),
@@ -216,8 +217,8 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
 }
 
 /// `--lock-size` or `defaults.lock-size`: every ATTACH this process sends
-/// claims the view size lock. Reuse the read for local attach, including
-/// failures. An explicit flag lets remote transports skip the read entirely.
+/// claims the view size lock. Local and direct WS/QUIC attaches reuse this
+/// result, including failures. An explicit flag defers the read to dispatch.
 fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
     if flag {
         phux_tui::attach::set_size_lock(true);

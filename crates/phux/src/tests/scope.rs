@@ -206,6 +206,34 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
 }
 
 #[test]
+fn fleet_requires_all_options_and_only_report_uses_the_socket() {
+    parse("phux fleet").expect_err("fleet requires a subcommand");
+    for (line, socketless) in [
+        ("phux fleet keygen --key k", Some("fleet keygen")),
+        ("phux fleet report --key k --source n --round r", None),
+        (
+            "phux fleet combine --policy p --round r --key k --source n",
+            Some("fleet combine"),
+        ),
+        (
+            "phux fleet verify --policy p --round r",
+            Some("fleet verify"),
+        ),
+    ] {
+        let cli = parse(line).expect("complete fleet command");
+        let command = cli.command.as_ref().expect("fleet verb");
+        assert_eq!(crate::commands::socketless_verb(command), socketless);
+        parse(&format!("{line} --json")).expect_err("fleet always prints JSON");
+        let words: Vec<_> = line.split_whitespace().collect();
+        for index in (3..words.len()).step_by(2) {
+            let mut incomplete = words.clone();
+            incomplete.drain(index..index + 2);
+            crate::parse_cli(incomplete).expect_err(words[index]);
+        }
+    }
+}
+
+#[test]
 fn project_link_and_unlink_parse_their_target_and_remote() {
     use crate::commands::ProjectAction;
     let cli = parse("phux project link notes phux --json --remote me@mini").expect("link parses");
@@ -264,6 +292,17 @@ fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
         RolePolicy::PRIMARY,
         "no flag is the default attach, which writes no role byte"
     );
+}
+
+#[test]
+fn pair_host_only_accepts_websocket_targets() {
+    assert_parses(&[
+        ("phux pair --host mini:8787", true),
+        ("phux pair --host ws://[::1]:8787", true),
+        ("phux pair --host wss://mini.example/phux", true),
+        ("phux pair --host quic://mini:8788", false),
+        ("phux pair --host https://mini.example", false),
+    ]);
 }
 
 /// Every flag on `phux pair` mints a credential or is a global the actions

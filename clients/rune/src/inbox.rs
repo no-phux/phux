@@ -205,7 +205,9 @@ pub(crate) fn age(seconds: u64) -> String {
 
 /// How long something has waited.
 pub(crate) fn waited(since: Instant) -> String {
-    age(since.elapsed().as_secs())
+    age(crate::activity::question_now()
+        .duration_since(since)
+        .as_secs())
 }
 
 /// How long a held action has left.

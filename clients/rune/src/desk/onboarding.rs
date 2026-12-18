@@ -231,6 +231,7 @@ impl Desk {
                 .and_then(Step::from_id)
                 .unwrap_or(Step::Welcome)
         });
+        self.first_run_news();
         self.open_onboarding_at(step);
     }
 

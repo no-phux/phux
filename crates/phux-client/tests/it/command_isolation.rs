@@ -9,48 +9,30 @@ use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
 use phux_protocol::ids::{FileUploadId, InputOperationId, ResourceId};
-use phux_protocol::input::InputEvent;
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, FrameKind, SpawnResult, StateScope,
 };
 use phux_server::DEFAULT_GROUP_ID;
-use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::support::{STEP_DEADLINE, Server, dial, quic_env, seeded_config};
 
+#[path = "../../../phux-server/tests/protocol/command_isolation/fixtures.rs"]
+mod fixtures;
+
+use fixtures::{
+    LINE_RECORDER, blocking_transcriber, marker_entry, paste, put_file, transcribe, transcript,
+};
+
 const CONTROL_DEADLINE: Duration = Duration::from_secs(1);
 const MINIMUM_TRANSCRIBE_HOLD: Duration = Duration::from_secs(2);
-
-fn paste(bytes: &[u8]) -> InputEvent {
-    InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Trusted,
-        data: bytes.to_vec(),
-    })
-}
-
-fn blocking_transcriber(started: &Path, release: &Path) -> Vec<String> {
-    vec![
-        "/bin/sh".to_owned(),
-        "-c".to_owned(),
-        "label=$(cat \"$1\"); printf '%s %s\\n' \"$label\" \"$$\" >> \"$2\"; \
-         while [ ! -e \"$3\" ]; do sleep 0.01; done; printf '%s\\n' \"$label\""
-            .to_owned(),
-        "sh".to_owned(),
-        "{path}".to_owned(),
-        started.display().to_string(),
-        release.display().to_string(),
-    ]
-}
 
 fn line_recorder(marker: &Path) -> Vec<String> {
     vec![
         "/bin/sh".to_owned(),
         "-c".to_owned(),
-        "stty -echo; while IFS= read -r line; do printf '%s\\n' \"$line\" >> \"$1\"; done"
-            .to_owned(),
+        LINE_RECORDER.to_owned(),
         "sh".to_owned(),
         marker.display().to_string(),
     ]
@@ -96,18 +78,7 @@ async fn upload(
     bytes: &[u8],
 ) {
     let (result, _) = connection
-        .request(
-            request_id,
-            Command::PutFile {
-                upload_id,
-                terminal_id: terminal_id.clone(),
-                extension: "wav".to_owned(),
-                offset: 0,
-                data: bytes::Bytes::copy_from_slice(bytes),
-                final_chunk: true,
-                sha256: Some(Sha256::digest(bytes).into()),
-            },
-        )
+        .request(request_id, put_file(upload_id, terminal_id.clone(), bytes))
         .await
         .expect("PUT_FILE transport")
         .into_parts();
@@ -131,22 +102,6 @@ async fn wait_for_lines(path: &Path, count: usize) -> Vec<String> {
     })
     .await
     .unwrap_or_else(|_| panic!("marker {} never reached {count} lines", path.display()))
-}
-
-fn marker_pid(lines: &[String], label: &str) -> Option<u32> {
-    lines
-        .iter()
-        .find_map(|line| line.strip_prefix(label)?.strip_prefix(' ')?.parse().ok())
-}
-
-fn transcript(result: CommandResult) -> String {
-    let CommandResult::OkWith(CommandValue::Json(json)) = result else {
-        panic!("TRANSCRIBE failed: {result:?}");
-    };
-    serde_json::from_str::<serde_json::Value>(&json).expect("TRANSCRIBE JSON")["text"]
-        .as_str()
-        .expect("transcript text")
-        .to_owned()
 }
 
 async fn send_isolation_probes(connection: &mut Connection, terminal_id: ResourceId) {
@@ -239,25 +194,14 @@ async fn prove_put_file_transcribe_fifo(connection: &mut Connection, terminal_id
     connection
         .send(&FrameKind::Command {
             request_id: 20,
-            command: Command::PutFile {
-                upload_id,
-                terminal_id: terminal_id.clone(),
-                extension: "wav".to_owned(),
-                offset: 0,
-                data: bytes::Bytes::copy_from_slice(bytes),
-                final_chunk: true,
-                sha256: Some(Sha256::digest(bytes).into()),
-            },
+            command: put_file(upload_id, terminal_id.clone(), bytes),
         })
         .await
         .expect("send FIFO PUT_FILE");
     connection
         .send(&FrameKind::Command {
             request_id: 21,
-            command: Command::Transcribe {
-                upload_id,
-                terminal_id,
-            },
+            command: transcribe(upload_id, terminal_id),
         })
         .await
         .expect("send FIFO TRANSCRIBE");
@@ -317,17 +261,14 @@ async fn prove_quic_isolation() {
     connection
         .send(&FrameKind::Command {
             request_id: 10,
-            command: Command::Transcribe {
-                upload_id,
-                terminal_id: transcribe_terminal.clone(),
-            },
+            command: transcribe(upload_id, transcribe_terminal.clone()),
         })
         .await
         .expect("send TRANSCRIBE");
 
     let starts = wait_for_lines(&started, 1).await;
     assert!(
-        marker_pid(&starts, "quic held").is_some(),
+        marker_entry(&starts, "quic held").is_some(),
         "complete start handshake"
     );
     let held_since = Instant::now();

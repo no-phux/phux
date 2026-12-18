@@ -239,6 +239,96 @@ fn a_dragged_tab_rides_the_pointer_and_the_tabs_it_passes_step_aside() {
 }
 
 #[test]
+fn crowded_strip_accepts_a_notched_mouse_wheel_without_moving_new_tab() {
+    let mut rt = strip(30, false);
+    let add = centre(&rt, "tab-new");
+    let (px, py) = rt.find("tab-0").unwrap();
+    let start = x(&rt, &slot(0));
+    rt.wheel_event(rune::WheelEvent::new(0.0, -160.0).at(px, py).notch(true));
+    run_frames(&mut rt, 60);
+    assert!(x(&rt, &slot(0)) < start - 100.0);
+    assert_eq!(centre(&rt, "tab-new"), add);
+    rt.wheel_event(rune::WheelEvent::new(0.0, 160.0).at(px, py).notch(true));
+    run_frames(&mut rt, 60);
+    assert!((x(&rt, &slot(0)) - start).abs() < 0.5);
+}
+
+#[test]
+fn crowded_strip_scrolls_under_a_held_tab_and_stops_at_release() {
+    let mut rt = strip(30, false);
+    let [left, _, width, _] = rt.presented(Desk::TAB_STRIP).unwrap().0;
+    let edge = left + width - 8.0;
+    let start = x(&rt, &slot(29));
+    let distance = edge - centre(&rt, &slot(0));
+    let (_, py) = carry(&mut rt, distance);
+    run_frames(&mut rt, 40);
+    let end = x(&rt, &slot(29));
+    assert!(
+        end < start - 100.0,
+        "the strip stayed at {end} from {start}"
+    );
+    let held = centre(&rt, &slot(0));
+    assert!((held - edge).abs() < 16.0, "held {held}, edge {edge}");
+    rt.pointer_up(edge, py);
+    run_frames(&mut rt, 30);
+    assert!((x(&rt, &slot(29)) - end).abs() < 1.0);
+}
+
+#[test]
+fn only_the_active_close_offers_the_keyboard_shortcut() {
+    let rt = strip(2, true);
+    let help = |key| crate::ui::element(&rt, key).help.unwrap();
+    assert_eq!(help("tab-close-1"), "Close tab");
+    assert_ne!(help("tab-close-0"), "Close tab");
+}
+
+#[test]
+fn classic_tabs_and_keyboard_activation_stay_on_the_selected_tab() {
+    use crate::test_support::terminal::Replica;
+    let replica = Replica::new(80, 24, 2);
+    let mut desk = replica.window();
+    replica.show(&mut desk);
+    desk.sidebar_open = false;
+    for i in 0..2_u8 {
+        let mut item = tab(i, i == 0);
+        item.resources.push(ResourceId::local(u32::from(i) + 1));
+        desk.connection.tabs.list.push(item);
+    }
+    desk.connection.tabs.left_tab = Some([1; 16]);
+    let mut rt = crate::test_support::app(desk, (900.0, 500.0), 1.0);
+    run_frames(&mut rt, 4);
+    assert!(rt.accessibility_action("tab-0", rune::accesskit::Action::Focus, None));
+    rt.key(keys::plain(rune::Key::Home));
+    run_frames(&mut rt, 3);
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    rt.update(|d, _| d.toggle_classic_tabs());
+    run_frames(&mut rt, 5);
+    let (px, py) = rt.find("tab-0").unwrap();
+    rt.pointer_down(px, py);
+    rt.pointer_up(px, py);
+    run_frames(&mut rt, 3);
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    rt.update(|d, tx| d.shortcut(Shortcut::LastTab, tx));
+    run_frames(&mut rt, 3);
+    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(2)));
+    rt.update(|d, _| {
+        d.toggle_classic_tabs();
+        d.connection.tabs.list[0].active = false;
+        d.connection.tabs.list[1].active = true;
+    });
+    run_frames(&mut rt, 30);
+    let (px, py) = rt.find("tab-1").unwrap();
+    rt.pointer_down(px, py);
+    rt.pointer_up(px, py);
+    run_frames(&mut rt, 3);
+    assert_eq!(
+        rt.state.shown_resource(),
+        Some(&replica.terminal),
+        "workspace clicks still go back"
+    );
+}
+
+#[test]
 fn under_reduce_motion_the_tabs_a_drag_passes_step_aside_at_once() {
     let mut rt = strip(3, true);
     let (first, second) = (x(&rt, &slot(0)), x(&rt, &slot(1)));

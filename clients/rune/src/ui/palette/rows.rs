@@ -23,16 +23,15 @@ use crate::ui::tokens::Voice;
 
 mod session;
 
+type Status = Option<(&'static str, rune::Color)>;
+
 /// What every row of one palette draw shares.
 pub(super) struct Rows<'a> {
     pub desk: &'a Desk,
     pub t: &'a Tokens,
     pub grid: Grid,
-    /// The keyboard's row: the one Return runs.
-    pub picked: usize,
-    /// A phone's untouched list has no selection until the keyboard
-    /// gives Return a row to run.
-    pub show_pick: bool,
+    /// The row Return runs, absent on an untouched phone list.
+    pub picked: Option<usize>,
     /// The fill under the rows: a status badge is ringed in it.
     pub ground: rune::Color,
     /// Theme rows drop their `Theme:` prefix under a Themes heading or in
@@ -54,10 +53,17 @@ impl Rows<'_> {
     /// The row for `hit`, the `index`th of the list.
     pub(super) fn row(&self, hit: &Hit, index: usize) -> El {
         let g = &self.grid;
-        let picked = self.picked == index && self.show_pick;
+        let picked = self.picked == Some(index);
         let (title, matched) = self.shown_title(hit);
         let spans = self.matched(&title, &matched);
-        let target = hit.item.target.clone();
+        let item = &hit.item;
+        let target = item.target.clone();
+        let state = self.session(item);
+        let session = state.as_ref();
+        let status = self.status(item, session);
+        let detail = self.shown_detail(item, session.is_some() && status.is_some());
+        let agents = session.and_then(|s| self.agent_cluster(s, index));
+        let mark = self.mark(item, picked, session);
         let row = ListRow::new(
             element_keys::palette_row(index),
             title,
@@ -66,22 +72,24 @@ impl Rows<'_> {
         .title_key(element_keys::palette_title(index))
         .matched(spans)
         .role("option")
-        .label(self.spoken_name(&hit.item))
-        .description(self.spoken_detail(&hit.item))
-        .leading(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, picked)))
+        .label(match status {
+            Some((word, _)) => format!("{}, {word}", item.title),
+            None => item.title.clone(),
+        })
+        .description(self.spoken_detail(item))
+        .leading(g.mark_cell(format!("palette-mark-{index}"), mark))
         .selected(picked)
         .slides("palette-selection")
         .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx));
         // A tab's terminals sit under its heading: their marks in its
         // title's column.
-        let row = if hit.item.kind == "pane" {
+        let row = if item.kind == "pane" {
             row.indent(g.slot + g.gap)
         } else {
             row
         };
         let row = if g.phone {
-            let agents = (self.session(&hit.item)).and_then(|s| self.agent_cluster(&s, index));
-            let trailing = match (agents, self.check_slot(&hit.item, index)) {
+            let trailing = match (agents, self.check_slot(item, index)) {
                 (Some(agents), check) => Some(
                     rune::row()
                         .items_center()
@@ -91,9 +99,9 @@ impl Rows<'_> {
                 ),
                 (None, check) => check,
             };
-            row.line(self.subtitle(&hit.item)).trailing(trailing)
+            row.line(self.subtitle(detail, status)).trailing(trailing)
         } else {
-            row.trailing(self.trailing(hit, index))
+            row.trailing(self.trailing(item, index, detail, status, agents))
         };
         row.build(self.t)
     }
@@ -101,9 +109,8 @@ impl Rows<'_> {
     /// A phone row's second line: its detail, then its state in its tone,
     /// in the Sessions page's order; one text that wraps at large sizes
     /// rather than running off the card.
-    fn subtitle(&self, item: &Item) -> Option<El> {
-        let status = self.status(item);
-        let words: Vec<&str> = [Some(self.shown_detail(item)), status.map(|(word, _)| word)]
+    fn subtitle(&self, detail: &str, status: Status) -> Option<El> {
+        let words: Vec<&str> = [Some(detail), status.map(|(word, _)| word)]
             .into_iter()
             .flatten()
             .filter(|w| !w.is_empty())
@@ -165,16 +172,20 @@ impl Rows<'_> {
 
     /// Where the row is (keys for a command), what it is up to, then the
     /// check's slot.
-    fn trailing(&self, hit: &Hit, index: usize) -> El {
+    fn trailing(
+        &self,
+        item: &Item,
+        index: usize,
+        detail: &str,
+        status: Status,
+        agents: Option<El>,
+    ) -> El {
         let s = &self.t.space;
         let ink = self.t.roles.text.dim.paint();
-        let host = match &hit.item.target {
+        let host = match &item.target {
             Target::Screen(host, _) => Some(host.as_deref().unwrap_or(crate::machines::LOCAL)),
             _ => None,
         };
-        let status = self.status(&hit.item);
-        let detail = self.shown_detail(&hit.item);
-        let agents = (self.session(&hit.item)).and_then(|s| self.agent_cluster(&s, index));
         row()
             .items_center()
             .min_w(0.0)
@@ -185,7 +196,7 @@ impl Rows<'_> {
                     crate::host_color::dot(host, s.s2, self.t.roles.layer.overlay.paint())
                 }),
             )
-            .children((!detail.is_empty()).then(|| self.detail(&hit.item, detail, ink)))
+            .children((!detail.is_empty()).then(|| self.detail(item, detail, ink)))
             .children((status.is_some() && !detail.is_empty()).then(|| self.words("·", ink)))
             .children(status.map(|(word, ink)| {
                 text(word)
@@ -194,20 +205,19 @@ impl Rows<'_> {
                     .a11y_hidden()
             }))
             .children(agents)
-            .children(self.check_slot(&hit.item, index))
+            .children(self.check_slot(item, index))
     }
 
     /// The detail as a row draws it: a session that asks for you says so
     /// where its pane count was, and a phone, with no keys to press, keeps
     /// no chords.
-    fn shown_detail<'i>(&self, item: &'i Item) -> &'i str {
-        let detail = item.detail.as_str();
+    fn shown_detail<'i>(&self, item: &'i Item, session_attention: bool) -> &'i str {
         if self.grid.phone && details_keys(item, &self.desk.features.keys) {
-            return "";
-        }
-        match self.session(item) {
-            Some(state) if self.session_word(&state).is_some() => session::without_count(detail),
-            _ => detail,
+            ""
+        } else if session_attention {
+            session::without_count(&item.detail)
+        } else {
+            &item.detail
         }
     }
 
@@ -252,12 +262,14 @@ impl Rows<'_> {
 
     /// The status mark carries its tone. Only attention also tints the word.
     /// A session says the loudest word its terminals ask for you with.
-    fn status(&self, item: &Item) -> Option<(&'static str, rune::Color)> {
-        if let Some(state) = self.session(item) {
-            return self.session_word(&state);
-        }
-        let id = terminal_id(item)?;
-        let mark = self.desk.activities.mark(id);
+    fn status(&self, item: &Item, session: Option<&session::SessionState>) -> Status {
+        let mark = match &item.target {
+            Target::Session(_) => session?.attention()?,
+            Target::Tab { id, .. } | Target::Terminal { id, .. } if item.kind != "tab" => {
+                self.desk.activities.mark(id)
+            }
+            _ => return None,
+        };
         if !tells(mark) {
             return None;
         }
@@ -269,15 +281,6 @@ impl Rows<'_> {
             self.t.roles.text.dim.paint()
         };
         (!word.is_empty()).then_some((word, ink))
-    }
-
-    /// What a screen reader names the row: its title, then what it is up
-    /// to (`review, needs you`), as the sidebar's rows and the tabs say it.
-    fn spoken_name(&self, item: &Item) -> String {
-        match self.status(item) {
-            Some((word, _)) => format!("{}, {word}", item.title),
-            None => item.title.clone(),
-        }
     }
 
     /// The detail a screen reader hears after the name, in the order it
@@ -293,7 +296,7 @@ impl Rows<'_> {
     /// its session, the theme Escape keeps.
     fn current(&self, item: &Item) -> bool {
         match &item.target {
-            Target::Terminal { id, .. } if item.kind != "tab" => {
+            Target::Tab { id, .. } | Target::Terminal { id, .. } if item.kind != "tab" => {
                 self.current_terminal.as_ref() == Some(id)
             }
             Target::Session(name) => self.current_session.as_deref() == Some(name),
@@ -304,28 +307,25 @@ impl Rows<'_> {
 
     /// What a row is: a terminal's identity and state, a theme's swatch,
     /// or the glyph for what it does.
-    fn mark(&self, hit: &Hit, picked: bool) -> El {
+    fn mark(&self, item: &Item, picked: bool, session: Option<&session::SessionState>) -> El {
         let t = self.t;
         let size = self.mark_size();
+        match &item.target {
+            Target::Theme(id) => return swatch(*id, size, t),
+            Target::Tab { id, .. } | Target::Terminal { id, .. } => return self.identity(item, id),
+            _ => {}
+        }
+        if let Some(mark) = session.and_then(|s| self.session_mark(s)) {
+            return mark;
+        }
         let ink = if picked {
             t.roles.text.text
         } else {
             t.roles.text.dim
         };
-        match &hit.item.target {
-            Target::Theme(id) => swatch(*id, size, t),
-            Target::Terminal { id, .. } => self.identity(&hit.item, id),
-            target @ Target::Session(_) => (self.session(&hit.item))
-                .and_then(|state| self.session_mark(&state))
-                .unwrap_or_else(|| {
-                    rune::icon(glyph(target, &hit.item), size)
-                        .color(ink.paint())
-                        .a11y_hidden()
-                }),
-            target => rune::icon(glyph(target, &hit.item), size)
-                .color(ink.paint())
-                .a11y_hidden(),
-        }
+        rune::icon(glyph(item), size)
+            .color(ink.paint())
+            .a11y_hidden()
     }
 
     /// A glyph's size: the icon tokens already grow with the text.
@@ -368,15 +368,8 @@ fn grey(ink: phux_design::Rgba8) -> bool {
 pub(super) fn can_be_current(item: &Item) -> bool {
     match &item.target {
         Target::Terminal { .. } => item.kind != "tab",
-        Target::Session(_) | Target::Theme(_) => true,
+        Target::Tab { .. } | Target::Session(_) | Target::Theme(_) => true,
         _ => false,
-    }
-}
-
-fn terminal_id(item: &Item) -> Option<&ResourceId> {
-    match &item.target {
-        Target::Terminal { id, .. } if item.kind != "tab" => Some(id),
-        _ => None,
     }
 }
 

@@ -87,8 +87,8 @@ fn rimmed(id: Option<&ResourceId>, content: El, ground: Color, lit: Lit, t: &Tok
     };
     // Every card has the resting edge; focus fades its wider edge in over
     // it (`motion::focus_edge`), and out as focus leaves.
-    let frame =
-        card_base(content, ground, r).child(edge("rim").border(t.space.hairline, b.base.paint()));
+    let base = t.card_lift(card_base(content, ground, r));
+    let frame = base.child(t.panel_rim(edge("rim")));
     if lit != Lit::Focused {
         return frame;
     }

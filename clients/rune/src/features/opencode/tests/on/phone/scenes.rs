@@ -245,7 +245,7 @@ fn responsive_journeys() {
         tap(&mut rt, at);
         assert_eq!(rt.state.shown_resource(), Some(&agent()));
         let (_writes, said) = plug(&mut rt);
-        session_info(&mut rt, &said);
+        super::super::pickers::phone_catalog(&mut rt, &said);
         transcript(&mut rt, &said);
         let header = crate::ui::element(&rt, "opencode-phone-header").rect;
         let scroll = crate::ui::element(&rt, &format!("scroll-{NATIVE}")).rect;
@@ -291,7 +291,7 @@ fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
         phone_window_full(endpoint_server(), true, false, &[], size, dark, None);
     assert!(open_from_sessions(&mut rt));
     let (writes, said) = plug(&mut rt);
-    session_info(&mut rt, &said);
+    super::super::pickers::phone_catalog(&mut rt, &said);
     transcript(&mut rt, &said);
     let prompt = rt.find("prompt").expect("the connected composer");
     tap(&mut rt, prompt);
@@ -309,7 +309,24 @@ fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
         "focused preview composer containing a two-line draft, before pressing Send",
     );
 
+    let trigger = rt.find("model").expect("model chooser");
+    tap(&mut rt, trigger);
+    assert!(rt.find("picker-drawer").is_some());
+    let drawer = crate::ui::element(&rt, "picker-drawer").rect;
+    let stage = crate::ui::element(&rt, "phone-stage").rect;
+    assert!(
+        drawer[1] + drawer[3] <= stage[1] + stage[3] + 1.0,
+        "{drawer:?} over keyboard {stage:?}"
+    );
+    snap_at(
+        &mut rt,
+        &format!("model-picker-{tag}"),
+        size,
+        "the model drawer opened over a committed multiline draft",
+    );
     read_request(&mut rt, &said);
+    assert!(rt.find("picker-drawer").is_none());
+    assert!(rt.find("model").is_none());
     assert!(rt.find("prompt").is_none());
     for key in ["perm-deny", "perm-once", "perm-always"] {
         assert_touch_target(&rt, key);

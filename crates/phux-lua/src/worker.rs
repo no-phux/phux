@@ -321,7 +321,7 @@ fn run(connect: Connect, jobs: &Receiver<Job>, outbox: Outbox) {
     let server: Rc<dyn Host> = match connect() {
         Ok(host) => host,
         Err(e) => {
-            outbox.send(Request::Log(Level::Error, format!("lua: {e}")));
+            outbox.send(Request::Log(Level::Error, e.to_string()));
             Rc::new(Offline(e))
         }
     };
@@ -470,4 +470,16 @@ fn open_url(url: &str) -> Result<Value, ApiError> {
         .spawn()
         .map_err(|e| ApiError::new("failed", format!("{opener} {url}: {e}")))?;
     Ok(Value::Null)
+}
+
+#[test]
+fn connection_error_leaves_the_label_to_the_client() -> Result<(), mpsc::RecvTimeoutError> {
+    let connect = Box::new(|| Err(ApiError::new("no_server", "offline")));
+    let worker = Worker::spawn(connect, Box::new(|| {}));
+    let Request::Log(level, message) = worker.requests.recv_timeout(Duration::from_secs(5))? else {
+        panic!("expected a connection error");
+    };
+    assert_eq!(level, Level::Error);
+    assert_eq!(message, "offline (code=no_server)");
+    Ok(())
 }

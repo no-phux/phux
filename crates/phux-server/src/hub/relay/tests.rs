@@ -36,6 +36,32 @@ pub(super) fn agent_event(terminal: u32) -> FrameKind {
     }
 }
 
+/// Keep both routes open: journaled events should reach the registry, not the proxy.
+fn event_receivers(
+    session: &mut RelaySession,
+    journal: &crate::state::SharedState,
+    consumer: ClientId,
+    terminals: &[u32],
+    capacity: usize,
+) -> (mpsc::Receiver<Outbound>, mpsc::Receiver<Outbound>) {
+    session.set_journal(Some(journal.clone()));
+    let (registry, events) = mpsc::channel(capacity);
+    let (proxy, direct) = mpsc::channel(8);
+    for &terminal in terminals {
+        journal.with_mut(|s| {
+            s.subscribe_satellite_events(
+                consumer,
+                ResourceId::satellite(host(), terminal),
+                crate::state::EventFilter::all(),
+                None,
+                registry.clone(),
+            );
+        });
+        subscribe(session, terminal, consumer, proxy.clone());
+    }
+    (events, direct)
+}
+
 /// The next frame a consumer was sent.
 pub(super) fn next_frame(rx: &mut mpsc::Receiver<Outbound>, what: &str) -> FrameKind {
     match rx.try_recv().expect(what) {

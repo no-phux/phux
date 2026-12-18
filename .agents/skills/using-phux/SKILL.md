@@ -219,7 +219,7 @@ phux snapshot --json --unwrap @7
 ## Discovering the rest of the surface
 
 Do not rely on a static command inventory. Run `phux help all` (every
-command; `phux --help` lists the main ones), `phux help <verb>`, and
+command; `phux --help` lists where to start), `phux help <verb>`, and
 `phux runtime-info --json` against the installed binary.
 For MCP, load the `using-phux-mcp` skill and use `phux mcp --schema`.
 

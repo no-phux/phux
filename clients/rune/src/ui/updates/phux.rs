@@ -86,16 +86,13 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         press: Desk::toggle_update_phux,
         enabled: updater.can_toggle_phux_management(),
     };
-    let mut body = col()
-        .w_full()
-        .gap(s.s2)
-        .child(
-            text(format!("Local phux CLI: {}", path.display()))
-                .font(secondary(t))
-                .color(dim)
-                .wrap_anywhere(),
-        )
-        .child(toggle(managed, t).px(0.0));
+    let mut body = col().w_full().gap(s.s2).child(
+        text(format!("Local phux CLI: {}", path.display()))
+            .font(secondary(t))
+            .color(dim)
+            .wrap_anywhere(),
+    );
+    // A package manager owns it: no switch that could never update it.
     if let Some(cli) = updater.cli.as_ref().filter(|cli| !cli.mutable) {
         let command = cli
             .native_command
@@ -104,6 +101,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         return body.child(note(format!("This installation is externally managed. Update it with: {command}. Its release channel is managed outside Rune.")));
     }
     body = body
+        .child(toggle(managed, t).px(0.0))
         .child(
             text("phux release channel")
                 .font(secondary(t))

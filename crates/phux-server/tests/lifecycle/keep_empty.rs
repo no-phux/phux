@@ -14,7 +14,7 @@ use phux_protocol::wire::frame::{
     encode_session_keep_empty,
 };
 use phux_protocol::wire::info::SessionInfo;
-use phux_server_testkit::{command, send_frame, spawn_resource};
+use phux_server_testkit::{command, kill, send_frame, set_metadata, spawn_resource};
 use tokio::net::UnixStream;
 
 use crate::common::{
@@ -31,7 +31,7 @@ async fn start() -> (Server, UnixStream) {
 }
 
 async fn set_keep_empty(stream: &mut UnixStream, name: &str, keep: bool, request_id: u32) {
-    let set = phux_server_testkit::set_metadata(
+    let set = set_metadata(
         request_id,
         Scope::Global,
         SESSION_KEEP_EMPTY_KEY,
@@ -46,10 +46,6 @@ async fn command_ok(stream: &mut UnixStream, request_id: u32, cmd: Command) {
         matches!(result, CommandResult::Ok),
         "command failed: {result:?}"
     );
-}
-
-const fn kill(pane: ResourceId) -> Command {
-    phux_server_testkit::kill(pane)
 }
 
 /// A client attached to `name` and subscribed to the keep-empty mark.
@@ -162,12 +158,7 @@ fn every_removal_path_deletes_the_sessions_layout_keys() {
         };
         let (kept_keys, gone_keys) = (keys("kept"), keys("gone"));
         for (request_id, key) in (10..).zip(kept_keys.iter().chain(&gone_keys)) {
-            let set = FrameKind::SetMetadata {
-                request_id,
-                scope: scope.clone(),
-                key: key.clone(),
-                value: b"stale tree".to_vec(),
-            };
+            let set = set_metadata(request_id, scope.clone(), key, b"stale tree".to_vec());
             send_frame(&mut conn, &set).await;
         }
         assert!(
@@ -193,12 +184,7 @@ fn every_removal_path_deletes_the_sessions_layout_keys() {
 
         // A key written while `kept` sits parked goes when the cleared mark
         // makes it ephemeral, which deletes the empty session.
-        let parked_write = FrameKind::SetMetadata {
-            request_id: 40,
-            scope: scope.clone(),
-            key: kept_keys[1].clone(),
-            value: b"parked-write".to_vec(),
-        };
+        let parked_write = set_metadata(40, scope.clone(), &kept_keys[1], b"parked-write".to_vec());
         send_frame(&mut conn, &parked_write).await;
         assert!(
             get_metadata(&mut conn, 41, scope.clone(), &kept_keys[1])

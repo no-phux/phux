@@ -187,6 +187,12 @@ fn publish_tree(client: &Client, json: &[u8]) {
     publish(client, 1, ResourceKind::AccessibilityTree, json);
 }
 
+fn image_draws(rt: &Runtime<Desk>) -> impl Iterator<Item = &rune::render::Instance> {
+    rt.instances
+        .iter()
+        .filter(|i| i.params[1] == rune::render::KIND_IMAGE)
+}
+
 fn step(rt: &mut Runtime<Desk>) {
     rt.update(|d, tx| {
         d.poll(1.0, tx);
@@ -509,6 +515,7 @@ mod closing;
 mod input;
 mod lifecycle;
 mod native;
+mod phone_polish;
 mod phone_tabs;
 mod receipts;
 mod review;

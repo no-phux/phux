@@ -121,9 +121,7 @@ async fn close_during_capture(kill: bool, cancel: bool) {
         assert!(
             matches!(viewer.next().await, FrameKind::ResourceClosed { terminal_id, .. } if terminal_id == wire)
         );
-        viewer.send(FrameKind::Ping { nonce: 99 }).await;
-        assert!(matches!(viewer.next().await, FrameKind::Pong { nonce: 99 }));
-        viewer.finish().await;
+        viewer.ping_and_finish(99).await;
     }
     producer.finish().await;
 }

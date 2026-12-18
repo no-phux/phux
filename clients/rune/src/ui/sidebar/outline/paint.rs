@@ -271,11 +271,10 @@ impl Painter<'_, '_> {
         };
         row.level = depth;
         let owner = row.key;
-        let grab = (row.id.local_id())
-            .zip(owner)
-            .map(|(id, key)| Grab::Resource(id, key));
+        let grab = row.grab();
         let carried = desk.carried(row.id);
-        self.slot(row::draw(&row, merged, t), grab, owner, carried)
+        let body = row::draw(&row, merged, t);
+        self.slot(body, grab, owner, carried)
     }
 
     /// `e` as one row of the list's growth stack: it folds open and shut
@@ -290,7 +289,7 @@ impl Painter<'_, '_> {
             .key(key.unwrap_or_default())
             .w_full()
             .pb(t.list.gap)
-            .radius(t.radius.sm)
+            .radius(t.radius.md)
             .fold_glide(motion::fold(t))
             // What changes along a row in place (a state's word for its
             // place, a folded session's dot) moves and fades in rather

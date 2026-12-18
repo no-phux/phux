@@ -204,7 +204,7 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let Some(focused) = self.shown_resource().cloned() else {
+        let Some(focused) = self.shown_layout_owner().cloned() else {
             return;
         };
         let Some((_, doc)) = self.divider_arrangement(&client) else {

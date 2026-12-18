@@ -1,4 +1,4 @@
-//! The tab strip, shown once a session has more than one tab, and the
+//! The tab strip, shown from the first tab in Classic tabs, and the
 //! rename dialog. Roomy tabs lead with the tile their sidebar row has.
 //!
 //! Tabs are phux's own (OWN), on tokens: phux keeps `tab-N`, `Grab::Tab`,
@@ -110,16 +110,17 @@ fn trailing(keys: &Keymap, index: usize, tab: &Tab, width: f32, t: &Tokens) -> O
     }
     // Pointer only: the strip's arrows select what they reach, and ⌘W
     // closes the tab from the keyboard.
+    let id = tab.id;
     let close = close_button(
         element_keys::tab_close(index),
         "Close tab",
         CloseAt::Tab,
         t,
-        move |d: &mut Desk| d.close_tab(index),
+        move |d: &mut Desk| d.close_tab_id(id),
     );
-    let close = tip(keys, close, "Close tab", Shortcut::CloseTab);
+    // The shortcut closes the active tab, not the one under the pointer.
     if active {
-        return Some(close);
+        return Some(tip(keys, close, "Close tab", Shortcut::CloseTab));
     }
     let hint = chord(keys, index).map(|hint| {
         until_pointer(
@@ -187,7 +188,7 @@ pub(in crate::ui) fn navigation_label(
 fn handled(base: El, index: usize, grab: Grab) -> El {
     base.on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
         let tab = d.shown_tab();
-        d.click_tab(index);
+        d.click_tab(index, tx.press_point().is_some());
         d.land_tab_change(tab, tx);
         return_to_terminal_on_click(tx);
     })
@@ -217,7 +218,7 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
 /// A tab's actions for assistive technology: rename, a place left or
 /// right among `count` tabs (the drag's move), and close unless it is
 /// locked. The phone's tab pills offer the same.
-pub(super) fn actions(base: El, index: usize, count: usize, locked: bool) -> El {
+pub(super) fn actions(base: El, index: usize, count: usize, tab: &Tab) -> El {
     let base = base.a11y_action("rename", "Rename tab", move |d: &mut Desk, _| {
         d.select_tab(index);
         d.rename_tab(index);
@@ -236,11 +237,12 @@ pub(super) fn actions(base: El, index: usize, count: usize, locked: bool) -> El 
     } else {
         base
     };
-    if locked {
+    if tab.locked {
         return base;
     }
+    let id = tab.id;
     base.a11y_action("close", "Close tab", move |d: &mut Desk, _| {
-        d.close_tab(index);
+        d.close_tab_id(id);
     })
 }
 
@@ -322,7 +324,7 @@ fn tab(
     // A tab is one control to a screen reader, so the close and rename
     // its pointer reaches inside it are its actions.
     let count = desk.connection.tabs.list.len();
-    let base = actions(base, index, count, tab.locked);
+    let base = actions(base, index, count, tab);
     let base = super::rows::inset_ring(handled(base, index, grab), t);
     let n = u8::try_from(index).ok().filter(|i| *i < 9);
     let base = match n {
@@ -386,13 +388,19 @@ fn divider(before: &[u8; 16], shown: bool, t: &Tokens) -> El {
 pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let tabs = &desk.connection.tabs.list;
-    if tabs.len() < 2 {
+    if !desk.has_tab_strip() {
         return None;
     }
     let room = desk.connection.tabs.room;
     let resources = desk.addressable();
     let all = resources.iter().map(|r| (&r.id, r)).collect();
-    let width = FIT.share(room, tabs.len());
+    let finder = finder::button(desk, t, room, tabs.len());
+    let budget = if finder.is_some() {
+        room - FIT.after
+    } else {
+        room
+    };
+    let width = FIT.share(budget, tabs.len());
     // A tab held follows the pointer along the strip and the ones it
     // passes step aside, as the sidebar's rows do (`desk::Lift`).
     let lift = desk.lift(FIT.between);
@@ -408,6 +416,14 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
         .min_w(0.0)
         .items_center()
         .scroll_x()
+        .scroll_x_wheel(true)
+        // At full tilt pass four compact labels a second, slow enough to
+        // release on one rather than racing a whole page past the pointer.
+        .scroll_drag_auto_scroll(
+            rune::DragAutoScroll::default()
+                .max_speed(FIT.narrowest * 4.0)
+                .on_pointer_drag(true),
+        )
         .scroll_edge_fade(t.space.s4)
         .scroll_margin(t.space.s4)
         .on_layout_tx(|d: &mut Desk, rect, tx| {
@@ -424,7 +440,6 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
         let slot = tab(desk, item, index, width, t, &all);
         line = line.child(motion::stance(slot, stance, true, ground, t));
     }
-    let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
     Some(
         row()
             .shrink()
@@ -432,15 +447,18 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
             .gap(t.space.s1)
             .items_center()
             .child(line)
-            .child(tip(
-                &desk.features.keys,
-                add,
-                "New tab",
-                Shortcut::NewTerminal,
-            )),
+            .child(new_tab_button(desk, t))
+            .children(finder),
     )
 }
 
+pub(super) fn new_tab_button(desk: &Desk, t: &Tokens) -> El {
+    let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
+    tip(&desk.features.keys, add, "New tab", Shortcut::NewTerminal)
+}
+
+mod finder;
+pub(crate) use finder::tab_hits;
 mod rename;
 pub(super) use rename::rename_sheet;
 

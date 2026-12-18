@@ -119,7 +119,7 @@ fn phone_form_close_preserves_acp_draft_and_both_terminal_keyboard_preferences()
             edit(&mut rt, view);
             reveal(&mut rt, "inbox-close");
             whole(&rt, "inbox-close", true);
-            press(&mut rt, "inbox-close", TouchPhase::Ended);
+            press_visible(&mut rt, "inbox-close", TouchPhase::Ended);
             assert!(!rt.state.inbox.open);
             assert_eq!(draft(&rt.state).text("note"), NOTE);
             assert_eq!(draft(&rt.state).choices["mode"], ["\"safe\""]);

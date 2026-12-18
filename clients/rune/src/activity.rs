@@ -21,6 +21,15 @@ const LONG_COMMAND: Duration = Duration::from_secs(5);
 
 mod seen;
 
+/// Shared by question timestamps and their captions.
+pub(crate) fn question_now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = crate::test_support::QUESTION_TIME.get() {
+        return now;
+    }
+    Instant::now()
+}
+
 #[derive(Debug, Clone, Default)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -266,7 +275,7 @@ impl Activity {
                 ..
             } => {
                 let waited = Duration::from_secs(waiting_seconds.unwrap_or(0));
-                let now = Instant::now();
+                let now = question_now();
                 self.asking(Ask {
                     id: question_id.clone(),
                     text: text.clone(),

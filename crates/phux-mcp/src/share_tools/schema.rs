@@ -83,8 +83,7 @@ pub(super) fn write_schema() -> Value {
         "Write UTF-8 text into a share file. Requires base_rev or if_absent true, not both. \
          if_absent true creates the file and refuses when the name exists. \
          base_rev compares against the file's current revision: a mismatch returns \
-         stale_revision and current_rev. A match returns not_yet_available (S05) and \
-         does not write — compare-and-swap is not on this server yet. \
+         stale_revision and current_rev without changing the file. \
          While [share] enabled is false, returns share disabled.",
         json!({
             "name": name_schema(),
@@ -108,8 +107,7 @@ pub(super) fn edit_schema() -> Value {
         "phux_share_edit",
         "Replace old with new in one share file at base_rev. A base_rev that is not \
          the file's current revision returns stale_revision and current_rev. \
-         Applying the edit waits on S05: a matching base_rev returns not_yet_available \
-         and does not write. While [share] enabled is false, returns share disabled.",
+         old must occur exactly once. While [share] enabled is false, returns share disabled.",
         json!({
             "name": name_schema(),
             "path": path_schema(),

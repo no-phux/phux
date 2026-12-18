@@ -378,33 +378,37 @@ mod tests {
     }
 
     #[test]
-    fn log_paths_honor_xdg_state_home_and_scope_the_client_by_pid() {
-        let leaf = phux_config::instance::state_dir()
-            .file_name()
-            .expect("the state dir always has a final component")
-            .to_string_lossy()
-            .into_owned();
-        let custom = {
-            let _home = crate::test_support::hold_state_home("/custom/state".as_ref());
-            server_log_path()
-        };
-        assert_eq!(
-            custom,
-            PathBuf::from(format!("/custom/state/{leaf}/server.log"))
-        );
-        // Empty behaves as unset.
-        let fallback = {
-            let _home = crate::test_support::hold_state_home("".as_ref());
-            server_log_path()
-        };
-        assert!(
-            fallback.ends_with(format!(".local/state/{leaf}/server.log")),
-            "{fallback:?}"
-        );
+    fn log_paths_honor_xdg_state_home_and_scope_the_client_by_pid() -> std::io::Result<()> {
+        crate::test_support::with_private_state(
+            log_paths_honor_xdg_state_home_and_scope_the_client_by_pid,
+            check_log_paths,
+        )
+    }
 
+    fn check_log_paths() {
+        let home = PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap());
+        let dir = state_dir();
+        assert_eq!(
+            server_log_path(),
+            home.join(dir.file_name().unwrap()).join("server.log")
+        );
         let client = default_client_log_path();
         let name = format!("client-{}.log", std::process::id());
         assert_eq!(client, state_dir().join(name));
+    }
+
+    #[test]
+    fn empty_state_home_uses_the_default_log_directory() -> std::io::Result<()> {
+        crate::test_support::with_state_home(
+            empty_state_home_uses_the_default_log_directory,
+            "".as_ref(),
+            || {
+                let dir = state_dir();
+                let expected = PathBuf::from(".local/state").join(dir.file_name().unwrap());
+                assert!(server_log_path().ends_with(expected.join("server.log")));
+                Ok(())
+            },
+        )
     }
 
     /// The synchronous crash record lands without a guard, at 0o600, and

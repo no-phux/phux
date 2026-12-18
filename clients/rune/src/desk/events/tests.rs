@@ -5,6 +5,33 @@ use rune::Tx;
 
 use crate::desk::NoticeKind;
 
+#[test]
+fn covered_pane_keeps_a_bell_across_layout_and_window_focus_changes() {
+    use crate::activity::Mark;
+    let replica = crate::test_support::terminal::Replica::new(80, 24, 1);
+    let mut desk = replica.window();
+    replica.show(&mut desk);
+    let id = &replica.terminal;
+    desk.focused = true;
+    desk.settings_open = true;
+    desk.apply(
+        &replica.client,
+        Event::Bell {
+            terminal_id: id.clone(),
+        },
+        &mut Tx::default(),
+    );
+    assert_eq!(desk.activities.mark(id), Mark::Bell);
+    desk.refresh_layout(&replica.client);
+    desk.focus_changed(false);
+    desk.focus_changed(true);
+    desk.report_in_view(&replica.client);
+    assert_eq!(desk.activities.mark(id), Mark::Bell);
+    desk.settings_open = false;
+    desk.report_in_view(&replica.client);
+    assert_eq!(desk.activities.mark(id), Mark::None);
+}
+
 /// A reconnect replays the shown pane's stream itself. When the server
 /// refuses that replay, the window must say so rather than keep showing
 /// the last frame as if it were live; a pane still waiting asks again.

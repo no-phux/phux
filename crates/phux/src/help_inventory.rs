@@ -51,7 +51,7 @@ fn root_long_help() -> String {
     crate::render_help_page(Cli::command(), true, usage::help::Style::PLAIN).unwrap_or_default()
 }
 
-/// The groups the root inventory is laid out in, in page order. Every
+/// The groups the `phux help all` inventory is laid out in, in page order. Every
 /// visible verb declares exactly one of them; the renderer prints the
 /// groups in this order because the verbs' `extra.display_order` values are
 /// numbered by group.
@@ -65,9 +65,9 @@ const GROUPS: &[&str] = &[
     "Scripting",
 ];
 
-/// The most verbs the root page may list. The rest are on the extended
-/// surface: `phux help all` lists them, and each keeps its page.
-const ROOT_PAGE_MAX: usize = 47;
+/// The most commands the `phux --help` start page may list; `phux help all`
+/// lists the rest.
+const ROOT_PAGE_MAX: usize = 12;
 
 #[test]
 fn only_internal_commands_are_hidden_from_the_inventory() {
@@ -111,12 +111,6 @@ fn every_visible_verb_declares_one_of_the_root_groups() {
             "`phux {}` declares no display_order; the groups would interleave",
             sub.cmd.name
         );
-        assert!(
-            sub.extra.surface.is_none() || crate::help::is_extended(sub),
-            "`phux {}` declares an unknown surface {:?}",
-            sub.cmd.name,
-            sub.extra.surface
-        );
     }
 }
 
@@ -149,14 +143,13 @@ fn listed_verbs(page: &str) -> (Vec<String>, Vec<String>) {
     (listed, headings_seen)
 }
 
-/// The visible root verbs, sorted, optionally without the extended ones.
-fn visible_verbs(include_extended: bool) -> Vec<String> {
+/// The visible root verbs, sorted.
+fn visible_verbs() -> Vec<String> {
     let mut verbs: Vec<_> = Cli::spec()
         .root
         .subcommands
         .iter()
         .filter(|sub| sub.cmd.name != "help" && !sub.hide)
-        .filter(|sub| include_extended || !crate::help::is_extended(sub))
         .map(|sub| sub.cmd.name.to_owned())
         .collect();
     verbs.sort();
@@ -174,7 +167,7 @@ fn help_all_has_one_complete_grouped_inventory() {
     listed.sort();
     assert_eq!(
         listed,
-        visible_verbs(true),
+        visible_verbs(),
         "`phux help all` is incomplete or duplicated"
     );
     assert!(
@@ -183,39 +176,49 @@ fn help_all_has_one_complete_grouped_inventory() {
     );
 }
 
+/// `phux --help` and `phux help` lead with the `phux -h` start page and
+/// end by pointing at the full inventory.
 #[test]
-fn root_page_lists_the_core_verbs_and_points_at_the_rest() {
+fn root_page_is_the_start_page_and_points_at_the_rest() {
     let long = root_long_help();
-    let (mut listed, headings_seen) = listed_verbs(&long);
+    let short = crate::help::SHORT_HELP;
+    let start_here = short.rsplit_once("\n\n").map_or(short, |(start, _)| start);
     assert!(
-        listed.iter().any(|verb| verb == "lua"),
-        "the root page must advertise `phux lua`"
+        long.starts_with(start_here),
+        "--help drifted from -h:\n{long}"
     );
-    assert_eq!(
-        headings_seen, GROUPS,
-        "root groups are missing, duplicated, or out of order"
-    );
-    listed.sort();
-    assert_eq!(
-        listed,
-        visible_verbs(false),
-        "the root page must list exactly the verbs off the extended surface"
-    );
+    let listed = start_here
+        .split_once("Start here:\n")
+        .map_or("", |(_, list)| list);
+    let listed = listed.lines().filter(|line| line.starts_with("  ")).count();
     assert!(
-        listed.len() <= ROOT_PAGE_MAX,
-        "the root page lists {} verbs (max {ROOT_PAGE_MAX}); move the long tail \
-         to `surface = \"extended\"`",
-        listed.len()
+        (1..=ROOT_PAGE_MAX).contains(&listed),
+        "the start page lists {listed} commands (max {ROOT_PAGE_MAX})"
     );
+    for verb in start_here.lines().filter_map(|line| {
+        let (command, _) = line.strip_prefix("  phux ")?.split_once("  ")?;
+        command
+            .split_whitespace()
+            .next()
+            .filter(|word| !word.starts_with('-'))
+    }) {
+        assert!(
+            crate::help::is_top_level_verb(verb),
+            "the start page names `phux {verb}`, which is not a command"
+        );
+    }
     assert!(
-        visible_verbs(true).len() > listed.len(),
-        "nothing is on the extended surface any more; drop `phux help all`?"
+        !long.contains("Sessions:"),
+        "the grouped list belongs to `phux help all`"
     );
+    for page in [long.as_str(), short] {
+        assert!(page.contains("phux help all"), "lost the pointer:\n{page}");
+    }
 }
 
 #[test]
 fn maintenance_help_distinguishes_release_install_from_server_handoff() {
-    let root_help = root_long_help();
+    let root_help = crate::help::render_inventory(usage::help::Style::PLAIN);
     for (verb, summary) in [
         ("update", "Download and install a phux release"),
         (
@@ -229,7 +232,7 @@ fn maintenance_help_distinguishes_release_install_from_server_handoff() {
                     .split_once(' ')
                     .is_some_and(|(name, about)| name == verb && about.trim_start() == summary)
             }),
-            "root help is missing the summary for {verb}"
+            "`phux help all` is missing the summary for {verb}"
         );
         let command = Cli::command()
             .subcommands
@@ -421,6 +424,7 @@ fn help_topics_render_their_sources() {
 
     let env = crate::help_topic("environment").expect("environment topic");
     assert_eq!(env, crate::environment::environment_section());
+    assert!(env.contains("PHUX_PROFILE"), "missing profile selector");
     assert_eq!(crate::help_topic("env"), Some(env));
 
     let targets = crate::help_topic("targets").expect("targets topic");

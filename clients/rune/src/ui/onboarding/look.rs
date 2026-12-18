@@ -94,11 +94,17 @@ fn choice(
         )
 }
 
-/// A little window: a sidebar strip (when shown) and its traffic lights.
+/// A little window: a sidebar strip (when shown) and, on a Mac, its
+/// traffic lights; elsewhere their row stays, empty, so the bars line up.
 fn window(ground: Color, ink: Color, sidebar: bool) -> El {
-    let dots = row()
-        .gap(3.0)
-        .children(art::lights().map(|c| el().size(art::LIGHTS, art::LIGHTS).radius(2.5).fill(c)));
+    let dots = row().h(art::LIGHTS).gap(3.0);
+    let dots = if cfg!(target_os = "macos") {
+        dots.key("preview-lights").children(
+            art::lights().map(|c| el().size(art::LIGHTS, art::LIGHTS).radius(2.5).fill(c)),
+        )
+    } else {
+        dots
+    };
     row()
         .size(art::WINDOW.0, art::WINDOW.1)
         .radius(art::WINDOW_RADIUS)
@@ -140,7 +146,7 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
                         .gap(s.s6)
                         .flex_wrap()
                         .child(group("Colour scheme", schemes(scheme, t), t))
-                        .child(group("Sidebar", sidebars(desk.sidebar_open, t), t)),
+                        .child(group("Sidebar", sidebars(desk.sidebar_preferred(), t), t)),
                 )
                 .children(
                     cfg!(target_os = "macos")

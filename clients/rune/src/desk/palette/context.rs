@@ -165,6 +165,21 @@ impl Desk {
         self.pointer.menu = Some(at);
     }
 
+    /// A sidebar row's right-click menu, without selecting it: its tab's
+    /// where the tab is the shown session's, else its session's.
+    pub fn open_row_menu(
+        &mut self,
+        tab: Option<[u8; 16]>,
+        key: SessionKey,
+        at: rune::PointerPress,
+    ) {
+        let tabs = &self.connection.tabs.list;
+        match tab.and_then(|id| tabs.iter().position(|t| t.id == id)) {
+            Some(index) => self.open_tab_menu(index, at),
+            None => self.open_session_menu(key, at),
+        }
+    }
+
     /// The right-click menu of a sidebar session, without selecting it.
     pub const fn open_session_menu(&mut self, key: SessionKey, at: rune::PointerPress) {
         self.pointer.menu_for = MenuFor::Session(key);

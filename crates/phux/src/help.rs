@@ -5,12 +5,11 @@ use std::process::ExitCode;
 
 use crate::{Cli, environment, exit_codes, output};
 
-/// The footer appended to the root long page by [`render_help_page`] (not
-/// `after_help`, which would reflow its two columns). Its topics are answered
-/// by [`help_topic`].
+/// The footer of `phux --help` and `phux help all` (not `after_help`, which
+/// would reflow its two columns). Its topics are answered by [`help_topic`].
 const ROOT_LEARN_MORE: &str = "\
 Learn more:
-  phux help all            Every command, including the ones not listed here
+  phux help all            Every command by group, and the global options
   phux <command> --help    Flags and examples for one command
   phux help targets        How TARGET names sessions, tabs, panes, agents
   phux help json           What --json prints, for scripts
@@ -18,11 +17,6 @@ Learn more:
   phux help environment    Environment variables phux reads
   phux help exit-codes     Exit statuses, for scripts
 ";
-
-/// The `surface` a root verb declares to leave the root page: it is listed
-/// by `phux help all` and keeps its own page, completions, and reference
-/// section. The root page shows the verbs most sessions need.
-pub(crate) const EXTENDED_SURFACE: &str = "extended";
 
 /// The `phux help targets` topic: the selector grammar every TARGET-taking
 /// verb shares. The sigils are the ones `selector::Selector` parses; the
@@ -94,8 +88,9 @@ REMOTE
     phux host add me@mini
 ";
 
-/// Deliberately small `phux -h` start-here view. `phux --help` owns the full
-/// inventory; keeping the two surfaces distinct makes the first one useful.
+/// Deliberately small `phux -h` start-here view. `phux --help` is the same
+/// list with the Learn more footer in place of the last paragraph, and
+/// `phux help all` owns the full grouped inventory.
 pub(crate) const SHORT_HELP: &str = "A terminal multiplexer whose server you can drive from code.\n\n\
 Usage: phux [OPTIONS] [COMMAND]\n\n\
 Start here:\n  \
@@ -109,7 +104,7 @@ Start here:\n  \
   phux agent list          See agents and their current state\n  \
   phux api list            Discover the connected server's public operations\n  \
   phux --skill             Teach an agent how to drive phux\n\n\
-Run `phux --help` for the main commands, `phux help all` for every command,\n\
+Run `phux help all` for every command, `phux --help` for more help,\n\
 or `phux <command> --help` for details.\n";
 
 pub(crate) fn short_help_requested_in<I, S>(args: I) -> bool
@@ -279,16 +274,19 @@ pub(crate) fn help_style() -> usage::help::Style {
 
 /// Render one command's help page. Every help surface (`--help`, `phux
 /// help`, the generated reference) goes through here so they agree; the
-/// root page lists only the verbs not on the [`EXTENDED_SURFACE`], and its
-/// long form gains [`ROOT_LEARN_MORE`], appended rather than declared as
-/// `after_help` because the renderer would reflow its columns.
+/// root page is the [`SHORT_HELP`] start page, whose long form swaps its
+/// closing paragraph for [`ROOT_LEARN_MORE`].
 pub(crate) fn render_help_page(
     cmd: &usage::Command<'_>,
     long: bool,
     style: usage::help::Style,
 ) -> Option<String> {
     if std::ptr::eq(cmd, Cli::spec().root.cmd) {
-        return render_root_page(root_page_spec(), long, style);
+        if !long {
+            return Some(SHORT_HELP.to_owned());
+        }
+        let (start_here, _) = SHORT_HELP.rsplit_once("\n\n")?;
+        return Some(format!("{start_here}\n\n{}", learn_more(style)));
     }
     Some(bare_required_flags(&usage::help::render_styled(
         Cli::spec(),
@@ -299,77 +297,25 @@ pub(crate) fn render_help_page(
 }
 
 /// The full grouped inventory `phux help all` prints: the root page with
-/// every visible verb, extended ones included.
+/// every visible verb and the global options, then the Learn more footer.
 pub(crate) fn render_inventory(style: usage::help::Style) -> String {
-    render_root_page(Cli::spec(), true, style).unwrap_or_default()
+    let page = usage::help::render_styled(Cli::spec(), Cli::spec().root.cmd, true, style)
+        .unwrap_or_default();
+    format!("{}\n{}", bare_required_flags(&page), learn_more(style))
 }
 
-/// Render the root page from `spec`, with the Learn more footer on the
-/// long page.
-fn render_root_page(
-    spec: &usage::spec::Spec<'_>,
-    long: bool,
-    style: usage::help::Style,
-) -> Option<String> {
-    let mut page = bare_required_flags(&usage::help::render_styled(
-        spec,
-        Cli::spec().root.cmd,
-        long,
-        style,
-    )?);
-    if !long {
-        return Some(page);
-    }
-    page.push('\n');
+/// [`ROOT_LEARN_MORE`], its heading bold when `style` is coloured.
+fn learn_more(style: usage::help::Style) -> String {
     // Colour is decided by the style, not the palette: a palette on a
     // plain style still renders plain.
     if style.palette(usage::help::Palette::DEFAULT) == usage::help::Style::PLAIN {
-        page.push_str(ROOT_LEARN_MORE);
-    } else {
-        // The same weight the palette gives every other heading.
-        let (heading, rest) = ROOT_LEARN_MORE
-            .split_once('\n')
-            .unwrap_or((ROOT_LEARN_MORE, ""));
-        page.push_str("\x1b[1m");
-        page.push_str(heading);
-        page.push_str("\x1b[0m\n");
-        page.push_str(rest);
+        return ROOT_LEARN_MORE.to_owned();
     }
-    Some(page)
-}
-
-/// Whether a root verb is listed only by `phux help all`.
-pub(crate) fn is_extended(sub: &usage::spec::CommandMeta<'_>) -> bool {
-    sub.extra.surface == Some(EXTENDED_SURFACE)
-}
-
-/// The spec the root page renders from: [`Cli::spec`] with every
-/// [`EXTENDED_SURFACE`] verb hidden from the root's command list. Only the
-/// root page reads it, so the verbs keep their pages, completions, and
-/// parse table; the renderer finds a command by address, which the copies
-/// keep.
-fn root_page_spec() -> &'static usage::spec::Spec<'static> {
-    static SPEC: std::sync::OnceLock<usage::spec::Spec<'static>> = std::sync::OnceLock::new();
-    SPEC.get_or_init(|| {
-        let full = Cli::spec();
-        let subcommands: Vec<&'static usage::spec::CommandMeta<'static>> = full
-            .root
-            .subcommands
-            .iter()
-            .map(|&sub| {
-                if is_extended(sub) {
-                    &*Box::leak(Box::new(usage::spec::CommandMeta { hide: true, ..*sub }))
-                } else {
-                    sub
-                }
-            })
-            .collect();
-        let root = Box::leak(Box::new(usage::spec::CommandMeta {
-            subcommands: Box::leak(subcommands.into_boxed_slice()),
-            ..*full.root
-        }));
-        usage::spec::Spec { root, ..*full }
-    })
+    // The same weight the palette gives every other heading.
+    let (heading, rest) = ROOT_LEARN_MORE
+        .split_once('\n')
+        .unwrap_or((ROOT_LEARN_MORE, ""));
+    format!("\x1b[1m{heading}\x1b[0m\n{rest}")
 }
 
 /// Rewrite the `Usage:` block of rendered help or a parse failure so a

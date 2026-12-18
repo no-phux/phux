@@ -158,9 +158,7 @@ fn native_resources_visual_review_frames() {
     rt.frame(1.0);
     rt.frame(1.0);
     assert!(
-        rt.instances
-            .iter()
-            .any(|i| i.params[1] == rune::render::KIND_IMAGE),
+        image_draws(&rt).next().is_some(),
         "native image draw reaches Rune painter"
     );
     let gpu = crate::test_support::gpu();

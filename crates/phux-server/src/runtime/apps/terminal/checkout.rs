@@ -11,12 +11,9 @@ use std::time::Duration;
 use phux_git::Area as GitArea;
 use phux_git::checkout::{self as git, Checkout, CheckoutError};
 use phux_protocol::checkout::{
-    CheckoutAnswer, CheckoutArea, CheckoutBranch, CheckoutBranches, CheckoutCheck,
-    CheckoutCheckState, CheckoutCommit, CheckoutCommitDetail, CheckoutCommitFile, CheckoutDiff,
-    CheckoutEntry, CheckoutEntryKind, CheckoutFile, CheckoutLog, CheckoutPrState,
-    CheckoutPullRequest, CheckoutRefusal, CheckoutRefusalCode, CheckoutRequest,
-    CheckoutReviewDecision, CheckoutStatus, CheckoutTree, CheckoutTreeEntry,
-    MAX_CHECKOUT_ANSWER_BYTES, encoded_answer_len,
+    CheckoutAnswer, CheckoutArea, CheckoutBranch, CheckoutBranches, CheckoutDiff, CheckoutEntry,
+    CheckoutEntryKind, CheckoutFile, CheckoutRefusal, CheckoutRefusalCode, CheckoutRequest,
+    CheckoutStatus, CheckoutTree, CheckoutTreeEntry, MAX_CHECKOUT_ANSWER_BYTES, encoded_answer_len,
 };
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
@@ -134,7 +131,7 @@ fn dispatch(
             })
         }
         CheckoutRequest::Log { skip, limit, path } => {
-            CheckoutAnswer::Log(log(checkout.log(skip, limit, path.as_deref())?))
+            CheckoutAnswer::Log(checkout.log(skip, limit, path.as_deref())?)
         }
         CheckoutRequest::Branches => CheckoutAnswer::Branches(branches(checkout.branches()?)),
         CheckoutRequest::Tree { dir } => {
@@ -151,9 +148,7 @@ fn dispatch(
                 text: file.text,
             })
         }
-        CheckoutRequest::PullRequest => {
-            CheckoutAnswer::PullRequest(pull_request(checkout.pull_request()?))
-        }
+        CheckoutRequest::PullRequest => CheckoutAnswer::PullRequest(checkout.pull_request()?),
         CheckoutRequest::Stage { paths } => {
             checkout.stage(&paths)?;
             refreshed(checkout)
@@ -162,7 +157,7 @@ fn dispatch(
             checkout.unstage(&paths)?;
             refreshed(checkout)
         }
-        CheckoutRequest::Show { sha } => CheckoutAnswer::Commit(detail(checkout.show(&sha)?)),
+        CheckoutRequest::Show { sha } => CheckoutAnswer::Commit(checkout.show(&sha)?),
     })
 }
 
@@ -228,45 +223,6 @@ const fn wire_area(area: GitArea) -> CheckoutArea {
     }
 }
 
-fn log(page: git::LogPage) -> CheckoutLog {
-    CheckoutLog {
-        commits: page.commits.into_iter().map(commit).collect(),
-        has_more: page.has_more,
-    }
-}
-
-fn commit(commit: git::Commit) -> CheckoutCommit {
-    CheckoutCommit {
-        sha: commit.sha,
-        short_sha: commit.short_sha,
-        subject: commit.subject,
-        author_name: commit.author_name,
-        author_email: commit.author_email,
-        time: commit.time,
-        refs: commit.refs,
-    }
-}
-
-fn detail(detail: git::CommitDetail) -> CheckoutCommitDetail {
-    CheckoutCommitDetail {
-        commit: commit(detail.commit),
-        message: detail.message,
-        files: detail
-            .files
-            .into_iter()
-            .map(|file| CheckoutCommitFile {
-                path: file.path,
-                from: file.from,
-                added: file.added,
-                deleted: file.deleted,
-                binary: file.binary,
-            })
-            .collect(),
-        diff: detail.diff,
-        truncated: detail.truncated,
-    }
-}
-
 fn branches(list: git::BranchList) -> CheckoutBranches {
     CheckoutBranches {
         current: list.current,
@@ -309,51 +265,6 @@ fn tree(dir: String, listing: git::Listing) -> CheckoutTree {
             .collect(),
         truncated: listing.truncated,
         total: count(listing.total),
-    }
-}
-
-fn pull_request(pr: git::PullRequest) -> CheckoutPullRequest {
-    CheckoutPullRequest {
-        number: pr.number,
-        title: pr.title,
-        state: match pr.state {
-            git::PrState::Open => CheckoutPrState::Open,
-            git::PrState::Closed => CheckoutPrState::Closed,
-            git::PrState::Merged => CheckoutPrState::Merged,
-            git::PrState::Unknown => CheckoutPrState::Unknown,
-        },
-        url: pr.url,
-        head_ref: pr.head_ref,
-        base_ref: pr.base_ref,
-        is_draft: pr.is_draft,
-        review_decision: pr.review_decision.map(|decision| match decision {
-            git::ReviewDecision::Approved => CheckoutReviewDecision::Approved,
-            git::ReviewDecision::ChangesRequested => CheckoutReviewDecision::ChangesRequested,
-            git::ReviewDecision::ReviewRequired => CheckoutReviewDecision::ReviewRequired,
-            git::ReviewDecision::Unknown => CheckoutReviewDecision::Unknown,
-        }),
-        checks: pr
-            .checks
-            .into_iter()
-            .map(|check| CheckoutCheck {
-                name: check.name,
-                workflow: check.workflow,
-                state: check_state(check.state),
-                url: check.url,
-            })
-            .collect(),
-    }
-}
-
-const fn check_state(state: git::CheckState) -> CheckoutCheckState {
-    match state {
-        git::CheckState::Pending => CheckoutCheckState::Pending,
-        git::CheckState::Success => CheckoutCheckState::Success,
-        git::CheckState::Failure => CheckoutCheckState::Failure,
-        git::CheckState::Neutral => CheckoutCheckState::Neutral,
-        git::CheckState::Skipped => CheckoutCheckState::Skipped,
-        git::CheckState::Cancelled => CheckoutCheckState::Cancelled,
-        git::CheckState::Unknown => CheckoutCheckState::Unknown,
     }
 }
 

@@ -36,7 +36,7 @@
 // caller and head. dev/worktree-prune and clients/rune/upstream/tick.sh read
 // or remove it by that name and format.
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { output } from "./shell.ts";
 
 /** A refusal: the message lines for stderr, and exit 3. */
@@ -65,14 +65,10 @@ export function ownerId(env: Env = process.env): string | undefined {
   return undefined;
 }
 
-function gitDir(dir: string): string | undefined {
-  return output(["git", "-C", dir, "rev-parse", "--absolute-git-dir"]) || undefined;
-}
-
 /** The lease file of the worktree holding `dir`, or undefined outside git. */
 export function leasePath(dir: string): string | undefined {
-  const git = gitDir(dir);
-  return git === undefined ? undefined : `${git}/${LEASE_NAME}`;
+  const git = output(["git", "-C", dir, "rev-parse", "--absolute-git-dir"]);
+  return git ? `${git}/${LEASE_NAME}` : undefined;
 }
 
 /** The first `key=` value in a lease file, or "". */
@@ -106,10 +102,8 @@ function realpath(path: string): string {
 }
 
 /** Refuse (exit 3) the primary checkout and the `main` branch. */
-function placement(dir: string, caller: string, env: Env): number {
+function placement(dir: string, git: string, caller: string, env: Env): number {
   if (env["PHUX_PRIMARY_CHECKOUT"] === "1") return 0;
-  const git = gitDir(dir);
-  if (git === undefined) return 0;
   const common = realpath(
     resolve(
       dir,
@@ -127,36 +121,36 @@ function placement(dir: string, caller: string, env: Env): number {
   return REFUSED;
 }
 
+function leaseAge(lease: string, at: number): number {
+  const claimedAt = leaseField(lease, "claimed_at");
+  return at - (/^\d+$/.test(claimedAt) ? Number(claimedAt) : 0);
+}
+
 /** Lease the worktree holding `dir` to the running session, or refuse (exit 3). */
 export function claim(dir: string, caller: string, env: Env = process.env): number {
   if (env["GITHUB_ACTIONS"]) return 0;
   const owner = ownerId(env);
   if (owner === undefined) return 0;
-  const refused = placement(dir, caller, env);
-  if (refused !== 0) return refused;
   const lease = leasePath(dir);
   if (lease === undefined) return 0;
+  const refused = placement(dir, dirname(lease), caller, env);
+  if (refused !== 0) return refused;
   const at = now();
-  const ttl = Number(env["PHUX_WORKTREE_LEASE_SECONDS"] || DEFAULT_LEASE_SECONDS);
-
-  if (existsSync(lease)) {
-    const heldOwner = leaseField(lease, "owner");
-    const claimedAt = leaseField(lease, "claimed_at");
-    const heldBy = leaseField(lease, "caller");
-    const age = at - (/^\d+$/.test(claimedAt) ? Number(claimedAt) : 0);
-    if (heldOwner !== "" && heldOwner !== owner) {
-      if (age < ttl && env["PHUX_WORKTREE_TAKEOVER"] !== "1") {
-        say(`${caller}: REFUSING: this worktree is leased to another agent session.`);
-        say(`  worktree:    ${output(["git", "-C", dir, "rev-parse", "--show-toplevel"])}`);
-        say(`  held by:     ${heldOwner} (via ${heldBy || "?"}, ${age}s ago)`);
-        say(`  you are:     ${owner}`);
-        say("  Work in your own worktree (git worktree add ...). For a deliberate");
-        say("  handoff, the holder runs just worktree-release, or rerun with");
-        say(`  PHUX_WORKTREE_TAKEOVER=1. Lease file: ${lease}`);
-        return REFUSED;
-      }
-      say(`${caller}: taking over the worktree lease from ${heldOwner} (${age}s old)`);
+  const heldOwner = leaseField(lease, "owner");
+  if (heldOwner && heldOwner !== owner) {
+    const age = leaseAge(lease, at);
+    const ttl = Number(env["PHUX_WORKTREE_LEASE_SECONDS"] || DEFAULT_LEASE_SECONDS);
+    if (age < ttl && env["PHUX_WORKTREE_TAKEOVER"] !== "1") {
+      say(`${caller}: REFUSING: this worktree is leased to another agent session.`);
+      say(`  worktree:    ${output(["git", "-C", dir, "rev-parse", "--show-toplevel"])}`);
+      say(`  held by:     ${heldOwner} (via ${leaseField(lease, "caller") || "?"}, ${age}s ago)`);
+      say(`  you are:     ${owner}`);
+      say("  Work in your own worktree (git worktree add ...). For a deliberate");
+      say("  handoff, the holder runs just worktree-release, or rerun with");
+      say(`  PHUX_WORKTREE_TAKEOVER=1. Lease file: ${lease}`);
+      return REFUSED;
     }
+    say(`${caller}: taking over the worktree lease from ${heldOwner} (${age}s old)`);
   }
 
   const temporary = `${lease}.tmp.${process.pid}`;

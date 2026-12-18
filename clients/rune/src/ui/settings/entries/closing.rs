@@ -17,9 +17,15 @@ fn limit_title(secs: u32) -> String {
 pub(super) const UNDO_CLOSE: Spec = Spec {
     category: Category::Terminal,
     title: "Undo Close time limit",
-    detail: |_| {
-        "How long Undo Close (⇧⌘T) can bring back a closed pane, tab or session with its \
-         program still running. Default 1 minute."
+    detail: |d| {
+        // A phone has no ⌘: its Undo is the pill a close shows.
+        if d.phone.is_some() {
+            "How long Undo can bring back a closed pane, tab or session with its program \
+             still running. Default 1 minute."
+        } else {
+            "How long Undo Close (⇧⌘T) can bring back a closed pane, tab or session with its \
+             program still running. Default 1 minute."
+        }
     },
     aliases: "reopen undo closed tab pane session grace",
     shown: always,

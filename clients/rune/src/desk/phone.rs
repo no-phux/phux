@@ -13,8 +13,10 @@ mod coast;
 pub(crate) mod composer;
 pub(crate) mod dictation;
 pub(crate) mod dismiss;
+mod ended;
 pub(crate) mod follow;
 pub(crate) mod haptics;
+pub(crate) mod lessons;
 pub(crate) mod navigation;
 mod overscroll;
 mod pad;
@@ -62,6 +64,8 @@ pub struct Phone {
     pub travel: [f32; 2],
     pub picker: bool,
     pub page: Option<navigation::Page>,
+    /// A page visit or search edit can change intent without changing panes.
+    pub(super) navigation_choice: u64,
     pub(crate) switcher: Option<switcher::Switcher>,
     /// Each session's last picture, kept while the switcher is closed.
     pub(crate) previews: previews::Previews,
@@ -110,10 +114,15 @@ pub struct Phone {
     pub symbols: bool,
     /// The arrow pad's drag, while a finger is on it.
     pad: Option<pad::Pad>,
+    /// The accessory bar's first-use lessons.
+    pub lessons: lessons::Lessons,
     /// Text size by pinch, and the canvas's live scale under it.
     pub pinch: pinch::Pinch,
     /// The system keyboard's edge, as the native host reports it.
     pub ride: ride::Ride,
+    /// The session whose pane last left the screen, and whether its end
+    /// parked the phone on Sessions ([`ended`]).
+    pub(crate) ended: ended::Ended,
 }
 
 impl Default for Phone {
@@ -126,6 +135,7 @@ impl Default for Phone {
             travel: [0.0; 2],
             picker: false,
             page: None,
+            navigation_choice: 0,
             switcher: None,
             previews: previews::Previews::default(),
             query: rune::TextEdit::new(""),
@@ -153,8 +163,10 @@ impl Default for Phone {
             keyboard: true,
             symbols: false,
             pad: None,
+            lessons: lessons::Lessons::default(),
             pinch: pinch::Pinch::default(),
             ride: ride::Ride::default(),
+            ended: ended::Ended::default(),
         }
     }
 }
@@ -387,6 +399,12 @@ impl Desk {
         self.phone_typing() && !(several && self.hardware_keys_only())
     }
 
+    /// Whether a split tab's pane chips step aside while typing. A
+    /// hardware keyboard takes no rows, so they stay, in every tab.
+    pub fn phone_panes_tucked(&self) -> bool {
+        self.phone_typing() && !self.hardware_keys_only()
+    }
+
     /// A hardware keyboard types with no on-screen keyboard up: at most
     /// iOS's short shortcuts strip sits at the bottom.
     pub(crate) fn hardware_keys_only(&self) -> bool {
@@ -440,8 +458,6 @@ impl Desk {
 
 #[cfg(test)]
 mod runtime;
-#[cfg(test)]
-pub(crate) use runtime::navigation::render::states::connection_states;
 
 #[cfg(test)]
 mod tests {

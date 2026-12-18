@@ -312,32 +312,33 @@ pub(in crate::features::plugins) fn window(dark: bool, size: (f32, f32)) -> Runt
     rt
 }
 
-fn shown_text(rt: &Runtime<Desk>, words: &str) -> bool {
-    crate::ui::shows(rt, words)
-}
-
 #[test]
 fn sections_and_widgets_draw_in_the_window() {
+    use crate::test_support::ui_cycle::in_frame;
     let mut rt = window(true, GALLERY);
-    let failing = crate::ui::element(&rt, "plugin-section-0-heading");
+    let frame = rt.elements();
+    let has_text = |words: &str| {
+        frame
+            .iter()
+            .filter_map(|e| e.text.as_deref())
+            .any(|t| t.contains(words))
+    };
+    let failing = in_frame(&frame, "plugin-section-0-heading");
     assert_eq!(failing.label.as_deref(), Some("Agent exits"));
-    assert!(
-        shown_text(&rt, "none"),
-        "a section no terminal resolves says so"
-    );
+    assert!(has_text("none"), "a section no terminal resolves says so");
     assert!(rt.find("plugin-section-0-row-0").is_none());
     // Five terminals resolve; three rows fit: two and `+3 more`.
     assert!(rt.find("plugin-section-1-row-0").is_some());
     assert!(rt.find("plugin-section-1-row-1").is_some());
     assert!(rt.find("plugin-section-1-row-2").is_none());
-    assert!(shown_text(&rt, "+3 more"));
-    let count = crate::ui::element(&rt, "plugin-section-1-count");
+    assert!(has_text("+3 more"));
+    let count = in_frame(&frame, "plugin-section-1-count");
     assert_eq!(
         count.text.as_deref(),
         Some("5"),
         "the untabbed terminal counts"
     );
-    let row = crate::ui::element(&rt, "plugin-section-1-row-0");
+    let row = in_frame(&frame, "plugin-section-1-row-0");
     assert!(row.focusable, "a resolved row is in reach of the keyboard");
     assert_eq!(
         row.label.as_deref(),

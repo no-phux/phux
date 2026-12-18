@@ -11,7 +11,7 @@ use tokio::net::UnixStream;
 
 use phux_server_testkit::{
     Spawn, SpawnedServer, WIRE_RECV_TIMEOUT, attach_by_name, command, recv_until,
-    recv_until_deadline, run_local, send_frame, spawn_resource,
+    recv_until_deadline, run_local, send_command, send_frame, spawn_resource,
 };
 
 use super::common::{attached, sh};
@@ -36,11 +36,7 @@ async fn closed_exactly_once(
     })
     .await
     .expect("RESOURCE_CLOSED never arrived");
-    let get_state = FrameKind::Command {
-        request_id: barrier,
-        command: phux_server_testkit::get_state(),
-    };
-    send_frame(stream, &get_state).await;
+    send_command(stream, barrier, phux_server_testkit::get_state()).await;
     let mut extra = 0;
     recv_until(stream, |_, frame| match frame {
         FrameKind::ResourceClosed { terminal_id, .. } if terminal_id == *victim => {
@@ -77,11 +73,7 @@ fn attach_terminal_only_consumer_receives_terminal_closed() {
             command(&mut watcher, 100, subscribe).await,
             CommandResult::Ok
         );
-        let kill = FrameKind::Command {
-            request_id: 2,
-            command: phux_server_testkit::kill(victim.clone()),
-        };
-        send_frame(&mut owner, &kill).await;
+        send_command(&mut owner, 2, phux_server_testkit::kill(victim.clone())).await;
 
         let watcher_status = closed_exactly_once(&mut watcher, &victim, 101).await;
         let owner_status = closed_exactly_once(&mut owner, &victim, 102).await;

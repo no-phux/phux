@@ -1,6 +1,7 @@
 //! What a session's rows are: its tabs, then the resources no tab holds.
 
 use phux_protocol::ids::{ResourceId, SessionKey};
+use std::collections::HashMap;
 
 use super::super::item::Item;
 use crate::addressable::Addressable;
@@ -26,7 +27,46 @@ pub(super) fn items<'a>(tabs: &'a [Tab], rows: &[&'a Addressable]) -> Vec<Item<'
             .filter(|r| !placed.contains(&r.id))
             .map(|r| Item::alone(r)),
     );
+    pair_views(&mut out, rows, &placed);
     out
+}
+
+/// Pair only unambiguous, visible siblings. Explicit placement wins.
+fn pair_views<'a>(
+    items: &mut Vec<Item<'a>>,
+    rows: &[&'a Addressable],
+    placed: &std::collections::HashSet<ResourceId>,
+) {
+    let mut choices = HashMap::new();
+    for child in rows {
+        let Some(parent) = child.agent.as_ref().and_then(|a| a.guardian.as_ref()) else {
+            continue;
+        };
+        choices
+            .entry(parent)
+            .and_modify(|v| *v = None)
+            .or_insert(Some(*child));
+    }
+    if choices.is_empty() {
+        return;
+    }
+    let mut paired = std::collections::HashSet::new();
+    for item in items.iter_mut() {
+        let [terminal] = item.members() else { continue };
+        let Some(&Some(child)) = choices.get(&terminal.id) else {
+            continue;
+        };
+        if terminal.kind.is_terminal()
+            && terminal.id.host().is_none()
+            && child.id.host().is_none()
+            && child.session_id == terminal.session_id
+            && !placed.contains(&child.id)
+        {
+            item.companion = Some(child);
+            paired.insert(&child.id);
+        }
+    }
+    items.retain(|item| !matches!(item.members(), [r] if paired.contains(&r.id)));
 }
 
 /// The row actually drawn for a resource, and its owning local session.

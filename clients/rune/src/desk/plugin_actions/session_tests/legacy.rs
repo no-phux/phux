@@ -58,7 +58,9 @@ fn native_legacy_rejected_command_and_disable_keep_actual_admitted_a() {
         std::fs::write(&config, format!("[[plugins]]\nmanifest='phux-plugin.toml'\nenabled={}\n[[plugins]]\nmanifest='missing.toml'\n", !disabled)).unwrap();
         let candidate = crate::features::plugins::catalog::Loaded::read(&config, 2).unwrap();
         assert!(candidate.snapshot.has_errors());
-        rt.update(|d, _| d.install_action_catalog(Ok(candidate)));
+        rt.update(|d, _| {
+            d.install_action_catalog(Ok(candidate));
+        });
         run(&mut rt);
         assert!(
             rt.state.plugins.actions.running.is_some(),
@@ -112,7 +114,9 @@ fn native_legacy_scope_retirement_cancels_owned_leader_and_descendant() {
                 .unwrap();
                 let loaded = crate::features::plugins::catalog::Loaded::read(&config, 2).unwrap();
                 assert!(!loaded.snapshot.has_errors());
-                rt.update(|d, _| d.install_action_catalog(Ok(loaded)));
+                rt.update(|d, _| {
+                    d.install_action_catalog(Ok(loaded));
+                });
             }
             _ => unreachable!(),
         }

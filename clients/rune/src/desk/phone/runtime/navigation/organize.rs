@@ -12,6 +12,12 @@ mod native;
 /// A finger held still past the long press, then lifted, on a row scrolled
 /// clear of the scroller's edges.
 pub(super) fn hold(rt: &mut Runtime<Desk>, key: &str, at: f64) {
+    hold_over(rt, key, at, 40);
+}
+
+fn hold_over(rt: &mut Runtime<Desk>, key: &str, at: f64, frames: u32) {
+    use crate::test_support::drive::{TICK, settle_frames};
+
     let row = crate::ui::element(rt, key).rect;
     let list = crate::ui::element(rt, "phone-session-list").rect;
     let (row_bottom, list_bottom) = (row[1] + row[3], list[1] + list[3]);
@@ -25,7 +31,7 @@ pub(super) fn hold(rt: &mut Runtime<Desk>, key: &str, at: f64) {
     }
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.touch(1, TouchPhase::Started, x, y, at);
-    run_frames(rt, 40);
+    settle_frames(rt, frames, 40.0 * TICK / f64::from(frames));
     rt.touch(1, TouchPhase::Ended, x, y, at + 0.7);
     settle_ticks(rt);
 }
@@ -51,12 +57,8 @@ fn keyed(rt: &mut Runtime<Desk>) {
 }
 
 fn menu(rt: &Runtime<Desk>) -> Option<Held> {
-    rt.state
-        .phone
-        .as_ref()?
-        .menu
-        .as_ref()
-        .map(|m| m.held.clone())
+    let phone = rt.state.phone.as_ref()?;
+    phone.menu.as_ref().map(|m| m.held.clone())
 }
 
 #[test]
@@ -68,15 +70,10 @@ fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
     assert!(band[1] < first[1], "needs you leads: {band:?} {first:?}");
     // Claude is blocked in phux; OpenCode finished unseen in api. Both ask,
     // from two sessions, and their own cards still list them.
-    let waiting = crate::ui::element(&rt, "phone-needs-you-heading")
-        .label
-        .unwrap_or_default();
-    assert_eq!(waiting, "Needs you, 2");
+    let waiting = crate::ui::element(&rt, "phone-needs-you-heading");
+    assert_eq!(waiting.label.as_deref(), Some("Needs you, 2"));
     // A heading the rotor finds, with the Inbox its own button.
-    assert_eq!(
-        crate::ui::element(&rt, "phone-needs-you-heading").role,
-        "heading"
-    );
+    assert_eq!(waiting.role, "heading");
     let open = crate::ui::element(&rt, "phone-needs-you-heading-open");
     assert_eq!(open.label.as_deref(), Some("Open Inbox"));
     assert!(open.rect[2] >= 44.0 && open.rect[3] >= 44.0, "{open:?}");
@@ -167,10 +164,7 @@ fn a_hold_on_a_pane_opens_its_menu_with_a_tick_and_never_types() {
         menu(&rt),
         Some(Held::Pane(ResourceId::local(3), "phux".into()))
     );
-    assert_eq!(
-        crate::desk::phone::haptics::Feedback::taken(&mut rt),
-        Some(Feedback::Hold)
-    );
+    assert_eq!(Feedback::taken(&mut rt), Some(Feedback::Hold));
     assert_eq!(
         rt.state.phone_page(),
         Some(Page::Sessions),
@@ -390,22 +384,30 @@ fn a_session_menu_starts_a_pane_in_that_session() {
     );
 }
 
-#[test]
-fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
-    let (_, mut rt) = detailed();
+fn hold_request(rt: &mut Runtime<Desk>, key: &str, at: f64) -> u64 {
+    // Only the answer matters here. Cross the same hold deadline in two
+    // frames; gesture, host and render tests still drive all 40 at 60 Hz.
+    hold_over(rt, key, at, 2);
+    crate::mobile::take_requests(rt)["menu"]["request"]
+        .as_u64()
+        .expect("native request")
+}
+
+fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
+    let (client, mut rt) = detailed();
     keyed(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     open(&mut rt);
-    hold(&mut rt, "phone-session-2", 0.1);
-    let old = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let request = hold_request(&mut rt, "phone-session-2", 0.1);
+    (client, rt, request)
+}
+
+#[test]
+fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
+    let (_, mut rt, old) = asked();
     rt.update(|d, _| d.close_phone_navigation());
     open(&mut rt);
-    hold(&mut rt, "phone-session-1", 2.0);
-    let new = crate::mobile::take_requests(&mut rt)["menu"]["request"]
-        .as_u64()
-        .unwrap();
+    let new = hold_request(&mut rt, "phone-session-1", 2.0);
     assert_ne!(old, new);
     assert!(!crate::mobile::menu_pick(&mut rt, old, "fold"));
     crate::mobile::menu_dismiss(&mut rt, old);

@@ -67,6 +67,9 @@ fn read_metadata_value(
     if crate::runtime::whoami::is_whoami_key(scope, key) {
         return crate::runtime::whoami::record_for(s, client_id);
     }
+    if matches!(scope, Scope::Global) && key == phux_protocol::wire::frame::REBOOT_PLAN_KEY {
+        return crate::runtime::organization::launch_admission::reboot_plan(s);
+    }
     if matches!(scope, Scope::Global) && key == phux_protocol::wire::frame::RESTORE_PLAN_KEY {
         return Some(crate::runtime::organization::launch_admission::restore_plan(s));
     }
@@ -105,6 +108,7 @@ fn is_server_owned_key(key: &str) -> bool {
         || key.starts_with(phux_protocol::wire::frame::RESOURCE_PROGRAM_STATUS_RECORD_PREFIX)
         || key == WHOAMI_KEY
         || key == phux_protocol::wire::frame::RESTORE_PLAN_KEY
+        || key == phux_protocol::wire::frame::REBOOT_PLAN_KEY
         || key.starts_with(APPROVAL_KEY_PREFIX)
         || key == phux_config::KeepAwake::STATUS_KEY
         || key == crate::hub::HUB_STATUS_KEY

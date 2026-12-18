@@ -290,12 +290,12 @@ fn assert_latest_painted(rt: &mut Runtime<Desk>, latest: &str) {
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
     rt.frame(1.0);
     rt.frame(1.0);
-    let pixels = render(rt, gpu, &mut renderer);
+    let pixels = render(rt, &mut renderer);
     // The pane's focus glass tints these pixels slightly. Retired cuts have
     // red=0; the current cut's marker has red=173/197, also checked by exact
     // image identity above. Verify the real painter displays the new marker.
     assert!(
-        marker(&pixels)[0] > 150,
+        marker(rt, &pixels)[0] > 150,
         "GPU paints the latest identity's pixels, never an old completion"
     );
 }

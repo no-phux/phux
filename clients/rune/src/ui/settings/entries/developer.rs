@@ -1,6 +1,6 @@
 //! The Developer and Labs rows that are not plain toggles.
 
-use phux_config_core::labs::{Lab, PREDICTIVE_ECHO};
+use phux_config_core::labs::{Lab, PLUGIN_UI, PREDICTIVE_ECHO};
 use rune::El;
 
 use super::super::super::{ListRow, Rhythm};
@@ -15,6 +15,9 @@ pub(super) fn lab_detail(lab: &'static Lab, desk: &Desk) -> &'static str {
         "Shows your typing before the computer confirms it. Off by default on this \
          phone. Turn on for quicker feedback on a slow connection; it can briefly \
          show text a program hides, such as a password."
+    } else if lab.id == PLUGIN_UI && desk.native.is_some() {
+        "Lets plugins add sections, title bar items and commands, once you allow what \
+         each one asks for. Off by default."
     } else {
         lab.detail
     }

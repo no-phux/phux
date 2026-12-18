@@ -150,12 +150,7 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
     // Availability-only: the quiet path skips version reconciliation, so a
     // bundled CLI does not re-exec another installation's coordinator.
     let disposition = if seed {
-        ensure_server(
-            socket_path,
-            &super::attach::resolved_default_session_name(),
-            super::attach::configured_spawn_on_attach().as_deref(),
-            true,
-        )?
+        spawn::ensure_server_with(socket_path, spawn::Seed::Configured, true, false)?
     } else {
         ensure_server_unseeded(socket_path, true)?
     };

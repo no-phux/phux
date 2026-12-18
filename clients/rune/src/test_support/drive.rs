@@ -115,7 +115,12 @@ pub(crate) fn reveal(rt: &mut Runtime<Desk>, key: &str) -> [f32; 4] {
     rt.update(|_, tx| tx.scroll_into_view(key));
     settle_layout(rt);
     let element = crate::ui::element(rt, key);
-    let [x, y, w, h] = element.visible;
+    assert_touch_target(rt, key, element.visible);
+    element.rect
+}
+
+pub(crate) fn assert_touch_target(rt: &Runtime<Desk>, key: &str, visible: [f32; 4]) {
+    let [x, y, w, h] = visible;
     assert!(w >= 44.0 && h >= 44.0, "{key}: visible {w}×{h}");
     assert!(
         x >= 0.0 && x + w <= rt.viewport().0 + 0.5,
@@ -125,13 +130,17 @@ pub(crate) fn reveal(rt: &mut Runtime<Desk>, key: &str) -> [f32; 4] {
         y >= 0.0 && y + h <= rt.viewport().1 + 0.5,
         "{key} fits height"
     );
-    element.rect
 }
 
 /// A finger on `key`, [`reveal`]ed first, at 0.1 s, held two ticks, then
 /// `finish`ed (lifted or cancelled) 50 ms later where it landed.
 pub(crate) fn press(rt: &mut Runtime<Desk>, key: &str, finish: rune::TouchPhase) {
     reveal(rt, key);
+    press_visible(rt, key, finish);
+}
+
+/// Press the target whose visible bounds the caller already checked.
+pub(crate) fn press_visible(rt: &mut Runtime<Desk>, key: &str, finish: rune::TouchPhase) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.touch(1, rune::TouchPhase::Started, x, y, 0.1);
     settle_ticks(rt);

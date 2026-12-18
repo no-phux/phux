@@ -60,6 +60,8 @@ pub enum Renaming {
 
 #[derive(Default, Debug)]
 pub struct Tabs {
+    /// Alternate views remembered alongside tab focus, never stored in arrangements.
+    pub(super) presentations: HashMap<ResourceId, (ResourceId, String)>,
     pub list: Vec<Tab>,
     /// Every session's tabs, by session id, for the sidebar's one list of
     /// work; the selected session's are `list`. A session whose arrangement
@@ -133,7 +135,7 @@ pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
 
 impl Desk {
     pub(super) fn sync_tabs(&mut self, client: &Client, listed: &[ResourceId]) {
-        let shown = self.connection.tabs.list.len() > 1;
+        let shown = self.has_tab_strip();
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
@@ -142,7 +144,7 @@ impl Desk {
         self.note_tab_strip(shown);
         self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
-        let shown = self.shown_resource().cloned();
+        let shown = self.shown_layout_owner().cloned();
         if let (Some(tab), Some(shown)) =
             (self.connection.tabs.list.iter().find(|t| t.active), shown)
         {
@@ -211,15 +213,19 @@ impl Desk {
             )
     }
 
+    /// The strip and tab finder both return to the remembered split and
+    /// its current presentation, not necessarily the first terminal.
+    pub(crate) fn tab_destination(&self, tab: &Tab) -> Option<ResourceId> {
+        self.tab_focus(tab)
+            .or_else(|| tab.resources.first())
+            .map(|id| self.tab_presentation(id).clone())
+    }
+
     pub fn select_tab(&mut self, index: usize) {
         let Some(tab) = self.connection.tabs.list.get(index) else {
             return;
         };
-        let remembered = self.connection.tabs.focus.get(&tab.id);
-        let target = remembered
-            .filter(|id| tab.resources.contains(id))
-            .or_else(|| tab.resources.first())
-            .cloned();
+        let target = self.tab_destination(tab);
         let session = self.selected_session_name();
         // The tab left keeps its zoom, and this one shows with its own
         // (`Desk::carry_zoom`).
@@ -231,22 +237,11 @@ impl Desk {
     /// The tab holding the pane on screen, as soon as a switch picks it,
     /// before the session's arrangement says so.
     pub(crate) fn shown_tab(&self) -> Option<[u8; 16]> {
-        let shown = self.shown_resource()?;
+        let shown = self.shown_layout_owner()?;
         let list = &self.connection.tabs.list;
         list.iter()
             .find(|t| t.resources.contains(shown))
             .map(|t| t.id)
-    }
-
-    /// The tab whose panes the stage draws: a split's new pane or a closed
-    /// one leaves it the same tab.
-    fn drawn_tab(&self) -> Option<[u8; 16]> {
-        let drawn = leaves(self.connection.layout.as_ref()?);
-        let list = &self.connection.tabs.list;
-        let tab = list
-            .iter()
-            .find(|t| t.resources.iter().any(|r| drawn.contains(r)));
-        tab.map(|t| t.id)
     }
 
     /// Land this poll's commit in its frame when the stage now draws

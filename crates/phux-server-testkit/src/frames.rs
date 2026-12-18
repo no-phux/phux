@@ -8,7 +8,7 @@ use phux_protocol::wire::frame::{
 };
 use tokio::net::UnixStream;
 
-use crate::{Spawn, command, send_frame, spawn_resource};
+use crate::{Spawn, command, recv_until, send_frame, spawn_resource};
 
 /// Send `COMMAND { request_id, command }` without awaiting its reply.
 pub async fn send_command(stream: &mut UnixStream, request_id: u32, command: Command) {
@@ -96,6 +96,24 @@ pub fn get_metadata(request_id: u32, scope: Scope, key: &str) -> FrameKind {
         scope,
         key: key.to_owned(),
     }
+}
+
+/// Read one key, skipping unrelated frames until this request's reply arrives.
+pub async fn read_metadata(
+    stream: &mut UnixStream,
+    request_id: u32,
+    scope: Scope,
+    key: &str,
+) -> Option<Vec<u8>> {
+    send_frame(stream, &get_metadata(request_id, scope, key)).await;
+    recv_until(stream, |_, frame| match frame {
+        FrameKind::MetadataValue {
+            request_id: got,
+            value,
+        } if got == request_id => Some(value),
+        _ => None,
+    })
+    .await
 }
 
 #[must_use]

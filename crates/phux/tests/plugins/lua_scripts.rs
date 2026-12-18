@@ -95,6 +95,30 @@ fn json_reserves_stdout_for_the_result_even_when_lua_prints() {
 }
 
 #[test]
+fn action_list_locates_definitions_and_keeps_the_json_contract() {
+    let home = TestHome::new();
+    let action = "rex.action{name='go',title='Go',keywords='find',repeats=true,run=function() end}";
+    std::fs::write(home.scratch.join("init.lua"), action).unwrap();
+    let mut cmd = home.command(&["lua", "actions", "--config", "init.lua"]);
+    let text = crate::common::Out::of(&mut cmd).ok();
+    assert!(
+        text.contains("SOURCE") && text.contains("init.lua:1"),
+        "{text}"
+    );
+    let rows = crate::common::Out::of(cmd.arg("--json")).json();
+    assert_eq!(
+        rows,
+        serde_json::json!([{
+            "name":"go", "title":"Go", "description":null, "category":"Actions",
+            "args":null, "source":"init.lua:1"
+        }])
+    );
+    let (code, out, err) = home.run(&["lua", "do", "go", "--config", "init.lua", "-a", "other"]);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("--action requires a script"), "{err}");
+}
+
+#[test]
 fn failed_config_does_not_publish_partial_lists() {
     let home = TestHome::new();
     std::fs::write(
@@ -104,12 +128,12 @@ fn failed_config_does_not_publish_partial_lists() {
     )
     .unwrap();
     for verb in ["actions", "keymap"] {
-        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua", "--json"]);
-        assert_eq!(code, 1, "{verb}: {out} {err}");
-        assert!(
-            out.is_empty() && err.contains("broken config"),
-            "{out} {err}"
-        );
+        let mut cmd = home.command(&["lua", verb, "--config", "init.lua", "--json"]);
+        let result = crate::common::Out::of(&mut cmd);
+        assert_eq!(result.code, 1, "{verb}: {result:?}");
+        let doc = result.json_error();
+        let err = doc["error"]["message"].as_str().unwrap();
+        assert!(err.contains("broken config"), "{err}");
         assert!(err.contains("init.lua:2: rex.host"), "{err}");
         assert!(!err.contains("error init.lua"), "{err}");
     }
@@ -128,30 +152,63 @@ fn failed_config_does_not_publish_partial_lists() {
     assert_eq!(check["error"], "broken config");
     assert_eq!(check["removals"], 1);
     assert_eq!(check["settings"]["prefix"], "ctrl+g");
-    assert_eq!(check["diagnostics"].as_array().unwrap().len(), 1);
-    assert!(
-        check["diagnostics"][0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("rex.host")
-    );
+    let diagnostics = check["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["source"], "init.lua:2");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(message.contains("rex.host"), "{message}");
 }
 
 #[test]
-fn lua_list_errors_locate_each_file_once() {
+fn lua_config_errors_locate_each_file_once() {
     let home = TestHome::new();
+    let init = home.scratch.join("init.lua");
+    std::fs::create_dir(home.scratch.join("sub")).unwrap();
+    std::fs::write(home.scratch.join("sub/init.lua"), "rex.host(false)").unwrap();
     std::fs::write(home.scratch.join("more.lua"), "rex.mode('Bad')").unwrap();
-    std::fs::write(
-        home.scratch.join("init.lua"),
-        "require('more')\nerror('oops')",
-    )
-    .unwrap();
-    for verb in ["actions", "keymap"] {
-        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua"]);
+    let message = "oops: 42: other.lua:7: stop";
+    let script = format!("require('more'); require('sub')\nerror('{message}')");
+    let spaced = home.scratch.join("dev: init.lua");
+    std::fs::write(&init, &script).unwrap();
+    std::fs::write(&spaced, &script).unwrap();
+    for config in [
+        "init.lua",
+        init.to_str().unwrap(),
+        "dev: init.lua",
+        spaced.to_str().unwrap(),
+    ] {
+        let expected = format!("{config}:2: {message}");
+        for verb in ["actions", "keymap"] {
+            let (code, out, err) = home.run(&["lua", verb, "--config", config]);
+            assert_eq!((code, out.as_str()), (1, ""));
+            assert!(err.contains("more.lua:1: invalid key mode"), "{err}");
+            assert!(err.contains("sub/init.lua:1: rex.host"), "{err}");
+            assert!(err.contains(&expected), "{err}");
+            assert_eq!(err.matches("init.lua").count(), 2, "{err}");
+        }
+        let (code, out, err) = home.run(&["lua", "do", "go", "--config", config]);
         assert_eq!((code, out.as_str()), (1, ""));
-        assert!(err.contains("more.lua:1: invalid key mode"), "{err}");
-        assert!(err.contains("init.lua:2: oops"), "{err}");
-        assert_eq!(err.matches("init.lua").count(), 1, "{err}");
+        assert!(err.contains(&expected), "{err}");
+        assert!(!err.contains(&format!("{config}: ")), "{err}");
+    }
+}
+
+#[test]
+fn lua_config_errors_expand_only_lua_abbreviations() {
+    let home = TestHome::new();
+    let check = |name: &str, code: &str, expected: &str| {
+        std::fs::write(home.scratch.join(name), code).unwrap();
+        let (status, out, err) = home.run(&["lua", "actions", "--config", name]);
+        assert_eq!((status, out.as_str()), (1, ""));
+        assert!(err.contains(&format!("{name}:{expected}")), "{err}");
+    };
+    check("init.lua", "error('...a:7: keep', 0)", " ...a:7: keep");
+    for (keep, code) in [(52, "error('stop')"), (72, "local =")] {
+        let exact = "x".repeat(keep);
+        let literal = format!("...{exact}:7: keep");
+        let script = format!("error('{literal}', 0)");
+        check(&exact, &script, &format!(" {literal}"));
+        check(&format!("é{}", &exact[1..]), code, "1: ");
     }
 }
 

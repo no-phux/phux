@@ -109,9 +109,8 @@ fn held_frame(gpu: &rune::render::Gpu, view: View, light: bool, errors: &mut Vec
     settle_animations(&mut rt);
     for part in [SUBMIT_KEY, CANCEL_KEY] {
         let before = rt.state.inbox.questions.error.clone();
-        show(&mut rt, part, true);
-        let key = key(&rt, part);
-        press(&mut rt, &key, TouchPhase::Ended);
+        let key = show(&mut rt, part, true);
+        press_visible(&mut rt, &key, TouchPhase::Ended);
         if !rt.state.inbox.questions.error.is_empty() {
             let theme = if light { "light" } else { "dark" };
             errors.push(format!(

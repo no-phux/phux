@@ -2,6 +2,19 @@
 
 use super::*;
 
+fn history_page(terminal_id: &ResourceId, cursor: &'static [u8]) -> FrameKind {
+    FrameKind::HistoryPage {
+        terminal_id: terminal_id.clone(),
+        stream_id: stream(),
+        bootstrap_id: bootstrap(),
+        rows: 1,
+        page_seq: 1,
+        cursor: bytes::Bytes::from_static(cursor),
+        next_cursor: None,
+        payload: bytes::Bytes::from_static(b"malformed-history"),
+    }
+}
+
 #[test]
 fn malformed_history_tombstones_only_history_and_replacement_publishes_atomically() {
     let id = tid(96);

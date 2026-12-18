@@ -114,6 +114,8 @@ pub struct OrganizationReplica {
     journal_seq: u64,
     seed: Option<Seed>,
     buffered: Vec<(Option<u64>, AgentEvent)>,
+    /// One read covering incomplete records discovered during seed replay.
+    replay_refresh: Option<OrgFilter>,
 }
 
 impl OrganizationReplica {

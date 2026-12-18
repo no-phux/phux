@@ -154,6 +154,12 @@ impl Connection {
         .await;
     }
 
+    async fn ping_and_finish(mut self, nonce: u64) {
+        self.send(FrameKind::Ping { nonce }).await;
+        assert_eq!(self.next().await, FrameKind::Pong { nonce });
+        self.finish().await;
+    }
+
     async fn finish(self) {
         self.token.cancel();
         tokio::time::timeout(std::time::Duration::from_secs(5), self.task)
@@ -451,12 +457,7 @@ async fn mixed_without_terminal_profile_refuses_before_subscription_or_geometry(
             assert_eq!(s.registry().terminal(parent).unwrap().dims, before);
             assert!(s.leases().holder(parent).is_none());
         });
-        connection.send(FrameKind::Ping { nonce: 9 }).await;
-        assert!(matches!(
-            connection.next().await,
-            FrameKind::Pong { nonce: 9 }
-        ));
-        connection.finish().await;
+        connection.ping_and_finish(9).await;
     })
     .await;
 }

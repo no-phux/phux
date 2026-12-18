@@ -5,8 +5,8 @@ use super::{
     DocumentAnchorId, EngineAdapter, EngineCodec, EngineDamage, EngineEffect, EngineEffectBuffer,
     EnginePresentationAdapter, GhosttyAdapter, GhosttyEngineError, GhosttyReplica, GhosttyTerminal,
     HashMap, HistoryApplyOutcome, NativeDecoderState, PendingEffects, PhantomData, PointSpace, Rc,
-    ReplicaState, SYNTH_SCROLLBACK_ROWS, enforce_history_budget, finish_native,
-    install_effect_hooks, push_history, push_native, start_native,
+    ReplicaState, SYNTH_SCROLLBACK_ROWS, finish_native, install_effect_hooks, push_history,
+    push_native, start_native,
 };
 
 impl EngineAdapter for GhosttyAdapter {
@@ -35,8 +35,7 @@ impl EngineAdapter for GhosttyAdapter {
             profile,
             state,
             anchors: HashMap::new(),
-            history_max_bytes: None,
-            history_max_lines: None,
+            history_budget: None,
             _not_send_or_sync: PhantomData,
         })
     }
@@ -47,11 +46,8 @@ impl EngineAdapter for GhosttyAdapter {
         max_bytes: usize,
         max_rows: usize,
     ) -> Result<(), Self::Error> {
-        replica.history_max_bytes = Some(max_bytes.max(1));
-        replica.history_max_lines = Some(max_rows.max(1));
-        replica.set_scrollback_max_bytes(replica.history_max_bytes)?;
-        replica.set_scrollback_max_lines(replica.history_max_lines)?;
-        Ok(())
+        replica.history_budget = Some((max_bytes.max(1), max_rows.max(1)));
+        replica.enforce_history_budget()
     }
 
     fn clear_document_state(&mut self, replica: &mut Self::Replica) {
@@ -108,7 +104,7 @@ impl EngineAdapter for GhosttyAdapter {
             }
             ReplicaState::Native(native) => push_native(native, payload)?,
         };
-        enforce_history_budget(replica)?;
+        replica.enforce_history_budget()?;
         Ok(progress)
     }
 
@@ -142,7 +138,7 @@ impl EngineAdapter for GhosttyAdapter {
         if let Some(theme) = &self.theme {
             replica.apply_theme(Some(theme))?;
         }
-        enforce_history_budget(replica)?;
+        replica.enforce_history_budget()?;
         replica.publish_title(effects)?;
         // Synthesized bootstrap bytes are history, not new attention events
         // or clipboard writes (ADR-0158: live output only).
@@ -171,7 +167,7 @@ impl EngineAdapter for GhosttyAdapter {
             }
             ReplicaState::Native(native) => push_history(native, payload, declared_rows)?,
         };
-        enforce_history_budget(replica)?;
+        replica.enforce_history_budget()?;
         // Native image pixels arrive as zero-row units after READY.
         // A static image must repaint without waiting for new PTY output.
         if progress.authenticated_rows == 0 && progress.progress == BootstrapProgress::Ready {
@@ -186,19 +182,10 @@ impl EngineAdapter for GhosttyAdapter {
         payload: &[u8],
         effects: &mut EngineEffectBuffer,
     ) -> Result<(), Self::Error> {
-        match &mut replica.state {
-            ReplicaState::Native(native) if !native.protocol_finished => {
-                return Err(GhosttyEngineError::LiveOutputBeforeReady);
-            }
-            ReplicaState::Synthesized { terminal, .. } => terminal.vt_write(payload),
-            ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Ready(decoder) => decoder.terminal_mut().vt_write(payload),
-                NativeDecoderState::Finished(terminal) => terminal.vt_write(payload),
-                NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => {
-                    return Err(GhosttyEngineError::LiveOutputBeforeReady);
-                }
-            },
+        if matches!(&replica.state, ReplicaState::Native(native) if !native.protocol_finished) {
+            return Err(GhosttyEngineError::LiveOutputBeforeReady);
         }
+        replica.require_terminal()?.vt_write(payload);
         replica.publish_title(effects)?;
         if replica.pending.bell.replace(false) {
             effects.push(EngineEffect::Status(crate::engine::EngineStatus::Bell));

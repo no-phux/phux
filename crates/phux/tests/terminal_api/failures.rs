@@ -21,6 +21,32 @@ fn failure(
 }
 
 #[test]
+fn misspelled_operations_suggest_without_invoking() {
+    let server = common::ServerGuard::start("api-typo");
+    for (args, status) in [
+        (&["api", "describe", "terminal.creat"][..], 1),
+        (
+            &["api", "call", "terminal.creat", "--request-json", "invalid"],
+            2,
+        ),
+    ] {
+        let output = server.cmd(args).output().unwrap();
+        let error = failure(
+            &output,
+            status,
+            ErrorCode::Unsupported,
+            OperationOutcome::NotSent,
+        );
+        assert!(
+            error
+                .error
+                .message
+                .contains("did you mean 'terminal.create'?")
+        );
+    }
+}
+
+#[test]
 fn api_target_refusals_keep_the_request_identity() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("absent.sock");

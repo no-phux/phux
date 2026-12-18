@@ -13,7 +13,7 @@ mod menu;
 mod motion;
 mod reconnect;
 mod search;
-pub(in crate::desk::phone) mod states;
+mod states;
 mod swipe;
 mod titles;
 

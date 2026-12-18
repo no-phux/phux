@@ -283,14 +283,23 @@ impl State {
             .map_or_else(|| Scope::new(Origin::Script), |f| f.scope.clone())
     }
 
+    pub(crate) fn error(&self, source: Option<String>, message: impl Into<String>) {
+        let message = message.into();
+        self.host.log(Level::Error, &message);
+        self.diagnostics.borrow_mut().push(Diagnostic {
+            level: Level::Error,
+            source,
+            message,
+        });
+    }
+
     pub(crate) fn warn(&self, source: Option<String>, message: impl Into<String>) {
         let message = message.into();
-        self.host.log(
-            Level::Warn,
-            &source
-                .as_ref()
-                .map_or_else(|| message.clone(), |s| format!("{s}: {message}")),
-        );
+        if let Some(source) = &source {
+            self.host.log(Level::Warn, &format!("{source}: {message}"));
+        } else {
+            self.host.log(Level::Warn, &message);
+        }
         self.diagnostics.borrow_mut().push(Diagnostic {
             level: Level::Warn,
             source,
@@ -325,11 +334,13 @@ pub(crate) fn caller(lua: &Lua) -> Option<String> {
         lua.inspect_stack(level, |debug| {
             let source = debug.source();
             let line = debug.current_line()?;
-            let short = source.source.as_deref()?.strip_prefix('@')?.to_owned();
-            let name = Path::new(&short)
-                .file_name()
-                .map_or_else(|| short.clone(), |n| n.to_string_lossy().into_owned());
-            Some(format!("{name}:{line}"))
+            let file = Path::new(source.source.as_deref()?.strip_prefix('@')?);
+            let name = lua
+                .app_data_ref::<super::SourceDir>()
+                .and_then(|dir| file.strip_prefix(&dir.0).ok())
+                .or_else(|| file.file_name().map(Path::new))
+                .unwrap_or(file);
+            Some(format!("{}:{line}", name.display()))
         })
         .flatten()
     })

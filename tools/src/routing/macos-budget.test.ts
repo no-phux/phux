@@ -60,6 +60,22 @@ test("the budget counts each Apple matrix row regardless of how the runner is se
   expect(legs("ubuntu-24.04")).toEqual([]);
 });
 
+test("the budget counts shards on fixed and matrix-selected Apple runners", () => {
+  const legs = (runner: string, matrix: Table) =>
+    appleLegs("test", { "runs-on": runner, strategy: { matrix } }).map((leg) => leg.runsOn);
+  const shard = [1, 2, 3];
+  expect(legs("macos-26", { shard })).toEqual(["macos-26", "macos-26", "macos-26"]);
+  expect(legs("ubuntu-24.04", { shard })).toEqual([]);
+  expect(() => legs("macos-26", { shard, include: [{ shard: 4 }] })).toThrow("mixed include");
+  expect(
+    legs("${{ matrix.os }}", {
+      os: ["ubuntu-24.04", "xcode-27"],
+      shard,
+      exclude: [{ os: "xcode-27", shard: 2 }],
+    }),
+  ).toEqual(["xcode-27", "xcode-27"]);
+});
+
 test("selecting iOS adds six required Apple legs including four qualification shards", () => {
   const build = workflow("rune-build.yml");
   // Every Apple runner the five-slot pool sees for a macOS iOS call.
@@ -269,19 +285,31 @@ function directApple(
   return legs;
 }
 
+// Actions schedules the product of the axes, minus partial row exclusions.
+// Include-only matrices instead schedule one job per explicit row.
+function budgetRows(matrix: Table): Table[] {
+  const { include, exclude, ...axes } = matrix;
+  if (include !== undefined) {
+    if (Object.keys(axes).length > 0)
+      throw new Error("Review Apple budget for mixed include and axes");
+    return list(include).map(table);
+  }
+  let rows: Table[] = [{}];
+  for (const [key, values] of Object.entries(axes)) {
+    if (!Array.isArray(values)) throw new Error(`Unknown Apple matrix axis: ${key}`);
+    rows = rows.flatMap((row) => values.map((value: unknown) => ({ ...row, [key]: value })));
+  }
+  const exclusions = list(exclude).map((item) => Object.entries(table(item)));
+  return rows.filter((row) => !exclusions.some((pairs) => pairs.every(([k, v]) => row[k] === v)));
+}
+
 function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const labels = runnerLabels(lane["runs-on"]);
   const matrix = table(table(lane["strategy"])["matrix"]);
   const fromMatrix = labels.some((label) => label.includes("matrix."));
   const fixed = labels.find(isAppleRunner);
-  // Our Apple matrices use either an os axis or an include-only list.
-  // Each include row schedules a job, even when the runner is fixed.
-  const rows = list(matrix["include"]).map(table);
-  if (rows.length === 0) {
-    const runners = fromMatrix ? asStrings(matrix["os"]) : labels;
-    return runners.filter(isAppleRunner).map((label) => namedLeg(jobId, lane, label));
-  }
-  return rows.flatMap((row) => {
+  if (!fromMatrix && fixed === undefined) return [];
+  return budgetRows(matrix).flatMap((row) => {
     const runner = fromMatrix ? str(row["os"]) : fixed;
     if (runner === undefined || !isAppleRunner(runner)) return [];
     const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);

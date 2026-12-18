@@ -28,7 +28,7 @@ pub(super) fn matches(words: &[String], fields: &[&str]) -> bool {
     words.iter().all(|word| haystack.contains(word))
 }
 
-fn resource_matches(desk: &Desk, resource: &Addressable, words: &[String]) -> bool {
+pub(super) fn resource_matches(desk: &Desk, resource: &Addressable, words: &[String]) -> bool {
     let kind = resource.work_kind();
     matches(
         words,
@@ -63,7 +63,7 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
     };
     let query = terms(&phone.query.text);
     let searching = !query.is_empty();
-    let all = desk.addressable();
+    let all = resource::told_apart(desk, desk.addressable());
     let model = Model::new(desk, &all);
     let nodes = model.outline_folded(desk, &|path: &str| fold(desk, path, searching));
     let mut layout = Layout {
@@ -150,6 +150,7 @@ fn activity(desk: &Desk, model: &Model<'_>) -> Vec<Activity> {
         // A conversation remains a destination between turns, even when its
         // parent terminal is idle. Don't count it as work in progress.
         session.active |= matches!(leaf.state, State::NeedsYou | State::Working)
+            || item.companion.is_some()
             || item.members().iter().any(|r| r.agent.is_some());
         session.working += item
             .members()
@@ -394,7 +395,14 @@ impl<'a> Layout<'a, '_> {
         let (desk, p) = (self.desk, self.p);
         let remote;
         let panes = match &self.model.units[leaf] {
-            Unit::Local(item) => item.members(),
+            Unit::Local(item) => {
+                if let (Some(child), [terminal]) = (item.companion, item.members()) {
+                    let rows = resource::pair(desk, terminal, child, place, p, &self.query);
+                    self.listed |= !rows.is_empty();
+                    return rows;
+                }
+                item.members()
+            }
             Unit::Satellite(satellite) => {
                 remote = self.all.iter().find(|r| &r.id == satellite.id);
                 remote.as_slice()
@@ -515,7 +523,7 @@ fn listing_note(listing: &Listing) -> Option<String> {
 fn needs_you(desk: &Desk, all: &[Addressable], p: &Look) -> Option<El> {
     let waiting: Vec<_> = all
         .iter()
-        .filter(|r| r.id.host().is_none() && desk.activities.mark(&r.id).needs_you())
+        .filter(|r| r.id.host().is_none() && desk.activities.waits_on_you(&r.id))
         .collect();
     if waiting.is_empty() {
         return None;

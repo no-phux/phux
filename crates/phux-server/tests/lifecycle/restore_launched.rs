@@ -12,15 +12,13 @@ use std::time::{Duration, Instant};
 
 use phux_core::{Actor, ExitPolicy, LaunchSpec, ResourceKey, SessionLifetime, TerminalLaunch};
 use phux_protocol::ids::{OperationId, Revision};
-use phux_protocol::wire::frame::{
-    Command as WireCommand, CommandResult, FrameKind, RESTORE_PLAN_KEY, Scope,
-};
+use phux_protocol::wire::frame::{Command as WireCommand, CommandResult, RESTORE_PLAN_KEY, Scope};
 use phux_server::OrgStoreLocation;
 use phux_server::org_store::{OrgStore, SqliteOrgStore};
 use phux_server::state::{ServerState, TerminalTarget, fresh_org, now_stamp};
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, join_after_shutdown, recv_until, run_local, send_frame,
-    spawn_server_with, wait_for_socket,
+    SOCKET_CONNECT_DEADLINE, join_after_shutdown, read_metadata, run_local, spawn_server_with,
+    wait_for_socket,
 };
 
 const CHILD: &str = "PHUX_TEST_RESTORE_LAUNCHED_CHILD";
@@ -194,23 +192,7 @@ fn restore(root: &Path, native_id: Option<&str>) -> (serde_json::Value, String) 
             cfg.seed_with_pty = true;
         });
         let mut client = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        send_frame(
-            &mut client,
-            &FrameKind::GetMetadata {
-                request_id: 1,
-                scope: Scope::Global,
-                key: RESTORE_PLAN_KEY.to_owned(),
-            },
-        )
-        .await;
-        let value = recv_until(&mut client, |_, frame| match frame {
-            FrameKind::MetadataValue {
-                request_id: 1,
-                value,
-            } => Some(value),
-            _ => None,
-        })
-        .await;
+        let value = read_metadata(&mut client, 1, Scope::Global, RESTORE_PLAN_KEY).await;
         if let Some(value) = value {
             let mut all: serde_json::Value = serde_json::from_slice(&value).unwrap();
             plan = all[key.to_string()].take();
@@ -235,6 +217,44 @@ fn restore(root: &Path, native_id: Option<&str>) -> (serde_json::Value, String) 
         out = (plan, text);
     });
     out
+}
+
+#[test]
+fn a_reported_session_never_falls_back_to_a_fresh_agent() {
+    let Some(root) =
+        isolated("restore_launched::a_reported_session_never_falls_back_to_a_fresh_agent")
+    else {
+        return;
+    };
+    let store = root.join("org.sqlite3");
+    let work = root.join("work").canonicalize().unwrap();
+    let key = crashed_run(&store, &work, Some("conv-7"));
+    // The argv still matches the fresh template, but the integration no
+    // longer provides this session's provider.
+    std::fs::write(
+        root.join("plugin/integrations/fake-agent.toml"),
+        AGENT.replace("fakeprov", "replacement"),
+    )
+    .unwrap();
+    run_local(async {
+        let socket = root.join("phux.sock");
+        let (shutdown, handle) = spawn_server_with(socket.clone(), None, move |cfg| {
+            cfg.org_store = OrgStoreLocation::Path(store);
+        });
+        let mut client = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
+        let value = read_metadata(&mut client, 1, Scope::Global, RESTORE_PLAN_KEY)
+            .await
+            .unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&value).unwrap();
+        let entry = &plan[key.to_string()];
+        assert!(
+            entry["refused"].as_str().unwrap().contains("cannot resume"),
+            "{entry}"
+        );
+        assert!(entry.get("action").is_none());
+        drop(client);
+        join_after_shutdown(shutdown, handle).await;
+    });
 }
 
 #[test]

@@ -263,7 +263,7 @@ where
 
 /// Hand a child that outlived the reap budget to a detached `waitpid`
 /// thread; nothing else would ever reap it.
-fn spawn_detached_reaper(pid: Option<u32>) {
+pub(in crate::actor) fn spawn_detached_reaper(pid: Option<u32>) {
     let Some(pid) = pid.and_then(|raw| i32::try_from(raw).ok()) else {
         warn!("pty child outlived the reap budget and has no pid; it will stay a zombie");
         return;
@@ -271,7 +271,8 @@ fn spawn_detached_reaper(pid: Option<u32>) {
     let spawned = std::thread::Builder::new()
         .name("phux-pty-reaper".to_owned())
         .spawn(move || {
-            let _ = nix::sys::wait::waitpid(nix::unistd::Pid::from_raw(pid), None);
+            let child = nix::unistd::Pid::from_raw(pid);
+            while nix::sys::wait::waitpid(child, None) == Err(nix::errno::Errno::EINTR) {}
         });
     if let Err(err) = spawned {
         warn!(

@@ -80,6 +80,30 @@ fn slash_popover_opens_filters_navigates_and_dismisses_without_blur() {
 }
 
 #[test]
+fn editing_a_slash_query_moves_accessibility_and_tab_to_the_best_match() {
+    let (_replica, mut rt, _lanes) = ready_with_commands();
+    rt.update(|d, _| {
+        d.set_assistive_reader(true);
+    });
+    let active = |rt: &Runtime<Desk>| {
+        let tree = rt.accessibility_json();
+        crate::ui::keyed(&tree, "prompt").unwrap()["activeDescendant"].clone()
+    };
+    press(&mut rt, "prompt");
+    type_text(&mut rt, "/");
+    key(&mut rt, Key::Down, Mods::default());
+    assert_eq!(active(&rt), "slash-init");
+    type_text(&mut rt, "r");
+    assert!(
+        rt.find("slash-init").is_some(),
+        "still matches by description"
+    );
+    assert_eq!(active(&rt), "slash-review");
+    key(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.composer_edit().text, "/review ");
+}
+
+#[test]
 fn server_slash_command_dispatches_via_prompt_command_and_does_not_block_follow_ups() {
     let (_replica, mut rt, lanes) = ready_with_commands();
     press(&mut rt, "prompt");
@@ -235,26 +259,7 @@ fn command_updated_event_refreshes_catalog() {
 
 #[test]
 fn phone_slash_commands_open_popover_and_dispatch() {
-    let mut agents = vec![(agent(), "opencode", NATIVE)];
-    let replica = endpoint_server();
-    list_agents_on(&replica.client, &replica.terminal, &agents);
-    agents.clear();
-    let mut desk = replica.window().with_phone(true);
-    desk.settings_open = false;
-    replica.show(&mut desk);
-    desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        crate::test_support::PHONE,
-        rune::Env::new(true, SCALE),
-    );
-    rt.on_key = Some(Desk::key);
-    settle(&mut rt);
-    rt.update(|d, _| d.show(&agent(), "work"));
-    settle(&mut rt);
-    let (writes, said) = rt.state.features.opencode.live.plug(&agent(), URL);
-    settle(&mut rt);
+    let (_replica, mut rt, writes, said) = super::phone::phone_timeline();
 
     said.send(info("build", "sonnet")).unwrap();
     settle(&mut rt);

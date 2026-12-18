@@ -216,7 +216,7 @@ fn ui_cycle_overlays() {
         crate::test_support::drive::settle_ticks(&mut rt);
         let key = match name {
             "palette-no-match" => {
-                crate::test_support::ui_cycle::creation_rows(&rt, "htop -d 5");
+                crate::test_support::ui_cycle::creation_rows(rt.elements(), "htop -d 5");
                 "palette-results"
             }
             "palette-sessions" => "palette-mode",
@@ -245,8 +245,6 @@ fn ui_cycle_overlays() {
     rt.update(|d, _| d.toggle_inbox());
     settle(&mut rt);
     assert!(rt.find("inbox-empty").is_some());
-    crate::ui::questions::draft_actions();
-    crate::desk::desktop_clipboard();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     crate::desk::surfaces::feature_over_popup();
 }

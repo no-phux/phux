@@ -1,5 +1,6 @@
 //! Selected form fixtures shared by baseline and candidate, never gap goldens.
 use super::*;
+use crate::test_support::drive::{assert_touch_target, inside, press_visible};
 
 mod discovery;
 mod grouping;
@@ -140,21 +141,15 @@ fn whole(rt: &Runtime<Desk>, key: &str, phone: bool) {
             e.visible
         );
     }
-    let [x, y, w, h] = e.rect;
-    assert!(
-        x >= -0.5 && x + w <= rt.viewport().0 + 0.5,
-        "{key}: horizontal bounds"
-    );
-    assert!(
-        y >= -0.5 && y + h <= rt.viewport().1 + 0.5,
-        "{key}: vertical bounds"
-    );
+    inside(e.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
     if phone {
+        let [_, _, w, h] = e.rect;
         assert!(w >= 44.0 && h >= 44.0, "{key}: full touch target");
+        assert_touch_target(rt, key, e.visible);
     }
 }
 
-fn show(rt: &mut Runtime<Desk>, part: Widget<'_>, phone: bool) {
+fn show(rt: &mut Runtime<Desk>, part: Widget<'_>, phone: bool) -> String {
     let key = key(rt, part);
     rt.update(|_, tx| {
         tx.scroll_into_view(&key);
@@ -162,11 +157,12 @@ fn show(rt: &mut Runtime<Desk>, part: Widget<'_>, phone: bool) {
     });
     settle_animations(rt);
     whole(rt, &key, phone);
+    key
 }
 
 fn activate(rt: &mut Runtime<Desk>, part: Widget<'_>) {
-    show(rt, part, true);
-    touch_part(rt, part, TouchPhase::Ended);
+    let key = show(rt, part, true);
+    press_visible(rt, &key, TouchPhase::Ended);
 }
 
 fn select(rt: &mut Runtime<Desk>, stress: bool) {
@@ -180,16 +176,16 @@ fn select(rt: &mut Runtime<Desk>, stress: bool) {
 
 fn edit(rt: &mut Runtime<Desk>, view: View) {
     let keyboard = rt.state.phone.as_ref().map(|phone| phone.keyboard);
-    show(rt, NOTE_KEY, view.phone);
-    assert!(rt.accessibility_action(&key(rt, NOTE_KEY), rune::accesskit::Action::Focus, None));
+    let note = show(rt, NOTE_KEY, view.phone);
+    assert!(rt.accessibility_action(&note, rune::accesskit::Action::Focus, None));
     settle_animations(rt);
     if let Some(size) = view.editing {
         rt.set_viewport((size.0 as f32, size.1 as f32), view.scale as f32);
     }
     rt.ime(rune::Ime::Commit(NOTE.into()));
     settle_animations(rt);
-    show(rt, NOTE_KEY, view.phone);
-    assert!(crate::ui::element(rt, &key(rt, NOTE_KEY)).focused);
+    let note = show(rt, NOTE_KEY, view.phone);
+    assert!(crate::ui::element(rt, &note).focused);
     assert_eq!(draft(&rt.state).text("note"), NOTE);
     if view.phone {
         let snapshot = crate::desk::native_input::Bridge::default().snapshot(rt);
@@ -283,8 +279,8 @@ fn cancelled_draft_actions(view: View, keyboard: bool) {
         .collect();
     assert_eq!(labels, ["Submit response", "Cancel request"]);
     for key in [SUBMIT_KEY, CANCEL_KEY] {
-        show(&mut rt, key, true);
-        touch_part(&mut rt, key, TouchPhase::Cancelled);
+        let target = show(&mut rt, key, true);
+        press_visible(&mut rt, &target, TouchPhase::Cancelled);
         assert_eq!(owner(&rt.state), &original);
         assert_eq!(draft(&rt.state).text("note"), NOTE);
         assert_eq!(held_actions::draft_state(&rt), before, "{key:?}");
@@ -303,9 +299,4 @@ fn acp_form_fixture_choices_draft_and_final_controls_keep_ownership() {
             cancelled_draft_actions(view, keyboard);
         }
     }
-}
-
-pub(in crate::ui) fn draft_actions() {
-    cancelled_draft_actions(PHONES[3], true);
-    held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer();
 }

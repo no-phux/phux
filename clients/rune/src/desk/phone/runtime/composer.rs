@@ -32,23 +32,7 @@ fn phone(size: (f32, f32), light: bool) -> (std::sync::Arc<Client>, Runtime<Desk
 fn write(bridge: &mut Bridge, rt: &mut Runtime<Desk>, text: &str) {
     let before = bridge.snapshot(rt);
     assert_eq!(before.kind, "field");
-    assert!(
-        bridge
-            .apply(
-                rt,
-                Operation {
-                    token: before.token,
-                    revision: before.revision,
-                    action: Action::Replace {
-                        expected: before.text,
-                        text: text.to_owned(),
-                        anchor: text.encode_utf16().count(),
-                        focus: text.encode_utf16().count(),
-                    },
-                }
-            )
-            .unwrap()
-    );
+    assert!(replace_field(bridge, rt, before, text));
     settle_ticks(rt);
 }
 

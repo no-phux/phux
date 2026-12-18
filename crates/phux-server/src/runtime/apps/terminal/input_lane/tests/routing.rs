@@ -1,5 +1,28 @@
 use super::*;
 
+/// Per-key admission must not clone the actor's unrelated mailbox senders.
+#[tokio::test(flavor = "current_thread")]
+async fn input_gates_borrow_the_terminal_facet() {
+    use phux_terminal_api::actor::TerminalHandle;
+
+    crate::runtime::test_support::local(async {
+        let fx = fixture();
+        let count = |_, handle: &TerminalHandle| handle.control.strong_count();
+        let baseline = fx.state.with(|s| {
+            let handle = s.resources().handle(fx.pane.core)?.terminal().ok()?;
+            Some(handle.control.strong_count())
+        });
+        assert!(baseline.is_some());
+        let wire = &fx.pane.wire;
+        let attached =
+            with_attached_input_destination(&fx.state, fx.client_a, wire, "INPUT_KEY", count);
+        assert_eq!(attached, baseline);
+        let routed = with_route_input_destination(&fx.state, fx.client_a, wire, count);
+        assert_eq!(routed.ok(), baseline);
+    })
+    .await;
+}
+
 /// `INPUT_*` and `ROUTE_INPUT` share one lane FIFO, so a mixed stream
 /// reaches the PTY writer in the order routed.
 #[tokio::test(flavor = "current_thread")]

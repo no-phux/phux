@@ -175,10 +175,10 @@ enum InputContractTests {
         }
         try require(keys() == ["Left", "Right"], "Keyboard caret moves must become arrows: \(keys())")
         try require(f.input.selectedRange == NSRange(location: 1, length: 0), "The raw caret must return between sentinels")
-        // The system keyboard's spacebar trackpad: 8pt a column, 24pt a row.
+        // The system keyboard's spacebar trackpad: 18pt a column, 48pt a row.
         f.input.beginFloatingCursor(at: .zero)
-        f.input.updateFloatingCursor(at: CGPoint(x: 17, y: 3))
-        f.input.updateFloatingCursor(at: CGPoint(x: 17, y: 30))
+        f.input.updateFloatingCursor(at: CGPoint(x: 37, y: 3))
+        f.input.updateFloatingCursor(at: CGPoint(x: 37, y: 60))
         f.input.endFloatingCursor()
         try require(keys() == ["Left", "Right", "Right", "Right", "Down"], "Trackpad travel must become arrows: \(keys())")
         try require(f.input.text == RuneInput.rawDocument, "The trackpad must not edit the raw buffer")

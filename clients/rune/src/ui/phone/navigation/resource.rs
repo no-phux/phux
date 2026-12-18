@@ -38,15 +38,74 @@ impl Place {
     }
 }
 
+pub(super) fn pair(
+    desk: &Desk,
+    terminal: &Addressable,
+    child: &Addressable,
+    place: Place,
+    p: &Look,
+    query: &[String],
+) -> Vec<El> {
+    if !query.is_empty() {
+        return [terminal, child]
+            .into_iter()
+            .filter(|r| super::inventory::resource_matches(desk, r, query))
+            .map(|r| resource_row(desk, r, place, p))
+            .collect();
+    }
+    let current = desk.shown_resource() == Some(&terminal.id);
+    let label = format!("Pane · {}", terminal.label);
+    let button = target(terminal, place, &label, current, p).center().child(
+        rune::icon(&icons::PROMPT, p.icon.size.lg.min(p.space.touch_min / 2.0))
+            .color(p.roles.text.text.paint())
+            .a11y_hidden(),
+    );
+    let button = if current {
+        crate::ui::lifted(button, p)
+    } else {
+        button
+    };
+    vec![
+        row()
+            .w_full()
+            .items_center()
+            .px(p.space.s1)
+            .child(button)
+            .child(
+                resource_row(desk, child, place, p)
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0),
+            ),
+    ]
+}
+
+fn target(resource: &Addressable, place: Place, label: &str, current: bool, p: &Look) -> El {
+    let (id, session) = (resource.id.clone(), resource.session.clone());
+    let agent = resource.agent.clone();
+    let held = Held::Pane(id.clone(), session.clone());
+    let key = element_keys::phone_pane(&id, place == Place::NeedsYou);
+    control(&key, label, p, move |d, _| {
+        if agent.is_none() || d.addressable_of(&id).is_some_and(|r| r.agent == agent) {
+            d.phone_pick_pane(&id, &session);
+        }
+    })
+    .focus_selected(current)
+    .on_secondary_press_local(move |d: &mut Desk, event, tx| {
+        d.open_phone_menu(
+            held.clone(),
+            key.clone(),
+            [event.window_x, event.window_y],
+            tx,
+        );
+    })
+}
+
 pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p: &Look) -> El {
     let s = &p.space;
     let mark = desk.activities.mark(&resource.id);
     let presentation = resource.presentation(desk);
-    let current = desk
-        .connection
-        .shown
-        .as_ref()
-        .is_some_and(|s| s.resource == resource.id);
+    let current = desk.shown_resource() == Some(&resource.id);
     let detail = resource_detail(
         desk,
         resource,
@@ -76,9 +135,6 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     } else {
         detail
     };
-    let (id, session) = (resource.id.clone(), resource.session.clone());
-    let held = Held::Pane(id.clone(), session.clone());
-    let row_key = element_keys::phone_pane(&resource.id, place == Place::NeedsYou);
     let line = p.phone.body.line_px();
     // The check carries selection without another badge or fill.
     let check = current.then(|| {
@@ -112,18 +168,11 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     let content = resource_content(mark, title, check, detail, p);
     // Picked, it stays pressed while Sessions waits on its pane.
     let picking = desk.phone_picking() == Some(&resource.id);
-    let row = control(&row_key, &label, p, move |d, _| {
-        d.phone_pick_pane(&id.clone(), &session);
-    })
+    let row = target(resource, place, &label, current, p)
     .w_full()
     .gap(s.s2)
     .px(grid::inset(p))
     .py(s.s1)
-    .focus_selected(current)
-    .on_secondary_press_local(move |d: &mut Desk, event, tx| {
-        let at = [event.window_x, event.window_y];
-        d.open_phone_menu(held.clone(), row_key.clone(), at, tx);
-    })
     // The mark stays on the title's line when the detail wraps under it.
     .items_start()
     .child(content);
@@ -217,4 +266,33 @@ fn resource_detail(
         return String::new();
     }
     words
+}
+
+/// A session's panes that share a name are told apart in the list: the
+/// second "bash" reads "bash 2". Only the list's words; the header and the
+/// server keep the pane's own name.
+pub(super) fn told_apart(
+    desk: &Desk,
+    all: std::rc::Rc<[Addressable]>,
+) -> std::rc::Rc<[Addressable]> {
+    let mut seen = std::collections::HashMap::<(u32, &str, String), usize>::new();
+    let names: Vec<_> = (all.iter())
+        .map(|resource| {
+            let name = resource.presentation(desk).name;
+            let count = seen.entry((resource.session_id, &resource.session, name.clone()));
+            let count = count.or_default();
+            *count += 1;
+            (*count > 1).then(|| format!("{name} {count}"))
+        })
+        .collect();
+    if names.iter().all(Option::is_none) {
+        return all;
+    }
+    let mut all = all.to_vec();
+    for (resource, name) in all.iter_mut().zip(names) {
+        if let Some(name) = name {
+            resource.shown_as(name);
+        }
+    }
+    all.into()
 }

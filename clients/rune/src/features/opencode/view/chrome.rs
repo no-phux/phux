@@ -11,7 +11,7 @@ use session_view::TimelineHost as _;
 pub(super) use super::super::entry::pane_switch as open_terminal;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Size, delay, empty_state};
+use crate::ui::{delay, empty_state};
 
 /// Narrow region-cache stamp for `session-view`'s timeline body, strictly
 /// excluding composer draft/hover/picker/slash-menu state so typing hits the
@@ -149,5 +149,5 @@ fn said(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
             &t.ty,
             t,
         ))
-        .children(open_terminal(desk, id, Size::LARGE, t))
+        .children(open_terminal(desk, id, t))
 }

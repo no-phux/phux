@@ -39,7 +39,7 @@ impl Desk {
             for tab in &self.connection.slot_choice {
                 doc.show_tab(tab);
             }
-            let shown = self.shown_resource();
+            let shown = self.shown_layout_owner();
             super::tabs::focus_group(&mut doc, shown);
             self.reconcile_client_geometry(owner, Some((key, &doc, &observation)));
             return Some((key, doc));
@@ -106,7 +106,8 @@ impl Desk {
         self.reconcile_zoom_server();
         // Reconcile even when this window currently has no focused pane.
         let effective = self.effective_arrangement(client);
-        let Some(shown) = self.shown_resource().cloned() else {
+        let Some(shown) = self.shown_layout_owner().cloned() else {
+            self.connection.tabs.presentations.clear();
             let listed = self.listed_resources();
             self.sync_tabs(client, &listed);
             let changed = self.connection.layout.take().is_some();
@@ -158,33 +159,18 @@ impl Desk {
             (_, Some(tree)) => tree,
             (_, None) => LayoutNode::Leaf(shown),
         };
-        let tree = self.divider_shown(client, tree, context);
+        let mut tree = self.divider_shown(client, tree, context);
+        self.project_views(&mut tree);
         let changed = self.connection.layout.as_ref() != Some(&tree);
-        // Everything on screen counts as seen, not only the keyboard's pane.
-        if self.focused {
-            for id in leaves(&tree) {
-                self.activities.seen(&id);
-            }
-        }
         self.connection.layout = Some(tree);
+        self.see_visible_panes();
         changed | self.sync_views(client)
     }
 
     /// Open views for the active layout (the full phone group), closing the
     /// ones that left it. Retaining a view does not make its pane seen.
     fn sync_views(&mut self, client: &Client) -> bool {
-        let mut wanted: Vec<ResourceId> = self.navigation_tree().map_or_default(leaves);
-        // A slot's hidden tabs keep views: attached, sized, ready to show.
-        let hidden: Vec<ResourceId> = (self.connection.slots.iter())
-            .filter(|slot| wanted.contains(slot.showing()))
-            .flat_map(|slot| {
-                slot.strip
-                    .iter()
-                    .filter(|tab| *tab != slot.showing())
-                    .cloned()
-            })
-            .collect();
-        wanted.extend(hidden);
+        let wanted = self.retained_views();
         let shown = self.shown_resource().cloned();
         let mut changed = false;
         self.connection.others.retain(|id, view| {
@@ -244,7 +230,7 @@ impl Desk {
 
     /// Show the next tab of the focused pane's slot, `step` places on.
     pub fn cycle_slot_tab(&mut self, step: isize) {
-        let Some(shown) = self.shown_resource().cloned() else {
+        let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
         let Some(slot) = self
@@ -301,7 +287,7 @@ impl Desk {
         } else {
             false
         };
-        self.activities.seen(id);
+        self.see_pane(id);
         self.connection.shown = Some(super::Shown {
             resource: id.clone(),
             view,
@@ -353,7 +339,7 @@ impl Desk {
         self.reconcile_zoom_server();
         self.connection.zoomed = match (&self.connection.zoomed, &self.connection.shown) {
             (Some(_), _) | (None, None) => None,
-            (None, Some(shown)) => Some(shown.resource.clone()),
+            (None, Some(shown)) => Some(self.layout_owner(&shown.resource).clone()),
         };
         if let Some(client) = self.connection.client.clone() {
             self.refresh_layout(&client);
@@ -495,6 +481,7 @@ mod tests {
 
 pub(crate) mod divider;
 pub(in crate::desk) mod geometry;
+mod presentation;
 #[cfg(test)]
 mod source_admission;
 #[cfg(test)]

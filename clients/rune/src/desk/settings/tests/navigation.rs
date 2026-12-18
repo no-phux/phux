@@ -357,6 +357,26 @@ fn the_general_palette_previews_a_highlighted_theme_and_puts_it_back() {
 }
 
 #[test]
+fn classic_tabs_is_a_saved_searchable_layout_not_a_config_edit() {
+    use phux_config_core::rune::{TabBar, TitleBar};
+    let mut desk = settings_desk();
+    desk.settings.title_bar = TitleBar::Hover;
+    desk.settings.tab_bar = TabBar::Bottom;
+    desk.settings_ui.query = rune::TextEdit::new("classic tabs");
+    let mut rt = runtime(desk);
+    click(&mut rt, "set-classic-tabs");
+    assert_eq!(rt.state.prefs.get::<bool>("classic_tabs"), Some(true));
+    assert!(!rt.state.sidebar_shown());
+    assert_eq!(rt.state.title_bar(), TitleBar::Shown);
+    assert_eq!(rt.state.tab_bar(), TabBar::Top);
+    click(&mut rt, "set-classic-tabs");
+    assert_eq!(rt.state.prefs.get::<bool>("classic_tabs"), Some(false));
+    assert!(rt.state.sidebar_shown());
+    assert_eq!(rt.state.title_bar(), TitleBar::Hover);
+    assert_eq!(rt.state.tab_bar(), TabBar::Bottom);
+}
+
+#[test]
 fn interface_size_zooms_the_chrome_and_not_the_terminal() {
     let mut desk = settings_desk();
     desk.set_interface_size(None);
@@ -378,4 +398,38 @@ fn interface_size_zooms_the_chrome_and_not_the_terminal() {
     assert_eq!(runtime.state.settings.interface_size, 80);
     runtime.update(|d, tx| d.shortcut(crate::keys::Shortcut::InterfaceReset, tx));
     assert_eq!(runtime.state.settings.interface_size, 100);
+}
+
+/// A CLI a package manager owns offers no switch to update it from here,
+/// only the command that does.
+#[test]
+fn a_package_managed_phux_offers_no_update_switch() -> Result<(), String> {
+    let mut desk = settings_desk();
+    desk.settings_category(Category::About);
+    desk.updater.manage_phux = true;
+    desk.updater.install = Ok("/not-an-installed-app".into());
+    desk.updater.target = Some(("/usr/bin/phux".into(), "/tmp/not-a-server".into()));
+    desk.updater.cli = Some(crate::updates::phux::Cli {
+        current: "0.180.0".to_owned(),
+        target: "0.180.0".to_owned(),
+        available: false,
+        mutable: false,
+        native_command: Some("sudo dnf upgrade phux".to_owned()),
+        channel: None,
+        protocol_current: None,
+        protocol_target: None,
+    });
+    let runtime = runtime(desk);
+    if runtime.find("set-update-phux").is_some() {
+        return Err("the update switch shows under dnf".to_owned());
+    }
+    let says = runtime.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|t| t.contains("sudo dnf upgrade phux"))
+    });
+    if !says {
+        return Err("the dnf command is missing".to_owned());
+    }
+    Ok(())
 }

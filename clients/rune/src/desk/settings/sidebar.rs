@@ -1,7 +1,7 @@
 //! The sidebar beside the panes: whether it shows, docks or peeks, how
 //! wide it is, and where that leaves the tabs.
 
-use phux_config_core::rune::TabBar;
+use phux_config_core::rune::{TabBar, TitleBar};
 
 use crate::desk::Desk;
 
@@ -9,6 +9,35 @@ use crate::desk::Desk;
 pub(super) const MIN_STAGE: f32 = 420.0;
 
 impl Desk {
+    pub(crate) const fn has_desktop_toolbar(&self) -> bool {
+        self.phone.is_none() && self.bare.is_none() && self.quick.is_none()
+    }
+
+    pub(crate) fn compact_toolbar(&self) -> bool {
+        self.window_w > 0.0 && self.window_w < MIN_STAGE
+    }
+
+    /// Classic tabs is a presentation choice, not a change to the server's
+    /// arrangement or the user's ordinary sidebar and toolbar preferences.
+    pub(crate) const fn classic_tabs(&self) -> bool {
+        self.has_desktop_toolbar() && self.views.classic_tabs
+    }
+
+    pub(crate) fn toggle_classic_tabs(&mut self) {
+        self.views.classic_tabs = !self.views.classic_tabs;
+        self.sidebar_peek = false;
+        self.views.moved = self.clock;
+        let _ = self.prefs.set("classic_tabs", &self.views.classic_tabs);
+    }
+
+    pub(crate) const fn title_bar(&self) -> TitleBar {
+        if self.classic_tabs() {
+            TitleBar::Shown
+        } else {
+            self.settings.title_bar
+        }
+    }
+
     pub fn toggle_sidebar(&mut self) {
         // A narrow window folds the sidebar on its own; the toggle peeks
         // without overwriting the preference a wider window restores.
@@ -16,11 +45,14 @@ impl Desk {
             self.sidebar_peek = !self.sidebar_peek;
             return;
         }
-        self.set_sidebar_open(!self.sidebar_open);
+        self.set_sidebar_open(!self.sidebar_docked());
     }
 
     /// The saved preference, which a wide enough window shows.
     pub fn set_sidebar_open(&mut self, open: bool) {
+        if open && self.classic_tabs() {
+            self.toggle_classic_tabs();
+        }
         if open != self.sidebar_open {
             self.views.moved = self.clock;
         }
@@ -46,6 +78,9 @@ impl Desk {
     /// is, since its rows are the tabs then. A peeking sidebar covers the
     /// panes for a moment and moves nothing.
     pub fn tab_bar(&self) -> TabBar {
+        if self.classic_tabs() {
+            return TabBar::Top;
+        }
         match self.settings.tab_bar {
             TabBar::Auto if self.sidebar_docked() => TabBar::Hidden,
             TabBar::Auto => TabBar::Top,
@@ -53,16 +88,20 @@ impl Desk {
         }
     }
 
+    pub(crate) const fn sidebar_preferred(&self) -> bool {
+        self.sidebar_open && !self.classic_tabs()
+    }
+
     /// The wide rail consumes layout space; a narrow peek floats over it.
     pub(crate) fn sidebar_docked(&self) -> bool {
-        self.sidebar_open && !self.sidebar_narrow()
+        self.sidebar_preferred() && !self.sidebar_narrow()
     }
 
     pub fn sidebar_shown(&self) -> bool {
         if self.sidebar_narrow() {
             self.sidebar_peek
         } else {
-            self.sidebar_open
+            self.sidebar_preferred()
         }
     }
 

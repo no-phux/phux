@@ -2,10 +2,9 @@
 
 use phux_protocol::wire::frame::ViewportInfo;
 use phux_terminal_api::TerminalInput;
-use phux_terminal_api::actor::{ConsumerAckRequest, TerminalResource as _};
+use phux_terminal_api::actor::{ConsumerAckRequest, TerminalHandle, TerminalResource as _};
 use tracing::{debug, trace, warn};
 
-use crate::runtime::commands::terminal::input_route::InputDestination;
 use crate::runtime::commands::terminal::resize::{send_wrong_kind_error, try_resize};
 use crate::runtime::connections::resource_frames::attached_input_resource;
 use crate::state::{ClientId, ResolvedOwned, SharedState};
@@ -154,7 +153,7 @@ pub(crate) fn with_attached_input_destination<R>(
     client_id: ClientId,
     wire_terminal_id: &phux_protocol::ids::ResourceId,
     frame_label: &'static str,
-    action: impl FnOnce(InputDestination) -> R,
+    action: impl FnOnce(phux_core::ids::ResourceId, &TerminalHandle) -> R,
 ) -> Option<R> {
     state.with_mut(|s| {
         // The host checked before dispatch; the input lane may have waited.
@@ -173,7 +172,7 @@ pub(crate) fn with_attached_input_destination<R>(
             let _ = s.registry_mut().set_recent(session, Some(pane));
         }
         let handle = match resource.terminal() {
-            Ok(terminal) => terminal.clone(),
+            Ok(terminal) => terminal,
             Err(error) => {
                 warn!(?client_id, ?wire_terminal_id, frame_label, %error, "dropping input");
                 // docs/protocol.md#input: no reply frame, so an uncorrelated ERROR.
@@ -181,7 +180,7 @@ pub(crate) fn with_attached_input_destination<R>(
                 return None;
             }
         };
-        Some(action(InputDestination { pane, handle }))
+        Some(action(pane, handle))
     })
 }
 
@@ -202,15 +201,7 @@ pub(crate) fn handle_terminal_input(
         client_id,
         wire_terminal_id,
         frame_label,
-        |destination| {
-            dispatch_input(
-                &destination,
-                input,
-                client_id,
-                wire_terminal_id,
-                frame_label,
-            )
-        },
+        |_, handle| dispatch_input(handle, input, client_id, wire_terminal_id, frame_label),
     ) else {
         return;
     };
@@ -223,13 +214,13 @@ pub(crate) fn handle_terminal_input(
 }
 
 fn dispatch_input(
-    destination: &InputDestination,
+    handle: &TerminalHandle,
     input: TerminalInput,
     client_id: ClientId,
     wire_terminal_id: &phux_protocol::ids::ResourceId,
     frame_label: &'static str,
 ) -> bool {
-    match destination.handle.input.try_send(input) {
+    match handle.input.try_send(input) {
         Ok(()) => {
             trace!(
                 ?client_id,

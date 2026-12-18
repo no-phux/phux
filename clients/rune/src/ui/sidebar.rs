@@ -74,8 +74,6 @@ struct Header<'a> {
     selected: bool,
     /// The selection pill's group ([`row::selection_group`]).
     group: &'static str,
-    /// Held by the pointer to reorder: only then does it show the grab.
-    dragging: bool,
     counts: Counts,
     count: usize,
     actions: bool,
@@ -108,7 +106,6 @@ impl<'a> Header<'a> {
         group: Option<&Group>,
     ) -> Self {
         let dropping = desk.connection.reorder.target();
-        let held = desk.connection.reorder.held.map(|(grab, _)| grab);
         let current = desk.selected_session_name().as_deref() == Some(descriptor.name.as_str());
         let selected = desk
             .pending_switch()
@@ -120,7 +117,6 @@ impl<'a> Header<'a> {
             current,
             selected,
             group: row::selection_group(desk),
-            dragging: held.is_some() && held == descriptor.key.map(Grab::Session),
             counts,
             count: group.map_or(0, |g| g.leaves.max(usize::from(g.merged.is_some()))),
             actions: desk.settings.session_actions,
@@ -152,7 +148,6 @@ impl<'a> Header<'a> {
             current,
             selected: current,
             group: element_keys::SIDEBAR_SELECTION,
-            dragging: false,
             counts: Counts::default(),
             count: group.map_or(0, |g| g.leaves),
             actions: false,
@@ -193,11 +188,7 @@ impl<'a> Header<'a> {
     }
 }
 
-fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
-    let key = session.key;
-    let label = session.name.to_owned();
-    let name = label.clone();
-    let fold_state = session.fold.clone();
+fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let sidebar = t.roles.layer.sidebar.paint();
     // Where you are reads from the row's fill, so the label only
     // brightens, at its own weight; a folded session takes the fill itself.
@@ -216,12 +207,15 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
         .key(session.heading_key())
         .min_w(0.0)
         .h(t.space.row_h)
-        .pl(if inline { 0.0 } else { t.space.s1 })
+        .pl(if inline || session.fold.is_some() {
+            0.0
+        } else {
+            t.space.s1
+        })
         .gap(t.space.s1)
         .radius(t.radius.sm)
         .items_center();
-    // Marks lead the name inline, so the label starts where the rows'
-    // program icons do instead of behind an empty column.
+    // With the fold over the tile column, names line up with row titles.
     let heading = heading.children(leading);
     // The heading's label names it; its text would be read twice.
     // Its whole name shows on hover only where the row cuts it short.
@@ -238,25 +232,28 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
         name_line.truncate()
     });
     // An empty session says so beside its name, where a row's detail sits.
-    let heading = heading.children((session.count == 0 && !inline).then(|| {
+    heading.children((session.count == 0 && !inline).then(|| {
         text("no panes")
             .font(t.ty.caption)
             .color(t.roles.text.faint.paint())
             .ml(t.space.s1)
             .a11y_hidden()
-    }));
-    // Its job is opening the session: the grab shows only while it is
-    // held to reorder.
-    let heading = if session.dragging {
-        heading.cursor(rune::Cursor::Grab)
-    } else {
-        heading
-    };
+    }))
+}
+
+fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
+    let key = session.key;
+    let label = session.name.to_owned();
+    let name = label.clone();
+    let fold_state = session.fold.clone();
+    let heading = heading_content(session, inline, t);
     let hovered = name.clone();
     let heading = match key {
         Some(key) => {
             heading
                 .pressable(t)
+                .cursor(rune::Cursor::Grab)
+                .help("Open session · drag to reorder · double-click to rename")
                 .focusable(true)
                 .focus_selected(session.current)
                 .role("treeitem")
@@ -344,8 +341,7 @@ pub(crate) fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
 
 fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let key = session.key;
-    // At rest a session is its label: an open session's rows show their
-    // own state, so only a folded one keeps a dot for what waits inside.
+    // An open session’s rows show their own state; folded, keep the cue here.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
     let header = Heading::Session.shell(session.element_key(), t);
     // Folded over what you are looking at, the session is where you are:
@@ -354,22 +350,22 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
         .child(super::rows::selection_slot(
             session.selected && folded,
             session.group,
-            t.radius.sm,
+            t.radius.md,
             t,
         ))
+        .children(
+            session
+                .fold
+                .as_ref()
+                .map(|(path, folded)| fold_button(path, *folded, t)),
+        )
         .child(session_heading(session, false, t).grow(1.0))
         .children(
             folded
                 .then(|| heading::session_attention(session.counts, t))
                 .flatten(),
         )
-        .child(session_tools(session, t))
-        .children(
-            session
-                .fold
-                .as_ref()
-                .map(|(path, folded)| fold_button(path, *folded, t)),
-        );
+        .child(session_tools(session, t));
     // A local session's right-click menu; a satellite has nothing to offer.
     let header = match key {
         Some(key) => header.on_secondary_press_local(move |d: &mut Desk, event, _| {
@@ -415,7 +411,7 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
 fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
     let path = path.to_owned();
     let help = Heading::Session.fold_help(folded);
-    let button = super::pressable(element_keys::fold(&path), t)
+    super::pressable(element_keys::fold(&path), t)
         .size(t.space.pointer_min, t.space.pointer_min)
         .radius(t.radius.sm)
         .center()
@@ -423,10 +419,7 @@ fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
         .label(help.clone())
         .help(help)
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
-        .child(outline::chevron(folded, t));
-    // The button, not only its chevron: in sight and in reach while
-    // folded, under the pointer while open.
-    heading::folded_or_hovered(button, folded)
+        .child(outline::chevron(folded, t))
 }
 
 /// Native controls keep their own band; the machine menu gets a readable row.

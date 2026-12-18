@@ -558,7 +558,14 @@ pub(crate) fn run(
     args: crate::commands::DoctorArgs,
     socket: Option<std::path::PathBuf>,
 ) -> ExitCode {
-    let crate::commands::DoctorArgs { json, remote } = args;
+    let crate::commands::DoctorArgs {
+        json,
+        remote,
+        reboot,
+    } = args;
+    if reboot {
+        return super::org::run_reboot_check(json, socket);
+    }
     match remote.remote {
         Some(_) => other_host::run(json, remote.with_socket(socket)),
         None => run_doctor(json, socket),

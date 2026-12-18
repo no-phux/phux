@@ -37,18 +37,48 @@ impl Reorder {
     }
 }
 
+fn move_in_list(list: &mut Vec<Tab>, from: [u8; 16], to: [u8; 16]) -> bool {
+    let at = |id| list.iter().position(|tab| tab.id == id);
+    let (Some(a), Some(b)) = (at(from), at(to)) else {
+        return false;
+    };
+    let tab = list.remove(a);
+    list.insert(b, tab);
+    true
+}
+
 impl Desk {
+    /// Show a successful submission now, without touching the active strip.
+    /// The next inventory refresh reconciles against that session's replica.
+    pub(super) fn background_tab_moved(
+        &mut self,
+        owner: phux_protocol::ids::SessionKey,
+        from: [u8; 16],
+        to: [u8; 16],
+    ) {
+        let Some(topology) = &self.connection.topology else {
+            return;
+        };
+        let Some(session) = topology.sessions.iter().find(|s| s.key == Some(owner)) else {
+            return;
+        };
+        if let Some(tabs) = self.connection.tabs.by_session.get_mut(&session.id) {
+            move_in_list(tabs, from, to);
+        }
+    }
+
     /// The strip shows tab `from` where `to` stood, ahead of the server.
     pub(super) fn tab_moved_here(&mut self, from: [u8; 16], to: [u8; 16]) {
         let list = &mut self.connection.tabs.list;
-        let at = |list: &[Tab], id| list.iter().position(|tab| tab.id == id);
-        let (Some(a), Some(b)) = (at(list, from), at(list, to)) else {
+        if !move_in_list(list, from, to) {
             return;
-        };
-        let tab = list.remove(a);
-        list.insert(b, tab);
+        }
         let order = list.iter().map(|tab| tab.id).collect();
         self.connection.reorder.written_tabs = Some((order, Instant::now()));
+        if let Some(session) = self.displayed_session() {
+            let tabs = &mut self.connection.tabs;
+            tabs.by_session.insert(session, tabs.list.clone());
+        }
         self.refresh_tab_drop_rects();
     }
 

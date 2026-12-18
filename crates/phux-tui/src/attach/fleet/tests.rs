@@ -145,36 +145,37 @@ fn agent_record_supplies_name_kind_glyph_and_state_word() {
     );
 }
 
+fn single_pane_items(agent: Option<AgentRecord>, meta: FleetPaneMeta) -> Vec<SelectItem> {
+    let workspace = ArrangementDoc::single(tid(1));
+    let agents = agent.into_iter().map(|record| (tid(1), record)).collect();
+    let metadata = HashMap::from([(tid(1), meta)]);
+    local_fleet_items(&workspace, &agents, &metadata)
+}
+
+fn session_row(id: u32, provider: Option<&str>, state: AgentMetaState) -> AgentSessionRow {
+    AgentSessionRow {
+        id: tid(id),
+        provider: provider.map(ToOwned::to_owned),
+        native_id: None,
+        state,
+    }
+}
+
 /// An `AgentSession` stream bound to a pane supplies the row's state; the
 /// `phux.agent/v1` record still names it. Two sessions under one pane are
 /// two rows that both commit the same `focus-pane`.
 #[test]
 fn stream_sessions_outrank_the_record_and_list_one_row_each() {
-    let workspace = ArrangementDoc::single(tid(1));
-    let mut agents = HashMap::new();
-    agents.insert(tid(1), record("reviewer", None, AgentMetaState::Idle));
-    let mut meta = HashMap::new();
-    meta.insert(
-        tid(1),
+    let items = single_pane_items(
+        Some(record("reviewer", None, AgentMetaState::Idle)),
         FleetPaneMeta {
             sessions: vec![
-                AgentSessionRow {
-                    id: tid(8),
-                    provider: Some("claude".to_owned()),
-                    native_id: None,
-                    state: AgentMetaState::Blocked,
-                },
-                AgentSessionRow {
-                    id: tid(9),
-                    provider: None,
-                    native_id: None,
-                    state: AgentMetaState::Working,
-                },
+                session_row(8, Some("claude"), AgentMetaState::Blocked),
+                session_row(9, None, AgentMetaState::Working),
             ],
             ..FleetPaneMeta::default()
         },
     );
-    let items = local_fleet_items(&workspace, &agents, &meta);
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].label, "● 0.0 reviewer [claude]");
     assert_eq!(items[0].secondary.as_deref(), Some("needs you"));
@@ -190,58 +191,45 @@ fn stream_sessions_outrank_the_record_and_list_one_row_each() {
 
 #[test]
 fn a_stream_without_a_record_is_named_by_its_provider() {
-    let workspace = ArrangementDoc::single(tid(1));
-    let mut meta = HashMap::new();
-    meta.insert(
-        tid(1),
+    let items = single_pane_items(
+        None,
         FleetPaneMeta {
             title: Some("some title".to_owned()),
-            sessions: vec![AgentSessionRow {
-                id: tid(8),
-                provider: Some("codex".to_owned()),
-                native_id: None,
-                state: AgentMetaState::Done,
-            }],
+            sessions: vec![session_row(8, Some("codex"), AgentMetaState::Done)],
             ..FleetPaneMeta::default()
         },
     );
-    let items = local_fleet_items(&workspace, &HashMap::new(), &meta);
     assert_eq!(items[0].label, "✓ 0.0 codex");
     assert_eq!(items[0].secondary.as_deref(), Some("done"));
 }
 
 #[test]
 fn no_record_falls_back_to_title_then_placeholder() {
-    let workspace = ArrangementDoc::single(tid(1));
     // With a title: the OSC fallback (record outranks it when present).
-    let mut meta = HashMap::new();
-    meta.insert(
-        tid(1),
+    let items = single_pane_items(
+        None,
         FleetPaneMeta {
             title: Some("vim src/main.rs".to_owned()),
             ..FleetPaneMeta::default()
         },
     );
-    let items = local_fleet_items(&workspace, &HashMap::new(), &meta);
     assert_eq!(items[0].label, "· 0.0 vim src/main.rs");
     assert_eq!(items[0].secondary, None, "no record => no state word");
     // Without a title: the placeholder.
+    let workspace = ArrangementDoc::single(tid(1));
     let items = local_fleet_items(&workspace, &HashMap::new(), &HashMap::new());
     assert_eq!(items[0].label, "· 0.0 no agent");
 }
 
 #[test]
 fn asked_flag_highlights_even_without_a_record() {
-    let workspace = ArrangementDoc::single(tid(1));
-    let mut meta = HashMap::new();
-    meta.insert(
-        tid(1),
+    let items = single_pane_items(
+        None,
         FleetPaneMeta {
             attention: true,
             ..FleetPaneMeta::default()
         },
     );
-    let items = local_fleet_items(&workspace, &HashMap::new(), &meta);
     assert!(
         items[0].attention,
         "the ADR-0035 asked flag must highlight the row"
@@ -252,18 +240,13 @@ fn asked_flag_highlights_even_without_a_record() {
 
 #[test]
 fn record_outranks_title_when_both_present() {
-    let workspace = ArrangementDoc::single(tid(1));
-    let mut agents = HashMap::new();
-    agents.insert(tid(1), record("reviewer", None, AgentMetaState::Idle));
-    let mut meta = HashMap::new();
-    meta.insert(
-        tid(1),
+    let items = single_pane_items(
+        Some(record("reviewer", None, AgentMetaState::Idle)),
         FleetPaneMeta {
             title: Some("phux-ask: something".to_owned()),
             ..FleetPaneMeta::default()
         },
     );
-    let items = local_fleet_items(&workspace, &agents, &meta);
     assert_eq!(
         items[0].label, "○ 0.0 reviewer",
         "ADR-0040 decision 3: the record must outrank the OSC title"

@@ -31,6 +31,8 @@ pub struct Views {
     /// The view drawn, and its name.
     pub name: String,
     pub spec: ViewSpec,
+    /// Desktop layout override, separate from the chosen outline and folds.
+    pub(super) classic_tabs: bool,
     /// Folds the person chose, by `view|path`.
     folds: HashMap<String, bool>,
     /// config.toml's modification time when last read, and when looked at.
@@ -51,6 +53,7 @@ impl Views {
             config,
             name,
             spec,
+            classic_tabs: prefs.get("classic_tabs").unwrap_or(false),
             folds: prefs.get(FOLDS).unwrap_or_default(),
             stamp: stamp(),
             checked: 0.0,

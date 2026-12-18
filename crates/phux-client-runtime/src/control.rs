@@ -189,6 +189,9 @@ enum Pending {
     OrgPage(phux_protocol::wire::frame::OrgFilter),
     /// One `ARRANGEMENT_GET` into the replica.
     OrgArrangement(phux_protocol::ids::ArrangementKey),
+    /// A pane's current-questions read: a question this connection never
+    /// heard asked.
+    CurrentQuestion(ResourceId),
 }
 
 /// The sans-IO control plane. See the module docs.

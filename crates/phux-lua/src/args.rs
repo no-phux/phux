@@ -121,7 +121,7 @@ fn check_value(name: &str, property: &Value, value: &Value) -> Result<(), String
     if let Some(kind) = property.get("type").and_then(Value::as_str)
         && !has_type(kind, value)
     {
-        return Err(format!("argument {name:?} must be a {kind}"));
+        return Err(format!("argument {name:?} must have type {kind}"));
     }
     if let Some(allowed) = property.get("enum").and_then(Value::as_array)
         && !allowed.contains(value)
@@ -192,6 +192,14 @@ mod tests {
         );
         let missing = json!({});
         assert!(check(&s, missing.as_object().unwrap_or(&empty)).is_err());
+    }
+
+    #[test]
+    fn a_fraction_is_not_an_integer() {
+        assert_eq!(
+            check_value("count", &json!({"type": "integer"}), &json!(1.5)),
+            Err("argument \"count\" must have type integer".to_owned())
+        );
     }
 
     #[test]

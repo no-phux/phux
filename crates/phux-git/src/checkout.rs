@@ -30,11 +30,17 @@ use parse::{
 };
 #[cfg(test)]
 use parse::{text_at_line, tracking};
-pub use pr::{Check, CheckState, PrState, PullRequest, ReviewDecision};
+// These bounded answers already have exactly the protocol's shape.
+pub use phux_protocol::checkout::{
+    CheckoutCheck as Check, CheckoutCheckState as CheckState, CheckoutCommit as Commit,
+    CheckoutCommitDetail as CommitDetail, CheckoutCommitFile as CommitFile, CheckoutLog as LogPage,
+    CheckoutPrState as PrState, CheckoutPullRequest as PullRequest,
+    CheckoutReviewDecision as ReviewDecision,
+};
 use types::Result;
 pub use types::{
-    BranchList, BranchRef, Change, CheckoutError, Commit, CommitDetail, CommitFile, EntryKind,
-    FileDiff, FileText, Listing, ListingEntry, LogPage, Snapshot,
+    BranchList, BranchRef, Change, CheckoutError, EntryKind, FileDiff, FileText, Listing,
+    ListingEntry, Snapshot,
 };
 
 /// The longest a `git` read may run.

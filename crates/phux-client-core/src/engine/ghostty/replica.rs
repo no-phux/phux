@@ -19,8 +19,7 @@ pub struct GhosttyReplica {
     pub(super) reported_title: Option<String>,
     pub(super) anchors: HashMap<DocumentAnchorId, TrackedGridRef>,
     pub(super) state: ReplicaState,
-    pub(super) history_max_bytes: Option<usize>,
-    pub(super) history_max_lines: Option<usize>,
+    pub(super) history_budget: Option<(usize, usize)>,
     pub(super) _not_send_or_sync: PhantomData<Rc<()>>,
 }
 
@@ -62,44 +61,30 @@ impl GhosttyReplica {
         }
     }
 
-    pub(super) fn set_scrollback_max_bytes(
-        &mut self,
-        max: Option<usize>,
-    ) -> Result<(), GhosttyEngineError> {
+    fn terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static, 'static>> {
         match &mut self.state {
-            ReplicaState::Synthesized { terminal, .. } => {
-                terminal.set_scrollback_max_bytes(max)?;
-            }
+            ReplicaState::Synthesized { terminal, .. } => Some(terminal),
             ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Finished(terminal) => {
-                    terminal.set_scrollback_max_bytes(max)?;
-                }
-                NativeDecoderState::Ready(decoder) => {
-                    decoder.terminal_mut().set_scrollback_max_bytes(max)?;
-                }
-                NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => {}
+                NativeDecoderState::Finished(terminal) => Some(terminal),
+                NativeDecoderState::Ready(decoder) => Some(decoder.terminal_mut()),
+                NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => None,
             },
         }
-        Ok(())
     }
 
-    pub(super) fn set_scrollback_max_lines(
+    pub(super) fn require_terminal(
         &mut self,
-        max: Option<usize>,
-    ) -> Result<(), GhosttyEngineError> {
-        match &mut self.state {
-            ReplicaState::Synthesized { terminal, .. } => {
-                terminal.set_scrollback_max_lines(max)?;
-            }
-            ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Finished(terminal) => {
-                    terminal.set_scrollback_max_lines(max)?;
-                }
-                NativeDecoderState::Ready(decoder) => {
-                    decoder.terminal_mut().set_scrollback_max_lines(max)?;
-                }
-                NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => {}
-            },
+    ) -> Result<&mut GhosttyTerminal<'static, 'static>, GhosttyEngineError> {
+        self.terminal_mut()
+            .ok_or(GhosttyEngineError::LiveOutputBeforeReady)
+    }
+
+    pub(super) fn enforce_history_budget(&mut self) -> Result<(), GhosttyEngineError> {
+        if let Some((bytes, rows)) = self.history_budget
+            && let Some(terminal) = self.terminal_mut()
+        {
+            terminal.set_scrollback_max_bytes(Some(bytes))?;
+            terminal.set_scrollback_max_lines(Some(rows))?;
         }
         Ok(())
     }
@@ -112,28 +97,15 @@ impl GhosttyReplica {
     ///
     /// The libghostty option write that failed.
     pub fn apply_theme(&mut self, theme: Option<&TerminalTheme>) -> Result<(), GhosttyEngineError> {
-        match &mut self.state {
-            ReplicaState::Synthesized { terminal, .. } => apply_terminal_theme(terminal, theme),
-            ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Finished(terminal) => apply_terminal_theme(terminal, theme),
-                NativeDecoderState::Ready(decoder) => {
-                    apply_terminal_theme(decoder.terminal_mut(), theme)
-                }
-                NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => Ok(()),
-            },
+        if let Some(terminal) = self.terminal_mut() {
+            apply_terminal_theme(terminal, theme)?;
         }
+        Ok(())
     }
 
     /// Update local pixel metrics without changing authoritative grid geometry.
     pub fn set_cell_pixels(&mut self, width: u16, height: u16) -> Result<(), GhosttyEngineError> {
-        let terminal = match &mut self.state {
-            ReplicaState::Synthesized { terminal, .. } => terminal,
-            ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Finished(terminal) => terminal,
-                NativeDecoderState::Ready(decoder) => decoder.terminal_mut(),
-                _ => return Err(GhosttyEngineError::LiveOutputBeforeReady),
-            },
-        };
+        let terminal = self.require_terminal()?;
         // Local cell pitch is not a PTY geometry change. libghostty's resize
         // clears DEC 2026 even with unchanged rows/columns; keep the app's
         // transaction intact while a new view installs its pixel metrics.
@@ -155,51 +127,29 @@ impl GhosttyReplica {
     ///
     /// The replica is not ready, or libghostty rejects the mode change.
     pub fn release_render_hold(&mut self) -> Result<(), GhosttyEngineError> {
-        let terminal = match &mut self.state {
-            ReplicaState::Synthesized { terminal, .. } => terminal,
-            ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Finished(terminal) => terminal,
-                NativeDecoderState::Ready(decoder) => decoder.terminal_mut(),
-                _ => return Err(GhosttyEngineError::LiveOutputBeforeReady),
-            },
-        };
-        terminal.set_mode(libghostty_vt::mode::Mode::SYNC_OUTPUT, false)?;
+        self.require_terminal()?
+            .set_mode(libghostty_vt::mode::Mode::SYNC_OUTPUT, false)?;
         Ok(())
     }
 
     /// Apply a client-local viewport scroll without exposing mutable terminal ownership.
     pub fn scroll_viewport(&mut self, scroll: ScrollViewport) -> Result<(), GhosttyEngineError> {
-        match &mut self.state {
-            ReplicaState::Synthesized { terminal, .. } => terminal.scroll_viewport(scroll),
-            ReplicaState::Native(native) => match &mut native.decoder {
-                NativeDecoderState::Finished(terminal) => terminal.scroll_viewport(scroll),
-                NativeDecoderState::Ready(decoder) => {
-                    decoder.terminal_mut().scroll_viewport(scroll);
-                }
-                NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => {
-                    return Err(GhosttyEngineError::LiveOutputBeforeReady);
-                }
-            },
-        }
+        self.require_terminal()?.scroll_viewport(scroll);
         Ok(())
     }
 
     /// Clear locally without losing the live parser's unfinished input.
     pub(super) fn clear_presentation(&mut self) -> Result<(), GhosttyEngineError> {
-        match &mut self.state {
+        let finished = match &self.state {
             ReplicaState::Synthesized {
-                terminal,
-                protocol_finished,
-                ..
-            } => {
-                if !*protocol_finished {
-                    return Err(GhosttyEngineError::LiveOutputBeforeReady);
-                }
-                clear_terminal_presentation(terminal)?;
-            }
-            ReplicaState::Native(native) => native.clear_presentation()?,
+                protocol_finished, ..
+            } => *protocol_finished,
+            ReplicaState::Native(native) => native.protocol_finished,
+        };
+        if !finished {
+            return Err(GhosttyEngineError::LiveOutputBeforeReady);
         }
-        Ok(())
+        clear_terminal_presentation(self.require_terminal()?)
     }
 }
 
@@ -246,24 +196,6 @@ pub(super) struct NativeReplica {
 }
 
 impl NativeReplica {
-    fn clear_presentation(&mut self) -> Result<(), GhosttyEngineError> {
-        if !self.protocol_finished {
-            return Err(GhosttyEngineError::LiveOutputBeforeReady);
-        }
-        match &mut self.decoder {
-            NativeDecoderState::Finished(terminal) => {
-                clear_terminal_presentation(terminal)?;
-            }
-            NativeDecoderState::Ready(decoder) => {
-                clear_terminal_presentation(decoder.terminal_mut())?;
-            }
-            NativeDecoderState::Collecting(_) | NativeDecoderState::Failed => {
-                return Err(GhosttyEngineError::LiveOutputBeforeReady);
-            }
-        }
-        Ok(())
-    }
-
     const fn terminal(&self) -> Option<&GhosttyTerminal<'static, 'static>> {
         match &self.decoder {
             NativeDecoderState::Ready(decoder) => Some(decoder.terminal()),

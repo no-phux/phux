@@ -113,7 +113,7 @@ impl TerminalProcess {
     }
 
     /// Whether the tty's foreground process is a same-uid direct child of this pane's shell.
-    pub(super) fn reporter_trusted(&self) -> bool {
+    pub(super) fn reporter_trusted(&self, owner: u32) -> bool {
         let Some(pty) = self.pty.as_ref() else {
             return false;
         };
@@ -127,9 +127,11 @@ impl TerminalProcess {
         let Some(master) = pty.master.lock().ok().and_then(|master| master.as_raw_fd()) else {
             return false;
         };
-        super::program_resume::reporter_trusted(shell, master)
+        super::program_resume::reporter_trusted(shell, master, owner)
     }
 }
 
 mod input;
 mod lifecycle;
+
+pub(super) use lifecycle::spawn_detached_reaper;

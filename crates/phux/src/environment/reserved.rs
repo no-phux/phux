@@ -48,7 +48,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         names: &[
             "PHUX_FD_SHRINK_CWD",
             "PHUX_FD_SHRINK_STRICT_CWD",
-            "PHUX_PROFILE",
             "PHUX_TERMINAL_ID",
             "PHUX_ZDOTDIR",
         ],

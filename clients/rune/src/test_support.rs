@@ -1,7 +1,9 @@
 //! Application fixtures: isolated preferences and real embedded clients.
 //! Feature tests do not depend on renderer benchmarks or installed services.
 
+use std::cell::Cell;
 use std::sync::Arc;
+use std::time::Instant;
 
 use phux_client_runtime::Client;
 use phux_protocol::wire::frame::FrameKind;
@@ -21,6 +23,10 @@ pub(crate) mod snap;
 pub(crate) mod terminal;
 pub(crate) mod ui_cycle;
 pub(crate) mod visual;
+
+thread_local! {
+    pub(crate) static QUESTION_TIME: Cell<Option<Instant>> = const { Cell::new(None) };
+}
 
 /// The pixel scale every fixture window paints at.
 pub(crate) const SCALE: f32 = 2.0;

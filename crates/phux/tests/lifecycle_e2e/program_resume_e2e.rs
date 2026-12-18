@@ -1,5 +1,5 @@
-//! Default config leaves OSC 7577 off. A correctly signed report creates no
-//! record, restore does not run it, and the pane comes back as its shell.
+//! Isolated OSC 7577 cold-restart coverage, both off by default and explicitly
+//! enabled for an allowlisted direct child of a real shell.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -119,6 +119,156 @@ exec sleep 600
     assert!(
         !screen.contains("RESUMED-7577"),
         "the signed command must not run: {screen}"
+    );
+    server.sigkill();
+}
+
+fn install_reporter(dir: &Path, helper: &Path, marker: &Path) {
+    std::fs::write(
+        helper,
+        format!(
+            r#"#!/bin/sh
+set -eu
+if [ "${{1:-}}" = resumed ]; then
+  pwd -P >> {marker:?}
+  exit 0
+fi
+: "${{OSC7577_TOKEN:?missing pane token}}"
+b64() {{ printf '%s' "$1" | base64 | tr -d '\n'; }}
+now=$(date +%s)
+body=$(printf 'pid=%s:time=%s:cwd=%s:argv=%s,%s' "$$" "$now" "$(b64 "$PWD")" "$(b64 "$0")" "$(b64 resumed)")
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | {{ sha256sum 2>/dev/null || shasum -a 256; }} | cut -c1-64)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+# Stay a live foreground child until the PTY closes on the cold restart.
+IFS= read -r unused
+"#,
+            marker = marker.display(),
+        ),
+    )
+    .expect("helper");
+    std::fs::set_permissions(helper, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::fs::write(
+        dir.join("config/phux/config.toml"),
+        format!(
+            "[defaults]\nshell = \"/bin/sh\"\n\
+             [restore]\non-start = false\nprogram-resume = true\n\
+             [[restore.trust]]\ncommand = {:?}\n",
+            helper.display(),
+        ),
+    )
+    .expect("config");
+}
+
+fn assert_shell_cwd(dir: &Path, label: &str, expected: &str) {
+    let output = dir.join(label);
+    let probe = format!("pwd -P > '{}'", output.display());
+    phux(dir, &["send-keys", "work", &probe, "Enter"]);
+    common::until(BUDGET, || {
+        (std::fs::read_to_string(&output).ok().as_deref() == Some(expected)).then_some(())
+    })
+    .expect("the restored shell accepts commands in the reported cwd");
+}
+
+#[test]
+#[ignore = "restarts a real PTY server twice; e2e lane, requires non-root"]
+fn program_resume_allowlisted_child_runs_once_then_returns_to_shell() {
+    assert_ne!(
+        rustix::process::geteuid().as_raw(),
+        0,
+        "program resume intentionally refuses to execute commands as root"
+    );
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().canonicalize().expect("canonical");
+    hermetic::prepare_dirs(&dir);
+    let cwd = dir.join("explicit-cwd");
+    std::fs::create_dir(&cwd).expect("cwd");
+    let helper = dir.join("resume-helper");
+    let marker = dir.join("resume-runs");
+    install_reporter(&dir, &helper, &marker);
+
+    let mut server = start(&dir);
+    phux(
+        &dir,
+        &[
+            "new",
+            "--json",
+            "-s",
+            "work",
+            "--cwd",
+            cwd.to_str().expect("UTF-8"),
+        ],
+    );
+    // Interactive /bin/sh must remain the pane leader, not exec the helper.
+    // The trailing ':' also prevents a shell's last-command exec optimization.
+    let launch = format!("'{}'; :", helper.display());
+    phux(&dir, &["send-keys", "work", &launch, "Enter"]);
+    common::until(BUDGET, || {
+        let listing = phux(&dir, &["ls", "-l"]);
+        let text = String::from_utf8_lossy(&listing.stdout);
+        (text.contains("resume:") && text.contains("resume-helper")).then_some(())
+    })
+    .expect("the signed report was accepted as a trusted direct shell child");
+    let preflight = || {
+        let check = hermetic::phux_with(
+            &dir,
+            &["doctor", "--reboot", "--json"],
+            b"",
+            &[("PHUX_SOCKET", dir.join("s.sock"))],
+        );
+        assert_eq!(
+            check.status.code(),
+            Some(1),
+            "manual-only restore is not ready"
+        );
+        hermetic::json_doc(&check)
+    };
+    let report = preflight();
+    assert_eq!(report["on_start"], false);
+    assert_eq!(report["policy_current"], true);
+    assert_eq!(report["panes"][0]["action"], "program");
+    assert_eq!(report["panes"][0]["issue"], serde_json::Value::Null);
+    assert!(!report.to_string().contains("resume-helper"));
+    assert!(
+        !marker.exists(),
+        "preflight must not execute the resume command"
+    );
+    // Change the next boot's policy without changing the running server.
+    let config = dir.join("config/phux/config.toml");
+    let manual = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        manual.replace("on-start = false", "on-start = true"),
+    )
+    .unwrap();
+    assert_eq!(preflight()["policy_current"], false);
+    server.sigkill();
+    drop(server);
+
+    // The first restart must restore automatically, without any client command.
+    let mut server = start(&dir);
+    let expected = format!("{}\n", cwd.display());
+    common::until(BUDGET, || {
+        (std::fs::read_to_string(&marker).ok().as_deref() == Some(expected.as_str())).then_some(())
+    })
+    .expect("the resumed command ran once in its reported cwd");
+    assert_shell_cwd(&dir, "first-shell", &expected);
+    std::fs::write(&config, manual).unwrap();
+    server.sigkill();
+    drop(server);
+
+    let mut server = start(&dir);
+    let dry = phux(&dir, &["restore", "--dry-run"]);
+    let plan = String::from_utf8_lossy(&dry.stdout);
+    assert!(
+        plan.contains("shell") && !plan.contains("resume-helper"),
+        "second cold restart must admit only the shell: {plan}"
+    );
+    phux(&dir, &["restore", "--json"]);
+    assert_shell_cwd(&dir, "second-shell", &expected);
+    assert_eq!(
+        std::fs::read_to_string(&marker).expect("resume marker"),
+        expected,
+        "the resume command must not replay on the second cold restart"
     );
     server.sigkill();
 }

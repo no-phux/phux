@@ -52,7 +52,6 @@ mod projection;
 mod replica;
 pub use phux_vt::snapshot;
 
-use document::enforce_history_budget;
 use native::{
     PendingEffects, finish_native, install_effect_hooks, push_history, push_native, start_native,
 };

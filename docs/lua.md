@@ -24,7 +24,7 @@ A relative path is taken from the folder `config.toml` is in.
 
 ```sh
 phux lua check            # load it; list problems with the line that caused each
-phux lua actions          # the actions it defines
+phux lua actions          # actions, their arguments and where each was defined
 phux lua keymap           # its keys, and each in phux's key syntax
 ```
 

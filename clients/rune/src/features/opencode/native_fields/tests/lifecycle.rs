@@ -267,11 +267,10 @@ fn old_store_cleanup_never_cancels_replacement_stores_preedit() {
 fn the_native_phone_dock_mounts_only_the_authorized_prompt_field() {
     let (replica, mut rt, writes, _said) = fixture(true, true);
     assert!(!rt.state.phone_keyboard_visible());
-    let (x, y) = rt.find(PROMPT_KEY).expect("visible native prompt");
-    let start = rt.clock + 0.01;
-    crate::mobile::touch(&mut rt, 1, rune::TouchPhase::Started, x, y, start);
-    crate::mobile::touch(&mut rt, 1, rune::TouchPhase::Ended, x, y, start + 0.05);
-    rt.frame(start + 0.06);
+    let before = rt.clock;
+    let (x, y) = tap_native(&mut rt, PROMPT_KEY);
+    let elapsed = rt.clock - before;
+    assert!((elapsed - 0.07).abs() < 1e-6, "native tap took {elapsed}s");
     assert!(
         rt.state.composer_edit().focused,
         "tap at {x}, {y}; modal {:?}; field {:?}; focused {:?}",

@@ -13,13 +13,7 @@ fn portable_real_target_retirement_cancels_dialog_without_retargeting() {
         key(&mut state, &mut client, &mut out, "C-M-f").await;
         until_asking(&mut state, &mut client, &mut out).await;
         let mut control = Connection::connect(&socket).await.unwrap();
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            400,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 400).await;
         let target =
             phux_client::org::live_target(inventory.resource_by_live(&a).unwrap()).unwrap();
         let command = Command::ResourceTerminate {
@@ -37,13 +31,7 @@ fn portable_real_target_retirement_cancels_dialog_without_retargeting() {
             "retirement must not fabricate a selection"
         );
         assert_eq!(state.mirror.focused_resource, Some(b.clone()));
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            402,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 402).await;
         assert!(
             inventory.resource_by_live(&b).is_some(),
             "no replacement-focus resource may be killed"
@@ -93,13 +81,7 @@ fn portable_real_attach_shutdown_reaps_only_owned_disposable_execution() {
         let mut control = Connection::connect(&socket).await.unwrap();
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                let inventory = phux_client::org::fetch(
-                    &mut control,
-                    phux_protocol::wire::frame::OrgFilter::All,
-                    500,
-                )
-                .await
-                .unwrap();
+                let inventory = fetch_all(&mut control, 500).await;
                 assert!(
                     inventory.resource_by_live(&a).is_some()
                         && inventory.resource_by_live(&b).is_some()

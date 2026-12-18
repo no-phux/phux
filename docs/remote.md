@@ -298,6 +298,101 @@ box ends the session and revokes its credential. Boxes with
 `host.min.internal` never join. `sync`, `watch`, and `remove` are in the
 [CLI reference](./reference/cli.md#phux-host-minimal).
 
+## Signed fleet reports
+
+Use `phux fleet` to share counts without giving the recipient a terminal
+login. Each leaf reads the local terminals visible to its credential and
+counts their structured agent records. A terminal with no usable record
+counts as `unknown`. A terminal with several conversations still counts
+once. `done` is a reported lifecycle state, not proof of successful work.
+The collector never reads screens. On a hub the initial inventory still
+queries linked machines; only local terminals enter the counts. Prefer
+collecting directly at each origin. A local read times out after five seconds.
+
+### Set up a reporting policy
+
+On each reporting machine, use a private directory outside source control
+accessible only to the trusted reporting account. Keep signing keys away
+from agents and untrusted processes, including those running under the same
+user. Generate a separate key for each reporter and each parent:
+
+```sh
+phux fleet keygen --key node.key
+```
+
+This creates a new owner-only file and prints the public key as JSON.
+Provision the public keys through an authenticated administrative channel.
+On the verifier, protect `policy.json` against edits by senders. Replace
+the example pin with the 64 hexadecimal characters from `public_key`:
+
+```json
+{
+  "max_age_seconds": 3600,
+  "children": [
+    {"source": "lab-a", "public_key": "REPLACE_WITH_VERIFIED_PUBLIC_KEY"}
+  ]
+}
+```
+
+Choose a fresh 128-bit challenge for each collection, for example with
+`openssl rand -hex 16`. Distribute that same 32-digit hex string as `ROUND`
+to the participating machines. Use the verifier's original value when
+checking replies. Never copy a round ID out of an incoming report.
+
+```sh
+# At the origin
+phux fleet report --source lab-a --key node.key --round "$ROUND" > lab-a.ndjson
+
+# At the receiving site, with no server connection required
+phux fleet verify --policy policy.json --round "$ROUND" < lab-a.ndjson
+```
+
+For larger fleets, concatenate the signed lines from disjoint children.
+Each parent verifies its direct children and signs one aggregate with its
+own key. The next level pins that parent's public key. For example, with
+both labs in the campus policy:
+
+```sh
+cat lab-a.ndjson lab-b.ndjson |
+  phux fleet combine --source campus --key campus.key \
+    --policy campus.json --round "$ROUND" > campus.ndjson
+phux fleet verify --policy regions.json --round "$ROUND" < campus.ndjson
+```
+
+`verify` emits a local result, including missing and degraded direct
+children. Forward only `report` or `combine` output. Preserve the terminating
+newline. Limit policy files to 1 MiB and each input line to 4096 bytes.
+Set transport deadlines and close stdin to finish the collection.
+
+- **0:** all expected sources accounted for, with no reported degradation.
+- **1:** usable partial output. At least one source is absent, a child
+  reported partial coverage or the origin reported a degraded read.
+- **2:** no usable total. Examples include empty input, conflicting pins,
+  duplicate or unknown sources, invalid signatures, malformed input,
+  overflow, expired data or a timestamp ahead of the verifier's clock.
+
+### Trust and offline transfer
+
+Each Ed25519 signature covers the version, source, round, observation time
+range, leaf count, partial flag and counts. A parent preserves the oldest
+and newest times. Synchronize clocks and choose a maximum age that includes
+approved transfer delays. The checks are stateless: re-verification of the
+same round is possible. Record completed rounds externally if consuming
+each round once matters.
+
+The parent attests to its subtree. A compromised parent can lie. Only pin
+signers trusted for the entire scope they report. Keep branches disjoint:
+independent aliases or credentials pointing at the same inventory can
+double count. Remove or replace a pin locally to revoke or rotate it.
+Use separate policies and signing keys for separate trust domains.
+
+Signatures provide integrity, not confidentiality. Counts, source names
+and timestamps can themselves be sensitive. Transfer only through approved
+encrypted channels or controlled offline media, with local inspection and
+retention rules. Verification requires no remote service. A report conveys
+no authority to launch, approve, interrupt or attach. Use separate scoped
+origin credentials for those actions. Avoid reverse join across trust domains.
+
 ## Managing credentials
 
 ```sh

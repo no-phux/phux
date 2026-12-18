@@ -8,13 +8,12 @@ use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
 use super::dispatch_local;
 use crate::runtime::commands::routing::CommandContext;
 use crate::state::{ClientId, SharedState};
-use crate::test_support::StateHome;
+use crate::test_support::with_private_state;
 
 struct Disk {
     root: PathBuf,
     config: PathBuf,
     state: SharedState,
-    _home: StateHome,
     _scratch: tempfile::TempDir,
 }
 
@@ -25,9 +24,6 @@ impl Disk {
         let root = dir.join("notes");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
-        let home = dir.join("xdg");
-        std::fs::create_dir_all(&home).unwrap();
-        let home_guard = crate::test_support::hold_state_home(&home);
         let config = dir.join("config.toml");
         let open = share_text(&root, "");
         std::fs::write(&config, &open).unwrap();
@@ -51,7 +47,6 @@ impl Disk {
             root,
             config,
             state,
-            _home: home_guard,
             _scratch: scratch,
         }
     }
@@ -123,7 +118,11 @@ fn write_secret(disk: &Disk) {
 }
 
 #[test]
-fn a_disk_exclude_withholds_the_next_read() {
+fn a_disk_exclude_withholds_the_next_read() -> std::io::Result<()> {
+    with_private_state(a_disk_exclude_withholds_the_next_read, check_read)
+}
+
+fn check_read() {
     let read = {
         let disk = Disk::open();
         write_secret(&disk);
@@ -147,7 +146,11 @@ fn a_disk_exclude_withholds_the_next_read() {
 }
 
 #[test]
-fn a_disk_exclude_withholds_the_next_ls() {
+fn a_disk_exclude_withholds_the_next_ls() -> std::io::Result<()> {
+    with_private_state(a_disk_exclude_withholds_the_next_ls, check_ls)
+}
+
+fn check_ls() {
     let listed = {
         let disk = Disk::open();
         write_secret(&disk);
@@ -167,7 +170,11 @@ fn a_disk_exclude_withholds_the_next_ls() {
 }
 
 #[test]
-fn a_disk_exclude_withholds_the_next_changes() {
+fn a_disk_exclude_withholds_the_next_changes() -> std::io::Result<()> {
+    with_private_state(a_disk_exclude_withholds_the_next_changes, check_changes)
+}
+
+fn check_changes() {
     let listed = {
         let disk = Disk::open();
         write_secret(&disk);

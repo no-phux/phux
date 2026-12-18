@@ -38,13 +38,14 @@ impl Ground {
 pub(crate) enum Edging {
     /// The tier's own shadow ring, nothing drawn on the panel.
     Shadow,
-    /// An inside rim: it works for clipped panels and in forced colours.
+    /// A uniform inside rim. Keep it steady as sheets scale in: a gradient
+    /// on that moving edge flashes during the Settings entrance.
     Rim,
     /// An outside outline, for full-bleed content that reaches the
     /// panel's inside edge, without an element over its controls.
     Outline,
     /// Liquid glass's lit rim and sheen (`Tokens::glass_sheen`) on a
-    /// glass ground; the plain rim where the ground draws opaque.
+    /// glass ground; the matte rim where the ground draws opaque.
     Sheen,
 }
 
@@ -106,7 +107,8 @@ impl Surface {
         }
         match self.edge {
             Edging::Shadow => t.elevate(e, self.tier),
-            Edging::Rim | Edging::Sheen => t.elevate_panel(e.border(hairline, edge), self.tier),
+            Edging::Rim => t.elevate_panel(e.border(hairline, edge), self.tier),
+            Edging::Sheen => t.elevate_panel(t.panel_rim(e), self.tier),
             Edging::Outline => t.elevate_panel(e.outline(hairline, 0.0, edge), self.tier),
         }
     }

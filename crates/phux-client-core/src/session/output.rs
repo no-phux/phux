@@ -4,19 +4,19 @@ use super::lane::{AttachSignal, LaneCx, LaneRegistry, OutputFrame};
 use super::{
     BootstrapStreamProfile, DocumentAnchorId, EffectBuffer, EngineAdapter, GenerationId,
     HistoryCache, HistoryUnavailableReason, KernelDamage, KernelDamageKind, KernelEffect,
-    KernelError, KernelSend, KernelStatus, Replica, ResourceId, SessionKernel, TerminalState,
-    ViewportAnchor, drain_engine_effects, generation_of, mismatch_error,
+    KernelError, KernelSend, KernelStatus, Replica, ResourceId, SessionKernel, Staging,
+    TerminalState, ViewportAnchor, drain_engine_effects, generation_of, mismatch_error,
 };
 
 #[cfg(test)]
 mod tests;
 
 impl<R> TerminalState<R> {
-    pub(super) fn publish<E: EngineAdapter<Replica = R>>(
+    fn prepare_publication<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
+    ) -> Result<Staging<R>, KernelError<E::Error>> {
         let terminal_id = cx.resource_id;
         let history_config = cx.history_config;
         let staging = self
@@ -31,22 +31,24 @@ impl<R> TerminalState<R> {
         ) {
             let generation = generation_of(&staging.key);
             let last_valid_seq = staging.base_seq;
-            self.retire_staging_codec_failure(
-                terminal_id,
-                generation,
-                last_valid_seq,
-                cx.engine_effects,
-                effects,
-            );
+            self.retire_staging_codec_failure(cx, generation, last_valid_seq, effects);
             return Err(KernelError::Engine(error));
         }
-        let mut staging = self
-            .staging
+        self.staging
             .take()
-            .ok_or_else(|| KernelError::MissingStaging(terminal_id.clone()))?;
+            .ok_or_else(|| KernelError::MissingStaging(terminal_id.clone()))
+    }
+
+    pub(super) fn publish<E: EngineAdapter<Replica = R>>(
+        &mut self,
+        cx: &mut LaneCx<'_, E>,
+        effects: &mut EffectBuffer,
+    ) -> Result<(), KernelError<E::Error>> {
+        let staging = self.prepare_publication(cx, effects)?;
+        let terminal_id = cx.resource_id;
+        let history_config = cx.history_config;
         let replica_key = staging.key.clone();
-        let pending_effects = std::mem::take(&mut staging.pending_effects);
-        let mut history = HistoryCache::new(history_config, staging.history_cursor.take());
+        let mut history = HistoryCache::new(history_config, staging.history_cursor);
         let initial_history_cursor = history.begin_fetch();
         let replacement = Replica {
             key: staging.key,
@@ -64,7 +66,7 @@ impl<R> TerminalState<R> {
 
         cx.attach = AttachSignal::Resolved;
         let damage_allowed = !cx.attach_blocks;
-        for effect in pending_effects {
+        for effect in staging.pending_effects {
             SessionKernel::<E>::translate_engine_effect(
                 &replica_key,
                 effect,

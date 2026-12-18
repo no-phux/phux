@@ -314,8 +314,7 @@ fn rows<'a>(
         desk,
         t,
         grid: *g,
-        picked: desk.palette_picked.min(hits.len().saturating_sub(1)),
-        show_pick: desk.palette_pick_shown(),
+        picked: desk.palette_pick(hits.len()),
         ground: if g.phone {
             card_fill(t)
         } else {
@@ -418,7 +417,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     } else {
         hits.len()
     };
-    let hits = &hits[..hits.len().min(crate::palette::ROWS)];
+    let hits = &hits[..mode.rendered_rows(hits.len())];
     let headings = desk.palette_headings(hits);
     let bare = mode == Mode::Themes || !headings.is_empty();
     let (width, rows_h) = if mode == Mode::Paths {
@@ -430,7 +429,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let results = notes(desk, list(&rows, hits, &headings), hits, &g, t);
     let cap = half_row_cap(rows_h, hits, &headings, &g, t);
     if phone {
-        return page::view(desk, t, &g, scroller(results, &g, cap, t), top);
+        return page::view(&rows, scroller(results, &g, cap, t), top);
     }
     let scrim = el()
         .key("palette-scrim")
@@ -451,7 +450,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         // Its height eases to what the results take (the query's commits
         // animate on a desktop, `header::field`), the footer with it.
         .token_motion(t.motion.select.enter)
-        .child(super::motion::typed(desktop_header(desk, t, &g, found)))
+        .child(super::motion::typed(desktop_header(&rows, found)))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
@@ -536,7 +535,8 @@ fn at_cursor(desk: &Desk, panel: El, x: f32, y: f32, t: &Tokens) -> El {
 const fn try_hint(mode: Mode) -> &'static str {
     match mode {
         Mode::All => "Try a command, session or pane name.",
-        Mode::Sessions => "Try another session name, or Return to make it.",
+        Mode::Tabs => "Try another tab name or number.",
+        Mode::Sessions => "Type a new session name or search for a conversation.",
         Mode::Themes => "Try a theme name.",
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
         Mode::Paths => "Try another file or folder name.",

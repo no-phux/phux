@@ -1,19 +1,24 @@
 use super::*;
 
+fn launched_work() -> (SharedState, CancellationToken, Committed) {
+    let state = crate::runtime::apps::terminal::test_support::terminal_state();
+    let root = CancellationToken::new();
+    let receipt = committed(handle(
+        &state,
+        CLIENT,
+        session_create(1, "work", true),
+        &root,
+    ));
+    (state, root, receipt)
+}
+
 /// `SESSION_KILL` ends a running member and removes a dormant one in
 /// one step, deletes the session, counts what it ended, and replays.
 #[test]
 fn session_kill_ends_every_member_and_deletes_the_session() {
     use phux_protocol::wire::frame::LaunchMode;
     run(async {
-        let state = crate::runtime::apps::terminal::test_support::terminal_state();
-        let root = CancellationToken::new();
-        let receipt = committed(handle(
-            &state,
-            CLIENT,
-            session_create(1, "work", true),
-            &root,
-        ));
+        let (state, root, receipt) = launched_work();
         let session = receipt.session.expect("created session");
         committed(handle(
             &state,
@@ -75,14 +80,7 @@ fn session_kill_store_failure_closes_nothing() {
     use crate::org_store::MemOrgStore;
 
     run(async {
-        let state = crate::runtime::apps::terminal::test_support::terminal_state();
-        let root = CancellationToken::new();
-        let receipt = committed(handle(
-            &state,
-            CLIENT,
-            session_create(1, "work", true),
-            &root,
-        ));
+        let (state, root, receipt) = launched_work();
         let session = receipt.session.expect("created session");
         let wire = receipt.target.expect("a launched engine").resource;
         let core = state
@@ -145,14 +143,7 @@ fn terminate_checks_identity_and_starts_only_after_commit() {
     use crate::org_store::MemOrgStore;
 
     run(async {
-        let state = crate::runtime::apps::terminal::test_support::terminal_state();
-        let root = CancellationToken::new();
-        let receipt = committed(handle(
-            &state,
-            CLIENT,
-            session_create(1, "work", true),
-            &root,
-        ));
+        let (state, root, receipt) = launched_work();
         let target = receipt.target.expect("a launched engine");
         let pane = state.with(|s| s.idspace.resource_from_wire(&target.resource).unwrap());
         let stale_request = Command::ResourceTerminate {

@@ -75,6 +75,9 @@ fn shown(rt: &Runtime<Desk>) -> Option<ResourceId> {
     rt.state.shown_resource().cloned()
 }
 
+#[cfg(feature = "opencode-view")]
+mod native;
+
 /// Move with `how`, and lay out once the switch has landed, as the poll
 /// does when the server's news comes.
 fn go(rt: &mut Runtime<Desk>, how: impl FnOnce(&mut Runtime<Desk>)) {
@@ -82,6 +85,40 @@ fn go(rt: &mut Runtime<Desk>, how: impl FnOnce(&mut Runtime<Desk>)) {
     settle_springs(rt);
     rt.update(|d, _| d.relayout());
     settle_springs(rt);
+}
+
+#[test]
+fn edge_scroll_drop_writes_the_tab_that_came_into_view() {
+    use crate::test_support::drive::run_frames;
+    let groups = (1..=7_u8)
+        .map(|n| group(n, "A long tab name", LayoutNode::Leaf(id(n.into()))))
+        .collect();
+    let mut rt = window_with(7, groups);
+    rt.set_viewport((640.0, 400.0), crate::test_support::SCALE);
+    rt.update(|d, _| d.toggle_classic_tabs());
+    settle_springs(&mut rt);
+    let [x, _, width, _] = rt.presented(Desk::TAB_STRIP).unwrap().0;
+    let (start, y) = rt.find("tab-0").unwrap();
+    let edge = x + width - 6.0;
+    assert!(rt.presented("tab-6").unwrap().0[0] > edge);
+    rt.pointer_down(start, y);
+    rt.pointer_move(edge, y);
+    run_frames(&mut rt, 150);
+    assert_eq!(
+        rt.state.connection.reorder.target(),
+        Some(crate::desk::Grab::Tab([7; 16]))
+    );
+    rt.pointer_up(edge, y);
+    run_frames(&mut rt, 2);
+    let order: Vec<_> = rt
+        .state
+        .connection
+        .tabs
+        .list
+        .iter()
+        .map(|tab| tab.id[0])
+        .collect();
+    assert_eq!(order, [2, 3, 4, 5, 6, 7, 1]);
 }
 
 fn zoomed_on(rt: &Runtime<Desk>) -> Option<ResourceId> {

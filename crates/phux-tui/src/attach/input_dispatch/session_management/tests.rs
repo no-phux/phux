@@ -34,8 +34,8 @@ async fn connect(
     (Connection::connect(&socket).await.unwrap(), server, dir)
 }
 
-fn confirm(result: Management) -> ConfirmOverlay {
-    match result {
+async fn request_confirmation(conn: &mut Connection, verb: &str) -> ConfirmOverlay {
+    match manage(conn, action(verb), &Theme::default()).await.unwrap() {
         Management::Confirm(confirm) => *confirm,
         Management::Result(_) => panic!("expected confirmation"),
     }
@@ -48,6 +48,19 @@ fn confirmed_action(confirm: &ConfirmOverlay) -> ResolvedAction {
         panic!("explicit confirmation")
     };
     action
+}
+
+async fn confirm_and_read_result(
+    conn: &mut Connection,
+    confirmation: &ConfirmOverlay,
+) -> Vec<String> {
+    let Management::Result(lines) = manage(conn, confirmed_action(confirmation), &Theme::default())
+        .await
+        .unwrap()
+    else {
+        panic!("result")
+    };
+    lines
 }
 
 fn edits(seen: &[FrameKind]) -> Vec<&Command> {
@@ -70,11 +83,7 @@ async fn session_management_kill_confirms_then_sends_one_session_kill() {
     fixture.resource(work, Some(ExecState::Running));
     fixture.resource(work, Some(ExecState::Completed));
     let (mut conn, server, _dir) = connect(fixture).await;
-    let mut confirmation = confirm(
-        manage(&mut conn, action("kill-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
+    let mut confirmation = request_confirmation(&mut conn, "kill-session").await;
     assert_eq!(
         SessionKey::parse(&str_arg(&confirmed_action(&confirmation), "session-key").unwrap()),
         Some(work)
@@ -112,13 +121,7 @@ async fn session_management_kill_confirms_then_sends_one_session_kill() {
         confirmation.handle_key(&key(PhysicalKey::Enter)),
         OverlayCommand::Dismiss
     );
-    let committed = confirmed_action(&confirmation);
-    let Management::Result(lines) = manage(&mut conn, committed, &Theme::default())
-        .await
-        .unwrap()
-    else {
-        panic!("result")
-    };
+    let lines = confirm_and_read_result(&mut conn, &confirmation).await;
     assert!(
         lines.iter().any(|line| line.contains("\"work\"; 2 ended")),
         "{lines:?}"
@@ -136,11 +139,7 @@ async fn session_management_cancel_and_delete_nonempty_never_mutate() {
     let work = fixture.session("work", SessionLifetime::Persistent);
     fixture.resource(work, Some(ExecState::Completed));
     let (mut conn, server, _dir) = connect(fixture).await;
-    let mut confirmation = confirm(
-        manage(&mut conn, action("kill-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
+    let mut confirmation = request_confirmation(&mut conn, "kill-session").await;
     assert_eq!(
         confirmation.handle_key(&key(PhysicalKey::N)),
         OverlayCommand::Dismiss
@@ -159,20 +158,8 @@ async fn session_management_delete_empty_only_deletes() {
     let mut fixture = OrgFixture::new();
     fixture.session("work", SessionLifetime::Persistent);
     let (mut conn, server, _dir) = connect(fixture).await;
-    let confirmation = confirm(
-        manage(&mut conn, action("delete-empty-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
-    let Management::Result(lines) = manage(
-        &mut conn,
-        confirmed_action(&confirmation),
-        &Theme::default(),
-    )
-    .await
-    .unwrap() else {
-        panic!("result")
-    };
+    let confirmation = request_confirmation(&mut conn, "delete-empty-session").await;
+    let lines = confirm_and_read_result(&mut conn, &confirmation).await;
     assert!(lines[0].starts_with("Deleted"));
     drop(conn);
     assert!(matches!(
@@ -186,11 +173,7 @@ async fn session_management_rejects_changed_authority_missing_key_and_stale_live
     let mut fixture = OrgFixture::new();
     fixture.session("work", SessionLifetime::Persistent);
     let (mut conn, server, _dir) = connect(fixture).await;
-    let confirmation = confirm(
-        manage(&mut conn, action("kill-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
+    let confirmation = request_confirmation(&mut conn, "kill-session").await;
     let mut wrong_authority = confirmed_action(&confirmation);
     wrong_authority.args.insert(
         "authority".to_owned(),
@@ -238,11 +221,7 @@ async fn session_management_renamed_session_keeps_its_pinned_identity() {
     let mut fixture = OrgFixture::new();
     let work = fixture.session("work", SessionLifetime::Persistent);
     let (mut conn, server, _dir) = connect(fixture).await;
-    let confirmation = confirm(
-        manage(&mut conn, action("delete-empty-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
+    let confirmation = request_confirmation(&mut conn, "delete-empty-session").await;
     phux_client::org::request(
         &mut conn,
         2,
@@ -254,15 +233,7 @@ async fn session_management_renamed_session_keeps_its_pinned_identity() {
     )
     .await
     .unwrap();
-    let Management::Result(lines) = manage(
-        &mut conn,
-        confirmed_action(&confirmation),
-        &Theme::default(),
-    )
-    .await
-    .unwrap() else {
-        panic!("result")
-    };
+    let lines = confirm_and_read_result(&mut conn, &confirmation).await;
     assert!(lines[0].contains("renamed"), "{lines:?}");
     drop(conn);
     let seen = server.await.unwrap();
@@ -282,11 +253,7 @@ async fn session_management_members_added_after_confirmation_are_killed_but_neve
         } else {
             "kill-session"
         };
-        let confirmation = confirm(
-            manage(&mut conn, action(verb), &Theme::default())
-                .await
-                .unwrap(),
-        );
+        let confirmation = request_confirmation(&mut conn, verb).await;
         phux_client::org::create_resource(
             &mut conn,
             work,
@@ -331,20 +298,8 @@ async fn session_management_refusal_does_not_claim_success_or_retry_members() {
     fixture.session("work", SessionLifetime::Persistent);
     fixture = fixture.refuse_next("session_kill", Refusal::ExecutionUncertain);
     let (mut conn, server, _dir) = connect(fixture).await;
-    let confirmation = confirm(
-        manage(&mut conn, action("kill-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
-    let Management::Result(lines) = manage(
-        &mut conn,
-        confirmed_action(&confirmation),
-        &Theme::default(),
-    )
-    .await
-    .unwrap() else {
-        panic!("result")
-    };
+    let confirmation = request_confirmation(&mut conn, "kill-session").await;
+    let lines = confirm_and_read_result(&mut conn, &confirmation).await;
     assert!(lines[0].contains("Kill not confirmed"), "{lines:?}");
     assert!(lines[0].contains("may still be running"), "{lines:?}");
     drop(conn);
@@ -367,11 +322,7 @@ async fn session_management_replacement_with_same_name_is_not_the_confirmed_targ
     let mut fixture = OrgFixture::new();
     let work = fixture.session("work", SessionLifetime::Persistent);
     let (mut conn, server, _dir) = connect(fixture).await;
-    let confirmation = confirm(
-        manage(&mut conn, action("kill-session"), &Theme::default())
-            .await
-            .unwrap(),
-    );
+    let confirmation = request_confirmation(&mut conn, "kill-session").await;
     phux_client::org::delete_session(&mut conn, work)
         .await
         .unwrap();

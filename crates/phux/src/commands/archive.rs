@@ -2,12 +2,13 @@
 //! `phux project open` and the `phux server --autosave` export schedule.
 //!
 //! An archive is a JSON document of sessions, windows, panes, split trees,
-//! and resumable agent sessions. Importing one never starts a process
+//! and resumable agent sessions. Importing an archive never starts a process
 //! ([`import_archive`]): it recreates each missing session persistent, with
 //! its host, project, project link, and directory, and each archived local
-//! pane as a dormant resource record placed in the session's arrangement. `phux
-//! restore` starts them, as does [`relaunch_imported`], the separate step
-//! `phux project open` runs right after the import.
+//! pane as a dormant resource record placed in the session's arrangement.
+//! `phux restore` starts them. `phux project open` imports a trusted recipe
+//! with [`ImportKind::Project`], which starts the recipe's panes through the
+//! explicit create path instead of leaving them dormant.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -126,18 +127,18 @@ pub(crate) enum RestoreError {
     Failed(String),
 }
 
-/// Whether import keeps writing the legacy metadata tags after creating the
-/// authoritative organization record.
+/// How an import treats the session and its panes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImportKind<'a> {
-    /// `archive import` also keeps writing its legacy metadata tags.
+    /// `archive import` also keeps writing its legacy metadata tags and
+    /// leaves every pane dormant for `phux restore`.
     Archive,
-    /// `project open` binds the checkout root independently of pane cwd.
+    /// `project open` binds the checkout root independently of pane cwd and
+    /// starts each recipe pane as it is created.
     Project { directory: &'a Path },
 }
 
-/// The sessions [`import_archive`] recreated, ready for
-/// [`relaunch_imported`].
+/// The sessions [`import_archive`] recreated.
 #[derive(Debug)]
 pub(crate) struct Imported {
     /// Each recreated session's archived plan.
@@ -154,8 +155,8 @@ pub(crate) struct Imported {
 
 impl Imported {
     /// The import's own summary document: `restored` names the sessions it
-    /// recreated, none of them started.
-    fn summary(&self) -> RestoreSummary {
+    /// recreated, none of them started by an archive import.
+    pub(crate) fn summary(&self) -> RestoreSummary {
         RestoreSummary {
             schema_version: model::RESTORE_SUMMARY_SCHEMA_VERSION,
             restored: self
@@ -178,11 +179,11 @@ impl Imported {
 }
 
 /// Recreate the sessions of an already-validated `archive` that are missing
-/// on the server at `socket_path`, without starting any process (R16): each
-/// becomes a persistent session carrying the archived host, project, and
-/// directory, with its local panes as dormant records in its arrangement
-/// ([`import_dormant_panes`]). Each also carries `attrs`, such as a project
-/// identity. A session that cannot be created is reported in
+/// on the server at `socket_path`: each becomes a persistent session carrying
+/// the archived host, project, and directory, with its local panes in its
+/// arrangement ([`import_panes`]). An archive import leaves them dormant; a
+/// project open starts them. Each session also carries `attrs`, such as a
+/// project identity. A session that cannot be created is reported in
 /// [`Imported`] rather than aborting the rest.
 pub(crate) async fn import_archive(
     socket_path: &Path,
@@ -231,55 +232,12 @@ pub(crate) async fn import_archive(
     })
 }
 
-/// Relaunch imported local dormant records through executing-host admission.
-/// Remote archived intent stays inert: never disguise it as a fresh raw spawn.
-pub(crate) async fn relaunch_imported(socket_path: &Path, imported: Imported) -> RestoreSummary {
-    let mut restored = Vec::with_capacity(imported.sessions.len());
-    let mut failed = imported.failed;
-    let mut warnings = imported.warnings;
-    for create in imported.sessions {
-        let name = create.name.clone();
-        let outcome = if create.host.as_deref().is_some_and(|host| !host.is_empty()) {
-            Err("restore this archived intent on its executing host; no local or remote raw fallback was attempted".to_owned())
-        } else {
-            relaunch_dormant_session(socket_path, &name).await
-        };
-        match outcome {
-            Ok(outcome) => {
-                warnings.extend(outcome.warnings.into_iter().map(|message| {
-                    model::RestoreWarning {
-                        session: name.clone(),
-                        message,
-                    }
-                }));
-                restored.push(name);
-            }
-            Err(reason) => failed.push(model::FailedRestore { name, reason }),
-        }
-    }
-    RestoreSummary {
-        schema_version: model::RESTORE_SUMMARY_SCHEMA_VERSION,
-        restored,
-        skipped_existing: imported.skipped_existing,
-        failed,
-        warnings,
-    }
-}
-
 include!("archive/records.rs");
 
 /// Read the archive document (a path or `-` for stdin) and parse it.
 fn load_archive(archive_path: &Path) -> Result<model::WorkspaceArchive, ExitCode> {
     let input = read_archive_text(archive_path).map_err(|err| fail(&err))?;
     parse_archive(&input).map_err(|err| fail(&err))
-}
-
-/// One archived session's restore, past the point where partial failure
-/// stops mattering to any other session.
-struct SessionOutcome {
-    /// Non-fatal notices for this session (e.g. an agent session that
-    /// could not be resumed, downgraded to a plain shell).
-    warnings: Vec<String>,
 }
 
 /// Place a window's panes in a right-leaning chain when no layout was

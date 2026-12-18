@@ -171,7 +171,7 @@ fn try_inline_key(
         client_id,
         terminal_id,
         "INPUT_KEY",
-        |destination| destination.handle.ordered_input.try_inline(input),
+        |_, handle| handle.ordered_input.try_inline(input),
     );
     matches!(
         result,

@@ -6,20 +6,9 @@ use super::*;
 fn relayed_events_go_through_the_hub_registry_with_the_hubs_seq() {
     let journal = crate::state::SharedState::new();
     let consumer = journal.with_mut(|s| s.clients_mut().new_client_id());
-    let (registry_tx, mut registry_rx) = mpsc::channel(8);
     let mut session = RelaySession::new(host(), BootstrapLimits::default());
-    session.set_journal(Some(journal.clone()));
-    journal.with_mut(|s| {
-        s.subscribe_satellite_events(
-            consumer,
-            ResourceId::satellite("devbox", 9),
-            crate::state::EventFilter::all(),
-            None,
-            registry_tx,
-        );
-    });
-    let (proxy_tx, mut proxy_rx) = mpsc::channel(8);
-    subscribe(&mut session, 9, consumer, proxy_tx);
+    let (mut registry_rx, mut proxy_rx) =
+        event_receivers(&mut session, &journal, consumer, &[9], 8);
     let actor = phux_protocol::wire::frame::ActorRef::new(phux_protocol::ids::ClientId::new(4))
         .with_client_name(Some("satellite-side".to_owned()));
     let satellite_stamp =

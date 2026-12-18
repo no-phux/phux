@@ -9,7 +9,7 @@ use rune::{El, el, row, text, text_input};
 use super::super::icons;
 use super::super::overlay::EXTENTS;
 use super::super::tokens::{Paint, Tokens, Type};
-use super::Grid;
+use super::Rows;
 use crate::desk::Desk;
 use crate::palette::Mode;
 
@@ -21,7 +21,8 @@ const fn prompt(mode: Mode, phone: bool) -> &'static str {
         Mode::Mirror(source) => source.prompt(),
         Mode::Shortcuts => "Filter keyboard shortcuts…",
         Mode::Essentials => "The keys worth learning first; pick one to try it…",
-        Mode::Sessions => "Switch session, or name a new one…",
+        Mode::Tabs => "Find a tab by name or number…",
+        Mode::Sessions => "Find a session or conversation…",
         Mode::Themes => "Preview a theme…",
         Mode::Paths => "Find a file or folder…",
         Mode::Screens => "Filter displays and windows…",
@@ -37,6 +38,7 @@ const fn mode_name(mode: Mode) -> Option<&'static str> {
         Mode::Mirror(_) => "Mirror",
         Mode::Shortcuts => "Shortcuts",
         Mode::Essentials => "Essentials",
+        Mode::Tabs => "Tabs",
         Mode::Sessions => "Sessions",
         Mode::Themes => "Themes",
         Mode::Paths => "Paths",
@@ -51,20 +53,19 @@ pub(super) fn verb_and_glyph(mode: Mode) -> (&'static str, &'static rune::Icon) 
     match mode {
         Mode::Paths => ("insert", &icons::FOLDER),
         Mode::Themes => ("keep", &icons::PALETTE),
-        Mode::Sessions => ("switch", &icons::WINDOW),
+        Mode::Sessions | Mode::Tabs => ("switch", &icons::WINDOW),
         Mode::SplitHosts => ("split", &icons::MACHINES),
         Mode::Popup => ("run", &icons::BOLT),
         _ => ("open", &icons::SEARCH),
     }
 }
 
-fn field(desk: &Desk, t: &Tokens, font: rune::TextStyle, phone: bool) -> El {
-    let r = &t.roles;
+fn field(rows: &Rows<'_>, font: rune::TextStyle) -> El {
+    let desk = rows.desk;
+    let r = &rows.t.roles;
     // The field keeps the keys while ↑/↓ move the pick: naming the picked
     // row as its active descendant lets a screen reader say each one.
-    let picked = desk
-        .palette_pick_shown()
-        .then(|| crate::ui::element_keys::palette_row(desk.palette_picked));
+    let picked = rows.picked.map(crate::ui::element_keys::palette_row);
     text_input(&desk.palette_query, font)
         .key("palette-query")
         .label("Command search")
@@ -77,7 +78,7 @@ fn field(desk: &Desk, t: &Tokens, font: rune::TextStyle, phone: bool) -> El {
         // A narrow window truncates the hint rather than overflowing.
         .min_w(0.0)
         .color(r.text.text.paint())
-        .placeholder(prompt(desk.palette_mode, phone), r.text.faint.paint())
+        .placeholder(prompt(desk.palette_mode, rows.grid.phone), r.text.faint.paint())
         .on_edit(|d: &mut Desk| &mut d.palette_query)
         .on_input_key(|d: &mut Desk, event, tx| d.palette_key(event, tx))
         .on_input_change(|d: &mut Desk, tx| {
@@ -93,7 +94,8 @@ fn field(desk: &Desk, t: &Tokens, font: rune::TextStyle, phone: bool) -> El {
 
 /// The desktop's field row: the mode's glyph in the marks' column, the
 /// query on the titles', scope and result count at the trailing edge.
-pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) -> El {
+pub(super) fn desktop_header(rows: &Rows<'_>, count: usize) -> El {
+    let (desk, t, g) = (rows.desk, rows.t, &rows.grid);
     let s = &t.space;
     let r = &t.roles;
     let inset = g.inset;
@@ -121,7 +123,7 @@ pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) ->
                     .a11y_hidden(),
             ),
         )
-        .child(field(desk, t, g.ty.lead, false))
+        .child(field(rows, g.ty.lead))
         .children(mode_name(desk.palette_mode).map(|name| {
             text(name)
                 .key("palette-mode")
@@ -138,7 +140,7 @@ pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) ->
     let search = if t.increased_contrast {
         search.border(s.hairline, r.border.control.paint())
     } else {
-        search
+        t.well(search)
     };
     el().key("palette-header")
         .w_full()
@@ -161,7 +163,8 @@ const fn bar_scale(t: &Tokens) -> f32 {
 /// The phone's search bar, as the Sessions page draws its own: the
 /// magnifier in the marks' column and the query on the titles', with
 /// Cancel beside it.
-pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
+pub(super) fn phone_header(rows: &Rows<'_>) -> El {
+    let (t, g) = (rows.t, &rows.grid);
     let s = &t.space;
     let margin = crate::ui::tokens::phone::page_margin();
     let dim = t.roles.text.dim.paint();
@@ -192,7 +195,7 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
         // The hint says what is searched without taking the field's room
         // for a separate scope label at large text sizes.
         .child(crate::ui::centred_line(
-            field(desk, t, font, true),
+            field(rows, font),
             font,
             s.touch_min.max(line + 2.0 * s.s2),
         ));
@@ -200,7 +203,7 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
     let search = if t.increased_contrast {
         search.border(s.hairline, t.roles.border.control.paint())
     } else {
-        search
+        t.well(search)
     };
     let cancel = row()
         .key("palette-cancel")

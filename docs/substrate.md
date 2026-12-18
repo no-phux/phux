@@ -38,6 +38,39 @@ coordinator frames. See [historical ADR-0097][coordinator-design]. Neither
 that endpoint nor its fencing service ships today; ordinary QUIC terminal
 attach is not a substitute.
 
+## Sharded federation
+
+Partition work by the authority that may commit a change. Partition compute
+by the isolation, locality and capacity a workload requires. Partition
+observation by the audience allowed to receive it. These boundaries can
+coincide on one laptop or differ across networks.
+
+| Plane | Authority | What crosses a boundary |
+| --- | --- | --- |
+| Execution | Origin server and sandbox provider | A scoped request for one execution, its result or an explicit unknown outcome |
+| Communication | Home keeper for shared mail and claims | Addressed messages and receipts; a claim is advisory |
+| Observation | Each reporting principal | [Signed counts](./remote.md#signed-fleet-reports) over one bounded set of children |
+| Coordination | One writer per work shard | Future paired commands with operation IDs and fenced activation |
+| Presentation | Client | Visible resources, drill-down requests and explicit decisions |
+
+The reporting tree can be deeper than one hop. Keep the terminal relay at
+one hop. A parent can verify a child without access to its terminal socket.
+No report routes input, admits work or grants access. A higher-level query
+should cost each parent work proportional to its immediate children. Keep
+raw events and replay cursors at the origin. A caller that needs detail
+must separately obtain permission there.
+
+During a partition, independent authorities can continue local work. Report
+missing branches as partial. Never convert silence into a completed task,
+free capacity or permission to launch a replacement. A retry needs the same
+operation identity and destination; after receipts expire, reconcile the
+effect before reissuing it. Moving a writer requires fencing the old writer.
+The internal coordinator's local witness cannot establish this across hosts.
+
+Keep agent conversation state with its provider. Clients such as Rune,
+OpenCode and automation can consume the same observations without agreeing
+on a window layout, scheduler or conversation format.
+
 ## Three principal kinds
 
 [`PrincipalKind`](../crates/phux-core/src/actor.rs) distinguishes human,

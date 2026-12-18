@@ -293,7 +293,7 @@ fn attach_bytes(document: &mut Value, data: &[u8]) {
     }
 }
 
-pub(super) async fn read_slice(
+async fn read_slice(
     socket: &Path,
     name: &str,
     path: &str,

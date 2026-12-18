@@ -38,6 +38,10 @@ impl Desk {
         self.palette_query.focused = true;
     }
 
+    pub(crate) fn find_tab(&mut self) {
+        self.open_palette(Mode::Tabs);
+    }
+
     /// The palette listing every chord; picking one runs it.
     pub(super) fn show_shortcuts(&mut self) {
         self.open_palette(Mode::Shortcuts);
@@ -101,19 +105,20 @@ impl Desk {
     /// shows the theme it opened with again once the highlight leaves the
     /// themes.
     pub(super) fn preview_picked(&mut self) {
-        self.prefetch_picked();
-        let general = self.palette_mode == Mode::All;
-        if !general && self.palette_mode != Mode::Themes {
+        if !matches!(self.palette_mode, Mode::All | Mode::Sessions | Mode::Themes) {
             return;
         }
-        let hits = self.palette_hits();
-        let theme = match hits.get(self.palette_picked).map(|h| &h.item.target) {
+        let picked = self.palette_target(None);
+        if let Some(Target::Session(name)) = &picked {
+            self.prefetch_session(name);
+        }
+        let theme = match picked {
             Some(Target::Theme(id)) => {
                 self.theme_before.get_or_insert(self.settings.theme);
                 id.and_then(crate::theme::find)
             }
             _ => match self.theme_before {
-                Some(before) if general => before,
+                Some(before) if self.palette_mode == Mode::All => before,
                 _ => return,
             },
         };
@@ -224,11 +229,6 @@ impl Desk {
                     self.connection.reorder.order(),
                     |resource| self.tab_place(resource),
                 ));
-                if !self.developer_mode {
-                    items.retain(|item| {
-                        !matches!(item.target, Target::Action(a) if crate::keys::developer_only(a))
-                    });
-                }
                 let server = self.connection.client.as_ref().and_then(|c| c.server());
                 items = self.effective_key_hints(items);
                 for item in &mut items {
@@ -260,16 +260,12 @@ impl Desk {
                 palette::rank(self.effective_key_hints(palette::essential_items()), query)
             }
             Mode::Themes => palette::rank(palette::theme_items(), query),
+            Mode::Tabs => crate::ui::tab_hits(self, query),
             Mode::Sessions => self.session_hits(query),
-            Mode::Popup => {
-                let item = super::popup::item(query);
-                let hit = item.map(|item| Hit {
-                    item,
-                    score: 0,
-                    matched: Vec::new(),
-                });
-                hit.into_iter().collect()
-            }
+            Mode::Popup => super::popup::item(query)
+                .into_iter()
+                .map(Hit::unranked)
+                .collect(),
             // The host already matched them, best first.
             Mode::Paths => {
                 let Some(search) = &self.connection.paths else {
@@ -283,15 +279,11 @@ impl Desk {
         }
     }
 
-    /// The session switcher's rows: with no query, where you were last
-    /// first and where you are last (`sections::recent_first`); then
-    /// what typing would create.
+    /// Return goes back to the last session. Typing also finds conversations
+    /// and offers creation, without changing the order of the empty switcher.
     fn session_hits(&self, query: &str) -> Vec<Hit> {
         let topology = self.connection.topology.as_ref();
-        let mut hits = palette::rank(
-            palette::session_items(topology, self.connection.reorder.order()),
-            query,
-        );
+        let mut items = palette::session_items(topology, self.connection.reorder.order());
         if query.trim().is_empty() {
             let touched = |name: &str| {
                 let sessions = topology.into_iter().flat_map(|t| &t.sessions);
@@ -300,16 +292,21 @@ impl Desk {
             let current = self.selected_session_name();
             let server = self.connection.view_server.as_deref().unwrap_or_default();
             let visited = |name: &str| self.machines.visited.rank(server, name);
-            hits = palette::sections::recent_first(hits, current.as_deref(), visited, touched);
+            let hits = palette::rank(items, query);
+            return palette::sections::recent_first(hits, current.as_deref(), visited, touched);
         }
+        let shown = self.addressable();
+        let conversations = shown.iter().filter(|r| r.agent.is_some());
+        items.extend(palette::destinations(conversations, |r| r.session.clone()));
+        items.extend(crate::features::launch_items(self));
+        let mut hits = palette::rank(items, query);
         let new = palette::new_session_item(topology, query);
         let new = new.into_iter().chain(palette::new_worktree_item(query));
-        hits.extend(new.map(|item| Hit {
-            item,
-            score: 0,
-            matched: Vec::new(),
-        }));
-        hits
+        hits.extend(new.map(Hit::unranked));
+        if hits.is_empty() {
+            return hits; // The general palette's shell fallback doesn't belong here.
+        }
+        self.sectioned(hits, &shown)
     }
 
     /// Remember the session the window is in now, however it got there (a
@@ -394,6 +391,7 @@ impl Desk {
         self.link.uncertain_session = None;
         let id = self
             .session_pane(session.id)
+            .map(|pane| self.tab_presentation(&pane).clone())
             .or_else(|| self.default_document(session.id));
         let Some(id) = id else {
             if let Some(client) = self.connection.client.clone() {
@@ -428,9 +426,11 @@ impl Desk {
         let tab = (self.connection.tabs.by_session.get(&session))
             .and_then(|tabs| tabs.iter().find(|tab| tab.active))
             .and_then(|tab| self.tab_focus(tab));
+        // Prefetch needs the terminal slot. Only an actual selection restores
+        // the native view, after validating its parent and conversation ID.
         self.left_in(session)
-            .or(tab)
             .filter(|id| listed(id))
+            .or_else(|| tab.filter(|id| listed(id)))
             .cloned()
             .or_else(|| {
                 panes()
@@ -438,17 +438,5 @@ impl Desk {
                     .or_else(|| panes().next())
                     .map(|p| p.terminal_id.clone())
             })
-    }
-
-    /// The keyboard's highlight on a session is the intent to open it.
-    fn prefetch_picked(&mut self) {
-        if !matches!(self.palette_mode, Mode::All | Mode::Sessions) {
-            return;
-        }
-        let hits = self.palette_hits();
-        if let Some(Target::Session(name)) = hits.get(self.palette_picked).map(|h| &h.item.target) {
-            let name = name.clone();
-            self.prefetch_session(&name);
-        }
     }
 }

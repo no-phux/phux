@@ -19,17 +19,10 @@ impl ControlPlane {
     }
 
     pub(super) fn fail_pending_spawns(&mut self) {
-        let spawns: Vec<_> = self
-            .pending
-            .iter()
-            .filter_map(|(id, pending)| matches!(pending, Pending::Spawn { .. }).then_some(*id))
-            .collect();
-        for request_id in spawns {
-            self.pending.remove(&request_id);
-            self.publish_spawn_outcome(request_id, super::TerminalCreationOutcome::Unknown {
-                message: "server restarted before the spawn was confirmed; check its panes before retrying".into(),
-            });
-        }
+        self.fail_matching(
+            "server restarted before the spawn was confirmed; check its panes before retrying",
+            |pending| matches!(pending, Pending::Spawn { .. }),
+        );
     }
 
     /// A once-only spawn's receipt was correlated to the socket that just
@@ -37,21 +30,23 @@ impl ControlPlane {
     /// the next dial; it is never resent. Replayable spawns keep waiting for
     /// the reconnect that resends them under their idempotency key.
     pub(super) fn strand_once_only_spawns(&mut self, message: &str) {
-        let once_only: Vec<_> = self
+        self.fail_matching(message, |pending| {
+            matches!(pending, Pending::Spawn { replay: None, .. })
+        });
+    }
+
+    /// Both partial disconnects and final shutdown report the same outcome
+    /// for a given request. Keep replayable work out of the failure path.
+    pub(super) fn fail_matching(&mut self, message: &str, select: impl Fn(&Pending) -> bool) {
+        let ids: Vec<_> = self
             .pending
             .iter()
-            .filter_map(|(id, pending)| {
-                matches!(pending, Pending::Spawn { replay: None, .. }).then_some(*id)
-            })
+            .filter_map(|(&id, p)| select(p).then_some(id))
             .collect();
-        for request_id in once_only {
-            self.pending.remove(&request_id);
-            self.publish_spawn_outcome(
-                request_id,
-                super::TerminalCreationOutcome::Unknown {
-                    message: message.to_owned(),
-                },
-            );
+        for id in ids {
+            if let Some(pending) = self.pending.remove(&id) {
+                self.fail_request(id, pending, message);
+            }
         }
     }
 
@@ -59,104 +54,107 @@ impl ControlPlane {
     /// carried it is gone. Topology refreshes drop silently, as a fresh
     /// `ATTACHED` is on its way.
     pub(super) fn fail_pending(&mut self, message: &str, retry_spawns: bool) {
-        let pending: Vec<(u32, Pending)> = self.pending.drain().collect();
-        for (request_id, pending) in pending {
-            match pending {
-                Pending::Spawn {
-                    replay: Some(frame),
-                    ..
-                } if retry_spawns => {
-                    self.pending.insert(
-                        request_id,
-                        Pending::Spawn {
-                            replay: Some(frame),
-                            needs_replay: true,
-                        },
-                    );
-                }
-                Pending::Spawn { .. } => {
-                    self.publish_spawn_outcome(
-                        request_id,
-                        super::TerminalCreationOutcome::Unknown {
-                            message: message.to_owned(),
-                        },
-                    );
-                }
-                Pending::AttachTerminal(terminal_id) => {
-                    self.push_event(Event::TerminalAttached {
-                        request_id,
-                        terminal_id,
-                        error: Some(message.to_owned()),
-                    });
-                }
-                Pending::DetachTerminal { terminal_id, .. } => {
-                    self.push_event(Event::TerminalDetached {
-                        request_id,
-                        terminal_id,
-                        error: Some(message.to_owned()),
-                    });
-                }
-                Pending::Kill(terminal_id) => {
-                    self.push_event(Event::TerminalKilled {
-                        request_id,
-                        terminal_id,
-                        error: Some(message.to_owned()),
-                    });
-                }
-                Pending::Close => {
-                    self.push_event(Event::TerminalsClosed {
-                        request_id,
-                        error: Some(format!("outcome unknown: {message}")),
-                    });
-                }
-                Pending::NativeAgent {
+        let pending: Vec<_> = self.pending.drain().collect();
+        for (request_id, mut pending) in pending {
+            if retry_spawns
+                && let Pending::Spawn {
+                    replay: Some(_),
+                    needs_replay,
+                } = &mut pending
+            {
+                *needs_replay = true;
+                self.pending.insert(request_id, pending);
+            } else {
+                self.fail_request(request_id, pending, message);
+            }
+        }
+    }
+
+    fn fail_request(&mut self, request_id: u32, pending: Pending, message: &str) {
+        match pending {
+            Pending::Spawn { .. } => {
+                self.publish_spawn_outcome(
+                    request_id,
+                    super::TerminalCreationOutcome::Unknown {
+                        message: message.to_owned(),
+                    },
+                );
+            }
+            Pending::AttachTerminal(terminal_id) => {
+                self.push_event(Event::TerminalAttached {
+                    request_id,
+                    terminal_id,
+                    error: Some(message.to_owned()),
+                });
+            }
+            Pending::DetachTerminal { terminal_id, .. } => {
+                self.push_event(Event::TerminalDetached {
+                    request_id,
+                    terminal_id,
+                    error: Some(message.to_owned()),
+                });
+            }
+            Pending::Kill(terminal_id) => {
+                self.push_event(Event::TerminalKilled {
+                    request_id,
+                    terminal_id,
+                    error: Some(message.to_owned()),
+                });
+            }
+            Pending::Close => {
+                self.push_event(Event::TerminalsClosed {
+                    request_id,
+                    error: Some(format!("outcome unknown: {message}")),
+                });
+            }
+            Pending::NativeAgent {
+                agent_session_id,
+                operation_id,
+            } => {
+                // The daemon may have dispatched before the reply was lost.
+                // Never turn a socket failure into a second model prompt.
+                self.push_event(Event::NativeAgentResult {
                     agent_session_id,
                     operation_id,
-                } => {
-                    // The daemon may have dispatched before the reply was lost.
-                    // Never turn a socket failure into a second model prompt.
-                    self.push_event(Event::NativeAgentResult {
-                        agent_session_id,
-                        operation_id,
-                        disposition: phux_protocol::native_agent::NativeDisposition::Unknown,
-                        detail: Some(message.to_owned()),
-                    });
-                }
-                // A catalog read that never came back promised nothing; a
-                // launch that never came back may have started an agent. Both
-                // are Unknown to the caller and neither is replayed.
-                Pending::NativeListIntegrations | Pending::NativeLaunchIntegration => {
-                    self.push_event(Event::CommandResult {
-                        request_id,
-                        result: CommandResult::Error {
-                            code: ErrorCode::InputDeliveryUnknown,
-                            message: message.to_owned(),
-                        },
-                    });
-                }
-                // Refreshes and agent subscriptions need no receipt: the next
-                // attach reads and subscribes again. Durable uploads retain
-                // their id and acknowledged offset for the next connection;
-                // transcribe correlations were resolved by
-                // `reset_extension_correlations`.
-                Pending::RefreshTopology
-                | Pending::OrgPage(_)
-                | Pending::OrgArrangement(_)
-                | Pending::PutFile(_)
-                | Pending::Transcribe(_)
-                | Pending::Checkout(_)
-                | Pending::Call(_)
-                | Pending::AgentSubscription(_)
-                | Pending::AgentRelease => {}
-                Pending::Extension => {
-                    self.push_event(Event::CommandResult {
-                        request_id,
-                        result: CommandResult::Error {
-                            code: ErrorCode::InvalidCommand,
-                            message: message.to_owned(),
-                        },
-                    });
-                }
+                    disposition: phux_protocol::native_agent::NativeDisposition::Unknown,
+                    detail: Some(message.to_owned()),
+                });
+            }
+            // A catalog read that never came back promised nothing; a
+            // launch that never came back may have started an agent. Both
+            // are Unknown to the caller and neither is replayed.
+            Pending::NativeListIntegrations | Pending::NativeLaunchIntegration => {
+                self.push_event(Event::CommandResult {
+                    request_id,
+                    result: CommandResult::Error {
+                        code: ErrorCode::InputDeliveryUnknown,
+                        message: message.to_owned(),
+                    },
+                });
+            }
+            // Refreshes and agent subscriptions need no receipt: the next
+            // attach reads and subscribes again. Durable uploads retain
+            // their id and acknowledged offset for the next connection;
+            // transcribe correlations were resolved by
+            // `reset_extension_correlations`.
+            Pending::RefreshTopology
+            | Pending::OrgPage(_)
+            | Pending::OrgArrangement(_)
+            | Pending::PutFile(_)
+            | Pending::Transcribe(_)
+            | Pending::Checkout(_)
+            | Pending::Call(_)
+            | Pending::AgentSubscription(_)
+            | Pending::CurrentQuestion(_)
+            | Pending::AgentRelease => {}
+            Pending::Extension => {
+                self.push_event(Event::CommandResult {
+                    request_id,
+                    result: CommandResult::Error {
+                        code: ErrorCode::InvalidCommand,
+                        message: message.to_owned(),
+                    },
+                });
             }
         }
     }
@@ -302,6 +300,25 @@ mod tests {
 
     use super::*;
     use crate::control::ControlOptions;
+
+    #[test]
+    fn lost_transcriptions_settle_once_even_across_reconnect() {
+        use crate::control::TranscribeOutcome;
+        let mut plane = ControlPlane::new(std::time::Instant::now(), ControlOptions::default());
+        plane.pending.insert(1, Pending::Transcribe(41));
+        plane.pending.insert(2, Pending::Transcribe(42));
+        plane.connection_lost(None);
+        let mut receipts = plane.take_transcribe_receipts();
+        receipts.sort_by_key(|r| r.request_id);
+        assert_eq!(receipts.len(), 2);
+        for (receipt, ids) in receipts.iter().zip([(1, 41), (2, 42)]) {
+            assert_eq!((receipt.request_id, receipt.transfer_id), ids);
+            assert_eq!(receipt.outcome, TranscribeOutcome::Unknown);
+            assert!(!receipt.pasted && receipt.text.is_none());
+        }
+        plane.connection_opened();
+        assert!(plane.take_transcribe_receipts().is_empty());
+    }
 
     #[test]
     fn undrained_clipboard_payloads_are_byte_bounded_and_drain_resets_the_budget() {

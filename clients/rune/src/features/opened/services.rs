@@ -12,9 +12,45 @@ use std::path::PathBuf;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn folders(urls: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
     urls.into_iter()
-        .filter_map(|url| url::Url::parse(&url).ok()?.to_file_path().ok())
+        .filter_map(|url| path_from_url(&url))
         .filter_map(|path| super::folder_of(&path))
         .collect()
+}
+
+/// Resolve one file URL to a local path. Finder hands services file
+/// reference URLs (`file:///.file/id=...`) that only Foundation resolves to
+/// the real file; a hosted or non-file URL is refused.
+#[cfg(target_os = "macos")]
+fn path_from_url(url: &str) -> Option<PathBuf> {
+    use objc2_foundation::{NSString, NSURL};
+
+    let parsed = NSURL::URLWithString(&NSString::from_str(url))?;
+    let host = parsed.host().map(|host| host.to_string());
+    if !parsed.isFileURL() || !local_file_host(host.as_deref()) {
+        return None;
+    }
+    let resolved = parsed.filePathURL()?;
+    let path = resolved.path()?;
+    let path = PathBuf::from(path.to_string());
+    path.is_absolute().then_some(path)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn path_from_url(url: &str) -> Option<PathBuf> {
+    let parsed = url::Url::parse(url).ok()?;
+    if parsed.scheme() != "file" {
+        return None;
+    }
+    if !local_file_host(parsed.host_str()) {
+        return None;
+    }
+    parsed.to_file_path().ok()
+}
+
+/// `file:` URLs with no authority, or `localhost`, name this machine; a
+/// hosted authority names another one and is refused.
+fn local_file_host(host: Option<&str>) -> bool {
+    host.is_none_or(|host| host.is_empty() || host.eq_ignore_ascii_case("localhost"))
 }
 
 #[cfg(target_os = "macos")]
@@ -134,6 +170,42 @@ mod tests {
         let url = |p: &std::path::Path| url::Url::from_file_path(p).unwrap().to_string();
         let got = folders([url(&dir), url(&dir.join("a.txt")), "nonsense".to_owned()]);
         assert_eq!(got, [dir.clone(), dir.clone()]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_reference_url_from_a_named_pasteboard_opens_its_folder() {
+        let dir = std::env::temp_dir().join(format!("phux-services-ref-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "").unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_foundation::{NSString, NSURL};
+            let url = NSURL::fileURLWithPath(&NSString::from_str(file.to_str().unwrap()));
+            let reference = url
+                .fileReferenceURL()
+                .expect("an existing file has a file reference URL");
+            assert!(reference.isFileReferenceURL());
+            let text = reference.absoluteString().unwrap().to_string();
+            assert!(text.starts_with("file:///.file/id="), "{text}");
+            let got = folders([
+                text,
+                "file://remote-host/tmp/a.txt".to_owned(),
+                "https://example.com/a.txt".to_owned(),
+            ]);
+            assert_eq!(got, [dir.canonicalize().unwrap()]);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let url = url::Url::from_file_path(&file).unwrap().to_string();
+            let got = folders([
+                url,
+                "file://remote-host/tmp/a.txt".to_owned(),
+                "https://example.com/a.txt".to_owned(),
+            ]);
+            assert_eq!(got, [dir.canonicalize().unwrap()]);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

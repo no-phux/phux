@@ -234,40 +234,8 @@ fn clear_native_composition(control: &str) {
     assert_eq!(cleared.kind, "field");
     assert_eq!(cleared.token, stale.token);
     assert!(cleared.wanted && cleared.text.is_empty());
-    assert!(
-        !bridge
-            .apply(
-                &mut rt,
-                Operation {
-                    token: stale.token,
-                    revision: stale.revision,
-                    action: Action::Replace {
-                        expected: stale.text,
-                        text: "stale".into(),
-                        anchor: 5,
-                        focus: 5,
-                    },
-                }
-            )
-            .unwrap()
-    );
-    assert!(
-        bridge
-            .apply(
-                &mut rt,
-                Operation {
-                    token: cleared.token,
-                    revision: cleared.revision,
-                    action: Action::Replace {
-                        expected: cleared.text,
-                        text: "review".into(),
-                        anchor: 6,
-                        focus: 6,
-                    },
-                }
-            )
-            .unwrap()
-    );
+    assert!(!replace_field(&mut bridge, &mut rt, stale, "stale"));
+    assert!(replace_field(&mut bridge, &mut rt, cleared, "review"));
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
     assert!(!rt.state.phone.as_ref().unwrap().keyboard);
     no_terminal_input(&client);

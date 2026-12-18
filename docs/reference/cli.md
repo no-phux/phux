@@ -19,65 +19,113 @@ A terminal multiplexer whose server you can drive from code.
 Usage: phux [FLAGS] [SUBCOMMAND]
 
 Sessions:
-  attach      Attach to a session, here or on a registered host [aliases: a]
-  new         Create a session and attach to it
-  ls          List sessions [aliases: list]
-  kill        Kill a session, tab, pane, or the server
-  rm          Remove a stopped pane, or delete an empty session
-  detach      Detach clients from a session
-  rename      Rename a session or a pane
-  restore     Relaunch every pane a server restart ended
-  project     Open a project session from a trusted recipe [aliases: p]
+  attach        Attach to a session, here or on a registered host [aliases: a]
+  new           Create a session and attach to it
+  ls            List sessions [aliases: list]
+  kill          Kill a session, tab, pane, or the server
+  rm            Remove a stopped pane, or delete an empty session
+  detach        Detach clients from a session
+  rename        Rename a session or a pane
+  restore       Relaunch every pane a server restart ended
+  project       Open a project session from a trusted recipe [aliases: p]
+  relaunch      Start a stopped pane again
+  organize      Put every pane in the session it belongs in
+  worktree      Manage git worktrees and their bound sessions
+  archive       Export sessions to an archive file, or import one
 
 Tabs and panes:
-  spawn       Create a pane without attaching
-  snapshot    Read a pane's screen, or a document, as text or JSON
-  send-keys   Send keys to a pane
-  paste       Paste text into a pane [aliases: send]
-  run         Run a command in a pane and capture its exit code
-  wait        Block until a pane meets a condition
-  watch       Stream a pane's events as they happen
-  resize      Set a pane's grid size
-  mv          Move a pane into another session, or beside another pane
+  spawn         Create a pane without attaching
+  snapshot      Read a pane's screen, or a document, as text or JSON
+  send-keys     Send keys to a pane
+  paste         Paste text into a pane [aliases: send]
+  run           Run a command in a pane and capture its exit code
+  wait          Block until a pane meets a condition
+  watch         Stream a pane's events as they happen
+  resize        Set a pane's grid size
+  mv            Move a pane into another session, or beside another pane
+  search        Find text across every pane
+  upload        Upload a local file without attaching or submitting input
+  tag           Read and write pane tags (address them with #tag)
+  on            Run a local command on each matching live pane event
+  swap-pane     Swap two panes in a layout
+  insert-pane   Insert an existing pane into a layout
+  slot          Stack several panes in one slot, one shown at a time
+  lock          Lock a tab against closing
+  unlock        Unlock a tab so it can be closed again
+  git           Read the Git checkout a pane is in
+  open-url      Ask to open a link on your own machine
+  native        Show one pane in a native terminal window
+  clipboard     Copy to or paste from your own clipboard
+  reopen        Bring back the pane, tab or session closed last
+  pane          Name a pane so a person or another agent can reach it
 
 Agents:
-  agent       See and drive the agents running in panes
-  launch      Start an agent integration in a new pane
-  ask         Report that an agent is waiting on a human
-  signal      Send a signal to a pane's process group
-  mission     Track tasks in the local work store
-  mail        Send, read, and acknowledge mail between agents
-  claim       Claim paths so other agents leave them alone
-  approvals   List actions held for approval
+  agent         See and drive the agents running in panes
+  launch        Start an agent integration in a new pane
+  ask           Report that an agent is waiting on a human
+  signal        Send a signal to a pane's process group
+  mission       Track tasks in the local work store
+  mail          Send, read, and acknowledge mail between agents
+  claim         Claim paths so other agents leave them alone
+  approvals     List actions held for approval
+  take          Take exclusive input control of a pane
+  give          Give back input control taken with `take`
+  pick          Offer a list in the attached client and print the choice
+  chat          Talk with a friend or agent over native phux mail
+  notify        Post a note for a pane, shown as a toast
+  notify-mode   Mute or unmute a pane's notifications
+  seen          Mark a pane seen on every client
+  approve       Approve a held action
+  deny          Deny a held action
+  credentials   Use 1Password credentials with one-time approval
 
 Machines:
-  host        Add and manage the machines phux reaches [aliases: machine]
-  server      Run a server in the foreground
-  service     Keep a server running across logout and reboot
-  pair        Mint, rotate, revoke, list, or prune remote credentials
-  cp          Copy one file between hosts
-  forward     Forward ports or your ssh-agent to or from the server
+  host          Add and manage the machines phux reaches [aliases: machine]
+  server        Run a server in the foreground
+  service       Keep a server running across logout and reboot
+  pair          Mint, rotate, revoke, list, or prune remote credentials
+  cp            Copy one file between hosts
+  forward       Forward ports or your ssh-agent to or from the server
+  policy        Show what this machine's administrator turned off
+  download      Download a file from a server or a machine linked to it
+  share         Read and write a share, or mint and revoke a grant
+  relay         Run a relay, enroll routes, or connect a server to one
+  workload      Manage the mTLS workload authority
+  fleet         Sign, combine, and verify fleet reports
 
 Recording:
-  rec         Record a pane to a cast, GIF, or APNG
-  play        Play a recording back as a live pane
+  rec           Record a pane to a cast, GIF, or APNG
+  play          Play a recording back as a live pane
 
 Maintain:
-  status      Report the running server: pid, uptime, clients
-  doctor      Diagnose the install: config, socket, server
-  logs        Show where the logs live, or tail one
-  report      Capture or list local bug reports [aliases: bug]
-  config      Inspect, scaffold, and reload the config file
-  update      Download and install a phux release
-  upgrade     Switch the running server to the installed binary
-  version     Show this client's and the server's versions
-  lua         Run Lua configuration, plugins, and scripts
+  status        Report the running server: pid, uptime, clients
+  doctor        Diagnose the install: config, socket, server
+  logs          Show where the logs live, or tail one
+  report        Capture or list local bug reports [aliases: bug]
+  config        Inspect, scaffold, and reload the config file
+  update        Download and install a phux release
+  upgrade       Switch the running server to the installed binary
+  version       Show this client's and the server's versions
+  channel       Show or switch the release channel
+  plugin        Manage plugin manifests in the config
+  theme         Install, list, and select colour themes
+  migrate       Have your coding agent bring your terminal keys into phux
+  audit         Read and verify this host's signed audit log
+  omarchy       Fit phux into an Omarchy desktop
+  perf          Show the server's performance telemetry
+  lua           Run Lua configuration, plugins, and scripts
+  terminfo      Install xterm-phux, the terminfo entry for panes
 
 Scripting:
-  api         Discover and call this server's public operations
-  mcp         Run the bundled MCP stdio adapter
-  skill       Print the agent skill this binary ships with
-  completion  Print or install a shell completion script
+  api           Discover and call this server's public operations
+  mcp           Run the bundled MCP stdio adapter
+  skill         Print the agent skill this binary ships with
+  completion    Print or install a shell completion script
+  terminal      Create and place panes from JSON; read creation receipts
+  resource      Inspect a resource or wait for its process to exit
+  runtime-info  Inspect this binary's protocol and capabilities
+  whoami        Report who this connection is to the server
+  man           Print the phux(1) manual page
 
 Flags:
       --rec <PATH>        Record this session (.cast, .gif, or .apng)
@@ -93,7 +141,7 @@ Flags:
   -V, --version           Print version
 
 Learn more:
-  phux help all            Every command, including the ones not listed here
+  phux help all            Every command by group, and the global options
   phux <command> --help    Flags and examples for one command
   phux help targets        How TARGET names sessions, tabs, panes, agents
   phux help json           What --json prints, for scripts
@@ -3373,9 +3421,12 @@ check failed; warnings alone exit 0. "What works here" then lists each
 capability with its reason and fix (`checklist` in `--json`); `--remote HOST`
 asks that machine's server for its list instead.
 
-Usage: phux doctor [--json] [--remote <HOST>]
+Usage: phux doctor [FLAGS]
 
 Flags:
+      --reboot         Check automatic recovery of live and waiting local panes.
+                       Read-only; exits 1 if anything needs attention. Does not
+                       reboot the machine.
       --json           Print JSON instead of text (`phux help json`).
       --remote <HOST>  Use the server on another machine (`phux help remote`).
   -h, --help           Print help
@@ -3388,6 +3439,8 @@ Examples:
     $ phux doctor
 
     $ phux doctor --json
+
+    $ phux doctor --reboot
 
     $ phux doctor --remote mini
 ```
@@ -3431,6 +3484,107 @@ Examples:
 
 See also: `phux upload` sends a file the other way, `phux cp` copies one between
 machines, and `phux share` syncs a folder.
+```
+
+## `phux fleet`
+
+```text
+Sign, combine, and verify fleet reports
+
+Every command prints JSON. `combine` and `verify` read one JSON object per line
+(NDJSON) from standard input.
+
+Usage: phux fleet <SUBCOMMAND>
+
+Commands:
+  combine  Combine NDJSON reports from standard input and sign the result
+  keygen   Generate a signing key
+  report   Sign a report from the server
+  verify   Verify NDJSON reports from standard input
+  help     Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux fleet keygen --key node.key
+
+    $ phux fleet report --key node.key --source node --round "$ROUND"
+```
+
+## `phux fleet combine`
+
+```text
+Combine NDJSON reports from standard input and sign the result
+
+Usage: phux fleet combine <FLAGS>
+
+Flags:
+      --policy <PATH>  Policy for verifying the input reports.
+      --round <ID>     Expected round.
+      --key <PATH>     Private signing key.
+      --source <NAME>  Name of the source signing the combined report.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet keygen`
+
+```text
+Generate a signing key
+
+Usage: phux fleet keygen --key <PATH>
+
+Flags:
+      --key <PATH>     Where to write the private key.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet report`
+
+```text
+Sign a report from the server
+
+Usage: phux fleet report <FLAGS>
+
+Flags:
+      --key <PATH>     Private signing key.
+      --source <NAME>  Name of the reporting source.
+      --round <ID>     Fresh 32-digit hexadecimal round ID chosen by the
+                       verifier.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet verify`
+
+```text
+Verify NDJSON reports from standard input
+
+Usage: phux fleet verify --policy <PATH> --round <ID>
+
+Flags:
+      --policy <PATH>  Policy for verifying the input reports.
+      --round <ID>     Expected round.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux forward`
@@ -4585,10 +4739,10 @@ See also: `phux status` reports on the server itself.
 Run Lua configuration, plugins, and scripts
 
 phux runs Lua: an `init.lua` that binds keys and defines actions, the plugins it
-loads, and scripts. Lua written for Rex runs here as it is. The file is
-`--config`, else `[lua] init` in config.toml, else `~/.config/phux/init.lua`.
-Attached clients load it themselves; these subcommands check it and run its
-actions and scripts from a shell.
+loads, and scripts. Lua written for Rex runs here as it is. Attached clients
+load `init.lua` beside `config.toml` by default. Set `[lua] init` in
+`config.toml` to choose another file. Relative paths start in that directory.
+`--config FILE` overrides both for one command.
 
 Usage: phux lua <SUBCOMMAND>
 
@@ -4637,9 +4791,8 @@ Global flags:
 ```text
 Load the Lua configuration and report what it found
 
-Runs the file top to bottom, as a client does when it loads it, and lists its
-actions, bindings, and every warning and error with the line that caused it.
-Exits 1 when the file has errors.
+Counts declarations and reports warnings and errors. Exits 1 if the file has
+errors. For lists, run `phux lua actions` and `phux lua keymap`.
 
 Usage: phux lua check [--config <FILE>] [--json]
 

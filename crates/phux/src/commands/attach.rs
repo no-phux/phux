@@ -101,109 +101,13 @@ fn finalize_recording(rec: Option<&RecordSpec>) {
     }
 }
 
-/// Drive one attach attempt against `socket_path` with `target`, picking
-/// the predict-enabled entry point iff the user opted in.
+/// Start a newly created session without reconnect, recording or replay.
 pub(crate) async fn run_attach_once(
     dial: &Dial,
     target: AttachTarget,
     predict_cfg: PredictiveConfig,
 ) -> Result<AttachEnd, AttachError> {
-    run_attach_once_rec(dial, target, predict_cfg, None, None, None).await
-}
-
-/// [`run_attach_once`] with an optional live recorder and an optional
-/// status-bar notice (the reconnect loop's "re-attached" message).
-pub(crate) async fn run_attach_once_rec(
-    dial: &Dial,
-    target: AttachTarget,
-    predict_cfg: PredictiveConfig,
-    rec: Option<RecorderHandle>,
-    initial_notice: Option<Notice>,
-    input_replay: Option<ReplayHandle>,
-) -> Result<AttachEnd, AttachError> {
-    // `predict.enabled = false` is the non-predictive path, and `rec` only
-    // wraps the driver's render sink with the tee, so one call covers every
-    // transport and mode.
-    attach::run_dial(dial, target, predict_cfg, rec, initial_notice, input_replay).await
-}
-
-async fn run_attach_connection_rec(
-    connection: Connection,
-    dial: &Dial,
-    target: AttachTarget,
-    predict_cfg: PredictiveConfig,
-    rec: Option<RecorderHandle>,
-    initial_notice: Option<Notice>,
-    input_replay: Option<ReplayHandle>,
-) -> Result<AttachEnd, AttachError> {
-    Box::pin(attach::run_connection(
-        connection,
-        dial,
-        target,
-        predict_cfg,
-        rec,
-        initial_notice,
-        input_replay,
-    ))
-    .await
-}
-
-/// Attach to the user's default session via `Last` (over `connection` when
-/// one is already open); if an older server refuses it, make exactly one
-/// lookup-only retry by name (never `CreateIfMissing`).
-async fn attach_default_with_fallback(
-    connection: Option<Connection>,
-    dial: &Dial,
-    default_name: &str,
-    predict_cfg: PredictiveConfig,
-    rec: Option<&RecorderHandle>,
-    initial_notice: Option<Notice>,
-    input_replay: Option<&ReplayHandle>,
-) -> Result<AttachEnd, AttachError> {
-    let first = match connection {
-        Some(connection) => {
-            Box::pin(run_attach_connection_rec(
-                connection,
-                dial,
-                AttachTarget::Last,
-                predict_cfg,
-                rec.map(Rc::clone),
-                initial_notice.clone(),
-                input_replay.map(Rc::clone),
-            ))
-            .await
-        }
-        None => {
-            run_attach_once_rec(
-                dial,
-                AttachTarget::Last,
-                predict_cfg,
-                rec.map(Rc::clone),
-                initial_notice.clone(),
-                input_replay.map(Rc::clone),
-            )
-            .await
-        }
-    };
-    match first {
-        // A live old server will not grow a session if asked again.
-        Err(err) if phux_client::attach::is_incompatible_protocol(&err) => Err(err),
-        Err(AttachError::Refused(message)) => {
-            warn!(
-                "server could not resolve the last session ({message}); trying existing `{default_name}`"
-            );
-            run_attach_once_rec(
-                dial,
-                default_lookup_target(default_name),
-                predict_cfg,
-                rec.map(Rc::clone),
-                initial_notice,
-                input_replay.map(Rc::clone),
-            )
-            .await
-        }
-        other => other,
-    }
+    attach::run_dial(dial, target, predict_cfg, None, None, None).await
 }
 
 struct AttachAttempt<'a> {
@@ -221,42 +125,52 @@ impl AttachAttempt<'_> {
         connection: Option<Box<Connection>>,
         initial_notice: Option<Notice>,
     ) -> Result<AttachEnd, AttachError> {
-        if let Some(name) = self.default_name {
-            return Box::pin(attach_default_with_fallback(
-                connection.map(|connection| *connection),
-                self.dial,
-                name,
-                self.predict_cfg,
-                self.recorder,
-                initial_notice,
-                self.input_replay,
-            ))
+        let Some(name) = self.default_name else {
+            return self
+                .start(connection, self.target.clone(), initial_notice)
+                .await;
+        };
+        // An older server may refuse Last. Retry once by name, lookup only,
+        // on a fresh dial. Protocol mismatches and transport errors propagate.
+        let first = self
+            .start(connection, AttachTarget::Last, initial_notice.clone())
             .await;
-        }
-        let (recorder, replay) = (
-            self.recorder.map(Rc::clone),
-            self.input_replay.map(Rc::clone),
-        );
+        let Err(AttachError::Refused(message)) = first else {
+            return first;
+        };
+        warn!("server could not resolve the last session ({message}); trying existing `{name}`");
+        self.start(None, AttachTarget::ByName(name.to_owned()), initial_notice)
+            .await
+    }
+
+    async fn start(
+        &self,
+        connection: Option<Box<Connection>>,
+        target: AttachTarget,
+        notice: Option<Notice>,
+    ) -> Result<AttachEnd, AttachError> {
+        let recorder = self.recorder.map(Rc::clone);
+        let replay = self.input_replay.map(Rc::clone);
         match connection {
             Some(connection) => {
-                Box::pin(run_attach_connection_rec(
+                Box::pin(attach::run_connection(
                     *connection,
                     self.dial,
-                    self.target.clone(),
+                    target,
                     self.predict_cfg,
                     recorder,
-                    initial_notice,
+                    notice,
                     replay,
                 ))
                 .await
             }
             None => {
-                Box::pin(run_attach_once_rec(
+                Box::pin(attach::run_dial(
                     self.dial,
-                    self.target.clone(),
+                    target,
                     self.predict_cfg,
                     recorder,
-                    initial_notice,
+                    notice,
                     replay,
                 ))
                 .await
@@ -332,10 +246,8 @@ pub(crate) mod native;
 mod reconnect;
 pub(crate) mod remote;
 mod stdio;
-use home::default_lookup_target;
 pub(crate) use home::{
-    configured_session_name_template, configured_spawn_on_attach, render_default_session_name,
-    resolved_default_session_name,
+    configured_seed, configured_session_name_template, render_default_session_name,
 };
 #[cfg(test)]
 use local::{missing_session_lines, session_is_missing};

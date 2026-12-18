@@ -20,6 +20,7 @@ use rune::{Color, Cx, El, Family};
 use crate::desk::Desk;
 use crate::theme::Theme;
 
+mod finish;
 mod form;
 pub(crate) mod glass;
 pub(crate) mod identity;

@@ -220,6 +220,36 @@ fn an_unreadable_marker_source_grants_no_full_join() {
 }
 
 #[test]
+fn inactive_credentials_refuse_mutations_but_deny_reads_as_unauthorized()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let registry = ReloadingWorkloadRegistry::load(dir.path().join("registry"))?;
+    let principal = Principal::Share {
+        id: "revoked".to_owned(),
+    };
+    let door = ShareDoor::default();
+    door.set_snapshot(ShareView {
+        enabled: true,
+        folders: vec![folder("notes", JoinedAccess::Rw, &[])],
+        full: Some(BTreeSet::new()),
+    });
+    for (op, expected) in [
+        ("write", "commit refused"),
+        ("edit", "commit refused"),
+        ("read", "unauthorized"),
+        ("grep", "unauthorized"),
+    ] {
+        let line = format!(r#"{{"op":"{op}","share":"notes","path":"a"}}"#);
+        let reply = answer(line.as_bytes(), &registry, &principal, &door);
+        let response: serde_json::Value = serde_json::from_str(&reply)?;
+        assert_eq!(response["error"], expected, "{op}: {reply}");
+    }
+    let commits = *door.inner.commits.lock().map_err(|err| err.to_string())?;
+    assert_eq!(commits, 0);
+    Ok(())
+}
+
+#[test]
 fn enabled_false_refuses_share_calls_and_lists_nothing() {
     let registry = crate::workload::ReloadingWorkloadRegistry::load(
         std::env::temp_dir().join(format!("phux-share-b2-missing-{}", std::process::id())),

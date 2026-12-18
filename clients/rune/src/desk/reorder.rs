@@ -12,7 +12,7 @@ use phux_client_runtime::Client;
 use phux_client_runtime::control::SessionDescriptor;
 use phux_client_runtime::session_order::{self, SESSION_ORDER_KEY};
 use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
-use phux_protocol::wire::frame::Scope;
+use phux_protocol::wire::frame::{Scope, WHOAMI_KEY, WhoamiRecord};
 use rune::{Drag, Phase};
 
 use super::Desk;
@@ -22,6 +22,7 @@ mod carried;
 mod keyed;
 mod lift;
 mod moves;
+mod rows;
 mod tab_order;
 pub(crate) use lift::{Lift, Stance};
 
@@ -35,9 +36,21 @@ pub enum Grab {
     Tab([u8; 16]),
     /// Local live handle and its session when the gesture started.
     Resource(u32, SessionKey),
+    /// A split dragged by its sidebar title, never just its lead pane.
+    Split([u8; 16], SessionKey),
     Session(SessionKey),
     /// A terminal pane of the shown layout, as a slot a resource can join.
     Pane(u32),
+}
+
+#[derive(Debug)]
+struct Origin {
+    point: [f32; 2],
+    /// Unclipped slot position at pickup, before any edge scrolling.
+    tab_x: Option<f32>,
+    grab: Grab,
+    /// A split may change while another client is editing its layout.
+    members: Option<Vec<ResourceId>>,
 }
 
 #[derive(Default, Debug)]
@@ -60,7 +73,7 @@ pub struct Reorder {
     /// nothing about what the news moved.
     seen_in: u64,
     /// Where the pointer pressed the item held.
-    origin: Option<[f32; 2]>,
+    origin: Option<Origin>,
     /// Where each tab, resource row and session header last laid out.
     rects: HashMap<Grab, [f32; 4]>,
     /// The server's session order, as last heard.
@@ -137,7 +150,11 @@ impl Reorder {
     /// The item a drop would land on, when it is not the one held.
     pub fn target(&self) -> Option<Grab> {
         self.held.and_then(|(from, over)| match (from, over) {
-            (Grab::Resource(_, source), Grab::Session(to)) if source == to => None,
+            (Grab::Resource(_, source) | Grab::Split(_, source), Grab::Session(to))
+                if source == to =>
+            {
+                None
+            }
             _ => (from != over).then_some(over),
         })
     }
@@ -182,40 +199,79 @@ impl Desk {
     }
 
     pub(crate) fn drag_at(&mut self, grab: Grab, phase: Phase, point: [f32; 2], cancelled: bool) {
-        let clock = self.clock;
         let reorder = &mut self.connection.reorder;
         reorder.held = None;
-        if phase == Phase::Up && !cancelled && reorder.lift.is_some() {
-            reorder.landed = Some((grab, clock));
+        let lifted = reorder.lift.take().is_some();
+        if cancelled {
+            reorder.origin = None;
+            return;
         }
-        reorder.lift = None;
         if phase == Phase::Down {
-            reorder.origin = Some(point);
-        }
-        if phase == Phase::Down || cancelled {
+            let members = self.row_tab(grab).map(|tab| tab.resources.clone());
+            self.connection.reorder.origin = Some(Origin {
+                tab_x: self.strip_tab_x(grab),
+                point,
+                grab,
+                members,
+            });
             return;
         }
         let over = self.drop_target(grab, point);
-        let reorder = &mut self.connection.reorder;
         if phase == Phase::Move {
-            reorder.held = over.map(|over| (grab, over));
-            let moved = (reorder.origin).map_or([0.0; 2], |[x, y]| [point[0] - x, point[1] - y]);
-            reorder.lift = Some((grab, moved));
+            let moved = self.drag_distance(grab, point);
+            self.connection.reorder.held = over.map(|over| (grab, over));
+            self.connection.reorder.lift = Some((grab, moved));
             return;
         }
-        reorder.origin = None;
-        match (grab, over) {
-            (Grab::Tab(from), Some(Grab::Tab(to))) if from != to => {
+        let reorder = &mut self.connection.reorder;
+        if lifted {
+            reorder.landed = Some((grab, self.clock));
+        }
+        if let Some(start) = reorder.origin.take()
+            && !self.unchanged(grab, &start)
+        {
+            return;
+        }
+        if let Some(target) = over.filter(|target| *target != grab) {
+            self.finish_drop(grab, target);
+        }
+    }
+
+    fn drag_distance(&self, grab: Grab, [x, y]: [f32; 2]) -> [f32; 2] {
+        let Some(start) = &self.connection.reorder.origin else {
+            return [0.0; 2];
+        };
+        // The lift is relative to the slot. A stationary pointer at the edge
+        // still moves relative to the tab as the viewport scrolls under it.
+        let scroll = start
+            .tab_x
+            .zip(self.strip_tab_x(grab))
+            .map_or(0.0, |(then, now)| then - now);
+        [x - start.point[0] + scroll, y - start.point[1]]
+    }
+
+    fn unchanged(&self, grab: Grab, start: &Origin) -> bool {
+        start.grab == grab
+            && start.members.as_deref() == self.row_tab(grab).map(|tab| tab.resources.as_slice())
+    }
+
+    fn finish_drop(&mut self, grab: Grab, target: Grab) {
+        match (grab, target) {
+            (Grab::Tab(from), Grab::Tab(to)) => {
                 self.move_tab(from, to);
             }
-            (Grab::Session(from), Some(Grab::Session(to))) if from != to => {
+            (Grab::Session(from), Grab::Session(to)) => {
                 self.move_session(from, to);
             }
-            (Grab::Resource(id, from), Some(Grab::Session(to))) if from != to => {
+            (Grab::Resource(id, from), Grab::Session(to)) => {
                 self.move_sidebar_resource(id, from, to);
             }
-            (Grab::Tab(id), Some(Grab::Session(to))) => self.move_sidebar_tab(id, to),
-            (Grab::Resource(id, _), Some(Grab::Pane(to))) => self.join_slot(id, to),
+            (Grab::Split(_, from), Grab::Session(to)) if from != to => {
+                self.drop_split(grab, from, to);
+            }
+            (Grab::Tab(id), Grab::Session(to)) => self.move_sidebar_tab(id, to),
+            (Grab::Resource(id, _), Grab::Pane(to)) => self.join_slot(id, to),
+            (_, Grab::Resource(_, owner)) => self.reorder_rows(grab, target, owner),
             _ => {}
         }
     }
@@ -250,58 +306,53 @@ impl Desk {
             .find(|grab| self.rect_hit(*grab, point))
     }
 
-    /// The sidebar session `held` would drop into at `point`. A resource row
-    /// is a target for its owning session, never a tab, and only rows and
-    /// sessions still listed count.
+    /// Only currently drawn rows count: a fold or filter may have retired
+    /// a handle while leaving its last layout rectangle behind.
     fn sidebar_target(&self, held: Grab, point: [f32; 2]) -> Option<Grab> {
-        let in_sidebar = self
-            .connection
-            .reorder
-            .sidebar
-            .is_some_and(|r| contains(r, point));
-        if !self.sidebar_shown() || !in_sidebar {
+        let viewport = self.connection.reorder.sidebar?;
+        if !self.sidebar_shown() || !contains(viewport, point) {
             return None;
         }
-        // A tab cannot move into the session it is already in.
-        let selected =
-            (self.connection.client.as_ref()).and_then(|client| client.selected_session());
         let drawn = crate::ui::sidebar_drawn(self);
-        let sessions = self.connection.topology.iter().flat_map(|t| &t.sessions);
-        for session in sessions {
-            if self.quick.is_none() && super::quick::hidden(&session.name) {
-                continue;
-            }
-            if matches!(held, Grab::Tab(_)) && selected == Some(session.id) {
-                continue;
-            }
-            let Some(key) = session.key else { continue };
-            if self.sidebar_session_hit(&drawn, key, session.id, point) {
+        let excluded = match held {
+            Grab::Tab(_) => self
+                .connection
+                .client
+                .as_ref()
+                .and_then(|client| client.selected_session()),
+            _ => None,
+        };
+        for &(key, id) in &drawn.sessions {
+            if excluded != Some(id) && self.rect_hit(Grab::Session(key), point) {
                 return Some(Grab::Session(key));
             }
         }
-        None
+        let (key, id) = self.hit_row(&drawn, excluded, point)?;
+        Some(
+            self.sibling_target(held, id, key)
+                .unwrap_or(Grab::Session(key)),
+        )
     }
 
-    /// Both a session handle (including an empty/single session) and a live
-    /// resource row name the owning session as a drop destination. A fold,
-    /// a filter or grouping can retire a laid-out header or row; its kept
-    /// rectangle must not steal a drop, so only what is drawn now counts.
-    fn sidebar_session_hit(
+    /// Resolve each visible lead through the same inventory the list uses,
+    /// including documents and agent views without a terminal descriptor.
+    fn hit_row(
         &self,
         drawn: &crate::ui::SidebarDrawn,
-        key: SessionKey,
-        session_id: u32,
+        excluded: Option<u32>,
         point: [f32; 2],
-    ) -> bool {
-        if drawn.session(session_id) && self.rect_hit(Grab::Session(key), point) {
-            return true;
-        }
-        self.connection.reorder.rects.iter().any(|(row, rect)| {
-            contains(*rect, point)
-                && matches!(*row, Grab::Resource(id, owner)
-                if owner == key && self.resource_in_session(id, key, session_id)
-                    && drawn.rows.contains(&ResourceId::local(id)))
-        })
+    ) -> Option<(SessionKey, u32)> {
+        let topology = self.connection.topology.as_ref()?;
+        topology
+            .resources
+            .iter()
+            .filter(|r| excluded != Some(r.session_id) && drawn.rows.contains(&r.id))
+            .find_map(|row| {
+                let key = topology.session(row.session_id)?.key?;
+                let id = row.id.local_id()?;
+                self.rect_hit(Grab::Resource(id, key), point)
+                    .then_some((key, id))
+            })
     }
 
     /// The pane under `point` the resource `id` would join as a slot tab:
@@ -316,6 +367,7 @@ impl Desk {
             return None;
         }
         let under = |pane: &ResourceId| {
+            let pane = self.layout_owner(pane);
             let [x, y] = *self.connection.origins.get(pane)?;
             let [w, h] = *self.connection.areas.get(pane)?;
             contains([x, y, w, h], point)
@@ -344,21 +396,6 @@ impl Desk {
         }
     }
 
-    fn resource_in_session(&self, id: u32, key: SessionKey, session: u32) -> bool {
-        let live = ResourceId::local(id);
-        self.connection
-            .resources
-            .entries
-            .get(&live)
-            .is_some_and(|doc| doc.record.session == key)
-            || self
-                .connection
-                .topology
-                .as_ref()
-                .and_then(|t| t.pane(&live))
-                .is_some_and(|pane| pane.session_id == session)
-    }
-
     /// Move a tab's group to where `to`'s is, in the session's arrangement,
     /// and in the strip at once. True when the move was sent to the server.
     fn move_tab(&mut self, from: [u8; 16], to: [u8; 16]) -> bool {
@@ -368,12 +405,8 @@ impl Desk {
         let Some((session, mut doc)) = self.arrangement(&client) else {
             return false;
         };
-        let at = |id| doc.groups.iter().position(|g| g.id == id);
-        let (Some(a), Some(b)) = (at(from), at(to)) else {
-            return false;
-        };
-        let moved =
-            doc.move_group(a, b) && self.write_arrangement(&client, session, &doc, "Tab not moved");
+        let moved = rows::move_group(&mut doc, from, to)
+            && self.write_arrangement(&client, session, &doc, "Tab not moved");
         if moved {
             self.tab_moved_here(from, to);
         }
@@ -433,6 +466,9 @@ impl Desk {
                 let _ = client.with_control(|control| {
                     control.watch_global_metadata(phux_config::KeepAwake::STATUS_KEY.to_owned())
                 });
+                // The phone's About names the computer's phux.
+                let _ = client
+                    .with_control(|control| control.watch_global_metadata(WHOAMI_KEY.to_owned()));
                 self.connection.reorder.watching = Arc::downgrade(client);
                 let written = self.connection.reorder.written.take().is_some();
                 !std::mem::take(&mut self.connection.reorder.order).is_empty() || written
@@ -446,6 +482,13 @@ impl Desk {
             } else if value.key == phux_config::KeepAwake::STATUS_KEY {
                 self.connection.keep_awake =
                     super::keep_awake::Awake::parse(value.value.as_deref());
+                changed = true;
+            } else if value.key == WHOAMI_KEY {
+                let record = (value.value.as_deref())
+                    .and_then(|bytes| serde_json::from_slice::<WhoamiRecord>(bytes).ok());
+                if let Some(native) = self.native.as_mut() {
+                    native.server = record.map(|r| (r.host, r.server_version));
+                }
                 changed = true;
             } else if value.key == creature::KEY {
                 self.fleet.here = Stats::parse(value.value.as_deref(), self.clock);

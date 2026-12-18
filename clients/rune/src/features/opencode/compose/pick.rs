@@ -46,6 +46,7 @@ const STALE_CATALOG: Duration = Duration::from_secs(60);
 /// The pickers, the catalogs they list, and the picks on their way.
 #[derive(Default)]
 pub(in crate::features::opencode) struct Picks {
+    pub(in crate::features::opencode) model_visit: u64,
     pub(in crate::features::opencode) pickers: Pickers,
     /// Server-advertised slash commands for the currently loaded catalog.
     commands: Vec<super::slash::ServerCommand>,
@@ -387,6 +388,7 @@ impl PickerHost for Desk {
     }
 
     fn picker_model_opening(&mut self, _tx: &mut Tx) {
+        self.features.opencode.compose.picks.model_visit += 1;
         read_for_front(self, true);
     }
 

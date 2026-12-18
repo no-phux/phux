@@ -295,67 +295,20 @@ async fn call_share(
     result
 }
 
-/// A share call that cannot publish yet fails with a typed error. Calls with a
-/// base revision read the file first and never write.
+mod share_cas;
+
 #[tokio::test]
-async fn unpublishable_share_calls_fail_without_writing() {
-    let write = |base_rev: u64| json!({"name": "notes", "path": "note", "text": "next", "base_rev": base_rev});
-    let edit = |base_rev: u64| json!({"name": "notes", "path": "note", "base_rev": base_rev, "old": "ab", "new": "AB"});
-    let stale = ("current_rev", json!(4));
-    let s05 = ("waiting_on", json!("S05"));
-    let cases = [
-        (
-            "phux_share_write",
-            write(1),
-            "stale_revision",
-            stale.clone(),
-            None,
-        ),
-        (
-            "phux_share_edit",
-            edit(1),
-            "stale_revision",
-            stale,
-            Some("current_rev"),
-        ),
-        (
-            "phux_share_edit",
-            edit(4),
-            "not_yet_available",
-            s05.clone(),
-            Some("not yet available"),
-        ),
-        (
-            "phux_share_write",
-            write(4),
-            "not_yet_available",
-            s05,
-            Some("not yet available"),
-        ),
-        (
-            "phux_share_changes",
-            json!({"name": "notes", "since_seq": 0}),
-            "not_yet_available",
-            ("waiting_on", json!("S06")),
-            None,
-        ),
-    ];
-    for (tool, args, code, (key, value), message) in cases {
-        let seen = Seen::default();
-        let error = call_share(tool, args.clone(), file_share(b"abcdef", 4, seen.clone()))
-            .await
-            .expect_err(tool);
-        let document = error.document();
-        assert_eq!(document["error"]["code"], code, "{tool} {args}");
-        assert_eq!(document["error"][key], value, "{tool} {args}");
-        if let Some(fragment) = message {
-            let text = document["error"]["message"].as_str().expect("message");
-            assert!(text.contains(fragment), "{tool} {args}: {text}");
-        }
-        if args.get("base_rev").is_some() {
-            assert_eq!(*seen.0.lock().expect("seen"), ["read"], "{tool} {args}");
-        }
-    }
+async fn share_changes_reports_the_pending_feed() {
+    let error = call_share(
+        "phux_share_changes",
+        json!({"name": "notes", "since_seq": 0}),
+        file_share(b"abcdef", 4, Seen::default()),
+    )
+    .await
+    .expect_err("change feed");
+    let document = error.document();
+    assert_eq!(document["error"]["code"], "not_yet_available");
+    assert_eq!(document["error"]["waiting_on"], "S06");
 }
 
 #[tokio::test]

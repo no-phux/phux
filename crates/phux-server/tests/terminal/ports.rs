@@ -33,7 +33,7 @@ async fn next_ports(
     stream: &mut UnixStream,
     scope: &Scope,
     done: impl Fn(&PortsRecord) -> bool,
-) -> PortsRecord {
+) -> Option<PortsRecord> {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     recv_until_deadline(stream, deadline, |_, frame| match frame {
         FrameKind::MetadataChanged {
@@ -48,7 +48,6 @@ async fn next_ports(
         _ => None,
     })
     .await
-    .expect("phux.ports/v1 never reached the expected list")
 }
 
 #[test]
@@ -56,10 +55,11 @@ fn a_pane_that_listens_reports_its_port_and_loses_it_when_it_stops() {
     run_local(async {
         let (mut stream, _server) = super::common::server_and_client().await;
 
-        // A shell runs the listener as its child, as a dev server would.
+        // The shell waits for Enter before starting the listener: a subscription
+        // only receives changes, so binding at spawn can lose the first push.
         let exe = std::env::current_exe().unwrap();
         let script = format!(
-            "\"{}\" --exact ports::listener_child --ignored --test-threads=1; read _",
+            "read _; \"{}\" --exact ports::listener_child --ignored --test-threads=1; read _",
             exe.display()
         );
         let spawn = Spawn {
@@ -70,16 +70,16 @@ fn a_pane_that_listens_reports_its_port_and_loses_it_when_it_stops() {
             panic!("spawn failed");
         };
         let scope = Scope::Resource(pane.clone());
-        send_frame(
-            &mut stream,
-            &FrameKind::SubscribeMetadata {
-                scope: scope.clone(),
-                key: RESOURCE_PORTS_KEY.to_owned(),
-            },
-        )
-        .await;
-
-        let record = next_ports(&mut stream, &scope, |record| !record.ports.is_empty()).await;
+        let subscribe = phux_server_testkit::subscribe_metadata(scope.clone(), RESOURCE_PORTS_KEY);
+        send_frame(&mut stream, &subscribe).await;
+        let enter = phux_server_testkit::input_key(
+            pane,
+            super::common::named_key(phux_protocol::input::key::PhysicalKey::Enter),
+        );
+        send_frame(&mut stream, &enter).await;
+        let record = next_ports(&mut stream, &scope, |record| !record.ports.is_empty())
+            .await
+            .expect("phux.ports/v1 never reported the listener");
         let [entry] = record.ports.as_slice() else {
             panic!("one listener, got {record:?}");
         };
@@ -89,11 +89,8 @@ fn a_pane_that_listens_reports_its_port_and_loses_it_when_it_stops() {
         std::net::TcpStream::connect((entry.address, entry.port)).expect("connect");
 
         // Enter stops the listener; the shell stays, now listening on nothing.
-        let enter = phux_server_testkit::input_key(
-            pane.clone(),
-            super::common::named_key(phux_protocol::input::key::PhysicalKey::Enter),
-        );
         send_frame(&mut stream, &enter).await;
-        next_ports(&mut stream, &scope, |record| record.ports.is_empty()).await;
+        let cleared = next_ports(&mut stream, &scope, |record| record.ports.is_empty()).await;
+        assert!(cleared.is_some(), "listener removal not reported");
     });
 }

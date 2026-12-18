@@ -3,8 +3,8 @@
 use super::{
     CellWide, DocumentAnchorId, DocumentPoint, DocumentSpace, EngineDocumentAdapter,
     EngineDocumentSelection, EngineSearchMatch, Formatter, GhosttyAdapter, GhosttyEngineError,
-    GhosttyReplica, GhosttyTerminal, Point, PointCoordinate, VecDeque, grid_ref_graphemes,
-    to_ghostty_point, to_ghostty_space,
+    GhosttyTerminal, Point, PointCoordinate, VecDeque, grid_ref_graphemes, to_ghostty_point,
+    to_ghostty_space,
 };
 
 impl EngineDocumentAdapter for GhosttyAdapter {
@@ -252,16 +252,4 @@ pub(super) fn scan_history_for_needle(
         y = next;
     }
     Ok(scan.into_ranges())
-}
-
-pub(super) fn enforce_history_budget(
-    replica: &mut GhosttyReplica,
-) -> Result<(), GhosttyEngineError> {
-    if replica.history_max_bytes.is_some() {
-        replica.set_scrollback_max_bytes(replica.history_max_bytes)?;
-    }
-    if replica.history_max_lines.is_some() {
-        replica.set_scrollback_max_lines(replica.history_max_lines)?;
-    }
-    Ok(())
 }

@@ -9,24 +9,12 @@ use phux_protocol::wire::frame::{FrameKind, Scope, SshClient, WHOAMI_KEY, Whoami
 use phux_protocol::wire::ssh_origin::SshOrigin;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{SpawnedServer, recv_until, run_local, send_frame};
+use phux_server_testkit::{SpawnedServer, run_local, send_frame};
 
 use crate::common::{connect_as, full_caps};
 
 async fn get(stream: &mut UnixStream, request_id: u32, scope: Scope) -> Option<Vec<u8>> {
-    send_frame(
-        stream,
-        &phux_server_testkit::get_metadata(request_id, scope, WHOAMI_KEY),
-    )
-    .await;
-    recv_until(stream, |_, frame| match frame {
-        FrameKind::MetadataValue {
-            request_id: got,
-            value,
-        } if got == request_id => Some(value),
-        _ => None,
-    })
-    .await
+    phux_server_testkit::read_metadata(stream, request_id, scope, WHOAMI_KEY).await
 }
 
 async fn whoami(stream: &mut UnixStream, request_id: u32) -> WhoamiRecord {

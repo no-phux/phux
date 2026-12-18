@@ -13,14 +13,14 @@ fn identity(linked: bool, host: &str) -> SessionProject {
     }
 }
 
-/// Give session `id` an identity the way the snapshot carries it.
-fn tag(f: &mut Fixture, id: u32, project: &SessionProject) {
+/// Give session `id` the attributes carried by the snapshot.
+fn set_attrs(f: &mut Fixture, id: u32, attrs: Vec<(String, String)>) {
     let session = f
         .sessions
         .iter_mut()
         .find(|s| s.id == SessionId::new(id))
         .expect("fixture session");
-    *session = session.clone().with_attrs(project.to_attrs());
+    *session = session.clone().with_attrs(attrs);
 }
 
 /// One repository groups across machines. The group leads
@@ -31,18 +31,11 @@ fn a_project_groups_its_sessions_across_machines() {
     use phux_core::host_list::HostKind;
     let mut f = fixture();
     f.sessions.push(sinfo(3, "scratch"));
-    tag(&mut f, 1, &identity(false, "mini"));
-    tag(&mut f, 2, &identity(true, "mini"));
-    let origin = crate::attach::hosts::AttachOrigin::Remote("mini".to_owned());
+    set_attrs(&mut f, 1, identity(false, "mini").to_attrs());
+    set_attrs(&mut f, 2, identity(true, "mini").to_attrs());
     let mut laptop = machine("local", "laptop", HostKind::Local, true, &["phux", "notes"]);
     laptop.sessions[0].project = Some(identity(false, "laptop"));
-    let hosts = vec![laptop];
-    let peers = PeerInputs {
-        origin: Some(&origin),
-        remote_hosts: &hosts,
-        ..f.inputs()
-    };
-    let roster = session_roster(&peers, &[]);
+    let roster = f.mini_roster(&[laptop]);
     let rows: Vec<_> = roster
         .iter()
         .map(|r| {
@@ -75,30 +68,15 @@ fn a_linked_session_joins_its_project_group_across_machines() {
     f.sessions.push(sinfo(3, "scratch"));
     let mut here = identity(false, "mini").to_attrs();
     here.push(("project".to_owned(), "phux-checkout".to_owned()));
-    let session = f
-        .sessions
-        .iter_mut()
-        .find(|s| s.id == SessionId::new(1))
-        .expect("fixture session");
-    *session = session.clone().with_attrs(here);
-    let peer = f
-        .sessions
-        .iter_mut()
-        .find(|s| s.id == SessionId::new(2))
-        .expect("fixture session");
-    *peer = peer
-        .clone()
-        .with_attrs(vec![("project.link".to_owned(), "phux".to_owned())]);
-    let origin = crate::attach::hosts::AttachOrigin::Remote("mini".to_owned());
+    set_attrs(&mut f, 1, here);
+    set_attrs(
+        &mut f,
+        2,
+        vec![("project.link".to_owned(), "phux".to_owned())],
+    );
     let mut laptop = machine("local", "laptop", HostKind::Local, true, &["docs", "notes"]);
     laptop.sessions[0].project_link = Some("phux".to_owned());
-    let hosts = vec![laptop];
-    let peers = PeerInputs {
-        origin: Some(&origin),
-        remote_hosts: &hosts,
-        ..f.inputs()
-    };
-    let roster = session_roster(&peers, &[]);
+    let roster = f.mini_roster(&[laptop]);
     let rows: Vec<_> = roster
         .iter()
         .map(|r| {
@@ -129,7 +107,7 @@ fn a_collapsed_group_still_shows_what_needs_you() {
     f.sessions.push(sinfo(3, "quiet"));
     f.sessions.push(sinfo(4, "loud"));
     for id in 1..=4 {
-        tag(&mut f, id, &identity(id == 2, "mini"));
+        set_attrs(&mut f, id, identity(id == 2, "mini").to_attrs());
     }
     f.agents.insert(
         ResourceId::local(10),

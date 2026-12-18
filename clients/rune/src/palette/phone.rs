@@ -79,7 +79,7 @@ pub(crate) fn items(
         .take(SUGGESTED)
         .map(|command| action(command, native, super::sections::SUGGESTED_KIND))
         .collect();
-    out.extend(destinations(shown, |r| r.session.clone()));
+    out.extend(destinations(shown.iter(), |r| r.session.clone()));
     out.extend(session_items(topology, order));
     out.extend(
         first()

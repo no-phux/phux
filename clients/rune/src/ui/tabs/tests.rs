@@ -104,6 +104,30 @@ fn a_selection_from_outside_the_strip_reveals_the_new_active_tab() {
 }
 
 #[test]
+fn compact_hover_toolbar_keeps_both_rows_under_the_pointer() {
+    use crate::test_support::{drive::run_frames, tab};
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = false;
+    desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
+    let mut rt = crate::test_support::app(desk, (380.0, 360.0), 1.0);
+    rt.set_system_reduced_motion(true);
+    run_frames(&mut rt, 4);
+    rt.pointer_move(180.0, 2.0);
+    run_frames(&mut rt, 4);
+    let [_, y, _, height] = rt.presented("toolbar-reveal").unwrap().0;
+    let (px, py) = rt.find("tab-new").unwrap();
+    assert!(py < y + height, "tab at {py} outside {height}pt reveal");
+    rt.pointer_move(px, py);
+    run_frames(&mut rt, 4);
+    assert!(rt.find("tab-new").is_some());
+    rt.pointer_move(px, 310.0);
+    run_frames(&mut rt, 4);
+    assert!(rt.find("tab-new").is_none());
+}
+
+#[test]
 fn the_active_tab_fits_beside_native_controls_at_maximum_zoom() {
     let mut rt = laid_out(30, 29, (520.0, 360.0));
     rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
@@ -114,6 +138,35 @@ fn the_active_tab_fits_beside_native_controls_at_maximum_zoom() {
     assert_tab_visible(&rt, "tab-29");
     let close = crate::ui::element(&rt, "tab-close-29");
     assert_eq!(close.rect, close.visible);
+}
+
+#[test]
+fn classic_tabs_keeps_the_first_tab_focusable_and_the_sidebar_reachable() {
+    use crate::test_support::drive::settle;
+    use phux_config_core::rune::{TabBar, TitleBar};
+    let mut rt = laid_out(1, 0, (1100.0, 720.0));
+    assert!(rt.find("tab-0").is_none());
+    rt.update(|d, _| {
+        d.settings.tab_bar = TabBar::Hidden;
+        d.settings.title_bar = TitleBar::Hidden;
+        d.set_sidebar_open(true);
+        d.toggle_classic_tabs();
+    });
+    settle(&mut rt);
+    assert!(!rt.state.sidebar_shown());
+    assert!(rt.find("tab-0").unwrap().1 < 50.0);
+    assert!(rt.find("tab-new").is_some());
+    rt.update(|d, tx| d.shortcut(Shortcut::FocusNextRegion, tx));
+    settle(&mut rt);
+    assert!(crate::ui::element(&rt, "tab-0").focused);
+    let (x, y) = rt.find("sidebar-toggle").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(rt.state.sidebar_shown());
+    assert!(!rt.state.classic_tabs());
+    assert!(rt.find("tab-0").is_none());
+    assert_eq!(rt.state.connection.tabs.list.len(), 1);
 }
 
 #[test]

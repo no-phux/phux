@@ -259,13 +259,6 @@ fn native_field_context_menu_edits_only_its_find_field_in_both_forms() {
     }
 }
 
-pub(crate) fn desktop_clipboard() {
-    find_clipboard_commands_cannot_escape_to_the_terminal();
-    a_cancelled_selection_drag_copies_nothing();
-    a_paste_needs_the_epoch_of_the_displayed_pane();
-    a_paste_refused_behind_an_unresolved_one_is_not_reported_sent();
-}
-
 #[test]
 fn a_cancelled_selection_drag_copies_nothing() {
     // The replica starts with a full screen; put our rows under the drag.

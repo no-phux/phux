@@ -27,20 +27,87 @@ ui-test: worktree-claim
     cases=(
         test_support::ui_cycle::settings
         test_support::ui_cycle::phone_pages
+        desk::phone::runtime::navigation::dismiss::bottom::an_edited_rename_stays_under_a_downward_swipe
+        desk::layout::zoom_tests::native::phone_session_return_ignores_a_reparented_conversation
+        desk::layout::zoom_tests::native::desktop_session_return_ignores_a_reparented_conversation
+        desk::phone::runtime::navigation::render::states::connection_states
+        desk::shown::reconnect::a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen
+        desk::phone::runtime::navigation::galaxy_action_closes_navigation_and_opens_the_galaxy
+        desk::phone::runtime::navigation::settings_action_closes_navigation_and_opens_settings_not_command_search
+        desk::phone::runtime::navigation::review::closing_from_actions_confirms_the_exact_pane_and_cancel_sends_no_close
+        desk::resources::tests::closing::undo::undo_is_offered_for_the_whole_time_limit
         desk::phone::runtime::navigation::feedback::no_match_feedback_stays_concise_without_changing_the_search_or_terminal
         test_support::ui_cycle::native_menu
+        desk::phone::runtime::navigation::organize::native::native_menu_navigation_and_inactive_round_trips_revoke_the_old_answer
+        desk::phone::runtime::navigation::organize::native::native_menu_reconnect_and_replacement_revoke_the_old_answer
+        desk::phone::runtime::navigation::organize::native::native_menu_checks_live_transport_before_the_next_poll
+        desk::phone::runtime::navigation::organize::native::native_menu_rejects_changed_client_epoch_server_and_target_identity
+        desk::phone::runtime::navigation::organize::native::native_menu_rejects_unoffered_verbs_without_consuming_the_request
         desk::phone::runtime::navigation::organize::native::native_menu_can_dismiss_without_selection_and_a_new_hold_gets_new_identity
+        desk::phone::runtime::navigation::organize::native::native_menu_preserves_a_satellite_panes_open_only_offer
+        desk::phone::runtime::navigation::organize::native::native_menu_close_after_visual_dismissal_still_names_the_original_pane
+        desk::phone::runtime::navigation::organize::a_late_native_menu_pick_cannot_consume_a_newer_menu
+        desk::phone::runtime::navigation::organize::the_native_host_opens_the_systems_menu_once_and_runs_its_pick
         ui::overlay::tests::ui_cycle_overlays
         ui::gallery_tests::sheets::ui_cycle_sheets
         ui::gallery_tests::palette::ui_cycle_palette
+        ui::tabs::finder::tests::find_an_offscreen_tab_by_name_or_number_without_creating_anything
+        ui::tabs::finder::tests::numbers_are_exact_and_shared_labels_are_not_search_terms
+        ui::tabs::finder::tests::up_from_the_first_row_reaches_the_last_tab_beyond_the_general_cap
+        ui::tabs::finder::tests::a_disappearing_search_result_cannot_activate_its_replacement
         ui::onboarding::tests::ui_cycle_onboarding
         features::opencode::tests::on::a_shown_pane_asks_once_and_says_it_is_looking
         features::opencode::tests::on::a_denied_request_says_what_access_it_needs
         features::opencode::tests::on::phone::a_phone_opens_the_timeline_from_its_sessions_row
         features::opencode::tests::on::phone::a_phone_follows_the_live_connection_without_a_terminal_view
+        ui::overlay::tests::help::find_keyboard_help_follows_focus_and_dismisses_without_terminal_input
+        ui::overlay::tests::help::find_pointer_help_waits_for_the_upstream_six_hundred_milliseconds
+        desk::phone::runtime::composer::toasts::phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue
+        desk::phone::runtime::composer::multiline_draft_requires_a_separate_confirmation_and_cancel_keeps_it
+        desk::resources::tests::typed::lines::document_paragraphs_preserve_wrapping_crlf_and_copy_bytes
+        desk::resources::tests::native::native_document_labels_distinguish_pending_empty_invalid_and_unavailable
+        desk::input::echo::tests::typing_on_another_machine_draws_before_its_echo
+        grid::budget::a_screen_reader_reads_the_screen_as_one_read_only_text_area
+        desk::phone::runtime::navigation::switcher::cache::a_reconnect_keeps_the_preview_or_offers_the_list_when_the_session_is_gone
+        desk::phone::runtime::navigation::switcher::cache::a_failed_read_says_so_and_a_session_without_panes_never_waits
+        desk::phone::runtime::composer::pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt
+        desk::input::runtime::find_clipboard_commands_cannot_escape_to_the_terminal
+        desk::input::runtime::a_cancelled_selection_drag_copies_nothing
+        desk::input::runtime::a_paste_needs_the_epoch_of_the_displayed_pane
+        desk::input::runtime::a_paste_refused_behind_an_unresolved_one_is_not_reported_sent
+        desk::phone::spatial::tests::touch::a_hold_on_a_url_copies_it_with_its_scheme
+        desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
+        desk::phone::spatial::tests::touch::reconnect_releases_selection_and_program_holds_once_without_copying
+        ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
+        ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
+        ui::tile::tests::declared_tools_and_resource_kinds_have_honest_fallbacks
+        test_support::review::matrix_tests::each_matrix_keeps_its_size_and_exporter
+        test_support::review::matrix_tests::opencode_launch_matrix_keeps_its_size_and_exporter
+        features::opencode::tests::on::launch::intent::palette_intent
+        features::opencode::tests::on::phone::a_phones_parent_fallback_is_a_touch_target_and_opens_it
+        features::opencode::tests::on::phone::a_phone_hides_the_terminal_keyboard_on_the_timeline_and_restores_it_on_return
+        features::opencode::native_fields::tests::navigation::native_back_from_focused_prompt_opens_sessions_and_retires_its_input
+        features::opencode::native_fields::tests::navigation::native_more_and_switch_entry_share_the_focused_prompt_admission
+        features::opencode::native_fields::tests::navigation::feature_retirement_cancels_composition_and_keeps_the_committed_draft
+        features::opencode::native_fields::tests::navigation::higher_foreground_owners_still_block_native_back_and_switch_entry
+        features::opencode::native_fields::tests::navigation::native_back_cancels_composition_and_keeps_the_committed_draft
+        features::opencode::native_fields::tests::navigation::permission_and_custom_question_docks_never_obtain_the_prompt_exception
+        features::opencode::native_fields::tests::navigation::acp_takeover_does_not_obtain_the_prompt_exception
+        features::opencode::native_fields::tests::navigation::unqualified_feature_field_is_not_admitted_as_the_prompt
+        features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
+        features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
+    expected=71
+    if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
+        cases+=(
+            features::plugins::tests::sections_and_widgets_draw_in_the_window
+            features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
+            features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
+        )
+        expected=74
+    fi
     # One invocation. libtest accepts missing names and even zero matches.
-    [[ ${#cases[@]} == 13 ]] || { echo "ui-test: expected 13 cases" >&2; exit 1; }
+    [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
     result=$(cargo test --locked --all-features --lib -- --exact --test-threads=2 "${cases[@]}") || { echo "$result"; exit 1; }
     echo "$result"
     [[ "$result" == *"test result: ok. ${#cases[@]} passed;"* ]]

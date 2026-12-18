@@ -129,15 +129,11 @@ fn finish(rt: &mut Runtime<Desk>, wake: &mpsc::Receiver<()>) {
     rt.frame(1.0);
 }
 
-fn render(
-    rt: &mut Runtime<Desk>,
-    gpu: &rune::render::Gpu,
-    renderer: &mut rune::render::Renderer,
-) -> Vec<u8> {
-    crate::ui::offscreen(gpu, renderer, rt, (800, 600))
+fn render(rt: &mut Runtime<Desk>, renderer: &mut rune::render::Renderer) -> Vec<u8> {
+    crate::ui::offscreen(crate::test_support::gpu(), renderer, rt, (800, 600))
 }
 
-fn marker(pixels: &[u8]) -> [u8; 4] {
+fn marker(rt: &Runtime<Desk>, pixels: &[u8]) -> [u8; 4] {
     // The band's mean colour: Rune's scaled sampling spreads the band over
     // a few shades (more on Linux's software GPU), and batches sit 40 apart.
     let band: Vec<_> = (pixels.as_chunks::<4>().0.iter())
@@ -145,9 +141,17 @@ fn marker(pixels: &[u8]) -> [u8; 4] {
         .collect();
     assert!(
         band.len() > 1000,
-        "producer marker was actually GPU-rendered: {} of {} pixels",
+        "producer marker was actually GPU-rendered: {} of {} pixels; draws (page, rect, clip) {:?}; atlas (id, active, shown, dirty) {:?}",
         band.len(),
-        pixels.len() / 4
+        pixels.len() / 4,
+        image_draws(rt)
+            .map(|i| (i.params[0], i.rect, i.clip))
+            .collect::<Vec<_>>(),
+        rt.images
+            .pages
+            .iter()
+            .map(|p| (p.page_id(), p.is_active(), p.is_shown(), p.dirty))
+            .collect::<Vec<_>>()
     );
     let mean = |channel: usize| {
         let sum: usize = band.iter().map(|p| usize::from(p[channel])).sum();
@@ -204,20 +208,17 @@ fn draw(
 ) {
     // Rune hands a new image's pixels to the GPU on a ring without waiting
     // (rune#6571), so the first paint may still draw the last texture.
-    let _ = render(rt, crate::test_support::gpu(), renderer);
+    let _ = render(rt, renderer);
     rt.frame(1.0);
-    let pixels = render(rt, crate::test_support::gpu(), renderer);
-    drawn.markers.push(marker(&pixels));
+    let pixels = render(rt, renderer);
+    drawn.markers.push(marker(rt, &pixels));
+    let rgba = pixels.as_chunks::<4>().0;
     for channel in [0, 2] {
-        assert!(
-            pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|p| p[channel] > 220 && p[1] < 40)
-                .count()
-                > 1000
-        );
+        let count = rgba
+            .iter()
+            .filter(|p| p[channel] > 220 && p[1] < 40)
+            .count();
+        assert!(count > 1000, "channel {channel}: {count} solid pixels");
     }
     drawn.images.push(image);
 }
@@ -362,11 +363,7 @@ fn invalid_or_empty_new_png_clears_old_pixels_and_cannot_be_overwritten_by_an_ol
     assert!(
         matches!(&rt.state.connection.resources.entries[&id(1)].body, Body::Invalid(error) if error.contains("PNG"))
     );
-    assert!(
-        !rt.instances
-            .iter()
-            .any(|i| i.params[1] == rune::render::KIND_IMAGE)
-    );
+    assert!(image_draws(&rt).next().is_none());
     update(&client, 4, PNG);
     step(&mut rt);
     finish(&mut rt, &wake);
@@ -409,11 +406,7 @@ fn malformed_latest_png_queued_behind_a_valid_decode_replaces_last_good_pixels_w
     assert!(
         matches!(&rt.state.connection.resources.entries[&id(1)].body, Body::Invalid(error) if error.contains("PNG"))
     );
-    assert!(
-        !rt.instances
-            .iter()
-            .any(|i| i.params[1] == rune::render::KIND_IMAGE)
-    );
+    assert!(image_draws(&rt).next().is_none());
 }
 
 fn replace_record(client: &Client, record: ResourceRecord) {

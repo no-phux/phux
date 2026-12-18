@@ -119,42 +119,15 @@ fn phone_find_recovery_cancels_composition_and_rejects_a_stale_native_edit() {
     assert!(rt.state.connection.find_query.is_composing());
     tap(&mut rt, "phone-find-clear", 0.3);
     assert!(!rt.state.connection.find_query.is_composing());
-    assert!(
-        !bridge
-            .apply(
-                &mut rt,
-                Operation {
-                    token: stale.token,
-                    revision: stale.revision,
-                    action: Action::Replace {
-                        expected: stale.text,
-                        text: "stale".into(),
-                        anchor: 5,
-                        focus: 5
-                    },
-                }
-            )
-            .unwrap()
-    );
+    assert!(!replace_field(&mut bridge, &mut rt, stale, "stale"));
     let cleared = bridge.snapshot(&rt);
     assert!(cleared.wanted && cleared.text.is_empty());
-    assert!(
-        bridge
-            .apply(
-                &mut rt,
-                Operation {
-                    token: cleared.token,
-                    revision: cleared.revision,
-                    action: Action::Replace {
-                        expected: cleared.text,
-                        text: "permission denied".into(),
-                        anchor: 17,
-                        focus: 17,
-                    },
-                }
-            )
-            .unwrap()
-    );
+    assert!(replace_field(
+        &mut bridge,
+        &mut rt,
+        cleared,
+        "permission denied"
+    ));
     assert_eq!(rt.state.connection.find_query.text, "permission denied");
     assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(1));
     no_terminal_input(&client);

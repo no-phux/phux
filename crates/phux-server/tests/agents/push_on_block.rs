@@ -11,12 +11,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::Scope;
 use phux_server::LaunchCommand;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use phux_server_testkit::{SpawnedServer, attach_focused, recv_until, run_local, send_frame};
+use phux_server_testkit::{SpawnedServer, attach_focused, read_metadata, run_local, send_frame};
 
 /// The pane can be slow to get scheduled on a loaded box (see `agent_detect`).
 const PUSH_DEADLINE: Duration = Duration::from_secs(60);
@@ -68,16 +68,7 @@ pub(crate) async fn absent_phone(url: &str, key: &str) -> (SpawnedServer, Resour
     let grant = format!(r#"{{"gateway":"{url}","grant":"0123456789abcdef","host":"fr"}}"#);
     let set = phux_server_testkit::set_metadata(1, Scope::Global, key, grant.into_bytes());
     send_frame(&mut phone, &set).await;
-    let get = phux_server_testkit::get_metadata(2, Scope::Global, key);
-    send_frame(&mut phone, &get).await;
-    let stored = recv_until(&mut phone, |_, frame| match frame {
-        FrameKind::MetadataValue {
-            request_id: 2,
-            value,
-        } => Some(value),
-        _ => None,
-    })
-    .await;
+    let stored = read_metadata(&mut phone, 2, Scope::Global, key).await;
     assert!(stored.is_some(), "the server refused the grant");
     (server, terminal)
 }

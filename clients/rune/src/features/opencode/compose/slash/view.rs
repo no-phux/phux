@@ -2,14 +2,13 @@
 //! `session-view`'s `"composer"` using `session_view::popover::composer_popup`.
 
 use rune::{Cx, El};
-use session_view::composer::ComposerHost as _;
 use session_view::palette::Pal;
 use session_view::popover::{
     ComposerPopupRow, ComposerPopupSpec, ComposerPopupStyle, ComposerRowTrail, composer_boundary,
     composer_popup, scrim,
 };
 
-use super::{active_id, items, pick_by_id, query};
+use super::{active_index, dismiss, items, pick_by_id, query};
 use crate::desk::Desk;
 
 /// Overlay layer for the open `/` slash command popover (anchored above `"composer"`).
@@ -18,7 +17,7 @@ pub(in crate::features::opencode) fn layer(desk: &Desk, p: &Pal, cx: &Cx<Desk>) 
         return Vec::new();
     }
     let list = items(desk);
-    let active = active_id(desk, &list);
+    let active = active_index(desk, &list).map(|i| list[i].id.clone());
     let width = cx
         .layout_size("composer")
         .map_or(320.0, |[w, _]| w.max(200.0));
@@ -44,11 +43,7 @@ pub(in crate::features::opencode) fn layer(desk: &Desk, p: &Pal, cx: &Cx<Desk>) 
         section: None,
         style: ComposerPopupStyle::ListSurface,
     };
-    let close = scrim::<Desk>("opencode-slash-scrim", |d, _| {
-        let draft = d.composer_edit().text.clone();
-        d.features.opencode.compose.slash.dismissed = Some(draft);
-        d.features.opencode.compose.slash.active = None;
-    });
+    let close = scrim::<Desk>("opencode-slash-scrim", dismiss);
     let popup = composer_popup::<Desk>(
         p,
         spec,
@@ -57,9 +52,7 @@ pub(in crate::features::opencode) fn layer(desk: &Desk, p: &Pal, cx: &Cx<Desk>) 
         |d, id, _| {
             d.features.opencode.compose.slash.active = Some(id.to_owned());
         },
-        |d, id, tx| {
-            pick_by_id(d, id, tx);
-        },
+        pick_by_id,
     );
     vec![close, popup]
 }

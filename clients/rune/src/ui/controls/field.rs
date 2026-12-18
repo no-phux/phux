@@ -45,10 +45,11 @@ impl Field {
         } else {
             shell
         };
-        match self.fill {
+        let shell = match self.fill {
             Some(fill) => shell.fill(fill),
             None => shell,
-        }
+        };
+        if self.enabled { t.well(shell) } else { shell }
     }
 
     /// `input` fitted to this frame: on a touch field its `font` line is

@@ -54,7 +54,14 @@ fn fixture(
     phone: bool,
     native: bool,
 ) -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
-    let replica = endpoint_server();
+    fixture_on(endpoint_server(), phone, native)
+}
+
+fn fixture_on(
+    replica: Replica,
+    phone: bool,
+    native: bool,
+) -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
     list_native_agent(&replica);
     let mut desk = replica.window().with_phone(phone);
     desk.settings_open = false;
@@ -135,13 +142,25 @@ fn replace(
     )
 }
 
+fn tap_native(rt: &mut Runtime<Desk>, key: &str) -> (f32, f32) {
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} must be mounted for native touch"));
+    // Touch stamps are absolute; the frame advances by the whole gesture.
+    let start = rt.clock + 0.01;
+    crate::mobile::touch(rt, 1, rune::TouchPhase::Started, x, y, start);
+    crate::mobile::touch(rt, 1, rune::TouchPhase::Ended, x, y, start + 0.05);
+    rt.frame(0.07);
+    (x, y)
+}
+
 fn press(rt: &mut Runtime<Desk>, key: &str) {
     let (x, y) = rt
         .find(key)
         .unwrap_or_else(|| panic!("{key} must be mounted"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
 }
 
 /// Folds (or opens) question `form`'s Classic dock, as its header's

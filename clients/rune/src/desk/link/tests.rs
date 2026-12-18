@@ -18,6 +18,7 @@ use phux_protocol::ids::ResourceId;
 use crate::desk::{NoticeKind, Pending, Shown};
 use crate::launch::{self, Options};
 
+mod machine_row;
 mod phone;
 mod timing;
 

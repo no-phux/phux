@@ -262,9 +262,10 @@ pub(crate) enum MigrateSource {
 /// Run Lua configuration, plugins, and scripts
 ///
 /// phux runs Lua: an `init.lua` that binds keys and defines actions, the
-/// plugins it loads, and scripts. Lua written for Rex runs here as it is. The file is `--config`, else `[lua] init` in config.toml,
-/// else `~/.config/phux/init.lua`. Attached clients load it themselves;
-/// these subcommands check it and run its actions and scripts from a shell.
+/// plugins it loads, and scripts. Lua written for Rex runs here as it is.
+/// Attached clients load `init.lua` beside `config.toml` by default. Set
+/// `[lua] init` in `config.toml` to choose another file. Relative paths
+/// start in that directory. `--config FILE` overrides both for one command.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux lua check",
@@ -291,9 +292,8 @@ pub(crate) enum LuaAction {
 
     /// Load the Lua configuration and report what it found
     ///
-    /// Runs the file top to bottom, as a client does when it loads it, and
-    /// lists its actions, bindings, and every warning and error with the
-    /// line that caused it. Exits 1 when the file has errors.
+    /// Counts declarations and reports warnings and errors. Exits 1 if the
+    /// file has errors. For lists, run `phux lua actions` and `phux lua keymap`.
     Check {
         /// The file to load instead of the configured one.
         #[usage(long, value_name = "FILE")]

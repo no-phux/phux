@@ -306,6 +306,58 @@ pub const PROGRAM_RESUME_INDEX_KEY: &str = "phux.program-resume/v1";
 /// Clients may read it and must not write it.
 pub const RESTORE_PLAN_KEY: &str = "phux.restore-plan/v1";
 
+/// Read-only global projection of cold-start admission, including live panes.
+/// Unlike the restore preview it never contains argv, paths or session tokens.
+pub const REBOOT_PLAN_KEY: &str = "phux.reboot-plan/v1";
+
+/// The server's effective recovery policy and snapshot of its Terminal recipes.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct RebootPlan {
+    /// Whether the running restore policy still matches the next startup's.
+    pub policy_current: bool,
+    /// Whether the server automatically starts panes.
+    pub on_start: bool,
+    /// Whether the server accepts OSC 7577.
+    pub program_resume: bool,
+    /// Configured limit, not a guarantee that output was saved.
+    pub scrollback: u32,
+    /// Keyed by full resource key, never a transient pane id.
+    pub panes: std::collections::BTreeMap<String, RebootEntry>,
+}
+
+/// A prediction is only valid for the resource revision it was made for.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct RebootEntry {
+    /// Organization resource revision.
+    pub revision: u64,
+    /// Result of applying the current relaunch policy.
+    pub action: RebootAction,
+    /// Only for a live OSC 7577 owner whose start time still matches.
+    pub owner_pid: Option<i32>,
+}
+
+/// What a terminal recipe can bring back, not what is currently running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebootAction {
+    /// The pane's shell only.
+    Shell,
+    /// A native integration with a conversation identity.
+    Agent,
+    /// A fresh integration, without a conversation identity.
+    Fresh,
+    /// A trusted OSC 7577 command.
+    Program,
+    /// A configured OSC 7501 recipe.
+    Legacy,
+    /// A command not admitted by the current policy.
+    Refused,
+    /// The recipe's directory is no longer available.
+    MissingDirectory,
+    /// A required executable is not available to the server.
+    MissingExecutable,
+}
+
 /// Server-owned OSC 7501 record index and active status.
 pub const RESOURCE_PROGRAM_STATUS_KEY: &str = "phux.program-status/v1";
 

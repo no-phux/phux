@@ -113,8 +113,7 @@ async fn organize(args: &Value) -> Result<Value, ToolError> {
     let parsed = organize_args(args)?;
     let socket = socket_arg(args)?;
     let mut conn = Connection::connect(&socket).await?;
-    let config = phux_config::loader::load().unwrap_or_default();
-    let (judge, key_error) = organize::configured_judge(config.organize, parsed.offline).await;
+    let (judge, key_error) = organize::request_judge(parsed.offline).await;
     let options = Options {
         session: parsed.session,
         judge,

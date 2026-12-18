@@ -178,7 +178,9 @@ impl Desk {
     /// Remember where each session was left, and when the stage began
     /// showing another session.
     pub(in crate::desk) fn note_shown(&mut self) {
-        let Some(shown) = self.shown_resource().cloned() else {
+        // Remember the slot now. A native resource ID can later name a
+        // conversation on a different terminal; it must not redirect a return.
+        let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
         let Some(session) = self.displayed_session() else {

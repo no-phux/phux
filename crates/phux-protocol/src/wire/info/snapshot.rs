@@ -226,6 +226,15 @@ impl SessionSnapshot {
         self
     }
 
+    /// Filter satellite rows in order without cloning their session and member lists.
+    pub fn retain_hosts(&mut self, keep: impl FnMut(&HostInventory) -> bool) {
+        self.edit_trail(|trail| {
+            let mut hosts = std::mem::take(&mut trail.hosts).into_vec();
+            hosts.retain(keep);
+            trail.hosts = hosts.into_boxed_slice();
+        });
+    }
+
     /// Remote listener bind report, when the serving peer filled it.
     #[must_use]
     pub fn listeners(&self) -> Option<&crate::wire::listeners::RemoteListenersReport> {

@@ -5,7 +5,6 @@ use crate::native_state::NativeStateError;
 use phux_protocol::ids::{BootstrapId, StreamId};
 
 type Pump = (u64, StreamId);
-type CaptureReceiver = oneshot::Receiver<Result<NativeBootstrapReply, NativeStateError>>;
 
 fn pumps(same_owner: bool) -> [Pump; 2] {
     [
@@ -29,16 +28,8 @@ fn begin_replacements(actor: &mut TerminalActor, pumps: [Pump; 2]) -> [CaptureRe
         activate_native_for_pump(actor, owner, stream, initial, capture.capture.cursor)
             .expect("initial publication");
     }
-    let receivers = pumps.map(|(owner, stream)| {
-        let (reply, response) = oneshot::channel();
-        actor.handle_native_bootstrap(native_request(
-            owner,
-            phux_protocol::ids::ResourceId::local(1),
-            (stream, replacement_id()),
-            reply,
-        ));
-        response
-    });
+    let receivers =
+        pumps.map(|(owner, stream)| begin_capture(actor, owner, stream, replacement_id()));
     assert_eq!(
         actor
             .publication
@@ -49,25 +40,6 @@ fn begin_replacements(actor: &mut TerminalActor, pumps: [Pump; 2]) -> [CaptureRe
         "both replacement pumps must join one real capture"
     );
     receivers
-}
-
-/// The existing actor fixtures also advance at most 64 cooperative engine steps.
-fn finish_capture(
-    actor: &mut TerminalActor,
-    mut response: CaptureReceiver,
-) -> NativeBootstrapReply {
-    for _ in 0..64 {
-        match response.try_recv() {
-            Ok(reply) => {
-                let mut capture = reply.expect("real native capture");
-                capture.capture.published();
-                return capture;
-            }
-            Err(oneshot::error::TryRecvError::Empty) => actor.cooperative_native_step(),
-            Err(oneshot::error::TryRecvError::Closed) => panic!("capture reply dropped"),
-        }
-    }
-    panic!("fixture capture did not finish within its cooperative step bound")
 }
 
 fn finish_captures(
@@ -150,20 +122,6 @@ async fn unchanged_geometry_preserves_both_replacement_publications() {
     );
 }
 
-fn finish_history_reply(
-    actor: &mut TerminalActor,
-    mut response: oneshot::Receiver<NativeHistoryReply>,
-) -> FrameKind {
-    for _ in 0..64 {
-        match response.try_recv() {
-            Ok(reply) => return reply.result.expect("native history frame"),
-            Err(oneshot::error::TryRecvError::Empty) => actor.cooperative_native_step(),
-            Err(oneshot::error::TryRecvError::Closed) => panic!("history reply dropped"),
-        }
-    }
-    panic!("fixture history did not finish within its cooperative step bound")
-}
-
 /// Use the real client kernel's READY-triggered requests, including authenticated
 /// FINISH, without granting the server publication request an earlier turn.
 async fn complete_history(
@@ -222,7 +180,9 @@ async fn complete_history(
             limits,
             reply,
         });
-        let frame = finish_history_reply(actor, response);
+        let frame = native_reply(actor, response)
+            .result
+            .expect("native history frame");
         assert!(
             matches!(frame, FrameKind::HistoryPage { .. }),
             "authenticated history page"

@@ -76,9 +76,10 @@ impl Action {
                 let method = PublicOperation::parse(&operation).ok_or_else(|| {
                     (
                         ErrorCode::Unsupported,
-                        format!(
-                            "unknown public operation {}",
-                            crate::output::quoted(&operation)
+                        unknown_operation(
+                            "unknown public operation",
+                            &operation,
+                            PublicOperation::NAMES.iter().copied(),
                         ),
                     )
                 })?;
@@ -153,7 +154,11 @@ async fn catalog(conn: &mut Connection, view: Catalog) -> ExitCode {
     let Some(description) = describe(&document, &name) else {
         return fail(
             ErrorCode::Unsupported,
-            format!("server does not describe {}", crate::output::quoted(&name)),
+            unknown_operation(
+                "server does not describe",
+                &name,
+                operation_names(&document),
+            ),
             1,
         );
     };
@@ -237,16 +242,37 @@ fn check_request_size(input: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The `api list` rows: each operation's name and this build's summary of
-/// it, aligned, or only the names when `quiet`. An operation from a newer
-/// server has no summary here; `describe` still reads its contract.
-fn list_lines(document: &Value, quiet: bool) -> Vec<String> {
-    let names: Vec<&str> = document["operations"]
+fn unknown_operation<'a>(
+    prefix: &str,
+    name: &str,
+    candidates: impl Iterator<Item = &'a str>,
+) -> String {
+    const MAX_NAME_BYTES: usize = 64;
+    let message = format!("{prefix} {}", crate::output::quoted(name));
+    // Bound edit-distance work on both command-line and server-provided text.
+    if name.len() > MAX_NAME_BYTES {
+        return message;
+    }
+    let names: Vec<_> = candidates.filter(|s| s.len() <= MAX_NAME_BYTES).collect();
+    match phux_config::vocab::did_you_mean(name, &names) {
+        Some(hit) => format!("{message} (did you mean {}?)", crate::output::quoted(hit)),
+        None => message,
+    }
+}
+
+fn operation_names(document: &Value) -> impl Iterator<Item = &str> {
+    document["operations"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|operation| operation.get("name")?.as_str())
-        .collect();
+}
+
+/// The `api list` rows: each operation's name and this build's summary of
+/// it, aligned, or only the names when `quiet`. An operation from a newer
+/// server has no summary here; `describe` still reads its contract.
+fn list_lines(document: &Value, quiet: bool) -> Vec<String> {
+    let names: Vec<_> = operation_names(document).collect();
     let width = names.iter().map(|name| name.len()).max().unwrap_or(0);
     names
         .into_iter()
@@ -342,6 +368,13 @@ mod tests {
         assert_eq!(result["instance"], "epoch");
         assert_eq!(result["operation"]["retry"], "unknown");
         assert!(describe(&catalog, "missing").is_none());
+        let refusal =
+            |name| unknown_operation("server does not describe", name, operation_names(&catalog));
+        assert!(refusal("future.operaton").contains("did you mean 'future.operation'?"));
+        assert_eq!(
+            refusal("terminal.creat"),
+            "server does not describe 'terminal.creat'"
+        );
     }
 
     #[test]

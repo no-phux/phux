@@ -18,7 +18,9 @@ more to choose.
 
 - **Theme** opens the existing live-preview palette; Return keeps a choice and
   Escape restores the old theme, both returning to Settings.
-- **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
+- **Colour scheme** (Appearance) is Auto, Light or Dark, as onboarding offers
+  it: Light and Dark pick a theme in that scheme, Auto follows the system.
+- **Colour scheme**, **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
   buttons: a press opens the platform's menu over the row with the current
   value checked, and any value is one pick away. Where there is no native
   pop-up menu (Linux, the phone) the same choices open in the app's own menu
@@ -27,6 +29,13 @@ more to choose.
   platform ships; `font_family` in Rune's prefs can name any installed family,
   which the menu then lists too, and one that isn't installed shows the
   system's.
+- **Classic tabs** (Appearance) keeps the tab bar at the top from the first
+  tab and hides the sidebar. It remembers your choice across launches. Turn
+  it off to restore the previous layout. In a wide window, showing the
+  sidebar also leaves Classic tabs. In a narrow one, the sidebar peeks over it.
+- **Zoom in**, **Zoom out** and **Reset zoom** (⌘+, ⌘−, ⌘0) scale this
+  desktop window from 80% to 200% without changing your saved sizes.
+  On Linux use Ctrl+Shift with =, − or 0.
 - **Interface size** (Appearance, 80% to 200%) scales the sidebar, tabs,
   palette and Settings and leaves the terminal's text alone. On a Mac it is on
   top of the system's [Text size](./ACCESSIBILITY.md#display).

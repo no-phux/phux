@@ -4,6 +4,13 @@ use super::*;
 use crate::engine::views::ViewCommand;
 use crate::publication::TerminalPublication;
 
+#[track_caller]
+fn view_count(owner: &EngineHandle) -> usize {
+    owner
+        .request(|reply| Command::Query(Query::ViewCount(reply)))
+        .unwrap()
+}
+
 /// A captured source from a retired incarnation is refused at admission.
 fn assert_stale(owner: &EngineHandle, source: &ViewSource) {
     assert!(matches!(
@@ -33,12 +40,7 @@ fn reset_reusing_resource_stream_and_bootstrap_rejects_the_original_source() {
 
     owner.reset_connection();
     assert_stale(&owner, &original);
-    assert_eq!(
-        owner
-            .request(|reply| Command::Query(Query::ViewCount(reply)))
-            .unwrap(),
-        0
-    );
+    assert_eq!(view_count(&owner), 0);
     assert!(publication.slot(&terminal).is_none());
     assert_retired(&[&old_slot, &old_default]);
 
@@ -75,12 +77,7 @@ fn reset_reusing_resource_stream_and_bootstrap_rejects_the_original_source() {
     assert_eq!(owner.view_selection_text(left).unwrap(), b"zero");
     assert!(right_frame.scrollbar.at_tail());
     assert!(owner.input_ready(&terminal));
-    assert_eq!(
-        owner
-            .request(|reply| Command::Query(Query::ViewCount(reply)))
-            .unwrap(),
-        2
-    );
+    assert_eq!(view_count(&owner), 2);
     assert_retired(&[&old_slot, &old_default]);
     assert_eq!(held.text(), "old");
 
@@ -118,12 +115,7 @@ fn replacement_rejects_delayed_creation_without_retiring_existing_views() {
     let default = publication.acquire(&terminal).unwrap();
 
     assert_stale(&owner, &original);
-    assert_eq!(
-        owner
-            .request(|reply| Command::Query(Query::ViewCount(reply)))
-            .unwrap(),
-        2
-    );
+    assert_eq!(view_count(&owner), 2);
     assert!(Arc::ptr_eq(
         &default,
         &publication.acquire(&terminal).unwrap()
@@ -148,12 +140,7 @@ fn replacement_rejects_delayed_creation_without_retiring_existing_views() {
     assert_eq!(owner.view_selection_text(sibling).unwrap(), b"zero");
     assert!(owner.input_ready(&terminal));
     assert!(owner.input_ready(&other));
-    assert_eq!(
-        owner
-            .request(|reply| Command::Query(Query::ViewCount(reply)))
-            .unwrap(),
-        2
-    );
+    assert_eq!(view_count(&owner), 2);
 }
 
 #[test]
@@ -198,12 +185,7 @@ fn queued_create_checks_source_after_reset_and_replacement_at_owner_admission() 
         create.recv().unwrap(),
         Err(EngineError::StaleViewSource)
     ));
-    assert_eq!(
-        owner
-            .request(|reply| Command::Query(Query::ViewCount(reply)))
-            .unwrap(),
-        0
-    );
+    assert_eq!(view_count(&owner), 0);
     assert!(original_slot.acquire().is_none());
     assert_eq!(held.text(), "old");
     assert_eq!(
@@ -238,12 +220,7 @@ fn another_owner_cannot_admit_a_source_with_identical_wire_ids() {
         second.create_view(&source),
         Err(EngineError::StaleViewSource)
     ));
-    assert_eq!(
-        second
-            .request(|reply| Command::Query(Query::ViewCount(reply)))
-            .unwrap(),
-        0
-    );
+    assert_eq!(view_count(&second), 0);
     assert!(Arc::ptr_eq(
         &before,
         &publication.acquire(&terminal).unwrap()

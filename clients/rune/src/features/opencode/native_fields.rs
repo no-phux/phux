@@ -16,7 +16,7 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost as _;
 use session_view::dock::{self, DockHost as _};
-use session_view::pickers::PickerHost as _;
+use session_view::pickers::{Kind, PickerHost as _};
 
 mod drafts;
 
@@ -30,6 +30,7 @@ use crate::desk::native_input::{
 
 /// `session_view::composer` prompt editor key.
 pub(super) const PROMPT_KEY: &str = "prompt";
+const SEARCH_KEY: &str = "picker-search";
 /// `session_view::dock::question` custom-answer editor key.
 pub(super) const QUESTION_INPUT_KEY: &str = "q-input";
 /// Custom-answer entry controls that enable `q-input`'s `TextEdit` on press.
@@ -39,6 +40,7 @@ const QUESTION_ENTRY_KEYS: [&str; 2] = ["q-custom", "q-custom-mark"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Slot {
     Prompt,
+    ModelSearch(u64),
     Question {
         form_id: String,
         form_gen: u64,
@@ -62,38 +64,39 @@ struct Front {
 /// Source-qualified handle for a bound OpenCode `UITextInput` field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NativeField {
-    connection: String,
-    source_id: u64,
-    resource: ResourceId,
-    native_id: String,
-    endpoint: String,
-    conn_generation: u64,
+    front: Front,
     slot: Slot,
 }
 
 impl NativeField {
     pub(super) fn identity(&self) -> String {
+        let Front {
+            source_id,
+            resource,
+            native_id,
+            endpoint,
+            conn_generation,
+            ..
+        } = &self.front;
+        let prefix =
+            format!("opencode:{source_id}:{resource}:{native_id}:{endpoint}:{conn_generation}");
         match &self.slot {
-            Slot::Prompt => format!(
-                "opencode:{}:{}:{}:{}:{}:prompt",
-                self.source_id, self.resource, self.native_id, self.endpoint, self.conn_generation,
-            ),
+            Slot::Prompt => format!("{prefix}:prompt"),
+            Slot::ModelSearch(visit) => format!("{prefix}:model-search:{visit}"),
             Slot::Question {
                 form_id,
                 form_gen,
                 form_hash,
                 field_key,
                 tab,
-            } => format!(
-                "opencode:{}:{}:{}:{}:{}:question:{form_id}:{form_gen}:{form_hash}:{tab}:{field_key}",
-                self.source_id, self.resource, self.native_id, self.endpoint, self.conn_generation,
-            ),
+            } => format!("{prefix}:question:{form_id}:{form_gen}:{form_hash}:{tab}:{field_key}"),
         }
     }
 
     pub(super) const fn label(&self) -> &'static str {
         match self.slot {
             Slot::Prompt => "OpenCode prompt",
+            Slot::ModelSearch(_) => "Search models",
             Slot::Question { .. } => "OpenCode answer",
         }
     }
@@ -162,6 +165,13 @@ fn live_source_valid(desk: &Desk) -> bool {
 /// Currently shown writable OpenCode front when its client is live/current and
 /// no ACP panel or picker overlay obscures it.
 fn qualified_front(desk: &Desk, connection: &str) -> Option<Front> {
+    if desk.pickers().open().is_some() {
+        return None;
+    }
+    source_front(desk, connection)
+}
+
+fn source_front(desk: &Desk, connection: &str) -> Option<Front> {
     if !live_source_valid(desk) {
         return None;
     }
@@ -178,7 +188,7 @@ fn qualified_front(desk: &Desk, connection: &str) -> Option<Front> {
     oc.live.writer(&resource)?;
     let endpoint = oc.live.url(&resource)?.to_owned();
     let conn_generation = oc.live.conn_generation(&resource)?;
-    if compose::acp_showing(desk, &resource).is_some() || desk.pickers().open().is_some() {
+    if compose::acp_showing(desk, &resource).is_some() {
         return None;
     }
     Some(Front {
@@ -243,7 +253,7 @@ fn unique_focused_question_tab(desk: &Desk, form: &dock::question::Form) -> Opti
 }
 
 /// Resolve widget `key` against a supplied qualified `front`.
-fn resolve_on_front(desk: &Desk, front: &Front, key: &str) -> Option<NativeField> {
+fn resolve_on_front(desk: &Desk, front: Front, key: &str) -> Option<NativeField> {
     let slot = match key {
         PROMPT_KEY => {
             if dock::shown(desk).is_some() || !desk.composer_edit().focused {
@@ -254,38 +264,47 @@ fn resolve_on_front(desk: &Desk, front: &Front, key: &str) -> Option<NativeField
         QUESTION_INPUT_KEY => active_question_field(desk)?,
         _ => return None,
     };
+    Some(NativeField { front, slot })
+}
+
+fn model_search(desk: &Desk, connection: &str) -> Option<NativeField> {
+    desk.phone.as_ref()?;
+    if desk.pickers().open() != Some(Kind::Model)
+        || !desk.pickers().search.focused
+        || dock::shown(desk).is_some()
+        || !feature_input_allowed(desk)
+    {
+        return None;
+    }
     Some(NativeField {
-        connection: front.connection.clone(),
-        source_id: front.source_id,
-        resource: front.resource.clone(),
-        native_id: front.native_id.clone(),
-        endpoint: front.endpoint.clone(),
-        conn_generation: front.conn_generation,
-        slot,
+        front: source_front(desk, connection)?,
+        slot: Slot::ModelSearch(desk.features.opencode.compose.picks.model_visit),
     })
 }
 
 /// Resolve a focused textbox `key` to an OpenCode native field.
 pub(super) fn resolve(desk: &Desk, key: &str, connection: &str) -> Option<NativeField> {
+    if key == SEARCH_KEY {
+        return model_search(desk, connection);
+    }
     if !feature_input_allowed(desk) {
         return None;
     }
     let front = qualified_front(desk, connection)?;
-    resolve_on_front(desk, &front, key)
+    resolve_on_front(desk, front, key)
 }
 
 /// The currently focused OpenCode text field, for phone accessory routing.
 /// Returns `None` while a permission-only dock or preset option list has focus.
 pub(super) fn active(desk: &Desk, connection: &str) -> Option<NativeField> {
-    if !feature_input_allowed(desk) {
-        return None;
-    }
-    let front = qualified_front(desk, connection)?;
-    if dock::shown(desk).is_some() {
-        resolve_on_front(desk, &front, QUESTION_INPUT_KEY)
+    let key = if desk.pickers().open().is_some() {
+        SEARCH_KEY
+    } else if dock::shown(desk).is_some() {
+        QUESTION_INPUT_KEY
     } else {
-        resolve_on_front(desk, &front, PROMPT_KEY)
-    }
+        PROMPT_KEY
+    };
+    resolve(desk, key, connection)
 }
 
 /// Whether an OpenCode text field (prompt or question custom answer, never a
@@ -361,20 +380,15 @@ fn matches_current(desk: &Desk, owner: &NativeField) -> bool {
         return false;
     }
     let connection = connection_key(desk);
-    let Some(front) = qualified_front(desk, &connection) else {
-        return false;
-    };
-    if front.connection != owner.connection
-        || front.source_id != owner.source_id
-        || front.resource != owner.resource
-        || front.native_id != owner.native_id
-        || front.endpoint != owner.endpoint
-        || front.conn_generation != owner.conn_generation
-    {
+    if matches!(owner.slot, Slot::ModelSearch(_)) {
+        return model_search(desk, &connection).as_ref() == Some(owner);
+    }
+    if qualified_front(desk, &connection).as_ref() != Some(&owner.front) {
         return false;
     }
     match &owner.slot {
         Slot::Prompt => dock::shown(desk).is_none(),
+        Slot::ModelSearch(_) => false,
         Slot::Question { .. } => active_question_field(desk).as_ref() == Some(&owner.slot),
     }
 }
@@ -385,6 +399,7 @@ pub(super) fn edit<'a>(desk: &'a Desk, owner: &NativeField) -> Option<&'a TextEd
     }
     match &owner.slot {
         Slot::Prompt => Some(desk.composer_edit()),
+        Slot::ModelSearch(_) => Some(&desk.pickers().search),
         Slot::Question {
             form_id, field_key, ..
         } => {
@@ -400,6 +415,7 @@ pub(super) fn edit_mut<'a>(desk: &'a mut Desk, owner: &NativeField) -> Option<&'
     }
     match &owner.slot {
         Slot::Prompt => Some(desk.composer_edit_mut()),
+        Slot::ModelSearch(_) => Some(&mut desk.pickers_mut().search),
         Slot::Question {
             form_id, field_key, ..
         } => Some(desk.dock_mut().typed_mut(form_id, field_key)),
@@ -413,6 +429,7 @@ pub(super) fn changed(desk: &mut Desk, owner: &NativeField, tx: &mut Tx) {
     }
     match &owner.slot {
         Slot::Prompt => desk.composer_on_change(tx),
+        Slot::ModelSearch(_) => desk.pickers_mut().query_changed(),
         Slot::Question {
             form_id, field_key, ..
         } => {
@@ -440,16 +457,17 @@ pub(super) fn key(desk: &mut Desk, owner: &NativeField, event: &KeyEvent, tx: &m
         // Stale target: consume so generic edit_key/submit cannot touch state.
         return true;
     }
-    if matches!(owner.slot, Slot::Prompt)
-        && compose::slash::is_open(desk)
-        && compose::slash::on_key(desk, event, tx)
-    {
+    if matches!(owner.slot, Slot::ModelSearch(_)) {
+        return search_key(desk, event, tx);
+    }
+    if matches!(owner.slot, Slot::Prompt) && compose::slash::on_key(desk, event, tx) {
         return true;
     }
     if event.key != Key::Escape {
         return false;
     }
     match &owner.slot {
+        Slot::ModelSearch(_) => return true,
         Slot::Prompt => {
             let edit = desk.composer_edit_mut();
             edit.cancel_composition();
@@ -472,6 +490,13 @@ pub(super) fn key(desk: &mut Desk, owner: &NativeField, event: &KeyEvent, tx: &m
         }
     }
     true
+}
+
+fn search_key(desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if desk.pickers().search.is_composing() && matches!(event.key, Key::Enter | Key::Escape) {
+        return true;
+    }
+    desk.picker_key(event, tx)
 }
 
 #[cfg(test)]

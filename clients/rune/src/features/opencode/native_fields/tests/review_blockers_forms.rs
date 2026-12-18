@@ -11,7 +11,6 @@ use rune::accesskit::Action as Accessibility;
 use serde_json::json;
 
 use super::super::focus_target;
-use super::review_blockers::tap_native;
 use super::*;
 use crate::desk::native_input::{Action, Bridge, feature_field_focused};
 
@@ -22,14 +21,14 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(form);
     });
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     crate::test_support::drive::settle_animations(&mut rt);
 
     // Real native touch on `q-custom-mark` focuses `q-input` and binds Bridge.
     tap_native(&mut rt, "q-custom-mark");
     let mut bridge = Bridge::default();
     let _ = bridge.reconcile(&mut rt);
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     let snap = bridge.snapshot(&rt);
     assert_eq!((snap.kind, snap.wanted), ("field", true));
     assert!(replace(&mut bridge, &mut rt, "typed on phone", 14, 14).unwrap());
@@ -57,10 +56,10 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
     rt.update(|d, _| {
         minimize(d, "frm_tap", true);
     });
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert_eq!(focus_target(&rt.state, &mounted, Some("q-custom")), None);
     let _ = bridge.reconcile(&mut rt);
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert_eq!(bridge.snapshot(&rt).kind, "none");
     assert!(!feature_field_focused(&rt.state));
 
@@ -71,10 +70,10 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
         d.features.opencode.compose.pending = vec![preset_only];
         d.dock_mut().typed_mut("frm_preset_only", "pick").focused = true;
     });
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert_eq!(focus_target(&rt.state, &mounted, Some("q-custom")), None);
     let _ = bridge.reconcile(&mut rt);
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert_eq!(bridge.snapshot(&rt).kind, "none");
     assert!(!feature_field_focused(&rt.state));
 }
@@ -276,7 +275,7 @@ fn blocker7_mobile_prompt_tap_binds_and_edits_the_native_prompt() {
     tap_native(&mut rt, PROMPT_KEY);
     let mut bridge = Bridge::default();
     assert!(bridge.reconcile(&mut rt));
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     let snap = bridge.snapshot(&rt);
     assert_eq!((snap.kind, snap.label), ("field", Some("OpenCode prompt")));
     assert!(replace(&mut bridge, &mut rt, "tapped prompt", 13, 13).unwrap());
@@ -308,7 +307,7 @@ fn blocker7_desktop_phone_toggle_keyboard_blurs_feature_field() {
     let (_replica, mut rt, _writes, _said) = fixture(true, false);
     rt.state.phone.as_mut().unwrap().keyboard = true;
     press(&mut rt, PROMPT_KEY);
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert!(rt.state.composer_edit().focused && feature_field_focused(&rt.state));
     assert!(rt.state.phone_keyboard_visible());
 
@@ -317,7 +316,7 @@ fn blocker7_desktop_phone_toggle_keyboard_blurs_feature_field() {
             .replace_text("keep desktop phone draft");
         d.toggle_keyboard(tx);
     });
-    rt.frame(rt.clock + 0.05);
+    rt.frame(0.05);
     assert!(
         !rt.state.composer_edit().focused,
         "desktop --phone toggle_keyboard must blur the focused feature field"

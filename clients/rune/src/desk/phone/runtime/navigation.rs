@@ -9,8 +9,9 @@ mod canvas;
 mod dismiss;
 mod feedback;
 mod layout;
+mod names;
 mod organize;
-pub(in crate::desk::phone) mod render;
+mod render;
 mod review;
 mod search;
 mod swipe;
@@ -203,21 +204,31 @@ fn selecting_an_empty_session_switches_the_runtime_and_clears_the_old_terminal()
     no_terminal_input(&client);
 }
 
-#[test]
-fn settings_action_closes_navigation_and_opens_settings_not_command_search() {
+fn click_action(rt: &mut Runtime<Desk>, key: &str) {
+    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+    settle_ticks(rt);
+    assert!(rt.state.phone_page().is_none());
+}
+
+fn open_from_actions(key: &str) -> Runtime<Desk> {
     let (client, mut rt) = fixture();
     rt.update(|d, _| d.open_phone_actions());
     settle_ticks(&mut rt);
-    assert!(rt.accessibility_action(
-        "phone-action-Settings",
-        rune::accesskit::Action::Click,
-        None
-    ));
-    settle_ticks(&mut rt);
-    assert!(rt.state.settings_open);
-    assert!(rt.state.phone_page().is_none());
-    assert!(!rt.state.palette_open);
+    click_action(&mut rt, key);
     no_terminal_input(&client);
+    rt
+}
+
+#[test]
+fn settings_action_closes_navigation_and_opens_settings_not_command_search() {
+    let rt = open_from_actions("phone-action-Settings");
+    assert!(rt.state.settings_open);
+    assert!(!rt.state.palette_open);
+}
+
+#[test]
+fn galaxy_action_closes_navigation_and_opens_the_galaxy() {
+    assert!(open_from_actions("phone-action-Galaxy").state.galaxy.open);
 }
 
 #[test]

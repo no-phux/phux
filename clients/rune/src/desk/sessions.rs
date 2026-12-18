@@ -37,6 +37,7 @@ impl Desk {
         if let Some(phone) = &mut self.phone {
             phone.return_to = None;
         }
+        self.phone_unpark();
         self.link.creating = None;
         self.link.created = None;
         self.link.uncertain_session = None;
@@ -266,7 +267,7 @@ impl Desk {
             let cwd = topology.pane(id)?.cwd.clone();
             cwd.filter(|cwd| !cwd.is_empty())
         };
-        cwd(&shown.resource).or_else(|| {
+        cwd(self.layout_owner(&shown.resource)).or_else(|| {
             self.on_screen()
                 .iter()
                 .filter(|id| id.host() == shown.resource.host())
@@ -432,9 +433,7 @@ impl Desk {
         // Back at the window: what's on screen has now been seen, and a
         // laptop's socket may have died while it was away.
         if focused {
-            for id in self.on_screen() {
-                self.activities.seen(&id);
-            }
+            self.see_visible_panes();
             self.hurry_link();
             self.recheck_pairing();
             // Back from System Settings, maybe having approved Open at login.

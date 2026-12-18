@@ -157,9 +157,9 @@ blaming the network. MCP clients get the same from `phux_perf` and
 
 ## Shares
 
-**`stale_revision`.** Reserved for a later compare-and-swap. This build
-does not return it. Read the file again and write the bytes you mean to
-keep; there is no revision to match yet.
+**`stale_revision`.** The file's revision differs from the `base_rev` you
+sent. Read the file again, reconcile your changes, and retry with the
+revision from that read.
 
 **`forbidden`.** The path is excluded (`.git`, `.env`, `node_modules`,
 `.venv`, `target`, and the configured `excludes`, including case-folded

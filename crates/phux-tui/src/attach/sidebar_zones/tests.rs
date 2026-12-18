@@ -64,6 +64,19 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn mini_roster(
+        &self,
+        remote_hosts: &[phux_core::host_list::HostJson],
+    ) -> Vec<SessionRosterEntry> {
+        let origin = crate::attach::hosts::AttachOrigin::Remote("mini".to_owned());
+        let peers = PeerInputs {
+            origin: Some(&origin),
+            remote_hosts,
+            ..self.inputs()
+        };
+        session_roster(&peers, &[])
+    }
+
     fn inputs(&self) -> PeerInputs<'_> {
         PeerInputs {
             serving_host: Some("mini"),

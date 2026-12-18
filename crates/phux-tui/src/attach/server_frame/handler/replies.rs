@@ -176,6 +176,9 @@ pub(super) fn command_result_outcome<W: crate::attach::RenderSink>(
     request_id: u32,
     result: phux_protocol::wire::frame::CommandResult,
 ) -> Result<FrameOutcome, AttachError> {
+    if let Some(pane) = ctx.agent_meta.question_pending.remove(&request_id) {
+        return Ok(super::events::current_question_outcome(ctx, pane, result));
+    }
     let marked = match &result {
         phux_protocol::wire::frame::CommandResult::Error { code, message } => {
             note_satellite_down(ctx, *code, message)

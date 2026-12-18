@@ -227,11 +227,6 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     no_input(&client);
 }
 
-pub(crate) fn grid_actions() {
-    a_hold_on_a_url_copies_it_with_its_scheme();
-    a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program();
-}
-
 #[test]
 fn a_hold_on_a_url_copies_it_with_its_scheme() {
     let (client, mut rt) = fixture(true);

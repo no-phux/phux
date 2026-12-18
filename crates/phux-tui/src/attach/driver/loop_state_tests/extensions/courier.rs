@@ -119,13 +119,7 @@ fn portable_real_invocation_couriers_are_isolated_and_pinned_through_pane_cleanu
         assert_screen_contains(&mut control, &second_pane, &format!("private-target={b}")).await;
         second.retire_extensions().await;
         assert!(!second_path.exists());
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            1000,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 1000).await;
         assert_eq!(
             inventory.resources.len(),
             3,
@@ -228,10 +222,7 @@ pub(super) async fn assert_only_originals_remain(
 ) {
     tokio::time::timeout(Duration::from_secs(4), async {
         loop {
-            let inventory =
-                phux_client::org::fetch(control, phux_protocol::wire::frame::OrgFilter::All, 7200)
-                    .await
-                    .unwrap();
+            let inventory = fetch_all(control, 7200).await;
             assert!(
                 originals
                     .iter()
@@ -253,10 +244,7 @@ pub(super) async fn wait_created_native(
 ) -> phux_protocol::wire::frame::LiveTarget {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            let inventory =
-                phux_client::org::fetch(control, phux_protocol::wire::frame::OrgFilter::All, 7100)
-                    .await
-                    .unwrap();
+            let inventory = fetch_all(control, 7100).await;
             if let Some(target) = inventory
                 .resources
                 .iter()
@@ -379,13 +367,7 @@ fn portable_real_unknown_retirement_preserves_same_path_and_recovery_retries_cle
             "only proven retirement plus the last pin releases courier data"
         );
         let mut control = Connection::connect(&socket).await.unwrap();
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            7300,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 7300).await;
         assert_eq!(inventory.resources.len(), 3, "recovery never replays Open");
         assert!(
             [originals.0, originals.1, originals.2]
@@ -437,13 +419,7 @@ fn portable_real_preservation_refusal_prevents_native_creation_dispatch() {
         );
         assert!(crate::attach::floating::floating_pane(&state.mirror.panes).is_none());
         let mut control = Connection::connect(&socket).await.unwrap();
-        let inventory = phux_client::org::fetch(
-            &mut control,
-            phux_protocol::wire::frame::OrgFilter::All,
-            7400,
-        )
-        .await
-        .unwrap();
+        let inventory = fetch_all(&mut control, 7400).await;
         assert_eq!(
             inventory.resources.len(),
             3,

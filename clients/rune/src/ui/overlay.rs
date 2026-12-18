@@ -63,10 +63,16 @@ pub(super) fn shortcut_text(key: impl Into<String>, t: &Tokens) -> El {
 
 /// A key and what it does, as a sheet's footer lists them.
 pub(crate) fn key_hint(key: &'static str, what: &'static str, t: &Tokens) -> El {
+    let cap = row()
+        .px(t.space.s1)
+        .radius(t.radius.xs)
+        .fill(t.roles.layer.raised.paint())
+        .a11y_hidden()
+        .child(shortcut_text(key, t));
     row()
         .gap(t.space.s1)
         .items_center()
-        .child(shortcut_text(key, t))
+        .child(t.key_finish(cap))
         .child(
             text(what)
                 .font(t.ty.caption)

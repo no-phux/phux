@@ -83,6 +83,12 @@ fn srtt_survives_screen_clear_resize_and_contradiction() {
     assert_eq!(state.display_ttl_ms(), 4_000);
 }
 
+const TWO_CONFIRMED: ReconcileStats = ReconcileStats {
+    confirmed: 2,
+    contradicted: 0,
+    pending: 0,
+};
+
 #[test]
 fn coalesced_cursor_motions_and_enter_confirm_without_contradiction() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
@@ -102,14 +108,7 @@ fn coalesced_cursor_motions_and_enter_confirm_without_contradiction() {
         PredictionOutcome::Predicted
     );
     let summary = reconcile_terminal_output_per_cell(&mut s, 0, 3, row_reader(&[]));
-    assert_eq!(
-        summary,
-        ReconcileStats {
-            confirmed: 2,
-            contradicted: 0,
-            pending: 0
-        }
-    );
+    assert_eq!(summary, TWO_CONFIRMED);
     assert_eq!(s.cursor(), (0, 3));
 
     // ArrowLeft + Enter coalesced into one output frame.
@@ -126,14 +125,7 @@ fn coalesced_cursor_motions_and_enter_confirm_without_contradiction() {
         PredictionOutcome::Predicted
     );
     let summary = reconcile_terminal_output_per_cell(&mut s, 1, 0, row_reader(&[]));
-    assert_eq!(
-        summary,
-        ReconcileStats {
-            confirmed: 2,
-            contradicted: 0,
-            pending: 0
-        }
-    );
+    assert_eq!(summary, TWO_CONFIRMED);
     assert_eq!(s.cursor(), (1, 0));
 
     // An unexpected leftward jump NOT explained by a queued left motion still contradicts
@@ -162,14 +154,7 @@ fn coalesced_backspace_then_replacement_char_confirms_without_contradiction() {
     );
     assert_eq!(s.predict_key(&key_text("a")), PredictionOutcome::Predicted);
     let summary = reconcile_terminal_output_per_cell(&mut s, 0, 2, row_reader(&[((0, 1), "a")]));
-    assert_eq!(
-        summary,
-        ReconcileStats {
-            confirmed: 2,
-            contradicted: 0,
-            pending: 0
-        }
-    );
+    assert_eq!(summary, TWO_CONFIRMED);
     assert_eq!(s.cursor(), (0, 2));
 
     // Blank space must never confirm a non-blank insert on a non-echoing alt-screen.
@@ -219,12 +204,5 @@ fn backspace_over_wide_glyph_steps_back_two_columns() {
     );
     assert_eq!(s2.cursor(), (0, 2));
     let summary = reconcile_terminal_output_per_cell(&mut s2, 0, 2, row_reader(&[]));
-    assert_eq!(
-        summary,
-        ReconcileStats {
-            confirmed: 2,
-            contradicted: 0,
-            pending: 0
-        }
-    );
+    assert_eq!(summary, TWO_CONFIRMED);
 }

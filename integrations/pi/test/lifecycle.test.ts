@@ -1,172 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { AgentSettledEvent, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
-import type { AgentEmitOptions, AgentSessionOpenOptions, ExecutionOptions } from "../src/adapter.js";
-import {
-  PhuxLifecycle,
-  registerPhuxLifecycle,
-  PhuxLifecycleShutdownError,
-  type LifecycleCommandOptions,
-  type LifecycleTimers,
-  type PhuxLifecycleAdapter,
-  type PhuxLifecycleOptions,
-} from "../src/lifecycle.js";
-import type {
-  AgentEmitResult,
-  AgentEventType,
-  AgentPane,
-  AgentRecord,
-  AgentSessionCloseResult,
-  AgentSessionOpenResult,
-  AgentSessionIdentity,
-  AgentStateList,
-} from "../src/schemas.js";
-import { PhuxTargetStore, type PhuxTargetSelection } from "../src/target-store.js";
-
-const target: PhuxTargetSelection = {
-  version: 1,
-  selector: "@3",
-  session: "work",
-  window: "window-0",
-  display: "work:window-0 @3",
-};
-
-const targetB: PhuxTargetSelection = {
-  version: 1,
-  selector: "@4",
-  session: "other",
-  window: "window-1",
-  display: "other:window-1 @4",
-};
-
-class FakeTimers implements LifecycleTimers {
-  private next = 0;
-  private readonly callbacks = new Map<number, () => void>();
-
-  setTimeout(callback: () => void): number {
-    const id = ++this.next;
-    this.callbacks.set(id, callback);
-    return id;
-  }
-
-  clearTimeout(handle: unknown): void {
-    this.callbacks.delete(handle as number);
-  }
-
-  runAll(): void {
-    const pending = [...this.callbacks.values()];
-    this.callbacks.clear();
-    for (const callback of pending) callback();
-  }
-}
-
-class FakeAdapter implements PhuxLifecycleAdapter {
-  readonly sets: Array<{ target: string; record: AgentRecord }> = [];
-  readonly shows: string[] = [];
-  readonly clears: string[] = [];
-  readonly opens: Array<{ target: string; provider: string; nativeId?: string }> = [];
-  readonly emits: Array<{ target: string; type: AgentEventType; data?: Readonly<Record<string, unknown>> }> = [];
-  readonly sessionCloses: string[] = [];
-  readonly commandOptions: Array<{ timeoutMs?: number; signal?: AbortSignal }> = [];
-  record: AgentRecord | null = null;
-  sessionIdentity: AgentSessionIdentity | null = null;
-  failSet = false;
-  failOpen: Error | null = null;
-  seq = 0;
-
-  async agentSet(
-    selector: string,
-    record: AgentRecord,
-    options: LifecycleCommandOptions,
-  ): Promise<AgentRecord> {
-    this.commandOptions.push(options);
-    this.sets.push({ target: selector, record });
-    if (this.failSet) throw new Error("phux absent");
-    this.record = record;
-    return record;
-  }
-
-  async agentShow(
-    options: LifecycleCommandOptions & { readonly target: string },
-  ): Promise<AgentStateList> {
-    this.commandOptions.push(options);
-    this.shows.push(options.target);
-    const state = projection(this.record);
-    return { ...state, agents: state.agents.map((pane) => ({ ...pane, agent_session: this.sessionIdentity })) };
-  }
-
-  async agentClear(selector: string, options: LifecycleCommandOptions): Promise<void> {
-    this.commandOptions.push(options);
-    this.clears.push(selector);
-    this.record = null;
-  }
-
-  async agentSessionOpen(
-    selector: string,
-    options: AgentSessionOpenOptions,
-  ): Promise<AgentSessionOpenResult> {
-    this.commandOptions.push(options);
-    this.opens.push({
-      target: selector,
-      provider: options.provider,
-      ...(options.nativeId === undefined ? {} : { nativeId: options.nativeId }),
-    });
-    if (this.failOpen !== null) throw this.failOpen;
-    this.sessionIdentity = { resource: "@99", provider: options.provider, native_id: options.nativeId ?? null };
-    return { schema_version: 1, parent: selector, ...this.sessionIdentity };
-  }
-
-  async agentEmit(
-    selector: string,
-    type: AgentEventType,
-    options: AgentEmitOptions = {},
-  ): Promise<AgentEmitResult> {
-    this.commandOptions.push(options);
-    this.emits.push({
-      target: selector,
-      type,
-      ...(options.data === undefined ? {} : { data: options.data }),
-    });
-    this.seq += 1;
-    return { schema_version: 1, resource: "@99", seq: this.seq, ts_ms: this.seq, type };
-  }
-
-  async agentSessionClose(
-    selector: string,
-    options: ExecutionOptions = {},
-  ): Promise<AgentSessionCloseResult> {
-    this.commandOptions.push(options);
-    this.sessionCloses.push(selector);
-    return { resource: selector, closed: true };
-  }
-}
-
-function projection(record: AgentRecord | null): AgentStateList {
-  const source = record === null ? [] : [{
-    kind: "agent_record",
-    signal: "phux.agent/v1 metadata record",
-    confidence: 0.98,
-    observed: JSON.stringify(record),
-  }];
-  return {
-    schema_version: 1,
-    agents: [{
-      terminal: target.selector,
-      session: target.session,
-      window: target.window,
-      agent: { id: "pi", label: "pi", kind: "declared" },
-      state: record?.state ?? "unknown",
-      confidence: 0.98,
-      attention: record?.attention ?? "normal",
-      title: null,
-      cwd: null,
-      sources: source,
-      explanation: "test",
-    }],
-  };
-}
+import { PhuxLifecycle, PhuxLifecycleShutdownError, type PhuxLifecycleAdapter } from "../src/lifecycle.js";
+import type { AgentRecord } from "../src/schemas.js";
+import { FakeAdapter, FakeTimers, projection, target, targetB } from "./lifecycle-fixture.js";
 
 async function flush(): Promise<void> {
   await Promise.resolve();
@@ -379,6 +216,50 @@ test("shutdown reads provenance and does not clear another owner's record", asyn
   assert.deepEqual(adapter.clears, []);
 });
 
+async function failedOpen(): Promise<{ adapter: FakeAdapter; lifecycle: PhuxLifecycle }> {
+  const timers = new FakeTimers();
+  const adapter = new FakeAdapter();
+  adapter.failOpen = new Error("lost response");
+  const lifecycle = new PhuxLifecycle({ cli: adapter, timers });
+  lifecycle.start("ours", target);
+  timers.runAll();
+  await lifecycle.settled();
+  assert.equal(adapter.opens.length, 1);
+  return { adapter, lifecycle };
+}
+
+test("a prompt repairs a transient open failure once for the verified host", async () => {
+  const { adapter, lifecycle } = await failedOpen();
+  adapter.failOpen = null;
+  lifecycle.emit("prompt");
+  lifecycle.emit("prompt");
+  await lifecycle.settled();
+  assert.deepEqual(adapter.opens.map((open) => open.target), ["@3", "@3"]);
+  assert.deepEqual(adapter.emits.map((event) => event.type), ["session_start", "prompt", "prompt"]);
+});
+
+test("a lost open response adopts the existing child instead of duplicating it", async () => {
+  const { adapter, lifecycle } = await failedOpen();
+  adapter.sessionIdentity = { resource: "@71", provider: "pi", native_id: "ours" };
+  lifecycle.emit("prompt");
+  await lifecycle.settled();
+  assert.equal(adapter.opens.length, 1);
+  assert.deepEqual(adapter.emits, [{ target: "@71", type: "prompt" }]);
+});
+
+test("open recovery is bounded and never writes through a lost declaration", async () => {
+  for (const owned of [false, true]) {
+    const { adapter, lifecycle } = await failedOpen();
+    if (!owned) adapter.record = null;
+    lifecycle.emit("prompt");
+    lifecycle.emit("prompt");
+    await lifecycle.settled();
+    assert.equal(adapter.opens.length, owned ? 2 : 1);
+    assert.deepEqual(adapter.shows, ["@3"]);
+    assert.deepEqual(adapter.emits, []);
+  }
+});
+
 test("reload verifies and preserves its own declaration and exact AgentSession", async () => {
   const adapter = new FakeAdapter();
   adapter.record = { name: "pi", kind: "pi", session: "pi:session-1" };
@@ -487,153 +368,4 @@ test("true target departure and quit clear only the owned declaration", async ()
   assert.equal(adapter.record, null);
   await lifecycle.shutdown();
   assert.deepEqual(adapter.clears, ["@3"]);
-});
-
-/**
- * A Pi host whose inventory holds the one projected pane. `selected` picks a
- * control target before the lifecycle registers; `fire` delivers a Pi event.
- */
-async function hostedPi(
-  options: Omit<PhuxLifecycleOptions, "cli" | "timers">,
-  selected?: (pane: AgentPane) => AgentPane,
-) {
-  const timers = new FakeTimers();
-  const adapter = new FakeAdapter();
-  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-  const pi = {
-    on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler),
-  } as unknown as ExtensionAPI;
-  const pane = projection(null).agents[0] as AgentPane;
-  const store = new PhuxTargetStore({ appendEntry: () => {} }, { agentList: async () => ({ agents: [pane] }) });
-  await store.refresh();
-  if (selected !== undefined) store.select(selected(pane));
-  const { lifecycle } = registerPhuxLifecycle(pi, store, { cli: adapter, timers, ...options });
-  const ctx = { sessionManager: { getSessionId: () => "session-1" } };
-  const fire = (name: string, event: unknown = {}): unknown => handlers.get(name)?.(event, ctx);
-  return { timers, adapter, pane, store, lifecycle, fire };
-}
-
-test("per-turn events emit on the AgentSession stream and never rewrite identity", async () => {
-  const { timers, adapter, pane, store, lifecycle, fire } = await hostedPi(
-    { hostTerminal: "3" },
-    (pane) => ({ ...pane, terminal: "@4", session: "other", window: "window-1" }),
-  );
-
-  fire("session_start", { type: "session_start", reason: "startup" });
-  timers.runAll();
-  await lifecycle.settled();
-  const afterStart = adapter.sets.length;
-  assert.equal(afterStart, 1, "session start declares identity once");
-  assert.equal(adapter.sets.at(-1)?.record.state, undefined);
-  assert.equal(adapter.opens.length, 1);
-  assert.equal(adapter.sets[0]?.target, "@3", "identity belongs to host, not selected @4");
-  assert.equal(adapter.opens[0]?.target, "@3");
-  store.select({ ...pane, terminal: "@5" });
-  timers.runAll();
-  await lifecycle.settled();
-  assert.equal(adapter.opens.length, 1, "control selection must not rebind AgentSession");
-
-  fire("agent_start", { type: "agent_start" });
-  fire("project_trust", { type: "project_trust", cwd: "/repo" });
-  fire("agent_settled", { type: "agent_settled", aborted: false } satisfies AgentSettledEvent);
-  await lifecycle.settled();
-
-  assert.equal(adapter.sets.length, afterStart, "a turn must not rewrite the identity record");
-  assert.deepEqual(adapter.emits.map((entry) => entry.type), [
-    "session_start",
-    "prompt",
-    "ask",
-    "stop",
-  ]);
-  assert.equal(adapter.emits.every((entry) => entry.target === "@99"), true);
-  assert.equal(adapter.emits.find((entry) => entry.type === "ask")?.data?.kind, "trust");
-  assert.equal(adapter.sets.at(-1)?.record.state, undefined);
-
-  await Promise.resolve(fire("session_shutdown", { type: "session_shutdown", reason: "reload" }));
-  const writesAtShutdown = adapter.sets.length;
-  store.select({ ...pane, terminal: "@4", session: "other", window: "window-1" });
-  timers.runAll();
-  await lifecycle.settled();
-  assert.equal(adapter.sets.length, writesAtShutdown, "control changes never write identity");
-  assert.equal(adapter.clears.length, 0, "reload preserves the hosting declaration");
-  assert.equal(adapter.sessionCloses.length, 0, "reload preserves AgentSession");
-});
-
-test("Pi 1.1 settled events preserve cancellation metadata without rewriting identity", async () => {
-  const { timers, adapter, lifecycle, fire } = await hostedPi({ hostTerminal: "3" });
-  fire("session_start", { reason: "startup" });
-  timers.runAll();
-  await lifecycle.settled();
-
-  for (const aborted of [false, true]) {
-    fire("agent_start", { type: "agent_start" });
-    fire("agent_settled", { type: "agent_settled", aborted } satisfies AgentSettledEvent);
-  }
-  await lifecycle.settled();
-  assert.deepEqual(adapter.emits.filter((entry) => entry.type === "stop"), [
-    { target: "@99", type: "stop", data: { aborted: false } },
-    { target: "@99", type: "stop", data: { aborted: true } },
-  ]);
-  assert.equal(adapter.sets.length, 1, "completion and cancellation must not rewrite identity");
-  assert.equal(adapter.sets[0]?.record.state, undefined);
-  assert.equal(adapter.sessionCloses.length, 0, "cancellation settles a run, not the native session");
-});
-
-test("hosting identity never falls back to selected control target", async () => {
-  for (const hostTerminal of [undefined, "", "all", "@999"]) {
-    const { timers, adapter, lifecycle, fire } = await hostedPi(
-      hostTerminal === undefined ? {} : { hostTerminal },
-      (pane) => pane,
-    );
-    fire("session_start", { reason: "startup" });
-    timers.runAll();
-    fire("agent_start");
-    await lifecycle.settled();
-    await fire("session_shutdown", { reason: "quit" });
-    assert.deepEqual(adapter.sets, []);
-    assert.deepEqual(adapter.opens, []);
-    assert.deepEqual(adapter.emits, []);
-    assert.deepEqual(adapter.clears, []);
-  }
-});
-
-test("hosting identity works with no selected control target and quits on its own pane", async () => {
-  const { timers, adapter, store, lifecycle, fire } = await hostedPi({ hostTerminal: "@3" });
-  fire("session_start", { reason: "startup" });
-  timers.runAll();
-  await lifecycle.settled();
-  assert.equal(store.snapshot.selection, null);
-  assert.equal(adapter.sets[0]?.target, "@3");
-  await fire("session_shutdown", { reason: "quit" });
-  assert.deepEqual(adapter.clears, ["@3"]);
-  assert.deepEqual(adapter.sessionCloses, ["@99"]);
-});
-
-test("transcript entries ride provider_raw beside the typed records, and transcript:false silences them", async () => {
-  for (const enabled of [true, false]) {
-    const { timers, adapter, lifecycle, fire } = await hostedPi({
-      hostTerminal: "3", ...(enabled ? {} : { transcript: false }),
-    });
-    fire("session_start", { reason: "startup" });
-    timers.runAll();
-    fire("agent_start");
-    fire("message_end", { message: { role: "user", content: "hi", timestamp: 1 } });
-    fire("tool_execution_start", { toolCallId: "c1", toolName: "bash", args: { command: "ls" } });
-    fire("tool_execution_end", { toolCallId: "c1", toolName: "bash", isError: false, result: { content: [] } });
-    fire("message_end", { message: { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 } });
-    fire("agent_settled", { type: "agent_settled", aborted: false } satisfies AgentSettledEvent);
-    await lifecycle.settled();
-
-    const summary = adapter.emits.map((emit) => {
-      if (emit.type !== "provider_raw") return emit.type;
-      const entry = emit.data?.entry as { id: string; final: boolean };
-      assert.equal(emit.data?.schema, "phux.transcript/v1");
-      assert.equal(emit.data?.provider, "pi");
-      return `raw:${entry.id}:${entry.final ? "final" : "partial"}`;
-    });
-    assert.deepEqual(summary, enabled
-      ? ["session_start", "prompt", "raw:user-1:final", "tool_start", "raw:c1:partial", "tool_end",
-        "raw:c1:final", "raw:assistant-2:final", "stop"]
-      : ["session_start", "prompt", "tool_start", "tool_end", "stop"]);
-  }
 });

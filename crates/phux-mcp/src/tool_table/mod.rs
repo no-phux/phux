@@ -171,14 +171,7 @@ pub(crate) const TOOLS: &[Row] = &[
         Touches::Wire(&[SHARE_READ]),
     ),
     cli("phux_share_write", "share write", Touches::Wire(&["SHARE"])),
-    Row {
-        name: "phux_share_edit",
-        surface: Surface::AutomationOnly(
-            "compare-and-swap edit waits on S05; a stale base_rev is refused from the read revision and a match does not write",
-        ),
-        exec: Exec::InProcess,
-        touches: Touches::Wire(&["SHARE"]),
-    },
+    cli("phux_share_edit", "share edit", Touches::Wire(&["SHARE"])),
     cli(
         "phux_share_grep",
         "share grep",

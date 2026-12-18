@@ -9,20 +9,18 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use phux_protocol::ids::{FileUploadId, InputOperationId, ResourceId};
-use phux_protocol::input::InputEvent;
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, ErrorCode, FrameKind, SpawnResult,
 };
 use phux_server::LaunchCommand;
-use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout};
 
 use phux_server_testkit::{
     Spawn, SpawnedServer, WIRE_RECV_TIMEOUT, attach_by_name, await_command_result, command,
-    eventually, eventually_async, recv_typed, recv_until, run_local, send_frame, spawn_resource,
+    eventually, eventually_async, recv_typed, recv_until, run_local, send_command, send_frame,
+    spawn_resource,
 };
 
 const SESSION: &str = "command-isolation";
@@ -30,28 +28,12 @@ const SESSION: &str = "command-isolation";
 const POLL: Duration = Duration::from_millis(10);
 static BULK_TEST_LOCK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
+mod fixtures;
 mod uploads;
 
-fn paste(bytes: &[u8]) -> InputEvent {
-    InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Trusted,
-        data: bytes.to_vec(),
-    })
-}
-
-fn blocking_transcriber(started: &Path, release: &Path) -> Vec<String> {
-    vec![
-        "/bin/sh".to_owned(),
-        "-c".to_owned(),
-        "label=$(cat \"$1\"); printf '%s %s\\n' \"$label\" \"$$\" >> \"$2\"; \
-         while [ ! -e \"$3\" ]; do sleep 0.01; done; printf '%s\\n' \"$label\""
-            .to_owned(),
-        "sh".to_owned(),
-        "{path}".to_owned(),
-        started.display().to_string(),
-        release.display().to_string(),
-    ]
-}
+use fixtures::{
+    LINE_RECORDER, blocking_transcriber, marker_entry, paste, put_file, transcribe, transcript,
+};
 
 fn passthrough_transcriber() -> Vec<String> {
     vec![
@@ -73,9 +55,8 @@ async fn attach(stream: &mut UnixStream) -> ResourceId {
 }
 
 async fn spawn_terminal(stream: &mut UnixStream, request_id: u32, marker: &Path) -> ResourceId {
-    let record = "stty -echo; while IFS= read -r line; do printf '%s\\n' \"$line\" >> \"$1\"; done";
     let marker = marker.display().to_string();
-    let spawn = Spawn::command(&["/bin/sh", "-c", record, "sh", &marker]);
+    let spawn = Spawn::command(&["/bin/sh", "-c", LINE_RECORDER, "sh", &marker]);
     match spawn_resource(stream, request_id, spawn).await {
         SpawnResult::Ok(id) => id,
         other => panic!("SPAWN_RESOURCE failed: {other:?}"),
@@ -111,18 +92,6 @@ async fn wait_for_lines(path: &Path, count: usize) -> Vec<String> {
     .await
 }
 
-fn put_file(upload_id: FileUploadId, terminal_id: ResourceId, bytes: &[u8]) -> Command {
-    Command::PutFile {
-        upload_id,
-        terminal_id,
-        extension: "wav".to_owned(),
-        offset: 0,
-        data: bytes.to_vec().into(),
-        final_chunk: true,
-        sha256: Some(Sha256::digest(bytes).into()),
-    }
-}
-
 /// A server in `tmp` seeding `cat` in `SESSION`, with `voice` config edits
 /// applied, and a client attached to the seed pane.
 async fn cat_server(
@@ -139,44 +108,17 @@ async fn cat_server(
     (server, stream, terminal_id)
 }
 
-const fn transcribe(upload_id: FileUploadId, terminal_id: ResourceId) -> Command {
-    Command::Transcribe {
-        upload_id,
-        terminal_id,
-    }
-}
-
-fn transcript(result: CommandResult) -> String {
-    let CommandResult::OkWith(CommandValue::Json(json)) = result else {
-        panic!("TRANSCRIBE failed: {result:?}");
-    };
-    let value: serde_json::Value = serde_json::from_str(&json).expect("TRANSCRIBE JSON");
-    value["text"].as_str().expect("transcript text").to_owned()
-}
-
 async fn send_isolation_probes(stream: &mut UnixStream, terminal_id: ResourceId) {
     send_frame(stream, &FrameKind::Ping { nonce: 0x51_0a }).await;
-    phux_server_testkit::send_command(stream, 11, phux_server_testkit::get_state()).await;
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id: 12,
-            command: phux_server_testkit::apply_input(
-                InputOperationId::new([0x12; 16]).unwrap(),
-                terminal_id.clone(),
-                vec![paste(b"apply-first\n")],
-            ),
-        },
-    )
-    .await;
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id: 13,
-            command: phux_server_testkit::route_input(terminal_id, paste(b"route-second\n")),
-        },
-    )
-    .await;
+    send_command(stream, 11, phux_server_testkit::get_state()).await;
+    let apply = phux_server_testkit::apply_input(
+        InputOperationId::new([0x12; 16]).unwrap(),
+        terminal_id.clone(),
+        vec![paste(b"apply-first\n")],
+    );
+    send_command(stream, 12, apply).await;
+    let route = phux_server_testkit::route_input(terminal_id, paste(b"route-second\n"));
+    send_command(stream, 13, route).await;
 }
 
 async fn await_isolation_probes(stream: &mut UnixStream) {
@@ -287,7 +229,7 @@ fn put_file_then_transcribe_is_fifo_and_pastes_the_transcript() {
             ),
             (21, transcribe(upload_id, terminal_id)),
         ] {
-            phux_server_testkit::send_command(&mut stream, request_id, command).await;
+            send_command(&mut stream, request_id, command).await;
         }
 
         let mut results = Vec::new();
@@ -392,12 +334,6 @@ fn transcribe_refuses_a_non_audio_upload_without_running_the_transcriber() {
     });
 }
 
-fn marker_entry(lines: &[String], label: &str) -> Option<u32> {
-    lines
-        .iter()
-        .find_map(|line| line.strip_prefix(label)?.strip_prefix(' ')?.parse().ok())
-}
-
 fn process_exists(pid: u32) -> bool {
     std::process::Command::new("/bin/kill")
         .args(["-0", &pid.to_string()])
@@ -436,14 +372,7 @@ async fn submit_transcribe(
     terminal_id: &ResourceId,
 ) {
     let command = transcribe(upload_id, terminal_id.clone());
-    send_frame(
-        stream,
-        &FrameKind::Command {
-            request_id,
-            command,
-        },
-    )
-    .await;
+    send_command(stream, request_id, command).await;
 }
 
 /// Voice config holding each job on `release`, uploads under `tmp`.

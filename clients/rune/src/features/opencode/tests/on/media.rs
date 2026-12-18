@@ -51,7 +51,7 @@ fn a_prompts_image_decodes_off_the_frame_and_other_files_show_their_names() {
         }));
     });
     with_files(&mut rt, PROMPT);
-    rt.frame(rt.clock + 0.25);
+    rt.frame(0.25);
     assert!(
         rt.elements()
             .iter()

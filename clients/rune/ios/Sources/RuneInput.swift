@@ -329,11 +329,13 @@ final class RuneInput: UITextView, UITextViewDelegate {
 
 /// Spacebar-trackpad travel as arrow keys, as phux-mobile's RawTrackpad did.
 struct Trackpad {
-    /// Points of floating-cursor travel per arrow: about one 13pt mono cell
-    /// (the keyboard already scales the finger up about 2.5x).
-    static let step: CGFloat = 8
+    /// Points of floating-cursor travel per arrow. The keyboard already
+    /// scales the finger up about 2.5x, so a cell's width (8pt) sent an
+    /// arrow for every 3pt of finger: too twitchy to land a caret. This is
+    /// about 7pt of finger, the arrow pad's step.
+    static let step: CGFloat = 18
     /// A row is taller than a cell is wide, and a sideways swipe drifts.
-    static let rowStep: CGFloat = 24
+    static let rowStep: CGFloat = 48
     var last: CGPoint
     var travel: CGFloat = 0
     var rise: CGFloat = 0

@@ -9,7 +9,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::{CheckoutError, GH_TIMEOUT, Result};
+use super::{
+    Check, CheckState, CheckoutError, GH_TIMEOUT, PrState, PullRequest, Result, ReviewDecision,
+};
 use crate::bounded::{Run, RunError, Stop};
 
 const MAX_GH_OUTPUT: usize = 4 * 1024 * 1024;
@@ -24,60 +26,6 @@ const GH_ENV: [(&str, &str); 5] = [
 ];
 /// A server started outside a login shell has a narrower `PATH`.
 const GH_FALLBACK: [&str; 3] = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"];
-
-/// A pull request's state; GitHub values are read leniently.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrState {
-    Open,
-    Closed,
-    Merged,
-    Unknown,
-}
-
-/// A pull request's review decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReviewDecision {
-    Approved,
-    ChangesRequested,
-    ReviewRequired,
-    Unknown,
-}
-
-/// One check's state, folded from check runs and commit statuses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckState {
-    Pending,
-    Success,
-    Failure,
-    Neutral,
-    Skipped,
-    Cancelled,
-    Unknown,
-}
-
-/// One check on the head commit.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Check {
-    pub name: String,
-    pub workflow: Option<String>,
-    pub state: CheckState,
-    pub url: Option<String>,
-}
-
-/// The current branch's pull request.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PullRequest {
-    pub number: u64,
-    pub title: String,
-    pub state: PrState,
-    pub url: String,
-    pub head_ref: String,
-    /// The branch it merges into.
-    pub base_ref: String,
-    pub is_draft: bool,
-    pub review_decision: Option<ReviewDecision>,
-    pub checks: Vec<Check>,
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

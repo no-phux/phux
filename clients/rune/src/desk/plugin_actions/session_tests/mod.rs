@@ -207,7 +207,9 @@ fn native_extension_disconnect_and_catalog_replacement_retire_stale_continuation
                 super::contributions::Loaded::read(&rt.state.plugins.actions.config, 2).unwrap();
             loaded.snapshot.entries.clear();
             loaded.snapshot.manifests.clear();
-            rt.update(|d, _| d.install_action_catalog(Ok(loaded)));
+            rt.update(|d, _| {
+                d.install_action_catalog(Ok(loaded));
+            });
         } else {
             client.with_control(|control| control.connection_lost(None));
             rt.update(|d, tx| {

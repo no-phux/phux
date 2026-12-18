@@ -275,6 +275,9 @@ pub(super) async fn sync_agent_meta_subscriptions(
     agent_meta
         .sized_by_pending
         .retain(|_, id| pane_ids.contains(id));
+    agent_meta
+        .question_pending
+        .retain(|_, id| pane_ids.contains(id));
     // Same hygiene for the attention ladder's clock: a closed pane must not
     // leave a timestamp behind for a recycled ResourceId to inherit.
     agent_meta.change_at.retain(|id, _| pane_ids.contains(id));
@@ -317,6 +320,11 @@ pub(super) async fn sync_agent_meta_subscriptions(
             key: key.to_owned(),
         })
         .await?;
+        // A question asked while no client watched: its asked event is
+        // gone, so read the live one.
+        if id.is_local() {
+            read_current_question(conn, id, agent_meta, next_request_id).await?;
+        }
         // Who sized a local pane, for its letterbox note.
         if id.is_local() {
             let sized_id = *next_request_id;
@@ -343,4 +351,39 @@ pub(super) async fn sync_agent_meta_subscriptions(
         agent_meta.subscribed.insert(id.clone());
     }
     Ok(())
+}
+
+/// Ask for `pane`'s live question; the reply lands as its asked event would
+/// (`command_result_outcome`). Nothing on a server without the read.
+async fn read_current_question(
+    conn: &mut Connection,
+    pane: &ResourceId,
+    agent_meta: &mut AgentMetaIndex,
+    next_request_id: &mut u32,
+) -> Result<(), AttachError> {
+    use phux_protocol::native_agent::NativeRequest;
+    use phux_protocol::native_agent::questions::QuestionTarget;
+    if !conn
+        .server_features_ext()
+        .contains(phux_protocol::caps::ServerFeatureExt::CurrentQuestions)
+    {
+        return Ok(());
+    }
+    let Ok(request) =
+        phux_protocol::native_agent::NativeRequestPayload::new(NativeRequest::CurrentQuestions {
+            target: QuestionTarget::Handle {
+                resource: pane.clone(),
+            },
+        })
+    else {
+        return Ok(());
+    };
+    let request_id = *next_request_id;
+    *next_request_id = next_request_id.wrapping_add(1);
+    agent_meta.question_pending.insert(request_id, pane.clone());
+    conn.send(&FrameKind::Command {
+        request_id,
+        command: phux_protocol::wire::frame::Command::NativeAgent { request },
+    })
+    .await
 }
