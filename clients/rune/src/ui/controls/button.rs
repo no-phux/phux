@@ -1,7 +1,7 @@
 //! The one button: a kit `Button` (ADOPT) under phux's key, in the Tab
 //! order, that grows with the text size instead of clipping its label.
 
-use rune::{El, TextStyle};
+use rune::{El, Icon, TextStyle, text};
 use rune_kit::{ButtonVariant, ControlSize};
 
 use crate::ui::tokens::Tokens;
@@ -82,6 +82,9 @@ pub(crate) struct Button {
     size: Size,
     shortcut: Option<String>,
     disabled: bool,
+    icon: Option<&'static Icon>,
+    capsule: bool,
+    wrap_key: Option<String>,
 }
 
 impl Button {
@@ -98,7 +101,30 @@ impl Button {
             size,
             shortcut: None,
             disabled: false,
+            icon: None,
+            capsule: false,
+            wrap_key: None,
         }
+    }
+
+    /// A full-round capsule instead of the kit's rounded rectangle: the
+    /// shape of a dock's action and of a key chip.
+    pub(crate) const fn capsule(mut self) -> Self {
+        self.capsule = true;
+        self
+    }
+
+    /// A glyph before the label, in the variant's own ink.
+    pub(crate) const fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// The label wraps (keyed `key`) and the button grows with its lines,
+    /// for a large text size where one line no longer fits.
+    pub(crate) fn wrapping(mut self, key: impl Into<String>) -> Self {
+        self.wrap_key = Some(key.into());
+        self
     }
 
     /// The chord that presses it, drawn in it.
@@ -114,10 +140,30 @@ impl Button {
     }
 
     pub(crate) fn build(self, t: &Tokens) -> El {
-        let kit = rune_kit::Button::new(self.label)
+        let kit = rune_kit::Button::new(self.label.clone())
             .variant(self.variant)
             .control_size(self.size.control())
             .disabled(self.disabled);
+        let kit = match self.icon {
+            Some(icon) => kit.icon(icon),
+            None => kit,
+        };
+        let wraps = self.wrap_key.is_some();
+        let kit = match self.wrap_key {
+            Some(key) => {
+                let words = self.label;
+                kit.label_with(move |font, ink| {
+                    text(words)
+                        .key(key)
+                        .font(font)
+                        .color(ink)
+                        .wrap()
+                        .min_w(0.0)
+                        .shrink()
+                })
+            }
+            None => kit,
+        };
         let kit = match self.shortcut {
             Some(chord) => kit.shortcut(chord),
             None => kit,
@@ -129,6 +175,12 @@ impl Button {
         } else {
             built
         };
+        let built = if self.capsule {
+            built.radius(t.radius.full)
+        } else {
+            built
+        };
+        let built = if wraps { built.h_fit() } else { built };
         // Rune's disabled state marks accessibility and leaves the Tab order;
         // callers must also omit any press handler chained onto the built El.
         let built = if self.disabled {

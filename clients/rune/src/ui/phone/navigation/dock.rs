@@ -3,12 +3,13 @@
 //! host and an opaque raised capsule elsewhere; at large text sizes a
 //! wrapping card that scrolls with the list.
 
-use rune::{Color, El, row, text};
+use rune::{Color, El, row};
 
-use super::{Desk, Look, control};
+use super::{Desk, Look};
 use crate::mobile::Control;
-use crate::ui::tokens::{Paint, Tokens, Voice};
-use crate::ui::{icons, phone};
+use crate::ui::tokens::Paint;
+use crate::ui::{Button, Size, icons, phone};
+use rune_kit::ButtonVariant;
 
 /// One dock action: what it says and shows, and what it does.
 struct Dock {
@@ -93,71 +94,53 @@ fn capsule(
     p: &Look,
     action: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
 ) -> El {
-    let ink = p.roles.text.text.paint();
     let large_text = p.large_text();
-    // A disabled action's words take the faint ink as well as being inert.
-    let words = if dock.enabled {
-        ink
+    let button = Button::new(
+        dock.key,
+        dock.title,
+        ButtonVariant::Neutral,
+        Size::LARGE.touch(true),
+    )
+    .icon(&icons::PLUS)
+    .capsule()
+    .disabled(!dock.enabled)
+    .wrapping(format!("{}-label", dock.key));
+    // The shared button reads its title; the whole action is its name.
+    let capsule = button.build(p).label(dock.label.clone());
+    let capsule = if large_text {
+        capsule.w_full().radius(p.radius.lg)
     } else {
-        p.roles.text.faint.paint()
-    };
-    let capsule = control(dock.key, &dock.label, p, action)
-        .px(p.space.s3)
-        .center()
-        .radius(p.radius.full);
-    let label = content(dock, words, p);
-    let capsule = if !large_text && phone::native_glass(desk, p) {
-        let control = Control {
-            title: Some(dock.title.to_owned()),
-            enabled: dock.enabled,
-            ..Control::glass(dock.key, &dock.label, "plus", p.dark(), ink)
-        };
-        // Measure the label without painting it or covering the native hit box.
-        phone::hosted(
-            desk,
-            capsule.child(label.opacity(Color::TRANSPARENT.a)),
-            control,
-        )
-    } else {
-        let capsule = if large_text {
-            capsule.w_full().radius(p.radius.lg)
-        } else {
-            capsule
-        };
-        let face = phone::surface(capsule.child(label), p);
-        if dock.enabled {
-            face.fill(Tokens::stack(p.roles.wash.current, p.roles.layer.raised))
-        } else {
-            face
-        }
-    };
-    if dock.enabled {
         capsule
-    } else {
-        capsule.disabled(true).focusable(false).inert()
+    };
+    if large_text || !phone::native_glass(desk, p) {
+        return if dock.enabled {
+            capsule.on_press(move |d: &mut Desk, tx: &mut rune::Tx| action(d, tx))
+        } else {
+            capsule.inert()
+        };
     }
-}
-
-/// Rune's own glyph and title on the capsule, wrapping at large text.
-fn content(dock: &Dock, ink: Color, p: &Look) -> El {
-    row()
-        .min_w(0.0)
-        .shrink()
-        .gap(p.space.s2)
+    let control = Control {
+        title: Some(dock.title.to_owned()),
+        enabled: dock.enabled,
+        ..Control::glass(
+            dock.key,
+            &dock.label,
+            "plus",
+            p.dark(),
+            p.roles.text.text.paint(),
+        )
+    };
+    // UIKit draws the face: Rune keeps the shared button's measure, unseen,
+    // inside the keyed hit target the native control sits on.
+    let hit = super::control(dock.key, &dock.label, p, action)
+        .px(0.0)
         .center()
-        .child(
-            rune::icon(&icons::PLUS, p.icon.grid)
-                .color(ink)
-                .a11y_hidden(),
-        )
-        .child(
-            text(dock.title)
-                .key(format!("{}-label", dock.key))
-                .font(p.phone.label.medium())
-                .color(ink)
-                .wrap()
-                .min_w(0.0)
-                .shrink()
-                .a11y_hidden(),
-        )
+        .radius(p.radius.full)
+        .child(capsule.inert().opacity(Color::TRANSPARENT.a));
+    let hit = if dock.enabled {
+        hit
+    } else {
+        hit.disabled(true).focusable(false).inert()
+    };
+    phone::hosted(desk, hit, control)
 }

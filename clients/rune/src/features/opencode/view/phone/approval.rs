@@ -68,7 +68,7 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, height: f32) -> Option<El> {
             .px(page_margin())
             .pb(t.space.s3)
             .child(
-                col()
+                crate::ui::card(crate::ui::CardSize::Compact, t)
                     .key(permission::PERMISSION_FOCUS)
                     .w_full()
                     .role("region")
@@ -76,9 +76,6 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, height: f32) -> Option<El> {
                     .focusable(true)
                     .tab_index(-1)
                     .on_key_preview(guard_approval)
-                    .radius(t.radius.lg)
-                    .fill(t.roles.layer.raised.paint())
-                    .padding(t.space.s3)
                     .gap(t.space.s3)
                     .child(
                         text(title)

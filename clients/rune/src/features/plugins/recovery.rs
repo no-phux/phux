@@ -139,22 +139,19 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> El {
     for (index, row) in rows.iter().enumerate() {
         let selected = row.id.clone();
         body = body.child(
-            t.kit
-                .interactive(
-                    col()
-                        .key(format!("extension-courier-{index}"))
-                        .role("button")
-                        .focusable(true)
-                        .label(row.summary.clone())
-                        .w_full()
-                        .padding(t.space.s2)
-                        .radius(t.radius.sm)
-                        .fill(t.roles.layer.raised.paint())
-                        .child(words(row.summary.clone(), t)),
-                )
-                .on_press(move |d: &mut Desk| {
-                    d.plugins.health.recovery.selected = Some(selected.clone());
-                }),
+            crate::ui::pressable_card(
+                crate::ui::card(crate::ui::CardSize::Compact, t)
+                    .key(format!("extension-courier-{index}"))
+                    .role("button")
+                    .focusable(true)
+                    .label(row.summary.clone())
+                    .w_full()
+                    .child(words(row.summary.clone(), t)),
+                t,
+            )
+            .on_press(move |d: &mut Desk| {
+                d.plugins.health.recovery.selected = Some(selected.clone());
+            }),
         );
     }
     body

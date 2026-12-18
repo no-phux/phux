@@ -4,19 +4,19 @@ use super::*;
 use crate::ui::tokens::SheetWidth;
 use crate::ui::{ListRow, Rhythm, Rule, Sheet};
 
-/// One of the Agents step's cards: opaque raised, `radius.lg`.
-fn card(key: &'static str, glyph: &'static rune::Icon, title: &'static str, t: &Tokens) -> El {
-    let s = &t.space;
-    col()
+/// One of the Agents step's cards: the shared normal card, a fixed width.
+fn agent_card(
+    key: &'static str,
+    glyph: &'static rune::Icon,
+    title: &'static str,
+    t: &Tokens,
+) -> El {
+    card(CardSize::Normal, t)
         .key(key)
         .w(GEOMETRY.card_w)
         .min_h(GEOMETRY.card_min_h)
-        .padding(s.s5)
-        .gap(s.s3)
+        .gap(t.space.s3)
         .items_center()
-        .radius(t.radius.lg)
-        .continuous_corners()
-        .fill(t.roles.layer.raised.paint())
         .child(tile(glyph, GEOMETRY.card_tile, t))
         .child(
             level_heading(Level::Card, title, false, t)
@@ -27,25 +27,26 @@ fn card(key: &'static str, glyph: &'static rune::Icon, title: &'static str, t: &
 
 fn skill_card(desk: &Desk, t: &Tokens) -> El {
     let ob = &desk.onboarding;
-    let card = card("onboarding-skill", &icons::PUZZLE, "phux agent skill", t)
-        .child(badge("Recommended", t))
+    let card = agent_card("onboarding-skill", &icons::PUZZLE, "phux agent skill", t)
+        .child(neutral_badge(t, "Recommended"))
         .child(note(
             "Teaches your agents to drive phux: sessions, panes and asks.",
+            Align::Center,
             t,
         ))
         .child(el().grow(1.0));
     let skills = match &ob.skills {
-        Probe::Asking => return card.child(note("Checking…", t)),
-        Probe::Unsupported => return card.child(note(UPDATE, t)),
+        Probe::Asking => return card.child(note("Checking…", Align::Center, t)),
+        Probe::Unsupported => return card.child(note(UPDATE, Align::Center, t)),
         Probe::Failed(why) => {
             return card
-                .child(note(why.clone(), t))
+                .child(note(why.clone(), Align::Center, t))
                 .child(quiet("onboarding-install", "Try again", t).on_press(Desk::install_skill));
         }
         Probe::Ready(skills) => skills,
     };
     if ob.installing {
-        return card.child(note("Installing…", t));
+        return card.child(note("Installing…", Align::Center, t));
     }
     // With no agent installed yet, the shared skill setup writes still counts.
     let mut wanted: Vec<_> = skills.iter().filter(|s| s.detected).collect();
@@ -88,25 +89,26 @@ fn skill_card(desk: &Desk, t: &Tokens) -> El {
 
 /// Opt-in: it adds a line to the shell rc, so it is never the accent.
 fn shim_card(desk: &Desk, t: &Tokens) -> El {
-    let card = card("onboarding-shims", &icons::WINDOW, "Open agents in phux", t)
+    let card = agent_card("onboarding-shims", &icons::WINDOW, "Open agents in phux", t)
         .child(note(
-            "Plain claude, codex, opencode and pi start inside phux. Adds one line to your shell config.",
+            "Plain claude, codex, opencode and pi start inside phux. Adds one line to your shell config.", Align::Center,
             t,
         ))
         .child(el().grow(1.0));
     match &desk.onboarding.shims {
         None => card.child(quiet("onboarding-shim", "Set up", t).on_press(Desk::install_shims)),
-        Some(Probe::Asking) => card.child(note("Setting up…", t)),
-        Some(Probe::Unsupported) => card.child(note(UPDATE, t)),
+        Some(Probe::Asking) => card.child(note("Setting up…", Align::Center, t)),
+        Some(Probe::Unsupported) => card.child(note(UPDATE, Align::Center, t)),
         Some(Probe::Failed(why)) => card
-            .child(note(why.clone(), t))
+            .child(note(why.clone(), Align::Center, t))
             .child(quiet("onboarding-shim", "Try again", t).on_press(Desk::install_shims)),
         Some(Probe::Ready(agents)) if agents.is_empty() => {
-            card.child(note("No agents found on this computer.", t))
+            card.child(note("No agents found on this computer.", Align::Center, t))
         }
         Some(Probe::Ready(agents)) => card
             .child(note(
                 format!("{}. Open a new pane to use them.", agents.join(", ")),
+                Align::Center,
                 t,
             ))
             .child(good("Set up", t)),
@@ -114,7 +116,7 @@ fn shim_card(desk: &Desk, t: &Tokens) -> El {
 }
 
 fn permissions_card(desk: &Desk, t: &Tokens) -> El {
-    let card = card(
+    let card = agent_card(
         "onboarding-permissions",
         &icons::HAND,
         "System permissions",
@@ -141,12 +143,13 @@ fn permissions_card(desk: &Desk, t: &Tokens) -> El {
     let card = card
         .child(note(
             "Grant access for the tasks you want agents to perform.",
+            Align::Center,
             t,
         ))
         .child(el().grow(1.0));
     match &desk.onboarding.permissions {
-        Probe::Unsupported => card.child(note(UPDATE, t)),
-        Probe::Failed(why) => card.child(note(why.clone(), t)),
+        Probe::Unsupported => card.child(note(UPDATE, Align::Center, t)),
+        Probe::Failed(why) => card.child(note(why.clone(), Align::Center, t)),
         Probe::Ready(perms) if perms.granted() == Service::ALL.len() => {
             card.child(good("All granted", t))
         }
@@ -262,18 +265,13 @@ fn bundle(desk: &Desk, t: &Tokens) -> Option<El> {
                             .color(t.roles.text.text.paint()),
                     ),
             )
-            .child(note_left(
-                "If phux isn't in the list, drag it in from here. The list updates on its own.",
-                t,
-            )),
+            .child(
+                note(
+                    "If phux isn't in the list, drag it in from here. The list updates on its own.",
+                    Align::Start,
+                    t,
+                )
+                .grow(1.0),
+            ),
     )
-}
-
-fn note_left(words: &'static str, t: &Tokens) -> El {
-    text(words)
-        .font(t.ty.caption)
-        .color(t.roles.text.dim.paint())
-        .wrap()
-        .grow(1.0)
-        .min_w(0.0)
 }

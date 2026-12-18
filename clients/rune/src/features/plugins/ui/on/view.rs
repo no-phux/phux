@@ -107,14 +107,10 @@ fn heading(key: String, title: &str, plugin: &str, t: &Tokens) -> El {
 /// read its scripts again.
 fn card(key: &str, name: &str, why: &str, reload: Option<String>, t: &Tokens) -> El {
     let first = why.lines().next().unwrap_or(why).to_owned();
-    col()
+    crate::ui::card(crate::ui::CardSize::Compact, t)
         .key(format!("plugin-ui-{key}-error"))
         .w_full()
         .gap(t.space.s1)
-        .px(t.space.s3)
-        .py(t.space.s2)
-        .radius(t.radius.md)
-        .fill(t.roles.layer.raised.paint())
         .role("group")
         .label(format!("{name} stopped"))
         .child(heading(

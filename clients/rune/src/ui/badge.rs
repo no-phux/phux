@@ -2,9 +2,9 @@
 //! together. Not a live region, so rows in long lists stay quiet; kit
 //! `Badge` cannot take a tone.
 
-use crate::ui::tokens::Voice;
+use crate::ui::tokens::{Paint, Voice};
 use phux_design::State;
-use rune::{El, row, text};
+use rune::{Color, El, row, text};
 
 use super::tokens::Tokens;
 
@@ -30,18 +30,34 @@ pub(crate) fn tone_badge(t: &Tokens, state: State, words: Option<String>) -> El 
     } else {
         t.ty.caption
     };
-    row()
-        .gap(t.space.s1)
-        .px(t.space.s1)
-        .min_h(t.icon.size.lg)
-        .items_center()
-        .radius(t.radius.xs)
-        .fill(ink.tone.wash)
-        .border(t.space.hairline, ink.tone.edge)
+    pill(t, ink.tone.wash, ink.tone.edge)
         .child(
             rune::icon(ink.icon, t.icon.size.xs)
                 .color(ink.tone.ink)
                 .a11y_hidden(),
         )
         .children(words.map(|w| text(w).font(font).color(ink.tone.ink)))
+}
+
+/// The same pill for a word that is not a status (Recommended): no mark and
+/// no wash, `text.dim` on the control edge, so it carries no tone.
+pub(crate) fn neutral_badge(t: &Tokens, words: impl Into<String>) -> El {
+    pill(t, Color::TRANSPARENT, t.roles.border.control.paint())
+        .child(
+            text(words.into())
+                .font(t.ty.caption)
+                .color(t.roles.text.dim.paint()),
+        )
+        .self_center()
+}
+
+fn pill(t: &Tokens, wash: Color, edge: Color) -> El {
+    row()
+        .gap(t.space.s1)
+        .px(t.space.s1)
+        .min_h(t.icon.size.lg)
+        .items_center()
+        .radius(t.radius.xs)
+        .fill(wash)
+        .border(t.space.hairline, edge)
 }

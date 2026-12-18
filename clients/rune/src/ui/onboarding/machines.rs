@@ -90,6 +90,7 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
         panel = panel.child(note(
             "No other hosts found in your SSH config or tailnet. Add one later from \
              Settings → Remote hosts.",
+            Align::Center,
             t,
         ));
     }
@@ -120,5 +121,11 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
         .gap(t.space.s5)
         .child(head)
         .child(panel.children(set_up))
-        .children((!empty).then(|| note("Setup continues in the background if you move on.", t)))
+        .children((!empty).then(|| {
+            note(
+                "Setup continues in the background if you move on.",
+                Align::Center,
+                t,
+            )
+        }))
 }

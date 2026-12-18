@@ -99,20 +99,15 @@ fn health_row(index: usize, plugin: &phux_plugin::health::PluginHealth, t: &Toke
         plugin.configured,
         plugin.enabled
     );
-    let face = col()
+    let face = crate::ui::card(crate::ui::CardSize::Compact, t)
         .key(format!("extension-health-plugin-{index}"))
         .role("button")
         .focusable(true)
         .w_full()
-        .padding(t.space.s2)
         .gap(t.space.s1)
-        .radius(t.radius.sm)
-        .fill(t.roles.layer.raised.paint())
         .child(words(label, t))
         .child(words(plugin.manifest_path.display().to_string(), t));
-    t.kit
-        .interactive(face)
-        .on_press(move |d: &mut Desk| health::select(d, index))
+    crate::ui::pressable_card(face, t).on_press(move |d: &mut Desk| health::select(d, index))
 }
 
 fn detail(desk: &Desk, capture: &Capture, index: usize, t: &Tokens) -> El {

@@ -492,6 +492,7 @@ impl Tokens {
     /// `top` over `under`, both translucent, as one fill: the two washes
     /// composited the way the window blends them (in sRGB, straight
     /// alpha), so a held hover over a selection lands as the live one does.
+    #[cfg(test)]
     pub(crate) fn stack(top: Rgba8, under: Rgba8) -> Color {
         let (ta, ua) = (f32::from(top.a) / 255.0, f32::from(under.a) / 255.0);
         let a = ta + ua * (1.0 - ta);

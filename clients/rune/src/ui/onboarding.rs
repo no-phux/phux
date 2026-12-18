@@ -9,9 +9,9 @@ use phux_design::State;
 use rune::{Align, Color, Cx, DragItem, El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
-use super::badge::tone_badge;
+use super::badge::{neutral_badge, tone_badge};
 use super::tokens::{Paint, Tier, Tokens, Voice};
-use super::{Level, Size, button, heading as level_heading, icons, panes};
+use super::{CardSize, Level, Size, button, card, heading as level_heading, icons, panes};
 use crate::desk::Desk;
 use crate::desk::onboarding::{Migrate, Probe};
 use crate::keys::{self, Shortcut};
@@ -209,20 +209,6 @@ fn quiet(key: impl Into<String>, label: impl Into<String>, t: &Tokens) -> El {
     button(key, label, ButtonVariant::Outline, Size::LARGE, t)
 }
 
-/// A neutral word on a hairline: Recommended. Not a status, so no tone.
-fn badge(words: impl Into<String>, t: &Tokens) -> El {
-    el().px(t.space.s2)
-        .py(t.space.s0_5)
-        .radius(t.radius.xs)
-        .border(t.space.hairline, t.roles.border.control.paint())
-        .child(
-            text(words.into())
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint()),
-        )
-        .self_center()
-}
-
 /// Done, as colour, mark and word: Installed, Granted.
 /// A step that is settled: a neutral check and its word, not the `done`
 /// status mark, which means an agent's unseen result.
@@ -340,23 +326,21 @@ fn welcome(desk: &Desk, t: &Tokens) -> El {
 
 /// A single raised surface for a step's choices.
 fn panel(t: &Tokens) -> El {
-    let s = &t.space;
-    col()
+    card(CardSize::Normal, t)
         .w_full()
         .max_w(GEOMETRY.panel_max)
-        .padding(s.s4)
-        .gap(s.s4)
-        .radius(t.radius.lg)
-        .continuous_corners()
-        .fill(t.roles.layer.raised.paint())
+        .gap(t.space.s4)
 }
 
-fn note(words: impl Into<String>, t: &Tokens) -> El {
+/// A step's plain explanation, aligned as its place needs: centred in a
+/// card, `Start` beside a figure in a row.
+fn note(words: impl Into<String>, align: Align, t: &Tokens) -> El {
     text(words.into())
         .font(t.ty.body)
         .color(t.roles.text.dim.paint())
-        .align(Align::Center)
+        .align(align)
         .wrap()
+        .min_w(0.0)
 }
 
 const UPDATE: &str = "Update phux to enable this.";

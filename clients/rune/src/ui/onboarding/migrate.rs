@@ -1,6 +1,7 @@
 //! The Bring your setup step.
 
 use super::*;
+use crate::ui::pressable_card;
 use crate::ui::tokens::Voice;
 
 /// An agent (or Skip) as a big square to press: a neutral tile on the
@@ -17,22 +18,23 @@ fn agent_tile(
         .gap(s.icon_gap)
         .items_center()
         .child(
-            crate::ui::pressable(key, t)
-                .size(GEOMETRY.agent_tile_w, GEOMETRY.agent_tile_h)
-                .radius(t.radius.lg)
-                .continuous_corners()
-                .center()
-                .fill(t.roles.layer.raised.paint())
-                .border(s.hairline, t.roles.border.control.paint())
-                .focusable(true)
-                .role("button")
-                .label(word.clone())
-                .on_press(press)
-                .child(
-                    rune::icon(glyph, t.icon.size.xl)
-                        .color(t.roles.text.text.paint())
-                        .a11y_hidden(),
-                ),
+            pressable_card(
+                card(CardSize::Flush, t)
+                    .key(key)
+                    .size(GEOMETRY.agent_tile_w, GEOMETRY.agent_tile_h)
+                    .center()
+                    .border(s.hairline, t.roles.border.control.paint())
+                    .focusable(true)
+                    .role("button")
+                    .label(word.clone())
+                    .child(
+                        rune::icon(glyph, t.icon.size.xl)
+                            .color(t.roles.text.text.paint())
+                            .a11y_hidden(),
+                    ),
+                t,
+            )
+            .on_press(press),
         )
         .child(
             text(word)
@@ -55,7 +57,11 @@ pub(super) fn migrate(desk: &Desk, t: &Tokens) -> El {
         Migrate::Starting(agent) => panel(t)
             .max_w(GEOMETRY.status_max)
             .items_center()
-            .child(note(format!("Starting {}…", words::agent_name(agent)), t)),
+            .child(note(
+                format!("Starting {}…", words::agent_name(agent)),
+                Align::Center,
+                t,
+            )),
         Migrate::Running(agent, _) => panel(t)
             .key("migrate-status")
             .max_w(GEOMETRY.status_max)
@@ -71,64 +77,13 @@ pub(super) fn migrate(desk: &Desk, t: &Tokens) -> El {
                 .align(Align::Center)
                 .wrap(),
             )
-            .child(note("It's working in the pane on the right.", t))
+            .child(note(
+                "It's working in the pane on the right.",
+                Align::Center,
+                t,
+            ))
             .child(quiet("migrate-cancel", "Cancel", t).on_press(Desk::cancel_migration)),
-        Migrate::Choosing | Migrate::Failed(_) => {
-            let tiles = ob.migrators().into_iter().map(|agent| {
-                agent_tile(
-                    format!("migrate-{agent}"),
-                    &icons::PROMPT,
-                    words::agent_name(agent),
-                    t,
-                    move |d: &mut Desk| d.migrate_with(agent),
-                )
-            });
-            let failed = match &ob.migrate {
-                Migrate::Failed(why) => Some(
-                    text(why.clone())
-                        .font(t.ty.caption)
-                        .color(t.status.tone(phux_design::Tone::Failed).ink)
-                        .wrap(),
-                ),
-                _ => None,
-            };
-            panel(t)
-                .max_w(GEOMETRY.machines_max)
-                .items_center()
-                .child(
-                    row()
-                        .gap(s.s4)
-                        .flex_wrap()
-                        .justify_center()
-                        .children(tiles)
-                        .child(
-                            el().w(s.hairline)
-                                .h(GEOMETRY.agent_tile_h)
-                                .fill(t.roles.border.base.paint()),
-                        )
-                        .child(agent_tile(
-                            "migrate-skip".into(),
-                            &icons::SKIP,
-                            "Skip".into(),
-                            t,
-                            Desk::onboarding_continue,
-                        )),
-                )
-                .child(note(
-                    "The agent brings over key bindings from tmux, zellij, Ghostty and herdr, \
-                     and asks before replacing one. Themes and fonts don't move.",
-                    t,
-                ))
-                .children(failed)
-                .child(
-                    quiet(
-                        "migrate-copy",
-                        if ob.copied { "Copied" } else { "Copy prompt" },
-                        t,
-                    )
-                    .on_press(Desk::copy_migration_prompt),
-                )
-        }
+        Migrate::Choosing | Migrate::Failed(_) => choose(desk, t),
     };
     col()
         .w_full()
@@ -136,4 +91,65 @@ pub(super) fn migrate(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s5)
         .child(head)
         .child(body)
+}
+
+/// The agents to bring a setup from, a Skip, and how to do it by hand.
+fn choose(desk: &Desk, t: &Tokens) -> El {
+    let s = &t.space;
+    let ob = &desk.onboarding;
+    let tiles = ob.migrators().into_iter().map(|agent| {
+        agent_tile(
+            format!("migrate-{agent}"),
+            &icons::PROMPT,
+            words::agent_name(agent),
+            t,
+            move |d: &mut Desk| d.migrate_with(agent),
+        )
+    });
+    let failed = match &ob.migrate {
+        Migrate::Failed(why) => Some(
+            text(why.clone())
+                .font(t.ty.caption)
+                .color(t.status.tone(phux_design::Tone::Failed).ink)
+                .wrap(),
+        ),
+        _ => None,
+    };
+    panel(t)
+        .max_w(GEOMETRY.machines_max)
+        .items_center()
+        .child(
+            row()
+                .gap(s.s4)
+                .flex_wrap()
+                .justify_center()
+                .children(tiles)
+                .child(
+                    el().w(s.hairline)
+                        .h(GEOMETRY.agent_tile_h)
+                        .fill(t.roles.border.base.paint()),
+                )
+                .child(agent_tile(
+                    "migrate-skip".into(),
+                    &icons::SKIP,
+                    "Skip".into(),
+                    t,
+                    Desk::onboarding_continue,
+                )),
+        )
+        .child(note(
+            "The agent brings over key bindings from tmux, zellij, Ghostty and herdr, \
+                 and asks before replacing one. Themes and fonts don't move.",
+            Align::Center,
+            t,
+        ))
+        .children(failed)
+        .child(
+            quiet(
+                "migrate-copy",
+                if ob.copied { "Copied" } else { "Copy prompt" },
+                t,
+            )
+            .on_press(Desk::copy_migration_prompt),
+        )
 }

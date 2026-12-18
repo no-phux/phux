@@ -10,13 +10,9 @@ const KEYS: [Shortcut; 3] = [
     Shortcut::SplitRight,
 ];
 
-/// A single-column card: opaque raised, `radius.md`.
-fn card(t: &Tokens) -> El {
-    col()
-        .w_full()
-        .max_w(GEOMETRY.list_max)
-        .radius(t.radius.md)
-        .fill(t.roles.layer.raised.paint())
+/// A single-column card whose rows pad themselves.
+fn list_card(t: &Tokens) -> El {
+    card(CardSize::Flush, t).w_full().max_w(GEOMETRY.list_max)
 }
 
 /// On by default: without it a reboot, or often a logout, ends every session.
@@ -29,20 +25,26 @@ fn keep_alive(desk: &Desk, t: &Tokens) -> El {
         press: Desk::toggle_keep_alive,
         enabled: true,
     };
-    card(t).child(crate::ui::settings::toggle(toggle, t))
+    list_card(t).child(crate::ui::settings::toggle(toggle, t))
 }
 
 /// Start an agent found here, so the first run ends with one at work; with
 /// none, the short tour instead of a dead end.
 fn start_agent(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let panel = card(t)
+    let panel = list_card(t)
         .key("done-agents")
         .padding(s.s4)
         .gap(s.s3)
         .items_center();
     let found = match &desk.onboarding.skills {
-        Probe::Asking => return panel.child(note("Looking for agents on this computer…", t)),
+        Probe::Asking => {
+            return panel.child(note(
+                "Looking for agents on this computer…",
+                Align::Center,
+                t,
+            ));
+        }
         Probe::Ready(skills) => words::starters(skills),
         Probe::Unsupported | Probe::Failed(_) => Vec::new(),
     };
@@ -51,6 +53,7 @@ fn start_agent(desk: &Desk, t: &Tokens) -> El {
             .child(note(
                 "No coding agents found on this computer. You can open a pane now, \
                  or take a quick tour of the controls.",
+                Align::Center,
                 t,
             ))
             .child(quiet("done-tour", "Take a quick tour", t).on_press(Desk::take_the_tour));
@@ -66,6 +69,7 @@ fn start_agent(desk: &Desk, t: &Tokens) -> El {
     panel
         .child(note(
             "Start a coding agent with the phux skill. Follow its status in the sidebar.",
+            Align::Center,
             t,
         ))
         .child(
@@ -98,7 +102,7 @@ fn mark(desk: &Desk, t: &Tokens) -> El {
 
 pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let mut list = card(t);
+    let mut list = list_card(t);
     for (at, command) in KEYS.into_iter().filter_map(keys::command).enumerate() {
         if at > 0 {
             list = list.child(crate::ui::Rule::Strong.inset(s.s3, t));
@@ -165,5 +169,5 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
                 .child(list),
         )
         // Optional: the phone app, from the same screen Settings shows.
-        .child(card(t).child(crate::ui::pair::panel(desk, t, false)))
+        .child(list_card(t).child(crate::ui::pair::panel(desk, t, false)))
 }

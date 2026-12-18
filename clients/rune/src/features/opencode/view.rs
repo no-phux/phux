@@ -398,14 +398,11 @@ fn write_dock(desk: &Desk, id: &ResourceId, p: &session_view::palette::Pal, t: &
         .px(t.space.s3)
         .pb(t.space.s3)
         .child(
-            col()
+            crate::ui::card(crate::ui::CardSize::Compact, t)
                 .key("opencode-acp-question")
                 .w_full()
                 .max_w(session_view::style::dock_w())
                 .gap(t.space.s2)
-                .padding(t.space.s3)
-                .radius(t.radius.md)
-                .fill(t.roles.layer.raised.paint())
                 .child(panel),
         )
 }
