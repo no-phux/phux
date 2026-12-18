@@ -8,8 +8,9 @@
 //! own OSC colours beat any theme. A Ghostty config on this machine adds
 //! its theme (both halves of a `dark:…,light:…` pair), read at launch;
 //! Omarchy another, which follows Omarchy's theme changes and is the
-//! default until the person picks one; and every Ghostty theme or iTerm
-//! `.itermcolors` file in `$XDG_CONFIG_HOME/phux/themes/` one each
+//! default until the person picks one; and every Ghostty theme, iTerm
+//! `.itermcolors` or `OpenCode` `.json` file in
+//! `$XDG_CONFIG_HOME/phux/themes/` its own, read again as each is saved
 //! (`folder`).
 
 use phux_client_runtime::engine::TerminalTheme;
@@ -21,6 +22,7 @@ mod folder;
 mod ghostty;
 mod iterm;
 mod omarchy;
+mod opencode;
 mod portal;
 pub(crate) use builtin::themes;
 pub(crate) use folder::folder;
@@ -28,9 +30,11 @@ pub(crate) use ghostty::ghostty;
 pub(crate) use omarchy::omarchy;
 pub(crate) use portal::system_dark;
 
-/// Wake Rune when Omarchy's theme or the desktop's light or dark changes.
+/// Wake Rune when Omarchy's theme, a file in the themes folder or the
+/// desktop's light or dark changes.
 pub(crate) fn watch(waker: rune::Waker) {
     omarchy::watch(waker.clone());
+    folder::watch(waker.clone());
     portal::watch(waker);
 }
 

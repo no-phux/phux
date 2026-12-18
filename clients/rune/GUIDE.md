@@ -175,8 +175,9 @@ session (or `--session NAME`). It never creates a session on its own.
 - **Themes.** The palette switches themes by name (`nord`) and **Change
   Theme** lists them with each one shown live as the highlight moves:
   Return keeps it, Escape puts the old one back. Your Ghostty config is
-  **Ghostty** (and **Ghostty Light**); files in `~/.config/phux/themes/`
-  are themes too. On Omarchy, **Omarchy** takes its colours and accent,
+  **Ghostty** (and **Ghostty Light**); Ghostty, iTerm and OpenCode
+  theme files in `~/.config/phux/themes/` are themes too, and one you are
+  showing repaints as you save its file. On Omarchy, **Omarchy** takes its colours and accent,
   follows a switch within seconds, and is the default until you pick
   another. `just rune-demo` films the themes into
   `clients/rune/demo/themes.mp4`.

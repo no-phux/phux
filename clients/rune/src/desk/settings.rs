@@ -382,6 +382,7 @@ impl Desk {
     /// page's exit. True when any changed what is on screen.
     pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
         self.follow_omarchy()
+            | self.follow_theme_file()
             | self.pump_pairing(tx)
             | self.pump_login_item()
             | self.settle_settings(tx)
@@ -392,6 +393,21 @@ impl Desk {
             return false;
         };
         let Some(fresh) = theme::omarchy().filter(|fresh| !std::ptr::eq(*fresh, shown)) else {
+            return false;
+        };
+        self.settings.theme = Some(fresh);
+        self.apply_theme();
+        true
+    }
+
+    /// A theme file was saved: a window showing that theme repaints with
+    /// what the file says now. A file that stops reading keeps its last
+    /// colours, so a half-typed save never drops the theme.
+    fn follow_theme_file(&mut self) -> bool {
+        let Some(shown) = self.settings.theme.filter(|t| t.id.starts_with("file:")) else {
+            return false;
+        };
+        let Some(fresh) = theme::find(shown.id).filter(|fresh| *fresh != shown) else {
             return false;
         };
         self.settings.theme = Some(fresh);

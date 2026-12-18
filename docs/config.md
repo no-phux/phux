@@ -208,9 +208,12 @@ than `"program"` wins over every program's request. Ligature features are
 dropped: monospace text is shaped without them.
 
 Rune also offers a theme for every Ghostty theme file (no extension, or
-`.ghostty`) and iTerm preset (`.itermcolors`) in a `themes` folder beside
-`config.toml` (`~/.config/phux/themes/`), named after the file; pick it
-by name or set `theme = "file:<name>"`.
+`.ghostty`), iTerm preset (`.itermcolors`) and OpenCode theme (`.json`) in a
+`themes` folder beside `config.toml` (`~/.config/phux/themes/`), named after
+the file; pick it by name or set `theme = "file:<name>"`. An OpenCode file
+that draws both modes is two themes, `<name>` and `<name>-light`. Rune reads
+the folder again as files are saved: the theme on screen follows its file
+within a second, so you can write one by eye.
 
 `quick-terminal` shows a session named `quick` over the front app; `phux
 attach quick` reaches it too. `ssh-agent` matters because an app opened from
