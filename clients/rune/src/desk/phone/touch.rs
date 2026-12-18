@@ -341,8 +341,9 @@ impl Desk {
         let landed = self.land_swipe(tx);
         self.time_touch(tx);
         self.pad_tick(tx);
+        let lesson = self.lessons_tick(tx);
         self.settle_pinch(tx);
-        landed | self.coast(tx)
+        landed | lesson | self.coast(tx)
     }
 
     fn time_touch(&mut self, tx: &mut Tx) {

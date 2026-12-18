@@ -163,3 +163,44 @@ fn ergonomics_preferences_are_searchable_and_toggle_from_phone_settings() {
     settle_ticks(&mut rt);
     assert!(!rt.state.settings.accessory_navigation);
 }
+
+/// Ticks the phone's clockwork for `n` 60 Hz frames: the strip's furthest
+/// scroll and whether the pad's finger showed.
+fn lesson_frames(rt: &mut Runtime<Desk>, n: u32) -> (f32, bool) {
+    let (mut scrolled, mut finger) = (0.0_f32, false);
+    for _ in 0..n {
+        rt.update(|d, tx| {
+            d.phone_touch_tick(tx);
+        });
+        rt.frame(crate::test_support::drive::TICK);
+        scrolled = scrolled.max(element(rt, "phone-key-Escape").scrolled[0].abs());
+        finger |= rt.state.phone.as_ref().unwrap().lessons.shown.get() > 0.5;
+    }
+    (scrolled, finger)
+}
+
+#[test]
+fn accessory_lessons_nudge_the_strip_show_the_pad_and_replay_on_a_tap() {
+    let (_, mut rt) = fixture();
+    settle_ticks(&mut rt);
+    let (scrolled, finger) = lesson_frames(&mut rt, 400);
+    assert!(scrolled > 20.0, "the strip nudges: {scrolled}");
+    assert!(finger, "the pad's finger shows");
+    assert_eq!(
+        element(&rt, "phone-key-Escape").scrolled[0],
+        0.0,
+        "and comes back"
+    );
+    assert!(rt.state.phone.as_ref().unwrap().lessons.shown.get() < 0.5);
+    assert_eq!(rt.state.prefs.get::<u32>("accessory_lessons"), Some(1));
+    tap(&mut rt, "phone-pad", 10.0);
+    assert!(lesson_frames(&mut rt, 30).1, "a tap on the pad replays it");
+}
+
+#[test]
+fn accessory_lessons_stop_after_the_first_launches() {
+    let (_, mut rt) = fixture();
+    let _ = rt.state.prefs.set("accessory_lessons", &3_u32);
+    settle_ticks(&mut rt);
+    assert_eq!(lesson_frames(&mut rt, 300), (0.0, false));
+}
