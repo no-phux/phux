@@ -71,6 +71,13 @@ Keep agent conversation state with its provider. Clients such as Rune,
 OpenCode and automation can consume the same observations without agreeing
 on a window layout, scheduler or conversation format.
 
+The [signed assignment path](./fleet-assignments.md) is a
+single-origin launch workflow. An issuer selects a versioned profile; the
+origin supplies the recipe and invokes its existing terminal API. A local
+reservation records a consumed attempt before dispatch. It owns neither
+task state nor a transferable lease. The reporting tree cannot issue work
+unless an operator separately trusts a signing key for that action.
+
 ## Three principal kinds
 
 [`PrincipalKind`](../crates/phux-core/src/actor.rs) distinguishes human,

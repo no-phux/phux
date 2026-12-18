@@ -10,6 +10,8 @@ const SESSION: &str = "aebagbafaydqqcikbmga2dqpca";
 
 #[path = "terminal_api/failures.rs"]
 mod failures;
+#[path = "terminal_api/fleet.rs"]
+mod fleet;
 #[path = "terminal_api/hardening.rs"]
 mod hardening;
 

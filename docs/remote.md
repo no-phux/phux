@@ -393,6 +393,11 @@ retention rules. Verification requires no remote service. A report conveys
 no authority to launch, approve, interrupt or attach. Use separate scoped
 origin credentials for those actions. Avoid reverse join across trust domains.
 
+## Signed work assignments
+
+[Issue, admit and recover signed work](./fleet-assignments.md) with a separate
+signing key and a launch policy controlled by the destination.
+
 ## Managing credentials
 
 ```sh

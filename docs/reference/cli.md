@@ -91,7 +91,7 @@ Machines:
   share         Read and write a share, or mint and revoke a grant
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
-  fleet         Sign, combine, and verify fleet reports
+  fleet         Manage signed fleet reports and work assignments
 
 Recording:
   rec           Record a pane to a cast, GIF, or APNG
@@ -3489,16 +3489,22 @@ machines, and `phux share` syncs a folder.
 ## `phux fleet`
 
 ```text
-Sign, combine, and verify fleet reports
+Manage signed fleet reports and work assignments
 
 Every command prints JSON. `combine` and `verify` read one JSON object per line
-(NDJSON) from standard input.
+(NDJSON) from standard input. `apply` and `recover` read one signed assignment
+from standard input.
 
 Usage: phux fleet <SUBCOMMAND>
 
 Commands:
+  apply    Verify and reserve a signed assignment from stdin before launching a
+           durable terminal
+  assign   Print a signed assignment
   combine  Combine NDJSON reports from standard input and sign the result
   keygen   Generate a signing key
+  recover  Look up a signed assignment from stdin without launching, even after
+           expiry
   report   Sign a report from the server
   verify   Verify NDJSON reports from standard input
   help     Print this message or the help of the given subcommand(s)
@@ -3514,6 +3520,48 @@ Examples:
     $ phux fleet keygen --key node.key
 
     $ phux fleet report --key node.key --source node --round "$ROUND"
+```
+
+## `phux fleet apply`
+
+```text
+Verify and reserve a signed assignment from stdin before launching a durable
+terminal
+
+Usage: phux fleet apply --policy <PATH> --ledger <PATH>
+
+Flags:
+      --policy <PATH>  Local assignment allowlist.
+      --ledger <PATH>  Ledger for reserving assignments.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet assign`
+
+```text
+Print a signed assignment
+
+Usage: phux fleet assign <FLAGS>
+
+Flags:
+      --key <PATH>              Private signing key.
+      --issuer <NAME>           Name of the issuer signing the assignment.
+      --target <AUTHORITY>      Durable destination authority from `phux api
+                                list --json`.
+      --profile <NAME>          Launch profile on the target.
+      --operation <ID>          Fresh nonzero 32-digit lowercase hexadecimal
+                                assignment ID.
+      --expires-at <TIMESTAMP>  Unix timestamp (`date +%s`), at most 24 hours
+                                from issue.
+  -h, --help                    Print help
+
+Global flags:
+      --socket <PATH>           Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>            Colour: auto (default), always, never
 ```
 
 ## `phux fleet combine`
@@ -3544,6 +3592,23 @@ Usage: phux fleet keygen --key <PATH>
 
 Flags:
       --key <PATH>     Where to write the private key.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet recover`
+
+```text
+Look up a signed assignment from stdin without launching, even after expiry
+
+Usage: phux fleet recover --policy <PATH> --ledger <PATH>
+
+Flags:
+      --policy <PATH>  Local assignment allowlist.
+      --ledger <PATH>  Ledger used when applying the assignment.
   -h, --help           Print help
 
 Global flags:

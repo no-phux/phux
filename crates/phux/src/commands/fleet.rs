@@ -1,6 +1,9 @@
-//! Read-only, offline-capable federation. Signing keys grant no control verbs.
+//! Offline federation. Reporting and dispatch use separate policies and signature domains.
+mod assignment;
 mod keys;
+mod ledger;
 mod local;
+mod origin;
 mod reduce;
 #[cfg(test)]
 mod tests;
@@ -122,6 +125,20 @@ fn execute(command: &FleetCommand, socket: Option<PathBuf>) -> Result<ExitCode, 
             emit(&serde_json::json!({"public_key":public}), false)
         }
         FleetCommand::Report { key, source, round } => report_local(key, source, round, socket),
+        FleetCommand::Assign {
+            key,
+            issuer,
+            target,
+            profile,
+            operation,
+            expires_at,
+        } => assignment::issue(key, issuer, target, profile, operation, *expires_at),
+        FleetCommand::Apply { policy, ledger } => {
+            assignment::receive(policy, ledger, socket, assignment::Mode::Apply)
+        }
+        FleetCommand::Recover { policy, ledger } => {
+            assignment::receive(policy, ledger, socket, assignment::Mode::Recover)
+        }
         FleetCommand::Combine {
             key,
             source,

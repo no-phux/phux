@@ -206,11 +206,18 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
 }
 
 #[test]
-fn fleet_requires_all_options_and_only_report_uses_the_socket() -> Result<(), String> {
+fn fleet_requires_all_options_and_routes_socket_access_by_verb() -> Result<(), String> {
     parse("phux fleet").expect_err("fleet requires a subcommand");
+    let assign =
+        "phux fleet assign --key k --issuer i --target t --profile p --operation op --expires-at";
+    parse(&format!("{assign} tomorrow")).expect_err("expiry must be an unsigned integer");
+    let signed = format!("{assign} 5000000000");
     for (line, socketless) in [
         ("phux fleet keygen --key k", Some("fleet keygen")),
         ("phux fleet report --key k --source n --round r", None),
+        (signed.as_str(), Some("fleet assign")),
+        ("phux fleet apply --policy p --ledger l", None),
+        ("phux fleet recover --policy p --ledger l", None),
         (
             "phux fleet combine --policy p --round r --key k --source n",
             Some("fleet combine"),

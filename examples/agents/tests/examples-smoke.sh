@@ -32,6 +32,8 @@ bash "$ROOT/examples/agents/06-client.sh"
 echo "examples smoke: external worktree composition"
 export PYTHONDONTWRITEBYTECODE=1
 python3 "$ROOT/examples/composition/smoke.py" --phux "$PHUX"
+echo "examples smoke: signed fleet scheduling"
+python3 -m unittest discover -s "$ROOT/examples/agents/tests" -p 'test_fleet_schedule.py'
 
 # Example 03 proves an early wait misses the echoed command and a later wait
 # sees actual output. Also check a real target failure is not called a timeout.

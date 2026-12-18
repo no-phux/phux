@@ -24,7 +24,7 @@ struct Child {
 
 type Pins = BTreeMap<String, VerifyingKey>;
 
-fn decode_key(pin: &str) -> Result<VerifyingKey, String> {
+pub(super) fn decode_key(pin: &str) -> Result<VerifyingKey, String> {
     let mut bytes = [0; 32];
     hex::decode_to_slice(pin, &mut bytes).map_err(|_| "invalid pin")?;
     let key = VerifyingKey::from_bytes(&bytes).map_err(|_| "invalid Ed25519 key")?;

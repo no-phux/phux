@@ -15,6 +15,37 @@ The examples use this checkout's `target/debug/phux` unless you set `PHUX`
 to a different binary. They use a private home and socket and stop their
 server on exit.
 
+## Schedule a batch across independent authorities
+
+[`fleet_schedule.py`](./fleet_schedule.py) distributes one profile's work
+round-robin across a trusted list of authorities. Each `slots` value caps
+that authority's share of this batch. The issuer needs a dedicated signing
+key and the public authority IDs. Provision the
+[local launch policies](../../docs/fleet-assignments.md)
+separately at the destinations.
+
+```sh
+umask 077
+jq -n --arg a "$EAST" --arg b "$WEST" \
+  '[{target:$a,profile:"check-v1",slots:2},{target:$b,profile:"check-v1",slots:1}]' \
+  > inventory.json
+for i in 1 2 3; do openssl rand -hex 16; done > operations.txt
+python3 fleet_schedule.py --key dispatcher.key --issuer lab-dispatch \
+  --inventory inventory.json --outbox batch-001 \
+  --expires-at "$(($(date +%s) + 600))" < operations.txt
+```
+
+Only distribute a completed batch with a `READY` marker. Deliver each signed
+document to its `assignment.target` through your approved transport. Keep
+the original files for recovery. An interrupted transfer calls for checking
+the original destination with `phux fleet recover`. Reassigning the work to
+another authority can run it twice: each origin has its own ledger.
+
+This example runs one CLI process per assignment. Keep batches small and
+give each scheduler a disjoint set of work IDs. Slot budgets are static;
+the example doesn't track active workers, coordinate concurrent schedulers
+or automatically deliver files.
+
 ## Count panes across independent shards
 
 For authenticated reporting use [signed fleet reports](../../docs/remote.md#signed-fleet-reports).
