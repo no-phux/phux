@@ -151,6 +151,8 @@ impl ControlPlane {
                     terminal_id.clone(),
                     super::answer::HeldAsk {
                         id: id.clone(),
+                        question: question.clone(),
+                        suggestions: suggestions.clone(),
                         confirmed: true,
                     },
                 );

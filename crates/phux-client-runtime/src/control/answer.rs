@@ -12,11 +12,13 @@ use super::{
 #[derive(Debug)]
 pub(super) struct HeldAsk {
     pub(super) id: String,
+    pub(super) question: String,
+    pub(super) suggestions: Vec<String>,
     pub(super) confirmed: bool,
 }
 
 impl ControlPlane {
-    /// Keep the ID to suppress duplicate announcements, but never type an
+    /// Keep the question to suppress duplicate announcements, but never type an
     /// answer based on a question we may have missed seeing replaced.
     pub(super) fn invalidate_questions(&mut self) {
         self.roster.question_reads.clear();
@@ -177,8 +179,11 @@ impl ControlPlane {
             else {
                 continue;
             };
+            // Hooks may omit or reuse an ID. Match what the user sees.
             if let Some(held) = self.live_asks.get_mut(&terminal_id)
                 && held.id == id
+                && held.question == question
+                && held.suggestions == suggestions
             {
                 held.confirmed = true;
                 return;

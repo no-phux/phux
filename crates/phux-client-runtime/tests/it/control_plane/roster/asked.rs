@@ -12,6 +12,14 @@ fn question_read(plane: &mut ControlPlane) -> Option<u32> {
 }
 
 fn question_reply(id: &str) -> Result<CommandResult, Box<dyn std::error::Error>> {
+    reply_with(id, "Proceed?", &[])
+}
+
+fn reply_with(
+    id: &str,
+    text: &str,
+    choices: &[&str],
+) -> Result<CommandResult, Box<dyn std::error::Error>> {
     use phux_protocol::ids::{AuthorityId, ResourceKey};
     use phux_protocol::native_agent::questions::{
         CurrentQuestion, CurrentQuestions, PtyQuestionSource, QuestionContext,
@@ -24,8 +32,8 @@ fn question_reply(id: &str) -> Result<CommandResult, Box<dyn std::error::Error>>
         questions: vec![CurrentQuestion::PtyEvidence {
             source: PtyQuestionSource::Hook,
             id: id.into(),
-            question: "Proceed?".into(),
-            suggestions: Vec::new(),
+            question: text.into(),
+            suggestions: choices.iter().map(|s| (*s).to_owned()).collect(),
         }],
     };
     Ok(CommandResult::OkWith(CommandValue::Json(
@@ -41,10 +49,14 @@ fn reading_question() -> Result<(ControlPlane, u32), &'static str> {
         ]))
         .build();
     let mut plane = opened(ControlOptions::default(), hello);
-    let asked = asked_id(&answer_queued_state(&mut plane, snapshot()));
-    answer_metadata(&mut plane, asked, Some(b"1"));
-    let first = question_read(&mut plane).ok_or("first question read")?;
+    let first = read_from_inventory(&mut plane)?;
     Ok((plane, first))
+}
+
+fn read_from_inventory(plane: &mut ControlPlane) -> Result<u32, &'static str> {
+    let asked = asked_id(&answer_queued_state(plane, snapshot()));
+    answer_metadata(plane, asked, Some(b"1"));
+    question_read(plane).ok_or("question read after inventory")
 }
 
 fn question_ids(plane: &mut ControlPlane) -> Vec<String> {
@@ -56,6 +68,36 @@ fn question_ids(plane: &mut ControlPlane) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn a_gap_can_hide_an_edit_even_when_the_question_id_has_not_changed()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (id, text, choices) in [("", "Deploy?", vec![]), ("q1", "Proceed?", vec!["Wait"])] {
+        let (mut plane, first) = reading_question()?;
+        plane.reply(first, question_reply(id)?);
+        assert_eq!(question_ids(&mut plane), [id]);
+        journal_gap(&mut plane);
+        let fresh = read_from_inventory(&mut plane)?;
+        plane.reply(fresh, reply_with(id, text, &choices)?);
+        let updated = plane
+            .take_events()
+            .into_iter()
+            .find_map(|event| match event {
+                Event::AgentAsked {
+                    question_id,
+                    text,
+                    suggestions,
+                    ..
+                } => Some((question_id, text, suggestions)),
+                _ => None,
+            });
+        let (actual, prompt, answers) = updated.ok_or("edited question")?;
+        assert_eq!(actual, id);
+        assert_eq!(prompt, text);
+        assert_eq!(answers, choices);
+    }
+    Ok(())
 }
 
 #[test]
@@ -90,9 +132,7 @@ fn a_journal_gap_replaces_the_question_read_even_if_the_old_reply_arrives_last()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut plane, old) = reading_question()?;
     journal_gap(&mut plane);
-    let asked = asked_id(&answer_queued_state(&mut plane, snapshot()));
-    answer_metadata(&mut plane, asked, Some(b"1"));
-    let fresh = question_read(&mut plane).ok_or("post-gap question read")?;
+    let fresh = read_from_inventory(&mut plane)?;
     assert_ne!(old, fresh);
     plane.reply(fresh, question_reply("new")?);
     plane.reply(old, question_reply("old")?);
