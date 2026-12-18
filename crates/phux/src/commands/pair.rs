@@ -29,7 +29,7 @@ mod link_name;
 mod mint;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
-pub(crate) use mint::run;
+pub(crate) use mint::{PairHost, run};
 #[cfg(test)]
 mod link_tests;
 use card::{HumanSecret, finish_human_mint, listener_pins, relay_pins};
@@ -218,19 +218,15 @@ fn resolve_bound_endpoint(
     Some(format!("{scheme}://{}", SocketAddr::new(ip, bound.port())))
 }
 
-/// Resolve the ws(s):// URL the link embeds: `--host` wins (a bare
-/// `host:port` gets `wss://`); otherwise use the live wss listener.
+/// An explicit `--host` wins over the live wss listener.
 fn resolve_server_url(
-    host: Option<&str>,
+    host: Option<&PairHost>,
     overlay: &[IpAddr],
     magic_dns: Option<&MagicDns>,
     bound_wss: Option<SocketAddr>,
 ) -> Option<String> {
     if let Some(host) = host {
-        if host.starts_with("ws://") || host.starts_with("wss://") {
-            return Some(host.to_owned());
-        }
-        return Some(format!("wss://{host}"));
+        return Some(host.0.clone());
     }
     resolve_bound_endpoint("wss", overlay, magic_dns, bound_wss)
 }
@@ -302,7 +298,7 @@ pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
 /// names a wss endpoint, so it needs a bound wss listener behind it, and
 /// `--qr` needs a link at all.
 fn link_refusal(
-    host: Option<&str>,
+    host: Option<&PairHost>,
     qr: bool,
     live: &LiveListeners,
     server_url: Option<&str>,
@@ -727,7 +723,7 @@ impl PairAddresses {
 /// is provisioned, because SANs are chosen at generation time.
 /// `--host` is the operator's own claim about how devices reach the server,
 /// so it keeps the link on addresses rather than consulting `MagicDNS`.
-fn resolve_pair_addresses(host: Option<&str>, live: LiveListeners) -> PairAddresses {
+fn resolve_pair_addresses(host: Option<&PairHost>, live: LiveListeners) -> PairAddresses {
     let overlay = phux_config::overlay::detect();
     let magic_dns = host
         .is_none()
@@ -1142,7 +1138,7 @@ mod tests {
     const V6: IpAddr = IpAddr::V6(Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 1));
 
     #[test]
-    fn host_flag_wins_and_gets_wss_scheme() {
+    fn host_flag_wins_and_gets_wss_scheme() -> Result<(), &'static str> {
         for (host, expected) in [
             // Bare host:port gets the wss:// the remote path always uses.
             ("100.64.0.2:8787", "wss://100.64.0.2:8787"),
@@ -1154,15 +1150,17 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                resolve_server_url(Some(host), &[], None, None).as_deref(),
+                resolve_server_url(Some(&host.parse()?), &[], None, None).as_deref(),
                 Some(expected)
             );
         }
         // The flag also beats the bound listener and a detected overlay address.
+        let host = "mini:1".parse()?;
         assert_eq!(
-            resolve_server_url(Some("mini:1"), &[V4], None, addr("100.64.0.2:2")).as_deref(),
+            resolve_server_url(Some(&host), &[V4], None, addr("100.64.0.2:2")).as_deref(),
             Some("wss://mini:1")
         );
+        Ok(())
     }
 
     /// Without `--host`, the wss URL and the QUIC endpoint name the live bind
@@ -1207,7 +1205,7 @@ mod tests {
     /// survives the tailnet reassigning the address. Any other address, and
     /// `--host`, keep the address behaviour.
     #[test]
-    fn magic_dns_names_the_tailnet_endpoints() {
+    fn magic_dns_names_the_tailnet_endpoints() -> Result<(), &'static str> {
         let magic = magic_dns();
         let wss = |host, overlay: &[IpAddr], bound| {
             resolve_server_url(host, overlay, Some(&magic), addr(bound))
@@ -1245,8 +1243,9 @@ mod tests {
         assert_eq!(quic(&[V4], "127.0.0.1:8788"), None);
         assert_eq!(quic(&[], "0.0.0.0:8788"), None);
         // `--host` is the operator's claim and wins over the name.
-        let host = wss(Some("100.64.0.2:8787"), &[V4], "100.64.0.2:8787");
+        let host = wss(Some(&"100.64.0.2:8787".parse()?), &[V4], "100.64.0.2:8787");
         assert_eq!(host.as_deref(), Some("wss://100.64.0.2:8787"));
+        Ok(())
     }
 
     #[test]
@@ -1451,7 +1450,8 @@ mod tests {
     /// `--host` needs a wss listener behind it and `--qr` needs a link; both
     /// are refused before anything is minted.
     #[test]
-    fn link_requests_that_cannot_connect_are_refused() {
+    fn link_requests_that_cannot_connect_are_refused() -> Result<(), &'static str> {
+        let host = "mini:8787".parse()?;
         let quic_only = live(None, Some("0.0.0.0:8788"));
         let wss = live(Some("100.64.0.2:8787"), None);
         let loopback = live(Some("127.0.0.1:8787"), None);
@@ -1459,17 +1459,11 @@ mod tests {
         // No link asked for: minting for QUIC alone is fine.
         assert_eq!(link_refusal(None, false, &quic_only, None), None);
         // --host with no wss listener cannot connect.
-        let refusal = link_refusal(
-            Some("mini:8787"),
-            false,
-            &quic_only,
-            Some("wss://mini:8787"),
-        )
-        .expect("refused");
+        let refusal = link_refusal(Some(&host), false, &quic_only, Some(&host.0)).expect("refused");
         assert!(refusal.contains("no wss listener bound"), "{refusal}");
         // --host over a bound wss listener is the operator's claim to keep.
         assert_eq!(
-            link_refusal(Some("mini:8787"), true, &loopback, Some("wss://mini:8787")),
+            link_refusal(Some(&host), true, &loopback, Some(&host.0)),
             None
         );
         // --qr with nothing to encode names the bind that is unreachable.
@@ -1482,6 +1476,7 @@ mod tests {
             link_refusal(None, true, &wss, Some("wss://100.64.0.2:8787")),
             None
         );
+        Ok(())
     }
 
     /// The SAN list must be exactly what a client will ask for: the link's

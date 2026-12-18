@@ -15,6 +15,26 @@ use super::{
     run_credential_action, shows_default_qr,
 };
 
+/// Validate the advertised WebSocket URL before `--enable` can rebind the
+/// server or a mint can change the credential store.
+#[derive(Debug, Clone)]
+pub(crate) struct PairHost(pub(super) String);
+
+impl std::str::FromStr for PairHost {
+    type Err = &'static str;
+
+    fn from_str(host: &str) -> Result<Self, Self::Err> {
+        let url = if host.contains("://") {
+            host.to_owned()
+        } else {
+            format!("wss://{host}")
+        };
+        phux_dial::ws::WsTarget::parse(&url)
+            .map_err(|_| "expected HOST:PORT or a ws:// or wss:// URL")?;
+        Ok(Self(url))
+    }
+}
+
 /// Mint a token into the store and print it with the certificate
 /// fingerprint. Defaults are the shared paths the server reads, and
 /// the certificate is provisioned if absent. Nothing is minted unless the
@@ -101,7 +121,7 @@ fn run_pair(
     secret_file: Option<PathBuf>,
     expires: Option<super::Expiry>,
     no_qr: bool,
-    host: Option<String>,
+    host: Option<PairHost>,
     name: Option<String>,
     json: bool,
     replace_token: Option<String>,
@@ -161,7 +181,7 @@ fn run_pair(
     let at = MintAt {
         socket: &socket,
         tokens: &tokens,
-        host: host.as_deref(),
+        host: host.as_ref(),
         output,
         replace: replace_token.as_deref(),
     };
@@ -173,12 +193,12 @@ fn run_pair(
         Ok(live) => live,
         Err(code) => return code,
     };
-    let addresses = resolve_pair_addresses(host.as_deref(), live);
+    let addresses = resolve_pair_addresses(host.as_ref(), live);
     // Both explicit camera QR and a QR shown by default must enroll a new
     // phone. With no link there is no default QR; ordinary mints still work.
     let enroll = phone_enrollment_requested(enroll, output, addresses.server_url.is_some());
     let refusal = link_refusal(
-        host.as_deref(),
+        host.as_ref(),
         qr,
         &addresses.live,
         addresses.server_url.as_deref(),
@@ -223,7 +243,7 @@ fn run_pair(
 struct MintAt<'a> {
     socket: &'a Path,
     tokens: &'a Path,
-    host: Option<&'a str>,
+    host: Option<&'a PairHost>,
     output: LinkOutput<'a>,
     replace: Option<&'a str>,
 }

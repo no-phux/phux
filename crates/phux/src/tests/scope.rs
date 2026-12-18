@@ -266,6 +266,17 @@ fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
     );
 }
 
+#[test]
+fn pair_host_only_accepts_websocket_targets() {
+    assert_parses(&[
+        ("phux pair --host mini:8787", true),
+        ("phux pair --host ws://[::1]:8787", true),
+        ("phux pair --host wss://mini.example/phux", true),
+        ("phux pair --host quic://mini:8788", false),
+        ("phux pair --host https://mini.example", false),
+    ]);
+}
+
 /// Every flag on `phux pair` mints a credential or is a global the actions
 /// take themselves, so one in front of an action is refused by the parser.
 #[test]

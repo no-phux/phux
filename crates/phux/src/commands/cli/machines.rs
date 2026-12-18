@@ -236,7 +236,7 @@ pub(crate) struct PairArgs {
     /// Server address (`host:port` or a `ws://`/`wss://` URL) to embed in
     /// the connect link. Omitted: the address the wss listener is bound to.
     #[usage(long, value_name = "HOST:PORT")]
-    pub(crate) host: Option<String>,
+    pub(crate) host: Option<crate::commands::pair::PairHost>,
 
     /// Human-readable server name to embed in the connect link, shown by
     /// the device in its server list. Omitted: this machine's name, its
