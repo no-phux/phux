@@ -63,7 +63,7 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
     };
     let query = terms(&phone.query.text);
     let searching = !query.is_empty();
-    let all = told_apart(desk, desk.addressable());
+    let all = resource::told_apart(desk, desk.addressable());
     let model = Model::new(desk, &all);
     let nodes = model.outline_folded(desk, &|path: &str| fold(desk, path, searching));
     let mut layout = Layout {
@@ -94,32 +94,6 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
         .gap(grid::block_gap(p))
         .children(lead.then(|| needs_you(desk, &all, p)).flatten())
         .children(blocks(pieces, p))
-}
-
-/// A session's panes that share a name are told apart in the list: the
-/// second "bash" reads "bash 2". Only the list's words; the header and the
-/// server keep the pane's own name.
-fn told_apart(desk: &Desk, all: std::rc::Rc<[Addressable]>) -> std::rc::Rc<[Addressable]> {
-    let mut seen = std::collections::HashMap::<(u32, &str, String), usize>::new();
-    let names: Vec<_> = (all.iter())
-        .map(|resource| {
-            let name = resource.presentation(desk).name;
-            let count = seen.entry((resource.session_id, &resource.session, name.clone()));
-            let count = count.or_default();
-            *count += 1;
-            (*count > 1).then(|| format!("{name} {count}"))
-        })
-        .collect();
-    if names.iter().all(Option::is_none) {
-        return all;
-    }
-    let mut all = all.to_vec();
-    for (resource, name) in all.iter_mut().zip(names) {
-        if let Some(name) = name {
-            resource.shown_as(name);
-        }
-    }
-    all.into()
 }
 
 /// A search opens every group but another machine's, whose listing a

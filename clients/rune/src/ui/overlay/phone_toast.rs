@@ -108,7 +108,11 @@ fn pill(desk: &Desk, entry: &ToastEntry<Notice>, undo: bool, t: &Tokens) -> El {
         );
     let pill = glass_capsule(desk, s.touch_min, pill, t)
         .child(room)
-        .role(if undo { "button" } else { notice_role(&entry.options) })
+        .role(if undo {
+            "button"
+        } else {
+            notice_role(&entry.options)
+        })
         .on_press(move |d: &mut Desk| {
             if undo {
                 d.take_offer_of(id);

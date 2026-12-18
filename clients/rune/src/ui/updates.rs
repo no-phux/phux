@@ -225,13 +225,17 @@ fn version(desk: &Desk) -> String {
 /// What a person reports from the phone: the app, the device and its
 /// system, and the computer with its phux. Copy version info copies them.
 pub(crate) fn version_lines(desk: &Desk) -> Vec<String> {
-    let device = desk.native.as_ref().and_then(|n| n.device.clone());
-    let server = (desk.connection.server_version.as_ref()).map(|(host, version)| format!("{host} · phux {version}"));
-    [Some(version(desk)), device, server].into_iter().flatten().collect()
+    let native = desk.native.as_ref();
+    let device = native.and_then(|n| n.device.clone());
+    let server = (native.and_then(|n| n.server.as_ref()))
+        .map(|(host, version)| format!("{host} · phux {version}"));
+    [Some(version(desk)), device, server]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The phone's About: its versions, a way to copy them, and What's new.
-/// The app updates through TestFlight or the App Store.
 fn about(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let lines = version_lines(desk);
@@ -245,8 +249,14 @@ fn about(desk: &Desk, t: &Tokens) -> El {
         text(line).font(font).color(ink).wrap()
     });
     let size = Size::LARGE.touch(true);
-    let copy = button("about-copy", "Copy version info", ButtonVariant::Outline, size, t)
-        .on_press(move |_: &mut Desk, tx: &mut rune::Tx| tx.copy(copied.clone()));
+    let copy = button(
+        "about-copy",
+        "Copy version info",
+        ButtonVariant::Outline,
+        size,
+        t,
+    )
+    .on_press(move |_: &mut Desk, tx: &mut rune::Tx| tx.copy(copied.clone()));
     let news = button("about-news", "What's new", ButtonVariant::Outline, size, t)
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.phone_news(tx));
     col()

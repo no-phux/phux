@@ -466,9 +466,9 @@ impl Desk {
                 let _ = client.with_control(|control| {
                     control.watch_global_metadata(phux_config::KeepAwake::STATUS_KEY.to_owned())
                 });
-                let _ = client.with_control(|control| {
-                    control.watch_global_metadata(WHOAMI_KEY.to_owned())
-                });
+                // The phone's About names the computer's phux.
+                let _ = client
+                    .with_control(|control| control.watch_global_metadata(WHOAMI_KEY.to_owned()));
                 self.connection.reorder.watching = Arc::downgrade(client);
                 let written = self.connection.reorder.written.take().is_some();
                 !std::mem::take(&mut self.connection.reorder.order).is_empty() || written
@@ -486,7 +486,9 @@ impl Desk {
             } else if value.key == WHOAMI_KEY {
                 let record = (value.value.as_deref())
                     .and_then(|bytes| serde_json::from_slice::<WhoamiRecord>(bytes).ok());
-                self.connection.server_version = record.map(|r| (r.host, r.server_version));
+                if let Some(native) = self.native.as_mut() {
+                    native.server = record.map(|r| (r.host, r.server_version));
+                }
                 changed = true;
             } else if value.key == creature::KEY {
                 self.fleet.here = Stats::parse(value.value.as_deref(), self.clock);

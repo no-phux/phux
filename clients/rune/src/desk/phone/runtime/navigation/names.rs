@@ -31,9 +31,7 @@ fn open_sessions(rt: &mut Runtime<Desk>) {
 
 fn titles(rt: &Runtime<Desk>) -> Vec<String> {
     let mut titles: Vec<_> = (rt.elements().into_iter())
-        .filter(|e| {
-            (e.key.as_deref()).is_some_and(|k| k.starts_with("phone-session-pane-title-"))
-        })
+        .filter(|e| (e.key.as_deref()).is_some_and(|k| k.starts_with("phone-session-pane-title-")))
         .filter_map(|e| e.text)
         .collect();
     titles.sort();

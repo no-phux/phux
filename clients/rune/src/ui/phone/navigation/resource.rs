@@ -267,3 +267,32 @@ fn resource_detail(
     }
     words
 }
+
+/// A session's panes that share a name are told apart in the list: the
+/// second "bash" reads "bash 2". Only the list's words; the header and the
+/// server keep the pane's own name.
+pub(super) fn told_apart(
+    desk: &Desk,
+    all: std::rc::Rc<[Addressable]>,
+) -> std::rc::Rc<[Addressable]> {
+    let mut seen = std::collections::HashMap::<(u32, &str, String), usize>::new();
+    let names: Vec<_> = (all.iter())
+        .map(|resource| {
+            let name = resource.presentation(desk).name;
+            let count = seen.entry((resource.session_id, &resource.session, name.clone()));
+            let count = count.or_default();
+            *count += 1;
+            (*count > 1).then(|| format!("{name} {count}"))
+        })
+        .collect();
+    if names.iter().all(Option::is_none) {
+        return all;
+    }
+    let mut all = all.to_vec();
+    for (resource, name) in all.iter_mut().zip(names) {
+        if let Some(name) = name {
+            resource.shown_as(name);
+        }
+    }
+    all.into()
+}

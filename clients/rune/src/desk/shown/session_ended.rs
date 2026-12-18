@@ -31,7 +31,8 @@ fn without_budget(client: &Client) -> Result<(), String> {
     let snapshot = SessionSnapshot::new(SessionId::new(2), WindowId::new(2), id(2))
         .with_sessions(vec![SessionInfo::new(SessionId::new(2), "s2")])
         .with_resources(vec![
-            ResourceInfo::new(id(2), WindowId::new(2), 80, 24).with_session(Some(SessionId::new(2))),
+            ResourceInfo::new(id(2), WindowId::new(2), 80, 24)
+                .with_session(Some(SessionId::new(2))),
         ]);
     let request_id = client
         .with_control(ControlPlane::refresh_topology)
@@ -53,7 +54,10 @@ fn the_phone_lands_on_sessions_when_its_session_is_killed() -> Result<(), String
     let mut rt = test_support::app(desk, (393.0, 852.0), 1.0);
     poll_at(&mut rt, 1.0);
     if rt.state.shown_resource() != Some(&id(1)) {
-        return Err(format!("budget's pane first: {:?}", rt.state.shown_resource()));
+        return Err(format!(
+            "budget's pane first: {:?}",
+            rt.state.shown_resource()
+        ));
     }
     without_budget(&replica.client)?;
     for at in 2..6 {
@@ -61,8 +65,14 @@ fn the_phone_lands_on_sessions_when_its_session_is_killed() -> Result<(), String
     }
     let page = rt.state.phone_page();
     let shown = rt.state.shown_resource().cloned();
-    let said: Vec<_> = rt.state.toasts().entries().iter().map(|t| t.options.text.clone()).collect();
-    if page != Some(crate::desk::phone::navigation::Page::Sessions) {
+    let said: Vec<_> = rt
+        .state
+        .toasts()
+        .entries()
+        .iter()
+        .map(|t| t.options.text.clone())
+        .collect();
+    if rt.find("phone-session-list").is_none() {
         return Err(format!("on Sessions, not {page:?} showing {shown:?}"));
     }
     if !said.iter().any(|text| text.contains("budget")) {

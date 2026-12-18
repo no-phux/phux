@@ -78,7 +78,10 @@ fn action_tops(rt: &mut Runtime<Desk>) -> Result<Vec<f32>, String> {
         tx.instant();
     });
     step(rt);
-    STABLE.iter().map(|key| rect(rt, key).map(|r| r[1])).collect()
+    STABLE
+        .iter()
+        .map(|key| rect(rt, key).map(|r| r[1]))
+        .collect()
 }
 
 /// Pane actions keep every row where it was whatever the tab holds, so a
@@ -130,7 +133,7 @@ fn the_header_subtitle_fits() -> Checked {
     let (_, mut rt) = split_second_tab();
     hardware_keyboard(&mut rt);
     let line = detail(&rt)?;
-    let words = line.text.clone().unwrap_or_default();
+    let words = line.text.unwrap_or_default();
     if words.contains("pane ") || words.contains("tab ") {
         return Err(format!("the chips say where: {words:?}"));
     }
@@ -155,7 +158,10 @@ fn title(rt: &Runtime<Desk>) -> Option<String> {
 fn an_asking_pane_is_titled_by_its_current_question() -> Checked {
     let (_, mut rt) = lone();
     let named = title(&rt);
-    for text in ["Create probe-phux.txt?", "Create probe-phux2.txt?\nAllow once"] {
+    for text in [
+        "Create probe-phux.txt?",
+        "Create probe-phux2.txt?\nAllow once",
+    ] {
         let asked = phux_client_runtime::control::Event::AgentAsked {
             terminal_id: id(1),
             question_id: format!("q-{text}"),
@@ -240,7 +246,7 @@ fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
     }
     rt.frame(1.0);
     let write = rt.copy_request.take();
-    let copied = write.as_ref().map(|w| w.content().text()).unwrap_or_default();
+    let copied = write.as_ref().map_or_default(|w| w.content().text());
     if !lines.iter().all(|line| copied.contains(line)) {
         return Err(format!("copied: {copied:?}"));
     }
