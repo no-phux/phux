@@ -7,8 +7,8 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-`just ui-test` builds once and runs 86 all-feature tests on macOS and Linux
-(83 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just ui-test` builds once and runs 94 all-feature tests on macOS and Linux
+(91 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
 `just rune-check` also runs them. To replay only the native menu, run this in
 `clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 
@@ -23,6 +23,11 @@ credentials. The full suite separately checks launch and persistence.
 Back cancels adding or forgetting a computer while the list stays open.
 The saved list and active computer stay unchanged. The terminal receives
 no key, paste, mouse or focus input.
+
+Eight Rune host tests cover drawn controls versus iOS overlays, a held
+session menu, clipboard paste, copy and link requests, keyboard focus,
+keyboard dismissal, Back followed by Escape, and system bar insets.
+They use a memory clipboard and capture URL requests without opening them.
 
 Find Tab checks offscreen names, exact tab numbers, no matches and keyboard
 wrap to row 73. A stale result cannot open a replacement tab with the same
