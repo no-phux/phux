@@ -1,38 +1,38 @@
 {
   "key": "silver-fox",
   "name": "Silver Fox",
-  "tagline": "Satin silver on graphite: one lit metal control, glass that knows its depth, and color only when an agent needs you.",
+  "tagline": "Silver ink on night slate, lit by foxfire: one cold aqua glow that the cursor, focus and primary action share, an ANSI wheel evenly spaced in OKLCH, and color only when it means something.",
   "provenance": "design/looks/silver-fox.json, normalised to the design spec §1.13: canonical keys, #RRGGBBAA, kind on shadow layers, black drops and scrim, wash.current added (alias of press), border.control and terminal authored, accent_text and unknown added, and the tools/tokens.ts --suggest floor fixes applied.",
   "color": {
     "dark": {
-      "layer": { "ground": "#141619", "sidebar": "#191C20", "raised": "#1F2227", "overlay": "#272B31", "scrim": "#00000099" },
-      "text": { "text": "#E8E5DF", "dim": "#AEB2B7", "faint": "#8D9298", "inverse": "#141619" },
-      "border": { "muted": "#E8E5DF14", "base": "#E8E5DF24", "strong": "#E8E5DF3D", "control": "#727475", "focus": "#8FB3D9" },
-      "wash": { "hover": "#E8E5DF0F", "press": "#E8E5DF1A", "current": "#E8E5DF1A", "selected": "#E8E5DF24" },
-      "accent": { "accent": "#DAD6CF", "hi": "#F4F2EE", "lo": "#9EA2A8", "on_accent": "#141619", "accent_text": "#DAD6CF" },
-      "status": { "needs_you": "#E9AE4E", "working": "#91B5DA", "done": "#7BC0A0", "failed": "#F09B94", "idle": "#ACB2B9", "unknown": "#8D9298", "bell": "#BBA7EE" },
-      "selection": { "bg": "#4A5B70", "fg": "#F4F2EE" }
+      "layer": { "ground": "#0B131B", "sidebar": "#111921", "raised": "#171F26", "overlay": "#22282F", "scrim": "#00000099" },
+      "text": { "text": "#ECE9E2", "dim": "#AEB5BD", "faint": "#8E969F", "inverse": "#0B131B" },
+      "border": { "muted": "#ECE9E214", "base": "#ECE9E224", "strong": "#ECE9E23D", "control": "#6C7174", "focus": "#5ACFD0" },
+      "wash": { "hover": "#ECE9E20F", "press": "#ECE9E21A", "current": "#ECE9E21A", "selected": "#ECE9E224" },
+      "accent": { "accent": "#5ACFD0", "hi": "#91E8E8", "lo": "#30A4AA", "on_accent": "#0B131B", "accent_text": "#5ACFD0" },
+      "status": { "needs_you": "#EFB656", "working": "#8EBDFD", "done": "#85D088", "failed": "#FF9A97", "idle": "#AAB1B9", "unknown": "#8E969F", "bell": "#DBA2ED" },
+      "selection": { "bg": "#0E4650", "fg": "#ECE9E2" }
     },
     "light": {
-      "layer": { "ground": "#F3F2EF", "sidebar": "#EAE9E5", "raised": "#FFFFFF", "overlay": "#FFFFFF", "scrim": "#00000052" },
-      "text": { "text": "#17191C", "dim": "#50535A", "faint": "#666970", "inverse": "#F3F2EF" },
-      "border": { "muted": "#17191C12", "base": "#17191C21", "strong": "#17191C38", "control": "#858586", "focus": "#2F67A3" },
-      "wash": { "hover": "#17191C0A", "press": "#17191C14", "current": "#17191C14", "selected": "#17191C1C" },
-      "accent": { "accent": "#2A2D32", "hi": "#4A4E55", "lo": "#15171A", "on_accent": "#F6F5F2", "accent_text": "#2A2D32" },
-      "status": { "needs_you": "#805000", "working": "#285D93", "done": "#236648", "failed": "#A4322A", "idle": "#565B62", "unknown": "#666970", "bell": "#6448AE" },
-      "selection": { "bg": "#BFD3EA", "fg": "#17191C" }
+      "layer": { "ground": "#EFF4F7", "sidebar": "#E6EBEE", "raised": "#FFFFFF", "overlay": "#FFFFFF", "scrim": "#00000052" },
+      "text": { "text": "#141C27", "dim": "#4B535E", "faint": "#626A73", "inverse": "#EFF4F7" },
+      "border": { "muted": "#141C2712", "base": "#141C2721", "strong": "#141C2738", "control": "#858789", "focus": "#005356" },
+      "wash": { "hover": "#141C270A", "press": "#141C2714", "current": "#141C2714", "selected": "#141C271C" },
+      "accent": { "accent": "#005356", "hi": "#057274", "lo": "#033D43", "on_accent": "#FFFFFF", "accent_text": "#005356" },
+      "status": { "needs_you": "#7B5400", "working": "#1C58A3", "done": "#206727", "failed": "#A0232D", "idle": "#4E5660", "unknown": "#626A73", "bell": "#7D3392" },
+      "selection": { "bg": "#B5E5E8", "fg": "#141C27" }
     }
   },
   "terminal": {
     "dark": {
-      "bg": "#141619", "fg": "#E8E5DF", "cursor": "#DAD6CF", "cursor_text": "#141619", "selection_bg": "#4A5B70",
-      "ansi": ["#272B31", "#F09B94", "#7BC0A0", "#E9AE4E", "#91B5DA", "#BBA7EE", "#79BFC4", "#A7ABB1",
-               "#80858C", "#F4A39C", "#95D1B4", "#F2C477", "#A6C5E5", "#CFC0F4", "#9CD6D9", "#F4F2EE"]
+      "bg": "#0B131B", "fg": "#ECE9E2", "cursor": "#5ACFD0", "cursor_text": "#0B131B", "selection_bg": "#0E4650",
+      "ansi": ["#272E39", "#FF9A97", "#85D088", "#EFB656", "#8EBDFD", "#DBA2ED", "#5ACFD0", "#B9BEC6",
+               "#737B86", "#FFC5C2", "#ADE8AD", "#FCCE85", "#BCD8FF", "#F0C3FE", "#91E8E8", "#F5F3EF"]
     },
     "light": {
-      "bg": "#F3F2EF", "fg": "#17191C", "cursor": "#2A2D32", "cursor_text": "#F3F2EF", "selection_bg": "#BFD3EA",
-      "ansi": ["#2A2D32", "#A4322A", "#236648", "#805000", "#285D93", "#6448AE", "#1F6E73", "#6E7279",
-               "#5B5F66", "#C4473E", "#2F8A61", "#B07A1A", "#3A78B8", "#7E62CC", "#2A8A90", "#8C9097"]
+      "bg": "#EFF4F7", "fg": "#141C27", "cursor": "#005356", "cursor_text": "#EFF4F7", "selection_bg": "#B5E5E8",
+      "ansi": ["#2C333E", "#A0232D", "#206727", "#7B5400", "#1C58A3", "#7D3392", "#006768", "#767B82",
+               "#575E68", "#CC484C", "#458F4A", "#A37100", "#3D7CCE", "#A455BB", "#048E8F", "#9A9FA5"]
     }
   },
   "type": {

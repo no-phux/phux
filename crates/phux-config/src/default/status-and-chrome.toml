@@ -74,30 +74,30 @@ right = [
 # [theme]
 # name            = "tokyo-night"
 # file            = "~/.local/state/omarchy/current/theme/colors.toml"
-# accent          = "#dad6cf"  # focus: modal titles, query caret, active tab
-# title           = "#e8e5df"  # section/window titles (tracks text)
-# chord           = "#e8e5df"  # keybinding chords (body text, drawn bold)
-# action          = "#dad6cf"  # action labels (tracks accent)
-# dim             = "#aeb2b7"  # the recessive register: hints, sub-lines
-# border          = "#8d9298"  # rules and modal borders
-# section_header  = "#aeb2b7"  # headings inside help / pickers
-# error           = "#f09b94"  # error and alarm text (the failed tone)
-# text            = "#e8e5df"  # body copy ON a filled panel (see surface)
-# surface         = "#191c20"  # sidebar + modal fill; "reset" = transparent
+# accent          = "#5acfd0"  # focus: modal titles, query caret, active tab
+# title           = "#ece9e2"  # section/window titles (tracks text)
+# chord           = "#ece9e2"  # keybinding chords (body text, drawn bold)
+# action          = "#5acfd0"  # action labels (tracks accent)
+# dim             = "#aeb5bd"  # the recessive register: hints, sub-lines
+# border          = "#8e969f"  # rules and modal borders
+# section_header  = "#aeb5bd"  # headings inside help / pickers
+# error           = "#ff9a97"  # error and alarm text (the failed tone)
+# text            = "#ece9e2"  # body copy ON a filled panel (see surface)
+# surface         = "#111921"  # sidebar + modal fill; "reset" = transparent
 # shadow          = "reset"    # floating-modal drop shadow; reset = off
-# selection_fg    = "#f4f2ee"  # selected list row / copy-mode strip fg
-# selection_bg    = "#4a5b70"  # selected list row / copy-mode strip bg
-# attention       = "#e9ae4e"  # needs you: the status-bar count, asked marker
-# sidebar_section = "#8d9298"  # sidebar section headers, unknown/ended marks
-# agent_idle      = "#acb2b9"  # agent lifecycle: nothing needs you
-# agent_working   = "#91b5da"  # agent lifecycle: live progress
-# agent_blocked   = "#e9ae4e"  # agent lifecycle: needs you
-# agent_done      = "#7bc0a0"  # agent lifecycle: finished
-# agent_failed    = "#f09b94"  # a pane that failed (nonzero exit, lost host)
-# divider         = "#8d9298"  # pane rules off the focused frame
-# divider_focus   = "#dad6cf"  # the focused pane's own rules (also bold)
-# pane_title      = "#aeb2b7"  # an unfocused pane's label on its top rule
-# pane_title_focus = "#dad6cf" # the focused pane's label (also bold)
+# selection_fg    = "#ece9e2"  # selected list row / copy-mode strip fg
+# selection_bg    = "#0e4650"  # selected list row / copy-mode strip bg
+# attention       = "#efb656"  # needs you: the status-bar count, asked marker
+# sidebar_section = "#8e969f"  # sidebar section headers, unknown/ended marks
+# agent_idle      = "#aab1b9"  # agent lifecycle: nothing needs you
+# agent_working   = "#8ebdfd"  # agent lifecycle: live progress
+# agent_blocked   = "#efb656"  # agent lifecycle: needs you
+# agent_done      = "#85d088"  # agent lifecycle: finished
+# agent_failed    = "#ff9a97"  # a pane that failed (nonzero exit, lost host)
+# divider         = "#8e969f"  # pane rules off the focused frame
+# divider_focus   = "#5acfd0"  # the focused pane's own rules (also bold)
+# pane_title      = "#aeb5bd"  # an unfocused pane's label on its top rule
+# pane_title_focus = "#5acfd0" # the focused pane's label (also bold)
 #
 # These are the house look in dark mode on a 24-bit terminal. phux solves
 # every slot from the selected theme (or the house look) so each one that
