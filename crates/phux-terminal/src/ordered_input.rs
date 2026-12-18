@@ -191,7 +191,8 @@ mod tests {
     }
 
     #[test]
-    fn lane_encoder_deduplicates_motion_within_one_cell() {
+    fn lane_encoder_deduplicates_motion_within_one_cell() -> Result<(), Box<dyn std::error::Error>>
+    {
         let snapshot = InputEncoderSnapshot {
             mouse: EncoderOptions {
                 tracking_mode: TrackingMode::Any,
@@ -200,7 +201,7 @@ mod tests {
             ..InputEncoderSnapshot::default()
         };
         let (_tx, rx) = tokio::sync::watch::channel(snapshot);
-        let mut lane = LaneEncoderSet::new(rx).expect("lane encoder");
+        let mut lane = LaneEncoderSet::new(rx)?;
         let motion = |x, y| {
             TerminalInput::Mouse(MouseEvent {
                 action: MouseAction::Motion,
@@ -212,22 +213,17 @@ mod tests {
         };
 
         let first = lane
-            .prepare(&motion(80.0, 80.0))
-            .expect("first motion")
-            .expect("first cell emits");
+            .prepare(&motion(80.0, 80.0))?
+            .ok_or("first cell emits")?;
         assert_eq!(first.into_request().bytes.as_ref(), b"\x1b[<35;11;6M");
 
         assert!(
-            lane.prepare(&motion(84.0, 88.0))
-                .expect("same-cell motion")
-                .is_none(),
+            lane.prepare(&motion(84.0, 88.0))?.is_none(),
             "repeated motion inside the same cell must be dropped",
         );
 
-        let next = lane
-            .prepare(&motion(88.0, 88.0))
-            .expect("next-cell motion")
-            .expect("new cell emits");
+        let next = lane.prepare(&motion(88.0, 88.0))?.ok_or("new cell emits")?;
         assert_eq!(next.into_request().bytes.as_ref(), b"\x1b[<35;12;6M");
+        Ok(())
     }
 }
