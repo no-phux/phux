@@ -1,0 +1,78 @@
+//! The shell drawn by the phone view under Rune's own host.
+
+use rune::credentials::Credentials;
+
+use super::shell;
+use super::store::{Store, tests::issued};
+
+fn store(name: &str) -> (Store, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("phux-handset-view-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    (
+        Store::at(Some(dir.join("computers.json")), Credentials::memory()),
+        dir,
+    )
+}
+
+#[test]
+fn the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer() {
+    let desk = shell::launch(Store::at(None, Credentials::memory()));
+    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
+    rt.set_safe_area([47.0, 0.0, 34.0, 0.0]);
+    crate::test_support::play(&mut rt, 0.2);
+    for key in [
+        "handset",
+        "handset-welcome",
+        "handset-command",
+        "handset-paste",
+    ] {
+        assert!(rt.find(key).is_some(), "{key} is drawn");
+    }
+    assert!(rt.find("handset-close").is_none(), "nothing to go back to");
+    assert!(rt.find("phone-screen").is_none(), "no terminal under it");
+    let (body, _) = rt.presented("handset-body").unwrap();
+    assert!(body[1] >= 47.0, "the body clears the safe area");
+}
+
+#[test]
+fn asking_to_change_computer_brings_the_list_up_over_the_open_one() {
+    let (store, dir) = store("list");
+    let open = store
+        .save(&issued("mini.local"), Some("Studio mini"))
+        .unwrap();
+    let other = store.save(&issued("laptop.local"), Some("Laptop")).unwrap();
+    store.open(&open.endpoint, false).unwrap();
+    let desk = shell::launch(store);
+    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
+    crate::test_support::play(&mut rt, 0.2);
+    assert!(rt.find("handset").is_none(), "the open computer's terminal");
+
+    rt.update(|desk, _| desk.toggle_machines());
+    rt.update(|desk, tx| {
+        shell::poll(desk, 0.0, tx);
+    });
+    crate::test_support::play(&mut rt, 0.2);
+    for key in [
+        "handset-close".to_owned(),
+        format!("handset-computer-{}", open.key_id),
+        format!("handset-computer-{}", other.key_id),
+        format!("handset-forget-{}", other.key_id),
+        "handset-add".to_owned(),
+    ] {
+        assert!(rt.find(&key).is_some(), "{key} is drawn");
+    }
+    assert!(
+        rt.find(&format!("handset-forget-{}", open.key_id))
+            .is_none(),
+        "the open computer can't be forgotten"
+    );
+
+    // Choosing the other swaps the Desk in place, the shell carried over.
+    rt.update(|desk, tx| desk.handset_choose(&other.endpoint, tx));
+    let shell = shell::showing(&rt.state);
+    assert!(shell.is_none(), "its terminal is up");
+    let carried = super::shell::shell(&rt.state).unwrap();
+    assert_eq!(carried.current.as_deref(), Some(other.endpoint.as_str()));
+    assert!(!rt.state.link.prefer_remembered, "a choice is not a resume");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -4,7 +4,7 @@ use rune::Icon;
 
 macro_rules! icon {
     ($id:ident, $name:literal, $path:literal) => {
-        pub(super) static $id: Icon = Icon {
+        pub(crate) static $id: Icon = Icon {
             name: $name,
             view: 16.0,
             body: concat!(
@@ -224,7 +224,7 @@ icon!(
 /// A mark drawn from filled shapes rather than one stroke.
 macro_rules! shape {
     ($id:ident, $name:literal, $body:literal) => {
-        pub(super) static $id: Icon = Icon {
+        pub(crate) static $id: Icon = Icon {
             name: $name,
             view: 16.0,
             body: $body,

@@ -26,7 +26,7 @@ mod documents;
 pub(crate) mod element_keys;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod galaxy;
-mod icons;
+pub(crate) mod icons;
 mod inbox;
 mod item;
 mod machines;
@@ -43,6 +43,7 @@ mod panes;
 mod phone;
 pub(crate) use phone::edge_color as phone_edge_color;
 pub(crate) use phone::navigation::native_menu as phone_menu;
+pub(crate) use phone::page_tokens as phone_page_tokens;
 mod playground;
 mod popup;
 pub(crate) mod questions;
@@ -177,6 +178,11 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let t = Tokens::for_window(desk, cx);
     wire(&t, cx);
     desk.watch_focus(cx);
+    // Under Rune's own host, pairing and the saved computers cover the
+    // phone until a computer is open (`crate::handset`).
+    if let Some(shell) = crate::handset::showing(desk) {
+        return crate::handset::view(desk, shell, cx);
+    }
     if desk.phone.is_some() {
         return phone::view(desk, cx);
     }

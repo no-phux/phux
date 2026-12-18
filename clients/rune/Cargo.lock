@@ -4881,6 +4881,8 @@ dependencies = [
  "png 0.17.16",
  "pollster",
  "qrcode",
+ "rcgen",
+ "ring",
  "rune",
  "rune-kit",
  "rune-knobs",

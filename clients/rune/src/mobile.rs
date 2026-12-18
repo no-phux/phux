@@ -78,6 +78,9 @@ pub struct Platform {
     /// Liquid Glass ([`Control`]). The view only has `&Desk`, so it notes
     /// them here; the host reads where they landed after each frame.
     pub(crate) controls: RefCell<Vec<Control>>,
+    /// Under Rune's own host ([`HostKind::Rune`]): the pre-connection
+    /// shell (pairing, saved computers) the app draws itself.
+    pub(crate) handset: Option<Box<crate::handset::Shell>>,
 }
 
 impl Platform {
@@ -102,6 +105,7 @@ impl Platform {
             live: None,
             away_since: None,
             controls: RefCell::default(),
+            handset: None,
         }
     }
 
@@ -355,9 +359,18 @@ pub fn state_with_identity(
     configuration: Configuration,
     signer: Option<Arc<dyn DeviceSigner>>,
 ) -> Result<State, String> {
+    state_for_host(configuration, signer, HostKind::Native)
+}
+
+/// [`state_with_identity`] for the host that draws the phone's controls.
+pub(crate) fn state_for_host(
+    configuration: Configuration,
+    signer: Option<Arc<dyn DeviceSigner>>,
+    host: HostKind,
+) -> Result<State, String> {
     let target = configuration.target_with_identity(signer)?;
     let session = configuration.session.filter(|s| !s.trim().is_empty());
-    let mut state = with_target(target, session);
+    let mut state = with_host(target, session, host);
     state.link.prefer_remembered = configuration.resume;
     if let Some(native) = state.native.as_mut() {
         native.app = configuration.app;
@@ -366,6 +379,7 @@ pub fn state_with_identity(
     Ok(state)
 }
 
+#[cfg(test)]
 fn with_target(target: Target, session: Option<String>) -> State {
     with_host(target, session, HostKind::Native)
 }
