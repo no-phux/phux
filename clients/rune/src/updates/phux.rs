@@ -55,10 +55,11 @@ fn build_label(label: &Value, fallback: &str, sha: Option<&str>) -> String {
     if let Some(label) = label.as_str().filter(|label| !label.is_empty()) {
         return label.to_owned();
     }
-    match sha.filter(|sha| phux_client_runtime::release::is_lower_hex(sha, 40)) {
-        Some(commit) => format!("{fallback}+next.{}", &commit[..7]),
-        None => fallback.to_owned(),
-    }
+    sha.filter(|sha| phux_client_runtime::release::is_lower_hex(sha, 40))
+        .map_or_else(
+            || fallback.to_owned(),
+            |commit| format!("{fallback}+next.{}", &commit[..7]),
+        )
 }
 
 pub(crate) fn parse_check(value: &Value) -> Result<Cli, String> {

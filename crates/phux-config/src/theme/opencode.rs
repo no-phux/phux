@@ -243,19 +243,21 @@ mod tests {
         "info": "#8be9fd" } }
     }"##;
 
-    fn load(toml: &str) -> crate::theme::ThemeColors {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join(crate::theme::COLORS_FILE), toml).expect("write");
-        crate::theme::load_dir(dir.path()).expect("loads")
+    type Tested = Result<(), Box<dyn std::error::Error>>;
+
+    fn load(toml: &str) -> Result<crate::theme::ThemeColors, Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join(crate::theme::COLORS_FILE), toml)?;
+        Ok(crate::theme::load_dir(dir.path())?)
     }
 
     #[test]
-    fn a_terminal_theme_is_one_theme_per_mode() {
-        let themes = colors_toml(TERMINAL).expect("converts");
+    fn a_terminal_theme_is_one_theme_per_mode() -> Tested {
+        let themes = colors_toml(TERMINAL)?;
         assert_eq!(themes.len(), 2);
         let (mode, dark) = &themes[0];
         assert_eq!(*mode, ThemeMode::Dark);
-        let dark = load(dark);
+        let dark = load(dark)?;
         assert_eq!(dark.mode, ThemeMode::Dark);
         assert_eq!(
             dark.background(),
@@ -295,7 +297,7 @@ mod tests {
                 b: 0x99
             })
         );
-        let light = load(&themes[1].1);
+        let light = load(&themes[1].1)?;
         assert_eq!(light.mode, ThemeMode::Light);
         assert_eq!(light.background(), WHITE);
         assert_eq!(
@@ -306,13 +308,14 @@ mod tests {
                 b: 0x00
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn a_desktop_theme_reads_palettes_and_seeds() {
-        let themes = colors_toml(DESKTOP).expect("converts");
+    fn a_desktop_theme_reads_palettes_and_seeds() -> Tested {
+        let themes = colors_toml(DESKTOP)?;
         assert_eq!(themes.len(), 2);
-        let dark = load(&themes[0].1);
+        let dark = load(&themes[0].1)?;
         assert_eq!(
             dark.background(),
             Rgb {
@@ -338,7 +341,7 @@ mod tests {
                 b: 0xfd
             })
         );
-        let light = load(&themes[1].1);
+        let light = load(&themes[1].1)?;
         assert_eq!(light.mode, ThemeMode::Light);
         assert_eq!(light.foreground(), BLACK, "seeds name no ink");
         assert_eq!(
@@ -349,10 +352,11 @@ mod tests {
                 b: 0xf5
             })
         );
+        Ok(())
     }
 
     #[test]
-    fn modes_that_draw_alike_are_one_theme() {
+    fn modes_that_draw_alike_are_one_theme() -> Tested {
         let flat = TERMINAL
             .replace(
                 r##"{ "dark": "#FFC799", "light": "#B36B00" }"##,
@@ -360,9 +364,10 @@ mod tests {
             )
             .replace(r#"{ "dark": "fg", "light": "bg" }"#, r#""fg""#)
             .replace(r##"{ "dark": "bg", "light": "#FFF" }"##, r#""bg""#);
-        let themes = colors_toml(&flat).expect("converts");
+        let themes = colors_toml(&flat)?;
         assert_eq!(themes.len(), 1);
         assert_eq!(themes[0].0, ThemeMode::Dark);
+        Ok(())
     }
 
     #[test]

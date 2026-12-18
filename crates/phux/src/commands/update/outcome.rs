@@ -339,11 +339,15 @@ fn checked_lines(outcome: &Outcome) -> Vec<String> {
         return lines;
     }
     if plan.update_available() || (plan.pinned && plan.changes_version()) {
-        let mut command = format!("phux update --channel {}", plan.channel.as_str());
-        if plan.pinned {
-            command.push_str(&format!(" --version {}", plan.target.tag()));
-        }
-        lines.push(format!("run `{command}` to install it"));
+        let channel = plan.channel.as_str();
+        let pin = if plan.pinned {
+            format!(" --version {}", plan.target.tag())
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "run `phux update --channel {channel}{pin}` to install it"
+        ));
     }
     lines.push(switch_line());
     lines

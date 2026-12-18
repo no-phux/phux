@@ -114,34 +114,35 @@ mod tests {
     use crate::commands::update::source::{Install, InstallSource};
 
     #[test]
-    fn the_flag_beats_the_file_and_the_file_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
+    fn the_flag_beats_the_file_and_the_file_round_trips() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
         let install = Install {
             source: InstallSource::DirectRelease,
             executable: dir.path().join("phux"),
             nixos: false,
             unknown_reason: None,
         };
-        persist(dir.path(), Channel::Next).unwrap();
+        persist(dir.path(), Channel::Next)?;
         assert_eq!(read_file(dir.path()), Some(Channel::Next));
         assert_eq!(resolve(None, &install), Channel::Next);
         assert_eq!(resolve(Some(Channel::Stable), &install), Channel::Stable);
-        persist(dir.path(), Channel::Lts).unwrap();
+        persist(dir.path(), Channel::Lts)?;
         assert_eq!(resolve(None, &install), Channel::Lts);
+        Ok(())
     }
 
     #[test]
-    fn switching_a_shared_install_preserves_marker_permissions() {
+    fn switching_a_shared_install_preserves_marker_permissions()
+    -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let marker = dir.path().join(super::CHANNEL_FILE);
-        persist(dir.path(), Channel::Stable).unwrap();
-        std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o644)).unwrap();
-        persist(dir.path(), Channel::Lts).unwrap();
-        assert_eq!(
-            marker.metadata().unwrap().permissions().mode() & 0o777,
-            0o644
-        );
+        persist(dir.path(), Channel::Stable)?;
+        std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o644))?;
+        persist(dir.path(), Channel::Lts)?;
+        assert_eq!(marker.metadata()?.permissions().mode() & 0o777, 0o644);
+        Ok(())
     }
 
     #[test]
