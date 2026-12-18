@@ -90,6 +90,31 @@ fn a_resting_pointer_previews_its_tab_and_the_next_one_at_once() -> Tested {
 }
 
 #[test]
+fn a_replacement_tab_cannot_inherit_the_pending_preview() -> Tested {
+    let mut rt = strip(true);
+    let (x, y) = at(&rt, "tab-1")?;
+    poll_at(&mut rt, 10.0);
+    hover(&mut rt, x, y);
+    poll_at(&mut rt, 10.5);
+    // Same label and slot, different tab before the original dwell expires.
+    rt.update(|d, _| d.connection.tabs.list[1].id = [9; 16]);
+    poll_at(&mut rt, 10.8);
+    assert_eq!(rt.state.tab_preview(), None);
+    assert!(rt.presented(KEY).is_none());
+
+    hover(&mut rt, x, 400.0);
+    hover(&mut rt, x, y);
+    // A stale shown id would warm the strip even though its card was hidden.
+    poll_at(&mut rt, 11.3);
+    assert_eq!(rt.state.tab_preview(), None, "the replacement must wait");
+    assert!(rt.presented(KEY).is_none());
+    poll_at(&mut rt, 11.6);
+    assert_eq!(rt.state.tab_preview(), Some([9; 16]));
+    assert!(card(&rt).is_some());
+    Ok(())
+}
+
+#[test]
 fn a_press_sends_the_preview_away_until_the_pointer_leaves() -> Tested {
     let mut rt = strip(false);
     let (x, y) = at(&rt, "tab-1")?;

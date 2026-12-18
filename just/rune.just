@@ -77,6 +77,11 @@ ui-test: worktree-claim
         ui::tabs::finder::tests::numbers_are_exact_and_shared_labels_are_not_search_terms
         ui::tabs::finder::tests::up_from_the_first_row_reaches_the_last_tab_beyond_the_general_cap
         ui::tabs::finder::tests::a_disappearing_search_result_cannot_activate_its_replacement
+        ui::tabs::preview_tests::a_resting_pointer_previews_its_tab_and_the_next_one_at_once
+        ui::tabs::preview_tests::a_replacement_tab_cannot_inherit_the_pending_preview
+        ui::tabs::preview_tests::a_press_sends_the_preview_away_until_the_pointer_leaves
+        ui::tabs::preview_tests::under_reduce_motion_it_comes_and_goes_whole
+        ui::tabs::preview_tests::no_preview_comes_once_previews_are_switched_off
         ui::onboarding::tests::ui_cycle_onboarding
         features::opencode::tests::on::a_shown_pane_asks_once_and_says_it_is_looking
         features::opencode::tests::on::a_denied_request_says_what_access_it_needs
@@ -119,14 +124,14 @@ ui-test: worktree-claim
         features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
         features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
-    expected=91
+    expected=96
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=94
+        expected=99
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

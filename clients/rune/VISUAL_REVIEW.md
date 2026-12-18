@@ -7,8 +7,8 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-`just ui-test` builds once and runs 94 all-feature tests on macOS and Linux
-(91 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just ui-test` builds once and runs 99 all-feature tests on macOS and Linux
+(96 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
 `just rune-check` also runs them. To replay only the native menu, run this in
 `clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 
@@ -32,6 +32,9 @@ They use a memory clipboard and capture URL requests without opening them.
 Find Tab checks offscreen names, exact tab numbers, no matches and keyboard
 wrap to row 73. A stale result cannot open a replacement tab with the same
 name and terminal.
+Tab previews check hover delay, immediate movement between tabs, press
+dismissal, reduced motion and disabled previews. Replacing a tab in place
+during the delay cannot give its replacement the pending preview.
 
 The session tests move an OpenCode conversation to another terminal while
 keeping its resource and conversation IDs. On return, desktop restores the
