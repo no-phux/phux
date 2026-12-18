@@ -91,3 +91,43 @@ fn asking_to_change_computer_brings_the_list_up_over_the_open_one() {
     assert!(!rt.state.link.prefer_remembered, "a choice is not a resume");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn back_closes_the_list_over_the_open_computer_and_keys_stay_out_of_its_terminal() {
+    use rune::{BackGestureEvent, Key};
+    let (store, _dir) = store("back");
+    let open = store
+        .save(&issued("mini.local"), Some("Studio mini"))
+        .unwrap();
+    store.open(&open.endpoint, false).unwrap();
+    let mut rt = crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0);
+    rt.update(|desk, _| desk.toggle_machines());
+    assert!(shell::showing(&rt.state).is_some());
+
+    let mut typed = false;
+    let letter = crate::keys::plain(Key::Text("a".into()));
+    rt.update(|desk, tx| typed = super::back::key(desk, &letter, tx));
+    assert!(typed, "the shell takes the key; the terminal never sees it");
+
+    let mut consumed = false;
+    rt.update(|desk, tx| consumed = super::back::back(desk, BackGestureEvent::Committed, tx));
+    assert!(consumed, "Back closes the list");
+    assert!(shell::showing(&rt.state).is_none(), "its terminal is up");
+}
+
+#[test]
+fn back_on_the_welcome_with_no_computer_leaves_the_app() {
+    use rune::{BackGestureEvent, Key};
+    let (store, _dir) = store("leave");
+    let mut rt = crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0);
+    let mut consumed = true;
+    rt.update(|desk, tx| consumed = super::back::back(desk, BackGestureEvent::Committed, tx));
+    assert!(!consumed, "nothing to step back from");
+    let escape = crate::keys::plain(Key::Escape);
+    let mut taken = true;
+    rt.update(|desk, tx| taken = super::back::key(desk, &escape, tx));
+    assert!(
+        !taken,
+        "the Esc that follows goes unconsumed, so Android leaves"
+    );
+}

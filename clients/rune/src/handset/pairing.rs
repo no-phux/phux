@@ -295,13 +295,16 @@ impl Flow {
     }
 
     /// Back to the start. An enrollment in flight lands nowhere; an issued
-    /// identity that was never saved is returned to discard.
+    /// identity that was never saved is returned to discard. One whose save
+    /// is in flight is kept: that save may still land, and its computer
+    /// needs the key.
     pub(crate) fn cancel(&mut self) -> Option<Arc<Issued>> {
+        let saving = self.busy.is_some();
         self.bump();
         self.busy = None;
         self.problem = None;
         match std::mem::replace(&mut self.stage, Stage::Welcome) {
-            Stage::Finish { issued, .. } => Some(issued),
+            Stage::Finish { issued, .. } if !saving => Some(issued),
             _ => None,
         }
     }

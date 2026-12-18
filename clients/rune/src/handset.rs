@@ -30,6 +30,7 @@
 
 use crate::mobile;
 
+mod back;
 mod identity;
 mod pairing;
 mod shell;
@@ -46,7 +47,7 @@ pub fn run() {
     rune::orderly_exit();
     let app = rune::App::new(spec()).init(initial_state);
     app.on_ime(|desk: &mut mobile::State, event, tx| desk.runtime_ime(event, tx))
-        .on_back_gesture(mobile::rune_host::back)
+        .on_back_gesture(back::back)
         .on_open_url(shell::open_url)
         .on_frame_drawn(|rt: &rune::Runtime<mobile::State>| rt.state.drawn())
         .on_rest(|desk: &mut mobile::State, _| crate::features::on_rest(desk))
@@ -59,7 +60,7 @@ fn spec() -> rune::AppSpec<mobile::State> {
     spec.setup = Some(shell::setup);
     spec.poll = Some(poll);
     // In-process answers to the phone's system requests (`mobile::rune_host`).
-    spec.on_key = Some(mobile::rune_host::key);
+    spec.on_key = Some(back::key);
     spec
 }
 

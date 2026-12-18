@@ -16,7 +16,6 @@
 //! DIR/kit.json
 //! ```
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -118,17 +117,20 @@ impl Options {
 fn build(options: &Options) -> Result<()> {
     let ndk = ndk()?;
     let out = paths::resolve(&options.out);
-    if out.exists() {
-        fs::remove_dir_all(&out).with_context(|| format!("clearing {}", out.display()))?;
-    }
+    clear(&out)?;
+    let metadata = metadata()?;
+    let target_dir = metadata["target_directory"]
+        .as_str()
+        .map(PathBuf::from)
+        .context("cargo metadata named no target directory")?;
     for abi in &options.abis {
-        let library = compile(&ndk, *abi, options.release)?;
+        let library = compile(&ndk, &target_dir, *abi, options.release)?;
         let dest = out.join("jniLibs").join(abi.name());
         fs::create_dir_all(&dest)?;
         fs::copy(&library, dest.join(LIBRARY))
             .with_context(|| format!("copying {}", library.display()))?;
     }
-    let host = rune_android_dir()?;
+    let host = rune_android_dir(&metadata)?;
     copy_tree(&host.join("src/main/java"), &out.join("java"))?;
     fs::copy(
         host.join("proguard-rules.pro"),
@@ -153,8 +155,30 @@ fn build(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Build the library for `abi` and return where cargo left it.
-fn compile(ndk: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
+/// Empty `out` for a fresh kit. Only an earlier kit (it holds `kit.json`)
+/// or an empty directory is cleared: a mistyped `--out` must not wipe a
+/// directory that holds anything else.
+fn clear(out: &Path) -> Result<()> {
+    if !out.exists() {
+        return Ok(());
+    }
+    let empty = fs::read_dir(out)
+        .with_context(|| format!("reading {}", out.display()))?
+        .next()
+        .is_none();
+    if !empty && !out.join("kit.json").is_file() {
+        bail!(
+            "{} is not an Android kit (no kit.json); choose an empty or new --out",
+            out.display()
+        );
+    }
+    fs::remove_dir_all(out).with_context(|| format!("clearing {}", out.display()))
+}
+
+/// Build the library for `abi` into `target_dir` (cargo metadata's, so a
+/// relative `CARGO_TARGET_DIR` or a configured `build.target-dir` agree)
+/// and return where cargo left it.
+fn compile(ndk: &Path, target_dir: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
     let triple = abi.triple();
     let bin = ndk
         .join("toolchains/llvm/prebuilt")
@@ -196,8 +220,6 @@ fn compile(ndk: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
     if !status.success() {
         bail!("cargo build for {triple} failed ({status})");
     }
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| paths::rune().join("target"), PathBuf::from);
     let profile = if release { "release" } else { "debug" };
     let library = target_dir.join(triple).join(profile).join(LIBRARY);
     if !library.exists() {
@@ -247,19 +269,20 @@ const read = runeNoticeReader(crates, canonicalLicenses());
 process.stdout.write(renderNotices(crates, read, 'phux') + identityNotices());
 "
     );
-    let rendered = Command::new("bun")
+    let ran = Command::new("bun")
         .args(["-e", &program])
         .arg(&metadata)
-        .output()
-        .context("running bun for the third-party notices")?;
+        .output();
+    // Out of the kit whether or not bun ran.
     fs::remove_file(&metadata)?;
-    if !rendered.status.success() || rendered.stdout.iter().all(u8::is_ascii_whitespace) {
+    let notices = ran.context("running bun for the third-party notices")?;
+    if !notices.status.success() || notices.stdout.iter().all(u8::is_ascii_whitespace) {
         bail!(
             "rendering third-party notices failed: {}",
-            String::from_utf8_lossy(&rendered.stderr)
+            String::from_utf8_lossy(&notices.stderr)
         );
     }
-    fs::write(assets.join("THIRD-PARTY-NOTICES.txt"), rendered.stdout)?;
+    fs::write(assets.join("THIRD-PARTY-NOTICES.txt"), notices.stdout)?;
     Ok(())
 }
 
@@ -279,7 +302,7 @@ fn ndk() -> Result<PathBuf> {
         .into_iter()
         .filter_map(std::env::var_os)
         .chain(std::env::var_os("HOME").map(|home| {
-            let mut sdk = OsString::from(home);
+            let mut sdk = home;
             sdk.push("/Library/Android/sdk");
             sdk
         }));
@@ -321,8 +344,8 @@ fn ndk_host() -> Result<&'static str> {
     }
 }
 
-/// `crates/rune/android` in the Rune checkout this build locks.
-fn rune_android_dir() -> Result<PathBuf> {
+/// The Rune client workspace's cargo metadata.
+fn metadata() -> Result<serde_json::Value> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(paths::rune())
         .args(["metadata", "--locked", "--format-version", "1"])
@@ -331,8 +354,12 @@ fn rune_android_dir() -> Result<PathBuf> {
     if !output.status.success() {
         bail!("cargo metadata failed ({})", output.status);
     }
-    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
-    rune_manifest(&metadata)
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// `crates/rune/android` in the Rune checkout this build locks.
+fn rune_android_dir(metadata: &serde_json::Value) -> Result<PathBuf> {
+    rune_manifest(metadata)
         .and_then(|manifest| Some(Path::new(manifest).parent()?.join("android")))
         .filter(|dir| dir.join("src/main/java/dev/rune").is_dir())
         .context("the locked Rune checkout has no Android host sources")
@@ -403,5 +430,30 @@ mod tests {
             {"name": "rune", "manifest_path": "/x/crates/rune/Cargo.toml"},
         ]});
         assert_eq!(rune_manifest(&metadata), Some("/x/crates/rune/Cargo.toml"));
+    }
+
+    #[test]
+    fn out_is_cleared_only_when_it_is_a_kit_or_empty() {
+        let root = std::env::temp_dir().join(format!("phux-android-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        clear(&root.join("absent")).unwrap();
+
+        let empty = root.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        clear(&empty).unwrap();
+        assert!(!empty.exists());
+
+        let kit = root.join("kit");
+        fs::create_dir_all(kit.join("jniLibs")).unwrap();
+        fs::write(kit.join("kit.json"), "{}").unwrap();
+        clear(&kit).unwrap();
+        assert!(!kit.exists());
+
+        let other = root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("notes.txt"), "keep").unwrap();
+        assert!(clear(&other).is_err());
+        assert!(other.join("notes.txt").is_file(), "nothing was removed");
+        let _ = fs::remove_dir_all(&root);
     }
 }

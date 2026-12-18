@@ -411,7 +411,8 @@ impl State {
             shell.forgetting = None;
             return;
         };
-        if shell.current.as_deref() == Some(endpoint) {
+        // The open computer stays; a pairing's save must not race the file.
+        if shell.current.as_deref() == Some(endpoint) || shell.flow.is_busy() {
             return;
         }
         if !confirmed {

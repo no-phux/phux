@@ -152,6 +152,20 @@ fn a_failed_save_retries_the_issued_identity_and_cancel_discards_it() {
 }
 
 #[test]
+fn cancelling_while_a_save_is_in_flight_keeps_its_key() {
+    let mut flow = Flow::default();
+    let generation = enroll(&mut flow);
+    let staged = Arc::new(issued("mini.tailnet.ts.net"));
+    let _ = flow.finished(generation, Outcome::Unsaved(Arc::clone(&staged)));
+    assert!(matches!(flow.confirm(), Some(Job::Save { .. })));
+    assert!(
+        flow.cancel().is_none(),
+        "the save may still land; its computer needs the key"
+    );
+    assert!(matches!(flow.stage, Stage::Welcome));
+}
+
+#[test]
 fn an_outcome_from_a_cancelled_or_superseded_pairing_lands_nowhere() {
     let mut flow = Flow::default();
     let stale = enroll(&mut flow);
