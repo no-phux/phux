@@ -4901,6 +4901,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-rune-android"
+version = "0.1.0"
+dependencies = [
+ "phux-rune",
+]
+
+[[package]]
 name = "phux-rune-ios"
 version = "0.1.0"
 dependencies = [

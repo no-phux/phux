@@ -19,6 +19,18 @@ pub use phux_client_runtime::TlsClientIdentity;
 pub use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking, held_identity};
 pub use rune;
 
+/// Who draws the phone's floating controls and menus and answers its
+/// system requests (pasteboard, links, haptics, attachments).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKind {
+    /// A native host process (the iOS app): `UIKit` draws Liquid Glass
+    /// controls and menus and drains [`take_requests`] after each frame.
+    Native,
+    /// Rune's own platform host ([`crate::handset`], Android): Rune draws
+    /// every control and the app answers its own requests.
+    Rune,
+}
+
 /// Native-only state, absent from the desktop-hosted `--phone` form.
 #[derive(Debug)]
 #[expect(
@@ -27,6 +39,7 @@ pub use rune;
 )]
 pub struct Platform {
     pub(crate) target: Target,
+    pub(crate) host: HostKind,
     /// The distributed app and its version ("phux 0.4.98"), when it says.
     pub(crate) app: Option<String>,
     /// The device and its system ("iPhone18,1 · iOS 27.2.1"), when it says.
@@ -68,9 +81,10 @@ pub struct Platform {
 }
 
 impl Platform {
-    fn new(target: Target) -> Self {
+    pub(crate) fn new(target: Target, host: HostKind) -> Self {
         Self {
             target,
+            host,
             app: None,
             device: None,
             server: None,
@@ -95,7 +109,7 @@ impl Platform {
     #[cfg(test)]
     #[must_use]
     pub fn test() -> Self {
-        Self::new(Target::uds("/tmp/not-used"))
+        Self::new(Target::uds("/tmp/not-used"), HostKind::Native)
     }
 
     /// Note a lifecycle edge at `now`. Coming back, how long the app was
@@ -353,10 +367,25 @@ pub fn state_with_identity(
 }
 
 fn with_target(target: Target, session: Option<String>) -> State {
+    with_host(target, session, HostKind::Native)
+}
+
+pub(crate) fn with_host(target: Target, session: Option<String>, host: HostKind) -> State {
     let mut state = State::new(&crate::launch::Resolved::embedded(session)).with_phone(true);
     state.machines.current = Some(target.name.clone());
-    state.native = Some(Platform::new(target));
+    state.native = Some(Platform::new(target, host));
     state
+}
+
+impl State {
+    /// Whether a native host process draws the phone's floating controls
+    /// and menus and answers its system requests. False on the desktop
+    /// `--phone` form and under Rune's own host ([`HostKind::Rune`]), where
+    /// Rune draws everything.
+    #[must_use]
+    pub fn native_chrome(&self) -> bool {
+        self.native.as_ref().is_some_and(|native| native.host == HostKind::Native)
+    }
 }
 
 /// Qualification log: the probe observed `input_ready` and is about to type.

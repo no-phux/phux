@@ -20,6 +20,7 @@ mod galaxy;
 // terminal content: SGR faint and underlines are the VT's, not chrome
 mod grid;
 mod handoff;
+pub mod handset;
 mod host_color;
 mod inbox;
 mod keys;
