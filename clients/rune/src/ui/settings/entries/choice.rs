@@ -101,6 +101,47 @@ fn titled(options: &[(&str, &str)]) -> Options {
         .collect()
 }
 
+const AUTO: &str = "auto";
+const LIGHT: &str = "light";
+const DARK: &str = "dark";
+
+/// Which scheme the window's theme is in: Auto while it follows the system.
+fn scheme(desk: &Desk) -> &'static str {
+    match desk.settings.theme.map(|t| t.dark) {
+        None => AUTO,
+        Some(false) => LIGHT,
+        Some(true) => DARK,
+    }
+}
+
+const SCHEMES: [(&str, &str); 3] = [(AUTO, "Auto"), (LIGHT, "Light"), (DARK, "Dark")];
+
+/// Auto, Light or Dark, as onboarding's Look step offers them.
+pub(super) const SCHEME: Spec = Spec {
+    category: Category::Appearance,
+    title: "Colour scheme",
+    detail: |_| "Auto follows the system's light or dark appearance.",
+    aliases: "light dark auto appearance mode color colour scheme night",
+    shown: always,
+    managed: never,
+    row: super::Row::Choice(Choice {
+        key: "settings-scheme",
+        value: |d| {
+            let id = scheme(d);
+            (SCHEMES.iter().find(|(i, _)| *i == id))
+                .map_or("Auto", |(_, t)| t)
+                .to_owned()
+        },
+        options: |_| titled(&SCHEMES),
+        current: |d| scheme(d).to_owned(),
+        pick: |d, id| match id {
+            LIGHT => d.choose_scheme(Some(false)),
+            DARK => d.choose_scheme(Some(true)),
+            _ => d.choose_scheme(None),
+        },
+    }),
+};
+
 const COMFORTABLE: &str = "comfortable";
 const COMPACT: &str = "compact";
 

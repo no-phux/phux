@@ -141,3 +141,35 @@ fn without_native_popups_the_kit_menu_picks() {
         assert_eq!(rt.state.settings_ui.choice_menu, Some("settings-font"));
     }
 }
+
+/// Auto, Light and Dark are a Settings choice too, not only onboarding's:
+/// Light picks a light theme, Auto follows the system again.
+#[test]
+fn colour_scheme_picks_auto_light_or_dark() -> Result<(), String> {
+    let mut rt = desktop(Category::Appearance);
+    if rt.find("settings-scheme").is_none() {
+        return Err("no colour scheme row in Appearance".to_owned());
+    }
+    if !rune::popup_menu_supported() {
+        return Ok(());
+    }
+    press(&mut rt, "settings-scheme");
+    let titles: Vec<_> = items(&rt).iter().map(|i| i.title().to_owned()).collect();
+    if titles != ["Auto", "Light", "Dark"] {
+        return Err(format!("choices {titles:?}"));
+    }
+    rt.resolve_popup(Some("light"))
+        .map_err(|e| format!("{e:?}"))?;
+    rt.frame(1.0);
+    if rt.state.settings.theme.is_none_or(|t| t.dark) {
+        return Err("Light did not pick a light theme".to_owned());
+    }
+    press(&mut rt, "settings-scheme");
+    rt.resolve_popup(Some("auto"))
+        .map_err(|e| format!("{e:?}"))?;
+    rt.frame(1.0);
+    if rt.state.settings.theme.is_some() {
+        return Err("Auto did not follow the system".to_owned());
+    }
+    Ok(())
+}

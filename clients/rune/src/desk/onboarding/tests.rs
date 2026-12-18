@@ -257,3 +257,24 @@ fn starting_an_agent_ends_onboarding_after_its_skill() {
     desk.start_agent("claude");
     assert_eq!(desk.onboarding.starting, None, "in place: it starts now");
 }
+
+/// A fresh install has nothing new to tell: no lit bell on the first run,
+/// and the next release lights it.
+#[test]
+fn a_first_run_starts_with_the_bell_out() -> Result<(), String> {
+    let mut desk = desk(Prefs::memory());
+    if !desk.news.unread {
+        return Err("the fixture starts unread".to_owned());
+    }
+    desk.first_run();
+    if !desk.onboarding.open || desk.news.unread {
+        return Err("a fresh install has an unread bell".to_owned());
+    }
+    desk.prefs
+        .set("news_seen", "an older note")
+        .map_err(|e| e.to_string())?;
+    if !crate::desk::news::News::load(&desk.prefs).unread {
+        return Err("a newer release does not light it".to_owned());
+    }
+    Ok(())
+}

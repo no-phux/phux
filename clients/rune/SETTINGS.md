@@ -18,7 +18,9 @@ more to choose.
 
 - **Theme** opens the existing live-preview palette; Return keeps a choice and
   Escape restores the old theme, both returning to Settings.
-- **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
+- **Colour scheme** (Appearance) is Auto, Light or Dark, as onboarding offers
+  it: Light and Dark pick a theme in that scheme, Auto follows the system.
+- **Colour scheme**, **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
   buttons: a press opens the platform's menu over the row with the current
   value checked, and any value is one pick away. Where there is no native
   pop-up menu (Linux, the phone) the same choices open in the app's own menu
