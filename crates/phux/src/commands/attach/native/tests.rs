@@ -122,12 +122,11 @@ fn pins() -> (String, String) {
 }
 
 fn parity_credentials(
-    leaf: Option<&str>,
-    ca: Option<&str>,
-    route: Option<&str>,
-    token: Option<&str>,
-) -> RemoteCredentials {
-    RemoteCredentials {
+    mut target: phux_client_runtime::Target,
+    case: NativeCase<'_>,
+) -> (RemoteCredentials, phux_client_runtime::Target) {
+    let (_, _, leaf, ca, route, token, _) = case;
+    let credentials = RemoteCredentials {
         name: Some("fixture".into()),
         token: token.map(str::to_owned),
         cert_fingerprint: leaf.map(str::to_owned),
@@ -139,5 +138,10 @@ fn parity_credentials(
             certificate: "/not-read-during-planning/client.pem".into(),
             private_key: "/not-read-during-planning/client.key".into(),
         }),
-    }
+    };
+    target.cert_fingerprint = credentials.cert_fingerprint.clone();
+    target.authority = credentials.authority.clone();
+    target.token = credentials.token.clone();
+    target.client_identity = credentials.identity.clone().expect("explicit identity");
+    (credentials, target)
 }

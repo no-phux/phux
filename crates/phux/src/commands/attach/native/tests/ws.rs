@@ -43,13 +43,8 @@ fn websocket_pins_development_and_relay_refusal_match_runtime() {
 }
 
 fn assert_ws_case(rt: &tokio::runtime::Runtime, case: NativeCase<'_>) {
-    let (label, url, pin, authority, route, token, allowed) = case;
-    let credentials = parity_credentials(pin, authority, route, token);
-    let mut target = phux_client_runtime::Target::ws(url);
-    target.cert_fingerprint = credentials.cert_fingerprint.clone();
-    target.authority = credentials.authority.clone();
-    target.token = credentials.token.clone();
-    target.client_identity = credentials.identity.clone().expect("explicit identity");
+    let (label, url, _, authority, _, _, allowed) = case;
+    let (credentials, mut target) = parity_credentials(phux_client_runtime::Target::ws(url), case);
     // A direct WSS SNI override is not itself an end-to-end relay route.
     target.tls_server_name = Some("server.example".into());
     let cli = plan_ws_dial(url.into(), credentials, target.tls_server_name.clone());

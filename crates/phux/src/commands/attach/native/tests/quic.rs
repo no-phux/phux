@@ -41,14 +41,10 @@ fn relayed_quic_cli_and_runtime_keep_server_trust_and_identity_private() {
 }
 
 fn assert_quic_case(rt: &tokio::runtime::Runtime, case: NativeCase<'_>) {
-    let (label, addr, pin, authority, route, token, allowed) = case;
-    let credentials = parity_credentials(pin, authority, route, token);
-    let mut target = phux_client_runtime::Target::quic(addr);
-    target.cert_fingerprint = credentials.cert_fingerprint.clone();
-    target.authority = credentials.authority.clone();
+    let (label, addr, pin, authority, route, _, allowed) = case;
+    let (credentials, mut target) =
+        parity_credentials(phux_client_runtime::Target::quic(addr), case);
     target.tls_server_name = route.map(str::to_owned);
-    target.token = credentials.token.clone();
-    target.client_identity = credentials.identity.clone().expect("explicit identity");
     let cli = plan_quic_dial(rt, addr, credentials, target.tls_server_name.clone());
     let runtime = rt.block_on(target.plan());
     assert_eq!(cli.is_ok(), allowed, "CLI {label}");
