@@ -21,6 +21,7 @@ use anyhow::{Result, anyhow};
 
 use crate::process::{Cmd, Runner as _, System};
 
+mod artifact;
 mod intents;
 
 const USAGE: &str = "usage: cargo xtask package VERSION OUT_DIR [APP_DIR]";
@@ -301,31 +302,21 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
         )?),
         _ => None,
     };
-    let mut cargo: Vec<String> = [
-        "cargo",
-        "rustc",
-        "--locked",
-        "--release",
-        "--manifest-path",
-        manifest.as_str(),
-        "--bin",
-        "phux-rune",
-    ]
-    .map(str::to_owned)
-    .to_vec();
+    let mut build = artifact::command(&manifest);
     if !features.is_empty() {
-        cargo.extend(["--features".to_owned(), features.clone()]);
+        build
+            .argv
+            .extend(["--features".to_owned(), features.clone()]);
     }
-    let mut build = Cmd::new(&cargo).check();
     if let Some(actions) = &actions {
         cargo_link(&mut build, actions);
     }
-    System.must(&build)?;
+    let binary = artifact::build(build)?;
     let build = Build {
         version,
         out,
         keep,
-        binary: rune.join("target/release/phux-rune"),
+        binary,
         rune,
         repo,
         features,
