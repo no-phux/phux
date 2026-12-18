@@ -183,11 +183,66 @@ fn entry_slot(key: String, card: El) -> El {
 
 fn toast(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let undo = entry.options.action.is_some_and(|(label, _)| label == UNDO);
+    let small = undo || brief(&entry.options);
     match glassy(desk, t) {
-        true if undo || brief(&entry.options) => pill(desk, entry, undo, t),
+        true if small => pill(desk, entry, undo, t),
         true => glass(desk, entry, t),
+        false if small && drawn_pill_fits(desk, t) => drawn_pill(entry, undo, t),
         false => card(desk, entry, t),
     }
+}
+
+/// Rune's own host (Android) has no glass, so Rune draws the pill itself,
+/// below the large text sizes and until a tap opens the notice, as glass.
+fn drawn_pill_fits(desk: &Desk, t: &Tokens) -> bool {
+    desk.rune_hosted() && !t.large_text() && !desk.toasts().pinned()
+}
+
+/// [`pill`] as Rune draws it: the same small capsule, opaque, clear of
+/// all but the terminal's top row while a close can still be undone.
+fn drawn_pill(entry: &ToastEntry<Notice>, undo: bool, t: &Tokens) -> El {
+    let s = &t.space;
+    let id = entry.id;
+    let said = entry.options.text.clone();
+    let (key, name, icon) = if undo {
+        (
+            "toast-undo",
+            format!("{said}. {UNDO}"),
+            &crate::ui::icons::UNDO,
+        )
+    } else {
+        ("toast-pill", said.clone(), &crate::ui::icons::CHECK)
+    };
+    let ink = t.roles.text.text.paint();
+    let pill = pressable(key, t)
+        .role(if undo {
+            "button"
+        } else {
+            notice_role(&entry.options)
+        })
+        .label(name)
+        .focusable(true)
+        .h(s.touch_min)
+        .px(s.s4)
+        .center()
+        .radius(t.radius.full)
+        .fill(t.roles.layer.raised.paint())
+        .border(s.hairline, t.roles.border.muted.paint())
+        .on_press(move |d: &mut Desk| {
+            if undo {
+                d.take_offer_of(id);
+            } else {
+                d.dismiss_toast(id);
+            }
+        })
+        .child(
+            row()
+                .gap(s.s2)
+                .items_center()
+                .child(rune::icon(icon, t.icon.size.md).color(ink).a11y_hidden())
+                .child(text(said).font(t.phone.label.medium()).color(ink)),
+        );
+    toast_column(t).items_center().child(pill)
 }
 
 /// A short message centres beside Dismiss; a long one keeps Dismiss at

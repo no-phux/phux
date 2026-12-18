@@ -65,14 +65,16 @@ pub(crate) const fn on_screen_keyboard() -> f32 {
     120.0
 }
 
-/// The system contrast and Reduce Motion the phone's view read on its
-/// latest run, for the surfaces it hosts that have no `Cx` (and the host's
-/// edge colour).
+/// The system contrast, Reduce Motion and text scale the phone's view read
+/// on its latest run, for the surfaces it hosts that have no `Cx` (and the
+/// host's edge colour).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct System {
     increased_contrast: bool,
     forced: Option<forced::Forced>,
     reduce_motion: bool,
+    /// Rune's system text scale (Android's font scale); none before a run.
+    text_scale: Option<f32>,
 }
 
 thread_local! {
@@ -87,7 +89,14 @@ pub(crate) fn observe(cx: &Cx<Desk>) {
         increased_contrast: cx.system_increased_contrast(),
         forced: cx.system_contrast().map(forced::Forced::from),
         reduce_motion: cx.is_reduced_motion(),
+        text_scale: Some(cx.system_text_scale()),
     });
+}
+
+/// The system text scale the phone's view last read, for the host's poll
+/// to follow ([`Desk::follow_text_scale`]).
+pub(crate) fn observed_text_scale() -> Option<f32> {
+    SYSTEM.get().text_scale
 }
 
 /// Which text scale a surface takes: chrome beside the grid is capped.

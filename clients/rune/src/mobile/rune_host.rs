@@ -32,7 +32,9 @@ pub(crate) fn serve(desk: &mut State, tx: &mut Tx) -> bool {
     let paste = paste(desk, tx);
     let attach = attach(desk, tx);
     let links = links(desk, tx);
-    keyboard | paste | attach | links
+    // Android's font size, which the iOS host reports as a category.
+    let text = desk.follow_observed_text_scale();
+    keyboard | paste | attach | links | text
 }
 
 /// A key, unless it is the `Key::Escape` Rune sends for a Back that leaves

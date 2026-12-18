@@ -7,6 +7,8 @@
 //!   wakes the window.
 //! - iOS: the host bridge reports `UIAccessibility.isReduceTransparencyEnabled`
 //!   and the `UIContentSizeCategory` through [`Desk::set_accessibility`].
+//! - Android (Rune's own host): Rune's system text scale, as the nearest
+//!   category ([`Desk::follow_text_scale`]).
 //! - Desktop text size: macOS's Accessibility ▸ Display ▸ Text size, read
 //!   with the above and whenever the app comes to the front, or the chrome's
 //!   own `TextSize` preference when that is larger: one factor over every
@@ -106,6 +108,29 @@ impl ContentSize {
             Self::AccessibilityExtraExtraExtraLarge => 53.0,
         };
         body / 17.0
+    }
+
+    /// The size whose body factor is nearest `scale`: Android's font
+    /// scale, which names no category.
+    pub fn nearest(scale: f32) -> Self {
+        let distance = |size: &Self| (size.factor() - scale).abs();
+        [
+            Self::ExtraSmall,
+            Self::Small,
+            Self::Medium,
+            Self::Large,
+            Self::ExtraLarge,
+            Self::ExtraExtraLarge,
+            Self::ExtraExtraExtraLarge,
+            Self::AccessibilityMedium,
+            Self::AccessibilityLarge,
+            Self::AccessibilityExtraLarge,
+            Self::AccessibilityExtraExtraLarge,
+            Self::AccessibilityExtraExtraExtraLarge,
+        ]
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .unwrap_or_default()
     }
 
     /// The factor for chrome beside the terminal grid, capped.
@@ -226,6 +251,19 @@ impl Desk {
             self.generation += 1;
         }
         changed
+    }
+
+    /// Rune's system text scale, under Rune's own host (Android), whose
+    /// system reports a factor rather than a category. True when the size
+    /// changed.
+    pub(crate) fn follow_text_scale(&mut self, scale: f32) -> bool {
+        let size = ContentSize::nearest(scale);
+        if size == self.accessibility.content_size {
+            return false;
+        }
+        self.accessibility.content_size = size;
+        self.generation += 1;
+        true
     }
 
     /// iOS Bold Text: the chrome's type a stop heavier. The terminal's
