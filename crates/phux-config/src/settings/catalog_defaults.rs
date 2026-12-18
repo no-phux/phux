@@ -39,10 +39,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.history-limit",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U32_MAX,
-        },
+        kind: SettingKind::nonnegative(U32_MAX),
         summary: "Lines of scrollback retained per pane",
         detail: "An upper bound, not a reservation, and not the only one: libghostty \
                  prunes on whichever of this line limit and history-bytes is reached \
@@ -53,10 +50,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.history-bytes",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: HISTORY_BYTES_MAX,
-        },
+        kind: SettingKind::nonnegative(HISTORY_BYTES_MAX),
         summary: "Bytes of scrollback retained per pane; costs resident memory",
         detail: "The bound that actually limits a pane's memory. Raising it buys depth and \
                  costs resident memory, roughly this many bytes per pane for the life of \
@@ -69,10 +63,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.agent-log-bytes",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: AGENT_LOG_BYTES_MAX,
-        },
+        kind: SettingKind::nonnegative(AGENT_LOG_BYTES_MAX),
         summary: "Bytes of agent-session records retained per session stream",
         detail: "An agent session keeps a bounded ring of the JSONL records its producer \
                  appends and replays that ring when a client attaches to the stream \
@@ -85,10 +76,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.event-journal-entries",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: EVENT_JOURNAL_ENTRIES_MAX,
-        },
+        kind: SettingKind::nonnegative(EVENT_JOURNAL_ENTRIES_MAX),
         summary: "Recent events the server keeps for cursor replay",
         detail: "The server stamps every event with one sequence and keeps the most recent \
                  ones (ADR-0123), so a watcher or waiter that reconnects with a cursor is \
@@ -101,10 +89,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.event-journal-bytes",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: EVENT_JOURNAL_BYTES_MAX,
-        },
+        kind: SettingKind::nonnegative(EVENT_JOURNAL_BYTES_MAX),
         summary: "Estimated bytes of recent events the server keeps",
         detail: "The memory bound beside event-journal-entries: most events are tiny, but \
                  titles, working directories, and agent questions are not. The 1 MiB \
@@ -154,10 +139,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.retain-on-exit-secs",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U32_MAX,
-        },
+        kind: SettingKind::nonnegative(U32_MAX),
         summary: "Seconds a retained pane stays after its process exits",
         detail: "What a spawn that asked for the server default, or one retained by \
                  retain-on-exit, gets. Capped by retain-on-exit-max-secs.",
@@ -166,10 +148,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.retain-on-exit-max-secs",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U32_MAX,
-        },
+        kind: SettingKind::nonnegative(U32_MAX),
         summary: "The longest any pane is retained after its process exits",
         detail: "A spawner may ask for any retention; the server caps it here.",
         applies: Applies::NextSpawn,
@@ -177,10 +156,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.retain-on-exit-max",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: RETAIN_ON_EXIT_MAX_MAX,
-        },
+        kind: SettingKind::nonnegative(RETAIN_ON_EXIT_MAX_MAX),
         summary: "How many exited panes the server retains at once",
         detail: "Retaining one more closes the oldest. Each retained pane holds its grid \
                  and history until it is purged, up to history-bytes each: about 2.5 GiB \
@@ -207,10 +183,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.approval-max-pending",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: APPROVAL_MAX_PENDING_MAX,
-        },
+        kind: SettingKind::nonnegative(APPROVAL_MAX_PENDING_MAX),
         summary: "How many actions one connection may hold for approval at once",
         detail: "One more is refused as resource exhausted rather than held. 0 refuses \
                  every hold. 1024 is the accepted maximum; phux config check rejects \
@@ -220,10 +193,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "defaults.approval-max-pending-total",
         section: SettingSection::Defaults,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: APPROVAL_MAX_PENDING_TOTAL_MAX,
-        },
+        kind: SettingKind::nonnegative(APPROVAL_MAX_PENDING_TOTAL_MAX),
         summary: "How many actions the whole server may hold for approval at once",
         detail: "The server-wide bound beside the per-connection one: one more hold is \
                  refused as resource exhausted rather than held. 65536 is the accepted \

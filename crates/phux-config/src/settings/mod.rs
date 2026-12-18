@@ -143,6 +143,12 @@ pub enum SettingKind {
     Color,
 }
 
+impl SettingKind {
+    const fn nonnegative(max: i64) -> Self {
+        Self::Integer { min: 0, max }
+    }
+}
+
 /// When a change to a setting takes effect (`docs/config.md#when-a-change-takes-effect`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Applies {

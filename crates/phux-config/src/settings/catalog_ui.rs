@@ -46,10 +46,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "keybindings.which-key-delay-ms",
         section: SettingSection::Keybindings,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: WHICH_KEY_DELAY_MAX_MS,
-        },
+        kind: SettingKind::nonnegative(WHICH_KEY_DELAY_MAX_MS),
         summary: "Milliseconds of hesitation before the which-key popup",
         detail: "400 is deliberately snappier than tmux-ish 600: the popup is the primary \
                  discovery surface, so it should feel like a hint that arrives while you \
@@ -105,10 +102,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "sidebar.width",
         section: SettingSection::Sidebar,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U16_MAX,
-        },
+        kind: SettingKind::nonnegative(U16_MAX),
         summary: "Sidebar width in columns; 0 sizes it automatically",
         detail: "20, the default, fits a badge, a name, and a right-hand tag while leaving \
                  the terminal its columns. 0 sizes the strip to one quarter of the viewport \
@@ -127,7 +121,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "sidebar.agents-share",
         section: SettingSection::Sidebar,
-        kind: SettingKind::Integer { min: 0, max: 100 },
+        kind: SettingKind::nonnegative(100),
         summary: "Percent of the sidebar body the Agents panel keeps",
         detail: "50 (half) by default. The Agents panel on top and the Sessions \
                  panel below share the body at a fixed line whatever the agent \
@@ -189,10 +183,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "chrome.compact-cols",
         section: SettingSection::Chrome,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U16_MAX,
-        },
+        kind: SettingKind::nonnegative(U16_MAX),
         summary: "Viewport width at or below which overlays go full-bleed",
         detail: "At or below this many columns the viewport is column-starved and overlays \
                  go full-bleed horizontally instead of floating. 0 disables the threshold; \
@@ -202,10 +193,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "chrome.compact-rows",
         section: SettingSection::Chrome,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U16_MAX,
-        },
+        kind: SettingKind::nonnegative(U16_MAX),
         summary: "Viewport height at or below which overlays go full-bleed",
         detail: "At or below this many rows the viewport is row-starved and overlays go \
                  full-bleed vertically. Judged independently of compact-cols, because a \
@@ -216,10 +204,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
     SettingSpec {
         key: "chrome.min-pane-cols",
         section: SettingSection::Chrome,
-        kind: SettingKind::Integer {
-            min: 0,
-            max: U16_MAX,
-        },
+        kind: SettingKind::nonnegative(U16_MAX),
         summary: "Narrowest pane area worth tiling into, in columns",
         detail: "The sidebar strip is not reserved below sidebar.width + this many columns, \
                  so lowering it keeps the strip on a narrower terminal. 0 means the sidebar \
