@@ -29,7 +29,7 @@ fn inline_question_fields_take_the_terminal_ime_and_return_it_on_blur() {
                 };
                 rt.update(|d, tx| {
                     tx.instant();
-                    d.settings.option_as_meta = option_as_meta;
+                    d.settings.option_as_meta = option_as_meta.into();
                     d.inbox.questions.views.insert(
                         id(1),
                         (

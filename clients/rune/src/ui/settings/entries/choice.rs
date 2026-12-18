@@ -4,7 +4,7 @@
 //! does; where there is none (Linux, the phone) the kit's menu opens at the
 //! row instead. Before this each press stepped to the next value.
 
-use phux_config_core::rune::MotionStyle;
+use phux_config_core::rune::{MotionStyle, OptionAsMeta};
 use phux_config_core::views::Density;
 use rune::{El, HasPopup, PopupMenu, Tx};
 use rune_kit::{Menu, MenuItem};
@@ -292,6 +292,25 @@ pub(super) const MOTION_CHOICE: Choice = Choice {
     pick: |d, id| {
         if let Some(style) = MOTIONS.into_iter().find(|s| Desk::motion_title(*s) == id) {
             d.set_motion(style);
+        }
+    },
+};
+
+pub(super) const OPTION_META_CHOICE: Choice = Choice {
+    key: "set-option-meta",
+    value: |d| Desk::option_as_meta_title(d.settings.option_as_meta).to_owned(),
+    options: |_| {
+        (OptionAsMeta::ALL.into_iter())
+            .map(Desk::option_as_meta_title)
+            .map(|name| (name.to_owned(), name.to_owned()))
+            .collect()
+    },
+    current: |d| Desk::option_as_meta_title(d.settings.option_as_meta).to_owned(),
+    pick: |d, id| {
+        if let Some(keys) =
+            (OptionAsMeta::ALL.into_iter()).find(|k| Desk::option_as_meta_title(*k) == id)
+        {
+            d.set_option_as_meta(keys);
         }
     },
 };

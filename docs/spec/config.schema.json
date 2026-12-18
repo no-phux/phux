@@ -1259,6 +1259,42 @@
         }
       ]
     },
+    "OptionAsMeta": {
+      "description": "`[rune] option-as-meta`: which Option keys send Meta.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "Both Option keys compose the layout's characters (å, ∑).",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "Both Option keys send Meta.",
+          "type": "string"
+        },
+        {
+          "const": "left",
+          "description": "The left Option key sends Meta; the right one composes.",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "description": "The right Option key sends Meta; the left one composes.",
+          "type": "string"
+        }
+      ]
+    },
+    "OptionKeys": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/definitions/OptionAsMeta"
+        }
+      ],
+      "description": "`option-as-meta` as written: a choice, or the switch it used to be."
+    },
     "Order": {
       "description": "The order sessions and groups follow.",
       "oneOf": [
@@ -2049,12 +2085,16 @@
           "description": "The corner of the panes where toasts, an agent's question and update\nnotices stack: `\"bottom-left\"` (the default), `\"bottom-right\"`,\n`\"top-left\"` or `\"top-right\"`."
         },
         "option-as-meta": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OptionKeys"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "default": null,
-          "description": "Option sends Meta (Esc-prefixed) instead of composing characters.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Which Option keys send Meta (Esc-prefixed) instead of composing\ncharacters: `\"off\"`, `\"both\"`, `\"left\"` or `\"right\"`. `true` is\n`\"both\"` and `false` is `\"off\"`. Off when unset."
         },
         "padding-color": {
           "anyOf": [

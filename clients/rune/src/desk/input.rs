@@ -65,7 +65,8 @@ impl Desk {
         if self.chief_tap(event, tx) {
             return true;
         }
-        if let rune::Key::Modifier { .. } = event.key {
+        if let rune::Key::Modifier { modifier, pressed } = event.key {
+            self.option_key(modifier, pressed);
             self.modifiers_changed(event.mods.cmd);
             return false;
         }
@@ -238,7 +239,7 @@ impl Desk {
             event.mods,
             tx.key_base(),
             tx.physical_key(),
-            self.settings.option_as_meta,
+            self.option_sends_meta(),
         ) else {
             return false;
         };

@@ -36,8 +36,12 @@ pub struct RuneCfg {
     pub sidebar_width: Option<f32>,
     /// Post desktop notifications for agents that need attention.
     pub notifications: Option<bool>,
-    /// Option sends Meta (Esc-prefixed) instead of composing characters.
-    pub option_as_meta: Option<bool>,
+    /// Which Option keys send Meta (Esc-prefixed) instead of composing
+    /// characters: `"off"`, `"both"`, `"left"` or `"right"`. `true` is
+    /// `"both"` and `false` is `"off"`. Off when unset.
+    #[serde(deserialize_with = "option_keys")]
+    #[schemars(with = "Option<OptionKeys>")]
+    pub option_as_meta: Option<OptionAsMeta>,
     /// Copy a selection to the clipboard as soon as it is made.
     pub copy_on_select: Option<bool>,
     /// The wheel over a full-screen program that doesn't use the mouse sends
@@ -390,6 +394,60 @@ pub enum NewWindowScreen {
     Mouse,
     /// The main display.
     Main,
+}
+
+/// `[rune] option-as-meta`: which Option keys send Meta.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum OptionAsMeta {
+    /// Both Option keys compose the layout's characters (å, ∑).
+    #[default]
+    Off,
+    /// Both Option keys send Meta.
+    Both,
+    /// The left Option key sends Meta; the right one composes.
+    Left,
+    /// The right Option key sends Meta; the left one composes.
+    Right,
+}
+
+impl From<bool> for OptionAsMeta {
+    fn from(on: bool) -> Self {
+        if on { Self::Both } else { Self::Off }
+    }
+}
+
+impl OptionAsMeta {
+    /// Every choice, in the order Settings lists them.
+    pub const ALL: [Self; 4] = [Self::Off, Self::Both, Self::Left, Self::Right];
+
+    /// Whether an Option chord sends Meta, given which Option keys are down.
+    #[must_use]
+    pub const fn sends_meta(self, left: bool, right: bool) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Both => true,
+            Self::Left => left,
+            Self::Right => right,
+        }
+    }
+}
+
+/// `option-as-meta` as written: a choice, or the switch it used to be.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum OptionKeys {
+    Switch(bool),
+    Keys(OptionAsMeta),
+}
+
+fn option_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<OptionAsMeta>, D::Error> {
+    Ok(Some(match OptionKeys::deserialize(d)? {
+        OptionKeys::Switch(on) => on.into(),
+        OptionKeys::Keys(keys) => keys,
+    }))
 }
 
 /// `font-family` as written: one string or a list.

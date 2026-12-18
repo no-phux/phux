@@ -220,8 +220,11 @@ Ctrl+C/V/A on Linux, where Shift+Insert (Omarchy's Super+V) also pastes
 into the field. Terminal clipboard chords never act on the terminal
 behind a focused Find field.
 
-On macOS, **Option as Meta** makes Option chords reach the terminal instead
-of composing layout characters. Native text fields keep normal Option input.
+On macOS, **Option as Meta** (Settings → Terminal, or the palette) makes
+Option chords reach the terminal as Esc-prefixed keys instead of composing
+layout characters: **Off**, **Both**, **Left only** or **Right only**. Left
+only keeps the right Option for characters such as `@` or `[` on a German
+layout. Native text fields keep normal Option input.
 
 A paste with line breaks into a program without bracketed paste would run
 each line; the window asks first (Return pastes, Esc cancels).

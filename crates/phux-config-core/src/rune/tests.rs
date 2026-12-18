@@ -68,6 +68,36 @@ fn a_table_round_trips_and_unset_keys_stay_out() {
 }
 
 #[test]
+fn option_as_meta_is_a_choice_and_the_old_switch_still_reads()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (written, keys) in [
+        ("true", OptionAsMeta::Both),
+        ("false", OptionAsMeta::Off),
+        ("\"left\"", OptionAsMeta::Left),
+        ("\"right\"", OptionAsMeta::Right),
+        ("\"both\"", OptionAsMeta::Both),
+        ("\"off\"", OptionAsMeta::Off),
+    ] {
+        let text = format!("[rune]\noption-as-meta = {written}\n");
+        let rune = crate::loader::parse_client(&text, std::path::Path::new("config.toml"))?.rune;
+        assert_eq!(rune.option_as_meta, Some(keys), "{written}");
+    }
+    let left = RuneCfg {
+        option_as_meta: Some(OptionAsMeta::Left),
+        ..RuneCfg::default()
+    };
+    assert_eq!(left.to_toml(), "[rune]\noption-as-meta = \"left\"\n");
+    let wrong = "[rune]\noption-as-meta = \"middle\"\n";
+    assert!(crate::loader::parse_client(wrong, std::path::Path::new("c.toml")).is_err());
+    assert!(OptionAsMeta::Left.sends_meta(true, false));
+    assert!(!OptionAsMeta::Left.sends_meta(false, true));
+    assert!(OptionAsMeta::Right.sends_meta(false, true));
+    assert!(OptionAsMeta::Both.sends_meta(false, false));
+    assert!(!OptionAsMeta::Off.sends_meta(true, true));
+    Ok(())
+}
+
+#[test]
 fn keys_hold_chords_sequences_and_modes() {
     let keyed = "[rune.keys]\n\"cmd+d\" = \"none\"\n";
     let parsed = crate::loader::parse_client(keyed, std::path::Path::new("config.toml"));
