@@ -229,6 +229,11 @@ impl Desk {
     /// because the updater manages it; a run that can't reach one starts
     /// the updater without it.
     pub fn listen(&mut self, waker: rune::Waker) {
+        // A hidden window draws no frame to poll on: one poll now starts
+        // the stage's clock, which shows the window when its wait is due.
+        if self.link.stage.hidden {
+            waker();
+        }
         self.connection.resources.images = Some(rune::ImageCache::new(waker.clone()));
         self.load_ground_art();
         crate::features::listen(self, &waker);

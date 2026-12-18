@@ -170,6 +170,8 @@ pub fn run_desktop() {
         // layout, so the sidebar doesn't resize under the launch message.
         let zoom = desk.ui_zoom();
         desk.window_laid_out([size.0 / zoom, size.1 / zoom]);
+        // Hidden until it has more than its ground to show (`Stage::hidden`).
+        desk.link.stage.hidden = !phone;
         desk.machines.window = Some(window.clone());
         desk.onboarding.dock.window = Some(window);
         desk.machines.pending = argv_links;
@@ -179,7 +181,7 @@ pub fn run_desktop() {
         }
         desk
     });
-    let app = ordinary(app, position)
+    let app = ordinary(app, position, !phone)
         // With the quick terminal's chord set or the menu bar icon up,
         // closing the window keeps the app for them; the Dock (or the icon's
         // Show phux) brings the window back. While another window is open,
@@ -205,8 +207,9 @@ pub fn run_desktop() {
 pub(crate) const TAB_VISITS_CONTROLS: bool = true;
 
 /// What every ordinary window has, the main one and each New Window opens:
-/// its frame and chrome, and its focus, close and quit hooks.
-fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Desk> {
+/// its frame and chrome, and its focus, close and quit hooks. A `hidden`
+/// one opens off screen; its `Desk` shows it.
+fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>, hidden: bool) -> rune::App<Desk> {
     // Linux: the titlebar is the app's own. Where the compositor draws no
     // frame (GNOME), Rune takes its bar away and adds the caption buttons;
     // KDE, Hyprland and X11 keep theirs.
@@ -222,7 +225,9 @@ fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Des
         // Transparent so the glass slider can show Liquid Glass behind the
         // chrome; the root paints it solid until glass is turned up.
         .window_options({
-            let options = rune::WindowOptions::default().transparent(cfg!(target_os = "macos"));
+            let options = rune::WindowOptions::default()
+                .transparent(cfg!(target_os = "macos"))
+                .visible(!hidden);
             match position {
                 Some(at) => options.position(at),
                 None => options,
@@ -249,7 +254,7 @@ pub(crate) fn extra_window(
 ) -> rune::App<Desk> {
     let app = desk::with_menus(rune::App::new(app_spec(size, DESKTOP_MIN_SIZE)), keys);
     let me = app.handle();
-    ordinary(app.init(move || init(me)), position)
+    ordinary(app.init(move || init(me)), position, false)
 }
 
 /// Register the ordinary main window's features and optional quick-terminal panel.
