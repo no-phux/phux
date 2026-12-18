@@ -487,7 +487,9 @@ fn terminal_layer(
     if let Some(stretch) = desk.scrollback_stretch(id) {
         layer = layer.live_offset(stretch.smooth(t.motion.page.enter));
     }
-    if keyboard && desk.modal().is_none() && !editing {
+    // Under Rune's own host holding the input method raises the system's
+    // soft keyboard, so the caret holds it only while the terminal asks.
+    if keyboard && desk.modal().is_none() && !editing && desk.terminal_holds_ime() {
         layer = layer.child(grid::ime_layer(
             frame,
             desk.connection.preedit.as_deref(),

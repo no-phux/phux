@@ -176,13 +176,14 @@ impl Desk {
             .phone
             .as_mut()
             .is_some_and(super::phone::Phone::forget_gesture);
-        let native_menu = self.native.as_ref().is_some_and(|native| {
-            native.held_menu.is_some()
-                || self
-                    .phone
-                    .as_ref()
-                    .is_some_and(|phone| phone.menu.is_some())
-        });
+        let native_menu =
+            (self.native.as_ref().filter(|_| self.native_chrome())).is_some_and(|native| {
+                native.held_menu.is_some()
+                    || self
+                        .phone
+                        .as_ref()
+                        .is_some_and(|phone| phone.menu.is_some())
+            });
         // Retire the touch, not just its preview. This also releases any
         // selection or program mouse capture through the existing cleanup.
         self.phone_interrupted();

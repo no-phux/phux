@@ -80,9 +80,10 @@ pub(super) fn top_bar_height() -> f32 {
 pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     form::observe(cx);
     // This run notes the native controls it lays out afresh.
-    if let Some(native) = &desk.native {
+    if let Some(native) = desk.native.as_ref().filter(|_| desk.native_chrome()) {
         native.controls.borrow_mut().clear();
     }
+    riding::follow_system_keyboard(desk, cx);
     let p = page_look(desk);
     let fallback = Phone::default();
     let phone = desk.phone.as_ref().unwrap_or(&fallback);
@@ -178,7 +179,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     if crate::desk::native_input::feature_input_allowed(desk) {
         crate::features::overlays(desk, &drawn, cx);
     }
-    riding::room(root, phone, fill)
+    riding::room(root, phone, fill, riding::system_insets(desk, cx))
 }
 
 /// Sessions and Actions own their search keyboards; Settings keeps the
@@ -398,8 +399,8 @@ pub(super) fn touchable(e: El, p: &Tokens) -> El {
 /// contrast, Reduce Transparency or forced colours Rune paints them opaque,
 /// as on every other host. The phone has no Glass slider (`Desk::glass`
 /// is the desktop's), so the setting is the system's.
-pub(super) const fn native_glass(desk: &Desk, p: &Tokens) -> bool {
-    desk.native.is_some() && p.glass_allowed()
+pub(super) fn native_glass(desk: &Desk, p: &Tokens) -> bool {
+    desk.native_chrome() && p.glass_allowed()
 }
 
 /// `placeholder`, an empty labelled box with the control's key and size,
@@ -409,7 +410,7 @@ pub(super) const fn native_glass(desk: &Desk, p: &Tokens) -> bool {
 /// handler. Rune's accessibility node stays: it is not iOS `VoiceOver`'s
 /// (the `UIKit` control is), so nothing is announced twice.
 pub(super) fn hosted(desk: &Desk, placeholder: El, control: crate::mobile::Control) -> El {
-    if let Some(native) = &desk.native {
+    if let Some(native) = desk.native.as_ref().filter(|_| desk.native_chrome()) {
         let mut controls = native.controls.borrow_mut();
         // A modal's dock and the one behind it are built alike: one control.
         if !controls.iter().any(|noted| noted.key == control.key) {

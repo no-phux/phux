@@ -246,7 +246,7 @@ impl Desk {
         // Escape closes a menu first, unless what it was about has gone and
         // nothing is drawn: then it closes the page, as it would have.
         let menu = self.phone.as_ref().and_then(|p| p.menu.as_ref());
-        let drawn = |m: &&Menu| self.native.is_none() && self.held_exists(&m.held);
+        let drawn = |m: &&Menu| !self.native_chrome() && self.held_exists(&m.held);
         if event.key == Key::Escape && menu.is_some_and(|m| drawn(&m)) {
             self.close_phone_menu();
             return true;

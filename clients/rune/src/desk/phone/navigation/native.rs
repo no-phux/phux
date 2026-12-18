@@ -20,8 +20,10 @@ pub(crate) struct Request {
 }
 
 /// Include the live transport epoch too: a callback can precede Desk's poll.
+/// None where Rune draws the menu itself: no native host answers it.
 pub(super) fn source(d: &Desk, held: &Held) -> Option<String> {
-    if !d.native.as_ref()?.active
+    if !d.native_chrome()
+        || !d.native.as_ref()?.active
         || d.modal() != Some(Modal::PhoneNavigation)
         || d.phone_page() != Some(Page::Sessions)
     {

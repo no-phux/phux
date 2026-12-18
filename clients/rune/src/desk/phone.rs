@@ -439,6 +439,38 @@ impl Desk {
         }
     }
 
+    /// Rune's host: the system lowered the keyboard the terminal asked for
+    /// (its own hide key, or Back, which the keyboard takes first). The
+    /// terminal's wish follows, so the next tap raises it again rather than
+    /// toggling a keyboard nobody sees. True when anything changed.
+    pub(crate) const fn phone_keyboard_dismissed(&mut self) -> bool {
+        let Some(phone) = self.phone.as_mut() else {
+            return false;
+        };
+        if !phone.ride.take_dismissed() || !phone.keyboard {
+            return false;
+        }
+        phone.keyboard = false;
+        phone.release();
+        true
+    }
+
+    /// Whether the terminal's caret holds the system input method: always
+    /// but under Rune's host, where holding it is what raises the soft
+    /// keyboard, so it holds it only while the terminal asks for one.
+    pub(crate) fn terminal_holds_ime(&self) -> bool {
+        !self.rune_hosted() || self.terminal_keyboard_requested()
+    }
+
+    /// Whether what has focus takes the input method from the terminal.
+    /// Under Rune's host the sheets' idle focus is no field: composition for
+    /// the terminal's caret still reaches the terminal.
+    pub(crate) fn focus_takes_ime(&self, tx: &Tx) -> bool {
+        let idle =
+            self.rune_hosted() && tx.focused() == Some(super::native_input::IDLE_FIELD_FOCUS);
+        tx.focused().is_some() && !idle
+    }
+
     /// Accessory commands follow the same modal policy as native key chords.
     pub fn phone_commands(&mut self, tx: &mut Tx) {
         if self.modal() == Some(Modal::PhoneNavigation) {

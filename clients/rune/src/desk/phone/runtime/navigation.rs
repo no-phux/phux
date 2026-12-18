@@ -13,6 +13,7 @@ mod names;
 mod organize;
 mod render;
 mod review;
+mod rune_host;
 mod search;
 mod swipe;
 mod switcher;

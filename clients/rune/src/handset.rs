@@ -46,6 +46,7 @@ pub fn run() {
     rune::orderly_exit();
     let app = rune::App::new(spec()).init(initial_state);
     app.on_ime(|desk: &mut mobile::State, event, tx| desk.runtime_ime(event, tx))
+        .on_back_gesture(mobile::rune_host::back)
         .on_open_url(shell::open_url)
         .on_frame_drawn(|rt: &rune::Runtime<mobile::State>| rt.state.drawn())
         .on_rest(|desk: &mut mobile::State, _| crate::features::on_rest(desk))
@@ -56,8 +57,18 @@ pub fn run() {
 fn spec() -> rune::AppSpec<mobile::State> {
     let mut spec = mobile::spec();
     spec.setup = Some(shell::setup);
-    spec.poll = Some(shell::poll);
+    spec.poll = Some(poll);
+    // In-process answers to the phone's system requests (`mobile::rune_host`).
+    spec.on_key = Some(mobile::rune_host::key);
     spec
+}
+
+/// The shell's pairing results, then the Desk's system requests. Both run
+/// every poll: one changing must not starve the other.
+fn poll(desk: &mut mobile::State, clock: f64, tx: &mut rune::Tx) -> bool {
+    let shell = shell::poll(desk, clock, tx);
+    let host = mobile::rune_host::poll(desk, clock, tx);
+    shell || host
 }
 
 /// The computer opened last, else the welcome.
