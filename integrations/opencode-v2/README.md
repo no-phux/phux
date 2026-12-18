@@ -22,18 +22,30 @@ newest release.
 
 ## OpenCode Desktop
 
-On Desktop 2.6.3, open **+ → Phux**, run **Phux: Toggle terminal** in
-the command palette, or enter `/phux`. To give it a shortcut, search
-Settings → Shortcuts for Phux. The panel uses OpenCode's native terminal
-surface and runs `phux attach` in the workspace directory. It follows your
-normal Phux default session selection. Different chats can therefore see
-the same Phux session. Closing the panel closes the attached client;
-the server and its panes keep running. Use **Attach to Phux** after detaching.
+On Desktop 2.6.3, enter `/phux` or run **Phux: Open terminal** to create
+one shell in the workspace directory. OpenCode owns the terminal tabs and
+layout. Phux keeps each shell in the `opencode` session when you close its
+tab or detach with Ctrl-]. Use `phux ls --json` to find the local address,
+then `/phux @7` to open that terminal again. Another client on the same
+server can use `phux native attach @7`. An address alone grants no access.
 
-The panel requires a writable local connection and the experimental GUI
-plugin contract 1.20. It honors the plugin's `executable` and `socket`
-options. The built-in terminal and agent shell remain available. Opening a
-panel gives the agent no additional tools or permissions.
+The command needs a writable local connection, GUI contract 1.20 and
+`terminal` and `server-write` capabilities to create a persistent OpenCode
+terminal. It honors the plugin's `executable` and `socket` options.
+Desktop doesn't expose a default terminal provider. To opt ordinary
+`/terminal` tabs into Phux on macOS with zsh, put this before prompt setup
+in `~/.zshrc` (adjust the binary path if needed):
+
+```zsh
+if [[ -o interactive && -t 0 && -t 1 && -z $ZSH_EXECUTION_STRING &&
+      -z $PHUX_TERMINAL_ID && -x $HOME/.local/bin/phux &&
+      $(/bin/ps -p "$PPID" -o comm=) == */opencode-pty ]]; then
+  exec "$HOME/.local/bin/phux" native create -s opencode -c "$PWD" -- /bin/zsh
+fi
+```
+
+This matches direct interactive zsh children of `opencode-pty`, including
+ones outside Desktop. It leaves noninteractive shell commands alone.
 
 ## OpenCode 1.x
 

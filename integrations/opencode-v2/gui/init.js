@@ -1,83 +1,44 @@
 const plugin = require("@opencode/plugin")
-const ui = require("@opencode/ui")
 
 module.exports = plugin.defineWindow((ctx) => {
   const terminal = ctx.GetService("Terminal")
-  const layout = ctx.GetService("Layout")
   const server = ctx.GetService("Server")
-  const clients = new Map()
+  const sessions = ctx.GetService("Sessions")
   const available = () => server.IsLocal() && terminal.Available()
+  const error = (detail) => ctx.GetService("Toast").Error("Could not open Phux", detail)
 
-  function close(id) {
-    const client = clients.get(id)
-    clients.delete(id)
-    if (client) {
-      client.exit.Disconnect()
-      client.pty.Close()
-    }
-  }
-
-  function attach({ sessionId, directory }) {
-    if (!available() || clients.has(sessionId)) return
-    const { executable = "phux", socket } = ctx.options
-    if (typeof executable !== "string" || !executable.trim() ||
-        (socket !== undefined && (typeof socket !== "string" || !socket.trim()))) {
-      ctx.GetService("Toast").Error("Invalid Phux configuration", "Check the executable and socket options.")
-      return
-    }
-    let pty
-    try {
-      pty = terminal.Create({
-        directory, title: "Phux", command: executable,
-        args: typeof socket === "string" ? ["--socket", socket, "attach"] : ["attach"],
-      })
-    } catch {
-      ctx.GetService("Toast").Error("Could not start Phux", "Check the workspace directory and Phux executable.")
-      return
-    }
-    const exit = pty.Exited.Once((code) => {
-      if (clients.get(sessionId)?.pty !== pty) return
-      clients.delete(sessionId)
-      if (code) ctx.GetService("Toast").Error(`Phux exited with status ${code}`, "Check the Phux executable and socket.")
-      panel.Refresh()
-    })
-    clients.set(sessionId, { pty, exit })
-    panel.Refresh()
-  }
-
-  const panel = ctx.AddPanel({
-    id: "terminal",
-    title: "Phux",
-    description: "Attach to the local Phux server",
-    icon: "terminal",
-    pane: "bottom",
-    transient: true,
-    enabled: available,
-    onFocus(props) {
-      if (!props.restored) attach(props)
-    },
-    onClose: ({ sessionId }) => close(sessionId),
-    render(_view, props) {
-      if (!available()) return ui.text("Phux requires a writable local terminal.")
-      const client = clients.get(props.sessionId)
-      if (!client) return ui.button({ text: "Attach to Phux", onPress: () => attach(props) })
-      return ui.terminalSurface({
-        key: client.pty.Id, session: client.pty, focused: props.active, w: "full", h: "full",
-      })
-    },
-  })
   ctx.AddCommand({
-    id: "toggle",
-    title: "Phux: Toggle terminal",
+    id: "open",
+    title: "Phux: Open terminal",
+    description: "Create a terminal or enter /phux @7 to view an existing local terminal.",
     section: "terminal",
-    slash: { name: "phux" },
+    slash: { name: "phux", arguments: true },
     enabled: available,
     requiresSession: true,
-    run() {
-      if (available()) layout.TogglePanel("terminal")
+    async run(input) {
+      const session = sessions.Routed()
+      if (!available() || session?.serverId !== "local") return
+      const target = (input || "").trim()
+      if (target && !/^@[1-9][0-9]*$/.test(target)) return error("Expected a local address such as @7.")
+      const { executable = "phux", socket } = ctx.options
+      if (typeof executable !== "string" || !executable.trim() ||
+          (socket !== undefined && (typeof socket !== "string" || !socket.trim()))) {
+        return error("Check the executable and socket options.")
+      }
+      const args = socket ? ["--socket", socket] : []
+      if (target) args.push("native", "attach", target)
+      else args.push("native", "create", "-s", "opencode", "-c", session.directory)
+      try {
+        const response = await server.RequestAsync("POST", `/api/experimental/session/${session.id}/terminal`, {
+          command: executable, args, env: {}, cwd: session.directory, title: target ? `Phux ${target}` : "Phux",
+        }, { server: "local", directory: session.directory })
+        const id = response.json?.data?.id
+        if (!response.ok || !id) return error("Check the workspace directory and Phux executable.")
+        // The host owns the PTY and its lifetime. Never create a second shell to show it.
+        if (available() && sessions.Routed()?.id === session.id) terminal.Select(session.id, id, true)
+      } catch {
+        error("Check the local OpenCode terminal service.")
+      }
     },
-  })
-  ctx.Disposing.Connect(() => {
-    for (const id of clients.keys()) close(id)
   })
 })
