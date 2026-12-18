@@ -114,7 +114,9 @@ fn narrow_desktop_choices_visual_review_frames() {
     let (_replica, mut rt, lanes) = with_catalog(true, offered);
     press(&mut rt, "prompt");
     type_text(&mut rt, "plan it");
-    rt.set_viewport((320.0, 640.0), crate::test_support::SCALE);
+    let wide = rt.viewport();
+    let narrow = (320.0, 640.0);
+    rt.set_viewport(narrow, crate::test_support::SCALE);
     settle(&mut rt);
     let mut edge = 0.0;
     for key in ["add", "agent", "model", "effort", "submit"] {
@@ -132,6 +134,13 @@ fn narrow_desktop_choices_visual_review_frames() {
     );
     press(&mut rt, "agent");
     press(&mut rt, "option-plan");
+    rt.set_viewport(wide, crate::test_support::SCALE);
+    settle(&mut rt);
+    assert!(rt.find("model-name").is_some(), "full desktop model chip");
+    assert!(texts(&rt).contains("Plan"));
+    rt.set_viewport(narrow, crate::test_support::SCALE);
+    settle(&mut rt);
+    assert_eq!(crate::ui::element(&rt, "model").label, model.label);
     assert_eq!(rt.state.composer_edit().text, "plan it");
     press(&mut rt, "submit");
     let sent = lanes.taken();
