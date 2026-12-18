@@ -206,7 +206,7 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
 }
 
 #[test]
-fn fleet_requires_all_options_and_only_report_uses_the_socket() {
+fn fleet_requires_all_options_and_only_report_uses_the_socket() -> Result<(), String> {
     parse("phux fleet").expect_err("fleet requires a subcommand");
     for (line, socketless) in [
         ("phux fleet keygen --key k", Some("fleet keygen")),
@@ -220,8 +220,8 @@ fn fleet_requires_all_options_and_only_report_uses_the_socket() {
             Some("fleet verify"),
         ),
     ] {
-        let cli = parse(line).expect("complete fleet command");
-        let command = cli.command.as_ref().expect("fleet verb");
+        let cli = parse(line)?;
+        let command = cli.command.as_ref().ok_or("fleet verb")?;
         assert_eq!(crate::commands::socketless_verb(command), socketless);
         parse(&format!("{line} --json")).expect_err("fleet always prints JSON");
         let words: Vec<_> = line.split_whitespace().collect();
@@ -231,6 +231,7 @@ fn fleet_requires_all_options_and_only_report_uses_the_socket() {
             crate::parse_cli(incomplete).expect_err(words[index]);
         }
     }
+    Ok(())
 }
 
 #[test]
