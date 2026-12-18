@@ -184,9 +184,13 @@ pub(in crate::ui) fn navigation_label(
         .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
 }
 
-/// What a live tab answers to: select, rename, its menu and a drag.
-fn handled(base: El, index: usize, grab: Grab) -> El {
-    base.on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
+/// What a live tab answers to: select, rename, its menu and a drag. A
+/// pointer resting on it brings its preview, which any of these sends
+/// away (`preview`).
+fn handled(base: El, index: usize, id: [u8; 16], grab: Grab) -> El {
+    base.on_hover_change(move |d: &mut Desk, over, tx| d.hover_tab(id, over, tx))
+        .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {
+        d.hold_tab_preview(id);
         let tab = d.shown_tab();
         d.click_tab(index, tx.press_point().is_some());
         d.land_tab_change(tab, tx);
@@ -199,11 +203,13 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
             d.rename_tab(index);
         })
         .on_secondary_press_local(move |d: &mut Desk, event, _| {
+            d.hold_tab_preview(id);
             d.open_tab_menu(index, event.window());
         })
         // Its moves and its drop animate: the tabs it passes step aside
         // on their spring while it follows the pointer exactly.
         .on_drag(move |d: &mut Desk, drag, tx| {
+            d.hold_tab_preview(id);
             d.drag_reorder(grab, drag);
             if drag.phase != rune::Phase::Down {
                 tx.animated();
@@ -325,12 +331,8 @@ fn tab(
     // its pointer reaches inside it are its actions.
     let count = desk.connection.tabs.list.len();
     let base = actions(base, index, count, tab);
-    let base = super::rows::inset_ring(handled(base, index, grab), t);
-    let n = u8::try_from(index).ok().filter(|i| *i < 9);
-    let base = match n {
-        Some(n) => tip(&desk.features.keys, base, label, Shortcut::Tab(n)),
-        None => base.help(label),
-    };
+    let base = super::rows::inset_ring(handled(base, index, tab.id, grab), t);
+    let base = preview::described(&desk.features.keys, base, &label, index);
     // In a compact tab the name takes the tile's room. Only a meaningful
     // activity mark still needs a glyph there.
     let lead = if roomy {
@@ -440,6 +442,7 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
         let slot = tab(desk, item, index, width, t, &all);
         line = line.child(motion::stance(slot, stance, true, ground, t));
     }
+    preview::mount(desk, &all, t);
     Some(
         row()
             .shrink()
@@ -459,10 +462,13 @@ pub(super) fn new_tab_button(desk: &Desk, t: &Tokens) -> El {
 
 mod finder;
 pub(crate) use finder::tab_hits;
+mod preview;
 mod rename;
 pub(super) use rename::rename_sheet;
 
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+mod preview_tests;
 #[cfg(test)]
 mod tests;

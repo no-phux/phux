@@ -85,7 +85,8 @@ session (or `--session NAME`). It never creates a session on its own.
   ⌘T opens a pane in a new tab, ⌘1–⌘9 switch, double-click renames, and a
   drag reorders tabs on the server. In a crowded strip, use the mouse wheel,
   hold a dragged tab at either edge to scroll, or click the chevron beside
-  **+** to find a tab in this session by name or number.
+  **+** to find a tab in this session by name or number. Rest the pointer
+  on a tab for a moment to preview it: its state, what runs in it and where.
   Prefer a plain terminal? Press ⌘K and choose **Classic tabs**. The sidebar
   folds and the first tab and **+** stay at the top. Clicking the active tab
   stays put in Classic tabs; otherwise it goes back. Choose Classic tabs again to

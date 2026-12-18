@@ -295,6 +295,8 @@ pub(crate) struct Tabs {
     pub(crate) roomy: f32,
     /// The rename dialog.
     pub(crate) rename_w: f32,
+    /// A tab's hover preview card.
+    pub(crate) preview_w: f32,
 }
 
 pub(crate) const TABS: Tabs = Tabs {
@@ -303,6 +305,7 @@ pub(crate) const TABS: Tabs = Tabs {
     active_least: SPACE.s4 * 8.0,
     roomy: SPACE.s4 * 8.0 + SPACE.s2,
     rename_w: SPACE.s10 * 9.0,
+    preview_w: SPACE.s16 * 4.0,
 };
 
 /// The status surfaces: placeholders, notices and banners.

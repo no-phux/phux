@@ -16,6 +16,8 @@ pub(super) struct Strip {
     rects: Vec<[f32; 4]>,
     /// When (app clock) the strip last came or went.
     moved: Option<f64>,
+    /// The hover preview under a tab (`strip/preview.rs`).
+    preview: preview::Preview,
 }
 
 #[derive(PartialEq, Debug)]
@@ -144,6 +146,8 @@ fn tab_in_strip([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) ->
         (lower - upper).max(0.0),
     ]
 }
+
+mod preview;
 
 #[cfg(test)]
 mod tests {

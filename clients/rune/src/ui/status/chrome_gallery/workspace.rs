@@ -108,3 +108,52 @@ fn crowded_tabs_visual_review_frames() {
         }
     }
 }
+
+/// A tab's hover preview over the populated window: an agent's tab working
+/// and needing you, and one whose agent is done.
+#[test]
+fn tab_preview_visual_review_frames() {
+    if crate::test_support::snap::dir("navigation").is_none() {
+        return;
+    }
+    let gpu = crate::test_support::gpu();
+    for (dark, theme) in [(true, "dark"), (false, "light")] {
+        let mut rt = window(dark);
+        rt.set_viewport((1100.0, 720.0), SCALE);
+        rt.set_titlebar_inset(
+            rune::Chrome {
+                traffic_lights: Some((14.0, 14.0)),
+                ..rune::Chrome::DEFAULT
+            }
+            .titlebar_inset(),
+        );
+        rt.set_system_reduced_motion(true);
+        rt.update(|d, _| {
+            // The strip rides the title bar while the sidebar is folded.
+            d.sidebar_open = false;
+            d.pending = None;
+            let tab = |id: u8, name: &str, resources: &[u32]| Tab {
+                id: [id; 16],
+                name: name.to_owned(),
+                resources: resources.iter().copied().map(ResourceId::local).collect(),
+                active: id == 1,
+                locked: false,
+            };
+            d.connection.tabs.list = vec![
+                tab(1, "build", &[1, 2]),
+                tab(2, "review", &[3]),
+                tab(3, "cargo test", &[4]),
+            ];
+        });
+        crate::test_support::drive::settle(&mut rt);
+        let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
+        let mut renderer = rune::render::Renderer::new(&gpu.device, format);
+        renderer.set_srgb_blend(true);
+        for (id, tag) in [(1, "needs-you"), (2, "done")] {
+            rt.update(move |d, _| d.show_tab_preview([id; 16]));
+            let name = format!("tab-preview-{theme}-{tag}-1100x720-2x");
+            sidebar_focus::capture(gpu, &mut renderer, &mut rt, (1100, 720), &name);
+            assert!(rt.find("tab-preview").is_some(), "{name}: the preview");
+        }
+    }
+}

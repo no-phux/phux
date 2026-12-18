@@ -386,6 +386,7 @@ impl Desk {
         self.follow_omarchy()
             | self.follow_theme_file()
             | self.pump_sidebar_peek()
+            | self.pump_tab_preview()
             | self.pump_pairing(tx)
             | self.pump_login_item()
             | self.settle_settings(tx)
