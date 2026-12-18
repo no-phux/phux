@@ -143,7 +143,13 @@ impl Desk {
         }
         if selected {
             self.close_shown(&client, &ids);
-            self.step_session(0);
+            // The phone shows one session: it lands on Sessions, where the
+            // rest are, rather than in whichever comes next.
+            if self.phone.is_some() {
+                self.park_phone_on_sessions();
+            } else {
+                self.step_session(0);
+            }
         }
         self.offer_undo(&format!("Closed session {}", quoted(&name)));
         true
