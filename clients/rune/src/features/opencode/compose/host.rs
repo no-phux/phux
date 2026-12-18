@@ -169,11 +169,14 @@ impl ComposerHost for Desk {
             return phone_actions(self, p);
         }
         let mut items = vec![attach_button::<Self>(p)];
-        let area = self
+        // A standalone timeline has no parent grid to measure.
+        let width = self
             .shown_resource()
-            .and_then(|id| self.pane_area(self.layout_owner(id)));
-        if area.is_some_and(|[width, _]| width < 440.0) {
-            items.push(super::super::view::compact_choices(self, p, 28.0));
+            .and_then(|id| self.pane_area(self.layout_owner(id)))
+            .map_or(self.window_w, |[width, _]| width);
+        if width < 440.0 {
+            let height = phux_design::tokens::SPACE.row_h;
+            items.push(super::super::view::compact_choices(self, p, height));
             items.extend(session_view::pickers::view::speed_trigger(self, p, false));
         } else {
             items.extend(session_view::pickers::view::triggers(self, p));
