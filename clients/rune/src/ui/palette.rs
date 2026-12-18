@@ -441,7 +441,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .cover()
         .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
         .modal(true, |d: &mut Desk| d.close_palette());
-    let scrim = super::motion::at_once(scrim);
+    let scrim = super::motion::family::menu(scrim);
     let verb = rows.picked.map(|i| return_verb(&hits[i].item.target, mode));
     let multiple = hits.len() > 1;
     let panel = col()
@@ -482,7 +482,8 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
 
 /// The palette is a glance, not a sheet: the window stays in sight under
 /// it, behind a third of the modal scrim (`layer.scrim`, which the
-/// blocking sheets keep), fading in on the fade curve as the panel pops.
+/// blocking sheets keep), whole with the panel as a menu is
+/// ([`super::motion::family::menu`]).
 fn glance_wash(t: &Tokens) -> El {
     let scrim = t.roles.layer.scrim.paint();
     el().key("palette-wash")

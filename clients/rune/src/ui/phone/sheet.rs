@@ -7,7 +7,6 @@
 //! actions stay in reach of the thumb while it is typed into.
 use rune::{El, Transition, col, el, row, text};
 
-use super::motion;
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::{Away, Bottom};
 use crate::ui::Cover;
@@ -133,7 +132,7 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         .pb(s.s3)
         .clip_corners([radius, radius, 0.0, 0.0])
         .continuous_corners()
-        .transition(motion::sheet(p))
+        .transition(crate::ui::motion::family::bottom_sheet(p))
         .child(grabber(0.0, p))
         .child(header(title(sheet.title.clone(), p), [close], p))
         .child(super::swipe_list(desk, body, away))
@@ -187,7 +186,7 @@ pub(in crate::ui) fn holder(
             .key(format!("{key}-dim"))
             .cover()
             .fill(p.roles.layer.scrim.paint())
-            .transition(crate::ui::motion::fade_on(p.motion.drawer, p))
+            .transition(crate::ui::motion::family::dim(p))
             .inert()
             .a11y_hidden();
         super::lifts_with_swipe(desk, scrim, away, p)
@@ -197,7 +196,7 @@ pub(in crate::ui) fn holder(
         .label(label.to_owned())
         // It arrives as nothing, leaving the entrance to the sheet; the
         // sheet goes as part of it, so it lowers as the sheet would.
-        .transition(motion::holding(motion::sheet(p)))
+        .transition(crate::ui::motion::family::sheet_holder(p))
         .modal(true, close)
 }
 

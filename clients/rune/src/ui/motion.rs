@@ -4,7 +4,9 @@
 //! Reduce Motion, and [`gate`] lands the rest (Rune's own default springs)
 //! at once too. Views build no `Transition` or spring of their own: the
 //! code-policy test `tests/policy/motion.rs` fails on one, so a new motion
-//! site comes through here (or `phone::motion`, the phone's pages).
+//! site comes through here (or `phone::motion`, the phone's pages). Each
+//! family of floating surface enters and leaves one way, named in
+//! [`family`].
 
 use phux_design::State;
 use rune::{Edge, Effect, El, SpringPair, Transition, Vec2};
@@ -13,6 +15,7 @@ use super::tokens::Tokens;
 
 mod drag;
 mod fade;
+pub(crate) mod family;
 pub(crate) use drag::{carried, stance};
 pub(crate) use fade::{Fade, dimmed, faded, risen};
 
@@ -62,16 +65,10 @@ pub(crate) const fn solid_soon(mut transition: Transition) -> Transition {
 
 /// What holds a modal: its scrim, or the holder of its scrim and card. It
 /// fades on the pop spring, solid as soon as the panel it carries
-/// ([`solid_soon`]), so the two arrive and leave as one.
+/// ([`solid_soon`]), so the two arrive and leave as one. Views take it as
+/// [`family::dialog_scrim`].
 pub(crate) fn modal(t: &Tokens) -> Transition {
     gate(t, solid_soon(Transition::opacity().springs(t.motion.pop)))
-}
-
-/// What a key summons and sends away whole: the palette shows complete in
-/// the frame its key lands and is gone in the frame Escape does, nothing
-/// in it fading or growing in, as the menus it stands for open.
-pub(crate) fn at_once(e: El) -> El {
-    e.instant_entrances().transition(Transition::none())
 }
 
 /// What a person's typing replaces: it lands at once with each key, as a

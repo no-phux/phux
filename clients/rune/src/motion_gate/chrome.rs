@@ -21,9 +21,9 @@ pub(super) fn allow() -> Vec<AllowRow> {
     // through its words. Settings' entry and its scrim
     // (`motion::solid_soon`) keep that to two frames (17 ms at 120 Hz)
     // each way: its 3 pairs of lines in and 6 out. The palette has no fade
-    // to read through (`motion::at_once`).
+    // to read through (`motion::family::menu`).
     const AT_ONCE: &str = "the palette shows whole in the frame its key lands and \
-                           goes whole in the frame it is sent away (`motion::at_once`), \
+                           goes whole in the frame it is sent away (`motion::family::menu`), \
                            as a menu does: a palette and the sheets it opens are used \
                            at a key's pace, not watched";
     const PALETTE: &str = "palette/|popup/|rename/|machines/|help/";

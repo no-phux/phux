@@ -138,8 +138,8 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let t = p;
     let card = question_card(desk, t)?;
-    // The card pops in as every other modal does, over a scrim: siblings
-    // in a holder that fades as a modal's scrim does (`motion::modal`),
+    // The card pops in as every dialog does, over a scrim: siblings in a
+    // holder that fades as a dialog's scrim does (`family::dialog_scrim`),
     // the scrim riding it and the card scaling up inside it.
     let sheet = row()
         .key("confirm-sheet")
@@ -153,11 +153,12 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
             card.key("confirm-bar")
                 .w_full()
                 .max_w(SheetWidth::Compact.max())
-                .transition(t.enter()),
+                .transition(crate::ui::motion::family::dialog(t)),
         );
     let scrim = t
         .frosted_scrim(el().key("confirm-scrim").cover())
-        .transition(crate::ui::motion::fade(t))
+        // It rides the holder's fade, in and out.
+        .transition(rune::Transition::none())
         // The scrim takes the press and the wheel: nothing under a
         // question is touched until it is answered.
         .on_drag(keep_from_pane)
@@ -165,7 +166,7 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     Some(
         el().key("confirm")
             .cover()
-            .transition(crate::ui::motion::modal(t))
+            .transition(crate::ui::motion::family::dialog_scrim(t))
             .child(scrim)
             .child(sheet),
     )
@@ -286,7 +287,7 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .gap(s.s2)
         .items_center()
         .continuous_corners()
-        .transition(crate::ui::motion::fade(t))
+        .transition(crate::ui::motion::family::bar(t))
         .child(message)
         .child(cancel)
         .child(ok);

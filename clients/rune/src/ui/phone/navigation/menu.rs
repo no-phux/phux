@@ -78,11 +78,13 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     let surface = Surface::menu(p, true)
         .dress(surface, p)
         .pin(Some(left), place.0, None, place.1);
+    // A menu: whole in the frame it opens and gone in the one it closes.
+    let scrim = el()
+        .key("phone-menu-scrim")
+        .cover()
+        .fill(p.roles.layer.scrim.paint());
     Some(
-        el().key("phone-menu-scrim")
-            .cover()
-            .fill(p.roles.layer.scrim.paint())
-            .transition(crate::ui::motion::fade(p))
+        crate::ui::motion::family::menu(scrim)
             .modal(true, Desk::close_phone_menu)
             .on_press(Desk::close_phone_menu)
             .label("Menu")

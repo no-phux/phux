@@ -8,7 +8,7 @@ use crate::ui::tokens::Voice;
 use crate::ui::{CloseAt, close_button};
 use rune::{El, col, el, row, text};
 
-use super::overlay::{EXTENTS, pop};
+use super::overlay::EXTENTS;
 use super::tokens::Paint;
 use super::{Tokens, delay, panes, status, terminal_padding};
 use crate::desk::Desk;
@@ -82,7 +82,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .w_frac(share)
         .grow(share)
         .min_h(0.0)
-        .transition(pop(t))
+        .transition(super::motion::family::dialog(t))
         .child(header)
         .child(
             el().grow(1.0)

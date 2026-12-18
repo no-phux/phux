@@ -9,7 +9,7 @@ use crate::ui::controls::{Edging, Surface};
 use crate::ui::{CloseAt, close_button};
 use phux_design::State;
 use phux_protocol::ids::ResourceId;
-use rune::{El, TextStyle, Transition, col, el, row, text, text_input};
+use rune::{El, TextStyle, col, el, row, text, text_input};
 use rune_kit::{IconButton, IconButtonVariant};
 
 use super::tokens::{Paint, Tokens, Voice};
@@ -25,11 +25,6 @@ mod stack;
 pub(super) use stack::notices;
 
 pub(super) use super::tokens::GlassSurface as Glass;
-
-/// Exits fade; entries scale up from `enter_scale` on the pop spring.
-pub(super) fn pop(t: &Tokens) -> Transition {
-    t.enter()
-}
 
 /// The held-⌘ link's underline, in grid points: a hairline of the accent's
 /// text ink.
@@ -241,7 +236,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
             d.find_key(event, tx)
         })
         .px(s.s1)
-        .transition(pop(t));
+        .transition(super::motion::family::bar(t));
     Some(Surface::bar(t, false).dress(bar, t))
 }
 

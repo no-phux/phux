@@ -91,7 +91,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let card = Surface::bar(t, false)
         .dress(card, t)
         .inert()
-        .transition(super::motion::fade(t));
+        .transition(super::motion::family::bar(t));
     Some(card.pin(None, None, Some(s.s3), Some(s.s3)))
 }
 

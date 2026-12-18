@@ -46,7 +46,7 @@ pub(crate) fn scrim(
     let base = base
         .cover()
         .fill(t.roles.layer.scrim.paint())
-        .transition(super::motion::modal(t))
+        .transition(super::motion::family::dialog_scrim(t))
         .label(label.to_owned());
     modal(base, close)
 }
@@ -77,7 +77,7 @@ pub(crate) fn held(
     let room = base
         .cover()
         .fill(t.roles.layer.scrim.paint())
-        .transition(super::motion::fade(t))
+        .transition(super::motion::family::dialog_scrim(t))
         .children(content);
     modal(super::phone::scrim_frame(key, room, label, t), close)
 }

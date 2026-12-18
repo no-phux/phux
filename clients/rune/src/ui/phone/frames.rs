@@ -86,8 +86,9 @@ fn picker_frame(desk: &Desk) -> Option<El> {
         .size(w, h)
         .transition(rune::Transition::none())
         .child(panel);
+    // A menu: whole in the frame it opens and gone in the one it closes.
     Some(
-        frame("phone-picker-modal", el().child(room))
+        crate::ui::motion::family::menu(frame("phone-picker-modal", el().child(room)))
             .modal(true, Desk::close_phone_picker)
             .on_key(|d: &mut Desk, event, _| d.phone_picker_key(event))
             .on_paste(|_: &mut Desk, _, _| {}),
@@ -99,7 +100,7 @@ fn picker_frame(desk: &Desk) -> Option<El> {
 pub(in crate::ui) fn scrim_frame(key: &str, room: El, label: &str, t: &Tokens) -> El {
     frame(key, el().child(room))
         .label(label.to_owned())
-        .transition(motion::holding(crate::ui::motion::fade(t)))
+        .transition(motion::holding(crate::ui::motion::family::dialog_scrim(t)))
 }
 
 /// Settings' frame: the page goes a level in over the stage and up over the

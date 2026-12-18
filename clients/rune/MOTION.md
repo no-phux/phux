@@ -89,10 +89,18 @@ switch. Under Off or Reduce Motion the window's root also lands every
 change in its frame (`ui::view`), what rides Rune's own default springs
 included.
 
-What a key summons or switches to shows whole: the palette
-(`motion::at_once`) and another tab (`Desk::land_tab_change`) land in the
-frame their key does. A split, a close and zoom keep a short move on the
-press springs (`motion::stage`), about a tenth of a second.
+What a key summons or switches to shows whole: the palette and every
+other menu (`motion::family::menu`) and another tab
+(`Desk::land_tab_change`) land in the frame their key does. A split, a
+close and zoom keep a short move on the press springs (`motion::stage`),
+about a tenth of a second.
+
+Each family of floating surface enters and leaves one way
+(`ui/motion/family.rs`), matching its `Surface` preset: a menu at once; a
+dialog scaling up on the pop springs over a scrim fading on the same; a
+bar fading where it stands as a dialog's scrim does; a drawer sliding in from the trailing edge
+over a dim on the drawer springs; a phone bottom sheet or page rising whole
+on the drawer springs over a dim on the same.
 
 `MOTION_GATE_STYLE=snappy just rune-motion` runs every cell on
 Snappy's springs: nothing may overshoot, cut a fade short or never settle.

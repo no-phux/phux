@@ -53,7 +53,7 @@ pub(super) fn sheet(desk: &Desk, drawer: El, top: f32, t: &Tokens) -> El {
         .then(|| crate::ui::phone::sheet::grabber(top, t));
     let drawer = drawer
         .pt(top)
-        .transition(crate::ui::phone::motion::sheet(t))
+        .transition(crate::ui::motion::family::page(t))
         .children(grabber);
     // A phone's sheet is its own edge.
     let drawer = Surface::page(t).dress(drawer, t);
@@ -88,7 +88,7 @@ fn home_foot(desk: &Desk, t: &Tokens) -> Option<El> {
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .h(t.space.s5)
         .fill(t.roles.layer.ground.paint())
-        .transition(crate::ui::phone::motion::sheet(t))
+        .transition(crate::ui::motion::family::page(t))
         .inert()
         .a11y_hidden();
     Some(crate::ui::phone::swipeable(desk, foot, Away::Inbox, t))

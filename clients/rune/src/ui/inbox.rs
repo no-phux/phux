@@ -7,7 +7,7 @@ use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
-use rune::{Edge, El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
 use super::overlay::{EXTENTS, notice_words, shortcut_text};
@@ -515,14 +515,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         return phone::sheet(desk, drawer, top, t);
     }
     // A desktop's slides in from its edge, rimmed.
-    let drawer = Surface::drawer(t).dress(
-        drawer.transition(super::motion::slide_fade(
-            Edge::Trailing,
-            t.motion.drawer,
-            t,
-        )),
-        t,
-    );
+    let drawer = Surface::drawer(t).dress(drawer.transition(super::motion::family::drawer(t)), t);
     // A desktop's drawer is the modal itself, pinned to the trailing edge,
     // with the dim behind it a sibling (`dim`): each comes and goes on its
     // own, the drawer sliding in and back out while the dim fades.
@@ -538,7 +531,7 @@ pub(super) fn dim(t: &Tokens) -> El {
     el().key("inbox-scrim")
         .cover()
         .fill(t.roles.layer.scrim.paint())
-        .transition(super::motion::fade(t))
+        .transition(super::motion::family::dim(t))
         .clip_rounded(0.0)
         .a11y_hidden()
 }

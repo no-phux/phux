@@ -48,7 +48,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
                         name scales or crossfades into another";
     const AT_ONCE: &str = "the palette shows whole in the frame its key lands and \
                            goes whole in the frame its pick does \
-                           (`motion::at_once`, `chrome::allow`)";
+                           (`motion::family::menu`, `chrome::allow`)";
     vec![
         AllowRow::new(
             "pop-in",

@@ -186,7 +186,7 @@ impl Sheet {
             .min_h(0.0)
             .radius(t.radius.lg)
             .clip_rounded(t.radius.lg)
-            .transition(t.enter())
+            .transition(crate::ui::motion::family::dialog(t))
             .child(header)
             .child(Rule::Muted.line(t).key(format!("{}-header-rule", self.key)))
             .child(body)

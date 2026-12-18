@@ -20,7 +20,7 @@ pub(super) fn view(rows: &Rows<'_>, results: El, top: f32) -> El {
         // Room over the search bar for the grabber every sheet wears.
         .pt(top + t.space.s2)
         .fill(t.roles.layer.ground.paint())
-        .transition(phone::motion::sheet(t))
+        .transition(crate::ui::motion::family::page(t))
         .child(phone::sheet::grabber(top, t))
         .child(phone_header(rows))
         .child(phone::swipe_list(desk, results, Away::Palette));
