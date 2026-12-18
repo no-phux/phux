@@ -1,7 +1,7 @@
 //! Appearance's Ground rows: what the window's chrome sits on, and the
 //! picture the Image ground draws.
 
-use super::{Category, Choice, Desk, El, Row, Spec, Tokens, desktop_only, never};
+use super::{Category, Choice, Desk, El, Row, Spec, Tokens, desktop_only};
 use crate::desk::Ground;
 
 pub(super) const GROUND: Spec = Spec {
@@ -13,7 +13,7 @@ pub(super) const GROUND: Spec = Spec {
     },
     aliases: "background wallpaper backdrop gradient image picture flat solid texture",
     shown: desktop_only,
-    managed: never,
+    managed: |d| d.file.ground.is_some(),
     row: Row::Choice(Choice {
         key: "settings-ground",
         value: Desk::ground_label,
@@ -33,7 +33,7 @@ pub(super) const GROUND_PICTURE: Spec = Spec {
     detail: |_| "The picture the Image ground draws, scaled to cover the window.",
     aliases: "background wallpaper backdrop image picture photo choose file",
     shown: |d| desktop_only(d) && d.settings.ground == Ground::Image,
-    managed: never,
+    managed: |d| d.file.ground_image.is_some(),
     row: Row::Own {
         value: picture_name,
         view: picture_row,

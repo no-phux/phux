@@ -652,6 +652,26 @@
         }
       ]
     },
+    "GroundStyle": {
+      "description": "`[rune] ground`: what the window's chrome sits on.",
+      "oneOf": [
+        {
+          "const": "flat",
+          "description": "The theme's ground colour, edge to edge.",
+          "type": "string"
+        },
+        {
+          "const": "gradient",
+          "description": "The theme's ground leaning toward its accent across the window.",
+          "type": "string"
+        },
+        {
+          "const": "image",
+          "description": "A picture under a veil of the theme's ground.",
+          "type": "string"
+        }
+      ]
+    },
     "HookEntry": {
       "additionalProperties": false,
       "description": "One `[[hooks.<event>]]` entry (`docs/hooks.md`).",
@@ -1886,6 +1906,26 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "ground": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GroundStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the sidebar and title bar sit on: `\"flat\"` (the theme's colour,\nthe default), `\"gradient\"` or `\"image\"` (the picture `ground-image`\nnames)."
+        },
+        "ground-image": {
+          "default": null,
+          "description": "The picture the `\"image\"` ground draws, scaled to cover the window:\na path to a PNG, JPEG, WebP or GIF; `~/` is your home folder.",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -3379,6 +3419,8 @@
         "font-size": null,
         "font-weight": null,
         "glass": null,
+        "ground": null,
+        "ground-image": null,
         "interface-size": null,
         "key-defaults": null,
         "line-height": null,

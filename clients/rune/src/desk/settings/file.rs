@@ -5,7 +5,7 @@ use phux_config_core::rune::MotionStyle;
 use phux_config_core::{ClientConfig, RuneCfg};
 use rune::Tx;
 
-use crate::desk::{Desk, NoticeKind};
+use crate::desk::{Desk, Ground, NoticeKind};
 
 /// `config.toml` as a client reads it, and what was wrong with the file if
 /// it did not load; its `[[sessions]]` colours and `[[icons]]` are learned on
@@ -81,6 +81,9 @@ impl Desk {
         settings.terminal.table(&mut table);
         settings.mac.table(&mut table);
         settings.chrome.table(&mut table);
+        table.ground = (settings.ground != Ground::Flat).then(|| settings.ground.into());
+        table.ground_image =
+            (!settings.ground_image.is_empty()).then(|| settings.ground_image.clone());
         table
     }
 }

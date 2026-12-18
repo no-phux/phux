@@ -52,6 +52,13 @@ pub struct RuneCfg {
     /// toggle zoom, and swipe sideways from the sidebar's edge to show or
     /// hide it. On when unset.
     pub trackpad_gestures: Option<bool>,
+    /// What the sidebar and title bar sit on: `"flat"` (the theme's colour,
+    /// the default), `"gradient"` or `"image"` (the picture `ground-image`
+    /// names).
+    pub ground: Option<GroundStyle>,
+    /// The picture the `"image"` ground draws, scaled to cover the window:
+    /// a path to a PNG, JPEG, WebP or GIF; `~/` is your home folder.
+    pub ground_image: Option<String>,
     /// The corner of the panes where toasts, an agent's question and update
     /// notices stack: `"bottom-left"` (the default), `"bottom-right"`,
     /// `"top-left"` or `"top-right"`.
@@ -287,6 +294,21 @@ pub enum TitleBar {
     Hover,
     /// Never; a thin strip along the top still moves the window.
     Hidden,
+}
+
+/// `[rune] ground`: what the window's chrome sits on.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum GroundStyle {
+    /// The theme's ground colour, edge to edge.
+    #[default]
+    Flat,
+    /// The theme's ground leaning toward its accent across the window.
+    Gradient,
+    /// A picture under a veil of the theme's ground.
+    Image,
 }
 
 /// `[rune] notifications-corner`: where the notification stack sits.

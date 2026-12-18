@@ -240,8 +240,9 @@ impl Settings {
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
             chrome: self.chrome.over(file),
-            ground: self.ground,
-            ground_image: self.ground_image,
+            ground: file.ground.map_or(self.ground, Ground::from),
+            ground_image: (file.ground_image.as_deref())
+                .map_or(self.ground_image, ground::picture_path),
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),

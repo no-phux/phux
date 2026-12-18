@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use phux_config_core::rune::GroundStyle;
 use rune::Tx;
 
 use crate::desk::{Desk, NoticeKind};
@@ -51,6 +52,36 @@ impl Ground {
     }
 }
 
+impl From<GroundStyle> for Ground {
+    fn from(style: GroundStyle) -> Self {
+        match style {
+            GroundStyle::Flat => Self::Flat,
+            GroundStyle::Gradient => Self::Gradient,
+            GroundStyle::Image => Self::Image,
+        }
+    }
+}
+
+impl From<Ground> for GroundStyle {
+    fn from(ground: Ground) -> Self {
+        match ground {
+            Ground::Flat => Self::Flat,
+            Ground::Gradient => Self::Gradient,
+            Ground::Image => Self::Image,
+        }
+    }
+}
+
+/// `config.toml`'s picture path as the window opens it: `~/` is home.
+pub(super) fn picture_path(written: &str) -> String {
+    let home = written
+        .strip_prefix("~/")
+        .and_then(|rest| Some(std::env::home_dir()?.join(rest)));
+    home.as_deref()
+        .and_then(Path::to_str)
+        .map_or_else(|| written.to_owned(), str::to_owned)
+}
+
 /// The Image ground's picture: a handle that paints nothing until its
 /// worker has decoded it.
 #[derive(Default)]
@@ -72,6 +103,9 @@ const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 impl Desk {
     /// Pick the ground. Image draws flat until a picture is chosen.
     pub fn set_ground(&mut self, ground: Ground) {
+        if self.file_managed(self.file.ground.is_some()) {
+            return;
+        }
         self.settings.ground = ground;
         let _ = self.prefs.set("ground", &ground.id());
         self.load_ground_art();
@@ -80,6 +114,9 @@ impl Desk {
     /// Ask for the picture the Image ground draws, and make it the ground.
     /// The dialog opens where the last picture came from.
     pub fn choose_ground_image(&mut self, tx: &mut Tx) {
+        if self.file_managed(self.file.ground_image.is_some()) {
+            return;
+        }
         let last = Path::new(&self.settings.ground_image).parent();
         let options = rune::FileDialogOptions {
             title: "Choose a background picture".to_owned(),
@@ -177,5 +214,25 @@ mod tests {
             desk.settings_ui.ground_art.0.is_none(),
             "a picture not shown is let go"
         );
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use phux_config_core::rune::RuneCfg;
+
+    #[test]
+    fn the_file_names_the_ground_and_its_picture() {
+        let file = RuneCfg {
+            ground: Some(GroundStyle::Gradient),
+            ground_image: Some("/pictures/dusk.png".into()),
+            ..RuneCfg::default()
+        };
+        let settings = crate::desk::settings::Settings::load(&rune::prefs::Prefs::memory());
+        let settings = settings.over(&file);
+        assert_eq!(settings.ground, Ground::Gradient);
+        assert_eq!(settings.ground_image, "/pictures/dusk.png");
+        assert!(!picture_path("~/dusk.png").starts_with('~'));
     }
 }
