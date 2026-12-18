@@ -21,8 +21,22 @@ pub(crate) struct Note {
     reason = "news.json is compiled in, and the tests parse it"
 )]
 pub(crate) static NOTES: LazyLock<Vec<Note>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../news.json")).expect("news.json is a list of notes")
+    let notes: Vec<Note> = serde_json::from_str(include_str!("../../news.json"))
+        .expect("news.json is a list of notes");
+    let mac = cfg!(target_os = "macos");
+    notes.into_iter().filter(|n| shown_on(n, mac)).collect()
 });
+
+/// Whether a note is for this desktop: one whose title names the Mac
+/// (`Mac`, `macOS`) is the Mac's alone.
+// ponytail: reads the title the release train copies from the commit; add a
+// platform field to news.json if a Mac-only change ever goes unnamed.
+fn shown_on(note: &Note, mac: bool) -> bool {
+    mac || !note
+        .title
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word == "Mac" || word == "macOS")
+}
 
 const SEEN: &str = "news_seen";
 
@@ -77,17 +91,47 @@ mod tests {
     fn opening_the_panel_puts_the_bell_out_for_good() {
         let mut desk = crate::test_support::settings_window();
         desk.settings_open = false;
-        assert!(News::load(&desk.prefs).unread);
         desk.news.unread = true;
         desk.toggle_news();
         assert!(desk.news.open && !desk.news.unread);
-        assert!(!News::load(&desk.prefs).unread);
+        assert_eq!(desk.prefs.get::<String>(SEEN), Some(latest()));
         desk.close_news();
         assert!(!desk.news.open);
+        let mut prefs = rune::prefs::Prefs::memory();
+        prefs.set(SEEN, "an older note").unwrap();
+        assert!(News::load(&prefs).unread);
+        prefs.set(SEEN, &latest()).unwrap();
+        assert!(!News::load(&prefs).unread);
     }
 
     #[test]
     fn notes_run_newest_first() {
         assert!(NOTES.windows(2).all(|w| w[0].date >= w[1].date));
+    }
+
+    #[test]
+    fn notes_about_the_mac_stay_on_the_mac() -> Result<(), String> {
+        let note = |title: &str| Note {
+            date: "2026-12-12".to_owned(),
+            title: title.to_owned(),
+            body: String::new(),
+        };
+        for title in [
+            "A Mac session switch finishes before your script continues",
+            "Follow macOS text size and go narrower",
+        ] {
+            if shown_on(&note(title), false) || !shown_on(&note(title), true) {
+                return Err(format!("{title} is the Mac's alone"));
+            }
+        }
+        for title in [
+            "Undo closing panes, tabs and sessions",
+            "Machines keep their colour",
+        ] {
+            if !shown_on(&note(title), false) {
+                return Err(format!("{title} is for every desktop"));
+            }
+        }
+        Ok(())
     }
 }
