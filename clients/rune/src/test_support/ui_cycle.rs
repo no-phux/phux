@@ -68,7 +68,14 @@ pub(crate) fn creation_rows(frame: Vec<ElementInfo>, query: &str) {
 
 #[test]
 fn settings() {
+    use super::drive::TICK;
     use rune::accesskit::Action::Click;
+
+    // Keep both layout passes for scroll reveals, without rasterizing the settings pages.
+    let settle = |rt: &mut Runtime<Desk>| {
+        let _ = rt.frame_snapshot(TICK);
+        let _ = rt.frame_snapshot(TICK);
+    };
     let destinations = |rt: &Runtime<Desk>| {
         let all = Category::ALL.map(Category::key);
         let mut actual = keys(rt.elements(), "settings-");
@@ -82,7 +89,7 @@ fn settings() {
             d.toggle_galaxy();
             d.toggle_settings();
         });
-        settle_ticks(&mut rt);
+        settle(&mut rt);
         let categories = Category::ALL
             .into_iter()
             .filter(|c| !phone || *c != Category::Keyboard);
@@ -95,17 +102,17 @@ fn settings() {
                 "{category:?}"
             );
             // Category changes can combine both ticks. Back needs the second scroll pass.
-            rt.frame(2.0 * super::drive::TICK);
+            let _ = rt.frame_snapshot(2.0 * TICK);
             let content = keys(rt.elements(), "settings-content-");
             assert_eq!(content, [category.scroller()]);
             if phone {
                 assert!(rt.accessibility_action("settings-back", Click, None));
-                settle_ticks(&mut rt);
+                settle(&mut rt);
                 assert_eq!(destinations(&rt), rows, "after {category:?}");
             }
         }
         assert!(rt.accessibility_action("settings-close", Click, None));
-        settle_ticks(&mut rt);
+        settle(&mut rt);
         assert!(!rt.state.settings_open);
         assert!(rt.find("galaxy-sky").is_some());
         assert_eq!(rt.state.surfaces().collect::<Vec<_>>(), [Surface::Galaxy]);

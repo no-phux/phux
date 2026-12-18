@@ -27,6 +27,14 @@ ui-test: worktree-claim
     cases=(
         test_support::ui_cycle::settings
         test_support::ui_cycle::phone_pages
+        desk::phone::lessons::tests::the_finger_walks_the_path_then_stops
+        desk::phone::pad::tests::a_fast_drag_sends_more_for_the_same_travel
+        desk::phone::pad::tests::a_finger_resting_out_repeats_until_it_comes_back_or_lifts
+        desk::phone::pad::tests::a_slow_drag_sends_an_arrow_a_step
+        desk::phone::pad::tests::a_stalled_tick_sends_a_burst_at_most
+        desk::phone::runtime::ergonomics::ergonomics_pins_arrows_while_special_keys_scroll_and_honors_preferences
+        desk::phone::runtime::navigation::render::accessory::behavior::revealed_native_pad_owns_the_drag_without_scrolling_and_releases_on_cancel
+        desk::phone::runtime::ergonomics::tapping_the_pad_teaches_without_typing_and_a_round_trip_drag_stops_the_lesson
         desk::phone::runtime::navigation::dismiss::bottom::an_edited_rename_stays_under_a_downward_swipe
         desk::layout::zoom_tests::native::phone_session_return_ignores_a_reparented_conversation
         desk::layout::zoom_tests::native::desktop_session_return_ignores_a_reparented_conversation
@@ -97,14 +105,14 @@ ui-test: worktree-claim
         features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
         features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
-    expected=71
+    expected=79
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=74
+        expected=82
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

@@ -204,3 +204,44 @@ fn accessory_lessons_stop_after_the_first_launches() {
     settle_ticks(&mut rt);
     assert_eq!(lesson_frames(&mut rt, 300), (0.0, false));
 }
+
+#[test]
+fn tapping_the_pad_teaches_without_typing_and_a_round_trip_drag_stops_the_lesson() {
+    use phux_protocol::input::key::PhysicalKey::{ArrowLeft, ArrowRight};
+    use rune::TouchPhase::{Ended, Moved, Started};
+
+    let (client, mut rt) = fixture();
+    settle_ticks(&mut rt);
+    crate::test_support::assert_no_typing(&client);
+    tap(&mut rt, "phone-pad", 1.0);
+    crate::test_support::assert_no_input(&client);
+    let frame = rt.elements();
+    for key in ["phone-pad-finger", "phone-pad-caption"] {
+        let item = crate::test_support::ui_cycle::in_frame(&frame, key);
+        assert!(item.inert && !item.exiting, "{key}");
+    }
+
+    // One slow step each way. Lifting back at the origin must not count as a tap.
+    let (x, y) = rt.find("phone-pad").unwrap();
+    for (phase, dx, at) in [
+        (Started, 0.0, 2.0),
+        (Moved, 16.0, 2.2),
+        (Moved, 0.0, 2.4),
+        (Ended, 0.0, 2.6),
+    ] {
+        rt.touch(2, phase, x + dx, y, at);
+        rt.frame(0.2);
+    }
+    let keys: Vec<_> = crate::test_support::sent(&client)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::InputKey { event, .. } => Some(event.key),
+            FrameKind::ResizeTerminal { .. } => None,
+            other => panic!("unexpected pad effect: {other:?}"),
+        })
+        .collect();
+    assert_eq!(keys, [ArrowRight, ArrowLeft]);
+    assert!(!rt.touching());
+    assert!(!rt.state.phone.as_ref().unwrap().lessons.playing());
+    assert!(crate::test_support::ui_cycle::keys(rt.elements(), "phone-pad-").is_empty());
+}
