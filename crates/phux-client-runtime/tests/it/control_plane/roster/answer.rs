@@ -75,6 +75,69 @@ fn an_offline_answer_is_refused_instead_of_replayed_on_reconnect() -> Result<(),
 }
 
 #[test]
+fn a_title_question_needs_fresh_evidence_after_a_gap_or_reconnect() -> Result<(), &'static str> {
+    let hello = || hello_ok_with(&[ServerFeature::AcknowledgedInput]);
+    for reconnect in [false, true] {
+        let mut plane = opened(ControlOptions::default(), hello());
+        let _ = answer_queued_state(&mut plane, with_second_pane());
+        title_changed(&mut plane, "phux-ask[q1]:Proceed?");
+        event(
+            &mut plane,
+            Some(ResourceId::local(8)),
+            AgentEvent::TitleChanged {
+                title: "opencode".into(),
+            },
+        );
+        if reconnect {
+            plane.connection_lost(None);
+            reopen(&mut plane, hello());
+        } else {
+            journal_gap(&mut plane);
+        }
+        let read = state_id(&outbound(&mut plane));
+        refuse_old_title(&mut plane)?;
+        answer_state(&mut plane, read, with_second_pane());
+        refuse_old_title(&mut plane)?;
+        let fresh = "phux-ask[q1]:Deploy?";
+        title_changed(&mut plane, fresh);
+        let topology = plane.topology().ok_or("missing topology")?;
+        assert_eq!(topology.panes[0].title.as_deref(), Some(fresh));
+        plane.apply_answer(&terminal(), "q1", "No");
+        typed(&outbound(&mut plane)).ok_or("fresh live title was ignored")?;
+    }
+    Ok(())
+}
+
+fn refuse_old_title(plane: &mut ControlPlane) -> Result<(), &'static str> {
+    let refused = plane.apply_answer(&terminal(), "q1", "Yes");
+    let frames = outbound(plane);
+    assert_eq!(typed(&frames), None);
+    assert!(withdrawn(&frames).is_empty());
+    assert!(plane.take_events().iter().any(|event| matches!(event,
+        Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Refused, .. }
+            if *delivery_id == refused)));
+    let topology = plane.topology().ok_or("missing topology")?;
+    assert_eq!(topology.panes[0].title, None);
+    assert_eq!(topology.resources[0].title, None);
+    assert_eq!(topology.panes[1].title.as_deref(), Some("opencode"));
+    assert_eq!(topology.resources[1].title.as_deref(), Some("opencode"));
+    Ok(())
+}
+
+#[test]
+fn the_new_attach_keeps_its_own_question_title() -> Result<(), &'static str> {
+    let (mut plane, attach_id) = negotiated();
+    let mut current = snapshot();
+    let title = "phux-ask[q2]:Continue?";
+    current.resources[0].program_title = Some(title.into());
+    plane.attached(attach_id, current);
+    let topology = plane.topology().ok_or("missing topology")?;
+    assert_eq!(topology.panes[0].title.as_deref(), Some(title));
+    assert_eq!(topology.resources[0].title.as_deref(), Some(title));
+    Ok(())
+}
+
+#[test]
 fn an_answer_never_waits_behind_input_to_the_same_pane() -> Result<(), &'static str> {
     let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
     let prior = plane.apply_line(&terminal(), "earlier");
