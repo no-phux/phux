@@ -140,20 +140,22 @@ impl Desk {
     }
 
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
-        let loaded = receive(&mut self.plugins.actions.loading);
-        let changed = loaded.is_some();
-        if let Some(result) = loaded {
-            self.install_action_catalog(result);
-        }
+        // The catalog is read again every second: only a different one is news,
+        // or an idle window lays out and paints once a second for nothing.
+        let changed = receive(&mut self.plugins.actions.loading)
+            .is_some_and(|result| self.install_action_catalog(result));
         self.pump_plugin_legacy() | changed
     }
 
-    fn install_action_catalog(&mut self, result: Catalog) {
+    /// Install `result` if it differs from the catalog in use. True when
+    /// anything a person can see changed.
+    fn install_action_catalog(&mut self, result: Catalog) -> bool {
         let picked = (self.palette_open && self.palette_picked != 0)
             .then(|| self.palette_target(None))
             .flatten();
-        let Some(loaded) = self.admit_plugin_catalog(result) else {
-            return;
+        let loaded = match self.admit_plugin_catalog(result) {
+            Ok(loaded) => loaded,
+            Err(changed) => return changed,
         };
         self.retire_plugin_dialogue("Plugin catalog replaced.");
         self.retire_plugin_legacy();
@@ -176,9 +178,12 @@ impl Desk {
                 .position(|hit| same_target(&hit.item.target, &picked))
                 .unwrap_or_default();
         }
+        true
     }
 
-    fn admit_plugin_catalog(&mut self, result: Catalog) -> Option<contributions::Loaded> {
+    /// The catalog to install, or whether turning it away changed anything
+    /// (false only for the same catalog again, with no rejection to clear).
+    fn admit_plugin_catalog(&mut self, result: Catalog) -> Result<contributions::Loaded, bool> {
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(why) => {
@@ -186,7 +191,7 @@ impl Desk {
                 self.plugins.actions.rejected_reason = Some(why.chars().take(512).collect());
                 self.plugins.actions.note(why.clone());
                 self.say(NoticeKind::Error, why);
-                return None;
+                return Err(true);
             }
         };
         let unchanged = self.plugins.actions.snapshot.as_ref().is_some_and(|old| {
@@ -195,9 +200,9 @@ impl Desk {
                 && old.manifests == loaded.snapshot.manifests
         });
         if unchanged && self.features.keys == loaded.keys {
-            self.plugins.actions.rejected = None;
-            self.plugins.actions.rejected_reason = None;
-            return None;
+            let cleared = self.plugins.actions.rejected.take().is_some()
+                | self.plugins.actions.rejected_reason.take().is_some();
+            return Err(cleared);
         }
         if self.plugins.actions.snapshot.is_some() && loaded.snapshot.has_errors() {
             self.plugins.actions.rejected_reason = Some(format!(
@@ -206,11 +211,11 @@ impl Desk {
             ));
             self.plugins.actions.rejected = Some(loaded.snapshot);
             self.say(NoticeKind::Error, "Plugin catalog replacement rejected; previous generation retained. Open Extension Diagnostics for exact paths and reasons.");
-            return None;
+            return Err(true);
         }
         self.plugins.actions.rejected = None;
         self.plugins.actions.rejected_reason = None;
-        Some(loaded)
+        Ok(loaded)
     }
 
     /// Only coherent observations from this client incarnation are admitted.

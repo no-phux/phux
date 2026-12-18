@@ -139,3 +139,33 @@ command = ["/bin/sh", "-c", 'test "$PHUX_SOCKET" = /dev/null/phux-action.sock ||
     assert_eq!(captured["target"]["transport"], "quic");
     assert!(captured["target"].get("entry").is_none());
 }
+
+/// The window reads the plugin catalog again every second. Reading back the
+/// same catalog is no news: an idle window must not lay out and paint once a
+/// second for it (phux-kw8z8.11).
+#[test]
+fn rereading_the_same_catalog_changes_nothing_on_screen() -> Result<(), String> {
+    let mut desk = crate::test_support::window();
+    let deliver = |desk: &mut Desk| {
+        let (send, recv) = channel();
+        let loaded = contributions::Loaded {
+            snapshot: phux_plugin::catalog::CatalogSnapshot {
+                generation: 1,
+                rows: Vec::new(),
+                entries: Vec::new(),
+                manifests: Vec::new(),
+            },
+            keys: crate::keys::Keymap::default(),
+        };
+        send.send(Ok(loaded)).map_err(|e| e.to_string())?;
+        desk.plugins.actions.loading = Some(recv);
+        Ok::<_, String>(desk.pump_plugin_actions())
+    };
+    if !deliver(&mut desk)? {
+        return Err("the first catalog was not news".into());
+    }
+    if deliver(&mut desk)? {
+        return Err("the same catalog again asked for a frame".into());
+    }
+    Ok(())
+}
