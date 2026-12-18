@@ -503,6 +503,20 @@ fn look_choices_are_radios_and_actions_are_tab_stops() {
     }
 }
 
+/// Continue stays in sight on a 1024×768 display, however long the step:
+/// the step scrolls, the buttons under it don't.
+#[test]
+fn continue_is_in_sight_on_a_small_display() -> Result<(), String> {
+    for step in [Step::Look, Step::Agents, Step::Machines] {
+        let rt = house(step, (1024.0, 700.0), false, false, 1.0);
+        let e = crate::ui::element(&rt, "onboarding-continue");
+        if e.visible[3] < e.rect[3] - 0.5 || e.rect[3] <= 0.0 {
+            return Err(format!("{step:?}: Continue is below the fold: {e:?}"));
+        }
+    }
+    Ok(())
+}
+
 /// Traffic lights belong to the Mac: the appearance previews draw them
 /// only there.
 #[test]

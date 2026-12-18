@@ -75,6 +75,15 @@ impl Desk {
         let _ = self.prefs.set(SEEN, &latest());
     }
 
+    /// A first run has nothing new to tell: the bell starts out, and lights
+    /// for the next release.
+    pub(super) fn first_run_news(&mut self) {
+        if self.prefs.get::<String>(SEEN).is_none() {
+            self.news.unread = false;
+            let _ = self.prefs.set(SEEN, &latest());
+        }
+    }
+
     pub fn close_news(&mut self) {
         if self.news.open {
             self.retire_phone_dismissal();
