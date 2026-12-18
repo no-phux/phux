@@ -74,6 +74,11 @@ fn terminal_subheadings_are_desktop_only_and_disappear_during_search() {
         assert!(rt.find("set-copy-select").is_some());
         assert!(!crate::ui::shows(&rt, "Selection and closing"));
         assert_eq!(rt.find("settings-result-count").is_some(), !phone);
+
+        rt.update(Desk::clear_settings_search);
+        crate::test_support::drive::settle_frames(&mut rt, 2, 1.0);
+        assert_eq!(headings(&rt), titles);
+        assert!(rt.find("settings-result-count").is_none());
     }
 }
 
