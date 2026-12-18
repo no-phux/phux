@@ -32,7 +32,7 @@ impl Desk {
         }
     }
 
-    /// "Start <agent> here": onboarding ends, and `agent` starts in a session
+    /// "Start `<agent>` here": onboarding ends, and `agent` starts in a session
     /// of its own once the phux skill is in place.
     pub fn start_agent(&mut self, agent: &'static str) {
         let ready = self

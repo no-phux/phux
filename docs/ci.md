@@ -145,7 +145,7 @@ itself or be cancelled by the cheap check.
 ## Runners and caches
 
 On the fast path the Rune Linux host runs as two parallel jobs, `linux-x86_64`
-(tests) and `linux-x86_64-lint` (fmt, clippy, check, cargo-deny), with the same
+(tests) and `linux-x86_64-lint` (fmt, clippy, check, doc, cargo-deny), with the same
 commands as `just rune-check`. Qualifying CI runs test both architectures
 in parallel with each host's lint, package and launch job. Tags and nightly
 builds still run the full sequence per host.

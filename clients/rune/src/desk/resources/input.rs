@@ -176,7 +176,7 @@ impl Desk {
 
     /// A press that went down at `from` and came up at `to`, in an area
     /// `w` by `h` where the surface is drawn contain-fit: a click where it
-    /// went down when it moved less than [`DRAG_SLOP`] points, else a drag
+    /// went down when it moved less than `DRAG_SLOP` points, else a drag
     /// between the two frame pixels, which selects text.
     pub fn document_release(
         &mut self,

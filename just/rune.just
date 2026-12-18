@@ -12,6 +12,8 @@ rune-check: worktree-claim
     cargo clippy --locked --all-targets --all-features -- -D warnings
     # The opt-out build still compiles the feature-off seams.
     cargo check --locked --no-default-features
+    # Rustdoc with warnings denied, matching root `just doc`.
+    RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
     # The packaging, release and iOS drivers (`cargo xtask`).
     cargo clippy --locked --all-targets --package xtask -- -D warnings
     cargo test --locked --all-features

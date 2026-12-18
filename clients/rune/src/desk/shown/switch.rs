@@ -243,7 +243,7 @@ impl Desk {
 
     /// Whether the row of `id` says its pane is on its way: the pending
     /// switch to it has waited long enough to say so, or said so a moment
-    /// ago ([`SPIN_AT_LEAST`]). The spinner stays until [`Self::tend_spinner`]
+    /// ago (`SPIN_AT_LEAST`). The spinner stays until `Self::tend_spinner`
     /// lets it go, never on the clock alone: a view built at a later clock
     /// before then would swap it for the tile in a commit that asked for no
     /// motion, where the crossfade the tile comes back on needs one.

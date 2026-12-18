@@ -78,7 +78,7 @@ impl Desk {
     /// showing it would attach a session called "".
     ///
     /// Shared, and built again only when what it is built from changed
-    /// ([`crate::perf::ADDRESSABLE_BUILDS`] counts the builds).
+    /// (`crate::perf::ADDRESSABLE_BUILDS` counts the builds).
     pub fn addressable(&self) -> Rc<[Addressable]> {
         let Some(topology) = &self.connection.topology else {
             return Rc::from([]);

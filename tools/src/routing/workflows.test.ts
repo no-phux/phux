@@ -119,7 +119,17 @@ test("inline Rune recipe parity requires every ordered command and its effective
   const script = run(check ?? {});
   const cwd = str(check?.["working-directory"]) ?? ".";
   const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(8);
+  expect(commands).toHaveLength(9);
+  expect(commands).toContain(
+    "RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features",
+  );
+  const split = ["Check the Rune client (lint half)", "Check the Rune client (test half)"].flatMap(
+    (name) =>
+      run(steps(action("rune-host")).find((step) => step["name"] === name) ?? {})
+        .trim()
+        .split("\n"),
+  );
+  expect(split).toEqual(commands);
   expect(cwd).toBe("clients/rune");
   const matches = (script: string, directory = cwd) =>
     runsRecipe(["rune-check"], body, [{ script, cwd: directory }]);

@@ -280,7 +280,7 @@ impl Desk {
 
     /// A Sessions row was picked: its pane is asked for at once, and the
     /// page stays up over the old terminal until that pane can show
-    /// ([`Desk::settle_pick`]), so Sessions never clears onto the old
+    /// (`Desk::settle_pick`), so Sessions never clears onto the old
     /// terminal under the new name.
     pub fn phone_pick_pane(&mut self, id: &ResourceId, session: &str) {
         self.show(id, session);

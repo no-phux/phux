@@ -300,7 +300,7 @@ impl Desk {
         })
     }
 
-    /// The phone's heading for its silent computer ([`quiet_title`]), from
+    /// The phone's heading for its silent computer (`quiet_title`), from
     /// the failure `standing` and `banner` word. Never over the server's
     /// own parting words.
     pub fn quiet_title(&self) -> Option<String> {

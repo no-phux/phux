@@ -1,7 +1,7 @@
 //! Test fixture only: every external executable the `wayland-ime`
 //! diagnostic runs, faked. The tests symlink this binary as fcitx5,
 //! rune-fake, dbus-send, swaymsg, fcitx5-remote, wtype, phux-fake and grim
-//! and it acts on its own name (argv[0]), with `$STATE` as the shared
+//! and it acts on its own name (`argv[0]`), with `$STATE` as the shared
 //! state directory and `$MODE` as the scenario. There is no route to an
 //! installed phux, a production socket, or a real display.
 

@@ -409,7 +409,7 @@ impl State {
 
     /// Whether Rune's own platform host runs this phone ([`HostKind::Rune`]):
     /// a phone app with a system keyboard, safe area and lifecycle, whose
-    /// system requests the app answers in-process ([`rune_host`]).
+    /// system requests the app answers in-process (`rune_host`).
     #[must_use]
     pub fn rune_hosted(&self) -> bool {
         self.native
