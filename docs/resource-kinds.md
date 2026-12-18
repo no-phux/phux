@@ -50,11 +50,12 @@ phux resource list --session "$session"
 counts them in session membership but omits them from its live pane list.
 
 To force-stop a running process, use its exact execution reference and a
-fresh operation ID. Keep that ID if you need to repeat the stop request:
+fresh operation ID. Confirm at the prompt or pass `--yes` in scripts.
+Keep that ID if you need to repeat the stop request:
 
 ```sh
 stop=$(openssl rand -hex 16)
-phux process stop --operation "$stop" \
+phux process stop --yes --operation "$stop" \
   --execution-json "$(jq -c .execution_ref created.json)"
 ```
 

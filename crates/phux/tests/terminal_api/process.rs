@@ -240,16 +240,25 @@ fn process_stop_is_pinned_and_replayable() {
         "60",
     ]);
     let execution = &receipt["execution_ref"];
-    let stop = |pin: &Value| {
-        server.run(&[
+    let stop = |pin: &Value, confirm: &[&str]| {
+        let pin = pin.to_string();
+        let mut args = vec![
             "process",
             "stop",
             "--operation",
             "2234567890abcdef1234567890abcdef",
             "--execution-json",
-            &pin.to_string(),
-        ])
+            &pin,
+        ];
+        args.extend_from_slice(confirm);
+        server.run(&args)
     };
+    let (code, stdout, stderr) = stop(execution, &[]);
+    assert_eq!(code, 2, "{stdout} {stderr}");
+    assert!(stdout.is_empty());
+    let error: Value = serde_json::from_str(&stderr).unwrap();
+    assert_eq!(error["error"]["code"], "confirmation_required");
+    let stop = |pin: &Value| stop(pin, &["--yes"]);
     for (field, wrong) in [
         ("authority", json!(SESSION)),
         ("activation", json!(2)),

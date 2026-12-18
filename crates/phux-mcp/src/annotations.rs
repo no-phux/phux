@@ -209,11 +209,12 @@ mod tests {
     }
 
     /// The dangerous methods, pinned by name (ADR-0128).
-    const DANGEROUS: [&str; 17] = [
+    const DANGEROUS: [&str; 18] = [
         "CREDENTIALS",
         "KILL_RESOURCE",
         "KILL_RESOURCE_IF",
         "KILL_RESOURCES",
+        "PROCESS_STOP",
         "RESOURCE_TERMINATE",
         "RESOURCE_REMOVE",
         "SESSION_DELETE",
@@ -230,10 +231,11 @@ mod tests {
     ];
 
     /// Each dangerous method and the CLI verb that asks before sending it.
-    const CLI_GATES: [(&str, &str); 10] = [
+    const CLI_GATES: [(&str, &str); 11] = [
         ("KILL_RESOURCE", "kill"),
         ("KILL_RESOURCE_IF", "kill"),
         ("KILL_RESOURCES", "kill"),
+        ("PROCESS_STOP", "process stop"),
         ("SESSION_KILL", "kill"),
         ("RESOURCE_TERMINATE", "kill"),
         ("RESOURCE_REMOVE", "rm"),

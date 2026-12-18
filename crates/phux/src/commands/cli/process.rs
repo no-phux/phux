@@ -8,7 +8,7 @@ use usage::{Args, Subcommands};
 #[usage(
     example = "phux process create --session KEY --operation ID --cwd / -- /bin/true",
     example = "phux process operation --session KEY --operation ID",
-    example = "phux process stop --operation NEW_ID --execution-json 'EXECUTION_REF'"
+    example = "phux process stop --yes --operation NEW_ID --execution-json 'EXECUTION_REF'"
 )]
 pub(crate) struct ProcessArgs {
     #[usage(subcommand)]
@@ -43,6 +43,9 @@ pub(crate) enum ProcessAction {
     },
     /// Force-stop exactly one process execution (SIGKILL)
     Stop {
+        /// Confirm the forced stop without prompting. Required when stdin is not a terminal.
+        #[usage(long)]
+        yes: bool,
         /// New nonzero ID (32 hexadecimal digits). Reuse it for retries.
         #[usage(long, value_name = "NEW_ID")]
         operation: String,

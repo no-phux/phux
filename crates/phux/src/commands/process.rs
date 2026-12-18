@@ -51,6 +51,7 @@ async fn dispatch(action: &ProcessAction, socket: &Path) -> Result<ExitCode, Ref
     };
     let result = match action {
         ProcessAction::Stop {
+            yes,
             operation,
             execution_json,
         } => {
@@ -62,6 +63,13 @@ async fn dispatch(action: &ProcessAction, socket: &Path) -> Result<ExitCode, Ref
                     EXIT_USAGE,
                 )
             })?;
+            let action = format!(
+                "force-stop process {} activation {} (SIGKILL)",
+                execution.resource, execution.activation
+            );
+            if let Err(code) = super::confirm::confirmed_for(true, *yes, &action) {
+                return Ok(code);
+            }
             let accepted = phux_client::process::stop(&mut connect.await?, operation, &execution)
                 .await
                 .map_err(|error| {

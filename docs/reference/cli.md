@@ -6839,7 +6839,7 @@ Examples:
 
     $ phux process operation --session KEY --operation ID
 
-    $ phux process stop --operation NEW_ID --execution-json 'EXECUTION_REF'
+    $ phux process stop --yes --operation NEW_ID --execution-json 'EXECUTION_REF'
 ```
 
 ## `phux process create`
@@ -6886,9 +6886,11 @@ Global flags:
 ```text
 Force-stop exactly one process execution (SIGKILL)
 
-Usage: phux process stop --operation <NEW_ID> --execution-json <EXECUTION_REF>
+Usage: phux process stop <FLAGS>
 
 Flags:
+      --yes                       Confirm the forced stop without prompting.
+                                  Required when stdin is not a terminal.
       --operation <NEW_ID>        New nonzero ID (32 hexadecimal digits). Reuse
                                   it for retries.
       --execution-json <EXECUTION_REF>  The `execution_ref` JSON object from a
