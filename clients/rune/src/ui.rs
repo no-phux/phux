@@ -58,13 +58,12 @@ pub(crate) use sidebar::{
 // Plugin sections draw on the desktop only.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use sidebar::{Heading as SidebarHeading, return_from_sidebar};
+use tokens::ground::{self, glassed};
 mod spatial;
 mod state_marks;
 mod status;
 mod tabs;
 pub(crate) use tabs::tab_hits;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod texture;
 mod tile;
 #[cfg(feature = "opencode-view")]
 pub(crate) use tile::pane_mode;
@@ -255,11 +254,8 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // No root paste hook: it would read the clipboard before anything here
     // saw the key. ⌘V and Edit ▸ Paste come to `Desk::key` instead, which
     // answers to the modal and keeps the terminal asked for.
-    let root = ground(el().w_full().h_full(), desk.glass(), &t)
+    let root = ground::window(el().w_full().h_full(), desk, &t)
         .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
-        // The dither plate on the ground, under the chrome and panes:
-        // the texture language the themes and the site share (`texture`).
-        .children(texture::plate(p, desk.window_w, desk.window_height()))
         .child(main);
     crate::features::overlays(desk, p, cx);
     floating(root, desk, p, band, cx)
@@ -363,27 +359,6 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
                 .fill(t.roles.border.base.paint())
                 .inert(),
         )
-}
-
-/// The window's ground: the sidebar layer, or at `glass` above 0 the
-/// system's Liquid Glass under that layer as a tint, thinned as glass rises
-/// down to the verified floor. The material replaces a node's own
-/// fill, so the tint is its first child. Increased contrast, reduce
-/// transparency and forced colours draw it opaque.
-fn ground(root: El, glass: f32, t: &Tokens) -> El {
-    glassed(root, t.roles.layer.sidebar.paint(), glass, t)
-}
-
-/// `root` filled with `tint`, or the system's glass under `tint` at the
-/// alpha the `glass` fraction gives (`Tokens::glass_tint_alpha`), composed
-/// blend-correct (`Tokens::alpha`).
-fn glassed(root: El, tint: rune::Color, glass: f32, t: &Tokens) -> El {
-    let alpha = t.glass_tint_alpha(glass);
-    if alpha >= 1.0 {
-        return root.fill(tint);
-    }
-    root.system_material(rune::SystemMaterial::Glass)
-        .child(el().cover().fill(t.alpha(tint, alpha)).inert())
 }
 
 /// The kit's tooltip on the overlay layer at the menu radius, its chord in

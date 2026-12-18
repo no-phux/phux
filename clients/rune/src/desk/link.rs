@@ -230,6 +230,7 @@ impl Desk {
     /// the updater without it.
     pub fn listen(&mut self, waker: rune::Waker) {
         self.connection.resources.images = Some(rune::ImageCache::new(waker.clone()));
+        self.load_ground_art();
         crate::features::listen(self, &waker);
         if self.native.is_some() {
             self.watch(waker);

@@ -20,7 +20,14 @@ more to choose.
   Escape restores the old theme, both returning to Settings.
 - **Colour scheme** (Appearance) is Auto, Light or Dark, as onboarding offers
   it: Light and Dark pick a theme in that scheme, Auto follows the system.
-- **Colour scheme**, **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
+- **Ground** (Appearance) picks what the sidebar, the title bar and the
+  gutters between panes sit on: **Flat** (the theme's colour), **Gradient**
+  (that colour warmed toward the theme's accent) or **Image**. **Ground
+  picture** then chooses the picture, which is scaled to cover the window
+  under a veil of the theme's colour so the sidebar stays readable. Panes
+  never show it. Increase Contrast draws flat, and Liquid Glass shows
+  instead when it is on.
+- **Colour scheme**, **Density**, **Font**, **Font features**, **Ground** and **Liquid Glass** are pop-up
   buttons: a press opens the platform's menu over the row with the current
   value checked, and any value is one pick away. Where there is no native
   pop-up menu (Linux, the phone) the same choices open in the app's own menu

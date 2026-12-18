@@ -23,6 +23,7 @@ use crate::theme::Theme;
 mod finish;
 mod form;
 pub(crate) mod glass;
+pub(crate) mod ground;
 pub(crate) mod identity;
 mod kit;
 pub(crate) mod layout;
@@ -468,21 +469,6 @@ impl Tokens {
             .iter()
             .rev()
             .fold(e, |e, s| e.box_shadow(*s))
-    }
-
-    /// A slight tonal change down the opaque navigator, mixed from the
-    /// current theme. Contrast modes keep the full-strength solid surface.
-    pub(crate) fn sidebar_material(&self, e: El, glass: f32) -> El {
-        if self.glass_tint_alpha(glass) < 1.0 {
-            return e;
-        }
-        let layer = self.roles.layer;
-        let top = layer.sidebar.paint();
-        if self.increased_contrast {
-            return e.fill(top);
-        }
-        let foot = phux_design::solve::mix(layer.sidebar.rgb(), layer.ground.rgb(), 0.38).paint();
-        e.gradient(top, foot)
     }
 
     /// `e` lifted to `tier` without the tier's shadow ring, for a panel

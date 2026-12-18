@@ -292,20 +292,12 @@ fn window_phase() {
     replica.feed(&scroll_line(rows, 9999));
     runtime.update(|desk, _| desk.generation += 1);
     runtime.frame(1.0 / 60.0);
-    let plates = perf::PLATES.get();
     let stream = phase("window_stream", FRAMES, |index| {
         replica.feed(&scroll_line(rows, index));
         runtime.update(|desk, _| desk.generation += 1);
         runtime.frame(1.0 / 60.0);
     });
     assert_eq!((stream.patched, stream.rows), (FRAMES, FRAMES), "window");
-    // The ground's dither plate is thousands of cells: built once for the
-    // window's size, never again for a streamed frame.
-    assert_eq!(
-        perf::PLATES.get() - plates,
-        0,
-        "plates built while streaming"
-    );
     assert!(!runtime.animating, "output doesn't keep the window drawing");
     // A live resize: the window's corner dragged a point a frame, in and
     // back. The chrome lays out again every frame; the grid keeps its rows

@@ -50,6 +50,8 @@ mod bars;
 mod category;
 mod ergonomics;
 mod file;
+mod ground;
+pub(crate) use ground::Ground;
 mod keyboard;
 mod labs;
 mod levels;
@@ -96,6 +98,8 @@ pub struct SettingsUi {
     pub choice_menu: Option<&'static str>,
     /// Keyboard: the shortcut recorders and a chord waiting on a conflict.
     pub keyboard: KeyboardUi,
+    /// The Image ground's picture, decoding or decoded.
+    pub(crate) ground_art: ground::Art,
 }
 
 /// What the person chose, as stored: each saved choice with
@@ -131,6 +135,10 @@ pub struct Settings {
     pub confirm_close: bool,
     /// How much Liquid Glass shows through the window chrome, 0 to 100.
     pub glass: u8,
+    /// What the window's ground draws under the chrome.
+    pub ground: Ground,
+    /// The picture the Image ground draws; empty until one is picked.
+    pub ground_image: String,
     /// The title bar: shown, revealed at the top edge, or gone.
     pub title_bar: TitleBar,
     /// Where the terminal tabs go.
@@ -186,6 +194,9 @@ impl Settings {
             trackpad_gestures: prefs.get("trackpad_gestures").unwrap_or(true),
             confirm_close: prefs.get("confirm_close").unwrap_or(false),
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
+            ground: (prefs.get::<String>("ground"))
+                .map_or_else(Ground::default, |id| Ground::from_id(&id)),
+            ground_image: prefs.get("ground_image").unwrap_or_default(),
             title_bar: bars::saved(prefs),
             tab_bar: TabBar::Auto,
             system_accent: prefs.get("system_accent").unwrap_or(false),
@@ -221,6 +232,8 @@ impl Settings {
             trackpad_gestures: file.trackpad_gestures.unwrap_or(self.trackpad_gestures),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
+            ground: self.ground,
+            ground_image: self.ground_image,
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),

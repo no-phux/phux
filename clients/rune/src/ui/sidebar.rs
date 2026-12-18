@@ -480,7 +480,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
     let starter = crate::features::starter(desk);
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
-    t.sidebar_material(rail, desk.glass())
+    super::ground::sidebar(rail, desk, t)
         .child(header(desk, t, inset, leading, waiting, starter.is_some()))
         .child(drag::region(folder_drop(
             col()

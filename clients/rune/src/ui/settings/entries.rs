@@ -14,6 +14,8 @@ mod choice;
 mod closing;
 mod developer;
 mod ergonomics;
+mod ground;
+use ground::{GROUND, GROUND_PICTURE};
 mod keyboard;
 mod mac;
 mod palette;
@@ -404,7 +406,14 @@ static GROUPS: &[(Option<&str>, &[&Spec])] = &[
     (None, &[&THEME, &SCHEME, &SYSTEM_ACCENT, &GLASS]),
     (
         Some("Window and tabs"),
-        &[&CLASSIC_TABS, &HOVER_TOOLBAR, &DENSITY, &MOTION],
+        &[
+            &CLASSIC_TABS,
+            &HOVER_TOOLBAR,
+            &DENSITY,
+            &MOTION,
+            &GROUND,
+            &GROUND_PICTURE,
+        ],
     ),
     (
         Some("Sidebar and interface size"),
