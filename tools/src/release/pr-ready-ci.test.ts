@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { shellQuote } from "../dev/e2e.ts";
 import type { Api } from "../lib/github.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table, type Table } from "../lib/value.ts";
@@ -288,34 +289,37 @@ test("a genuine same-second Ready run stays refused with an actionable diagnosti
   expect(() => prReadyCi(REPO, 7, SHA, client)).toThrow("Keep auto-merge off");
 });
 
+// Keep the real CLI and gh process boundary without starting another Bun VM
+// for each API request inside the test's five-second budget.
+function installGh(data: Table): void {
+  const replies = Object.entries(data).map(
+    ([path, reply]) =>
+      `${shellQuote(path)}) printf '%s\\n' ${shellQuote(JSON.stringify(reply))} ;;`,
+  );
+  writeFileSync(
+    join(scratch, "gh"),
+    `#!/bin/sh
+printf '%s %s\\n' "$#" "$*" >> "$REQUEST_LOG"
+[ "$#" -eq 2 ] && [ "$1" = api ] || exit 96
+case "$2" in
+${replies.join("\n")}
+*) exit 97 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+}
+
 test("real CLI uses only read-only gh api calls; usage and help do not call gh", () => {
   const { data } = fixture();
-  const responses = join(scratch, "responses.json");
   const log = join(scratch, "gh.log");
-  const mock = join(scratch, "fake-gh.ts");
-  writeFileSync(responses, JSON.stringify(data));
-  writeFileSync(
-    mock,
-    `
-import { appendFileSync, readFileSync } from "node:fs";
-const args = process.argv.slice(2);
-appendFileSync(process.env["REQUEST_LOG"]!, JSON.stringify(args) + "\\n");
-if (args.length !== 2 || args[0] !== "api") process.exit(96);
-const replies = JSON.parse(readFileSync(process.env["RESPONSES"]!, "utf8"));
-if (!(args[1]! in replies)) process.exit(97);
-console.log(JSON.stringify(replies[args[1]!]));
-`,
-  );
-  writeFileSync(join(scratch, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${mock}" "$@"\n`, {
-    mode: 0o755,
-  });
+  installGh(data);
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("PHUX_")),
   );
   Object.assign(env, {
     PATH: `${scratch}:${env["PATH"] ?? ""}`,
     GITHUB_REPOSITORY: REPO,
-    RESPONSES: responses,
     REQUEST_LOG: log,
   });
   const cli = (args: string[]) =>
@@ -326,12 +330,17 @@ console.log(JSON.stringify(replies[args[1]!]));
     });
   expect(cli(["7", SHA]).exitCode).toBe(0);
   const requests = readFileSync(log, "utf8");
+  const paths = [...Object.keys(data), PULL, TIMELINE, query("ci.yml"), query("commitlint.yml")];
+  expect(requests.trimEnd().split("\n").toSorted()).toEqual(
+    paths.map((path) => `2 api ${path}`).toSorted(),
+  );
   expect(requests).not.toMatch(/rerun|merge|ready|--method|POST|PATCH|DELETE/);
   expect(cli(["--help"]).exitCode).toBe(0);
   expect(cli(["7", "short"]).exitCode).toBe(2);
   expect(cli(["7", SHA, "extra"]).exitCode).toBe(2);
   expect(readFileSync(log, "utf8")).toBe(requests);
   data[PULL] = { ...table(data[PULL]), draft: true };
-  writeFileSync(responses, JSON.stringify(data));
+  installGh(data);
   expect(cli(["7", SHA]).exitCode).toBe(1);
+  expect(readFileSync(log, "utf8")).toBe(`${requests}2 api ${PULL}\n`);
 });
