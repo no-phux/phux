@@ -496,7 +496,7 @@ fn every_catalog_theme_holds_the_contrast_more_bars() {
         ..Check::default()
     };
     let themes = &catalog().themes;
-    assert!(themes.len() >= 40, "the whole catalog: {}", themes.len());
+    assert!(themes.len() >= 20, "the whole catalog: {}", themes.len());
     for t in themes {
         let theme = t.input();
         let roles = contrast_more(&derive(&theme, &p), &theme.ansi, &p);

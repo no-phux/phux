@@ -24,7 +24,7 @@ describe("contrast_more", () => {
         base_floor: 4.5,
       },
     };
-    expect(R.catalog.themes.length).toBeGreaterThanOrEqual(40);
+    expect(R.catalog.themes.length).toBeGreaterThanOrEqual(20);
     for (const t of R.catalog.themes) {
       const base = derive(t, R.params);
       const r = solveContrastMore(S, base.mode, base, R.params, t.ansi);

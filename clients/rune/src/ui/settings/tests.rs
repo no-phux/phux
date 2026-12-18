@@ -150,7 +150,7 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     let mut rt = runtime((320.0, 568.0), true);
     rt.update(|d, tx| {
         tx.instant();
-        d.settings.theme = crate::theme::find("catppuccin-macchiato");
+        d.settings.theme = crate::theme::find("catppuccin-mocha");
         d.machines.current = Some("a-very-long-remote-machine-name.example".into());
     });
     rt.frame(1.0);
@@ -179,7 +179,7 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
 fn ax5_phone_settings_stack_category_values_and_fit_the_search_line() {
     let mut desk = crate::test_support::settings_window().with_phone(true);
     desk.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
-    desk.settings.theme = crate::theme::find("catppuccin-macchiato");
+    desk.settings.theme = crate::theme::find("catppuccin-mocha");
     let mut rt =
         crate::test_support::runtime(desk, crate::ui::view, (320.0, 568.0), Env::new(true, 2.0));
     rt.frame(1.0);
@@ -197,7 +197,7 @@ fn ax5_phone_settings_stack_category_values_and_fit_the_search_line() {
             .rect
     };
     let title = copy("Appearance");
-    let value = copy("Catppuccin Macchiato");
+    let value = copy("Catppuccin Mocha");
     assert!((title[0] - value[0]).abs() < 0.5);
     assert!(title[1] + title[3] <= value[1]);
 

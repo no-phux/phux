@@ -60,7 +60,7 @@ fn large_phone_theme_names_wrap_below_the_title_without_a_narrow_value_column() 
         for theme in [
             None,
             crate::theme::find("phux-light"),
-            crate::theme::find("catppuccin-macchiato"),
+            crate::theme::find("catppuccin-mocha"),
         ] {
             let mut rt = scene(Category::Appearance, true, size, 2, true, false);
             rt.update(|d, tx| {

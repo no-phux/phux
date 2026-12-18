@@ -107,5 +107,5 @@
     {"id":"edge/accent-equals-working","bg":"#1A1B26","fg":"#C0CAF5","cursor":null,"accent":"#7AA2F7","selection_bg":null,"dark":null,"ansi":["#15161E","#F7768E","#9ECE6A","#E0AF68","#7AA2F7","#BB9AF7","#7DCFFF","#A9B1D6","#15161E","#F7768E","#9ECE6A","#E0AF68","#7AA2F7","#BB9AF7","#7DCFFF","#A9B1D6"]},
     {"id":"edge/explicit-selection","bg":"#FDF6E3","fg":"#657B83","cursor":null,"accent":null,"selection_bg":"#073642","dark":null,"ansi":["#073642","#DC322F","#859900","#B58900","#268BD2","#D33682","#2AA198","#EEE8D5","#002B36","#CB4B16","#586E75","#657B83","#839496","#6C71C4","#93A1A1","#FDF6E3"]}
   ],
-  "digests": {"cases":60,"roles":"3097051dc561e3745a75723c69bd0cfb374b16fc500ee79fc74514eae5bb04e2","verify":"2c619380f97699b9eaa00f44850a343e4fb579a187972e5f6893df919e7849de"}
+  "digests": {"cases":31,"roles":"14f202f89afa0c1b9abe3361384ca07f0dfda5e7ac343523049cf3bad70e9ddc","verify":"7d7c3f33b0f476f9f88aa6c4c139b3ce28b565bb02b3cd385370da4b1633b78d"}
 }
