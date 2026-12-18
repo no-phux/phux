@@ -14,6 +14,10 @@ sessions. A refused handoff offers **Retry server handoff**, without installing
 again. Even if the window shows a remote machine, this updates this computer's
 phux, not the remote server.
 
+When a package manager owns the CLI (an apt or dnf install), the switch is
+gone: Settings names the command that updates it, such as
+`sudo dnf upgrade phux`.
+
 An action the connected server is too old for (Lock Tab, Changes, Insert
 Path, Check This Computer) sends nothing. The palette lists it as "server too old
 for …", and choosing it says so. On this computer the notice offers **Upgrade
