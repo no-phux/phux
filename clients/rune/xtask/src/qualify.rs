@@ -345,13 +345,18 @@ impl Run<'_> {
         if !which("xvfb-run") {
             return Err(fail("Linux qualification needs xvfb-run"));
         }
+        // Ubuntu's xvfb-run removes its temporary directory before stopping
+        // Xvfb. Own the directory so cleanup runs after the wrapper exits.
+        let auth = tempfile::tempdir_in(self.scratch)?;
+        let authority = path(&auth.path().join("Xauthority"));
         let code = self.window(
             &self.clean,
-            &["xvfb-run", "-a"],
+            &["xvfb-run", "-a", "-f", &authority],
             binary,
             socket,
             "window.log",
         )?;
+        auth.close()?;
         if code != 124 {
             return Err(fail(format!(
                 "the window exited {code}: {}",
