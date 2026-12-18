@@ -18,7 +18,9 @@ phux theme set nord
 
 A theme is a directory with an [Omarchy](https://omarchy.org) `colors.toml`
 at its root, so any Omarchy theme works unchanged. `phux theme install`
-takes a git URL, a directory, or a Ghostty theme file (converted on install).
+takes a git URL, a directory, or a theme file it converts: a Ghostty theme, or
+an OpenCode theme (`.json`, the terminal or the desktop kind). An OpenCode
+theme that draws both modes installs as `NAME` and `NAME-light`.
 Nothing in a theme runs. Enabled plugins can ship themes too; an installed
 theme wins over a plugin theme of the same name.
 

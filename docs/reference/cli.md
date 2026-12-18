@@ -9441,14 +9441,15 @@ Install a theme from a git URL or a local directory
 
 SOURCE is cloned with the system `git` (or copied) into the managed theme
 directory (`$XDG_DATA_HOME/phux/themes`, else `~/.local/share/phux/themes`) and
-must hold `colors.toml` at its root. A local file is read as a Ghostty theme and
-converted. Installing the same name again replaces it. Nothing in a theme is
-executed.
+must hold `colors.toml` at its root. A local file is converted: an `OpenCode`
+theme (`.json`, the terminal or the desktop kind), else a Ghostty theme. An
+`OpenCode` theme that draws both modes also installs `NAME-light`. Installing
+the same name again replaces it. Nothing in a theme is executed.
 
 Usage: phux theme install [--json] <SOURCE>
 
 Arguments:
-  <SOURCE>  Git URL, local theme directory, or Ghostty theme file.
+  <SOURCE>  Git URL, local theme directory, or Ghostty or `OpenCode` theme file.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).

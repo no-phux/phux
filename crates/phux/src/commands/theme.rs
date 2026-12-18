@@ -8,6 +8,8 @@
 //! so attached clients repaint.
 
 mod ghostty;
+mod install;
+use install::{land, theme_file, write_colors};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -244,8 +246,9 @@ fn set(
 
 /// `phux theme install SOURCE`: a git URL (cloned with the system `git`) or a
 /// local directory (copied), holding `colors.toml` at its root, or a Ghostty
-/// theme file (converted). The result
-/// lands at `<themes dir>/<name>`, replacing a previous install of that name.
+/// or `OpenCode` theme file (converted). The result lands at
+/// `<themes dir>/<name>`, replacing a previous install of that name; an
+/// `OpenCode` theme that draws both modes also lands its `<name>-light`.
 fn install(source: &str, json: bool) -> Result<ExitCode, String> {
     let themes_dir = theme::themes_dir()
         .ok_or("cannot resolve the phux data dir: neither XDG_DATA_HOME nor HOME is set")?;
@@ -257,9 +260,10 @@ fn install(source: &str, json: bool) -> Result<ExitCode, String> {
     let is_dir = !source.contains("://") && local.is_dir();
     let is_file = !source.contains("://") && local.is_file();
     let name = if is_file {
-        // Ghostty's own themes have names like "Catppuccin Mocha".
+        // Ghostty's own themes have names like "Catppuccin Mocha"; an
+        // OpenCode theme is `<name>.json`.
         local
-            .file_name()
+            .file_stem()
             .and_then(|n| theme::name_from_url(&n.to_string_lossy().replace(' ', "-")))
     } else if is_dir {
         local
@@ -277,67 +281,54 @@ fn install(source: &str, json: bool) -> Result<ExitCode, String> {
         )
     })?;
 
-    let staging = themes_dir.join(format!(".staging-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&staging);
-    let staged = if is_file {
-        ghostty_theme(local, &staging)
-    } else if is_dir {
-        copy_theme_dir(local, &staging)
+    let stage = |staging: &Path| {
+        if is_dir {
+            copy_theme_dir(local, staging)
+        } else {
+            clone_theme(source, staging)
+        }
+    };
+    let installed = if is_file {
+        theme_file(local)?
+            .into_iter()
+            .map(|(suffix, colors)| {
+                let name = format!("{name}{suffix}");
+                land(&themes_dir, &name, source, |staging| {
+                    write_colors(staging, &colors)
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?
     } else {
-        clone_theme(source, &staging)
-    };
-    let colors = staged.and_then(|()| {
-        if !staging.join(theme::COLORS_FILE).is_file() {
-            return Err(format!(
-                "{source} has no {} at its root",
-                theme::COLORS_FILE
-            ));
-        }
-        theme::load_dir(&staging).map_err(|err| err.to_string())
-    });
-    let colors = match colors {
-        Ok(colors) => colors,
-        Err(err) => {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(err);
-        }
-    };
-
-    let final_dir = themes_dir.join(&name);
-    if final_dir.exists() {
-        std::fs::remove_dir_all(&final_dir)
-            .map_err(|err| format!("could not replace {}: {err}", final_dir.display()))?;
-    }
-    std::fs::rename(&staging, &final_dir)
-        .map_err(|err| format!("could not move theme into {}: {err}", final_dir.display()))?;
-
-    let entry = ThemeEntry {
-        name: name.clone(),
-        dir: final_dir,
-        source: ThemeSource::Installed,
+        vec![land(&themes_dir, &name, source, stage)?]
     };
     if json {
-        let doc = serde_json::json!({
-            "schema_version": 1,
-            "installed": entry,
-            "mode": colors.mode,
-        });
+        // One theme keeps the document it always had.
+        let doc = match installed.as_slice() {
+            [(entry, colors)] => serde_json::json!({
+                "schema_version": 1,
+                "installed": entry,
+                "mode": colors.mode,
+            }),
+            many => serde_json::json!({
+                "schema_version": 1,
+                "installed": many.iter().map(|(entry, colors)| serde_json::json!({
+                    "name": entry.name,
+                    "dir": entry.dir,
+                    "source": entry.source,
+                    "mode": colors.mode,
+                })).collect::<Vec<_>>(),
+            }),
+        };
         return Ok(crate::output::json(&doc));
     }
-    outln!(
-        "installed {name} ({}) -> `phux theme set {name}`",
-        colors.mode
-    );
+    for (entry, colors) in &installed {
+        let name = &entry.name;
+        outln!(
+            "installed {name} ({}) -> `phux theme set {name}`",
+            colors.mode
+        );
+    }
     Ok(ExitCode::SUCCESS)
-}
-
-fn ghostty_theme(file: &Path, staging: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(file)
-        .map_err(|err| format!("could not read {}: {err}", file.display()))?;
-    let colors = ghostty::colors_toml(&text).map_err(|err| format!("{}: {err}", file.display()))?;
-    std::fs::create_dir_all(staging)
-        .and_then(|()| std::fs::write(staging.join(theme::COLORS_FILE), colors))
-        .map_err(|err| format!("could not write {}: {err}", staging.display()))
 }
 
 fn clone_theme(url: &str, staging: &Path) -> Result<(), String> {
