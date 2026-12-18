@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.2](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.1...opencode-plugin-v0.15.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **opencode:** reject out-of-range resource addresses before opening a tab ([70a99a3](https://github.com/no-phux/phux/commit/70a99a3aa10b513e1dede8efe9248b86f3a681c6))
+
 ## [0.15.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.0...opencode-plugin-v0.15.1) (2026-12-18)
 
 
