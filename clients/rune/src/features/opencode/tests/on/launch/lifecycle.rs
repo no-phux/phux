@@ -5,11 +5,42 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-/// The launch's own poll at a time past its one budget.
+/// Poll after the catalog and receipt budget, before the identity grace ends.
 fn past_deadline(rt: &mut Runtime<Desk>) {
     rt.update(|d, tx| {
         crate::features::opencode::launch::poll(d, Instant::now() + Duration::from_secs(16), tx);
     });
+}
+
+#[test]
+fn a_confirmed_cold_launch_can_publish_its_identity_after_thirty_seconds() {
+    let (replica, mut rt) = settled_desktop("/work/opencode");
+    let request = start_new(&mut rt, "/work/opencode", true);
+    answer_launch(&mut rt, request);
+    rt.update(|d, tx| {
+        crate::features::opencode::launch::poll(d, Instant::now() + Duration::from_secs(31), tx);
+    });
+    assert_eq!(status(&rt), Some("Starting OpenCode…"));
+    assert!(native_requests(&drain(&rt)).is_empty());
+    graph(&replica, "/work/opencode", &[arrived_agent()]);
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
+}
+
+#[test]
+fn refreshing_topology_never_extends_the_identity_deadline() {
+    let (_replica, mut rt) = settled_desktop("/work/opencode");
+    let request = start_new(&mut rt, "/work/opencode", true);
+    answer_launch(&mut rt, request);
+    past_deadline(&mut rt);
+    rt.update(|d, tx| {
+        crate::features::opencode::launch::poll(d, Instant::now() + Duration::from_secs(46), tx);
+    });
+    assert_eq!(
+        status(&rt),
+        Some("OpenCode may have started. Check Sessions before trying again.")
+    );
+    assert!(native_requests(&drain(&rt)).is_empty());
 }
 
 #[test]

@@ -45,8 +45,11 @@ const NEW: &str = "opencode:new";
 /// How often a starting launch re-reads the graph. Native-id publication
 /// emits no spawn event, so this bounded read is how it is found.
 const POLL: Duration = Duration::from_millis(250);
-/// How long a launch may stay unconfirmed before the window stops polling.
+/// Budget for the catalog and launch receipt together.
 const DEADLINE: Duration = Duration::from_secs(15);
+/// A cold provider can publish its native id over 30s after launch. Only a
+/// confirmed spawn earns this grace period; graph refreshes never renew it.
+const IDENTITY_GRACE: Duration = Duration::from_secs(30);
 
 /// Whether this connection advertises the host-local launch capability, so
 /// an older server shows no dead control.
@@ -275,7 +278,9 @@ fn receipt(desk: &mut Desk, fence: Fence, target: LaunchTarget, result: &Command
     match result {
         CommandResult::OkWith(CommandValue::Json(json)) => {
             if let Ok(launched) = serde_json::from_str::<SpawnedNativeAgent>(json) {
-                desk.features.opencode.launch.pending = Some(Pending::Waiting {
+                let launch = &mut desk.features.opencode.launch;
+                launch.deadline = launch.deadline.map(|deadline| deadline + IDENTITY_GRACE);
+                launch.pending = Some(Pending::Waiting {
                     fence,
                     target,
                     launched,

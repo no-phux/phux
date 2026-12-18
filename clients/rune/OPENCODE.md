@@ -67,7 +67,9 @@ absolute folder of the shown terminal (or the shown conversation's parent
 terminal, else the session's first local pane). There is no `$HOME` or local
 folder guess. The result is the exact agent and parent the host returns, in
 that same session; the window waits for the conversation to publish its
-OpenCode id before opening it. A status line under the action names the
+OpenCode id before opening it. The host has 15 seconds to confirm the
+launch. Once confirmed, the window waits up to 45 seconds total for the
+id, including time spent starting the provider. A status line under the action names the
 folder and session it will use, then says what is happening:
 *Checking OpenCode…*, *Starting OpenCode…*, that OpenCode isn't available, that it
 didn't start, that it started but the window moved on, or that the answer
