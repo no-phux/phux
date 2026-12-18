@@ -323,9 +323,9 @@ pub(crate) fn run_server(
     cfg.policy_mode = config.policy.mode;
     cfg.log_level = log_level;
     cfg.tailnet_owner = config.policy.tailnet_owner;
-    cfg.restore = config.restore.clone();
-    cfg.forward = config.forward.clone();
-    cfg.env.share = config.share.clone();
+    cfg.restore = config.restore;
+    cfg.forward = config.forward;
+    cfg.env.share = config.share;
     cfg.from_programs = config.notifications.from_programs;
     cfg.plugin_startup = Some(Box::new(phux_server::plugin_startup::config_from(
         &config_loader::config_path(),
@@ -344,8 +344,7 @@ pub(crate) fn run_server(
     // Printed once the sockets are bound, so a failed start never claims
     // to be listening.
     let banner_session = session.unwrap_or("none").to_owned();
-    let restore_on_start = config.restore.on_start;
-    let restore_socket = socket_path.clone();
+    let restore_on_start = cfg.restore.on_start;
     let relays: Vec<String> = connector_entries
         .iter()
         .map(|entry| entry.relay.clone())
@@ -364,7 +363,7 @@ pub(crate) fn run_server(
             socket_path.display(),
         );
         if restore_on_start {
-            super::startup::restore_in_background(&restore_socket);
+            super::startup::restore_in_background(&socket_path);
         }
     });
     if !connector_entries.is_empty() {

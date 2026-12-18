@@ -128,7 +128,6 @@ impl ServerRuntime {
         let bound_socket: crate::runtime::connections::BoundSocket =
             std::rc::Rc::new(std::cell::Cell::new(socket_identity(&socket_path)));
         let guard_bound = std::rc::Rc::clone(&bound_socket);
-        let guard_socket_path = socket_path.clone();
 
         let runtime_flags = self.runtime_flags();
         let autosave = self.autosave;
@@ -147,32 +146,24 @@ impl ServerRuntime {
         }
         let mode_unset = self.cfg.policy_mode.is_none();
 
-        let pre_seeded = self.cfg.pre_seeded_session.clone();
-        let org_store = self.cfg.org_store.clone();
+        let pre_seeded = self.cfg.pre_seeded_session;
+        let org_store = self.cfg.org_store;
         let seed_with_pty = self.cfg.seed_with_pty;
-        let seed_command = self.cfg.seed_command.clone();
+        let seed_command = self.cfg.seed_command;
         let scrollback = self.cfg.scrollback;
         let overlay_detect = self.overlay_detect;
-        let hook_catalog = self.cfg.plugin_startup.as_ref().map_or_else(
-            || self.cfg.hook_catalog.clone(),
-            |startup| startup.initial_hooks(self.cfg.hook_catalog.clone()),
-        );
-        let hook_socket_path = socket_path.clone();
-        let hook_state_dir = self
-            .cfg
-            .plugin_startup
-            .as_ref()
-            .map_or_else(phux_config::instance::state_dir, |startup| {
-                startup.state_dir.clone()
-            });
-        let autosave_socket_path = socket_path.clone();
+        let plugin_startup = self.cfg.plugin_startup;
+        let (hook_catalog, hook_state_dir) = match &plugin_startup {
+            Some(startup) => (
+                startup.initial_hooks(self.cfg.hook_catalog),
+                startup.state_dir.clone(),
+            ),
+            None => (self.cfg.hook_catalog, phux_config::instance::state_dir()),
+        };
         let exit_after_idle = self.cfg.exit_after_idle;
-        let plugin_startup = self.cfg.plugin_startup.clone();
-        let startup_socket = socket_path.clone();
         let satellite_source = self.satellite_source.clone();
         let uplink_source = self.uplink_source.clone();
         let mirror_source = self.mirror_source.clone();
-        let uplink_socket = socket_path.clone();
         // Input routing runs on its own OS thread (ADR-0044) so keystrokes
         // are not queued behind output broadcast; its `Drop` joins it.
         let input_lane = crate::runtime::apps::terminal::start(&state)?;
@@ -187,7 +178,7 @@ impl ServerRuntime {
                 spawn_hangup_reload(&state, &root_token);
                 arm_idle_exit(&state, exit_after_idle, &root_token);
                 crate::runtime::services::spawn_activation_report_retry(&state, &root_token);
-                install_hook_dispatcher(&state, hook_catalog, hook_socket_path, &hook_state_dir);
+                install_hook_dispatcher(&state, hook_catalog, socket_path.clone(), &hook_state_dir);
                 state.with_mut(|s| {
                     s.federation_mut()
                         .arm_reload(satellite_source.clone(), root_token.clone());
@@ -197,7 +188,7 @@ impl ServerRuntime {
                 // socket bound above.
                 state.with_mut(|s| {
                     let uplinks = s.uplinks_mut();
-                    uplinks.arm(uplink_source, uplink_socket, root_token.clone());
+                    uplinks.arm(uplink_source, socket_path.clone(), root_token.clone());
                     uplinks.apply(uplink_specs);
                 });
                 // Live revocation.
@@ -296,7 +287,7 @@ impl ServerRuntime {
                         autosave,
                         &state,
                         &root_token,
-                        autosave_socket_path,
+                        socket_path.clone(),
                         cold_start,
                     );
                 }
@@ -318,7 +309,7 @@ impl ServerRuntime {
                 );
                 accepts.push(Box::pin(
                     crate::runtime::connections::SocketGuard {
-                        socket_path: guard_socket_path,
+                        socket_path: socket_path.clone(),
                         bound: guard_bound,
                         state: state.clone(),
                         root_token: root_token.clone(),
@@ -338,7 +329,7 @@ impl ServerRuntime {
                     crate::runtime::apps::terminal::standing::install(&state, source, &root_token);
                 }
                 let startup_task = plugin_startup.map(|cfg| {
-                    crate::plugin_startup::install(&state, *cfg, startup_socket, root_token.clone())
+                    crate::plugin_startup::install(&state, *cfg, socket_path, root_token.clone())
                 });
                 let accept_result = drive_accept_loops(accepts, &root_token).await;
                 // Stop sidecars before this future returns. Dropping the
@@ -368,7 +359,7 @@ impl ServerRuntime {
 
         // Unlinking a socket another server now owns would strand that
         // server unreachable by path.
-        unlink_socket_if_ours(&socket_path, bound_socket.get());
+        unlink_socket_if_ours(&self.cfg.socket_path, bound_socket.get());
 
         result
     }
