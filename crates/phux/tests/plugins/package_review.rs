@@ -194,6 +194,15 @@ fn run_script(root: &Path, script: &str, state: &Path, stub: &Path) -> std::proc
         .unwrap()
 }
 
+#[track_caller]
+fn assert_script_success(result: &std::process::Output) {
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
 #[test]
 fn installed_continuum_saves_updates_and_restores_from_external_state() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -208,11 +217,7 @@ fn installed_continuum_saves_updates_and_restores_from_external_state() {
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
     let state = home.plugin_state(id);
     let saved = run_script(&old, "autosave.sh", &state, &stub);
-    assert!(
-        saved.status.success(),
-        "{}",
-        String::from_utf8_lossy(&saved.stderr)
-    );
+    assert_script_success(&saved);
     change_version(&source);
     home.run_ok(&["plugin", "update", id]);
     let current = home.installed_dir(id);
@@ -285,11 +290,7 @@ fn direct_agent_case(alias: bool) {
         .arg("codex")
         .output()
         .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    assert_script_success(&result);
     let state = home.plugin_state(id);
     assert!(state.join("integrations/codex.link").is_file());
     assert!(!root.join("state").exists());
@@ -297,11 +298,7 @@ fn direct_agent_case(alias: bool) {
     let result = direct_script(&home, &root, "list-bench.sh")
         .output()
         .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    assert_script_success(&result);
     assert_eq!(result.stdout, b"stable bench\n");
     let explicit = home.scratch.join("explicit-links");
     let result = direct_script(&home, &root, "link-integration.sh")
@@ -375,11 +372,7 @@ fn direct_continuum_case(alias: bool) {
             .env("REAL_PHUX", crate::runner::phux_bin())
             .output()
             .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
+        assert_script_success(&result);
     }
     assert_eq!(
         std::fs::read_to_string(home.plugin_state(id).join("default.json")).unwrap(),
