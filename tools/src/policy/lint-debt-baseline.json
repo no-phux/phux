@@ -142,7 +142,7 @@
   "phux-tui": {
     "allow": 40,
     "unwrap": 782,
-    "expect": 836
+    "expect": 835
   },
   "phux-usage": {
     "allow": 0,
