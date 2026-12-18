@@ -9575,12 +9575,11 @@ Examples:
 ```text
 Download and install a phux release
 
-Updates to the latest stable or next release. Downloads the release archive for
-this platform, verifies its published checksum, replaces the binaries
-atomically, and asks a running server to re-exec so live panes survive.
-`--channel next` follows green `main`; `--channel latest` the numbered releases.
-A server, its clients, its linked machines, and its relays must all run the same
-release.
+Updates phux on the selected channel, not the Rune desktop app. Downloads the
+release archive for this platform, verifies its published checksum, replaces the
+binaries atomically, and asks a running server to re-exec so live panes survive.
+Use `phux version` to compare the client and running server. Their protocol
+majors must match; their package versions can differ.
 
 phux updates only installs it maintains: a release archive unpacked into
 $PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin. For a
@@ -9600,10 +9599,11 @@ Flags:
                               one. Accepts any tag from the releases page,
                               including an older one (a downgrade). Stable-only:
                               omit this when following `--channel next`.
-      --channel <CHANNEL>     Release channel to follow. `stable` (also
-                              `latest`) is the default (`vX.Y.Z`). `next` tracks
-                              green `main` via the moving prerelease. `lts`
-                              follows the promoted long-term-support release.
+      --channel <CHANNEL>     Follow the saved channel, or this build's channel
+                              if none is saved. `stable` (also `latest`) selects
+                              numbered releases (`vX.Y.Z`). `next` tracks green
+                              `main` via the moving prerelease. `lts` follows
+                              the promoted long-term-support release.
                               [possible values: stable, next, lts]
       --rollback              Restore the binaries saved by the previous `phux
                               update`.

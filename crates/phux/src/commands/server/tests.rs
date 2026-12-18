@@ -25,6 +25,12 @@ fn only_an_older_server_is_handed_over() {
     // Unorderable builds keep the any-difference rule.
     assert!(server_is_older("0.43.0-dev", "0.43.0"));
     assert!(server_is_older("0.43.0", "next"));
+    assert!(server_is_older("0.42.0+next.aaa1111", "0.43.0"));
+    assert!(!server_is_older("0.44.0+next.aaa1111", "0.43.0"));
+    assert!(!server_is_older(
+        "0.43.0+next.aaa1111",
+        "0.43.0+next.bbb2222"
+    ));
 }
 
 #[test]
@@ -35,7 +41,7 @@ fn ensure_document_is_an_availability_result_not_a_handshake_claim() {
     assert_eq!(doc["running"], true);
     assert_eq!(doc["socket"], socket.display().to_string());
     assert_eq!(doc["disposition"], "supervised_started");
-    assert_eq!(doc["cli_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(doc["cli_version"], env!("PHUX_VERSION_LABEL"));
     assert!(doc["server_log"].is_string());
     assert!(doc.get("protocol").is_none());
     assert!(doc.get("server_version").is_none());

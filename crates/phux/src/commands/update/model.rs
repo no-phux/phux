@@ -171,7 +171,8 @@ pub(crate) struct UpdateOpts {
     #[usage(long = "version", value_name = "TAG", conflicts("--rollback"))]
     pub(crate) tag: Option<String>,
 
-    /// Release channel to follow. `stable` (also `latest`) is the default
+    /// Follow the saved channel, or this build's channel if none is saved.
+    /// `stable` (also `latest`) selects numbered releases
     /// (`vX.Y.Z`). `next` tracks green `main` via the moving prerelease.
     /// `lts` follows the promoted long-term-support release.
     #[usage(long, value_enum, value_name = "CHANNEL", conflicts("--rollback"))]
@@ -213,6 +214,10 @@ pub(crate) struct Plan {
     pub(crate) latest: Option<Entry>,
     /// What this run installs: the manifest's build, or a `--version` pin.
     pub(crate) target: Build,
+    /// Keep explicit release pins in check output even when the feed agrees.
+    pub(crate) pinned: bool,
+    /// A restored next build has no live manifest to supply its package version.
+    pub(crate) restored_version: Option<Version>,
     /// How the target relates to what is installed.
     pub(crate) change: VersionChange,
     /// The release target triple for this host.

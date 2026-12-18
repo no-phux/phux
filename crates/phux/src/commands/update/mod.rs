@@ -49,45 +49,19 @@ pub(crate) use outcome::*;
 pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
     let install = env.install.clone();
     let current = release::current_version()?;
+    apply::recover_before_update(&install, opts)?;
     if opts.rollback {
         return rollback(opts, install, current, env);
     }
 
-    let host_target = release::host_target()?;
-    let pin = opts.tag.as_deref().map(release::validate_tag).transpose()?;
-    let channel = channel::resolve(opts.channel.map(Channel::from), &install);
-    if channel == Channel::Next && pin.is_some() {
-        return Err(UpdateError::InvalidTag(
-            "`--version` pins a stable tag; omit it when using `--channel next`".to_owned(),
-        ));
-    }
-    let installed = channel::installed(&install, current);
-    (env.progress)(Phase::Checking(channel));
-    let published = env
-        .releases
-        .manifest(channel)
-        .and_then(|body| {
-            let minisig = env.releases.manifest_signature(channel);
-            signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
-            Ok(body)
-        })
-        .and_then(|body| release::published(&body, channel, host_target));
-    let plan = plan(
-        install,
-        current,
-        &installed,
-        channel,
-        published,
-        pin,
-        host_target,
-    )?;
-
+    let plan = resolve_plan(opts, env, install, current)?;
     let action = if opts.check {
         Action::Checked
     } else if plan.changes_version() {
-        refuse_unpinned_downgrade(&plan, pin.is_some())?;
+        refuse_unpinned_downgrade(&plan)?;
         return install_release(opts, env, plan);
     } else {
+        apply::remember_selection(&plan, opts)?;
         Action::UpToDate
     };
     Ok(Outcome {
@@ -101,21 +75,76 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
     })
 }
 
-/// Only a `--version` pin moves a stable install to an older release. A
-/// signed manifest is still replayable, so a host that serves an old one
-/// could otherwise name an older, genuinely signed release with a known flaw
-/// and roll every `phux update` back to it.
-fn refuse_unpinned_downgrade(plan: &Plan, pinned: bool) -> Result<(), UpdateError> {
-    if pinned || plan.update_available() {
-        return Ok(());
+fn resolve_plan(
+    opts: &UpdateOpts,
+    env: &UpdateEnv<'_>,
+    install: Install,
+    current: Version,
+) -> Result<Plan, UpdateError> {
+    let host_target = release::host_target()?;
+    let pin = opts.tag.as_deref().map(release::validate_tag).transpose()?;
+    let channel = channel::resolve(opts.channel.map(Channel::from), &install);
+    if channel == Channel::Next && pin.is_some() {
+        return Err(UpdateError::InvalidTag(
+            "`--version` pins a stable tag; omit it when using `--channel next`".to_owned(),
+        ));
     }
-    Err(UpdateError::Downgrade(format!(
-        "the {} release manifest names {}, which is older than the installed {}; \
-         refusing to downgrade without a `--version` pin",
-        plan.channel.as_str(),
-        plan.target.tag(),
-        plan.current
-    )))
+    // A marker chooses the feed, never the identity of the running binary.
+    let installed = own_build()?;
+    (env.progress)(Phase::Checking(channel));
+    let published = env
+        .releases
+        .manifest(channel)
+        .and_then(|body| {
+            let minisig = env.releases.manifest_signature(channel);
+            signature::trust_manifest(channel, &body, minisig, env.release_keys)?;
+            Ok(body)
+        })
+        .and_then(|body| release::published(&body, channel, host_target));
+    plan(
+        install,
+        current,
+        &installed,
+        channel,
+        published,
+        pin,
+        host_target,
+    )
+}
+
+/// Download and verify before touching the live binaries.
+fn stage_release(
+    env: &UpdateEnv<'_>,
+    plan: &Plan,
+    artifact: &Asset,
+    staging: &apply::Staging,
+) -> Result<(PathBuf, String), UpdateError> {
+    // Downloads land in staging, removed on every exit path.
+    let archive_path = staging.path().join(&artifact.name);
+    (env.progress)(Phase::Downloading {
+        version: plan.target.tag(),
+        dest: archive_path.clone(),
+    });
+    env.releases.download(&artifact.url, &archive_path)?;
+    (env.progress)(Phase::Verifying);
+
+    // The gate: nothing below runs unless a release key signed the digest
+    // and the bytes match it.
+    let expected = signed_digest(env.releases, env.release_keys, artifact, staging.path())?;
+    if let Some(entry) = plan.vouched()
+        && entry.sha256 != expected
+    {
+        return Err(UpdateError::Signature(format!(
+            "the {} release manifest publishes {} for {}, but the signed checksum is {expected}",
+            plan.channel.as_str(),
+            entry.sha256,
+            artifact.name
+        )));
+    }
+    let digest = apply::verify_digest(&archive_path, &expected, &artifact.name)?;
+    let staged = apply::unpack_verified(&archive_path, &artifact.stem, staging.path())?;
+
+    Ok((staged, digest))
 }
 
 /// Download, verify, and (unless `--dry-run`) replace.
@@ -137,30 +166,7 @@ fn install_release(
     let artifact = shared::asset(Product::Phux, &plan.target, plan.host_target);
     let staging = apply::Staging::create(&bin_dir)?;
 
-    // Downloads land in staging, removed on every exit path.
-    let archive_path = staging.path().join(&artifact.name);
-    (env.progress)(Phase::Downloading {
-        version: plan.target.tag(),
-        dest: archive_path.clone(),
-    });
-    env.releases.download(&artifact.url, &archive_path)?;
-    (env.progress)(Phase::Verifying);
-
-    // The gate: nothing below runs unless a release key signed the digest
-    // and the bytes match it.
-    let expected = signed_digest(env.releases, env.release_keys, &artifact, staging.path())?;
-    if let Some(entry) = plan.vouched()
-        && entry.sha256 != expected
-    {
-        return Err(UpdateError::Signature(format!(
-            "the {} release manifest publishes {} for {}, but the signed checksum is {expected}",
-            plan.channel.as_str(),
-            entry.sha256,
-            artifact.name
-        )));
-    }
-    let digest = apply::verify_digest(&archive_path, &expected, &artifact.name)?;
-    let staged = apply::unpack_verified(&archive_path, &artifact.stem, staging.path())?;
+    let (staged, digest) = stage_release(env, &plan, &artifact, &staging)?;
 
     if opts.dry_run {
         let would_replace: Vec<String> = apply::RELEASE_BINARIES
@@ -180,8 +186,8 @@ fn install_release(
     }
 
     (env.progress)(Phase::Installing);
-    let replaced = apply::replace_binaries(&bin_dir, &staged, &plan.current.to_string())?;
-    channel::persist(&bin_dir, plan.channel)?;
+    let replaced =
+        apply::replace_binaries(&bin_dir, &staged, &plan.current.to_string(), plan.channel)?;
     // Before the handoff, so the server re-execs through the new bundle. A
     // failure leaves the server on the CLI binary, which still works.
     if let (Some(root), Build::Stable(_)) = (&env.server_bundle, &plan.target)
@@ -268,11 +274,7 @@ pub(crate) fn own_build() -> Result<Build, UpdateError> {
                         .to_owned(),
                 )
             })?;
-            let lowercase_hex = sha.len() == 40
-                && sha
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase());
-            if !lowercase_hex {
+            if !shared::is_lower_hex(sha, 40) {
                 return Err(UpdateError::Install(format!(
                     "this next build's commit sha `{sha}` is not 40 lowercase hex digits"
                 )));
@@ -338,24 +340,28 @@ fn rollback(
             ))
         })?
         .to_path_buf();
+    let installed = own_build()?;
     let restored = apply::rollback(&bin_dir)?;
-    // The bundle follows the binaries back when it still holds that release.
-    if let Some(root) = &env.server_bundle {
-        let release = format!("v{}", restored.version);
+    let version = Version::parse(&restored.version).unwrap_or(current);
+    let target = restored.sha.map_or(Build::Stable(version), Build::Next);
+    // Only numbered releases have a signed server bundle. Never use an
+    // unchecked manifest string as a path component.
+    if let (Some(root), Build::Stable(_)) = (&env.server_bundle, &target) {
+        let release = target.tag();
         if root.join("Versions").join(&release).is_dir() {
             let _ = server_bundle::point_current(root, &release);
         }
     }
-    let target = Version::parse(&restored.version).unwrap_or(current);
     let plan = Plan {
         install,
         current,
-        channel: Channel::Stable,
-        current_sha: None,
+        channel: restored.channel.unwrap_or_else(|| target.channel()),
+        current_sha: channel::build_sha().map(str::to_owned),
         latest: None,
-        target: Build::Stable(target),
-        // A rollback restores an earlier build: never an upgrade.
-        change: VersionChange::between(target != current, false),
+        change: VersionChange::between(target != installed, false),
+        restored_version: Some(version),
+        target,
+        pinned: false,
         host_target: release::host_target().unwrap_or("unknown"),
     };
     let handoff = hand_off(opts, env);

@@ -412,6 +412,7 @@ fn a_package_managed_phux_offers_no_update_switch() -> Result<(), String> {
     desk.updater.cli = Some(crate::updates::phux::Cli {
         current: "0.180.0".to_owned(),
         target: "0.180.0".to_owned(),
+        target_label: "0.180.0".to_owned(),
         available: false,
         mutable: false,
         native_command: Some("sudo dnf upgrade phux".to_owned()),

@@ -103,8 +103,11 @@ impl Desk {
             (
                 "phux channel",
                 updater
-                    .phux_channel
-                    .map_or("installed", Channel::as_str)
+                    .cli
+                    .as_ref()
+                    .and_then(|cli| cli.channel)
+                    .or(updater.phux_channel)
+                    .map_or("follow installed (not checked)", Channel::as_str)
                     .to_owned(),
             ),
             ("update work", format!("{:?}", updater.work)),

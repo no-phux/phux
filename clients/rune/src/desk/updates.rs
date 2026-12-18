@@ -410,7 +410,7 @@ impl Updater {
         );
         self.pending_handoff = handoff.retry;
         if let Some(cli) = self.cli.as_mut().filter(|_| installed) {
-            cli.current = cli.target.clone();
+            cli.current.clone_from(&cli.target_label);
             cli.available = false;
             cli.protocol_current = cli
                 .protocol_target

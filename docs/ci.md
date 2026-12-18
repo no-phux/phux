@@ -123,8 +123,10 @@ Missing or expired proof holds a draft; rerun the qualified push.
 
 - `main` pushes: one group per SHA, never cancelled. Routing compares each
   push's own range, so replacing a pending push would drop its validation.
-  Only the selected Apple build calls share a `queue: max` group (up to 100
-  pending). One push at a time fans out on the five macOS slots. Plans,
+  Selected Apple builds use `queue: max` (up to 100 pending per group).
+  Release metadata, release-manifest pushes and Rune bumps with release
+  notes queue separately from ordinary pushes. This changes scheduling only:
+  both groups use the same checks, runners and receipt requirements. Plans,
   receipt hits, release PRs, merge groups and dispatches stay independent.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels

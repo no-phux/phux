@@ -19,11 +19,12 @@ use std::process::Command;
 
 use sha2::{Digest, Sha256};
 
-use super::UpdateError;
+use super::{Channel, Plan, UpdateError, UpdateOpts, channel};
 
 mod transaction;
 pub(crate) use transaction::rollback;
-use transaction::{prepare_transaction, recover_interrupted_transaction, sync_directory};
+pub(super) use transaction::sync_directory;
+use transaction::{prepare_transaction, recover_interrupted_transaction};
 
 /// The binaries a phux release tarball ships, in replacement order: `phux`
 /// moves last, since two renames cannot be one atomic step.
@@ -323,7 +324,18 @@ impl UpdateLock {
             UpdateError::Install(format!("could not lock {}: {err}", path.display()))
         })?;
         let lock = Self { file };
+        let interrupted = bin_dir
+            .join(TRANSACTION_DIR)
+            .try_exists()
+            .map_err(|e| UpdateError::Install(e.to_string()))?;
         recover_interrupted_transaction(bin_dir)?;
+        if interrupted {
+            // We may be executing an image that is no longer on disk. A
+            // plan made by it cannot describe the recovered installation.
+            return Err(UpdateError::Install(
+                "recovered an interrupted update; retry with the restored phux binary".to_owned(),
+            ));
+        }
         Ok(lock)
     }
 }
@@ -334,6 +346,37 @@ impl Drop for UpdateLock {
     }
 }
 
+/// Recover even if the interrupted binary would report itself up to date.
+/// The publication lock checks again for interruptions during download.
+pub(super) fn recover_before_update(
+    install: &super::Install,
+    opts: &UpdateOpts,
+) -> Result<(), UpdateError> {
+    if opts.check || opts.dry_run || !install.source.is_mutable() {
+        return Ok(());
+    }
+    if let Some(dir) = install.bin_dir()
+        && dir.join(TRANSACTION_DIR).exists()
+    {
+        drop(UpdateLock::acquire(dir)?);
+    }
+    Ok(())
+}
+
+/// Stable and LTS can point to the same binary. An explicit switch still
+/// has to stick, but neither a probe nor a dry run may touch the install.
+pub(super) fn remember_selection(plan: &Plan, opts: &UpdateOpts) -> Result<(), UpdateError> {
+    if opts.dry_run || opts.channel.is_none() || plan.pinned || !plan.install.source.is_mutable() {
+        return Ok(());
+    }
+    let dir = plan
+        .install
+        .bin_dir()
+        .ok_or_else(|| UpdateError::Install("missing install directory".to_owned()))?;
+    let _lock = UpdateLock::acquire(dir)?;
+    channel::persist(dir, plan.channel)
+}
+
 /// Atomically replace the release binaries in `bin_dir` from `staged`.
 /// `phux-mcp` is replaced alongside `phux` when present: the release is the
 /// compatibility unit.
@@ -341,14 +384,16 @@ pub(crate) fn replace_binaries(
     bin_dir: &Path,
     staged: &Path,
     previous_version: &str,
+    selected: Channel,
 ) -> Result<Replaced, UpdateError> {
-    replace_binaries_with_checkpoint(bin_dir, staged, previous_version, |_| {})
+    replace_binaries_with_checkpoint(bin_dir, staged, previous_version, selected, |_| {})
 }
 
 fn replace_binaries_with_checkpoint(
     bin_dir: &Path,
     staged: &Path,
     previous_version: &str,
+    selected: Channel,
     mut checkpoint: impl FnMut(InstallCheckpoint),
 ) -> Result<Replaced, UpdateError> {
     let _lock = UpdateLock::acquire(bin_dir)?;
@@ -368,6 +413,7 @@ fn replace_binaries_with_checkpoint(
             |name| install_staged_binary(staged, bin_dir, name),
             |step| checkpoint(step.into()),
         )?;
+        channel::persist(bin_dir, selected)?;
         checkpoint(InstallCheckpoint::AllBinaries);
         let backup = commit_install(bin_dir, &transaction, &mut checkpoint)?;
         Ok(Replaced {

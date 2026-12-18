@@ -92,7 +92,7 @@ fn ensure_document(socket_path: &Path, disposition: EnsureDisposition) -> serde_
         "running": true,
         "socket": socket_path.display().to_string(),
         "disposition": disposition.as_str(),
-        "cli_version": env!("CARGO_PKG_VERSION"),
+        "cli_version": env!("PHUX_VERSION_LABEL"),
         "server_log": phux_config::instance::server_log_path(),
     })
 }

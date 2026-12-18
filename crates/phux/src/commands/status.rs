@@ -193,7 +193,7 @@ fn build_report(
             PROTOCOL_VERSION.patch,
         ),
         server_version: None,
-        client_version: env!("CARGO_PKG_VERSION"),
+        client_version: env!("PHUX_VERSION_LABEL"),
         features: features.iter().map(ServerFeature::snake_name).collect(),
         sessions,
         pane_counts,

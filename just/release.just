@@ -1,6 +1,12 @@
 # Release operations. CI does the releasing; see docs/releasing.md.
 
 
+[group('release')]
+[doc('Show live updater versions and optional commit membership; --mobile adds private mobile pins.')]
+[positional-arguments]
+release-status *ARGS:
+    bun tools/main.ts release-status "$@"
+
 # Stuck drafts, assetless releases, untagged release PRs, a stale stable
 # manifest. Reads live GitHub state through an authenticated `gh`.
 [group('release')]

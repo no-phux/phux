@@ -177,10 +177,12 @@ offer_service() {
     || phux_message warn "the server is not supervised; retry with: $(shell_quote "$phux") service install --adopt"
 }
 
-# Whether release $1 is older than release $2. A build that is not X.Y.Z
-# cannot be ordered, so any difference counts, as `phux` itself decides.
+# An explicit install replaces a different build of the same package, but
+# never hands a newer package back to an older one, even across channels.
 older_release() {
   [ "$1" != "$2" ] || return 1
+  set -- "${1%%+*}" "${2%%+*}"
+  [ "$1" != "$2" ] || return 0
   matches "$1" "$SEMVER" && matches "$2" "$SEMVER" || return 0
   printf '%s.%s\n' "$1" "$2" \
     | awk -F. '{ for (i = 1; i <= 3; i++) if ($i != $(i + 3)) exit !($i < $(i + 3)); exit 1 }'
@@ -250,6 +252,7 @@ install_cli() {
   fetch_verified
   unpack_cli
   publish_cli
+  cli_archive=1
   install_man_page
   install_completions
   detail ok "installed phux ${build_id} for ${target} to ${install_dir}"

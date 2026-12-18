@@ -44,11 +44,22 @@ const push: Table = {
 
 test("only selected main builds share the non-replacing Apple queue", () => {
   const build = job(workflow("rune-macos.yml"), "build");
-  const key = (event_name: string, run_id: number) =>
-    concurrencyGroup(build, context({ ...push, event_name, run_id }, {}));
+  const key = (event_name: string, run_id: number, release = false) =>
+    concurrencyGroup(
+      build,
+      context(
+        { ...push, event_name, run_id },
+        {
+          needs: { plan: { outputs: { release_push: String(release) } } },
+        },
+      ),
+    );
   expect(table(build["concurrency"])["queue"]).toBe("max");
   expect(table(build["concurrency"])["cancel-in-progress"]).toBeUndefined();
   expect(key("push", 1)).toBe(key("push", 2));
+  expect(key("push", 1, true)).not.toBe(key("push", 1));
+  expect(key("push", 1, true)).toBe(key("push", 2, true));
+  expect(key("pull_request", 3, true)).toBe(key("pull_request", 3));
   expect(key("pull_request", 3)).not.toBe(key("push", 2));
   expect(key("pull_request", 3)).not.toBe(key("pull_request", 4));
 });

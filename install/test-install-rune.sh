@@ -123,7 +123,7 @@ grep -Fxq "url: $BASE/rune-v$VERSION/phux-rune-$VERSION-linux-aarch64.tar.gz" <<
 grep -Fxq "sha256: $(printf 'd%.0s' {1..64})" <<<"$out" || fail "arm64 Linux digest: $out"
 
 # --- an install ---------------------------------------------------------------
-installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
+TEST_PATH="$TMP/bin:$HOME/.local/bin:/usr/bin:/bin" installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 bundle="$XDG_DATA_HOME/phux-rune"
 grep -q first "$bundle/phux-rune" || fail "binary not installed"
 for file in phux-rune.release LICENSE NOTICE Inter-OFL.txt JetBrainsMono-OFL.txt PaperMono-OFL.txt \
@@ -160,6 +160,17 @@ PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch
   >/dev/null 2>"$TMP/err" || fail "--desktop: $(cat "$TMP/err")"
 grep -Fq 'installing Phux Rune' "$TMP/err" || fail "--desktop notice: $(cat "$TMP/err")"
 grep -Fq 'installed Phux Rune' "$TMP/err" || fail "--desktop did not install Phux Rune"
+
+# A launcher outside PATH or shadowed by a different binary is not a bare command.
+for path in "$TMP/bin:/usr/bin:/bin" "$TMP/bin:$HOME/.local/bin:/usr/bin:/bin"; do
+  if [[ $path == *"$HOME/.local/bin"* ]]; then
+    printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/phux-rune"
+    chmod +x "$TMP/bin/phux-rune"
+  fi
+  TEST_PATH="$path" installer >"$TMP/out" 2>"$TMP/err" || fail "shadowed install: $(cat "$TMP/err")"
+  grep -Fq "$real/phux-rune" "$TMP/out" || fail "unreachable command: $(cat "$TMP/out")"
+  rm -f "$TMP/bin/phux-rune"
+done
 
 # --- refusals, with the install untouched ------------------------------------
 pack third

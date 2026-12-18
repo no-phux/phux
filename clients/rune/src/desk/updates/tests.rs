@@ -35,6 +35,7 @@ fn cli(target_protocol: &str) -> Cli {
     Cli {
         current: "1.0.0".to_owned(),
         target: "2.0.0".to_owned(),
+        target_label: "2.0.0".to_owned(),
         available: true,
         mutable: true,
         native_command: None,

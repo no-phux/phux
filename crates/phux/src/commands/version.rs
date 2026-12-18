@@ -14,6 +14,12 @@ use phux_protocol::PROTOCOL_VERSION;
 
 use crate::commands::server_target::ServerTarget;
 
+/// Build metadata distinguishes next commits but cannot order them.
+pub(super) fn package(label: &str) -> Option<phux_client_runtime::release::Version> {
+    let package = label.split_once('+').map_or(label, |(version, _)| version);
+    phux_client_runtime::release::Version::parse(package)
+}
+
 /// What the server reported.
 struct Server {
     /// The package version, `None` from a server without `phux.whoami/v1`.

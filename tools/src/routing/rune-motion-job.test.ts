@@ -20,7 +20,7 @@ test("the complete optimized advisory runs once, independently, with its origina
   expect(motion["name"]).toBe("macos-motion-budget");
   expect(motion["runs-on"]).toBe(host["runs-on"]);
   expect(motion["timeout-minutes"]).toBe(60);
-  expect(host["timeout-minutes"]).toBe(60);
+  expect(host["timeout-minutes"]).toBe(90);
   expect(motion["if"]).toBe(host["if"]);
   expect(motion["continue-on-error"]).toBeUndefined();
   expect(motion["env"]).toBeUndefined();

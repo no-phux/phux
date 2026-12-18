@@ -111,6 +111,7 @@ cleanup() {
 trap cleanup EXIT
 trap_signals
 
+cli_archive=0
 rune_installed=""
 if [ "$rune" -eq 1 ]; then
   install_rune
@@ -122,6 +123,7 @@ fi
 if [ "$dry_run" -eq 1 ]; then
   :
 elif [ -n "$rune_installed" ]; then
+  [ "$cli_archive" -eq 0 ] || report_path
   printf '%s\n' "$rune_installed"
 else
   report_path

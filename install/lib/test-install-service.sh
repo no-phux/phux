@@ -62,12 +62,18 @@ fi
 
 # The installed phux reports the running server through `status --json`; an
 # older release is handed over with `phux upgrade`, quietly, never fatally.
-status_doc() { printf '{\n  "server_version": "%s",\n  "client_version": "9.8.7"\n}' "$1"; }
+status_doc() { printf '{\n  "server_version": "%s",\n  "client_version": "%s"\n}' "$1" "${2:-9.8.7}"; }
 handover() { PHUX_STATUS="$1" svc --no-service; }
 handover "$(status_doc 9.8.6)" || fail "hand-over install: $(cat "$TMP/err")"
 grep -Fxq upgrade "$PHUX_CALLS" && [[ ! -s $TMP/err ]] || fail "an older server is handed over quietly: $(cat "$PHUX_CALLS")"
 for theirs in 9.8.7 9.10.0; do
   handover "$(status_doc "$theirs")" && grep -Fxq 'status --json' "$PHUX_CALLS" || fail "status for $theirs"
+  if grep -Fxq upgrade "$PHUX_CALLS"; then fail "a $theirs server was handed over"; fi
+done
+handover "$(status_doc 9.8.7+next.aaaaaaa 9.8.7+next.bbbbbbb)" || fail "next build handover"
+grep -Fxq upgrade "$PHUX_CALLS" || fail "same package, different next build"
+for theirs in 9.8.7+next.bbbbbbb 9.9.0+next.aaaaaaa; do
+  handover "$(status_doc "$theirs" 9.8.7+next.bbbbbbb)" || fail "status for $theirs"
   if grep -Fxq upgrade "$PHUX_CALLS"; then fail "a $theirs server was handed over"; fi
 done
 handover "" && grep -Fxq 'status --json' "$PHUX_CALLS" || fail "no server"

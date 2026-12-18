@@ -74,9 +74,12 @@ fn detail(updater: &Updater, remote: Option<&str>) -> Vec<String> {
     if let Some(cli) = updater.cli.as_ref().filter(|cli| cli.available) {
         lines.push(match &cli.native_command {
             Some(command) if !cli.mutable => {
-                format!("phux {} is out. Update it with: {command}", cli.target)
+                format!(
+                    "phux {} is out. Update it with: {command}",
+                    cli.target_label
+                )
             }
-            _ => format!("phux {} → {}", cli.current, cli.target),
+            _ => format!("phux {} → {}", cli.current, cli.target_label),
         });
     }
     if let Some((now, incoming)) = updater.protocol_warning() {

@@ -3,7 +3,20 @@
 // ci.yml's Rune lane is Linux-only. Standalone PRs report a cheap passing
 // check. ci's release-PR child uses main policy, as does the queue child:
 // every selected qualifying run executes BOTH Apple legs.
+import { ROOT_TRAIN } from "../cargo/release-orchestration.ts";
 import type { Classification } from "./classify.ts";
+import type { Detection } from "./detect.ts";
+
+/** Scheduling only. Never reuse proof or skip a leg based on this signal. */
+export function releasePush(event: string, diff: Detection): boolean {
+  if (event !== "push") return false;
+  if (diff.kind !== "paths") return diff.kind === "release-metadata";
+  return (
+    diff.paths.includes(ROOT_TRAIN.manifest) ||
+    (diff.paths.includes("clients/rune/Cargo.toml") &&
+      diff.paths.includes("clients/rune/RELEASE_NOTES.md"))
+  );
+}
 
 export type RuneEvent = "pull_request" | "push";
 

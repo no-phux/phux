@@ -180,19 +180,51 @@ docker exec -it phux phux
 `--init` reaps pane processes. The two volumes keep sessions and config, so
 after a restart the server starts their programs again.
 
+## Which version do I need?
+
+Use the installer for the part you want. **The version numbers do not need to
+match.** The [protocol major](./compatibility.md) determines whether a client
+can connect. The server advertises the features it supports.
+
+| What you use | What to check | How it updates |
+| --- | --- | --- |
+| CLI, server and `phux-mcp` | `phux version` compares the CLI with the running server. GitHub's **Latest** is the numbered CLI release. | Your package manager or `phux update` for an archive install. |
+| Phux Rune desktop | **Settings → About & Updates** shows Rune and, when managed, the local CLI. | [Rune's own feed](../clients/rune/UPDATES.md) (`rune-v…`). Switching the CLI to Next does **not** switch Rune. |
+| iPhone | Check the app version and build in [TestFlight](https://phux.sh/download/ios). If the public link is unavailable, the site offers an invite request. | TestFlight, not the desktop updater. The native app embeds Rune and has its own version. |
+| Android | The native Android app uses its own phux source pin. | Play distribution is separate from iPhone. A mobile FFI zip on GitHub is a developer library, not an app. |
+| Phone browser | [Open the web client](https://phux.sh/phone). | No native app to update. `phux-rune --phone` is a desktop preview. |
+
+[Agent integrations](./agents.md) also have their own versions. A change on
+`main` is not necessarily in any of these downloads.
+
 ## Update
 
+Inspect without installing or starting a server:
+
 ```sh
-phux update            # install the latest release; panes keep running
-phux update --check    # report only
-phux update --rollback # put the previous version back
-phux channel next      # follow green main; phux channel stable goes back
+phux version                     # CLI and live server, including protocol
+phux channel                     # selected CLI channel, install source and available build
+phux update --check --channel stable  # compare without changing channels
 ```
 
-`phux upgrade` moves the running server onto the installed binary without
-stopping panes; run it after `brew upgrade`, `apt upgrade`, or another
-package manager. For package-manager installs, `phux update` prints that
-manager's command instead.
+A label like `0.181.0+next.b7b446c` identifies a build of **Next**. Two
+builds with the same package number can be different commits. Older servers
+may report only the package number, so it cannot prove which build is running.
+
+For a direct archive install:
+
+```sh
+phux update            # install from the saved channel and hand off the server
+phux channel next      # switch to a published green main build
+phux channel stable    # return to numbered releases
+phux update --rollback # restore the saved binaries and their recorded channel
+```
+
+For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
+`phux update --check` reports who owns the install. `phux upgrade` hands a
+running server to the binary already on disk; it downloads nothing. Use it
+after a package manager update or if a handoff needs a retry. A remote server
+is updated on its own machine.
 
 ## Shell completion
 
@@ -228,7 +260,7 @@ socket and state, so it never touches your installed server's sessions.
 
 ```sh
 phux skill remove          # if you ran phux skill setup
-phux agent uninstall-claude
+phux agent uninstall-shim  # remove agent shims before deleting their records
 phux service uninstall     # if you ran phux service install
 phux kill --server         # ends every session
 rm ~/.local/bin/phux ~/.local/bin/phux-mcp

@@ -65,7 +65,8 @@ And headless: every command in the sections below works with no screen
 attached, which is how scripts and agents use it.
 
 The browser client is an experiment that a server does not serve by default.
-The iPhone app is a public beta on [TestFlight](https://phux.sh/download/ios).
+[Request the iPhone beta](https://phux.sh/download/ios) through TestFlight.
+[Which version do I need?](./docs/install.md#which-version-do-i-need)
 [Clients](./docs/clients.md#native-terminal-windows) has what each one can and
 cannot do, and [Embed phux](./docs/embedding.md) covers
 putting a terminal in your own app.
@@ -155,7 +156,7 @@ the path from install to a driven session.
 The server, the CLI and the terminal UI are the core, and they are what most
 people use every day. [Phux Rune](./clients/rune/README.md), the desktop app
 for macOS and Linux, is newer and rougher. The browser client is an
-experiment, and the iPhone app is a public beta on TestFlight. Remote hosts,
+experiment, and the iPhone app is in TestFlight beta. Remote hosts,
 agent integrations, MCP, plugins and [distros](./docs/distros.md) are opt-in; a local shell
 session needs none of them.
 

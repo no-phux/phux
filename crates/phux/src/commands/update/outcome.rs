@@ -197,6 +197,8 @@ impl Outcome {
             "channel": self.plan.channel.as_str(),
             "current_version": self.plan.current.to_string(),
             "current_sha": self.plan.current_sha,
+            "current_label": self.current_label(),
+            "target_label": self.target_label(),
             "latest_version": self.plan.latest_tag(),
             "latest_sha": self.plan.latest_sha(),
             "target_version": self.plan.target.tag(),
@@ -250,30 +252,38 @@ impl Outcome {
         lines
     }
 
-    pub(super) fn current_label(&self) -> String {
-        channel::display(
-            &self.plan.current.to_string(),
-            channel::of_build(),
-            self.plan.current_sha.as_deref(),
-        )
+    fn current_label(&self) -> String {
+        let version = self.plan.current.to_string();
+        match self.plan.current_sha.as_deref() {
+            Some(sha) => channel::display(&version, Channel::Next, Some(sha)),
+            None => version,
+        }
     }
 
-    pub(super) fn latest_label(&self) -> String {
-        match self.plan.channel {
-            Channel::Stable | Channel::Lts => self.plan.latest_tag(),
-            Channel::Next => channel::display(
-                &self.plan.current.to_string(),
-                Channel::Next,
-                self.plan.latest_sha(),
-            ),
+    fn latest_label(&self) -> String {
+        match &self.plan.latest {
+            Some(entry) if self.plan.channel == Channel::Next => {
+                channel::display(&entry.version.to_string(), Channel::Next, Some(&entry.sha))
+            }
+            Some(entry) => entry.build.tag(),
+            None => "not checked".to_owned(),
+        }
+    }
+
+    fn target_label(&self) -> String {
+        if let (Some(version), Build::Next(sha)) = (self.plan.restored_version, &self.plan.target) {
+            channel::display(&version.to_string(), Channel::Next, Some(sha))
+        } else if self.plan.vouched().is_some() {
+            self.latest_label()
+        } else {
+            self.plan.target.tag()
         }
     }
 
     pub(super) fn action_lines(&self) -> Vec<String> {
-        let install = &self.plan.install;
-        let target = self.plan.target.tag();
+        let target = self.target_label();
         match self.action {
-            Action::Checked => checked_lines(install, &self.plan),
+            Action::Checked => checked_lines(self),
             Action::UpToDate => vec![format!("already on {target}")],
             Action::Planned => {
                 let mut lines = Vec::new();
@@ -295,18 +305,30 @@ impl Outcome {
     }
 }
 
-pub(super) fn checked_lines(install: &Install, plan: &Plan) -> Vec<String> {
-    let mut lines = vec![if plan.update_available() {
-        format!(
-            "an update is available: {} -> {}",
-            plan.current,
-            plan.target.tag()
-        )
-    } else {
-        "already on the latest release".to_owned()
-    }];
-    // The install source is always reported, so an unmaintainable install is
-    // learned at check time, not at failure time.
+fn check_summary(outcome: &Outcome) -> String {
+    let plan = &outcome.plan;
+    let current = outcome.current_label();
+    let target = outcome.target_label();
+    match plan.change {
+        VersionChange::Same if plan.pinned => format!("already on the requested release {target}"),
+        VersionChange::Same => "already on the latest release".to_owned(),
+        VersionChange::Other if plan.pinned => {
+            format!("requested downgrade: {current} -> {target}")
+        }
+        VersionChange::Other => format!("{target} is older than {current}; not downgrading"),
+        VersionChange::Upgrade
+            if plan.current_sha.is_some() != matches!(plan.target, Build::Next(_)) =>
+        {
+            format!("channel switch: {current} -> {target}")
+        }
+        VersionChange::Upgrade => format!("an update is available: {current} -> {target}"),
+    }
+}
+
+fn checked_lines(outcome: &Outcome) -> Vec<String> {
+    let plan = &outcome.plan;
+    let install = &plan.install;
+    let mut lines = vec![check_summary(outcome)];
     if let Some(refusal) = Refusal::of(install.source) {
         lines.push(refusal.message(install));
         lines.extend(
@@ -314,12 +336,16 @@ pub(super) fn checked_lines(install: &Install, plan: &Plan) -> Vec<String> {
                 .lines()
                 .map(|line| format!("  {line}")),
         );
-    } else {
-        if plan.update_available() {
-            lines.push("run `phux update` to install it".to_owned());
-        }
-        lines.push(switch_line());
+        return lines;
     }
+    if plan.update_available() || (plan.pinned && plan.changes_version()) {
+        let mut command = format!("phux update --channel {}", plan.channel.as_str());
+        if plan.pinned {
+            command.push_str(&format!(" --version {}", plan.target.tag()));
+        }
+        lines.push(format!("run `{command}` to install it"));
+    }
+    lines.push(switch_line());
     lines
 }
 
@@ -338,7 +364,7 @@ pub(super) fn installed_lines(outcome: &Outcome) -> Vec<String> {
     }
     lines.push(format!(
         "installed {}: {}",
-        outcome.plan.target.tag(),
+        outcome.target_label(),
         outcome.binaries.join(", ")
     ));
     if let Some(backup) = outcome.backup.as_ref() {
@@ -381,6 +407,23 @@ pub(super) fn handoff_line(handoff: &Handoff) -> String {
     }
 }
 
+/// Only a `--version` pin moves a stable install to an older release. A
+/// signed manifest is still replayable, so a host that serves an old one
+/// could otherwise name an older, genuinely signed release with a known flaw
+/// and roll every `phux update` back to it.
+pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> {
+    if plan.pinned || plan.update_available() {
+        return Ok(());
+    }
+    Err(UpdateError::Downgrade(format!(
+        "the {} release manifest names {}, which is older than the installed {}; \
+         refusing to downgrade without a `--version` pin",
+        plan.channel.as_str(),
+        plan.target.tag(),
+        plan.current
+    )))
+}
+
 /// Decide what to install: the manifest's build, or a `--version` pin, set
 /// against what `installed` holds. Pure given the resolved inputs. A pin does
 /// not depend on discovery: it is the way back to a known release when the
@@ -405,7 +448,12 @@ pub(super) fn plan(
         install,
         current,
         channel,
-        current_sha: channel::build_sha().map(str::to_owned),
+        current_sha: match installed {
+            Build::Next(sha) => Some(sha.clone()),
+            Build::Stable(_) => None,
+        },
+        pinned: pin.is_some(),
+        restored_version: None,
         latest,
         change: VersionChange::between(*installed != target, shared::is_newer(installed, &target)),
         target,

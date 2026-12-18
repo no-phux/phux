@@ -360,19 +360,15 @@ fn noting_failure(
     result
 }
 
-/// Whether a server running build `theirs` should be handed over to this
-/// binary, build `ours`: only when it is older. A newer server on the same
-/// protocol major interoperates with this client, and handing it over would
-/// downgrade it. A build that is not a plain `X.Y.Z` (a checkout or `next`
-/// build) cannot be ordered, so any difference keeps the original rule and
-/// upgrades: that is the replaced-binary case this hand-over exists for, and
-/// declining would strand an old server with no signal.
+/// Never downgrade on attach or bounce between different next commits of
+/// one package. An explicit install or `phux upgrade` can switch builds.
+/// Keep the legacy handoff rule for unversioned development binaries.
 pub(super) fn server_is_older(theirs: &str, ours: &str) -> bool {
-    use phux_client_runtime::release::Version;
+    use crate::commands::version::package;
     if theirs == ours {
         return false;
     }
-    match (Version::parse(theirs), Version::parse(ours)) {
+    match (package(theirs), package(ours)) {
         (Some(theirs), Some(ours)) => theirs < ours,
         _ => true,
     }
@@ -383,13 +379,17 @@ pub(super) fn server_is_older(theirs: &str, ours: &str) -> bool {
 /// manager. A newer server is left alone. Best-effort: on refusal the old
 /// server keeps running.
 fn reconcile_version_skew(socket_path: &Path) {
-    let ours = env!("CARGO_PKG_VERSION");
+    let ours = env!("PHUX_VERSION_LABEL");
     let Some(theirs) = phux_server::health::running_version() else {
         return;
     };
     if !server_is_older(&theirs, ours) {
         if theirs != ours {
-            tracing::debug!(theirs, ours, "running server is newer; leaving it in place");
+            tracing::debug!(
+                theirs,
+                ours,
+                "running server is not older; leaving it in place"
+            );
         }
         return;
     }

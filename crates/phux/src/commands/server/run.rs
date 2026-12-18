@@ -34,11 +34,11 @@ pub(super) fn log_startup(socket_path: &Path) {
     let pid = std::process::id();
     tracing::info!(
         pid,
-        version = %env!("CARGO_PKG_VERSION"),
+        version = %env!("PHUX_VERSION_LABEL"),
         socket = %socket_path.display(),
         "phux server started",
     );
-    phux_server::health::record_start(pid, env!("CARGO_PKG_VERSION"));
+    phux_server::health::record_start(pid, env!("PHUX_VERSION_LABEL"));
     // A unit file's typo is otherwise silent: nobody watches a daemon's stderr.
     let unknown = crate::environment::reserved::unknown();
     if let Some(message) = crate::environment::reserved::report(&unknown) {

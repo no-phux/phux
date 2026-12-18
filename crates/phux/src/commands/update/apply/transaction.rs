@@ -10,6 +10,7 @@ use super::{
     ROLLBACK_COMMITTED_DIR, RollbackCheckpoint, TRANSACTION_DIR, UpdateError, UpdateLock,
     publish_binaries, remove_dir, sync_file,
 };
+use super::{Channel, channel};
 
 /// Schema of the backup manifest this binary writes and the newest it reads.
 pub(super) const MANIFEST_SCHEMA: u64 = 1;
@@ -36,34 +37,53 @@ pub(super) fn prepare_transaction(
         UpdateError::Install(format!("could not create {}: {err}", preparing.display()))
     })?;
 
-    let mut saved = Vec::new();
     for name in targets {
-        let live = bin_dir.join(name);
-        let into = preparing.join(name);
-        // A hard link keeps the exact inode and mode; copy where links fail.
-        if fs::hard_link(&live, &into).is_err() {
-            fs::copy(&live, &into).map_err(|err| {
-                UpdateError::Install(format!(
-                    "could not save {} before replacing it: {err}",
-                    live.display()
-                ))
-            })?;
-        }
-        fs::File::open(&into)
-            .and_then(|file| file.sync_all())
-            .map_err(|err| {
-                UpdateError::Install(format!(
-                    "could not make saved binary {} durable: {err}",
-                    into.display()
-                ))
-            })?;
-        saved.push((*name).to_owned());
+        save_binary(&bin_dir.join(name), &preparing.join(name))?;
     }
+    write_manifest(&preparing, bin_dir, targets, previous_version)?;
+    sync_directory(&preparing)?;
+    fs::rename(&preparing, &transaction).map_err(|err| {
+        UpdateError::Install(format!(
+            "could not publish transaction journal {}: {err}",
+            transaction.display()
+        ))
+    })?;
+    sync_directory(bin_dir)?;
+    Ok(transaction)
+}
 
+fn save_binary(live: &Path, into: &Path) -> Result<(), UpdateError> {
+    // A hard link keeps the exact inode and mode; copy where links fail.
+    if fs::hard_link(live, into).is_err() {
+        fs::copy(live, into).map_err(|err| {
+            UpdateError::Install(format!(
+                "could not save {} before replacing it: {err}",
+                live.display()
+            ))
+        })?;
+    }
+    fs::File::open(into)
+        .and_then(|file| file.sync_all())
+        .map_err(|err| {
+            UpdateError::Install(format!(
+                "could not make saved binary {} durable: {err}",
+                into.display()
+            ))
+        })
+}
+
+fn write_manifest(
+    preparing: &Path,
+    bin_dir: &Path,
+    targets: &[&str],
+    previous_version: &str,
+) -> Result<(), UpdateError> {
     let manifest = serde_json::json!({
         "schema_version": MANIFEST_SCHEMA,
         "version": previous_version,
-        "binaries": saved,
+        "channel": channel::read_file(bin_dir).unwrap_or_else(channel::of_build).as_str(),
+        "sha": channel::build_sha(),
+        "binaries": targets,
         "saved_at": jiff::Timestamp::now().to_string(),
     });
     let rendered = serde_json::to_string_pretty(&manifest).map_err(|err| {
@@ -84,19 +104,10 @@ pub(super) fn prepare_transaction(
                 "could not make {} durable: {err}",
                 manifest_path.display()
             ))
-        })?;
-    sync_directory(&preparing)?;
-    fs::rename(&preparing, &transaction).map_err(|err| {
-        UpdateError::Install(format!(
-            "could not publish transaction journal {}: {err}",
-            transaction.display()
-        ))
-    })?;
-    sync_directory(bin_dir)?;
-    Ok(transaction)
+        })
 }
 
-pub(super) fn sync_directory(path: &Path) -> Result<(), UpdateError> {
+pub(crate) fn sync_directory(path: &Path) -> Result<(), UpdateError> {
     fs::File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|err| {
@@ -118,7 +129,7 @@ fn manifest_schema_supported(manifest: &serde_json::Value) -> bool {
     })
 }
 
-fn manifest_names(directory: &Path) -> Result<Vec<String>, UpdateError> {
+fn journal(directory: &Path) -> Result<(Vec<String>, Option<Channel>), UpdateError> {
     let path = directory.join(BACKUP_MANIFEST);
     let raw = fs::read_to_string(&path).map_err(|err| {
         UpdateError::Install(format!(
@@ -138,12 +149,17 @@ fn manifest_names(directory: &Path) -> Result<Vec<String>, UpdateError> {
             path.display()
         )));
     }
-    manifest_binaries(&manifest).ok_or_else(|| {
+    let names = manifest_binaries(&manifest).ok_or_else(|| {
         UpdateError::Install(format!(
             "transaction {} names no valid release binaries",
             path.display()
         ))
-    })
+    })?;
+    Ok((names, saved_channel(&manifest)))
+}
+
+fn saved_channel(manifest: &serde_json::Value) -> Option<Channel> {
+    manifest["channel"].as_str().and_then(Channel::parse)
 }
 
 /// A manifest's `binaries` list, when it is non-empty and names only release
@@ -228,7 +244,7 @@ fn undo_uncommitted_transaction(bin_dir: &Path) -> Result<(), UpdateError> {
     if !transaction.exists() {
         return Ok(());
     }
-    let names = manifest_names(&transaction)?;
+    let (names, previous_channel) = journal(&transaction)?;
     if let Some(saved) = names
         .iter()
         .map(|name| transaction.join(name))
@@ -243,6 +259,15 @@ fn undo_uncommitted_transaction(bin_dir: &Path) -> Result<(), UpdateError> {
         restore_file(&transaction.join(name), &bin_dir.join(name), bin_dir)?;
     }
 
+    if let Some(previous) = previous_channel {
+        channel::persist(bin_dir, previous)?;
+    }
+    restore_previous_backup(bin_dir)?;
+    remove_dir(&transaction, "clear recovered transaction")?;
+    sync_directory(bin_dir)
+}
+
+fn restore_previous_backup(bin_dir: &Path) -> Result<(), UpdateError> {
     let previous = bin_dir.join(PREVIOUS_BACKUP_DIR);
     let backup = bin_dir.join(BACKUP_DIR);
     if previous.exists() && !backup.exists() {
@@ -254,8 +279,7 @@ fn undo_uncommitted_transaction(bin_dir: &Path) -> Result<(), UpdateError> {
         })?;
         sync_directory(bin_dir)?;
     }
-    remove_dir(&transaction, "clear recovered transaction")?;
-    sync_directory(bin_dir)
+    Ok(())
 }
 
 /// A previous backup left beside a committed one is superseded; without a
@@ -286,6 +310,8 @@ pub(crate) struct RolledBack {
     pub(crate) binaries: Vec<String>,
     /// The version they are.
     pub(crate) version: String,
+    pub(crate) channel: Option<Channel>,
+    pub(crate) sha: Option<String>,
 }
 
 /// Restore the binaries saved by the last successful update. Uses the same
@@ -295,7 +321,7 @@ pub(crate) fn rollback(bin_dir: &Path) -> Result<RolledBack, UpdateError> {
     rollback_with_checkpoint(bin_dir, |_| {})
 }
 
-fn read_backup_manifest(backup: &Path) -> Result<(String, Vec<String>), UpdateError> {
+fn read_backup_manifest(backup: &Path) -> Result<RolledBack, UpdateError> {
     let manifest_path = backup.join(BACKUP_MANIFEST);
     let raw = fs::read_to_string(&manifest_path).map_err(|err| {
         UpdateError::NoBackup(format!("no saved binaries at {}: {err}", backup.display()))
@@ -323,7 +349,50 @@ fn read_backup_manifest(backup: &Path) -> Result<(String, Vec<String>), UpdateEr
             manifest_path.display()
         ))
     })?;
-    Ok((version, names))
+    let sha = manifest["sha"]
+        .as_str()
+        .filter(|sha| phux_client_runtime::release::is_lower_hex(sha, 40));
+    Ok(RolledBack {
+        binaries: names,
+        version,
+        channel: saved_channel(&manifest),
+        sha: sha.map(str::to_owned),
+    })
+}
+
+fn ensure_complete(backup: &Path, names: &[String]) -> Result<(), UpdateError> {
+    // All-or-nothing: refuse if any saved file is missing.
+    if let Some(missing) = names
+        .iter()
+        .map(|name| backup.join(name))
+        .find(|saved| !saved.exists())
+    {
+        return Err(UpdateError::NoBackup(format!(
+            "{} is missing; the backup is incomplete and was not applied",
+            missing.display()
+        )));
+    }
+
+    Ok(())
+}
+
+fn restore_pair(
+    bin_dir: &Path,
+    backup: &Path,
+    transaction: &Path,
+    saved: &RolledBack,
+    checkpoint: &mut impl FnMut(RollbackCheckpoint),
+) -> Result<(), UpdateError> {
+    publish_binaries(
+        bin_dir,
+        &saved.binaries,
+        |name| restore_saved_binary(bin_dir, backup, transaction, name),
+        |step| checkpoint(step.into()),
+    )?;
+    if let Some(previous) = saved.channel {
+        channel::persist(bin_dir, previous)?;
+    }
+    Ok(())
 }
 
 pub(super) fn rollback_with_checkpoint(
@@ -332,37 +401,19 @@ pub(super) fn rollback_with_checkpoint(
 ) -> Result<RolledBack, UpdateError> {
     let _lock = UpdateLock::acquire(bin_dir)?;
     let backup = bin_dir.join(BACKUP_DIR);
-    let (version, names) = read_backup_manifest(&backup)?;
+    let saved = read_backup_manifest(&backup)?;
+    let names = &saved.binaries;
 
-    // All-or-nothing: refuse if any saved file is missing.
-    if let Some(saved) = names
-        .iter()
-        .map(|name| backup.join(name))
-        .find(|saved| !saved.exists())
-    {
-        return Err(UpdateError::NoBackup(format!(
-            "{} is missing; the backup is incomplete and was not applied",
-            saved.display()
-        )));
-    }
-
+    ensure_complete(&backup, names)?;
     let target_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let transaction = prepare_transaction(bin_dir, &target_refs, "unknown")?;
     checkpoint(RollbackCheckpoint::Journal);
 
     let restore = (|| {
-        let restored = publish_binaries(
-            bin_dir,
-            &names,
-            |name| restore_saved_binary(bin_dir, &backup, &transaction, name),
-            |step| checkpoint(step.into()),
-        )?;
+        restore_pair(bin_dir, &backup, &transaction, &saved, &mut checkpoint)?;
         checkpoint(RollbackCheckpoint::AllBinaries);
         commit_rollback(bin_dir, &transaction, &backup, &mut checkpoint)?;
-        Ok(RolledBack {
-            binaries: restored,
-            version,
-        })
+        Ok(saved)
     })();
 
     if restore.is_err()

@@ -659,10 +659,12 @@ offer_service() {
     || phux_message warn "the server is not supervised; retry with: $(shell_quote "$phux") service install --adopt"
 }
 
-# Whether release $1 is older than release $2. A build that is not X.Y.Z
-# cannot be ordered, so any difference counts, as `phux` itself decides.
+# An explicit install replaces a different build of the same package, but
+# never hands a newer package back to an older one, even across channels.
 older_release() {
   [ "$1" != "$2" ] || return 1
+  set -- "${1%%+*}" "${2%%+*}"
+  [ "$1" != "$2" ] || return 0
   matches "$1" "$SEMVER" && matches "$2" "$SEMVER" || return 0
   printf '%s.%s\n' "$1" "$2" \
     | awk -F. '{ for (i = 1; i <= 3; i++) if ($i != $(i + 3)) exit !($i < $(i + 3)); exit 1 }'
@@ -732,6 +734,7 @@ install_cli() {
   fetch_verified
   unpack_cli
   publish_cli
+  cli_archive=1
   install_man_page
   install_completions
   detail ok "installed phux ${build_id} for ${target} to ${install_dir}"
@@ -1021,7 +1024,11 @@ install_rune_linux() {
   register_desktop_entry "${installed}/sh.phux.rune.desktop" sh.phux.rune phux-rune sh.phux.rune.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-rune"
   detail ok "installed Phux Rune ${build_id} to ${installed}"
-  if [ -x "${install_dir}/phux-rune" ]; then run="phux-rune"; else run="$(shell_quote "${bundle}/phux-rune")"; fi
+  run="$(shell_quote "${bundle}/phux-rune")"
+  if [ "$(command -v phux-rune 2>/dev/null || true)" = "${install_dir}/phux-rune" ] \
+    && [ "$(readlink "${install_dir}/phux-rune" 2>/dev/null || true)" = "${bundle}/phux-rune" ]; then
+    run='phux-rune'
+  fi
   rune_installed="Phux Rune is installed. Open Phux Rune from your apps (or run \`${run}\`)."
 }
 
@@ -1162,6 +1169,7 @@ cleanup() {
 trap cleanup EXIT
 trap_signals
 
+cli_archive=0
 rune_installed=""
 if [ "$rune" -eq 1 ]; then
   install_rune
@@ -1173,6 +1181,7 @@ fi
 if [ "$dry_run" -eq 1 ]; then
   :
 elif [ -n "$rune_installed" ]; then
+  [ "$cli_archive" -eq 0 ] || report_path
   printf '%s\n' "$rune_installed"
 else
   report_path

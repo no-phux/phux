@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use phux_client_runtime::release::{Build, Channel, Version};
+use phux_client_runtime::release::Channel;
 
 use super::UpdateError;
 use super::source::Install;
@@ -59,18 +59,6 @@ pub(crate) fn resolve(explicit: Option<Channel>, install: &Install) -> Channel {
         .unwrap_or_else(of_build)
 }
 
-/// The build `install` holds now, on the channel it last installed from.
-pub(crate) fn installed(install: &Install, version: Version) -> Build {
-    match install
-        .bin_dir()
-        .and_then(read_file)
-        .unwrap_or_else(of_build)
-    {
-        Channel::Stable | Channel::Lts => Build::Stable(version),
-        Channel::Next => Build::Next(build_sha().unwrap_or_default().to_owned()),
-    }
-}
-
 pub(crate) fn read_file(bin_dir: &Path) -> Option<Channel> {
     let text = fs::read_to_string(bin_dir.join(CHANNEL_FILE)).ok()?;
     Channel::parse(text.trim())
@@ -78,12 +66,35 @@ pub(crate) fn read_file(bin_dir: &Path) -> Option<Channel> {
 
 pub(crate) fn persist(bin_dir: &Path, channel: Channel) -> Result<(), UpdateError> {
     let path = bin_dir.join(CHANNEL_FILE);
-    fs::write(&path, format!("{}\n", channel.as_str())).map_err(|err| {
+    let staging = super::apply::Staging::create(bin_dir)?;
+    let temp = staging.path().join(CHANNEL_FILE);
+    write_marker(&path, &temp, channel).map_err(|err| {
         UpdateError::Install(format!(
             "could not record the update channel in {}: {err}",
             path.display()
         ))
-    })
+    })?;
+    super::apply::sync_directory(bin_dir)
+}
+
+/// Shared installs need a readable marker. Preserve existing access bits;
+/// for a new file let the administrator's umask apply.
+fn write_marker(path: &Path, temp: &Path, channel: Channel) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut file = fs::File::create_new(temp)?;
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => file.set_permissions(fs::Permissions::from_mode(
+            meta.permissions().mode() & 0o777,
+        ))?,
+        Ok(_) => return Err(std::io::Error::other("not a regular channel file")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    writeln!(file, "{}", channel.as_str())?;
+    file.sync_all()?;
+    fs::rename(temp, path)
 }
 
 /// Human identity: `0.32.0` on stable, `0.32.0+next.abc1234` on next.
@@ -117,6 +128,20 @@ mod tests {
         assert_eq!(resolve(Some(Channel::Stable), &install), Channel::Stable);
         persist(dir.path(), Channel::Lts).unwrap();
         assert_eq!(resolve(None, &install), Channel::Lts);
+    }
+
+    #[test]
+    fn switching_a_shared_install_preserves_marker_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join(super::CHANNEL_FILE);
+        persist(dir.path(), Channel::Stable).unwrap();
+        std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o644)).unwrap();
+        persist(dir.path(), Channel::Lts).unwrap();
+        assert_eq!(
+            marker.metadata().unwrap().permissions().mode() & 0o777,
+            0o644
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { writeSection } from "./changelog-section.ts";
 import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
 import { main as nextPlan } from "./next-plan.ts";
 import { ciGreen, main as publishPlan } from "./publish-plan.ts";
+import { releaseStatus } from "./status.ts";
 import { releaseDrift } from "./release-drift.ts";
 import { releaseManifest } from "./release-manifest.ts";
 import { prReadyCommand } from "./pr-ready-ci.ts";
@@ -53,6 +54,7 @@ export const commands: Record<string, Command> = {
       return writeSection(tag, values.changelog ?? "CHANGELOG.md", ref, values.output);
     },
   },
+  "release-status": releaseStatus,
   "release-drift": {
     summary: "Report stuck releases: old drafts, assetless publishes, untagged release PRs.",
     usage: "[--grace-minutes N]",

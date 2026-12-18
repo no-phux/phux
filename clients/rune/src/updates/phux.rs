@@ -16,7 +16,9 @@ const INSTALL_TIMEOUT: Duration = Duration::from_mins(15);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cli {
     pub current: String,
+    /// Full identity for dismissal; two commits can share a short prefix.
     pub target: String,
+    pub target_label: String,
     pub available: bool,
     /// False when a package manager owns the install.
     pub mutable: bool,
@@ -47,6 +49,18 @@ fn supported(value: &Value) -> Result<(), String> {
     }
 }
 
+/// Older CLIs expose a package version and a separate commit. Newer ones
+/// supply display labels so the publisher's package number isn't lost.
+fn build_label(label: &Value, fallback: &str, sha: Option<&str>) -> String {
+    if let Some(label) = label.as_str().filter(|label| !label.is_empty()) {
+        return label.to_owned();
+    }
+    match sha.filter(|sha| phux_client_runtime::release::is_lower_hex(sha, 40)) {
+        Some(commit) => format!("{fallback}+next.{}", &commit[..7]),
+        None => fallback.to_owned(),
+    }
+}
+
 pub(crate) fn parse_check(value: &Value) -> Result<Cli, String> {
     supported(value)?;
     let text = |key: &str| {
@@ -57,8 +71,13 @@ pub(crate) fn parse_check(value: &Value) -> Result<Cli, String> {
     };
     let protocol = |key: &str| value["protocol"][key].as_str().map(str::to_owned);
     Ok(Cli {
-        current: text("current_version")?,
+        current: build_label(
+            &value["current_label"],
+            &text("current_version")?,
+            value["current_sha"].as_str(),
+        ),
         target: text("target_version")?,
+        target_label: build_label(&value["target_label"], &text("target_version")?, None),
         available: value["update_available"]
             .as_bool()
             .ok_or("phux update reported no availability.")?,
@@ -153,6 +172,20 @@ mod tests {
         assert_eq!(cli.channel, Some(Channel::Next));
         assert_eq!(cli.native_command.as_deref(), Some("brew upgrade phux"));
         assert_eq!(cli.protocol_target.as_deref(), Some("4.0"));
+    }
+
+    #[test]
+    fn next_displays_a_build_label_but_keeps_the_full_target_key() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let mut doc = json!({
+            "schema_version": 2, "current_version": "1.0.0", "current_sha": sha,
+            "target_version": format!("next.{sha}"), "update_available": true,
+        });
+        assert_eq!(parse_check(&doc).unwrap().current, "1.0.0+next.0123456");
+        doc["target_label"] = json!("1.1.0+next.0123456");
+        let cli = parse_check(&doc).unwrap();
+        assert_eq!(cli.target, format!("next.{sha}"));
+        assert_eq!(cli.target_label, "1.1.0+next.0123456");
     }
 
     #[test]

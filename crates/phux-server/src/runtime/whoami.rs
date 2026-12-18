@@ -21,7 +21,7 @@ use crate::policy::Authority;
 use crate::state::{ClientId, ServerState};
 
 /// The server's release version, reported as `server_version`.
-const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+const SERVER_VERSION: &str = env!("PHUX_VERSION_LABEL");
 
 /// Whether a `GET_METADATA` names the whoami key. Only the `Global` scope
 /// carries it; the same key string under another scope is an ordinary key.

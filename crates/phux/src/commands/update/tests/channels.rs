@@ -1,0 +1,184 @@
+//! The channel is a preference; it is not proof of which binary is installed.
+use super::*;
+
+#[test]
+fn a_check_names_the_exact_channel_and_published_build() {
+    let mut fake = FakeReleases::new("v9.9.9");
+    fake.name(Channel::Next, "9.9.9", NEXT_SHA, UNUSED_DIGEST);
+    let result = run(
+        &fake,
+        direct(Path::new("/home/ada/.local/bin/phux")),
+        Handoff::Skipped,
+        &UpdateOpts {
+            channel: Some(ChannelArg::Next),
+            ..check()
+        },
+    )
+    .unwrap();
+    let report = result.lines().join("\n");
+    assert!(report.contains("latest:   9.9.9+next.0123456"), "{report}");
+    assert!(report.contains("`phux update --channel next`"), "{report}");
+    assert_eq!(result.document()["target_label"], "9.9.9+next.0123456");
+    assert_eq!(
+        result.document()["current_label"],
+        env!("PHUX_VERSION_LABEL")
+    );
+}
+
+#[test]
+fn a_pin_is_not_the_latest_and_keeps_its_install_command() {
+    let fake = FakeReleases::new("v9.9.9");
+    let outcome = run(
+        &fake,
+        direct(Path::new("/home/ada/.local/bin/phux")),
+        Handoff::Skipped,
+        &UpdateOpts {
+            tag: Some("v0.0.1".to_owned()),
+            ..check()
+        },
+    )
+    .unwrap();
+    let report = outcome.lines().join("\n");
+    assert!(
+        report.contains("--channel stable --version v0.0.1"),
+        "{report}"
+    );
+    assert!(report.contains("downgrade"), "{report}");
+    assert!(!report.contains("already on the latest"));
+}
+
+#[test]
+fn same_release_switch_persists_only_for_a_real_selection() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = seed_bin(scratch.path());
+    let install = direct(&bin.join("phux"));
+    channel::persist(&bin, Channel::Lts).unwrap();
+    let fake = FakeReleases::new(&format!("v{}", current_version().unwrap()));
+    for options in [
+        check(),
+        UpdateOpts {
+            dry_run: true,
+            ..opts()
+        },
+        opts(),
+    ] {
+        let expected = if options.check || options.dry_run {
+            Channel::Lts
+        } else {
+            Channel::Stable
+        };
+        let result = run(
+            &fake,
+            install.clone(),
+            Handoff::Upgrading,
+            &UpdateOpts {
+                channel: Some(ChannelArg::Stable),
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(channel::resolve(None, &install), expected);
+        assert!(result.handoff.is_none());
+    }
+    assert!(fake.downloads.borrow().is_empty());
+}
+
+#[test]
+fn rollback_restores_lts_after_installing_next() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = seed_bin(scratch.path());
+    let install = direct(&bin.join("phux"));
+    channel::persist(&bin, Channel::Lts).unwrap();
+    let mut fake = FakeReleases::new("v9.9.9");
+    publish_next(&mut fake, scratch.path(), NEXT_SHA);
+    run(
+        &fake,
+        install.clone(),
+        Handoff::Skipped,
+        &UpdateOpts {
+            channel: Some(ChannelArg::Next),
+            ..opts()
+        },
+    )
+    .unwrap();
+    let outcome = run(
+        &fake,
+        install.clone(),
+        Handoff::Skipped,
+        &UpdateOpts {
+            rollback: true,
+            ..opts()
+        },
+    )
+    .unwrap();
+    assert_eq!(channel::resolve(None, &install), Channel::Lts);
+    assert_eq!(outcome.document()["channel"], "lts");
+}
+
+#[test]
+fn recovery_invalidates_the_running_plan_and_read_only_checks_do_not_recover() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = seed_bin(scratch.path());
+    let install = direct(&bin.join("phux"));
+    let fake = FakeReleases::new(&format!("v{}", current_version().unwrap()));
+    let journal = bin.join(".phux-update-transaction");
+    fs::create_dir(&journal).unwrap();
+    fs::write(journal.join("phux"), "pre-interruption").unwrap();
+    fs::write(
+        journal.join("manifest.json"),
+        r#"{"schema_version":1,"binaries":["phux"],"channel":"lts"}"#,
+    )
+    .unwrap();
+    for options in [
+        check(),
+        UpdateOpts {
+            dry_run: true,
+            ..opts()
+        },
+    ] {
+        run(&fake, install.clone(), Handoff::Skipped, &options).unwrap();
+        assert!(journal.exists());
+    }
+    let error = run(
+        &fake,
+        install,
+        Handoff::Skipped,
+        &UpdateOpts {
+            channel: Some(ChannelArg::Stable),
+            ..opts()
+        },
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("retry"), "{error}");
+    assert_eq!(fs::read(bin.join("phux")).unwrap(), b"pre-interruption");
+    assert_eq!(channel::read_file(&bin), Some(Channel::Lts));
+    assert!(!journal.exists());
+}
+
+#[test]
+fn restoring_next_keeps_the_package_label_and_exact_sha() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = seed_bin(scratch.path());
+    let backup = bin.join(BACKUP_DIR);
+    fs::create_dir(&backup).unwrap();
+    fs::write(backup.join("phux"), "next").unwrap();
+    let manifest = serde_json::json!({"schema_version":1,"binaries":["phux"],"channel":"next","version":"0.9.0","sha":NEXT_SHA});
+    fs::write(backup.join("manifest.json"), manifest.to_string()).unwrap();
+    let fake = FakeReleases::new("v9.9.9");
+    let result = run(
+        &fake,
+        direct(&bin.join("phux")),
+        Handoff::Skipped,
+        &UpdateOpts {
+            rollback: true,
+            ..opts()
+        },
+    )
+    .unwrap();
+    assert_eq!(result.document()["target_label"], "0.9.0+next.0123456");
+    assert_eq!(
+        result.document()["target_version"],
+        format!("next.{NEXT_SHA}")
+    );
+    assert_eq!(channel::read_file(&bin), Some(Channel::Next));
+}

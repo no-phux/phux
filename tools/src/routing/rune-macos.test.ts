@@ -1,9 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { Classifier } from "./classify.ts";
 import { classifyDetection } from "./detect.ts";
-import { reusedMacos, runeMacosPlan } from "./rune-macos.ts";
+import { releasePush, reusedMacos, runeMacosPlan } from "./rune-macos.ts";
 
 const classifier = new Classifier();
+
+test("release pushes have their own queue without reclassifying native coverage", () => {
+  const paths = [
+    "clients/rune/Cargo.toml",
+    "clients/rune/Cargo.lock",
+    "clients/rune/RELEASE_NOTES.md",
+    "clients/rune/news.json",
+  ];
+  expect(releasePush("push", { kind: "paths", paths })).toBe(true);
+  expect(releasePush("push", { kind: "release-metadata" })).toBe(true);
+  expect(releasePush("push", { kind: "paths", paths: [".release-please-manifest.json"] })).toBe(
+    true,
+  );
+  expect(releasePush("push", { kind: "paths", paths: ["clients/rune/Cargo.toml"] })).toBe(false);
+  expect(releasePush("pull_request", { kind: "paths", paths })).toBe(false);
+  expect(releasePush("push", { kind: "full", reason: "missing history" })).toBe(false);
+});
 
 describe("the Rune iOS simulator leg", () => {
   test("marketplace releases keep integration checks and qualify both Apple legs", () => {

@@ -46,6 +46,18 @@ fn version_skew_hint_updates_the_older_side() {
         ("1.0.0", "0.99.0", "phux update", "phux upgrade"),
         ("0.43.0-dev", "0.43.0", "phux upgrade", "phux update"),
         ("0.43.0", "next", "phux upgrade", "phux update"),
+        (
+            "0.44.0+next.aaaaaaa",
+            "0.43.0",
+            "phux update",
+            "phux upgrade",
+        ),
+        (
+            "0.43.0+next.aaaaaaa",
+            "0.43.0",
+            "phux upgrade",
+            "automatically",
+        ),
     ] {
         let checks = server_health_checks(None, None, None, Some((theirs, ours)), None, || {
             panic!("version skew must not report a clean host")

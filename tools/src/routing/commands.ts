@@ -32,7 +32,7 @@ import {
   type Receipt,
 } from "./receipt.ts";
 import { runeContentHash } from "./content-hash.ts";
-import { reusedMacos, runeMacosPlan } from "./rune-macos.ts";
+import { releasePush, reusedMacos, runeMacosPlan } from "./rune-macos.ts";
 
 const print = (result: Classification) => console.log(formatOutputs(toOutputs(result)));
 const WORKFLOW = ".github/workflows/ci.yml";
@@ -243,6 +243,7 @@ export const commands: Record<string, Command> = {
         `${treeValidated ? "Tree already validated; " : contentValidated ? "Metadata-only commit reuses qualified Rune content; " : ""}rune-macos: ${run.macos ? "macos" : "skip"}${run.ios ? " ios" : ""}`,
       );
       writeOutputs({
+        release_push: releasePush(event, detection),
         macos: run.macos,
         ios: run.ios,
         coverage: planned.coverage,

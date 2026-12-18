@@ -485,5 +485,6 @@ fn fetch_build_downloads_that_build_not_the_channel_latest() {
     );
 }
 
+mod channels;
 mod progress;
 mod releases;

@@ -25,13 +25,12 @@ pub(crate) struct StatusArgs {
 #[usage(
     about = "Download and install a phux release",
     long_about = "Download and install a phux release\n\n\
-            Updates to the latest stable or next release. \
+            Updates phux on the selected channel, not the Rune desktop app. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
-            running server to re-exec so live panes survive. `--channel next` \
-            follows green `main`; `--channel latest` the numbered releases. A \
-            server, its clients, its linked machines, and its relays must all \
-            run the same release.\n\n\
+            running server to re-exec so live panes survive. Use `phux version` \
+            to compare the client and running server. Their protocol majors \
+            must match; their package versions can differ.\n\n\
             phux updates only installs it maintains: a release archive unpacked into \
             $PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin. \
             For a Homebrew, Cargo, or Nix install it prints the native command \

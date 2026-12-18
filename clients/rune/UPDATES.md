@@ -5,6 +5,11 @@ bar, even with the sidebar folded. The keyboard shortcut is ⌘, on macOS or
 Ctrl-Shift-, on Linux; **Settings** in the command palette works too. Choose
 **About & Updates**, or search Settings for **channel**.
 
+**Phux Rune** is the desktop app. **phux** is the local CLI and server.
+The version numbers are independent. A `+next.` suffix identifies a CLI
+build by its commit, not a different desktop app. On iPhone the distributed
+app has its own version and embeds Rune; use TestFlight to update it.
+
 ## The local phux installation
 
 **Update phux with Phux Rune** uses the local CLI shown in Settings: the same

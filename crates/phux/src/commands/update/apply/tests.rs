@@ -10,6 +10,7 @@ use super::{
     BACKUP_DIR, InstallCheckpoint, PREPARING_DIR, RollbackCheckpoint, Staging, TRANSACTION_DIR,
     UpdateLock, replace_binaries, replace_binaries_with_checkpoint, rollback, unpack_verified,
 };
+use super::{Channel, channel};
 
 const CURRENT_RELEASE_DOCS: &[&str] = &["README.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"];
 const PRE_RELICENSE_DOCS: &[&str] = &["README.md", "LICENSE-MIT", "LICENSE-APACHE"];
@@ -110,7 +111,7 @@ fn replacement_is_atomic_preserves_permissions_and_is_reversible() {
 
     let (_staging, staged) = staged_release(&scratch, &bin);
 
-    let replaced = replace_binaries(&bin, &staged, "0.12.1").unwrap();
+    let replaced = replace_binaries(&bin, &staged, "0.12.1", Channel::Next).unwrap();
     assert_eq!(replaced.binaries, vec!["phux-mcp", "phux"]);
     assert_eq!(replaced.backup, bin.join(BACKUP_DIR));
 
@@ -157,6 +158,7 @@ fn interrupted_install_recovers_old_pair_until_the_durable_commit() {
     for fault in checkpoints {
         let (scratch, bin) = scratch_bin();
         seed_bin_dir(&bin, 0o755);
+        channel::persist(&bin, Channel::Lts).unwrap();
 
         // The older backup generation must survive until the new commit.
         if matches!(
@@ -173,21 +175,26 @@ fn interrupted_install_recovers_old_pair_until_the_durable_commit() {
 
         let (_staging, staged) = staged_release(&scratch, &bin);
         let interrupted = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            let _ = replace_binaries_with_checkpoint(&bin, &staged, "0.12.1", |at| {
-                assert_ne!(at, fault, "injected interruption at {at:?}");
-            });
+            let _ =
+                replace_binaries_with_checkpoint(&bin, &staged, "0.12.1", Channel::Next, |at| {
+                    assert_ne!(at, fault, "injected interruption at {at:?}");
+                });
         }));
         assert!(interrupted.is_err(), "checkpoint {fault:?} was not reached");
 
         // The next lock holder repairs the journal before any new work.
-        drop(UpdateLock::acquire(&bin).unwrap());
+        let acquisition = UpdateLock::acquire(&bin);
         if matches!(
             fault,
             InstallCheckpoint::CommitVisible | InstallCheckpoint::Commit
         ) {
+            assert!(acquisition.is_ok());
             assert_pair(&bin, NEW_PAIR);
+            assert_eq!(channel::read_file(&bin), Some(Channel::Next));
         } else {
+            assert!(acquisition.is_err(), "retry using the recovered binary");
             assert_pair(&bin, OLD_PAIR);
+            assert_eq!(channel::read_file(&bin), Some(Channel::Lts));
         }
         assert!(
             !bin.join(TRANSACTION_DIR).exists(),
@@ -211,8 +218,9 @@ fn interrupted_rollback_recovers_new_pair_until_the_durable_commit() {
     for fault in checkpoints {
         let (scratch, bin) = scratch_bin();
         seed_bin_dir(&bin, 0o755);
+        channel::persist(&bin, Channel::Lts).unwrap();
         let (_staging, staged) = staged_release(&scratch, &bin);
-        replace_binaries(&bin, &staged, "0.12.1").unwrap();
+        replace_binaries(&bin, &staged, "0.12.1", Channel::Next).unwrap();
 
         let interrupted = std::panic::catch_unwind(AssertUnwindSafe(|| {
             let _ = rollback_with_checkpoint(&bin, |at| {
@@ -221,15 +229,19 @@ fn interrupted_rollback_recovers_new_pair_until_the_durable_commit() {
         }));
         assert!(interrupted.is_err(), "checkpoint {fault:?} was not reached");
 
-        drop(UpdateLock::acquire(&bin).unwrap());
+        let acquisition = UpdateLock::acquire(&bin);
         if matches!(
             fault,
             RollbackCheckpoint::CommitVisible | RollbackCheckpoint::Commit
         ) {
+            assert!(acquisition.is_ok());
             assert_pair(&bin, OLD_PAIR);
+            assert_eq!(channel::read_file(&bin), Some(Channel::Lts));
             assert!(!bin.join(BACKUP_DIR).exists());
         } else {
+            assert!(acquisition.is_err(), "retry using the recovered binary");
             assert_pair(&bin, NEW_PAIR);
+            assert_eq!(channel::read_file(&bin), Some(Channel::Next));
             assert!(bin.join(BACKUP_DIR).exists());
         }
         assert!(!bin.join(TRANSACTION_DIR).exists());
@@ -243,7 +255,7 @@ fn a_newer_manifest_stops_recovery_and_rollback() {
     let (scratch, bin) = scratch_bin();
     seed_bin_dir(&bin, 0o755);
     let (_staging, staged) = staged_release(&scratch, &bin);
-    replace_binaries(&bin, &staged, "0.12.1").unwrap();
+    replace_binaries(&bin, &staged, "0.12.1", Channel::Next).unwrap();
 
     let backup = bin.join(BACKUP_DIR);
     let manifest_path = backup.join("manifest.json");
@@ -310,7 +322,7 @@ fn a_lone_phux_install_does_not_grow_a_phux_mcp() {
 
     let (_staging, staged) = staged_release(&scratch, &bin);
 
-    let replaced = replace_binaries(&bin, &staged, "0.12.1").unwrap();
+    let replaced = replace_binaries(&bin, &staged, "0.12.1", Channel::Next).unwrap();
     assert_eq!(replaced.binaries, vec!["phux"]);
     assert!(
         !bin.join("phux-mcp").exists(),

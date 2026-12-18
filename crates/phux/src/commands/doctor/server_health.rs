@@ -21,7 +21,7 @@ pub(super) fn check_server_health(socket_path: &std::path::Path) -> Vec<Check> {
     let armed_unit = crate::commands::service::armed_adoption_unit(socket_path);
 
     // Version skew: the binary was replaced but the server was not restarted.
-    let ours = env!("CARGO_PKG_VERSION");
+    let ours = env!("PHUX_VERSION_LABEL");
     let theirs = phux_server::health::running_version();
     let version_skew = theirs
         .as_deref()
@@ -140,13 +140,17 @@ fn version_skew_hint(
     ours: &str,
     recovery: Option<(&std::path::Path, Option<i32>)>,
 ) -> String {
-    use phux_client_runtime::release::Version;
+    use crate::commands::version::package;
 
     if let Some((socket, pid)) = recovery {
         return crate::commands::diagnostics::old_server_recovery_lines(socket, pid).join("\n");
     }
 
-    match (Version::parse(theirs), Version::parse(ours)) {
+    match (package(theirs), package(ours)) {
+        (Some(theirs), Some(ours)) if theirs == ours => {
+            "same package, different build labels; run `phux upgrade` to use the installed binary"
+                .to_owned()
+        }
         (Some(theirs), Some(ours)) if theirs > ours => {
             "run `phux update` to update this binary; leave the newer server running".to_owned()
         }

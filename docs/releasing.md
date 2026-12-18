@@ -25,6 +25,27 @@ releases are GitHub's "Latest". The [Homebrew tap](https://github.com/no-phux/ho
 owns its formula and polls for stable releases; `release.yml` also nudges it
 with a `phux-release` dispatch.
 
+## Is a change available yet?
+
+```sh
+just release-status               # live CLI and Rune updater feeds
+just release-status HEAD          # do those source commits include HEAD?
+just release-status --mobile REV  # also read private mobile pins at the release tag
+```
+
+Use a commit on `main` (the squash commit for a merged PR). This read-only
+report needs `gh` and local Git history. Fetch missing objects for an
+`unknown` result. Ancestry is not a feature check: a CLI build can include a
+Rune source change in its tree without shipping a desktop app. The report is
+informational, not a signature check or authorization to release.
+
+A Rune bump targets **the commit that changed its version**, not whatever is
+on `main` when the workflow runs. Check the exact push's `ci` and `rune-macos`
+jobs. A successful controller can mean it already reported a blocked bump.
+The mobile tag identifies two inputs: `IOS_PHUX_REV` for native Rune and
+`PHUX_REV` for Android bindings. Check TestFlight and Play jobs separately;
+a successful upload to one does not establish availability on the other.
+
 ## Stable
 
 1. Conventional commits land on `main`. Release Please keeps one draft

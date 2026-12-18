@@ -228,7 +228,11 @@ install_rune_linux() {
   register_desktop_entry "${installed}/sh.phux.rune.desktop" sh.phux.rune phux-rune sh.phux.rune.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-rune"
   detail ok "installed Phux Rune ${build_id} to ${installed}"
-  if [ -x "${install_dir}/phux-rune" ]; then run="phux-rune"; else run="$(shell_quote "${bundle}/phux-rune")"; fi
+  run="$(shell_quote "${bundle}/phux-rune")"
+  if [ "$(command -v phux-rune 2>/dev/null || true)" = "${install_dir}/phux-rune" ] \
+    && [ "$(readlink "${install_dir}/phux-rune" 2>/dev/null || true)" = "${bundle}/phux-rune" ]; then
+    run='phux-rune'
+  fi
   rune_installed="Phux Rune is installed. Open Phux Rune from your apps (or run \`${run}\`)."
 }
 
