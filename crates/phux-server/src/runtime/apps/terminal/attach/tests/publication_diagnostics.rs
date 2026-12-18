@@ -89,7 +89,7 @@ async fn activation_refusal_and_actor_loss_are_not_capture_deadlines() {
     request
         .reply
         .send(Err(
-            phux_terminal_api::native_state::NativeStateError::InvalidHandle,
+            phux_terminal_api::native_state::NativeStateError::InvalidState,
         ))
         .unwrap();
     assert!(matches!(
@@ -106,6 +106,28 @@ async fn activation_refusal_and_actor_loss_are_not_capture_deadlines() {
             .unwrap()
             .contains("deadline")
     );
+}
+
+/// A cut that expired while its frames queued to a stalled viewer is void
+/// like a resized one: the pump recaptures instead of ending the
+/// connection (phux-lvj4t).
+#[tokio::test(start_paused = true)]
+async fn expired_cut_activation_is_superseded() {
+    let (handle, _, _, mut requests) = native_attach_handle();
+    let terminal = handle.terminal().unwrap();
+    let activate = activate_native_publication(terminal, native_capture());
+    tokio::pin!(activate);
+    let request = tokio::select! {
+        result = &mut activate => panic!("unexpected completion: {result:?}"),
+        request = requests.recv() => request.unwrap(),
+    };
+    request
+        .reply
+        .send(Err(
+            phux_terminal_api::native_state::NativeStateError::InvalidHandle,
+        ))
+        .unwrap();
+    assert!(matches!(activate.await, Ok(NativePublication::Superseded)));
 }
 
 #[tokio::test(start_paused = true)]
