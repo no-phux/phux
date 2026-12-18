@@ -14,7 +14,6 @@ use serde_json::json;
 
 use super::{Report, cli_error, timestamp};
 use crate::commands::json_err::{CliError, codes};
-use crate::commands::update::apply::hex_lower;
 
 pub(super) fn authority(paths: &WorkloadPaths, init: bool) -> Result<Report, CliError> {
     let status = if init {
@@ -179,7 +178,7 @@ fn credential_lines(credential: &WorkloadCredential, now: i64, public_keys: bool
     if public_keys {
         lines.push(format!(
             "  public key: {}",
-            hex_lower(&credential.public_key)
+            hex::encode(&credential.public_key)
         ));
     }
     lines
@@ -201,7 +200,7 @@ fn credential_document(
         "managed": credential.managed,
     });
     if public_keys {
-        document["public_key"] = json!(hex_lower(&credential.public_key));
+        document["public_key"] = json!(hex::encode(&credential.public_key));
     }
     if let Some(name) = credential.satellite() {
         document["satellite"] = json!(name);

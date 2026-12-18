@@ -67,16 +67,7 @@ pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
         }
         hasher.update(&buf[..read]);
     }
-    Ok(hex_lower(&hasher.finalize()))
-}
-
-/// Lowercase hex, without pulling in a dependency for sixteen characters.
-pub(crate) fn hex_lower(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// Verify `archive` against a published digest (the channel manifest's, or a

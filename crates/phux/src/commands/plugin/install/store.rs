@@ -119,7 +119,7 @@ pub(super) fn hash_tree(root: &Path) -> Result<String, String> {
     let mut hash = Sha256::new();
     hash.update(b"phux-package-tree-v1\0");
     hash_directory(root, root, &mut hash)?;
-    Ok(crate::commands::update::apply::hex_lower(&hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 
 fn hash_directory(root: &Path, directory: &Path, hash: &mut Sha256) -> Result<(), String> {

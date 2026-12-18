@@ -50,7 +50,7 @@ struct Approval {
 
 /// Lowercase hex SHA-256 of `bytes`.
 pub(crate) fn digest(bytes: &[u8]) -> String {
-    crate::commands::update::apply::hex_lower(&Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// The store in phux's state directory.

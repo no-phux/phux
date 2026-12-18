@@ -107,9 +107,7 @@ pub(super) fn hash_build_steps(steps: &[PluginManifestBuild]) -> Option<String> 
             feed_bytes(&mut hasher, arg.as_bytes());
         }
     }
-    Some(crate::commands::update::apply::hex_lower(
-        &hasher.finalize(),
-    ))
+    Some(hex::encode(hasher.finalize()))
 }
 
 fn feed_count(hasher: &mut Sha256, count: usize) {
