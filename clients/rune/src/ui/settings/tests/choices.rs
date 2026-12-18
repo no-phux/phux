@@ -115,31 +115,64 @@ fn font_features_pick_by_name() {
     assert_eq!(rt.state.settings.font_features, "'ss02' 1");
 }
 
+fn pick_kit(rt: &mut Runtime<Desk>, menu: &str, count: usize, title: &str) {
+    settle_frames(rt, 3, 1.0);
+    let rows: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| e.path.contains(menu) && e.role.starts_with("menuitem"))
+        .collect();
+    assert_eq!(rows.len(), count, "{rows:?}");
+    let key = (rows.iter())
+        .find(|e| e.label.as_deref() == Some(title))
+        .and_then(|e| e.key.as_deref())
+        .expect(title);
+    let (x, y) = rt.find(key).expect("drawn");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle_frames(rt, 3, 1.0);
+    assert_eq!(rt.state.settings_ui.choice_menu, None, "the pick closes it");
+}
+
 /// Without native pop-ups (Linux, the phone) the kit's menu opens at the
 /// row, the current value checked, and a pick sets it and closes.
 #[test]
 fn without_native_popups_the_kit_menu_picks() {
     let mut rt = desktop(Category::Terminal);
     rt.update(|d, _| d.settings_ui.choice_menu = Some("settings-font"));
-    settle_frames(&mut rt, 3, 1.0);
-    let rows: Vec<_> = (rt.elements().into_iter())
-        .filter(|e| e.path.contains("settings-font-menu") && e.role.starts_with("menuitem"))
-        .collect();
-    assert_eq!(rows.len(), crate::grid::FONT_CHOICES.len(), "{rows:?}");
-    let menlo = (rows.iter())
-        .find(|e| e.label.as_deref() == Some(crate::grid::FONT_CHOICES[2]))
-        .and_then(|e| e.key.clone())
-        .expect("a third family's row");
-    let (x, y) = rt.find(&menlo).expect("drawn");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle_frames(&mut rt, 3, 1.0);
-    assert_eq!(rt.state.settings.font_family, crate::grid::FONT_CHOICES[2]);
-    assert_eq!(rt.state.settings_ui.choice_menu, None, "the pick closes it");
+    let fonts = crate::grid::FONT_CHOICES;
+    pick_kit(&mut rt, "settings-font-menu", fonts.len(), fonts[2]);
+    assert_eq!(rt.state.settings.font_family, fonts[2]);
     if !rune::popup_menu_supported() {
         press(&mut rt, "settings-font");
         assert_eq!(rt.state.settings_ui.choice_menu, Some("settings-font"));
     }
+}
+
+#[test]
+fn notification_corner_and_hover_switches_change_independently() {
+    use phux_config_core::rune::NoticeCorner;
+
+    let mut rt = desktop(Category::Appearance);
+    rt.update(|_, tx| tx.scroll_into_view("set-tab-previews"));
+    settle_frames(&mut rt, 3, 1.0);
+    let mut expected = rt.state.settings.chrome;
+    assert_eq!(expected.notice_corner, NoticeCorner::BottomLeft);
+    assert!(expected.hover_peek && expected.tab_previews);
+    press(&mut rt, "settings-notice-corner");
+    if rune::popup_menu_supported() {
+        assert_eq!(rt.popup_menu().unwrap().selected_id(), Some("bottom-left"));
+        rt.resolve_popup(Some("top-right")).expect("corner menu");
+        rt.frame(1.0);
+    } else {
+        pick_kit(&mut rt, "settings-notice-corner-menu", 4, "Top right");
+    }
+    expected.notice_corner = NoticeCorner::TopRight;
+    assert_eq!(rt.state.settings.chrome, expected);
+    press(&mut rt, "set-hover-peek");
+    expected.hover_peek = false;
+    assert_eq!(rt.state.settings.chrome, expected);
+    press(&mut rt, "set-tab-previews");
+    expected.tab_previews = false;
+    assert_eq!(rt.state.settings.chrome, expected);
 }
 
 /// Auto, Light and Dark are a Settings choice too, not only onboarding's:

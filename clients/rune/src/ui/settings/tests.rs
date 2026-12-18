@@ -31,6 +31,13 @@ fn square_corners_apply_live_in_phone_appearance() {
         tx.instant();
     });
     rt.frame(1.0);
+    for key in [
+        "settings-notice-corner",
+        "set-hover-peek",
+        "set-tab-previews",
+    ] {
+        assert!(rt.find(key).is_none(), "{key} is desktop only");
+    }
     let key = "set-square-phone-corners";
     let rounded = super::super::phone::page_look(&rt.state);
     assert!(rounded.radius.lg > 0.0);
