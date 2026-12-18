@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.0...opencode-plugin-v0.15.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **opencode:** open individual Phux resources in native terminal tabs ([ea2005f](https://github.com/no-phux/phux/commit/ea2005f7b383d830ce478b306b5c959a93ab37ab))
+
 ## [0.15.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.14.0...opencode-plugin-v0.15.0) (2026-12-18)
 
 
