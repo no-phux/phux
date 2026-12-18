@@ -13,7 +13,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "check": "node --check plugin/model.js && node --check plugin/view.js && node --check plugin/app.js && node --check plugin/init.js && node --check scripts/typecheck.mjs && sh -n scripts/install.sh",
+    "check": "node --check plugin/model.js && node --check plugin/priority.js && node --check plugin/view.js && node --check plugin/app.js && node --check plugin/init.js && node --check scripts/typecheck.mjs && sh -n scripts/install.sh",
     "test": "node --test test/*.test.js",
     "typecheck": "node scripts/typecheck.mjs",
     "gates": "npm run check && npm test"

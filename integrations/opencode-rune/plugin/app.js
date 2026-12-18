@@ -8,7 +8,7 @@ const model = require("./model");
 
 // Seconds between reads, by what the last one found.
 const INTERVAL = { loading: 4, ok: 4, no_server: 15, error: 15, missing: 60 };
-// Every DEEP_EVERY-th read asks every agent pane for questions, not only the blocked ones.
+// Every DEEP_EVERY-th read makes all panes eligible for the bounded question batch.
 const DEEP_EVERY = 5;
 const MAX_TARGETS = 32;
 const TIMEOUT = 10;
@@ -29,6 +29,10 @@ module.exports = plugin.defineApp((ctx) => {
     let published = "";
     /** @type {Record<string, boolean> | null} Null until the first read: what waits at launch is not news. */
     let known = null;
+    /** @type {Record<string, { terminal: string, attempted: number, failed: boolean, questions: PhuxQuestion[] }>} */
+    let cache = {};
+    let source = "";
+    let batch = 0;
     let reads = 0;
     let reading = false;
     let again = false;
@@ -57,6 +61,62 @@ module.exports = plugin.defineApp((ctx) => {
         return Process.RunAsync({ program: settings.executable, args, timeout: TIMEOUT });
     }
 
+    /** @param {PhuxSettings} settings @param {string} target */
+    async function pollQuestions(settings, target) {
+        try {
+            return await run(settings, model.questionsArgs(settings, target));
+        } catch (err) {
+            Console.Warn(`[phux] reading questions for ${target} failed: ${err}`);
+            return null;
+        }
+    }
+
+    /** @param {PhuxAgent[]} agents @param {boolean} deep */
+    function questionBatch(agents, deep) {
+        // Rebuild from live bindings even on shallow reads: a conversation can leave a live pane.
+        /** @type {typeof cache} */
+        const next = {};
+        for (const { target, agent } of model.questionTargets(agents, true)) {
+            if (next[target]) continue;
+            const old = cache[target];
+            next[target] = old && old.terminal === agent.terminal
+                ? old
+                : { terminal: agent.terminal, attempted: 0, failed: false, questions: [] };
+        }
+        cache = next;
+        // Share progress across timer and manual reads. A failing target also takes its turn.
+        const eligible = model.questionTargets(agents, deep).filter(
+            (entry) => cache[entry.target].terminal === entry.agent.terminal
+        );
+        if (eligible.length > MAX_TARGETS) {
+            eligible.sort((a, b) => cache[a.target].attempted - cache[b.target].attempted);
+        }
+        const targets = eligible.slice(0, MAX_TARGETS);
+        batch += 1;
+        for (const entry of targets) cache[entry.target].attempted = batch;
+        return targets;
+    }
+
+    function cachedQuestions() {
+        /** @type {PhuxQuestion[]} */
+        const questions = [];
+        /** @type {Record<string, boolean>} */
+        const seen = {};
+        let pending = 0;
+        const live = Object.keys(cache);
+        for (const target of live) {
+            const item = cache[target];
+            if (!item.attempted || item.failed) pending += 1;
+            for (const question of item.questions) {
+                if (seen[question.key]) continue;
+                seen[question.key] = true;
+                questions.push(question);
+            }
+        }
+        const message = pending ? `Question coverage incomplete: ${pending} of ${live.length} targets pending.` : "";
+        return { questions, message };
+    }
+
     /**
      * @param {boolean} deep
      * @returns {Promise<PhuxSnapshot>}
@@ -72,38 +132,30 @@ module.exports = plugin.defineApp((ctx) => {
         if (!fleet) {
             return model.snapshot("error", "This phux prints an agent list this plugin cannot read.");
         }
-        const targets = model.questionTargets(fleet.agents, deep).slice(0, MAX_TARGETS);
+        const origin = JSON.stringify(settings);
+        if (origin !== source) {
+            source = origin;
+            cache = {};
+            known = null;
+        }
+        const targets = questionBatch(fleet.agents, deep);
         const outputs = await Promise.all(
             [run(settings, model.approvalsArgs(settings))].concat(
-                targets.map((entry) => run(settings, model.questionsArgs(settings, entry.target)))
+                targets.map((entry) => pollQuestions(settings, entry.target))
             )
         );
-        /** @type {PhuxQuestion[]} */
-        let questions = [];
-        /** @type {Record<string, boolean>} */
-        const seen = {};
         targets.forEach((entry, i) => {
             const out = outputs[i + 1];
-            if (!out.ok) return;
-            for (const question of model.readQuestions(out.stdout, entry.target, entry.agent)) {
-                if (seen[question.key]) continue;
-                seen[question.key] = true;
-                questions.push(question);
-            }
+            const item = cache[entry.target];
+            const fresh = out && out.ok ? model.readQuestions(out.stdout, entry.target, entry.agent) : null;
+            item.failed = fresh === null;
+            if (fresh !== null) item.questions = fresh;
         });
-        if (!deep) {
-            // A shallow read leaves the other panes' questions as the last deep read found them.
-            const asked = targets.map((entry) => entry.target);
-            const live = fleet.agents.map((agent) => agent.terminal);
-            const kept = snapshot.questions.filter(
-                (question) => asked.indexOf(question.target) < 0 && live.indexOf(question.terminal) >= 0
-            );
-            questions = questions.concat(kept);
-        }
+        const { questions, message } = cachedQuestions();
         const approvals = outputs[0].ok ? model.readApprovals(outputs[0].stdout, System.Now()) : null;
         return {
             status: "ok",
-            message: "",
+            message,
             agents: fleet.agents,
             sessions: fleet.sessions,
             panes: fleet.panes,

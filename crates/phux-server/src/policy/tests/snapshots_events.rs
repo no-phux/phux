@@ -23,6 +23,30 @@ fn resource_ids(snapshot: &SessionSnapshot) -> Vec<WireResourceId> {
         .collect()
 }
 
+#[test]
+fn satellite_filter_moves_only_authorized_rows_without_copying_members() {
+    use phux_protocol::ids::{SatelliteHost, SessionId};
+    use phux_protocol::wire::info::{HostInventory, HostSessionInfo};
+
+    let mut world = world();
+    let mut snapshot = filtered(&mut world, &["inventory@host:h"], Verb::Inventory);
+    let session = HostSessionInfo::new(SessionId::new(1), "demo")
+        .with_members(vec![WireResourceId::local(1)]);
+    let members = session.members.as_ptr();
+    snapshot = snapshot.with_hosts(vec![
+        HostInventory::unreachable(SatelliteHost::new("other"), "private"),
+        HostInventory::reachable(SatelliteHost::new("h"), vec![session]),
+    ]);
+    let kept = super::filter::filter_snapshot(&world.state, CLIENT, Verb::Inventory, snapshot);
+    assert_eq!(kept.hosts().len(), 1);
+    assert_eq!(kept.hosts()[0].sessions[0].members.as_ptr(), members);
+    world
+        .state
+        .set_connection_grant(CLIENT, scoped(&["inventory@host"]));
+    let denied = super::filter::filter_snapshot(&world.state, CLIENT, Verb::Inventory, kept);
+    assert!(denied.hosts().is_empty());
+}
+
 /// `GET_STATE { SERVER }` returns only resources the INVENTORY selectors
 /// match, and server-global data (the listener report) only with Global;
 /// `ATTACH` filters by OBSERVE the same way.

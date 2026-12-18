@@ -46,6 +46,28 @@ test("agent list: rows this plugin cannot address are dropped, plain shells are 
     assert.equal(model.readAgents(JSON.stringify({ schema_version: 2, agents: [] })), null);
 });
 
+test("agent list: large shell inventories yield sorted unique sessions without growing array scans", () => {
+    const names = Array.from({ length: 4096 }, (_, i) => `session-${4096 - i}`);
+    names.push("__proto__", "constructor", "10", "2");
+    const agents = names.concat(names).map((session, i) => ({ terminal: `@${i + 1}`, session }));
+    agents.push({ terminal: "@9999", session: "-invalid" }, { terminal: "bad", session: "ignored" });
+    const input = JSON.stringify({ schema_version: 1, agents });
+
+    // Catch a per-pane indexOf on the growing session list without a wall-clock threshold.
+    const indexOf = Array.prototype.indexOf;
+    let fleet;
+    try {
+        Array.prototype.indexOf = function (...args) {
+            if (this.length > 64) assert.fail("linear search on a large array");
+            return indexOf.apply(this, args);
+        };
+        fleet = model.readAgents(input);
+    } finally {
+        Array.prototype.indexOf = indexOf;
+    }
+    assert.deepEqual(fleet, { agents: [], sessions: names.sort(), panes: agents.length - 1 });
+});
+
 test("clean: one line of visible text, bounded", () => {
     assert.equal(model.clean("a\u001b[31mb\r\nc\u0000d", 40), "a [31mb c d");
     assert.equal(model.clean("safe‮gnp.exe⁦", 40), "safegnp.exe");

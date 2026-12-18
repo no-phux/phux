@@ -5,8 +5,7 @@
 // `clean` makes it one line of visible text before it is drawn, and none of it becomes a command
 // argument except a question's id, which goes as `--id=<id>` to a process started without a shell.
 
-const STATES = ["blocked", "working", "done", "idle", "unknown"];
-const ATTENTION = ["high", "normal", "low", "none"];
+const { STATES, ATTENTION, urgentFirst } = require("./priority");
 const TARGET = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,62}\/)?@[1-9][0-9]{0,8}$/;
 const APPROVAL_ID = /^[0-9a-f]{32}$/;
 const ASK_TITLE = /^phux-ask(?:\[|:)/;
@@ -91,22 +90,34 @@ function isSession(value) {
     return typeof value === "string" && value.length > 0 && value.length <= 128 && !/^-|[\0-\x1f\x7f]/.test(value);
 }
 
-/**
- * @param {string} terminal
- * @returns {number}
- */
-function paneNumber(terminal) {
-    return Number(terminal.slice(terminal.lastIndexOf("@") + 1));
+/** @param {Record<string, any>} row */
+function agentIdentity(row) {
+    const agent = row.agent && typeof row.agent === "object" ? row.agent : {};
+    const detected = clean(agent.kind, 32) || "unknown";
+    const state = STATES.indexOf(row.state) >= 0 ? row.state : "unknown";
+    if (detected === "unknown" && state !== "blocked") return null;
+    // Display the agent id (`opencode`), not the detector enum (`open_code`).
+    const kind = clean(agent.id, 32) || detected;
+    return { kind, label: clean(agent.label, 48) || kind, state };
 }
 
-/**
- * @param {string[]} order
- * @param {string} value
- * @returns {number}
- */
-function rank(order, value) {
-    const at = order.indexOf(value);
-    return at < 0 ? order.length : at;
+/** @param {Record<string, any>} row @param {string} session @returns {PhuxAgent | null} */
+function agentRow(row, session) {
+    const identity = agentIdentity(row);
+    if (!identity) return null;
+    const resource = row.agent_session && row.agent_session.resource;
+    const asking = typeof row.title === "string" && ASK_TITLE.test(row.title);
+    return {
+        terminal: row.terminal,
+        session,
+        ...identity,
+        attention: ATTENTION.indexOf(row.attention) >= 0 ? row.attention : "none",
+        asking,
+        title: asking ? "" : clean(row.title, 120),
+        cwd: clean(row.cwd, 200),
+        why: clean(row.explanation, 240),
+        conversation: isTarget(resource) && resource !== row.terminal ? resource : "",
+    };
 }
 
 /**
@@ -120,43 +131,19 @@ function readAgents(stdout) {
     if (!doc || doc.schema_version !== 1 || !Array.isArray(doc.agents)) return null;
     /** @type {PhuxAgent[]} */
     const agents = [];
-    /** @type {string[]} */
-    const sessions = [];
+    /** @type {Set<string>} */
+    const sessionNames = new Set();
     let panes = 0;
     for (const row of doc.agents) {
         if (!row || !isTarget(row.terminal)) continue;
         panes += 1;
-        if (isSession(row.session) && sessions.indexOf(row.session) < 0) sessions.push(row.session);
-        const agent = row.agent && typeof row.agent === "object" ? row.agent : {};
-        const detected = clean(agent.kind, 32) || "unknown";
-        const state = STATES.indexOf(row.state) >= 0 ? row.state : "unknown";
-        if (detected === "unknown" && state !== "blocked") continue;
-        // Shown as phux's own `agent list` shows it: the agent's id (`opencode`), not the
-        // detector's kind enum (`open_code`). phux emits no other display name for it.
-        const kind = clean(agent.id, 32) || detected;
-        const resource = row.agent_session && row.agent_session.resource;
-        const asking = typeof row.title === "string" && ASK_TITLE.test(row.title);
-        agents.push({
-            terminal: row.terminal,
-            session: isSession(row.session) ? row.session : "",
-            kind,
-            label: clean(agent.label, 48) || kind,
-            state,
-            attention: ATTENTION.indexOf(row.attention) >= 0 ? row.attention : "none",
-            asking,
-            title: asking ? "" : clean(row.title, 120),
-            cwd: clean(row.cwd, 200),
-            why: clean(row.explanation, 240),
-            conversation: isTarget(resource) && resource !== row.terminal ? resource : "",
-        });
+        const session = isSession(row.session) ? row.session : "";
+        if (session) sessionNames.add(session);
+        const agent = agentRow(row, session);
+        if (agent) agents.push(agent);
     }
-    agents.sort(
-        (a, b) =>
-            rank(ATTENTION, a.attention) - rank(ATTENTION, b.attention) ||
-            rank(STATES, a.state) - rank(STATES, b.state) ||
-            paneNumber(a.terminal) - paneNumber(b.terminal)
-    );
-    sessions.sort();
+    agents.sort(urgentFirst);
+    const sessions = Array.from(sessionNames).sort();
     return { agents, sessions, panes };
 }
 
@@ -278,24 +265,37 @@ function providerQuestion(raw, target, agent) {
 }
 
 /**
+ * @param {any} raw
+ * @param {string} target
+ * @param {PhuxAgent} agent
+ * @returns {PhuxQuestion | null}
+ */
+function parseQuestion(raw, target, agent) {
+    if (!raw || typeof raw !== "object") return null;
+    if (raw.type === "pty_evidence") return ptyQuestion(raw, target, agent);
+    if (raw.type === "provider") return providerQuestion(raw, target, agent);
+    return null;
+}
+
+/**
  * `phux agent questions TARGET`: what the resource asks now.
  * @param {unknown} stdout
  * @param {string} target
  * @param {PhuxAgent} agent
- * @returns {PhuxQuestion[]}
+ * @returns {PhuxQuestion[] | null} Only a valid empty list clears cached questions.
  */
 function readQuestions(stdout, target, agent) {
     const doc = parse(stdout);
-    if (!doc || doc.schema_version !== 1 || !Array.isArray(doc.questions)) return [];
+    if (!doc || doc.schema_version !== 1 || !Array.isArray(doc.questions)) return null;
     /** @type {PhuxQuestion[]} */
     const out = [];
     for (const raw of doc.questions.slice(0, MAX_QUESTIONS)) {
-        if (!raw || typeof raw !== "object") continue;
-        let question = null;
-        if (raw.type === "pty_evidence") question = ptyQuestion(raw, target, agent);
-        else if (raw.type === "provider") question = providerQuestion(raw, target, agent);
+        const question = parseQuestion(raw, target, agent);
         if (question) out.push(question);
     }
+    // Future variants may coexist with supported ones. An unreadable reply
+    // must never be mistaken for a definitive "no questions".
+    if (doc.questions.length && !out.length) return null;
     return out;
 }
 

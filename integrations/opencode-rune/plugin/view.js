@@ -231,7 +231,26 @@ function heading(ui, text) {
 }
 
 /**
- * The whole panel.
+ * Coverage and pending decisions.
+ * @param {any} ui
+ * @param {PhuxSnapshot} snap
+ * @param {PhuxPanelState} state
+ * @param {PhuxPanelActions} on
+ * @returns {UiNode[]}
+ */
+function waitingRows(ui, snap, state, on) {
+    /** @type {UiNode[]} */
+    const rows = [];
+    if (snap.message) rows.push(ui.text(snap.message, NOTE, { key: "coverage" }));
+    if (model.waiting(snap) > 0) {
+        rows.push(heading(ui, "Waiting on you"));
+        for (const question of snap.questions) rows.push(questionCard(ui, question, state, on));
+        for (const approval of snap.approvals) rows.push(approvalCard(ui, approval, state, on));
+    }
+    return rows;
+}
+
+/**
  * @param {any} ui
  * @param {PhuxSnapshot} snap
  * @param {PhuxPanelState} state
@@ -250,11 +269,7 @@ function fleet(ui, snap, state, on) {
             ])
         );
     } else {
-        if (model.waiting(snap) > 0) {
-            body.push(heading(ui, "Waiting on you"));
-            for (const question of snap.questions) body.push(questionCard(ui, question, state, on));
-            for (const approval of snap.approvals) body.push(approvalCard(ui, approval, state, on));
-        }
+        for (const row of waitingRows(ui, snap, state, on)) body.push(row);
         body.push(heading(ui, "Agents"));
         if (snap.agents.length === 0) {
             const panes = snap.panes === 1 ? "1 pane" : `${snap.panes} panes`;
