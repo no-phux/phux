@@ -255,7 +255,7 @@ pub fn mint_input_operation_id() -> InputOperationId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::{AgentEvent, ControlOptions, DeliveryOutcome};
+    use crate::control::{AgentEvent, ControlError, ControlOptions, DeliveryOutcome};
     use phux_client_core::input_replay::validate_apply_input_batch;
     use phux_protocol::wire::DecodeError;
     use phux_protocol::wire::decode::Decoder;
@@ -429,8 +429,17 @@ mod tests {
     /// a different ask, and an unsafe answer each type nothing; the ask the
     /// event stream announced is answerable even with no title sentinel.
     #[test]
-    fn an_answer_only_types_into_the_question_it_names() {
+    fn an_answer_only_types_into_the_question_it_names() -> Result<(), ControlError> {
+        use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
+        use phux_wire_fixtures::{HelloOk, l3_caps};
+
         let mut control = ControlPlane::new(std::time::Instant::now(), ControlOptions::default());
+        control.connection_opened();
+        control.take_outbound();
+        let hello = HelloOk::new([1; 16], l3_caps())
+            .features(ServerFeatureSet::with(&[ServerFeature::AcknowledgedInput]));
+        control.feed(hello.build())?;
+        control.take_outbound();
         let pane = ResourceId::local(7);
         control.apply_answer(&pane, "q1", "yes");
         assert!(refusal(&mut control).is_some(), "no live ask must refuse");
@@ -449,10 +458,13 @@ mod tests {
         assert!(refusal(&mut control).is_some(), "a stale id must refuse");
         control.apply_answer(&pane, "q1", "yes\nno");
         assert!(refusal(&mut control).is_some(), "a line break must refuse");
+        assert!(!control.has_outbound());
         control.apply_answer(&pane, "q1", "yes");
         assert!(
             refusal(&mut control).is_none(),
             "the live ask is answerable"
         );
+        assert!(control.has_outbound());
+        Ok(())
     }
 }
