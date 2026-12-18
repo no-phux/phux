@@ -26,7 +26,8 @@ use anyhow::{Context as _, Result, bail};
 use crate::cli::Usage;
 use crate::paths;
 
-const USAGE: &str = "usage: cargo xtask android build [--release] [--abi arm64-v8a|x86_64]... --out DIR";
+const USAGE: &str =
+    "usage: cargo xtask android build [--release] [--abi arm64-v8a|x86_64]... --out DIR";
 
 /// The library Rune's `RuneActivity` loads (`dev.rune.lib_name`).
 const LIBRARY: &str = "libphux_rune_android.so";
@@ -129,8 +130,11 @@ fn build(options: &Options) -> Result<()> {
     }
     let host = rune_android_dir()?;
     copy_tree(&host.join("src/main/java"), &out.join("java"))?;
-    fs::copy(host.join("proguard-rules.pro"), out.join("proguard-rules.pro"))
-        .context("copying Rune's proguard rules")?;
+    fs::copy(
+        host.join("proguard-rules.pro"),
+        out.join("proguard-rules.pro"),
+    )
+    .context("copying Rune's proguard rules")?;
     fs::copy(
         paths::rune().join("android/AndroidManifest.xml"),
         out.join("AndroidManifest.xml"),
@@ -152,7 +156,10 @@ fn build(options: &Options) -> Result<()> {
 /// Build the library for `abi` and return where cargo left it.
 fn compile(ndk: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
     let triple = abi.triple();
-    let bin = ndk.join("toolchains/llvm/prebuilt").join(ndk_host()?).join("bin");
+    let bin = ndk
+        .join("toolchains/llvm/prebuilt")
+        .join(ndk_host()?)
+        .join("bin");
     let clang = bin.join(format!("{triple}{MIN_API}-clang"));
     if !clang.exists() {
         bail!("the NDK at {} has no {}", ndk.display(), clang.display());
@@ -161,12 +168,25 @@ fn compile(ndk: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command
         .current_dir(paths::rune())
-        .args(["build", "--locked", "--package", PACKAGE, "--target", triple])
+        .args([
+            "build",
+            "--locked",
+            "--package",
+            PACKAGE,
+            "--target",
+            triple,
+        ])
         .env(format!("CC_{key}"), &clang)
-        .env(format!("CXX_{key}"), bin.join(format!("{triple}{MIN_API}-clang++")))
+        .env(
+            format!("CXX_{key}"),
+            bin.join(format!("{triple}{MIN_API}-clang++")),
+        )
         .env(format!("AR_{key}"), bin.join("llvm-ar"))
         .env(format!("RANLIB_{key}"), bin.join("llvm-ranlib"))
-        .env(format!("CARGO_TARGET_{}_LINKER", key.to_uppercase()), &clang)
+        .env(
+            format!("CARGO_TARGET_{}_LINKER", key.to_uppercase()),
+            &clang,
+        )
         .env("ANDROID_NDK_HOME", ndk)
         .env("ANDROID_NDK_ROOT", ndk);
     if release {
@@ -198,7 +218,14 @@ fn notices(assets: &Path, abis: &[Abi]) -> Result<()> {
     let triple = abis.first().map_or(Abi::Arm64.triple(), |abi| abi.triple());
     let manifest = paths::rune().join("android/Cargo.toml");
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["metadata", "--locked", "--format-version", "1", "--filter-platform", triple])
+        .args([
+            "metadata",
+            "--locked",
+            "--format-version",
+            "1",
+            "--filter-platform",
+            triple,
+        ])
         .arg("--manifest-path")
         .arg(&manifest)
         .output()
@@ -239,7 +266,11 @@ process.stdout.write(renderNotices(crates, read, 'phux') + identityNotices());
 /// The NDK: `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, or the newest under the
 /// SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/Library/Android/sdk`).
 fn ndk() -> Result<PathBuf> {
-    for name in ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK_LATEST_HOME"] {
+    for name in [
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+        "ANDROID_NDK_LATEST_HOME",
+    ] {
         if let Some(dir) = std::env::var_os(name).filter(|dir| !dir.is_empty()) {
             return Ok(PathBuf::from(dir));
         }
@@ -267,7 +298,11 @@ pub(crate) fn newest_ndk(dir: &Path) -> Option<PathBuf> {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let version: Vec<u64> = name.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+            let version: Vec<u64> = name
+                .split('.')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .ok()?;
             Some((version, entry.path()))
         })
         .max_by(|a, b| a.0.cmp(&b.0))
