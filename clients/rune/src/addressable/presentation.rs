@@ -68,6 +68,15 @@ impl Addressable {
         }
     }
 
+    /// Show it as `name` in a list, as its presentation names it: the pane
+    /// itself keeps its own name.
+    pub(crate) fn shown_as(&mut self, name: String) {
+        match &mut self.program {
+            Some(program) => program.name = name,
+            None => self.label = name,
+        }
+    }
+
     pub(crate) fn cwd(&self) -> Option<&str> {
         self.program.as_ref()?.cwd.as_deref()
     }

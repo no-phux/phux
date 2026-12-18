@@ -506,6 +506,13 @@ impl Activities {
         self.terminals.get(id).map_or(Mark::None, Activity::mark)
     }
 
+    /// Whether `id` waits on a person: a mark that needs you, but not a
+    /// bell rung where no agent runs, which asks nobody anything.
+    pub fn waits_on_you(&self, id: &ResourceId) -> bool {
+        let mark = self.mark(id);
+        mark.needs_you() && !(mark == Mark::Bell && self.agent_name(id).is_none())
+    }
+
     /// When the terminal's mark last changed.
     pub fn changed_at(&self, id: &ResourceId) -> Option<Instant> {
         self.terminals.get(id)?.changed_at

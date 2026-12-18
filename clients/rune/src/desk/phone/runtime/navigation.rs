@@ -9,6 +9,7 @@ mod canvas;
 mod dismiss;
 mod feedback;
 mod layout;
+mod names;
 mod organize;
 mod render;
 mod review;

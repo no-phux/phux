@@ -93,7 +93,7 @@ fn waiting_elsewhere(desk: &Desk) -> usize {
     let shown = desk.shown_resource();
     desk.addressable()
         .iter()
-        .filter(|r| Some(&r.id) != shown && desk.activities.mark(&r.id).needs_you())
+        .filter(|r| Some(&r.id) != shown && desk.activities.waits_on_you(&r.id))
         .count()
 }
 
