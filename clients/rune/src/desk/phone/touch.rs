@@ -325,11 +325,15 @@ impl Desk {
     }
 
     /// Ask the native host for its Paste menu at `at`, in `terminal`'s grid
-    /// points.
+    /// points. Rune's host has no such menu to ask: the key bar's paste
+    /// stands in, as on the desktop's phone.
     fn offer_paste(&mut self, terminal: &ResourceId, [x, y]: [f32; 2]) {
         let Some(&[left, top]) = self.connection.origins.get(terminal) else {
             return;
         };
+        if !self.native_chrome() {
+            return;
+        }
         if let Some(native) = self.native.as_mut() {
             native.paste_menu = Some([left + x, top + y]);
         }
@@ -408,7 +412,8 @@ impl Desk {
         if let Some(phone) = &mut self.phone {
             phone.dismiss.interrupt();
         }
-        if self.native.is_some() {
+        // A system menu can't outlive its touch; Rune's drawn one stays.
+        if self.native_chrome() {
             self.close_phone_menu();
         }
         self.stop_coast();

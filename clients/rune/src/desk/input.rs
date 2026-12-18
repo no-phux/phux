@@ -351,7 +351,7 @@ impl Desk {
     /// Rune falls back to the app for IME when the focused control is not a
     /// text field. That doesn't make the terminal the keyboard owner.
     pub(crate) fn runtime_ime(&mut self, event: &rune::Ime, tx: &Tx) -> bool {
-        if tx.focused().is_some() {
+        if self.focus_takes_ime(tx) {
             self.connection.preedit = None;
             return false;
         }

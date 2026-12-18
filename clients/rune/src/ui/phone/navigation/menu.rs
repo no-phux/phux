@@ -14,7 +14,7 @@ use phux_protocol::ids::ResourceId;
 
 pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     // The native host opens the system's own menu from the held row.
-    if desk.native.is_some() {
+    if desk.native_chrome() {
         return None;
     }
     let phone = desk.phone.as_ref()?;

@@ -8,6 +8,7 @@
 // A command-line tool's output is its interface.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod android;
 mod archive;
 mod cli;
 mod demo;
@@ -40,7 +41,8 @@ const USAGE: &str = "usage: cargo xtask <command> [args...]
   wayland-pointer WIDTH HEIGHT WORDS...    a virtual pointer on a wlroots compositor
   wayland-ime SCRATCH BINARY PHUX SOCKET SESSION   the private-bus IME diagnostic
   demo PHUX [OUT_DIR]                      film the themes demo headless
-  ios build|qualify|package-ota|serve-ota|license-sources ...   the native iOS app";
+  ios build|qualify|package-ota|serve-ota|license-sources ...   the native iOS app
+  android build [--release] [--abi ABI]... --out DIR   the Android app's kit";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -75,6 +77,7 @@ fn run(command: &str, args: Vec<String>) -> anyhow::Result<u8> {
         "bundle-tmd" => Ok(tmd::main(&args)?),
         "configure-ubuntu-archive" => Ok(archive::main(&args)?),
         "package" => Ok(package::main(&args)?),
+        "android" => Ok(android::main(args)?),
         "qualify" => Ok(qualify::main(&args)?),
         "launch" => Ok(launch::main(&args)?),
         "qualify-wayland" => Ok(wayland::qualify::main(&args)?),

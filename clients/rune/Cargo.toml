@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 # Rune's wgpu/winit graph stays out of the main phux workspace's lock.
 [workspace]
-members = ["ios/bridge", "xtask"]
+members = ["android", "ios/bridge", "xtask"]
 default-members = ["."]
 
 [dependencies]
@@ -61,6 +61,10 @@ tempfile = "3"
 sha2 = "0.11"
 # The Pair a phone QR; the version and features `phux pair` already uses.
 qrcode = { version = "0.14", default-features = false }
+# The phone's device key under Rune's own host (src/handset/identity.rs):
+# P-256 generation, PKCS#8 and DER ECDSA signing. The version and ring
+# backend phux-client-runtime already links, so no new graph.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
 # OpenCode's own session timeline in an agent pane (`opencode-view`, below).
 # MIT, from opencode-rune at one commit whose Rune pin must equal ours
@@ -93,6 +97,9 @@ phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }
 # Encodes the GIF and WebP fixtures that typed documents must draw through
 # Rune's own decoders; already in Rune's graph.
 image = { version = "0.25", default-features = false, features = ["gif", "webp"] }
+# Verifies the handset device key's signatures against its public point;
+# already in the graph under rcgen and rustls.
+ring = "0.17"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 phux-plugin = { path = "../../crates/phux-plugin" }

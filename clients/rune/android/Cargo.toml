@@ -1,0 +1,17 @@
+[package]
+name = "phux-rune-android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+# The Android shared library Rune's `dev.rune.RuneActivity` loads
+# (`dev.rune.lib_name` = `phux_rune_android`).
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+phux-rune = { path = ".." }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

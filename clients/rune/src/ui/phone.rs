@@ -25,6 +25,8 @@ mod bars;
 mod composer;
 mod find;
 mod frames;
+mod handset;
+mod hosted;
 mod keyboard;
 pub(super) mod motion;
 pub(super) mod navigation;
@@ -35,6 +37,9 @@ use accessory::accessory;
 use bars::top_bar;
 pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
 use frames::{surfaces, tab_dock};
+pub(in crate::ui) use hosted::{
+    close_button, floating_round, glass_capsule, hosted, inline_button, round_target,
+};
 use keyboard::keyboard;
 pub(in crate::ui) use swipeable::{lifts_with_swipe, swipeable};
 
@@ -78,11 +83,17 @@ pub(super) fn top_bar_height() -> f32 {
 }
 
 pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+    // Under Rune's own host, pairing and the saved computers cover the
+    // phone until a computer is open (`crate::handset`).
+    if let Some(shell) = crate::handset::showing(desk) {
+        return handset::view(desk, shell, cx);
+    }
     form::observe(cx);
     // This run notes the native controls it lays out afresh.
-    if let Some(native) = &desk.native {
+    if let Some(native) = desk.native.as_ref().filter(|_| desk.native_chrome()) {
         native.controls.borrow_mut().clear();
     }
+    riding::follow_system_keyboard(desk, cx);
     let p = page_look(desk);
     let fallback = Phone::default();
     let phone = desk.phone.as_ref().unwrap_or(&fallback);
@@ -178,7 +189,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     if crate::desk::native_input::feature_input_allowed(desk) {
         crate::features::overlays(desk, &drawn, cx);
     }
-    riding::room(root, phone, fill)
+    riding::room(root, phone, fill, riding::system_insets(desk, cx))
 }
 
 /// Sessions and Actions own their search keyboards; Settings keeps the
@@ -239,9 +250,14 @@ pub(super) fn terminal_ground(desk: &Desk) -> Color {
 /// the system appearance: a light-mode phone would otherwise open white
 /// sheets over a dark terminal. Pages are free of the grid's text cap.
 pub(super) fn page_look(desk: &Desk) -> Look {
+    Look::new(page_tokens(desk))
+}
+
+/// [`page_look`]'s tokens, also the handset shell's.
+fn page_tokens(desk: &Desk) -> Rc<Tokens> {
     let theme = desk.theme();
     let dark = theme.map_or_else(|| Tokens::dark_ground(terminal_ground(desk)), |t| t.dark);
-    Look::new(Tokens::for_phone(desk, dark, theme, Scale::Free))
+    Tokens::for_phone(desk, dark, theme, Scale::Free)
 }
 
 /// The controls beside the terminal: their mode is the ground's, so they
@@ -393,25 +409,8 @@ pub(super) fn touchable(e: El, p: &Tokens) -> El {
 /// contrast, Reduce Transparency or forced colours Rune paints them opaque,
 /// as on every other host. The phone has no Glass slider (`Desk::glass`
 /// is the desktop's), so the setting is the system's.
-pub(super) const fn native_glass(desk: &Desk, p: &Tokens) -> bool {
-    desk.native.is_some() && p.glass_allowed()
-}
-
-/// `placeholder`, an empty labelled box with the control's key and size,
-/// noted for the native host to draw as `control` (see
-/// [`crate::mobile::Control`]). The caller keeps its press and state on
-/// the box, so a native tap and Rune's accessibility press run the same
-/// handler. Rune's accessibility node stays: it is not iOS `VoiceOver`'s
-/// (the `UIKit` control is), so nothing is announced twice.
-pub(super) fn hosted(desk: &Desk, placeholder: El, control: crate::mobile::Control) -> El {
-    if let Some(native) = &desk.native {
-        let mut controls = native.controls.borrow_mut();
-        // A modal's dock and the one behind it are built alike: one control.
-        if !controls.iter().any(|noted| noted.key == control.key) {
-            controls.push(control);
-        }
-    }
-    placeholder
+pub(super) fn native_glass(desk: &Desk, p: &Tokens) -> bool {
+    desk.native_chrome() && p.glass_allowed()
 }
 
 /// Settings' page, which a swipe in from the leading edge takes at its
@@ -446,80 +445,6 @@ pub(in crate::ui) fn swipe_list(
         Some(phone) => list.on_scroll_offset(phone.dismiss.follow_list(away)),
         None => list,
     }
-}
-
-/// A floating round symbol button with an optional dot (`badge`): native
-/// Liquid Glass where [`native_glass`], else an opaque face with `badge`
-/// drawn on its upper trailing shoulder.
-fn floating_round(
-    desk: &Desk,
-    key: &str,
-    name: &str,
-    icon: &'static rune::Icon,
-    symbol: &'static str,
-    badge: Option<Color>,
-    p: &Tokens,
-) -> El {
-    let ink = p.roles.text.text.paint();
-    if !native_glass(desk, p) {
-        let dot = (p.space.touch_min - p.space.s4, p.space.s2);
-        let face = surface(round_target(key, name, p), p);
-        return p
-            .key_finish(face)
-            .child(glyph(icon, p.icon.grid, ink))
-            .children(badge.map(|tone| news::dot(dot, p.space.s2, tone)));
-    }
-    let control = Control {
-        badge,
-        ..Control::glass(key, name, symbol, p.dark(), ink)
-    };
-    glass_capsule(desk, p.space.touch_min, control, p).w(p.space.touch_min)
-}
-
-/// A capsule `height` tall that [`hosted`] gives `control`'s Liquid Glass:
-/// its box carries the control's key and name; the caller sizes its width
-/// and gives it its press.
-pub(super) fn glass_capsule(desk: &Desk, height: f32, control: Control, p: &Tokens) -> El {
-    let placeholder = el()
-        .key(control.key.clone())
-        .h(height)
-        .radius(p.radius.full)
-        .label(control.label.clone());
-    hosted(desk, placeholder, control)
-}
-
-/// The close every phone sheet and page ends its header with, on its
-/// trailing edge: one round ✕, the system's Liquid Glass on the native
-/// host as the top bar's buttons are. `name` says what it closes; the
-/// caller gives it its press.
-pub(in crate::ui) fn close_button(desk: &Desk, key: &str, name: &str, p: &Tokens) -> El {
-    floating_round(desk, key, name, &icons::CLOSE, "xmark", None, p)
-}
-
-/// Inline actions have the same hit box as floating buttons, with a quiet
-/// glyph that doesn't give every row its own raised surface.
-pub(in crate::ui) fn inline_button(
-    desk: &Desk,
-    key: &str,
-    name: &str,
-    icon: &'static rune::Icon,
-    p: &Tokens,
-) -> El {
-    let target = round_target(key, name, p)
-        .child(glyph(icon, p.icon.grid, p.roles.text.dim.paint()).a11y_hidden());
-    hosted(desk, target, Control::painted(key, name, true))
-}
-
-/// The 44-point round target, also used on shared control faces.
-fn round_target(key: &str, name: &str, p: &Tokens) -> El {
-    touchable(
-        el().key(key)
-            .size(p.space.touch_min, p.space.touch_min)
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .label(name.to_owned())
 }
 
 pub(super) fn glyph(icon: &'static rune::Icon, size: f32, color: Color) -> El {

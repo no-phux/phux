@@ -26,7 +26,7 @@ mod documents;
 pub(crate) mod element_keys;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod galaxy;
-mod icons;
+pub(crate) mod icons;
 mod inbox;
 mod item;
 mod machines;

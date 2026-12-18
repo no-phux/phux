@@ -1,0 +1,80 @@
+name: Rune Android
+
+# The Android app (clients/rune/android): the phone form under Rune's own
+# Android host. Clippy for the device ABI, then the kit phux-mobile packages
+# (`cargo xtask android build`), so a phone change that breaks Android fails
+# here rather than at phux-mobile's next pin. The runner image's NDK is
+# ANDROID_NDK_LATEST_HOME, which xtask reads.
+on:
+  pull_request:
+    paths:
+      - "clients/rune/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/rune-android.yml"
+  push:
+    branches: [main]
+    paths:
+      - "clients/rune/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/rune-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rune-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  android:
+    name: android-kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # .cargo/config.toml links Linux host build scripts with -fuse-ld=mold,
+      # and the hosted image has no mold or ld by default.
+      - name: Platform packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config mold
+      - uses: ./.github/actions/setup-bun
+      - name: Toolchains
+        run: |
+          bun tools/main.ts setup-rust core
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+          rustup target add aarch64-linux-android
+          # ghostty's build.zig panics on a HEAD tag that is not vX.Y.Z
+          # (phux-1wudz); hide git from Zig only.
+          printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
+          chmod +x "$RUNNER_TEMP/zig-no-git"
+          echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: clients/rune -> target
+          shared-key: rune-android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: "false"
+      - name: Build the Android kit
+        working-directory: clients/rune
+        run: |
+          cargo xtask android build --abi arm64-v8a --out "$RUNNER_TEMP/android-kit"
+          test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_rune_android.so"
+          test -f "$RUNNER_TEMP/android-kit/java/dev/rune/RuneActivity.kt"
+      - name: Clippy for the device ABI
+        working-directory: clients/rune
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+          cargo clippy --locked -p phux-rune-android --target aarch64-linux-android -- -D warnings
