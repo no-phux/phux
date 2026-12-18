@@ -167,6 +167,7 @@ mod on {
     use phux_wire_fixtures::{command_err, command_value, decode_one};
 
     use super::super::why::Why;
+    use review::snap;
 
     mod attach;
     mod discovery;
@@ -181,6 +182,7 @@ mod on {
     mod phone;
     mod pickers;
     mod recovery;
+    mod review;
     mod slash;
     mod source_identity;
     mod writes;
@@ -467,18 +469,6 @@ mod on {
         let oc = &rt.state.features.opencode;
         assert!(!oc.live.holds_credential());
         assert!(oc.sessions.is_empty(), "another machine's transcript");
-    }
-    /// The window's frame of `rt`, written to the gallery as `name`.
-    fn snap(rt: &mut Runtime<Desk>, name: &str, what: &str) {
-        let gpu = crate::test_support::gpu();
-        rt.set_srgb_blend(true);
-        let size = (
-            crate::num::sat_u32(SIZE.0 * SCALE),
-            crate::num::sat_u32(SIZE.1 * SCALE),
-        );
-        let pixels = crate::ui::offscreen_as_app(gpu, rt, size);
-        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-        crate::test_support::snap::frame("gallery", name, rt, size, &pixels, what);
     }
 
     /// session-view's fixture transcript on the phux palette, in dark,

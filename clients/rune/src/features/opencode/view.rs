@@ -380,6 +380,44 @@ fn header(desk: &Desk, id: &ResourceId, seen: Seen<'_>, status: &str, t: &Tokens
         .children(open_terminal(desk, id, t))
 }
 
+/// Phone headers and narrow splits keep each choice visible, even without hover.
+pub(super) fn compact_choices(desk: &Desk, p: &session_view::palette::Pal, height: f32) -> El {
+    use opencode_kit::model::{capitalize, effort_label, is_default_effort};
+    use phux_design::tokens::SPACE;
+    use session_view::pickers::{Kind, PickerHost as _, view};
+
+    let selected = desk.selection();
+    let choice = |kind, name: &str, label: &str| {
+        view::trigger(desk, p, kind, label, p.muted, false)
+            .label(format!("{name}: {label}"))
+            .px(SPACE.s1)
+            .center()
+            .min_w(SPACE.touch_min)
+            .h(height)
+            .shrink()
+    };
+    let model = desk.pickers().model_name(&selected.model);
+    let model = if model.is_empty() { "Model" } else { &model };
+    row()
+        .grow(1.0)
+        .min_w(0.0)
+        .items_center()
+        .children(
+            desk.picker_show_agent()
+                .then(|| choice(Kind::Agent, "Agent", &capitalize(&selected.agent))),
+        )
+        .child(choice(Kind::Model, "Model", model).grow(1.0))
+        .children(desk.has_effort().then(|| {
+            let effort = &selected.model.variant;
+            let label = if is_default_effort(effort) {
+                "Default".to_owned()
+            } else {
+                effort_label(effort)
+            };
+            choice(Kind::Effort, "Effort", &label)
+        }))
+}
+
 /// What sits under the timeline of a pane that writes: phux's own question
 /// while its ACP host waits on one for this session, else session-view's
 /// composer, whose face turns into OpenCode's dock while a request waits.

@@ -94,15 +94,8 @@ fn window(replica: &Replica, phone: bool, dark: bool, large: Option<&str>) -> Ru
 }
 
 fn snap(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
-    let gpu = crate::test_support::gpu();
-    rt.set_srgb_blend(true);
-    let pixels_size = (
-        crate::num::sat_u32(size.0 * SCALE),
-        crate::num::sat_u32(size.1 * SCALE),
-    );
-    let pixels = crate::ui::offscreen_as_app(gpu, rt, pixels_size);
-    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-    crate::test_support::snap::frame("navigation", name, rt, pixels_size, &pixels, what);
+    assert_eq!(rt.viewport(), size, "{name}");
+    super::review::frame(rt, "navigation", name, what);
 }
 
 #[test]

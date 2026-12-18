@@ -65,6 +65,10 @@ pub(super) fn catalog() -> Catalog {
 
 /// [`writing`], the session running `build` on Sonnet, its catalog read.
 pub(super) fn picking(dark: bool) -> (Replica, Runtime<Desk>, Lanes) {
+    with_catalog(dark, catalog())
+}
+
+fn with_catalog(dark: bool, offered: Catalog) -> (Replica, Runtime<Desk>, Lanes) {
     let (replica, mut rt, lanes) = writing(dark);
     lanes.say(&mut rt, info("build", "sonnet"));
     let (to, asked) = rt.state.features.opencode.live.catalog_lane(URL);
@@ -73,7 +77,7 @@ pub(super) fn picking(dark: bool) -> (Replica, Runtime<Desk>, Lanes) {
         [DIR],
         "the catalog is read for the session's directory"
     );
-    to.send(catalog()).unwrap();
+    to.send(offered).unwrap();
     settle(&mut rt);
     (replica, rt, lanes)
 }
@@ -100,6 +104,39 @@ fn the_pickers_show_what_the_session_runs_with_from_its_servers_catalog() {
     assert!(words.contains("Sonnet"), "{words}");
     assert!(rt.find("agent").is_some() && rt.find("model").is_some());
     assert!(rt.find("add").is_some(), "the attach button");
+}
+
+#[test]
+fn narrow_desktop_choices_visual_review_frames() {
+    let mut offered = catalog();
+    let name = "Sonnet Extended Context for Production Engineering";
+    offered.models.as_mut().unwrap()[0]["name"] = json!(name);
+    let (_replica, mut rt, lanes) = with_catalog(true, offered);
+    press(&mut rt, "prompt");
+    type_text(&mut rt, "plan it");
+    rt.set_viewport((320.0, 640.0), crate::test_support::SCALE);
+    settle(&mut rt);
+    let mut edge = 0.0;
+    for key in ["add", "agent", "model", "effort", "submit"] {
+        let button = crate::ui::element(&rt, key);
+        let [x, _, w, h] = button.visible;
+        assert!(x >= edge && w >= 28.0 && h >= 28.0, "{button:?}");
+        edge = x + w;
+    }
+    let model = crate::ui::element(&rt, "model");
+    assert_eq!(model.label, Some(format!("Model: {name}")));
+    snap(
+        &mut rt,
+        "opencode-pickers-narrow",
+        "Long model in a narrow desktop composer",
+    );
+    press(&mut rt, "agent");
+    press(&mut rt, "option-plan");
+    assert_eq!(rt.state.composer_edit().text, "plan it");
+    press(&mut rt, "submit");
+    let sent = lanes.taken();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(prompt_of(&sent[0]).agent.as_deref(), Some("plan"));
 }
 
 #[test]

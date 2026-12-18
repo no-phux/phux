@@ -11,7 +11,7 @@ use phux_protocol::wire::frame::CommandValue;
 use phux_wire_fixtures::command_value;
 
 use super::*;
-use crate::test_support::{PHONE, SCALE};
+use crate::test_support::PHONE;
 
 mod recheck;
 
@@ -29,15 +29,8 @@ fn phone_stopped(desk: &Desk) -> bool {
 }
 
 fn snap_at(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
-    let gpu = crate::test_support::gpu();
-    rt.set_srgb_blend(true);
-    let pixels_size = (
-        crate::num::sat_u32(size.0 * SCALE),
-        crate::num::sat_u32(size.1 * SCALE),
-    );
-    let pixels = crate::ui::offscreen_as_app(gpu, rt, pixels_size);
-    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-    crate::test_support::snap::frame("opencode-phone", name, rt, pixels_size, &pixels, what);
+    assert_eq!(rt.viewport(), size, "{name}");
+    review::frame(rt, "opencode-phone", name, what);
 }
 
 /// The review frames: the real keyboard-up terminal, Sessions (search and
