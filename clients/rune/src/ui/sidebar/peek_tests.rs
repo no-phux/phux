@@ -50,3 +50,24 @@ fn a_pointer_resting_on_the_edge_peeks_the_folded_sidebar_until_it_leaves() {
     assert!(!rt.state.sidebar_shown(), "and goes when the pointer does");
     assert!(!rt.state.sidebar_open, "the preference is untouched");
 }
+
+#[test]
+fn the_edge_does_not_listen_once_the_peek_is_switched_off() {
+    let mut rt = listed(true);
+    settle(&mut rt);
+    rt.update(|d, _| {
+        d.set_sidebar_open(false);
+        d.toggle_hover_peek();
+    });
+    settle(&mut rt);
+    assert!(!rt.state.sidebar_peek_edge(), "switched off");
+    let y = rt.viewport().1 / 2.0;
+    poll_at(&mut rt, 10.0);
+    rt.pointer_move(1.0, y);
+    poll_at(&mut rt, 10.5);
+    settle(&mut rt);
+    assert!(
+        !rt.state.sidebar_shown(),
+        "a rest on the edge opens nothing"
+    );
+}

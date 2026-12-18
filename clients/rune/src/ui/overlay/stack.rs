@@ -36,13 +36,16 @@ pub(in crate::ui) fn notices(desk: &Desk, p: &Tokens) -> Option<El> {
     // Each holds its slot by its key: one arriving rises in from the
     // foot, one leaving fades where it is, and the rest close up on the
     // list spring.
+    // The person's corner: the toasts keep nearest the edge it names.
+    let corner = desk.settings.chrome.notice_corner;
     let slot = |key: String, card: El, room: f32| {
-        row()
-            .key(key)
-            .w_full()
-            .pb(room)
-            .transition(crate::ui::motion::toast(t))
-            .child(card)
+        let slot = sided(row().key(key).w_full(), corner);
+        let slot = if corner.top() {
+            slot.pt(room)
+        } else {
+            slot.pb(room)
+        };
+        slot.transition(crate::ui::motion::toast(t)).child(card)
     };
     // The collapsed toasts' peeks hang over the front one's top: the member
     // just above keeps clear of them, so the toasts' own column never
@@ -59,16 +62,19 @@ pub(in crate::ui) fn notices(desk: &Desk, p: &Tokens) -> Option<El> {
     };
     // Held to the stage's foot: a member joining or leaving above never
     // moves those below it, inside the stack or on screen.
+    let update = update.map(|card| slot("notice-update".into(), card, update_room));
+    let ask = ask.map(|(id, card)| slot(format!("notice-ask-{id}"), card, ask_room));
     let stack = col()
         .key("notice-stack")
         .w_full()
         .h_full()
-        .justify_end()
         .gap(s.s2)
-        .token_motion(t.motion.list.enter)
-        .children(update.map(|card| slot("notice-update".into(), card, update_room)))
-        .children(ask.map(|(id, card)| slot(format!("notice-ask-{id}"), card, ask_room)))
-        .children(toasts);
+        .token_motion(t.motion.list.enter);
+    let stack = if corner.top() {
+        (stack.justify_start().children(toasts).children(ask)).children(update)
+    } else {
+        (stack.justify_end().children(update).children(ask)).children(toasts)
+    };
     // The region spans the stage but has no handlers of its own: the
     // terminal around the cards keeps its pointer.
     let region = ToastRegion::new().toast(stack).build(&t.kit).pin(
@@ -100,23 +106,31 @@ fn toasts(desk: &Desk, t: &Tokens) -> Option<El> {
         vec![front]
     };
     let behind = toasts.entries().len() - 1;
-    // Newest nearest the desktop's foot.
+    // Newest nearest the edge the stack keeps to.
     // Each toast holds its place by its id, so a new one rises over the
     // one it replaces and an expired one leaves as itself; the rest close
     // up on the list spring.
-    let lines = shown.into_iter().rev().map(|entry| {
+    let corner = desk.settings.chrome.notice_corner;
+    // Newest first; a stack at the foot lists them the other way up.
+    let shown: Vec<_> = if corner.top() {
+        shown
+    } else {
+        shown.into_iter().rev().collect()
+    };
+    let lines = shown.into_iter().map(|entry| {
         let front = entry.id == front.id;
         let card = toast_card(desk, entry, front, open, t);
         let card = if front && !open {
-            peeked(card, behind, t)
+            peeked(card, behind, corner.top(), t)
         } else {
             card
         };
-        row()
-            .key(format!("toast-slot-{}", entry.id))
-            .w_full()
-            .transition(crate::ui::motion::toast(t))
-            .child(card)
+        sided(
+            row().key(format!("toast-slot-{}", entry.id)).w_full(),
+            corner,
+        )
+        .transition(crate::ui::motion::toast(t))
+        .child(card)
     });
     Some(
         col()
@@ -127,6 +141,15 @@ fn toasts(desk: &Desk, t: &Tokens) -> Option<El> {
             .on_hover_change(toast_hover)
             .children(lines),
     )
+}
+
+/// `slot` holding its card to the side of the panes `corner` names.
+fn sided(slot: El, corner: crate::desk::NoticeCorner) -> El {
+    if corner.trailing() {
+        slot.justify_end()
+    } else {
+        slot
+    }
 }
 
 /// How far the collapsed toasts' peeks reach over the front one.
@@ -152,7 +175,7 @@ pub(super) fn toast_hover(desk: &mut Desk, inside: bool, tx: &mut rune::Tx) {
 /// to two glass edges peek over its top, each a step higher and narrower,
 /// so the stack reads as a stack before the pointer opens it. They are
 /// glass's tint without a blur of their own; the front one's frosts them.
-fn peeked(card: El, behind: usize, t: &Tokens) -> El {
+fn peeked(card: El, behind: usize, below: bool, t: &Tokens) -> El {
     let s = &t.space;
     let r = t.radius.md;
     let overlay = t.roles.layer.overlay;
@@ -162,7 +185,12 @@ fn peeked(card: El, behind: usize, t: &Tokens) -> El {
         let inset = k32 * s.s3;
         let peek = rune::el()
             .key(format!("toast-peek-{k}"))
-            .pin(Some(inset), Some(-k32 * PEEK), Some(inset), None)
+            .pin(
+                Some(inset),
+                (!below).then_some(-k32 * PEEK),
+                Some(inset),
+                below.then_some(-k32 * PEEK),
+            )
             .h(r * 2.0)
             .transition(crate::ui::motion::fade(t))
             .inert()

@@ -2,7 +2,6 @@
 
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 use phux_config_core::labs::{LABS, Lab};
-use phux_config_core::rune::TitleBar;
 use rune::{El, el, text};
 
 use super::super::{ListRow, Rhythm, updates};
@@ -11,10 +10,12 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
 
 mod choice;
+mod chrome;
 mod closing;
 mod developer;
 mod ergonomics;
 mod ground;
+use chrome::{HOVER_PEEK, HOVER_TOOLBAR, NOTICE_CORNER, TAB_PREVIEWS};
 use ground::{GROUND, GROUND_PICTURE};
 mod keyboard;
 mod mac;
@@ -123,23 +124,6 @@ const SYSTEM_ACCENT: Spec = Spec {
         key: "set-system-accent",
         on: |d| d.settings.system_accent,
         press: Desk::toggle_system_accent,
-    },
-};
-
-const HOVER_TOOLBAR: Spec = Spec {
-    category: Category::Appearance,
-    title: "Show toolbar on hover",
-    detail: |_| {
-        "Tabs and buttons hide until the pointer reaches the top edge, so the panes fill \
-         the window."
-    },
-    aliases: "titlebar tab bar hide reveal edge to edge full window chrome",
-    shown: |d| desktop_only(d) && !d.classic_tabs(),
-    managed: |d| d.file.title_bar.is_some(),
-    row: Row::Switch {
-        key: "set-hover-toolbar",
-        on: |d| d.settings.title_bar == TitleBar::Hover,
-        press: Desk::toggle_hover_toolbar,
     },
 };
 
@@ -413,6 +397,9 @@ static GROUPS: &[(Option<&str>, &[&Spec])] = &[
             &MOTION,
             &GROUND,
             &GROUND_PICTURE,
+            &NOTICE_CORNER,
+            &HOVER_PEEK,
+            &TAB_PREVIEWS,
         ],
     ),
     (

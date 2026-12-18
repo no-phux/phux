@@ -27,7 +27,14 @@ more to choose.
   under a veil of the theme's colour so the sidebar stays readable. Panes
   never show it. Increase Contrast draws flat, and Liquid Glass shows
   instead when it is on.
-- **Colour scheme**, **Density**, **Font**, **Font features**, **Ground** and **Liquid Glass** are pop-up
+- **Notifications** (Appearance) picks the corner of the panes where toasts,
+  an agent's question and update notices stack: bottom left (the default),
+  bottom right, top left or top right. The toasts keep nearest the edge.
+  A phone's stack stays at the top of the terminal.
+- **Peek sidebar on hover** and **Tab previews** (Appearance) switch off the
+  folded sidebar's hover peek and the card a resting pointer shows under a
+  tab.
+- **Colour scheme**, **Density**, **Font**, **Font features**, **Ground**, **Notifications** and **Liquid Glass** are pop-up
   buttons: a press opens the platform's menu over the row with the current
   value checked, and any value is one pick away. Where there is no native
   pop-up menu (Linux, the phone) the same choices open in the app's own menu

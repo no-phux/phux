@@ -176,3 +176,40 @@ fn a_phone_stacks_its_notice_over_the_question_at_the_stage_top() -> Result {
     );
     Ok(())
 }
+
+/// The person's corner moves the whole stack: top right, the toast is
+/// nearest the top edge with the question under it, both held to the
+/// trailing side.
+#[test]
+fn the_stack_keeps_to_the_corner_settings_names() -> Result {
+    let mut rt = window(true, None, false);
+    let id = shown(&rt)?;
+    rt.update(move |d, _| {
+        ask(d, &id);
+        d.say(NoticeKind::Info, "Copied 3 lines");
+    });
+    settle(&mut rt);
+    let foot = rect(&rt, "toast");
+    let stage = rect(&rt, "stage");
+    rt.update(|d, _| d.set_notice_corner(crate::desk::NoticeCorner::TopTrailing));
+    settle(&mut rt);
+    let toast = rect(&rt, "toast");
+    let question = (rt.elements().into_iter())
+        .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("ask-")))
+        .ok_or("the question is drawn")?
+        .rect;
+    let middle = stage[1] + stage[3] / 2.0;
+    assert!(bottom(foot) > middle, "bottom left by default: {foot:?}");
+    assert!(bottom(toast) < middle, "top after the pick: {toast:?}");
+    assert!(toast[1] < question[1], "the toast nearest the edge");
+    let right = |[x, _, w, _]: [f32; 4]| x + w;
+    assert!(
+        (right(toast) - right(question)).abs() < EPS,
+        "one trailing edge: {toast:?} {question:?}"
+    );
+    assert!(
+        right(toast) > stage[0] + stage[2] / 2.0 && toast[0] > foot[0] + EPS,
+        "held to the trailing side: {toast:?}"
+    );
+    Ok(())
+}

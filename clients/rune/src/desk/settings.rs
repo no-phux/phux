@@ -48,9 +48,11 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
 
 mod bars;
 mod category;
+mod chrome;
 mod ergonomics;
 mod file;
 mod ground;
+pub(crate) use chrome::NoticeCorner;
 pub(crate) use ground::Ground;
 pub(crate) use sidebar_peek::HoverPeek;
 mod keyboard;
@@ -137,6 +139,8 @@ pub struct Settings {
     pub confirm_close: bool,
     /// How much Liquid Glass shows through the window chrome, 0 to 100.
     pub glass: u8,
+    /// Where notifications stack, and what a resting pointer brings out.
+    pub chrome: chrome::Chrome,
     /// What the window's ground draws under the chrome.
     pub ground: Ground,
     /// The picture the Image ground draws; empty until one is picked.
@@ -196,6 +200,7 @@ impl Settings {
             trackpad_gestures: prefs.get("trackpad_gestures").unwrap_or(true),
             confirm_close: prefs.get("confirm_close").unwrap_or(false),
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
+            chrome: chrome::Chrome::load(prefs),
             ground: (prefs.get::<String>("ground"))
                 .map_or_else(Ground::default, |id| Ground::from_id(&id)),
             ground_image: prefs.get("ground_image").unwrap_or_default(),
@@ -234,6 +239,7 @@ impl Settings {
             trackpad_gestures: file.trackpad_gestures.unwrap_or(self.trackpad_gestures),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
+            chrome: self.chrome,
             ground: self.ground,
             ground_image: self.ground_image,
             title_bar: file.title_bar.unwrap_or(self.title_bar),

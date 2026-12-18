@@ -57,8 +57,9 @@ impl Preview {
 impl Desk {
     /// The pointer came onto the tab `id`, or left it.
     pub(crate) fn hover_tab(&mut self, id: [u8; 16], over: bool, tx: &mut Tx) {
+        let wanted = self.settings.chrome.tab_previews;
         let preview = &mut self.connection.tabs.strip.preview;
-        *preview = if over {
+        *preview = if over && wanted {
             preview.entered(id, self.clock)
         } else {
             preview.left(id, self.clock)

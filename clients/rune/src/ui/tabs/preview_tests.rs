@@ -120,3 +120,16 @@ fn under_reduce_motion_it_comes_and_goes_whole() -> Tested {
     assert!(rt.presented(KEY).is_none(), "gone in the frame it goes");
     Ok(())
 }
+
+#[test]
+fn no_preview_comes_once_previews_are_switched_off() -> Tested {
+    let mut rt = strip(false);
+    rt.update(|d, _| d.toggle_tab_previews());
+    let (x1, y) = at(&rt, "tab-1")?;
+    poll_at(&mut rt, 10.0);
+    hover(&mut rt, x1, y);
+    poll_at(&mut rt, 11.0);
+    run_frames(&mut rt, 4);
+    assert_eq!(card(&rt), None, "a rest on a tab shows nothing");
+    Ok(())
+}

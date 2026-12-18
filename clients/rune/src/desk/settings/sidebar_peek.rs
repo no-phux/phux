@@ -28,7 +28,7 @@ impl Desk {
     /// Whether the window's leading edge listens for a resting pointer:
     /// a desktop window whose sidebar is folded away.
     pub(crate) fn sidebar_peek_edge(&self) -> bool {
-        self.phone.is_none() && !self.sidebar_shown()
+        self.phone.is_none() && self.settings.chrome.hover_peek && !self.sidebar_shown()
     }
 
     /// The pointer came onto the window's leading edge, or left it.
