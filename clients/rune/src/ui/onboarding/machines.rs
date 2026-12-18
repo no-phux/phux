@@ -63,12 +63,11 @@ fn machine(target: String, name: String, state: Offered, t: &Tokens) -> El {
         };
     let why = match state {
         Offered::Failed(why) => Some(
-            col().w_full().min_w(0.0).px(s.s3).child(
-                text(why)
-                    .font(t.ty.caption)
-                    .color(t.status.tone(phux_design::Tone::Failed).ink)
-                    .wrap(),
-            ),
+            col()
+                .w_full()
+                .min_w(0.0)
+                .px(s.s3)
+                .child(crate::ui::status_line(phux_design::Tone::Failed, why, t)),
         ),
         _ => None,
     };

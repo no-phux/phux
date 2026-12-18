@@ -9,7 +9,10 @@ use rune_kit::ButtonVariant;
 
 use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
-use super::{Cover, Level, ListRow, Rhythm, Size, delay, empty_state, form_type, heading, icons};
+use super::{
+    Cover, Header, HeaderSize, Level, ListRow, Rhythm, Size, delay, empty_state, form_type,
+    heading, icons,
+};
 use crate::desk::Desk;
 use crate::pair::{self, Code, countdown, last_seen, needs_enable, no_address, trouble};
 
@@ -303,11 +306,9 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, with_devices: bool) -> El {
         .padding(s.s4)
         .gap(s.s3)
         .child(
-            col()
-                .w_full()
-                .gap(s.s0_5)
-                .child(heading(Level::Group, "Pair a phone", t.touch(), t))
-                .child(words(DETAIL, t)),
+            Header::new(HeaderSize::Section, "Pair a phone")
+                .detail(DETAIL)
+                .build(t),
         )
         .child(code(desk, t))
         .children(with_devices.then(|| devices(desk, t)).flatten())

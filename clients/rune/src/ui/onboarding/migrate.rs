@@ -107,12 +107,11 @@ fn choose(desk: &Desk, t: &Tokens) -> El {
         )
     });
     let failed = match &ob.migrate {
-        Migrate::Failed(why) => Some(
-            text(why.clone())
-                .font(t.ty.caption)
-                .color(t.status.tone(phux_design::Tone::Failed).ink)
-                .wrap(),
-        ),
+        Migrate::Failed(why) => Some(crate::ui::status_line(
+            phux_design::Tone::Failed,
+            why.clone(),
+            t,
+        )),
         _ => None,
     };
     panel(t)

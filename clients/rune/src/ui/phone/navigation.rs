@@ -118,7 +118,10 @@ fn header(desk: &Desk, title: &'static str, p: &Look) -> El {
         .on_press(Desk::close_phone_navigation);
     page_header(
         None,
-        super::sheet::title(title, p).key("phone-navigation-heading"),
+        crate::ui::Header::new(crate::ui::HeaderSize::Page, title)
+            .build(p)
+            .wrap_anywhere()
+            .key("phone-navigation-heading"),
         close,
         p,
     )

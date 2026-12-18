@@ -21,14 +21,11 @@ pub(super) fn offer(desk: &Desk, t: &Tokens) -> Option<El> {
             .wrap(),
     );
     if desk.machines.hosts.iter().any(|host| &host.name == target) {
-        ask = ask.child(
-            text(format!(
-                "This replaces the host already named {target} and its credentials."
-            ))
-            .font(t.ty.caption)
-            .color(t.status.tone(phux_design::Tone::Failed).ink)
-            .wrap(),
-        );
+        ask = ask.child(crate::ui::status_line(
+            phux_design::Tone::Failed,
+            format!("This replaces the host already named {target} and its credentials."),
+            t,
+        ));
     }
     let buttons = row()
         .gap(s.s2)

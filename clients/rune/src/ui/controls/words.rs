@@ -1,6 +1,7 @@
 //! The chrome's standing words: headings in one hierarchy, what an empty
 //! place says, and the line under a field that failed.
 
+use phux_design::Tone;
 use rune::{Align, El, TextStyle, col, el, text};
 
 use crate::ui::tokens::{Paint, Tokens, Type, Voice};
@@ -164,12 +165,27 @@ pub(crate) fn note(level: Note, words: impl Into<String>, t: &Tokens) -> El {
         .wrap_anywhere()
 }
 
+/// An inline line of status in `tone`'s ink at caption size: what failed,
+/// what is pending, what finished. A failure reads as an alert at once;
+/// the other tones as a status.
+pub(crate) fn status_line(tone: Tone, words: impl Into<String>, t: &Tokens) -> El {
+    toned(tone, words, t.ty.caption, t)
+}
+
 /// What went wrong with what was just sent or typed: the invalid state's
-/// message, in the failed tone at caption size, read at once.
+/// message, [`status_line`]'s failed tone, in the caller's `font`.
 pub(crate) fn error_line(words: impl Into<String>, font: TextStyle, t: &Tokens) -> El {
-    text(words.into())
+    toned(Tone::Failed, words, font, t)
+}
+
+fn toned(tone: Tone, words: impl Into<String>, font: TextStyle, t: &Tokens) -> El {
+    let line = text(words.into())
         .font(font)
-        .color(t.roles.status.failed.paint())
-        .wrap()
-        .role("alert")
+        .color(t.status.tone(tone).ink)
+        .wrap();
+    line.role(if tone == Tone::Failed {
+        "alert"
+    } else {
+        "status"
+    })
 }

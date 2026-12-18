@@ -10,7 +10,7 @@ use super::{GEOMETRY, chip};
 use crate::desk::Desk;
 use crate::desk::machines::checklist::{Item, Verdict};
 use crate::ui::badge::mark;
-use crate::ui::{Size, button};
+use crate::ui::{Header, HeaderSize, Size, button};
 
 use crate::ui::tokens::{Paint, Tokens};
 
@@ -142,11 +142,6 @@ fn fix_actions(id: &str, copied: bool, phone: bool, t: &Tokens) -> El {
 /// At accessibility sizes, give the feedback heading and its Refresh action
 /// separate lines, rather than pushing either beyond the sheet.
 fn header(machine: Option<String>, phone: bool, t: &Tokens) -> El {
-    let title = text("What works here")
-        .font(t.ty.label.semibold())
-        .color(t.roles.text.text.paint())
-        .min_w(0.0)
-        .wrap_anywhere();
     let refresh = chip(
         "Refresh",
         "check-refresh".to_owned(),
@@ -154,18 +149,9 @@ fn header(machine: Option<String>, phone: bool, t: &Tokens) -> El {
         t,
         move |d: &mut Desk| d.ask_checklist(machine.clone()),
     );
-    if phone && t.large_text() {
-        return col()
-            .w_full()
-            .gap(t.space.s1)
-            .child(title.w_full())
-            .child(refresh.self_start());
-    }
-    row()
-        .w_full()
-        .items_center()
-        .child(title.grow(1.0).shrink())
-        .child(refresh)
+    Header::new(HeaderSize::Section, "What works here")
+        .trailing([refresh])
+        .build(t)
 }
 
 /// `machine`'s checklist, when it is the one out.

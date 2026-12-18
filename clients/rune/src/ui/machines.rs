@@ -449,10 +449,7 @@ fn field(desk: &Desk, t: &Tokens) -> El {
 
 /// One line of progress or outcome under the field, in its tone.
 fn outcome(words: String, tone: phux_design::Tone, t: &Tokens) -> El {
-    text(words)
-        .font(t.ty.caption)
-        .color(t.status.tone(tone).ink)
-        .wrap()
+    crate::ui::status_line(tone, words, t)
 }
 
 /// A failed add's own words, folded until asked for, for support.

@@ -15,7 +15,7 @@ use crate::ui::delay::Waits;
 use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::CHANGES as EXTENTS;
-use crate::ui::{Paint, Sheet, Size, Tokens, button, delay, lifted};
+use crate::ui::{Header, HeaderSize, Paint, Sheet, Size, Tokens, button, delay, lifted};
 
 fn note(words: &str, t: &Tokens) -> El {
     crate::ui::note(crate::ui::Note::Body, words, t)
@@ -28,15 +28,10 @@ fn message(title: &'static str, detail: &str, t: &Tokens) -> El {
         .padding(t.space.sheet_pad)
         .gap(t.space.s1)
         .child(
-            text(title)
-                .w_full()
-                .wrap()
-                .font(t.ty.label.semibold())
-                .color(t.roles.text.text.paint())
-                .role("heading")
-                .level(3),
+            Header::new(HeaderSize::Panel, title)
+                .detail(detail)
+                .build(t),
         )
-        .child(note(detail, t))
 }
 
 /// Said only once the read takes long enough to notice; until then the

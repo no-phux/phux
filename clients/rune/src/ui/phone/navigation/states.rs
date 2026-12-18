@@ -4,8 +4,8 @@ use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, card, grid};
 use crate::desk::link::Standing;
-use crate::ui::icons;
 use crate::ui::tokens::Paint;
+use crate::ui::{Header, HeaderSize, icons};
 
 pub(super) fn empty_state(desk: &Desk, searching: bool, p: &Look) -> El {
     if desk.connection.topology.is_none() {
@@ -45,17 +45,9 @@ fn unavailable(p: &Look) -> El {
         .py(p.space.s2)
         .gap(p.space.s2)
         .child(
-            text("Sessions unavailable")
-                .font(p.phone.lead.semibold())
-                .color(p.roles.text.text.paint())
-                .wrap()
-                .role("heading"),
-        )
-        .child(
-            text("Reconnect to see your sessions.")
-                .font(p.phone.body)
-                .color(p.roles.text.dim.paint())
-                .wrap(),
+            Header::new(HeaderSize::Panel, "Sessions unavailable")
+                .detail("Reconnect to see your sessions.")
+                .build(p),
         )
 }
 
@@ -68,13 +60,7 @@ fn no_matches(p: &Look) -> El {
         .px(grid::inset(p))
         .py(p.space.s2)
         .gap(p.space.s2)
-        .child(
-            text("No matches")
-                .font(p.phone.lead.semibold())
-                .color(p.roles.text.text.paint())
-                .role("heading")
-                .wrap(),
-        )
+        .child(Header::new(HeaderSize::Panel, "No matches").build(p))
         .child(
             super::control(
                 "phone-session-show-all",

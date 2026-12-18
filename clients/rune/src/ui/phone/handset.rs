@@ -10,7 +10,7 @@ use crate::handset::pairing::{PAIR_COMMAND, Problem, Stage};
 use crate::handset::shell::Shell;
 use crate::handset::store::Computer;
 use crate::ui::tokens::{Paint, Tokens, Voice};
-use crate::ui::{Size, button, icons, pressable};
+use crate::ui::{Header, HeaderSize, Size, button, icons, pressable};
 
 /// The widest the shell's column grows (an iPad's is centred).
 const fn column_max() -> f32 {
@@ -94,11 +94,9 @@ fn header(shell: &Shell, t: &Tokens) -> El {
         .gap(t.space.s2)
         .items_center()
         .child(
-            text(title)
+            Header::new(HeaderSize::Page, title)
+                .build(t)
                 .key("handset-title")
-                .font(t.bar.title.semibold())
-                .color(t.roles.text.text.paint())
-                .role("heading")
                 .wrap()
                 .grow(1.0)
                 .min_w(0.0),
@@ -302,16 +300,12 @@ fn forget_confirmation(computer: &Computer, t: &Tokens) -> El {
             .padding(t.space.s4)
             .gap(t.space.s3)
             .child(
-                text(format!("Forget {name}?"))
-                    .font(t.phone.lead.semibold())
-                    .color(t.roles.text.text.paint())
-                    .role("heading")
-                    .wrap_anywhere(),
+                Header::new(HeaderSize::Panel, format!("Forget {name}?"))
+                    .detail(format!(
+                        "This phone removes its key for {name}. To use it again, pair it again."
+                    ))
+                    .build(t),
             )
-            .child(dim(
-                &format!("This phone removes its key for {name}. To use it again, pair it again."),
-                t,
-            ))
             .child(
                 row()
                     .w_full()
@@ -354,13 +348,10 @@ fn problem_card(problem: &Problem, t: &Tokens) -> El {
             .gap(t.space.s2)
             .role("alert")
             .child(
-                text(problem.title.clone())
-                    .font(t.phone.lead.semibold())
-                    .color(t.roles.text.text.paint())
-                    .role("heading")
-                    .wrap_anywhere(),
+                Header::new(HeaderSize::Panel, problem.title.clone())
+                    .detail(problem.message.clone())
+                    .build(t),
             )
-            .child(dim(&problem.message, t))
             .child(
                 button(
                     "handset-problem-ok",
