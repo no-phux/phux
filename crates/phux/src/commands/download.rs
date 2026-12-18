@@ -106,22 +106,27 @@ fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
     if json {
         warn!("download refused: {}", receipt.message);
     } else {
-        let (what, next) = refusal_words(receipt);
+        let (what, next) = refusal_words(
+            &receipt.remote_path,
+            receipt.host.as_deref(),
+            &receipt.message,
+        );
         error!("{what}");
         hint!("{next}");
     }
     ExitCode::FAILURE
 }
 
-/// A refused download in words: what happened to which file, and what to
-/// do next. The server's own words stay for anything else.
-fn refusal_words(receipt: &DownloadReceipt) -> (String, &'static str) {
-    let path = crate::output::quoted(&receipt.remote_path);
-    let on = receipt
-        .host
-        .as_deref()
-        .map_or_else(String::new, |host| format!(" on {host}"));
-    let why = receipt.message.as_str();
+/// A refused file read in words: what happened to `remote_path` (on
+/// `host`), and what to do next. The server's own words `why` stay for
+/// anything else. Shared by `phux download` and `phux cp`.
+pub(crate) fn refusal_words(
+    remote_path: &str,
+    host: Option<&str>,
+    why: &str,
+) -> (String, &'static str) {
+    let path = crate::output::quoted(remote_path);
+    let on = host.map_or_else(String::new, |host| format!(" on {host}"));
     if why.contains("does not exist") {
         (
             format!("{path} doesn't exist{on}"),
@@ -129,8 +134,8 @@ fn refusal_words(receipt: &DownloadReceipt) -> (String, &'static str) {
         )
     } else if why.contains("not a regular file") {
         (
-            format!("{path}{on} isn't a file"),
-            "name one file; a folder can't be downloaded",
+            format!("{path}{on} is not a regular file"),
+            "name a regular file; folders and special files can't be downloaded",
         )
     } else if why.contains("not readable") {
         (
@@ -157,7 +162,22 @@ fn fail(json: bool, message: &str, status: u8) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::split_source;
+    use super::{refusal_words, split_source};
+
+    /// The server's words for a missing source read as a person's, for
+    /// `phux download` and `phux cp` alike.
+    #[test]
+    fn a_missing_source_names_its_path_and_host() {
+        let (what, next) = refusal_words(
+            "/nope/file.txt",
+            Some("fr-host"),
+            "file download source does not exist",
+        );
+        assert_eq!(what, "'/nope/file.txt' doesn't exist on fr-host");
+        assert_eq!(next, "check the path; it must be absolute");
+        let (other, _) = refusal_words("/f", None, "disk on fire");
+        assert_eq!(other, "'/f' wasn't downloaded: disk on fire");
+    }
 
     #[test]
     fn a_host_prefix_is_taken_only_before_an_absolute_path() {

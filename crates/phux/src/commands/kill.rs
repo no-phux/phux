@@ -177,27 +177,38 @@ pub(crate) fn run_kill_reporting(
         Ok(prepared) => prepared,
         Err(code) => return code,
     };
-    if let Err(code) = confirm(&format!("kill {target}")) {
-        return code;
-    }
-    rt.block_on(kill_selected(target, &selector, key, json, &server))
+    rt.block_on(kill_selected(
+        target, &selector, key, json, &server, confirm,
+    ))
 }
 
-/// Resolve `selector` against a fresh snapshot of `server` and kill what it
-/// names. Orchestration lives in [`phux_client::kill::selected`].
+/// Resolve `selector` against a fresh snapshot of `server`, ask with
+/// `confirm` only when it names something, and kill that. Orchestration
+/// lives in [`phux_client::kill`].
 async fn kill_selected(
     target: &str,
     selector: &selector::Selector,
     key: Option<IdempotencyKey>,
     json: bool,
     server: &ServerTarget,
+    confirm: impl FnOnce(&str) -> Result<(), ExitCode>,
 ) -> ExitCode {
     let mut conn = match server.connect().await {
         Ok(conn) => conn,
         Err(err) => return server.report_unreachable(json, &err, "kill"),
     };
     let mut notices = Vec::new();
-    let result = phux_client::kill::selected(&mut conn, selector, target, key, &mut notices).await;
+    let result =
+        match phux_client::kill::resolve(&mut conn, selector, target, key, &mut notices).await {
+            Ok(plan) => {
+                // A miss is said before any `--yes` is asked for.
+                if let Err(code) = confirm(&format!("kill {target}")) {
+                    return code;
+                }
+                plan.run(&mut conn).await
+            }
+            Err(err) => Err(err),
+        };
     drop(conn);
     report_selected(result, &notices, server, target, json)
 }
@@ -373,109 +384,4 @@ pub(crate) fn run(args: crate::commands::KillArgs, socket: Option<std::path::Pat
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{REMOTE_SHUTDOWN_REFUSAL, run_kill, run_request, summary_line};
-    use crate::commands::confirm;
-    use crate::commands::server_target::ServerSpec;
-
-    /// `kill --server --remote` is refused before any dial, with exit 2 and
-    /// the reason named: the server only accepts SHUTDOWN locally.
-    #[test]
-    fn kill_server_refuses_a_remote_target_before_dialing() {
-        let spec = ServerSpec {
-            socket: None,
-            remote: Some("mini".to_owned()),
-        };
-        assert_eq!(
-            run_request(None, true, None, false, false, spec),
-            std::process::ExitCode::from(2)
-        );
-        assert!(REMOTE_SHUTDOWN_REFUSAL.contains("local-socket only"));
-        assert!(REMOTE_SHUTDOWN_REFUSAL.contains("phux kill --remote HOST NAME"));
-    }
-
-    /// ADR-0128: a kill needs `--yes` when nobody can be asked. Without it,
-    /// on a non-terminal stdin, the verb exits 2 before it dials: the
-    /// server's socket never sees a connection.
-    #[test]
-    fn kill_without_yes_on_a_non_tty_exits_2_and_sends_nothing() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("phux.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
-        listener.set_nonblocking(true).expect("nonblocking");
-        let spec = ServerSpec {
-            socket: Some(socket),
-            remote: None,
-        };
-        let code = run_kill("@1", None, spec, |action| {
-            confirm::consent(false, false, action, || None)
-        });
-        assert_eq!(code, std::process::ExitCode::from(confirm::NOT_CONFIRMED));
-        assert!(
-            matches!(listener.accept(), Err(err) if err.kind() == std::io::ErrorKind::WouldBlock),
-            "nothing dialed the server"
-        );
-    }
-
-    #[test]
-    fn a_session_kill_reports_one_summary_line() {
-        assert_eq!(
-            summary_line(12, "work"),
-            "close accepted for 12 terminals in work\n"
-        );
-        assert_eq!(
-            summary_line(1, "work"),
-            "close accepted for 1 terminal in work\n"
-        );
-        assert_eq!(summary_line(0, "parked"), "deleted empty session parked\n");
-    }
-
-    #[tokio::test]
-    async fn json_kill_does_not_exit_success_for_an_unreadable_session_outcome() {
-        use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
-        use phux_protocol::wire::frame::{
-            Command, CommandResult, ErrorCode, FrameKind, SessionLifetime,
-        };
-        let dir = tempfile::tempdir().expect("tempdir");
-        let mut fixture = OrgFixture::new();
-        fixture.session("work", SessionLifetime::Persistent);
-        let spec = ScriptSpec::new()
-            .organization(fixture)
-            .mutation_reply(CommandResult::Error {
-                code: ErrorCode::UNREADABLE_REPLY,
-                message: "unreadable close outcome".into(),
-            });
-        let (socket, server) = serve_one(dir.path(), spec);
-        let code = tokio::task::spawn_blocking(move || {
-            run_request(
-                Some("work".into()),
-                false,
-                None,
-                true,
-                true,
-                ServerSpec {
-                    socket: Some(socket),
-                    remote: None,
-                },
-            )
-        })
-        .await
-        .expect("CLI");
-        assert_eq!(code, std::process::ExitCode::from(2));
-        let frames = server.await.expect("server");
-        assert_eq!(
-            frames
-                .iter()
-                .filter(|frame| matches!(
-                    frame,
-                    FrameKind::Command {
-                        command: Command::SessionKill { .. },
-                        ..
-                    }
-                ))
-                .count(),
-            1,
-            "no fresh-id retry"
-        );
-    }
-}
+mod tests;

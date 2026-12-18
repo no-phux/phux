@@ -12,6 +12,7 @@ pub(super) fn no_peers() -> crate::attach::sidebar_zones::PeerInputs<'static> {
     static AGENTS: LazyLock<HashMap<ResourceId, AgentRecord>> = LazyLock::new(HashMap::new);
     static ATTENTION: LazyLock<std::collections::HashSet<ResourceId>> =
         LazyLock::new(std::collections::HashSet::new);
+    static QUESTIONS: LazyLock<HashMap<ResourceId, String>> = LazyLock::new(HashMap::new);
     static TAGS: LazyLock<std::collections::HashMap<phux_protocol::ids::SessionId, String>> =
         LazyLock::new(std::collections::HashMap::new);
     static COLLAPSED: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -30,6 +31,7 @@ pub(super) fn no_peers() -> crate::attach::sidebar_zones::PeerInputs<'static> {
         foreign_layouts: &LAYOUTS,
         foreign_agents: &AGENTS,
         foreign_attention: &ATTENTION,
+        foreign_questions: &QUESTIONS,
         project_tags: &TAGS,
         session_order: &[],
         collapsed_projects: &COLLAPSED,

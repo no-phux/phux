@@ -55,14 +55,19 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
             Err(code) => return code,
         };
         let request = CopyRequest {
-            source_host,
-            source_path,
+            source_host: source_host.clone(),
+            source_path: source_path.clone(),
             terminal_id,
             extension,
         };
         match phux_client::copy::copy_on(server.dial(), request, deadline).await {
             Ok(receipt) => print_receipt(&src, &dst_host, &receipt, json),
             Err(CopyError::Transport(err)) => server.report_unreachable(json, &err, "cp"),
+            Err(CopyError::Refused { message, .. }) if !json => {
+                let (what, next) =
+                    super::download::refusal_words(&source_path, source_host.as_deref(), &message);
+                json_err::Refusal::new(codes::TRANSPORT, what, next, 1).emit(false)
+            }
             Err(CopyError::Refused { message, .. }) => fail(json, codes::TRANSPORT, &message, 1),
             Err(CopyError::Deadline) => fail(json, codes::TIMEOUT, "copy deadline elapsed", 1),
         }

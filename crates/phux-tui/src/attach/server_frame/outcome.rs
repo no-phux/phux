@@ -67,6 +67,8 @@ pub(in crate::attach) struct FrameOutcome {
     /// An ADR-0035 `Asked` event for a Terminal outside this
     /// client's pane set — a peer agent is blocked on a human.
     pub(in crate::attach) foreign_attention: Option<ResourceId>,
+    /// The question that `Asked` carried, when it said one.
+    pub(in crate::attach) foreign_question: Option<String>,
     /// The asked flag cleared for a foreign Terminal.
     pub(in crate::attach) foreign_attention_clear: Option<ResourceId>,
     /// A spawn/close of a Terminal this client does not hold: re-sweep the

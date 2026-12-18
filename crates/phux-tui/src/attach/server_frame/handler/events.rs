@@ -278,9 +278,14 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
     event: AgentEvent,
 ) -> FrameOutcome {
     let local = window_holding_pane(ctx.workspace, &terminal).is_some();
+    let question = match &event {
+        AgentEvent::Asked { question, .. } if !question.trim().is_empty() => Some(question.clone()),
+        _ => None,
+    };
     let Some(slot) = ctx.panes.get_mut(&terminal) else {
         return FrameOutcome {
             foreign_attention: Some(terminal),
+            foreign_question: question,
             ..FrameOutcome::default()
         };
     };
@@ -304,6 +309,7 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
     FrameOutcome {
         chrome_dirty: local && changed,
         foreign_attention: (!local).then_some(terminal),
+        foreign_question: question.filter(|_| !local),
         ..FrameOutcome::default()
     }
 }

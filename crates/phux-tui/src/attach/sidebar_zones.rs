@@ -17,10 +17,6 @@ use phux_client::agent_meta::{AgentAttention, AgentMetaState, AgentRecord};
 
 use super::review::ReviewIndex;
 
-/// Label for a peer pane that asked for a human but declares no agent
-/// record, so the strip can say WHAT happened without claiming to know who.
-const UNNAMED_AGENT: &str = "unnamed agent";
-
 /// The peer-wide state the sidebar's cross-session zones project from.
 #[derive(Clone, Copy)]
 pub(super) struct PeerInputs<'a> {
@@ -49,6 +45,8 @@ pub(super) struct PeerInputs<'a> {
     pub foreign_agents: &'a HashMap<ResourceId, AgentRecord>,
     /// Peer panes that raised an ADR-0035 `Asked`.
     pub foreign_attention: &'a HashSet<ResourceId>,
+    /// What those peer panes asked, when known.
+    pub foreign_questions: &'a HashMap<ResourceId, String>,
     /// `phux.session.project/v1` tags, keyed by session id.
     pub project_tags: &'a HashMap<SessionId, String>,
     /// The stored session order (`phux.session-order/v1`), first on top.
@@ -233,100 +231,6 @@ pub(super) fn satellite_terminal_ids<'a>(
         .iter()
         .filter(|resource| resource.kind.is_terminal() && resource.id.host().is_some())
         .map(|resource| resource.id.clone())
-}
-
-/// Full agent list in stable session-id, window and leaf order. Status and
-/// review changes affect the row's badge only. Truncation belongs to the
-/// painter's fixed Agents panel, never to this projection.
-pub(super) fn needs_you_queue(local: Vec<AgentEntry>, peers: &PeerInputs<'_>) -> Vec<AgentEntry> {
-    let mut rows = Vec::new();
-    let mut local = Some(local);
-    for session in peers.ordered_sessions() {
-        if Some(session.id) == peers.focused_session {
-            rows.extend(local.take().unwrap_or_default());
-            continue;
-        }
-        for leaf in peer_leaves(peers, session) {
-            let asked = peers.foreign_attention.contains(&leaf.id);
-            let record = peers.foreign_agents.get(&leaf.id);
-            // A pane with neither a record nor an ask is a shell, not an
-            // agent. The queue lists agents — otherwise every idle prompt on
-            // the server competes with a blocked agent for the strip.
-            let named = record.is_some_and(|r| !r.name.is_empty());
-            if !named && !asked {
-                continue;
-            }
-            // An ask with no record still earns a row: it is blocked on a
-            // human by definition, which is the most important thing the
-            // strip can say. It just cannot say who.
-            let (name, state) = record.filter(|_| named).map_or_else(
-                || (UNNAMED_AGENT.to_owned(), AgentMetaState::Blocked),
-                |r| (r.name.clone(), r.state),
-            );
-            let host = leaf.id.host().map(|host| host.as_str().to_owned());
-            let seen = peers.review.is_seen(&leaf.id);
-            rows.push(AgentEntry {
-                session: Some(session.name.clone()),
-                session_id: Some(session.id),
-                resource: Some(leaf.id),
-                window: leaf.window,
-                window_name: leaf.window_name,
-                pane: leaf.pane,
-                name,
-                state,
-                attention: asked
-                    || record.is_some_and(|r| r.effective_attention() == AgentAttention::High),
-                host,
-                seen,
-                unseen: None,
-            });
-        }
-    }
-    // Synthetic or not-yet-snapshotted local state still remains navigable.
-    rows.extend(local.unwrap_or_default());
-    rows
-}
-
-/// Satellite agents not already open, grouped by agent name then host and
-/// appended so a state change cannot jump an existing row.
-pub(super) fn satellite_agent_rows(
-    peers: &PeerInputs<'_>,
-    open: &HashSet<ResourceId>,
-) -> Vec<AgentEntry> {
-    let mut rows = Vec::new();
-    for id in satellite_terminal_ids(peers) {
-        if open.contains(&id) {
-            continue;
-        }
-        let asked = peers.foreign_attention.contains(&id);
-        let record = peers.foreign_agents.get(&id);
-        let named = record.is_some_and(|r| !r.name.is_empty());
-        if !named && !asked {
-            continue;
-        }
-        let (name, state) = record.filter(|_| named).map_or_else(
-            || (UNNAMED_AGENT.to_owned(), AgentMetaState::Blocked),
-            |r| (r.name.clone(), r.state),
-        );
-        let host = id.host().map(|host| host.as_str().to_owned());
-        rows.push(AgentEntry {
-            session: Some(name.clone()),
-            session_id: None,
-            resource: Some(id.clone()),
-            window: 0,
-            window_name: host.clone().unwrap_or_default(),
-            pane: None,
-            name,
-            state,
-            attention: asked
-                || record.is_some_and(|r| r.effective_attention() == AgentAttention::High),
-            host,
-            seen: peers.review.is_seen(&id),
-            unseen: None,
-        });
-    }
-    rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.host.cmp(&b.host)));
-    rows
 }
 
 /// Every session, current included, with its serving host. One with no
@@ -589,6 +493,9 @@ fn satellite_roster(hosts: &[HostInventory]) -> Vec<SessionRosterEntry> {
     }
     out
 }
+
+mod agent_rows;
+pub(super) use agent_rows::{needs_you_queue, satellite_agent_rows};
 
 #[cfg(test)]
 mod tests;

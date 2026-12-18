@@ -57,6 +57,7 @@ struct Fixture {
     layouts: HashMap<SessionId, ArrangementDoc>,
     agents: HashMap<ResourceId, AgentRecord>,
     attention: HashSet<ResourceId>,
+    questions: HashMap<ResourceId, String>,
     project_tags: HashMap<SessionId, String>,
     collapsed: BTreeSet<String>,
     review: ReviewIndex,
@@ -89,6 +90,7 @@ impl Fixture {
             foreign_layouts: &self.layouts,
             foreign_agents: &self.agents,
             foreign_attention: &self.attention,
+            foreign_questions: &self.questions,
             project_tags: &self.project_tags,
             session_order: &[],
             collapsed_projects: &self.collapsed,
@@ -118,6 +120,7 @@ fn fixture() -> Fixture {
         collapsed: BTreeSet::new(),
         agents: HashMap::new(),
         attention: HashSet::new(),
+        questions: HashMap::new(),
         review: ReviewIndex::default(),
     }
 }
@@ -226,6 +229,15 @@ fn a_peer_ask_alone_puts_a_row_on_the_queue() {
     assert!(rows[0].attention);
     assert_eq!(rows[0].session.as_deref(), Some("peer"));
     assert_eq!(rows[0].session_id, Some(SessionId::new(2)));
+    assert_eq!(rows[0].name, "unnamed agent", "no question known yet");
+
+    // Once the ask's question is known, the row says what it asks.
+    f.questions.insert(
+        ResourceId::local(11),
+        "Deploy the branch to staging?".to_owned(),
+    );
+    let rows = needs_you_queue(Vec::new(), &f.inputs());
+    assert_eq!(rows[0].name, "Deploy the branch to staging?");
 }
 
 #[test]

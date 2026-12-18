@@ -152,7 +152,21 @@ fn unrecognized_subcommand(err: &usage::Error<'_, '_>, words: &[String]) -> Opti
     } else {
         let names: Vec<_> = visible_commands(parent).collect();
         similar_line("subcommand", &nearest(&typed, &names))
+            .or_else(|| missing_verb(parent.cmd.name, &words[at..]))
     }
+}
+
+/// Commands people type without their verb: `phux tag @7 build` means
+/// `phux tag add @7 build`.
+const MISSING_VERB: &[(&str, &str, &str)] = &[("tag", "add", "to tag a pane")];
+
+/// The command `rest` meant under `command` when its verb was left out.
+fn missing_verb(command: &str, rest: &[String]) -> Option<String> {
+    let (_, verb, purpose) = MISSING_VERB.iter().find(|(name, ..)| *name == command)?;
+    Some(format!(
+        "{purpose}, run `phux {command} {verb} {}`",
+        rest.join(" ")
+    ))
 }
 
 /// The command the typed words select, resolving aliases and passing over
@@ -318,6 +332,11 @@ mod tests {
             );
             assert!(!split.contains("'slot'"), "{split}");
         }
+        let tag = render(&["tag", "t1", "tests"]);
+        assert!(
+            tag.contains("hint: to tag a pane, run `phux tag add t1 tests`"),
+            "{tag}"
+        );
         for typed in ["keys", "keymap"] {
             assert!(render(&[typed]).contains(super::KEYS));
             let near = super::help_suggestions(typed, &[]);

@@ -19,7 +19,7 @@ use crate::state::Degradation;
 mod selection;
 mod session;
 
-pub use selection::{KillError, KillIdentity, Selected, selected};
+pub use selection::{KillError, KillIdentity, Plan, Selected, resolve, selected};
 pub use session::kill_session;
 
 /// What a `SHUTDOWN` request answered.

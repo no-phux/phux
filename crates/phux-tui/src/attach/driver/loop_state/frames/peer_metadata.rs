@@ -47,6 +47,7 @@ impl super::super::SessionLoop {
                 if value.as_deref() == Some(b"1") {
                     self.peers.foreign_attention.insert(id)
                 } else {
+                    self.peers.foreign_questions.remove(&id);
                     self.peers.foreign_attention.remove(&id)
                 }
             }

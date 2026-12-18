@@ -259,11 +259,12 @@ pub(crate) enum MigrateSource {
     Rex,
 }
 
-/// Run Rex Lua configuration, plugins, and scripts
+/// Run Lua configuration, plugins, and scripts
 ///
-/// Run actions from your Rex (<https://www.superlogical.com/rex>) config.
-/// Attached clients load `init.lua` beside `config.toml` by default.
-/// Set `[lua] init` in `config.toml` to choose another file. Relative paths
+/// phux runs Lua: an `init.lua` that binds keys and defines actions, the
+/// plugins it loads, and scripts. Lua written for Rex runs here as it is.
+/// Attached clients load `init.lua` beside `config.toml` by default. Set
+/// `[lua] init` in `config.toml` to choose another file. Relative paths
 /// start in that directory. `--config FILE` overrides both for one command.
 #[derive(Debug, Args)]
 #[usage(

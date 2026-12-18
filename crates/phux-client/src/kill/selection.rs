@@ -1,3 +1,4 @@
+use phux_protocol::ResourceId;
 use phux_protocol::ids::{IdempotencyKey, SessionKey};
 use phux_protocol::wire::info::SessionSnapshot;
 
@@ -271,19 +272,56 @@ pub async fn selected(
     key: Option<IdempotencyKey>,
     notices: &mut Vec<String>,
 ) -> Result<Selected, KillError> {
+    let plan = resolve(conn, selector, target, key, notices).await?;
+    plan.run(conn).await
+}
+
+/// What [`selected`] closes, resolved before anything is sent, so a caller
+/// can refuse a miss before asking whether to close.
+#[derive(Debug)]
+pub struct Plan {
+    target: String,
+    key: Option<IdempotencyKey>,
+    what: Closes,
+}
+
+#[derive(Debug)]
+enum Closes {
+    /// One keyed `@N` sent as written.
+    Exact(ResourceId, IdempotencyKey),
+    /// A whole session by its key.
+    Session(SessionKey, String),
+    /// A whole session's members, on a server with no session key.
+    Members(String, Vec<ResourceId>),
+    /// Each resolved Terminal.
+    Terminals(Vec<ResourceId>),
+}
+
+/// The first half of [`selected`]: resolve `selector` on `conn` without
+/// closing anything. A miss is the error [`selected`] would return.
+///
+/// # Errors
+/// A miss, an empty session on an old server, or a failed read.
+pub async fn resolve(
+    conn: &mut Connection,
+    selector: &Selector,
+    target: &str,
+    key: Option<IdempotencyKey>,
+    notices: &mut Vec<String>,
+) -> Result<Plan, KillError> {
+    let plan = |what| Plan {
+        target: target.to_owned(),
+        key,
+        what,
+    };
     if let (Some(key), Some(id)) = (key, selector.explicit_id()) {
-        return kill_keyed(conn, target, vec![id], key).await;
+        return Ok(plan(Closes::Exact(id, key)));
     }
     let (snapshot, degradation) = crate::state::get_state_on(conn).await?.into_parts();
     if let Some(session) = selector::whole_session_name(selector, &snapshot) {
         if let Some(session_key) = session_key_named(&snapshot, &session) {
             notices.extend(degradation.notices().iter().cloned());
-            return match key {
-                Some(operation) => {
-                    super::session::kill_session_keyed(conn, session_key, &session, operation).await
-                }
-                None => kill_session(conn, session_key, &session).await,
-            };
+            return Ok(plan(Closes::Session(session_key, session)));
         }
         let ids = selector::resolve(selector, &snapshot);
         if ids.is_empty() && session_is_empty(&snapshot, &session) {
@@ -295,16 +333,39 @@ pub async fn selected(
             });
         }
         notices.extend(degradation.notices().iter().cloned());
-        return kill_whole_session(conn, &session, ids, key).await;
+        return Ok(plan(Closes::Members(session, ids)));
     }
     let terminals = crate::state::resolve_targets_on(conn, selector, &snapshot).await?;
     if terminals.is_empty() {
         return Err(target_miss(target, degradation));
     }
     notices.extend(degradation.notices().iter().cloned());
-    match key {
-        Some(key) => kill_keyed(conn, target, terminals, key).await,
-        None => kill_each_terminal(conn, terminals, target).await,
+    Ok(plan(Closes::Terminals(terminals)))
+}
+
+impl Plan {
+    /// The second half of [`selected`]: close what [`resolve`] found.
+    ///
+    /// # Errors
+    /// As [`selected`].
+    pub async fn run(self, conn: &mut Connection) -> Result<Selected, KillError> {
+        let Self { target, key, what } = self;
+        match (what, key) {
+            (Closes::Exact(id, key), _) => kill_keyed(conn, &target, vec![id], key).await,
+            (Closes::Session(session, name), Some(operation)) => {
+                super::session::kill_session_keyed(conn, session, &name, operation).await
+            }
+            (Closes::Session(session, name), None) => kill_session(conn, session, &name).await,
+            (Closes::Members(session, ids), key) => {
+                kill_whole_session(conn, &session, ids, key).await
+            }
+            (Closes::Terminals(terminals), Some(key)) => {
+                kill_keyed(conn, &target, terminals, key).await
+            }
+            (Closes::Terminals(terminals), None) => {
+                kill_each_terminal(conn, terminals, &target).await
+            }
+        }
     }
 }
 

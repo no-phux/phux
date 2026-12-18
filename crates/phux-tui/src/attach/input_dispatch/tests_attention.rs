@@ -36,7 +36,12 @@ fn next_attention_falls_back_to_another_sessions_waiting_pane() {
         terminal(4, 3),
     ];
     let foreign_attention = std::collections::HashSet::from([ResourceId::local(4)]);
-    let (layouts, agents, tags) = (HashMap::new(), HashMap::new(), HashMap::new());
+    let (layouts, agents, tags, questions) = (
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+    );
     let collapsed = std::collections::BTreeSet::new();
     let review = crate::attach::review::ReviewIndex::default();
     let peers = |focused: u32, attention| crate::attach::sidebar_zones::PeerInputs {
@@ -51,6 +56,7 @@ fn next_attention_falls_back_to_another_sessions_waiting_pane() {
         foreign_layouts: &layouts,
         foreign_agents: &agents,
         foreign_attention: attention,
+        foreign_questions: &questions,
         project_tags: &tags,
         session_order: &[],
         collapsed_projects: &collapsed,

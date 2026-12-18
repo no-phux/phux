@@ -113,7 +113,7 @@ Maintain:
   audit         Read and verify this host's signed audit log
   omarchy       Fit phux into an Omarchy desktop
   perf          Show the server's performance telemetry
-  lua           Run Rex Lua configuration, plugins, and scripts
+  lua           Run Lua configuration, plugins, and scripts
   terminfo      Install xterm-phux, the terminfo entry for panes
 
 Scripting:
@@ -4736,10 +4736,11 @@ See also: `phux status` reports on the server itself.
 ## `phux lua`
 
 ```text
-Run Rex Lua configuration, plugins, and scripts
+Run Lua configuration, plugins, and scripts
 
-Run actions from your Rex (<https://www.superlogical.com/rex>) config. Attached
-clients load `init.lua` beside `config.toml` by default. Set `[lua] init` in
+phux runs Lua: an `init.lua` that binds keys and defines actions, the plugins it
+loads, and scripts. Lua written for Rex runs here as it is. Attached clients
+load `init.lua` beside `config.toml` by default. Set `[lua] init` in
 `config.toml` to choose another file. Relative paths start in that directory.
 `--config FILE` overrides both for one command.
 
@@ -8997,7 +8998,8 @@ Read and write pane tags (address them with #tag)
 
 Tags are freeform strings attached to panes. Once a pane is tagged, the `#tag`
 selector addresses every pane carrying that tag — e.g. `phux kill #build`, `phux
-snapshot #web`.
+send-keys #web C-c`. A command that reads one pane (`snapshot`, `wait`) refuses
+a tag on several.
 
 Usage: phux tag <SUBCOMMAND>
 

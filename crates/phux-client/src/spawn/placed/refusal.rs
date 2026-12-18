@@ -18,6 +18,9 @@ impl PlacedSpawnError {
         if let Some(missing) = self.missing_session_refusal() {
             return missing;
         }
+        if let Some(failed) = self.launch_failed_refusal(target) {
+            return failed;
+        }
         let (code, remedy, exit) = match self {
             Self::Invalid(_) => (
                 codes::USAGE_ERROR,
@@ -72,7 +75,7 @@ impl PlacedSpawnError {
                 "look up the original receipt with `phux terminal operation` or inspect the current arrangement; do not blindly retry",
                 1,
             ),
-            Self::NoHandle { .. } => (
+            Self::NoHandle { .. } | Self::LaunchFailed { .. } => (
                 codes::SPAWN_FAILED,
                 "inspect the original receipt with `phux terminal operation`; do not blindly retry",
                 1,
@@ -107,6 +110,11 @@ impl PlacedSpawnError {
                 authority,
                 operation,
                 ..
+            }
+            | Self::LaunchFailed {
+                authority,
+                operation,
+                ..
             } => (authority, operation, EffectCertainty::Applied),
             _ => return None,
         };
@@ -119,6 +127,42 @@ impl PlacedSpawnError {
             )
             .with_scope_id(Some(&authority.to_string())),
         )
+    }
+
+    /// One line naming the command and why it did not start, one naming the
+    /// next command; the operation identity stays in `error.recovery`.
+    fn launch_failed_refusal(&self, target: &str) -> Option<(contract::Refusal, u8)> {
+        let Self::LaunchFailed {
+            program,
+            diagnostic,
+            pane,
+            raw,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let reason = crate::session::launch_failure_reason(diagnostic.as_ref());
+        let remedy = pane.map_or_else(
+            || "fix that and run it again; `phux ls` shows the pane that failed".to_owned(),
+            |key| {
+                let pane = crate::org::KeyNames::new([*key.as_bytes()]).display(*key.as_bytes());
+                let approve = if *raw { " --approve-raw" } else { "" };
+                format!(
+                    "the pane is kept; fix that, then `phux relaunch {pane}{approve}`, or \
+                     remove it with `phux rm {pane} --yes`"
+                )
+            },
+        );
+        let mut error = contract::Refusal::new(
+            codes::SPAWN_FAILED,
+            format!("couldn't start {program} beside {target}: {reason}"),
+            remedy,
+        );
+        if let Some(recovery) = self.recovery() {
+            error = error.with_recovery(recovery);
+        }
+        Some((error, 1))
     }
 
     fn missing_session_refusal(&self) -> Option<(contract::Refusal, u8)> {
@@ -140,6 +184,48 @@ impl PlacedSpawnError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_that_did_not_start_reads_as_one_line_and_the_next_command() -> Result<(), String> {
+        use phux_protocol::api::{LaunchDiagnostic, LaunchStage};
+        use phux_protocol::ids::{AuthorityId, ResourceKey};
+        let pane = ResourceKey::new([0xab; 16]).ok_or("nonzero key")?;
+        let err = PlacedSpawnError::LaunchFailed {
+            authority: AuthorityId::new([1; 16]).ok_or("nonzero authority")?,
+            operation: crate::org::mint_operation(),
+            program: "`nosuchcmd`".to_owned(),
+            diagnostic: Some(LaunchDiagnostic {
+                stage: LaunchStage::Exec,
+                errno: Some(2),
+            }),
+            pane: Some(pane),
+            raw: true,
+        };
+        let (refusal, exit) = err.refusal("build");
+        assert_eq!(exit, 1);
+        assert_eq!(refusal.code, codes::SPAWN_FAILED);
+        assert_eq!(
+            refusal.message,
+            "couldn't start `nosuchcmd` beside build: command not found"
+        );
+        assert!(
+            refusal
+                .remedy
+                .starts_with("the pane is kept; fix that, then `phux relaunch ^")
+                && refusal
+                    .remedy
+                    .contains(" --approve-raw`, or remove it with `phux rm ^"),
+            "{}",
+            refusal.remedy
+        );
+        assert!(!refusal.remedy.contains("blindly"), "{}", refusal.remedy);
+        let doc = contract::error_document(&refusal, exit);
+        assert!(
+            doc["error"]["recovery"]["operation_id"].is_string(),
+            "JSON keeps the operation: {doc}"
+        );
+        Ok(())
+    }
 
     #[test]
     fn missing_session_reads_as_no_such_session_with_create_hint() {
