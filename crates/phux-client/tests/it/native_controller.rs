@@ -85,6 +85,17 @@ impl Fixture {
         .await
         .unwrap()
     }
+
+    async fn start_receive(
+        &self,
+        controller: Arc<NativeController>,
+    ) -> JoinHandle<Result<NativeCommand, ClientError>> {
+        let receiver = tokio::spawn(async move { controller.receive().await });
+        timeout(DEADLINE, self.broker.receive_started.notified())
+            .await
+            .unwrap();
+        receiver
+    }
 }
 
 impl Drop for Fixture {
@@ -474,13 +485,7 @@ async fn publication_reconnect_fences_receive_even_when_its_refusal_precedes_reg
         .delay_registration_for_fence
         .store(true, Ordering::Release);
     let controller = Arc::new(fixture.controller().await);
-    let receiver = {
-        let controller = Arc::clone(&controller);
-        tokio::spawn(async move { controller.receive().await })
-    };
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
+    let receiver = fixture.start_receive(Arc::clone(&controller)).await;
     let receipt = timeout(
         DEADLINE,
         controller.publish(notice("ack lost while receiving")),

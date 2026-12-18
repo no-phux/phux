@@ -5,13 +5,7 @@ use phux_client::attach::connection::install_deadline;
 async fn held_receive_does_not_block_publish_complete_or_close() {
     let fixture = Fixture::start(0);
     let controller = Arc::new(fixture.controller().await);
-    let receiver = {
-        let controller = Arc::clone(&controller);
-        tokio::spawn(async move { controller.receive().await })
-    };
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
+    let receiver = fixture.start_receive(Arc::clone(&controller)).await;
     let receipt = timeout(DEADLINE, controller.publish(notice("draining SDK output")))
         .await
         .unwrap()
@@ -33,13 +27,7 @@ async fn held_receive_does_not_block_publish_complete_or_close() {
     fixture.broker.release_receive.notify_one();
     let command = timeout(DEADLINE, receiver).await.unwrap().unwrap().unwrap();
     assert_eq!(command.operation_id, 91);
-    let receiver = {
-        let controller = Arc::clone(&controller);
-        tokio::spawn(async move { controller.receive().await })
-    };
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
+    let receiver = fixture.start_receive(Arc::clone(&controller)).await;
     timeout(DEADLINE, controller.close())
         .await
         .unwrap()
@@ -97,13 +85,7 @@ async fn idle_receive_with_cli_deadline() {
     install_deadline(Some(Duration::from_secs(10)));
     let fixture = Fixture::start(0);
     let controller = Arc::new(fixture.controller().await);
-    let receiver = {
-        let controller = Arc::clone(&controller);
-        tokio::spawn(async move { controller.receive().await })
-    };
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
+    let receiver = fixture.start_receive(Arc::clone(&controller)).await;
     tokio::time::sleep(Duration::from_secs(11)).await;
     assert_eq!(
         fixture.broker.generation.load(Ordering::Acquire),
