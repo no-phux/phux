@@ -19,7 +19,10 @@ module.exports = plugin.defineWindow((ctx) => {
       const session = sessions.Routed()
       if (!available() || session?.serverId !== "local") return
       const target = (input || "").trim()
-      if (target && !/^@[1-9][0-9]*$/.test(target)) return error("Expected a local address such as @7.")
+      // Match the CLI's nonzero u32 address before allocating a persistent tab.
+      if (target && (!/^@[1-9][0-9]*$/.test(target) || Number(target.slice(1)) > 4294967295)) {
+        return error("Expected a local address such as @7.")
+      }
       const { executable = "phux", socket } = ctx.options
       if (typeof executable !== "string" || !executable.trim() ||
           (socket !== undefined && (typeof socket !== "string" || !socket.trim()))) {

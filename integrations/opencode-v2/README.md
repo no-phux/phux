@@ -25,7 +25,7 @@ newest release.
 On Desktop 2.6.3, enter `/phux` or run **Phux: Open terminal** to create
 one shell in the workspace directory. OpenCode owns the terminal tabs and
 layout. Phux keeps each shell in the `opencode` session when you close its
-tab or detach with Ctrl-]. Use `phux ls --json` to find the local address,
+tab or detach with Ctrl-]. Use `phux ls opencode` to find the local address,
 then `/phux @7` to open that terminal again. Another client on the same
 server can use `phux native attach @7`. An address alone grants no access.
 

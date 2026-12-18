@@ -63,11 +63,11 @@ test("remote, read-only, invalid and failed requests never select a fallback", a
   host.writable = false;
   await host.command.run();
   host.writable = true;
-  await host.command.run("@7 --shell");
+  for (const target of ["@7 --shell", "@0", "@4294967296"]) await host.command.run(target);
   expect(requests).toHaveLength(0);
   host.ok = false;
   await host.command.run();
-  expect(errors).toHaveLength(2);
+  expect(errors).toHaveLength(4);
   expect(selections).toHaveLength(0);
   const invalid = desktop({ socket: " " });
   await invalid.host.command.run();
