@@ -12,6 +12,7 @@
 //! DIR/java/dev/rune/*.kt
 //! DIR/AndroidManifest.xml
 //! DIR/proguard-rules.pro
+//! DIR/assets/{LICENSE,NOTICE,THIRD-PARTY-NOTICES.txt}
 //! DIR/kit.json
 //! ```
 
@@ -135,6 +136,7 @@ fn build(options: &Options) -> Result<()> {
         out.join("AndroidManifest.xml"),
     )
     .context("copying the app manifest")?;
+    notices(&out.join("assets"), &options.abis)?;
     let kit = serde_json::json!({
         "schema": 1,
         "library": LIBRARY,
@@ -182,6 +184,56 @@ fn compile(ndk: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
         bail!("cargo built no {}", library.display());
     }
     Ok(library)
+}
+
+/// phux's license, notice and the shipped crates' third-party notices,
+/// rendered by the packaging scripts the iOS build uses, from the Android
+/// library's own dependency graph.
+fn notices(assets: &Path, abis: &[Abi]) -> Result<()> {
+    fs::create_dir_all(assets)?;
+    let repo = paths::repo();
+    for name in ["LICENSE", "NOTICE"] {
+        fs::copy(repo.join(name), assets.join(name)).with_context(|| format!("copying {name}"))?;
+    }
+    let triple = abis.first().map_or(Abi::Arm64.triple(), |abi| abi.triple());
+    let manifest = paths::rune().join("android/Cargo.toml");
+    let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .args(["metadata", "--locked", "--format-version", "1", "--filter-platform", triple])
+        .arg("--manifest-path")
+        .arg(&manifest)
+        .output()
+        .context("running cargo metadata for notices")?;
+    if !output.status.success() {
+        bail!("cargo metadata for notices failed ({})", output.status);
+    }
+    let metadata = assets.with_file_name("notice-metadata.json");
+    fs::write(&metadata, &output.stdout)?;
+    let script = |name: &str| serde_json::to_string(&paths::rune().join("scripts").join(name));
+    let (renderer, reader) = (script("third-party.ts")?, script("notice-texts.ts")?);
+    let program = format!(
+        "
+import {{ canonicalLicenses, renderNotices, shippedCrates }} from {renderer};
+import {{ identityNotices, runeNoticeReader }} from {reader};
+const crates = shippedCrates(await Bun.file(process.argv[1]).text());
+if (!crates.some(c => c.name === '{PACKAGE}')) throw new Error('missing Android library notices');
+const read = runeNoticeReader(crates, canonicalLicenses());
+process.stdout.write(renderNotices(crates, read, 'phux') + identityNotices());
+"
+    );
+    let rendered = Command::new("bun")
+        .args(["-e", &program])
+        .arg(&metadata)
+        .output()
+        .context("running bun for the third-party notices")?;
+    fs::remove_file(&metadata)?;
+    if !rendered.status.success() || rendered.stdout.iter().all(u8::is_ascii_whitespace) {
+        bail!(
+            "rendering third-party notices failed: {}",
+            String::from_utf8_lossy(&rendered.stderr)
+        );
+    }
+    fs::write(assets.join("THIRD-PARTY-NOTICES.txt"), rendered.stdout)?;
+    Ok(())
 }
 
 /// The NDK: `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, or the newest under the

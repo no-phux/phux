@@ -25,6 +25,7 @@ under `$ANDROID_HOME/ndk` (`~/Library/Android/sdk/ndk` on macOS). The kit is:
 | `java/dev/rune/` | Rune's Android host, from the locked Rune checkout |
 | `AndroidManifest.xml` | This directory's manifest: the activity, links, permissions |
 | `proguard-rules.pro` | Rune's keep rules for what JNI reaches |
+| `assets/` | `LICENSE`, `NOTICE` and the shipped crates' `THIRD-PARTY-NOTICES.txt` |
 | `kit.json` | ABIs, profile and the minimum SDK |
 
 The kit carries no identity, version or signing. phux-mobile's Gradle build
