@@ -5,7 +5,9 @@ use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::native_agent::questions::{CurrentQuestion, CurrentQuestions, QuestionTarget};
 use phux_protocol::native_agent::{NativeRequest, NativeRequestPayload};
 
-use super::{AgentEvent, Command, CommandResult, CommandValue, ControlPlane, Pending, ResourceId};
+use super::{
+    AgentEvent, Command, CommandResult, CommandValue, ControlPlane, Event, Pending, ResourceId,
+};
 
 impl ControlPlane {
     /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
@@ -79,18 +81,31 @@ impl ControlPlane {
 }
 
 impl ControlPlane {
+    /// Any present value means asked. Only deletion retracts the question.
+    pub(super) fn asked_state(
+        &mut self,
+        terminal_id: ResourceId,
+        asked: bool,
+        live: bool,
+    ) -> Event {
+        if !asked {
+            self.roster.question_reads.remove(&terminal_id);
+            self.live_asks.remove(&terminal_id);
+        } else if !live || !self.live_asks.contains_key(&terminal_id) {
+            self.read_current_question(&terminal_id);
+        }
+        Event::AgentAskedState { terminal_id, asked }
+    }
+
     /// A pane is asking but this connection never heard the question (it was
     /// asked before the connection started, or replaced the one held during a
     /// gap): read the pane's current question, the read `phux agent questions`
     /// makes. The reply lands as the asked event would have. Nothing on a
     /// server without it.
-    pub(super) fn read_current_question(&mut self, terminal_id: &ResourceId) {
+    fn read_current_question(&mut self, terminal_id: &ResourceId) {
         let supported = (self.server.as_ref())
             .is_some_and(|server| server.has_ext(ServerFeatureExt::CurrentQuestions));
-        let in_flight = self.pending.values().any(
-            |pending| matches!(pending, Pending::CurrentQuestion(pane) if pane == terminal_id),
-        );
-        if !supported || in_flight {
+        if !supported || self.roster.question_reads.contains_key(terminal_id) {
             return;
         }
         let Ok(request) = NativeRequestPayload::new(NativeRequest::CurrentQuestions {
@@ -100,48 +115,56 @@ impl ControlPlane {
         }) else {
             return;
         };
-        self.queue_command(
+        let request_id = self.queue_command(
             Command::NativeAgent { request },
             Pending::CurrentQuestion(terminal_id.clone()),
         );
+        self.roster
+            .question_reads
+            .insert(terminal_id.clone(), request_id);
     }
 
     /// The pane's current question, announced unless this connection already
     /// holds that very question (a live asked event announced it).
     pub(super) fn resolve_current_question(
         &mut self,
+        request_id: u32,
         terminal_id: ResourceId,
         result: CommandResult,
     ) {
+        if self.roster.question_reads.get(&terminal_id) != Some(&request_id) {
+            return;
+        }
+        self.roster.question_reads.remove(&terminal_id);
         let CommandResult::OkWith(CommandValue::Json(json)) = result else {
             return;
         };
-        let asked = serde_json::from_str::<CurrentQuestions>(&json)
-            .ok()
-            .and_then(|current| {
-                current
-                    .questions
-                    .into_iter()
-                    .find_map(|question| match question {
-                        CurrentQuestion::PtyEvidence {
-                            id,
-                            question,
-                            suggestions,
-                            ..
-                        } => Some(AgentEvent::Asked {
-                            id,
-                            question,
-                            suggestions,
-                            elapsed_seconds: None,
-                        }),
-                        CurrentQuestion::Provider { .. } => None,
-                    })
-            });
-        if let Some(event) = asked
-            && !matches!(&event, AgentEvent::Asked { id, .. }
-                if self.live_asks.get(&terminal_id) == Some(id))
-        {
-            self.fold_agent_event(terminal_id, event);
+        let Ok(current) = serde_json::from_str::<CurrentQuestions>(&json) else {
+            return;
+        };
+        for item in current.questions {
+            let CurrentQuestion::PtyEvidence {
+                id,
+                question,
+                suggestions,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            if self.live_asks.get(&terminal_id) == Some(&id) {
+                return;
+            }
+            self.fold_agent_event(
+                terminal_id,
+                AgentEvent::Asked {
+                    id,
+                    question,
+                    suggestions,
+                    elapsed_seconds: None,
+                },
+            );
+            return;
         }
     }
 }

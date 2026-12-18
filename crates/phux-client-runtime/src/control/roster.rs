@@ -28,6 +28,9 @@ pub(super) struct RosterRecovery {
     /// refused with `PERMISSION_DENIED`, a stable answer for the connection.
     denied: HashSet<ResourceId>,
     reads: HashMap<u32, MetadataRead>,
+    /// Only this request may still supply the pane's question. A live ask,
+    /// retraction or close supersedes it even if its reply is still in flight.
+    pub(super) question_reads: HashMap<ResourceId, u32>,
     /// Titles and cwds that changed while the topology read was in flight,
     /// laid over its reply. Fencing the read on these instead would starve
     /// the inventory while any pane's title animates.
@@ -71,6 +74,7 @@ impl ControlPlane {
             return;
         }
         self.fence_topology_read();
+        self.roster.question_reads.clear();
         for read in self.roster.reads.values_mut() {
             read.superseded = true;
             // Wait for the recovered inventory before reading its declarations.
@@ -85,6 +89,7 @@ impl ControlPlane {
     /// subscription (docs/protocol.md). The next inventory subscribes afresh.
     pub(super) fn forget_roster_subscriptions(&mut self) {
         self.roster.subscribed.clear();
+        self.roster.question_reads.clear();
     }
 
     pub(super) fn observe_roster_event(&mut self, event: &AgentEvent) {
@@ -171,6 +176,9 @@ impl ControlPlane {
         // There is no unsubscribe frame. The server tears these down on detach;
         // keep only live inventory locally and tolerate an idempotent resubscribe.
         self.roster.subscribed.retain(|id| terminals.contains(id));
+        self.roster
+            .question_reads
+            .retain(|id, _| self.roster.subscribed.contains(id));
         // A followed pane an inventory listed and no longer lists left without
         // a close (a server restart), and its id may name another pane later.
         // One not listed yet (followed straight after its spawn) is kept.
@@ -334,20 +342,7 @@ impl ControlPlane {
                     .unwrap_or_default(),
             },
             RosterKey::Agent => Event::AgentMetadata { terminal_id, value },
-            RosterKey::Asked => {
-                // The server writes `1` while a question is pending and deletes
-                // the key when none is. Any present value reads as asked, so an
-                // unexpected byte can never retract a question.
-                let asked = value.is_some();
-                if !asked {
-                    self.live_asks.remove(&terminal_id);
-                } else if !live || !self.live_asks.contains_key(&terminal_id) {
-                    // A read (a connect or reconnect) may find a question that
-                    // replaced the one held while this connection was away.
-                    self.read_current_question(&terminal_id);
-                }
-                Event::AgentAskedState { terminal_id, asked }
-            }
+            RosterKey::Asked => self.asked_state(terminal_id, value.is_some(), live),
             RosterKey::Occupant => {
                 let record = value
                     .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
@@ -457,6 +452,7 @@ impl ControlPlane {
 
     pub(super) fn forget_agent_metadata(&mut self, terminal_id: &ResourceId) {
         self.roster.subscribed.remove(terminal_id);
+        self.roster.question_reads.remove(terminal_id);
         self.roster.denied.remove(terminal_id);
         self.roster.followed_ports.remove(terminal_id);
         // Retain correlations until their replies so they cannot leak as raw
