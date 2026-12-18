@@ -10,6 +10,11 @@
     <!-- Cx::network_status and App::on_network_change: a network change
          redials instead of waiting on a dead read. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17 local network protection: a target-37 app needs this
+         runtime permission to reach a computer at a private LAN address;
+         without it every datagram to one fails with EPERM. The host has no
+         runtime request path, so it is granted from the app's settings. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- Not every Android device has a touchscreen; Rune drives D-pad and
          keyboard focus as well. -->
