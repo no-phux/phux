@@ -134,8 +134,8 @@ pub(crate) fn refusal_words(
         )
     } else if why.contains("not a regular file") {
         (
-            format!("{path}{on} isn't a file"),
-            "name one file; a folder can't be downloaded",
+            format!("{path}{on} is not a regular file"),
+            "name a regular file; folders and special files can't be downloaded",
         )
     } else if why.contains("not readable") {
         (
