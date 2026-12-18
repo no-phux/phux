@@ -83,50 +83,31 @@ fn link_list_disable_enable_unlink_json_is_machine_readable() {
     assert_eq!(value["plugin"]["enabled"], true);
     assert!(xdg.join("phux").join("config.toml").exists());
 
-    let (code, stdout, stderr) = run_with_xdg(&["plugin", "list", "--json"], &xdg);
-    assert_eq!(
-        code, 0,
-        "`plugin list --json` should exit 0; stderr={stderr}"
-    );
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("list stdout is JSON");
+    let run = |args: &[&str]| -> serde_json::Value {
+        let verb = args[1];
+        let (code, stdout, stderr) = run_with_xdg(args, &xdg);
+        assert_eq!(
+            code, 0,
+            "`plugin {verb} --json` should exit 0; stderr={stderr}"
+        );
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{verb} stdout is JSON: {e:?}"))
+    };
+    let value = run(&["plugin", "list", "--json"]);
     assert_eq!(value["plugins"][0]["id"], "example.lifecycle");
     assert_eq!(value["plugins"][0]["events"][0]["id"], "idle");
     assert_eq!(value["plugins"][0]["panes"][0]["id"], "board");
     assert_eq!(value["plugins"][0]["links"][0]["id"], "ticket");
 
-    let (code, stdout, stderr) =
-        run_with_xdg(&["plugin", "disable", "example.lifecycle", "--json"], &xdg);
-    assert_eq!(
-        code, 0,
-        "`plugin disable --json` should exit 0; stderr={stderr}"
-    );
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("disable stdout is JSON");
+    let value = run(&["plugin", "disable", "example.lifecycle", "--json"]);
     assert_eq!(value["plugin"]["enabled"], false);
 
-    let (code, stdout, stderr) =
-        run_with_xdg(&["plugin", "enable", "example.lifecycle", "--json"], &xdg);
-    assert_eq!(
-        code, 0,
-        "`plugin enable --json` should exit 0; stderr={stderr}"
-    );
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("enable stdout is JSON");
+    let value = run(&["plugin", "enable", "example.lifecycle", "--json"]);
     assert_eq!(value["plugin"]["enabled"], true);
 
-    let (code, stdout, stderr) =
-        run_with_xdg(&["plugin", "unlink", "example.lifecycle", "--json"], &xdg);
-    assert_eq!(
-        code, 0,
-        "`plugin unlink --json` should exit 0; stderr={stderr}"
-    );
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("unlink stdout is JSON");
+    let value = run(&["plugin", "unlink", "example.lifecycle", "--json"]);
     assert_eq!(value["removed"]["id"], "example.lifecycle");
 
-    let (code, stdout, stderr) = run_with_xdg(&["plugin", "list", "--json"], &xdg);
-    assert_eq!(
-        code, 0,
-        "`plugin list --json` should exit 0; stderr={stderr}"
-    );
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("list stdout is JSON");
+    let value = run(&["plugin", "list", "--json"]);
     assert_eq!(value["plugins"].as_array().expect("plugins array").len(), 0);
 }
 
