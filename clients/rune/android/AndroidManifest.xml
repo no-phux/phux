@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phux Android app: phux-rune's phone form under Rune's own Android
+     host (dev.rune.RuneActivity). The distributing build supplies the
+     application id, label and launcher icon; ${applicationId} is Gradle's
+     manifest placeholder. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- QUIC, WebSocket and iroh dials to paired computers. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Cx::network_status and App::on_network_change: a network change
+         redials instead of waiting on a dead read. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Not every Android device has a touchscreen; Rune drives D-pad and
+         keyboard focus as well. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- The paired computers' device key and pairing secrets are bound to
+         this device's Keystore: no backup or device transfer. -->
+    <application
+        android:allowBackup="false"
+        android:hasCode="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <uses-library
+            android:name="androidx.window.extensions"
+            android:required="false" />
+        <activity
+            android:name="dev.rune.RuneActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
+            <meta-data
+                android:name="dev.rune.lib_name"
+                android:value="phux_rune_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- What `phux pair` prints and the phux.sh/connect page opens.
+                 The token rides the fragment, which a browser never sends. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="phux" android:host="connect" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="phux.sh" android:path="/connect" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="dev.rune.RuneClipboardProvider"
+            android:authorities="${applicationId}.rune.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

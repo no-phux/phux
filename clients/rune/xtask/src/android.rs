@@ -1,0 +1,320 @@
+//! The Android app: `android build`.
+//!
+//! Builds the kit a distributing Android project packages: the phone app's
+//! shared library per ABI, Rune's Android host sources (`dev.rune.*`, from
+//! the locked Rune checkout) and the app's manifest. The kit carries no
+//! identity, signing or version: the distributor's Gradle build supplies
+//! those, as phux-mobile's does for the Play record.
+//!
+//! ```text
+//! cargo xtask android build [--release] [--abi ABI]... --out DIR
+//! DIR/jniLibs/<abi>/libphux_rune_android.so
+//! DIR/java/dev/rune/*.kt
+//! DIR/AndroidManifest.xml
+//! DIR/proguard-rules.pro
+//! DIR/kit.json
+//! ```
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context as _, Result, bail};
+
+use crate::cli::Usage;
+use crate::paths;
+
+const USAGE: &str = "usage: cargo xtask android build [--release] [--abi arm64-v8a|x86_64]... --out DIR";
+
+/// The library Rune's `RuneActivity` loads (`dev.rune.lib_name`).
+const LIBRARY: &str = "libphux_rune_android.so";
+/// The package that builds it.
+const PACKAGE: &str = "phux-rune-android";
+/// Rune's Android host targets API 26 and up; the linker's API level must
+/// not be newer than the manifest's minimum.
+const MIN_API: u32 = 26;
+
+pub(crate) fn main(args: Vec<String>) -> Result<u8> {
+    let mut args = args.into_iter();
+    match args.next().as_deref() {
+        Some("build") => {
+            let options = Options::parse(args)?;
+            build(&options)?;
+            Ok(0)
+        }
+        _ => Err(Usage(USAGE).into()),
+    }
+}
+
+/// An Android ABI this app ships, and its Rust target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Abi {
+    Arm64,
+    X86_64,
+}
+
+impl Abi {
+    fn parse(name: &str) -> Result<Self> {
+        match name {
+            "arm64-v8a" => Ok(Self::Arm64),
+            "x86_64" => Ok(Self::X86_64),
+            _ => bail!("unsupported ABI {name}: arm64-v8a or x86_64"),
+        }
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Arm64 => "arm64-v8a",
+            Self::X86_64 => "x86_64",
+        }
+    }
+
+    pub(crate) const fn triple(self) -> &'static str {
+        match self {
+            Self::Arm64 => "aarch64-linux-android",
+            Self::X86_64 => "x86_64-linux-android",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Options {
+    pub release: bool,
+    pub abis: Vec<Abi>,
+    pub out: PathBuf,
+}
+
+impl Options {
+    pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Self> {
+        let mut release = false;
+        let mut abis = Vec::new();
+        let mut out = None;
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--release" => release = true,
+                "--abi" => {
+                    let name = args.next().ok_or(Usage(USAGE))?;
+                    let abi = Abi::parse(&name)?;
+                    if !abis.contains(&abi) {
+                        abis.push(abi);
+                    }
+                }
+                "--out" => out = Some(PathBuf::from(args.next().ok_or(Usage(USAGE))?)),
+                _ => return Err(Usage(USAGE).into()),
+            }
+        }
+        if abis.is_empty() {
+            abis = vec![Abi::Arm64, Abi::X86_64];
+        }
+        let out = out.ok_or(Usage(USAGE))?;
+        Ok(Self { release, abis, out })
+    }
+}
+
+fn build(options: &Options) -> Result<()> {
+    let ndk = ndk()?;
+    let out = paths::resolve(&options.out);
+    if out.exists() {
+        fs::remove_dir_all(&out).with_context(|| format!("clearing {}", out.display()))?;
+    }
+    for abi in &options.abis {
+        let library = compile(&ndk, *abi, options.release)?;
+        let dest = out.join("jniLibs").join(abi.name());
+        fs::create_dir_all(&dest)?;
+        fs::copy(&library, dest.join(LIBRARY))
+            .with_context(|| format!("copying {}", library.display()))?;
+    }
+    let host = rune_android_dir()?;
+    copy_tree(&host.join("src/main/java"), &out.join("java"))?;
+    fs::copy(host.join("proguard-rules.pro"), out.join("proguard-rules.pro"))
+        .context("copying Rune's proguard rules")?;
+    fs::copy(
+        paths::rune().join("android/AndroidManifest.xml"),
+        out.join("AndroidManifest.xml"),
+    )
+    .context("copying the app manifest")?;
+    let kit = serde_json::json!({
+        "schema": 1,
+        "library": LIBRARY,
+        "abis": options.abis.iter().map(|abi| abi.name()).collect::<Vec<_>>(),
+        "release": options.release,
+        "min_sdk": MIN_API,
+    });
+    fs::write(out.join("kit.json"), serde_json::to_vec_pretty(&kit)?)?;
+    println!("{}", out.display());
+    Ok(())
+}
+
+/// Build the library for `abi` and return where cargo left it.
+fn compile(ndk: &Path, abi: Abi, release: bool) -> Result<PathBuf> {
+    let triple = abi.triple();
+    let bin = ndk.join("toolchains/llvm/prebuilt").join(ndk_host()?).join("bin");
+    let clang = bin.join(format!("{triple}{MIN_API}-clang"));
+    if !clang.exists() {
+        bail!("the NDK at {} has no {}", ndk.display(), clang.display());
+    }
+    let key = triple.replace('-', "_");
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command
+        .current_dir(paths::rune())
+        .args(["build", "--locked", "--package", PACKAGE, "--target", triple])
+        .env(format!("CC_{key}"), &clang)
+        .env(format!("CXX_{key}"), bin.join(format!("{triple}{MIN_API}-clang++")))
+        .env(format!("AR_{key}"), bin.join("llvm-ar"))
+        .env(format!("RANLIB_{key}"), bin.join("llvm-ranlib"))
+        .env(format!("CARGO_TARGET_{}_LINKER", key.to_uppercase()), &clang)
+        .env("ANDROID_NDK_HOME", ndk)
+        .env("ANDROID_NDK_ROOT", ndk);
+    if release {
+        command.arg("--release");
+    }
+    let status = command.status().context("running cargo")?;
+    if !status.success() {
+        bail!("cargo build for {triple} failed ({status})");
+    }
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| paths::rune().join("target"), PathBuf::from);
+    let profile = if release { "release" } else { "debug" };
+    let library = target_dir.join(triple).join(profile).join(LIBRARY);
+    if !library.exists() {
+        bail!("cargo built no {}", library.display());
+    }
+    Ok(library)
+}
+
+/// The NDK: `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, or the newest under the
+/// SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/Library/Android/sdk`).
+fn ndk() -> Result<PathBuf> {
+    for name in ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK_LATEST_HOME"] {
+        if let Some(dir) = std::env::var_os(name).filter(|dir| !dir.is_empty()) {
+            return Ok(PathBuf::from(dir));
+        }
+    }
+    let sdks = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .chain(std::env::var_os("HOME").map(|home| {
+            let mut sdk = OsString::from(home);
+            sdk.push("/Library/Android/sdk");
+            sdk
+        }));
+    for sdk in sdks {
+        if let Some(ndk) = newest_ndk(&Path::new(&sdk).join("ndk")) {
+            return Ok(ndk);
+        }
+    }
+    bail!("no Android NDK: set ANDROID_NDK_HOME or install one under $ANDROID_HOME/ndk")
+}
+
+/// The highest-versioned NDK in `dir`, by its numeric version.
+pub(crate) fn newest_ndk(dir: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(dir).ok()?;
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let version: Vec<u64> = name.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+            Some((version, entry.path()))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, path)| path)
+}
+
+/// The NDK's prebuilt toolchain directory for this machine. The macOS NDK
+/// ships one universal toolchain under `darwin-x86_64`.
+fn ndk_host() -> Result<&'static str> {
+    if cfg!(target_os = "macos") {
+        Ok("darwin-x86_64")
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Ok("linux-x86_64")
+    } else {
+        bail!("no Android NDK toolchain for this host")
+    }
+}
+
+/// `crates/rune/android` in the Rune checkout this build locks.
+fn rune_android_dir() -> Result<PathBuf> {
+    let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(paths::rune())
+        .args(["metadata", "--locked", "--format-version", "1"])
+        .output()
+        .context("running cargo metadata")?;
+    if !output.status.success() {
+        bail!("cargo metadata failed ({})", output.status);
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    rune_manifest(&metadata)
+        .and_then(|manifest| Some(Path::new(manifest).parent()?.join("android")))
+        .filter(|dir| dir.join("src/main/java/dev/rune").is_dir())
+        .context("the locked Rune checkout has no Android host sources")
+}
+
+/// The `rune` package's manifest path in cargo metadata.
+pub(crate) fn rune_manifest(metadata: &serde_json::Value) -> Option<&str> {
+    metadata["packages"]
+        .as_array()?
+        .iter()
+        .find(|package| package["name"] == "rune")
+        .and_then(|package| package["manifest_path"].as_str())
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from).with_context(|| format!("reading {}", from.display()))? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &dest)?;
+        } else {
+            fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(words: &str) -> Vec<String> {
+        words.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn both_abis_by_default_and_each_once() {
+        let options = Options::parse(args("--out kit")).unwrap();
+        assert_eq!(options.abis, [Abi::Arm64, Abi::X86_64]);
+        assert!(!options.release);
+        let options = Options::parse(args("--release --abi x86_64 --abi x86_64 --out k")).unwrap();
+        assert_eq!(options.abis, [Abi::X86_64]);
+        assert!(options.release);
+    }
+
+    #[test]
+    fn refuses_what_it_cannot_build() {
+        assert!(Options::parse(args("--abi armeabi-v7a --out k")).is_err());
+        assert!(Options::parse(args("--release")).is_err(), "no --out");
+        assert!(Options::parse(args("--out k --strip")).is_err());
+    }
+
+    #[test]
+    fn newest_ndk_compares_versions_numerically() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["9.1.1", "28.2.13676358", "27.0.12077973", "notes"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        let newest = newest_ndk(dir.path()).unwrap();
+        assert_eq!(newest.file_name().unwrap(), "28.2.13676358");
+    }
+
+    #[test]
+    fn finds_rune_in_metadata() {
+        let metadata = serde_json::json!({"packages": [
+            {"name": "rune-text", "manifest_path": "/x/crates/rune-text/Cargo.toml"},
+            {"name": "rune", "manifest_path": "/x/crates/rune/Cargo.toml"},
+        ]});
+        assert_eq!(rune_manifest(&metadata), Some("/x/crates/rune/Cargo.toml"));
+    }
+}

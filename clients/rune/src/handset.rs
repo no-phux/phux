@@ -12,8 +12,8 @@ use crate::mobile::{self, Configuration, HostKind, State};
 
 /// Start the phone app. Returns when the platform host ends it.
 pub fn run() {
+    // The Desk's destructor closes the connection and releases view leases.
     rune::orderly_exit();
-    rune::prewarm_gpu();
     let app = rune::App::new(mobile::spec()).init(initial_state);
     app.on_ime(|desk: &mut State, event, tx| desk.runtime_ime(event, tx))
         .on_open_url(|desk: &mut State, url, tx| desk.open_from_system(url, tx))
