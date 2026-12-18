@@ -73,6 +73,7 @@ pub(crate) mod doctor;
 pub(crate) mod download;
 pub(crate) mod duration;
 pub(crate) mod enroll;
+pub(crate) mod fleet;
 pub(crate) mod forward;
 mod forward_agent;
 mod forward_list;
@@ -276,6 +277,12 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ProjectAction::Inspect { .. } => Some("project inspect"),
         },
         Command::Workload(..) => Some("workload"),
+        Command::Fleet(FleetArgs { command }) => match command {
+            FleetCommand::Keygen { .. } => Some("fleet keygen"),
+            FleetCommand::Report { .. } => None,
+            FleetCommand::Combine { .. } => Some("fleet combine"),
+            FleetCommand::Verify { .. } => Some("fleet verify"),
+        },
         Command::Share(..) => Some("share"),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),

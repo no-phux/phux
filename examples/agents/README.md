@@ -17,6 +17,9 @@ server on exit.
 
 ## Count panes across independent shards
 
+For authenticated reporting use [signed fleet reports](../../docs/remote.md#signed-fleet-reports).
+The Python example below demonstrates unsigned aggregation on trusted inputs.
+
 [`fleet_summary.py`](./fleet_summary.py) is a read-only Python 3.9+ example.
 Run it next to each small phux inventory. Give every collection round a fresh
 ID. A parent reads one JSON line per expected child and emits the same shape,

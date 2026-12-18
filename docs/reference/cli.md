@@ -91,6 +91,7 @@ Machines:
   share         Read and write a share, or mint and revoke a grant
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
+  fleet         Sign, combine, and verify fleet reports
 
 Recording:
   rec           Record a pane to a cast, GIF, or APNG
@@ -3483,6 +3484,107 @@ Examples:
 
 See also: `phux upload` sends a file the other way, `phux cp` copies one between
 machines, and `phux share` syncs a folder.
+```
+
+## `phux fleet`
+
+```text
+Sign, combine, and verify fleet reports
+
+Every command prints JSON. `combine` and `verify` read one JSON object per line
+(NDJSON) from standard input.
+
+Usage: phux fleet <SUBCOMMAND>
+
+Commands:
+  combine  Combine NDJSON reports from standard input and sign the result
+  keygen   Generate a signing key
+  report   Sign a report from the server
+  verify   Verify NDJSON reports from standard input
+  help     Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux fleet keygen --key node.key
+
+    $ phux fleet report --key node.key --source node --round "$ROUND"
+```
+
+## `phux fleet combine`
+
+```text
+Combine NDJSON reports from standard input and sign the result
+
+Usage: phux fleet combine <FLAGS>
+
+Flags:
+      --policy <PATH>  Policy for verifying the input reports.
+      --round <ID>     Expected round.
+      --key <PATH>     Private signing key.
+      --source <NAME>  Name of the source signing the combined report.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet keygen`
+
+```text
+Generate a signing key
+
+Usage: phux fleet keygen --key <PATH>
+
+Flags:
+      --key <PATH>     Where to write the private key.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet report`
+
+```text
+Sign a report from the server
+
+Usage: phux fleet report <FLAGS>
+
+Flags:
+      --key <PATH>     Private signing key.
+      --source <NAME>  Name of the reporting source.
+      --round <ID>     Fresh 32-digit hexadecimal round ID chosen by the
+                       verifier.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux fleet verify`
+
+```text
+Verify NDJSON reports from standard input
+
+Usage: phux fleet verify --policy <PATH> --round <ID>
+
+Flags:
+      --policy <PATH>  Policy for verifying the input reports.
+      --round <ID>     Expected round.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux forward`

@@ -206,6 +206,34 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
 }
 
 #[test]
+fn fleet_requires_all_options_and_only_report_uses_the_socket() {
+    parse("phux fleet").expect_err("fleet requires a subcommand");
+    for (line, socketless) in [
+        ("phux fleet keygen --key k", Some("fleet keygen")),
+        ("phux fleet report --key k --source n --round r", None),
+        (
+            "phux fleet combine --policy p --round r --key k --source n",
+            Some("fleet combine"),
+        ),
+        (
+            "phux fleet verify --policy p --round r",
+            Some("fleet verify"),
+        ),
+    ] {
+        let cli = parse(line).expect("complete fleet command");
+        let command = cli.command.as_ref().expect("fleet verb");
+        assert_eq!(crate::commands::socketless_verb(command), socketless);
+        parse(&format!("{line} --json")).expect_err("fleet always prints JSON");
+        let words: Vec<_> = line.split_whitespace().collect();
+        for index in (3..words.len()).step_by(2) {
+            let mut incomplete = words.clone();
+            incomplete.drain(index..index + 2);
+            crate::parse_cli(incomplete).expect_err(words[index]);
+        }
+    }
+}
+
+#[test]
 fn project_link_and_unlink_parse_their_target_and_remote() {
     use crate::commands::ProjectAction;
     let cli = parse("phux project link notes phux --json --remote me@mini").expect("link parses");

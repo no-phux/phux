@@ -5,6 +5,7 @@ mod agents;
 mod attach;
 mod clipboard;
 mod credentials;
+mod fleet;
 mod git;
 mod machines;
 mod maintain;
@@ -28,6 +29,7 @@ pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::credentials::*;
+pub(crate) use self::fleet::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
@@ -343,6 +345,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Machines", display_order = 100)]
     Workload(WorkloadArgs),
+
+    #[usage(help_heading = "Machines", display_order = 101)]
+    Fleet(FleetArgs),
 
     #[usage(alias = "machine", help_heading = "Machines", display_order = 90)]
     Host(HostArgs),
