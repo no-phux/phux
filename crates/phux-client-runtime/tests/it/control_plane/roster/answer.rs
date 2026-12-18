@@ -75,6 +75,47 @@ fn an_offline_answer_is_refused_instead_of_replayed_on_reconnect() -> Result<(),
 }
 
 #[test]
+fn manual_lifecycle_fences_answers_without_requesting_recovery() {
+    check_manual_gap(journal_gap);
+    check_manual_gap(|plane| {
+        event(
+            plane,
+            Some(terminal()),
+            AgentEvent::SourceGap { dropped: 1 },
+        );
+    });
+    check_manual_gap(|plane| {
+        for _ in 0..phux_client_runtime::control::EVENT_QUEUE_CAP {
+            event(plane, Some(terminal()), AgentEvent::Bell);
+        }
+    });
+}
+
+fn check_manual_gap(gap: fn(&mut ControlPlane)) {
+    let mut plane = opened(
+        ControlOptions {
+            automatic_lifecycle: false,
+            ..ControlOptions::default()
+        },
+        hello_ok_with(&[ServerFeature::AcknowledgedInput]),
+    );
+    let _ = outbound(&mut plane);
+    asked_event(&mut plane, "q1");
+    gap(&mut plane);
+    assert!(outbound(&mut plane).is_empty(), "unexpected recovery read");
+    let _ = plane.take_events();
+    let refused = plane.apply_answer(&terminal(), "q1", "Yes");
+    assert!(outbound(&mut plane).is_empty(), "stale answer was sent");
+    assert!(plane.take_events().iter().any(|event| matches!(event,
+        Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Refused, .. }
+            if *delivery_id == refused)));
+
+    asked_event(&mut plane, "q1");
+    plane.apply_answer(&terminal(), "q1", "No");
+    assert!(typed(&outbound(&mut plane)).is_some());
+}
+
+#[test]
 fn a_title_question_needs_fresh_evidence_after_a_gap_or_reconnect() -> Result<(), &'static str> {
     let hello = || hello_ok_with(&[ServerFeature::AcknowledgedInput]);
     for reconnect in [false, true] {
