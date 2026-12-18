@@ -21,7 +21,7 @@ mod pointer;
 mod reading;
 mod terminal;
 mod theme;
-use choice::{Choice, DENSITY, FONT, FONT_FEATURES};
+use choice::{Choice, DENSITY, FONT, FONT_FEATURES, SCHEME};
 use closing::{LAST_TAB, UNDO_CLOSE};
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
@@ -399,8 +399,9 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 52] = [
+static SPECS: [&Spec; 53] = [
     &THEME,
+    &SCHEME,
     &SYSTEM_ACCENT,
     &GLASS,
     &CLASSIC_TABS,
