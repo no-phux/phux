@@ -29,7 +29,12 @@ pub(crate) use words::{Level, empty_state, error_line, form_type, heading, marke
 /// whole window, fading in and out, trapping focus as a modal named
 /// `label`. `close` is what Escape and a press on the scrim do; `None`
 /// leaves Escape to the content (the popup's command owns it).
-pub(crate) fn scrim(base: El, label: &str, close: Option<fn(&mut Desk)>, t: &Tokens) -> El {
+pub(crate) fn scrim(
+    base: El,
+    label: &str,
+    close: Option<impl Fn(&mut Desk) + 'static>,
+    t: &Tokens,
+) -> El {
     let base = base
         .cover()
         .fill(t.roles.layer.scrim.paint())
@@ -38,7 +43,7 @@ pub(crate) fn scrim(base: El, label: &str, close: Option<fn(&mut Desk)>, t: &Tok
     modal(base, close)
 }
 
-fn modal(e: El, close: Option<fn(&mut Desk)>) -> El {
+fn modal(e: El, close: Option<impl Fn(&mut Desk) + 'static>) -> El {
     match close {
         Some(close) => e.modal(true, close),
         None => e.modal(false, |_: &mut Desk| {}),
@@ -54,7 +59,7 @@ pub(crate) fn held(
     base: El,
     content: impl IntoIterator<Item = El>,
     label: &str,
-    close: Option<fn(&mut Desk)>,
+    close: Option<impl Fn(&mut Desk) + 'static>,
     t: &Tokens,
 ) -> El {
     if desk.phone.is_none() {

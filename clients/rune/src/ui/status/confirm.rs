@@ -1,13 +1,13 @@
 //! The bar a held action waits in, and the question it asks.
 
-use crate::ui::controls::{Cover, Edging, Ground, Surface};
+use crate::ui::controls::{Cover, Surface};
 use phux_protocol::ids::ResourceId;
 use rune::el;
 use rune_kit::{Button, ButtonVariant};
 
 use crate::desk::local_forward::Open;
+use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::layout::OVERLAY;
-use crate::ui::tokens::{GlassSurface, SheetWidth};
 
 use super::*;
 
@@ -200,17 +200,7 @@ fn question_card(desk: &Desk, t: &Tokens) -> Option<El> {
                 .child(cancel)
                 .child(ok),
         );
-    Some(
-        Surface::new(Tier::Overlay)
-            .edge(Edging::Sheen)
-            .radius(t.radius.lg)
-            .ground(Ground::glass(
-                GlassSurface::Overlay,
-                t.roles.layer.overlay,
-                desk.phone.is_some(),
-            ))
-            .dress(card, t),
-    )
+    Some(Surface::dialog(t, desk.phone.is_some()).dress(card, t))
 }
 
 /// The question's words and its two buttons. Cancel is outlined and the
@@ -300,15 +290,5 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .child(message)
         .child(cancel)
         .child(ok);
-    Some(
-        Surface::new(Tier::Floating)
-            .radius(t.radius.lg)
-            .ground(Ground::glass(
-                GlassSurface::Floating,
-                t.roles.layer.raised,
-                desk.phone.is_some(),
-            ))
-            .edge(Edging::Sheen)
-            .dress(surface, t),
-    )
+    Some(Surface::bar(t, desk.phone.is_some()).dress(surface, t))
 }

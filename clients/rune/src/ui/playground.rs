@@ -5,19 +5,18 @@
 
 use rune::{El, el, text};
 
-use super::tokens::{Paint, Tier, Tokens};
+use super::controls::Surface;
+use super::tokens::{Paint, Tokens};
 use super::{icon_press, icons, keycap, pressable};
 use crate::desk::Desk;
 
 #[cfg(test)]
 mod tests;
 
-/// An opaque chip floating over the scene.
+/// An opaque chip floating over the scene: a bar's phone form, which is
+/// its glass fallback, keeping the chip's own corners.
 fn chip(t: &Tokens, e: El) -> El {
-    let e = e
-        .fill(t.roles.layer.overlay.paint())
-        .border(t.space.hairline, t.roles.border.base.paint());
-    t.elevate(e, Tier::Floating)
+    Surface::bar(t, true).own_corners().dress(e, t)
 }
 
 /// The view's close button: the one icon button, on a chip so it reads

@@ -5,15 +5,15 @@
 //! phone it is a page, as the Sessions page is: a search field with
 //! Cancel over grouped cards, filling the room above the keyboard.
 
-use crate::ui::controls::{Edging, Ground, Surface};
+use crate::ui::controls::Surface;
 use std::ops::Range;
 
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::overlay::{EXTENTS, Glass};
+use super::overlay::EXTENTS;
 use super::state_marks::attention_count;
-use super::tokens::{Paint, Tier, Tokens, Type};
+use super::tokens::{Paint, Tokens, Type};
 use super::{Rule, element_keys, empty_state, icons};
 use crate::desk::Desk;
 use crate::palette::{Hit, Mode};
@@ -408,7 +408,6 @@ const fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
     let s = &t.space;
-    let r = &t.roles;
     let phone = desk.phone.is_some();
     let mode = desk.palette_mode;
     let g = Grid::new(t, phone);
@@ -462,10 +461,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
         .child(super::motion::typed(footer(&g, t, verb, multiple)));
-    let panel = Surface::new(Tier::Overlay)
-        .ground(Ground::Glass(Glass::Overlay, r.layer.overlay))
-        .edge(Edging::Sheen)
-        .dress(panel, t);
+    let panel = Surface::menu(t, false).dress(panel, t);
     // Paths open where they'll land.
     if mode == Mode::Paths
         && let Some([x, y]) = desk.cursor_point()

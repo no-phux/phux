@@ -1,6 +1,8 @@
 //! The one surface recipe: what a floating panel stands on, its edge,
-//! its corners and its lift. A sheet, the palette, a popup, a toast, find
-//! and the Inbox each say which, and the recipe draws them in one order.
+//! its corners and its lift, drawn in one order. Each family of floating
+//! surface names its preset (`Surface::menu`, `dialog`, `bar`, `drawer`,
+//! `bottom_sheet`, `page`), so its members share one tier, radius,
+//! material and edge; the builder stays for a surface no family fits.
 
 use rune::{Color, El};
 
@@ -54,7 +56,7 @@ pub(crate) enum Edging {
 pub(crate) struct Surface {
     tier: Tier,
     edge: Edging,
-    radius: Option<f32>,
+    corners: Option<[f32; 4]>,
     ground: Option<Ground>,
 }
 
@@ -64,9 +66,85 @@ impl Surface {
         Self {
             tier,
             edge: Edging::Rim,
-            radius: None,
+            corners: None,
             ground: None,
         }
+    }
+
+    /// A menu, standing beside what it acts on: the palette, the phone's
+    /// long-press menu, its pane picker. Overlay glass at the large
+    /// radius, lit by the sheen; on a phone the raised grouped card at
+    /// the extra-large radius, its own shadow its edge.
+    pub(crate) fn menu(t: &Tokens, phone: bool) -> Self {
+        if phone {
+            return Self::new(Tier::Overlay)
+                .radius(t.radius.xl)
+                .ground(Ground::Fill(t.roles.layer.raised.paint()))
+                .edge(Edging::Shadow);
+        }
+        Self::new(Tier::Overlay)
+            .radius(t.radius.lg)
+            .ground(Ground::Glass(GlassSurface::Overlay, t.roles.layer.overlay))
+            .edge(Edging::Sheen)
+    }
+
+    /// A dialog over the scrim: a sheet, the confirm card, an extension's
+    /// prompt, a popup. Overlay glass (opaque on a phone) at the large
+    /// radius with a steady rim, which stays still as the panel scales in
+    /// where a gradient edge would flash.
+    pub(crate) fn dialog(t: &Tokens, phone: bool) -> Self {
+        Self::new(Tier::Overlay)
+            .radius(t.radius.lg)
+            .ground(Ground::glass(
+                GlassSurface::Overlay,
+                t.roles.layer.overlay,
+                phone,
+            ))
+            .edge(Edging::Rim)
+    }
+
+    /// A bar floating over the terminal: find, which-key, the way back to
+    /// live, a question's bar. Floating glass (opaque on a phone) at the
+    /// large radius, lit by the sheen.
+    pub(crate) fn bar(t: &Tokens, phone: bool) -> Self {
+        Self::new(Tier::Floating)
+            .radius(t.radius.lg)
+            .ground(Ground::glass(
+                GlassSurface::Floating,
+                t.roles.layer.overlay,
+                phone,
+            ))
+            .edge(Edging::Sheen)
+    }
+
+    /// A drawer sliding in from the window's edge, which it reaches top
+    /// to bottom, so square: overlay glass over the raised layer, rimmed.
+    pub(crate) fn drawer(t: &Tokens) -> Self {
+        Self::new(Tier::Overlay)
+            .ground(Ground::glass(
+                GlassSurface::Overlay,
+                t.roles.layer.raised,
+                false,
+            ))
+            .edge(Edging::Rim)
+    }
+
+    /// A phone sheet resting on the bottom edge: the raised card, its top
+    /// corners extra-large, its own shadow its edge.
+    pub(crate) fn bottom_sheet(t: &Tokens) -> Self {
+        let r = t.radius.xl;
+        Self::new(Tier::Overlay)
+            .top_radius(r)
+            .ground(Ground::Fill(t.roles.layer.raised.paint()))
+            .edge(Edging::Shadow)
+    }
+
+    /// A phone sheet that fills the page: the page's own ground, which
+    /// its grouped cards are raised from, square, its shadow its edge.
+    pub(crate) fn page(t: &Tokens) -> Self {
+        Self::new(Tier::Overlay)
+            .ground(Ground::Fill(t.roles.layer.ground.paint()))
+            .edge(Edging::Shadow)
     }
 
     pub(crate) const fn edge(mut self, edge: Edging) -> Self {
@@ -75,7 +153,19 @@ impl Surface {
     }
 
     pub(crate) const fn radius(mut self, radius: f32) -> Self {
-        self.radius = Some(radius);
+        self.corners = Some([radius; 4]);
+        self
+    }
+
+    /// Round only the top corners, for a panel resting on an edge.
+    pub(crate) const fn top_radius(mut self, radius: f32) -> Self {
+        self.corners = Some([radius, radius, 0.0, 0.0]);
+        self
+    }
+
+    /// Leave the corners the content's own: a button's or a chip's.
+    pub(crate) const fn own_corners(mut self) -> Self {
+        self.corners = None;
         self
     }
 
@@ -92,8 +182,8 @@ impl Surface {
     /// `e` drawn as this surface: its corners, ground, edge, then lift.
     pub(crate) fn dress(self, e: El, t: &Tokens) -> El {
         let sheen = self.edge == Edging::Sheen && self.glassy(t);
-        let e = match self.radius {
-            Some(radius) => e.radius(radius),
+        let e = match self.corners {
+            Some(corners) => e.corners(corners),
             None => e,
         };
         let e = if t.touch() { e.continuous_corners() } else { e };

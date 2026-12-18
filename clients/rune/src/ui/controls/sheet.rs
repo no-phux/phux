@@ -4,6 +4,7 @@
 
 use crate::ui::controls::{Ground, Surface};
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use rune::{Color, El, Tx, col, el, row};
 
@@ -11,18 +12,20 @@ use super::{Level, Rule, footer_hints, heading, held, icon_press};
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Bottom;
 use crate::ui::phone::sheet::{BottomSheet, bottom};
-use crate::ui::tokens::{GlassSurface, Paint, SHEET, SheetWidth, Tier, Tokens};
+use crate::ui::tokens::{Paint, SHEET, SheetWidth, Tokens};
 
 /// A modal sheet (OWN). Kit `Dialog` cannot hold its top offset, footer
 /// rule or scrolling body, so phux keeps its own on tokens, with Rune's
 /// `.modal` for the focus trap, Escape and its return.
 ///
 /// `{key}` keys the panel, `{key}-scrim` what it sits on, `{key}-close`
-/// its close, and `{key}-header-rule` and `{key}-footer-rule` its rules.
+/// its close (unless [`Sheet::close_as`] names it), and `{key}-header-rule`
+/// and `{key}-footer-rule` its rules.
 pub(crate) struct Sheet {
     key: &'static str,
     title: Cow<'static, str>,
-    close: fn(&mut Desk),
+    close: Rc<dyn Fn(&mut Desk)>,
+    close_as: Option<(&'static str, &'static str)>,
     width: SheetWidth,
     bottom: Option<Bottom>,
     aside: Option<El>,
@@ -43,12 +46,13 @@ impl Sheet {
         key: &'static str,
         title: impl Into<Cow<'static, str>>,
         width: SheetWidth,
-        close: fn(&mut Desk),
+        close: impl Fn(&mut Desk) + 'static,
     ) -> Self {
         Self {
             key,
             title: title.into(),
-            close,
+            close: Rc::new(close),
+            close_as: None,
             width,
             bottom: None,
             aside: None,
@@ -61,6 +65,24 @@ impl Sheet {
             escape: None,
             dress: None,
         }
+    }
+
+    /// A dialogue: a compact glass sheet that asks one thing, as an
+    /// extension's or a Lua script's prompt does. It says only its title,
+    /// its body and the keys that answer it; `close` is how it is declined.
+    pub(crate) fn dialogue(
+        key: &'static str,
+        title: impl Into<Cow<'static, str>>,
+        close: impl Fn(&mut Desk) + 'static,
+    ) -> Self {
+        Self::new(key, title, SheetWidth::Compact, close).glass()
+    }
+
+    /// Key the close `key` and name it `name` for a screen reader, where
+    /// the sheet's close is known by a name of its own.
+    pub(crate) const fn close_as(mut self, key: &'static str, name: &'static str) -> Self {
+        self.close_as = Some((key, name));
+        self
     }
 
     /// On a phone, rest on the bottom edge as `which` (the keyboard's
@@ -173,9 +195,7 @@ impl Sheet {
             Some(height) => panel.h_full().max_h(height),
             None => panel.shrink().max_h(SHEET.max_h),
         };
-        let panel = Surface::new(Tier::Overlay)
-            .ground(self.ground(t))
-            .dress(panel, t);
+        let panel = self.surface(desk, t).dress(panel, t);
         let panel = match self.dress {
             Some(dress) => dress(panel),
             None => panel,
@@ -186,15 +206,14 @@ impl Sheet {
     /// The title, then `aside` and the close at the trailing edge.
     fn header(&mut self, t: &Tokens) -> El {
         let s = &t.space;
-        let close = icon_press(
-            &crate::ui::icons::CLOSE,
-            "Close",
-            format!("{}-close", self.key),
-            t,
-            self.close,
-        )
-        .min_w(s.touch_min)
-        .min_h(s.touch_min);
+        let (key, name) = match self.close_as {
+            Some((key, name)) => (key.to_owned(), name),
+            None => (format!("{}-close", self.key), "Close"),
+        };
+        let close = Rc::clone(&self.close);
+        let close = icon_press(&crate::ui::icons::CLOSE, name, key, t, move |d| close(d))
+            .min_w(s.touch_min)
+            .min_h(s.touch_min);
         row()
             .w_full()
             .min_h(s.s12)
@@ -260,13 +279,16 @@ impl Sheet {
         )
     }
 
-    /// The panel's ground: glass where the look puts it, else opaque.
-    fn ground(&self, t: &Tokens) -> Ground {
-        let overlay = t.roles.layer.overlay;
+    /// The panel as a dialog: glass where the look puts it, else opaque
+    /// (the overlay layer, or the sheet's own fill), since most sheets
+    /// hold long reading.
+    fn surface(&self, desk: &Desk, t: &Tokens) -> Surface {
+        let dialog = Surface::dialog(t, desk.phone.is_some());
         if self.glass {
-            return Ground::Glass(GlassSurface::Overlay, overlay);
+            return dialog;
         }
-        Ground::Fill(self.fill.unwrap_or_else(|| overlay.paint()))
+        let fill = self.fill.unwrap_or_else(|| t.roles.layer.overlay.paint());
+        dialog.ground(Ground::Fill(fill))
     }
 
     /// The panel on the scrim, `SHEET.top` down when the window has room.
@@ -279,7 +301,9 @@ impl Sheet {
             .items_center();
         let content = [el().grow(1.0).max_h(SHEET.top - s.s4), panel];
         let key = format!("{}-modal", self.key);
-        let held = held(desk, &key, base, content, &self.title, Some(self.close), t);
+        let close = self.close;
+        let close = move |d: &mut Desk| close(d);
+        let held = held(desk, &key, base, content, &self.title, Some(close), t);
         match self.escape {
             Some(escape) => held.modal_tx(true, escape),
             None => held,

@@ -2,7 +2,7 @@
 //! and the card the notification stack shows when the focused pane's agent
 //! is asking.
 
-use crate::ui::controls::{Edging, Ground, Surface};
+use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
@@ -10,8 +10,8 @@ use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
-use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
-use super::tokens::{Paint, Tier, Tokens};
+use super::overlay::{EXTENTS, notice_words, shortcut_text};
+use super::tokens::{Paint, Tokens};
 use super::{
     Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted,
 };
@@ -448,7 +448,6 @@ fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> 
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
     let s = &t.space;
-    let r = &t.roles;
     let items = desk.inbox_items();
     let picked = desk.picked_index(&items);
     let rule = |key: String, inset| Rule::Muted.inset(inset, t).key(key);
@@ -518,17 +517,14 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         return phone::sheet(desk, drawer, top, t);
     }
     // A desktop's slides in from its edge, rimmed.
-    let drawer = Surface::new(Tier::Overlay)
-        .edge(Edging::Rim)
-        .ground(Ground::glass(Glass::Overlay, r.layer.raised, false))
-        .dress(
-            drawer.transition(super::motion::slide_fade(
-                Edge::Trailing,
-                t.motion.drawer,
-                t,
-            )),
+    let drawer = Surface::drawer(t).dress(
+        drawer.transition(super::motion::slide_fade(
+            Edge::Trailing,
+            t.motion.drawer,
             t,
-        );
+        )),
+        t,
+    );
     // A desktop's drawer is the modal itself, pinned to the trailing edge,
     // with the dim behind it a sibling (`dim`): each comes and goes on its
     // own, the drawer sliding in and back out while the dim fades.

@@ -4,7 +4,7 @@
 
 use rune::{El, col, el, row, text};
 
-use super::{Away, Desk, Edging, Glass, Ground, Item, Rule, Surface, Tier, Tokens, item_key};
+use super::{Away, Desk, Item, Rule, Surface, Tokens, item_key};
 use crate::ui::tokens::{Paint, Voice};
 
 /// `rows`, one per item of `items`, as one grouped card on the page margin:
@@ -56,10 +56,7 @@ pub(super) fn sheet(desk: &Desk, drawer: El, top: f32, t: &Tokens) -> El {
         .transition(crate::ui::phone::motion::sheet(t))
         .children(grabber);
     // A phone's sheet is its own edge.
-    let drawer = Surface::new(Tier::Overlay)
-        .edge(Edging::Shadow)
-        .ground(Ground::glass(Glass::Overlay, t.roles.layer.ground, true))
-        .dress(drawer, t);
+    let drawer = Surface::page(t).dress(drawer, t);
     let drawer = crate::ui::phone::swipeable(desk, drawer, Away::Inbox, t);
     let room = (crate::ui::phone::sheet::place(row()).w_full().h_full())
         .child(el().grow(1.0))

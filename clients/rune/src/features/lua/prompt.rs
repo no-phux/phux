@@ -6,11 +6,10 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use phux_lua::{Answer, PickItem, Prompt};
-use rune::{El, Key, KeyEvent, col, row, text, text_input};
+use rune::{El, Key, KeyEvent, col, text, text_input};
 
 use crate::desk::Desk;
-use crate::ui::tokens::{SheetWidth, Tier};
-use crate::ui::{CloseAt, Cover, Paint, Tokens, close_button};
+use crate::ui::{Paint, Sheet, Tokens};
 
 /// A question on screen, and where its answer goes.
 pub(crate) struct Asking {
@@ -321,59 +320,25 @@ pub(super) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
                 .children(rows),
         )
         .children(submits.then(|| confirm(asking, t)));
-    Some(frame(asking, body, t))
+    Some(frame(desk, asking, body, t))
 }
 
-const fn hint(asking: &Asking) -> &'static str {
-    if asking.multiple() {
-        "Tab to tick · Enter to choose · Escape to cancel"
-    } else {
-        "Enter to choose · Escape to cancel"
-    }
+/// The keys that answer: Tab ticks where several may be chosen.
+fn hints(asking: &Asking) -> Vec<(&'static str, &'static str)> {
+    let tick = asking.multiple().then_some(("tab", "tick"));
+    tick.into_iter()
+        .chain([("↩", "choose"), ("esc", "cancel")])
+        .collect()
 }
 
-fn frame(asking: &Asking, body: El, t: &Tokens) -> El {
+/// The question as the window's dialogue, every callback naming its
+/// serial.
+fn frame(desk: &Desk, asking: &Asking, body: El, t: &Tokens) -> El {
     let serial = asking.serial;
-    let header = row()
-        .w_full()
-        .items_center()
-        .gap(t.space.s2)
-        .child(
-            text(asking.title().to_owned())
-                .font(t.ty.title)
-                .color(t.roles.text.text.paint())
-                .grow(1.0)
-                .wrap()
-                .role("heading")
-                .level(2),
-        )
-        .child(close_button(
-            "lua-close",
-            "Cancel Lua prompt",
-            CloseAt::Card,
-            t,
-            move |d| cancel(d, serial),
-        ));
-    let panel = col()
-        .key("lua-dialogue")
-        .w_full()
-        .max_w(SheetWidth::Compact.max())
-        .padding(t.space.sheet_pad)
-        .gap(t.space.s3)
-        .radius(t.radius.lg)
-        .fill(t.roles.layer.overlay.paint())
-        .transition(t.enter())
-        .child(header)
-        .child(body)
-        .child(
-            text(hint(asking))
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint()),
-        );
-    let panel = t.elevate_panel(panel, Tier::Overlay);
-    t.frosted_scrim(col().cover().center().padding(t.space.sheet_pad))
-        .fill(t.roles.layer.scrim.paint())
-        .label(asking.title().to_owned())
-        .modal(true, move |d: &mut Desk| cancel(d, serial))
-        .child(panel)
+    Sheet::dialogue("lua-dialogue", asking.title().to_owned(), move |d| {
+        cancel(d, serial);
+    })
+    .close_as("lua-close", "Cancel Lua prompt")
+    .hints(hints(asking))
+    .build(desk, body, t)
 }

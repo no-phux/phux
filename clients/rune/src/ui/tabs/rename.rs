@@ -131,7 +131,7 @@ fn phone_rename(desk: &Desk, title: &'static str, t: &Tokens) -> El {
     let sheet = crate::ui::phone::sheet::BottomSheet {
         which: crate::desk::phone::dismiss::Bottom::Rename,
         title: title.into(),
-        close: Desk::cancel_rename,
+        close: std::rc::Rc::new(Desk::cancel_rename),
         body,
         foot: None,
     };

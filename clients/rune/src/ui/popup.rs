@@ -3,13 +3,13 @@
 //! pane's card, empty, at its size; the frame fades in on it, and the box
 //! says it is opening only once that takes long enough to notice.
 
-use crate::ui::controls::{Edging, Ground, Surface};
+use crate::ui::controls::{Edging, Surface};
 use crate::ui::tokens::Voice;
 use crate::ui::{CloseAt, close_button};
 use rune::{El, col, el, row, text};
 
 use super::overlay::{EXTENTS, pop};
-use super::tokens::{Paint, Tier};
+use super::tokens::Paint;
 use super::{Tokens, delay, panes, status, terminal_padding};
 use crate::desk::Desk;
 
@@ -91,10 +91,10 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .child(body)
                 .children(status::question_bar(desk, p)),
         );
-    let panel = Surface::new(Tier::Overlay)
+    // Its terminal reaches the panel's inside edge, so the edge is drawn
+    // outside it rather than over the pane.
+    let panel = Surface::dialog(t, desk.phone.is_some())
         .edge(Edging::Outline)
-        .radius(t.radius.lg)
-        .ground(Ground::Fill(r.layer.overlay.paint()))
         .dress(panel, t);
     let margin = || el().grow((1.0 - share) / 2.0);
     Some(
@@ -105,7 +105,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
             col().key("popup-scrim").items_center(),
             [margin(), panel, margin()],
             "Popup",
-            None,
+            None::<fn(&mut Desk)>,
             t,
         ),
     )

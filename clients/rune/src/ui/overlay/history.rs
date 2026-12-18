@@ -16,7 +16,7 @@ use phux_protocol::ids::ResourceId;
 use rune::{El, el};
 use rune_kit::{Button, ButtonVariant};
 
-use super::{Edging, Glass, Ground, Surface, pop};
+use super::{Edging, Surface, pop};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tier, Tokens};
 use crate::ui::{icons, motion, terminal_padding};
@@ -108,15 +108,9 @@ fn pill(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
         .transition(pop(t));
     // Unread, the pill is the accent's own button; read, it is floating
     // glass over the history it brings you back from.
+    // Either way it keeps the button's own corners.
     let pill = if unread == 0 {
-        let overlay = t.roles.layer.overlay;
-        Surface::new(Tier::Floating)
-            .ground(Ground::glass(
-                Glass::Floating,
-                overlay,
-                desk.phone.is_some(),
-            ))
-            .edge(Edging::Sheen)
+        Surface::bar(t, desk.phone.is_some()).own_corners()
     } else {
         Surface::new(Tier::Floating).edge(Edging::Shadow)
     }

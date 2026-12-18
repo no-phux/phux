@@ -8,8 +8,9 @@ use rune::{El, col, el, text};
 use super::{Desk, Look, control, nested, panel, separator_at};
 use crate::desk::phone::navigation::{Held, Verb};
 use crate::ui::Cover;
+use crate::ui::controls::Surface;
 use crate::ui::icons;
-use crate::ui::tokens::{Paint, Tier};
+use crate::ui::tokens::Paint;
 use phux_protocol::ids::ResourceId;
 
 pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
@@ -74,8 +75,8 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             .child(separator_at(p.space.s3, p))
             .child(verb_row(verb, &name, glyph, p));
     }
-    let surface = p
-        .elevate(surface, Tier::Overlay)
+    let surface = Surface::menu(p, true)
+        .dress(surface, p)
         .pin(Some(left), place.0, None, place.1);
     Some(
         el().key("phone-menu-scrim")

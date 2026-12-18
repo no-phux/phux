@@ -9,7 +9,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
 
 use super::Tokens;
 
-use super::tokens::{MONO, Tier};
+use super::tokens::MONO;
 use super::{Paint, Size, badge, button, icons, keep_from_pane, tabs, tip};
 use crate::desk::link::Standing;
 use crate::desk::{Desk, Pending};

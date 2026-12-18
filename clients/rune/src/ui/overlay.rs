@@ -5,14 +5,14 @@
 //! key hints.
 
 pub(super) use super::tokens::layout::OVERLAY as EXTENTS;
-use crate::ui::controls::{Edging, Ground, Surface};
+use crate::ui::controls::{Edging, Surface};
 use crate::ui::{CloseAt, close_button};
 use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::{IconButton, IconButtonVariant};
 
-use super::tokens::{Paint, Tier, Tokens, Voice};
+use super::tokens::{Paint, Tokens, Voice};
 use super::{badge, icons, keep_from_pane};
 use crate::desk::{Desk, Notice, NoticeKind};
 use crate::grid::Metrics;
@@ -65,16 +65,10 @@ pub(super) fn shortcut_text(key: impl Into<String>, t: &Tokens) -> El {
 
 /// A key and what it does, as a sheet's footer lists them.
 pub(crate) fn key_hint(key: &'static str, what: &'static str, t: &Tokens) -> El {
-    let cap = row()
-        .px(t.space.s1)
-        .radius(t.radius.xs)
-        .fill(t.roles.layer.raised.paint())
-        .a11y_hidden()
-        .child(shortcut_text(key, t));
     row()
         .gap(t.space.s1)
         .items_center()
-        .child(t.key_finish(cap))
+        .child(super::keycap(key, t))
         .child(
             text(what)
                 .font(t.ty.caption)
@@ -248,13 +242,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
         })
         .px(s.s1)
         .transition(pop(t));
-    Some(
-        Surface::new(Tier::Floating)
-            .radius(t.radius.md)
-            .ground(Ground::Glass(Glass::Floating, r.layer.overlay))
-            .edge(Edging::Sheen)
-            .dress(bar, t),
-    )
+    Some(Surface::bar(t, false).dress(bar, t))
 }
 
 fn find_tools(case: El, has_query: bool, t: &Tokens) -> El {

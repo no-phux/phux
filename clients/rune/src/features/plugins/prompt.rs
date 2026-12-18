@@ -2,9 +2,8 @@
 //! and request; a retired editor can neither submit nor cancel a newer prompt.
 use super::dialogue::Prompt;
 use crate::desk::Desk;
-use crate::ui::tokens::{SheetWidth, Tier};
-use crate::ui::{CloseAt, Cover, Paint, Tokens, close_button};
-use rune::{El, Key, KeyEvent, col, row, text, text_input};
+use crate::ui::{Paint, Sheet, Tokens};
+use rune::{El, Key, KeyEvent, col, text, text_input};
 
 pub(super) fn shown(desk: &Desk) -> bool {
     desk.plugins
@@ -160,51 +159,17 @@ pub(super) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
                 })
                 .children(rows),
         );
-    Some(frame(prompt, body, t))
+    Some(frame(desk, prompt, body, t))
 }
 
-fn frame(prompt: &Prompt, body: El, t: &Tokens) -> El {
+/// The prompt as the window's dialogue, every callback naming its
+/// invocation and request.
+fn frame(desk: &Desk, prompt: &Prompt, body: El, t: &Tokens) -> El {
     let (serial, request) = (prompt.serial, prompt.request);
-    let header = row()
-        .w_full()
-        .items_center()
-        .gap(t.space.s2)
-        .child(
-            text(prompt.title.clone())
-                .font(t.ty.title)
-                .color(t.roles.text.text.paint())
-                .grow(1.0)
-                .wrap()
-                .role("heading")
-                .level(2),
-        )
-        .child(close_button(
-            "extension-close",
-            "Cancel extension prompt",
-            CloseAt::Card,
-            t,
-            move |d| cancel(d, serial, request),
-        ));
-    let panel = col()
-        .key("extension-dialogue")
-        .w_full()
-        .max_w(SheetWidth::Compact.max())
-        .padding(t.space.sheet_pad)
-        .gap(t.space.s3)
-        .radius(t.radius.lg)
-        .fill(t.roles.layer.overlay.paint())
-        .transition(t.enter())
-        .child(header)
-        .child(body)
-        .child(
-            text("Enter to choose · Escape to cancel")
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint()),
-        );
-    let panel = t.elevate_panel(panel, Tier::Overlay);
-    t.frosted_scrim(col().cover().center().padding(t.space.sheet_pad))
-        .fill(t.roles.layer.scrim.paint())
-        .label(prompt.title.clone())
-        .modal(true, move |d: &mut Desk| cancel(d, serial, request))
-        .child(panel)
+    Sheet::dialogue("extension-dialogue", prompt.title.clone(), move |d| {
+        cancel(d, serial, request);
+    })
+    .close_as("extension-close", "Cancel extension prompt")
+    .hints(vec![("↩", "choose"), ("esc", "cancel")])
+    .build(desk, body, t)
 }

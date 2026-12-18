@@ -11,8 +11,9 @@ use super::motion;
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::{Away, Bottom};
 use crate::ui::Cover;
+use crate::ui::controls::Surface;
 use crate::ui::tokens::phone::page_margin;
-use crate::ui::tokens::{Paint, Tier, Tokens, Voice};
+use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// A sheet's grabber, out of flow at its top centre `top` points down (a
 /// page under a desktop-hosted phone's title bar starts lower): it says
@@ -71,7 +72,7 @@ pub(in crate::ui) fn header(title: El, trailing: impl IntoIterator<Item = El>, p
 pub(in crate::ui) struct BottomSheet {
     pub(in crate::ui) which: Bottom,
     pub(in crate::ui) title: std::borrow::Cow<'static, str>,
-    pub(in crate::ui) close: fn(&mut Desk),
+    pub(in crate::ui) close: std::rc::Rc<dyn Fn(&mut Desk)>,
     /// The sheet's content; it scrolls when the room above the keyboard
     /// cannot hold it, its header and `foot` always showing.
     pub(in crate::ui) body: El,
@@ -85,7 +86,6 @@ pub(in crate::ui) struct BottomSheet {
 /// `{key}-close` keys its close and `{key}-body` its scroller.
 pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
     let s = &p.space;
-    let r = &p.roles;
     let key = sheet.which.key();
     let field = sheet.which.typing(desk);
     let setup_form = field.is_some() && sheet.which == Bottom::Machines && p.large_text();
@@ -94,8 +94,9 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
     let scroll_margin = if setup_form { s.s2 } else { s.s6 };
     let radius = p.radius.xl;
     let away = Away::Bottom(sheet.which);
-    let close =
-        super::close_button(desk, &format!("{key}-close"), "Close", p).on_press(sheet.close);
+    let shut = std::rc::Rc::clone(&sheet.close);
+    let close = super::close_button(desk, &format!("{key}-close"), "Close", p)
+        .on_press(move |d: &mut Desk| shut(d));
     let body = col()
         .key(sheet.which.body())
         .w_full()
@@ -130,10 +131,8 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         .min_h(0.0)
         .pt(s.s2)
         .pb(s.s3)
-        .corners([radius, radius, 0.0, 0.0])
         .clip_corners([radius, radius, 0.0, 0.0])
         .continuous_corners()
-        .fill(r.layer.raised.paint())
         .transition(motion::sheet(p))
         .child(grabber(0.0, p))
         .child(header(title(sheet.title.clone(), p), [close], p))
@@ -143,15 +142,17 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
                 .foot
                 .map(|foot| el().w_full().px(page_margin()).pt(s.s2).child(foot)),
         );
+    let panel = Surface::bottom_sheet(p).dress(panel, p);
     let panel = super::swipeable(desk, panel, away, p);
     let stack = place(col())
         // The room above stays the scrim's, a tap there closing the sheet.
         .child(el().grow(1.0).min_h(s.touch_min))
-        .child(p.elevate(panel, Tier::Overlay));
+        .child(panel);
+    let shut = sheet.close;
     holder(
         &format!("{key}-scrim"),
         &sheet.title,
-        sheet.close,
+        move |d: &mut Desk| shut(d),
         Some((desk, away)),
         p,
         stack,
@@ -176,7 +177,7 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
 pub(in crate::ui) fn holder(
     key: &str,
     label: &str,
-    close: fn(&mut Desk),
+    close: impl Fn(&mut Desk) + 'static,
     dim: Option<(&Desk, Away)>,
     p: &Tokens,
     sheet: El,

@@ -5,9 +5,8 @@
 
 use rune::{El, col, row, text};
 
-use super::controls::{Edging, Ground, Surface};
-use super::overlay::Glass;
-use super::tokens::{Paint, Tier, Tokens, Voice};
+use super::controls::Surface;
+use super::tokens::{Paint, Tokens, Voice};
 use crate::desk::Desk;
 use crate::keys::sequence::{Target, capitalized, key_label};
 
@@ -89,10 +88,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .font(t.ty.caption)
                 .color(t.roles.text.dim.paint())
         }));
-    let card = Surface::new(Tier::Floating)
-        .radius(t.radius.lg)
-        .ground(Ground::Glass(Glass::Toast, t.roles.layer.overlay))
-        .edge(Edging::Sheen)
+    let card = Surface::bar(t, false)
         .dress(card, t)
         .inert()
         .transition(super::motion::fade(t));

@@ -7,8 +7,9 @@ use phux_client_core::layout::Direction;
 use phux_protocol::ids::ResourceId;
 use rune::{El, Key, col, el, row, text};
 
+use super::controls::Surface;
 use super::phone::{Look, touchable};
-use super::tokens::{Paint, Tier};
+use super::tokens::Paint;
 use super::{Tokens, panes};
 use crate::desk::Desk;
 use crate::desk::phone::{
@@ -403,10 +404,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
     let panel = col()
         .key("phone-pane-panel")
         .pin(Some(s.s3), Some(s.s3), Some(s.s3), Some(s.s3))
-        .radius(p.radius.md)
-        .continuous_corners()
-        .clip_rounded(p.radius.md)
-        .fill(p.roles.layer.overlay.paint())
+        .clip_rounded(p.radius.xl)
         .child(list)
         .children(foot.map(|controls| {
             col()
@@ -414,7 +412,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
                 .child(rune::rule(s.hairline, p.roles.border.muted.paint()).w_full())
                 .child(el().w_full().padding(s.s2).child(controls))
         }));
-    let panel = p.elevate(panel, Tier::Floating);
+    let panel = Surface::menu(p, true).dress(panel, p);
     // Its modal is the frame it stands in (`phone::picker_frame`).
     el().key("phone-picker-scrim")
         .cover()
