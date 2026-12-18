@@ -199,13 +199,35 @@ struct Drawn {
     published: u64,
 }
 
+/// A large still can have decoded pixels but no draw until Rune's upload
+/// worker publishes its texture. Cache wakes also cover unrelated decodes.
+fn await_upload(rt: &Runtime<Desk>, wake: &mpsc::Receiver<()>) {
+    let Some(device) = rt.images.gpu_device_key() else {
+        return; // The first paint has not registered an uploader yet.
+    };
+    if image_draws(rt).next().is_some() {
+        return;
+    }
+    let Body::Surface(image) = &rt.state.connection.resources.entries[&id(1)].body else {
+        panic!("the promoted surface disappeared");
+    };
+    let start = Instant::now();
+    while !image.is_resident_on(device) {
+        let remaining = Duration::from_secs(10).saturating_sub(start.elapsed());
+        wake.recv_timeout(remaining)
+            .expect("the promoted image must reach the active GPU");
+    }
+}
+
 /// Paint `image` and check the producer's marker really reached the GPU.
 fn draw(
     rt: &mut Runtime<Desk>,
     renderer: &mut rune::render::Renderer,
     drawn: &mut Drawn,
     image: rune::ImageId,
+    wake: &mpsc::Receiver<()>,
 ) {
+    await_upload(rt, wake);
     // Rune hands a new image's pixels to the GPU on a ring without waiting
     // (rune#6571), so the first paint may still draw the last texture.
     let _ = render(rt, renderer);
@@ -243,7 +265,7 @@ fn draw_bursts(
         if let Some(image) = ready(rt)
             && drawn.images.last() != Some(&image)
         {
-            draw(rt, &mut renderer, &mut drawn, image);
+            draw(rt, &mut renderer, &mut drawn, image, wake);
         }
         let d = &rt.state.connection.resources.entries[&id(1)];
         assert!(
