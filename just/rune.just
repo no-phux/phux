@@ -27,6 +27,9 @@ ui-test: worktree-claim
     cases=(
         test_support::ui_cycle::settings
         test_support::ui_cycle::phone_pages
+        handset::tests::the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer
+        handset::tests::back_on_the_welcome_with_no_computer_leaves_the_app
+        handset::pairing::tests::handset_reviews_enrolls_and_retries_the_same_identity_after_save_failure
         desk::phone::lessons::tests::the_finger_walks_the_path_then_stops
         desk::phone::pad::tests::a_fast_drag_sends_more_for_the_same_travel
         desk::phone::pad::tests::a_finger_resting_out_repeats_until_it_comes_back_or_lifts
@@ -105,14 +108,14 @@ ui-test: worktree-claim
         features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
         features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
     )
-    expected=79
+    expected=82
     if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
         cases+=(
             features::plugins::tests::sections_and_widgets_draw_in_the_window
             features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
             features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
         )
-        expected=82
+        expected=85
     fi
     # One invocation. libtest accepts missing names and even zero matches.
     [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }

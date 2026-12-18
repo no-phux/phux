@@ -30,6 +30,61 @@ fn enroll(flow: &mut Flow) -> u64 {
 }
 
 #[test]
+fn handset_reviews_enrolls_and_retries_the_same_identity_after_save_failure() {
+    use crate::handset::{shell, store::Store};
+    use crate::test_support::{app, drive, play};
+    use rune::credentials::Credentials;
+
+    fn flow(desk: &mut crate::Desk) -> &mut Flow {
+        let native = desk.native.as_mut().unwrap();
+        &mut native.handset.as_mut().unwrap().flow
+    }
+
+    let desk = shell::launch(Store::at(None, Credentials::memory()));
+    let mut rt = app(desk, (393.0, 852.0), 2.0);
+    let board = rune::clipboard::memory();
+    board.set_text(&link("Studio%20mini"));
+    rt.use_clipboard(&board);
+    play(&mut rt, 0.2);
+    drive::reveal(&mut rt, "handset-paste");
+    drive::tap(&mut rt, "handset-paste", 0.3);
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-review").is_some());
+    assert!(rt.find("handset-confirm").is_some());
+    assert!(rt.find("handset-paste").is_none());
+
+    // Intercept jobs before Shell starts a network or storage worker.
+    let mut job = None;
+    rt.update(|desk, _| job = flow(desk).confirm());
+    let Some(Job::Enroll { generation, .. }) = job else {
+        panic!("expected enrollment");
+    };
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-enrolling").is_some());
+    assert!(rt.find("handset-confirm").is_none());
+    assert!(rt.find("handset-cancel").is_some());
+
+    let staged = Arc::new(issued("mini.tailnet.ts.net"));
+    rt.update(|desk, _| {
+        let effect = flow(desk).finished(generation, Outcome::Unsaved(Arc::clone(&staged)));
+        assert!(matches!(effect, Effect::Nothing));
+    });
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-finish").is_some());
+    drive::tap(&mut rt, "handset-problem-ok", 1.2);
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-problem").is_none());
+    assert!(rt.find("handset-retry").is_some());
+    rt.update(|desk, _| {
+        let Some(Job::Save { issued, name, .. }) = flow(desk).confirm() else {
+            panic!("retry must save without enrolling again");
+        };
+        assert!(Arc::ptr_eq(&issued, &staged));
+        assert_eq!(name, "Studio mini");
+    });
+}
+
+#[test]
 fn a_link_is_reviewed_then_enrolled_then_saved_and_opened() {
     let mut flow = Flow::default();
     assert!(matches!(flow.stage, Stage::Welcome));

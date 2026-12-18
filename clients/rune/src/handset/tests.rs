@@ -118,7 +118,7 @@ fn back_closes_the_list_over_the_open_computer_and_keys_stay_out_of_its_terminal
 #[test]
 fn back_on_the_welcome_with_no_computer_leaves_the_app() {
     use rune::{BackGestureEvent, Key};
-    let (store, _dir) = store("leave");
+    let store = Store::at(None, Credentials::memory());
     let mut rt = crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0);
     let mut consumed = true;
     rt.update(|desk, tx| consumed = super::back::back(desk, BackGestureEvent::Committed, tx));

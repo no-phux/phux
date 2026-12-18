@@ -7,10 +7,17 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-`just ui-test` builds once and runs 82 all-feature tests on macOS and Linux
-(79 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just ui-test` builds once and runs 85 all-feature tests on macOS and Linux
+(82 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
 `just rune-check` also runs them. To replay only the native menu, run this in
 `clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
+
+The handset tests cover the empty welcome, Android Back and Escape handling,
+pairing review, enrollment, and recovery after a failed save. They tap Paste
+with an in-memory clipboard, dismiss the error and check that retry saves
+the same identity. Taking jobs directly from the pairing flow leaves button
+dispatch for Confirm and Retry, network enrollment, persistent storage and
+OS event delivery to separate checks.
 
 Find Tab checks offscreen names, exact tab numbers, no matches and keyboard
 wrap to row 73. A stale result cannot open a replacement tab with the same
