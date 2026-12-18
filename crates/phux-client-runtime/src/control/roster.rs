@@ -70,11 +70,12 @@ struct MetadataRead {
 impl ControlPlane {
     /// One read in flight, plus one dirty bit, regardless of gap burst size.
     pub(super) fn recover_roster(&mut self) {
+        // Manual embedders schedule reads, but the plane still authorizes answers.
+        self.invalidate_questions();
         if !self.options.automatic_lifecycle {
             return;
         }
         self.fence_topology_read();
-        self.invalidate_questions();
         for read in self.roster.reads.values_mut() {
             read.superseded = true;
             // Wait for the recovered inventory before reading its declarations.
@@ -93,11 +94,9 @@ impl ControlPlane {
     }
 
     pub(super) fn observe_roster_event(&mut self, event: &AgentEvent) {
-        if !self.options.automatic_lifecycle {
-            return;
-        }
         match event {
             AgentEvent::JournalGap { .. } | AgentEvent::SourceGap { .. } => self.recover_roster(),
+            _ if !self.options.automatic_lifecycle => {}
             // An empty session has no RESOURCE_CLOSED to drive inventory
             // recovery. The organization replica drops its record, but the
             // topology's session list still needs a fresh server snapshot.
