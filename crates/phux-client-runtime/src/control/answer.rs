@@ -18,6 +18,28 @@ pub(super) struct HeldAsk {
 }
 
 impl ControlPlane {
+    /// A receipt still reports delivery, but must not withdraw a later ask.
+    /// The server checks only the ID, which a hook can reuse.
+    pub(super) fn forget_question(&mut self, terminal: &ResourceId) {
+        self.live_asks.remove(terminal);
+        self.answers.retain(|_, (pane, _)| pane != terminal);
+    }
+
+    pub(super) fn confirm_question(
+        &mut self,
+        terminal: &ResourceId,
+        id: &str,
+        question: &str,
+        suggestions: &[String],
+    ) -> bool {
+        let Some(held) = self.live_asks.get_mut(terminal) else {
+            return false;
+        };
+        held.confirmed =
+            held.id == id && held.question == question && held.suggestions == suggestions;
+        held.confirmed
+    }
+
     /// Keep the question to suppress duplicate announcements, but never type an
     /// answer based on a question we may have missed seeing replaced.
     pub(super) fn invalidate_questions(&mut self) {
@@ -112,7 +134,7 @@ impl ControlPlane {
     ) -> Event {
         if !asked {
             self.roster.question_reads.remove(&terminal_id);
-            self.live_asks.remove(&terminal_id);
+            self.forget_question(&terminal_id);
         } else if !live
             || self
                 .live_asks
@@ -180,12 +202,7 @@ impl ControlPlane {
                 continue;
             };
             // Hooks may omit or reuse an ID. Match what the user sees.
-            if let Some(held) = self.live_asks.get_mut(&terminal_id)
-                && held.id == id
-                && held.question == question
-                && held.suggestions == suggestions
-            {
-                held.confirmed = true;
+            if self.confirm_question(&terminal_id, &id, &question, &suggestions) {
                 return;
             }
             self.fold_agent_event(

@@ -87,6 +87,38 @@ fn an_answer_to_a_pane_back_at_its_shell_types_nothing_and_closes_the_question()
 }
 
 #[test]
+fn a_late_delivery_withdraws_only_the_original_question() -> Result<(), &'static str> {
+    for (clear, prompt, expected) in [
+        (false, "Proceed?", vec!["q1"]),
+        (false, "Deploy?", vec![]),
+        (true, "Proceed?", vec![]),
+    ] {
+        let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
+        let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
+        let request = typed(&outbound(&mut plane)).ok_or("missing answer")?;
+        if clear {
+            asked_changed(&mut plane, None);
+        }
+        event(
+            &mut plane,
+            Some(terminal()),
+            AgentEvent::Asked {
+                id: "q1".into(),
+                question: prompt.into(),
+                suggestions: vec![],
+                elapsed_seconds: Some(10),
+            },
+        );
+        answer(&mut plane, request, CommandResult::Ok);
+        assert_eq!(withdrawn(&outbound(&mut plane)), expected);
+        assert!(plane.take_events().iter().any(|event| matches!(event,
+            Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Delivered, .. }
+                if *delivery_id == delivery)));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_delivered_answer_withdraws_its_question() {
     let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
     let delivery = plane.apply_answer(&terminal(), "q1", "Yes");

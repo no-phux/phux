@@ -147,15 +147,18 @@ impl ControlPlane {
                 elapsed_seconds,
             } => {
                 self.roster.question_reads.remove(&terminal_id);
-                self.live_asks.insert(
-                    terminal_id.clone(),
-                    super::answer::HeldAsk {
-                        id: id.clone(),
-                        question: question.clone(),
-                        suggestions: suggestions.clone(),
-                        confirmed: true,
-                    },
-                );
+                if !self.confirm_question(&terminal_id, &id, &question, &suggestions) {
+                    self.forget_question(&terminal_id);
+                    self.live_asks.insert(
+                        terminal_id.clone(),
+                        super::answer::HeldAsk {
+                            id: id.clone(),
+                            question: question.clone(),
+                            suggestions: suggestions.clone(),
+                            confirmed: true,
+                        },
+                    );
+                }
                 self.push_event(Event::AgentAsked {
                     terminal_id,
                     question_id: id,
@@ -223,7 +226,7 @@ impl ControlPlane {
             self.clipboard_event_bytes = 0;
         }
         self.forget_agent_metadata(terminal_id);
-        self.live_asks.remove(terminal_id);
+        self.forget_question(terminal_id);
         self.pane_shells.remove(terminal_id);
         self.command_states.remove(terminal_id);
         self.listings.forget(terminal_id);
