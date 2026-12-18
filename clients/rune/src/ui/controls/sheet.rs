@@ -19,7 +19,7 @@ use crate::ui::tokens::{Paint, SHEET, SheetWidth, Tokens};
 /// `.modal` for the focus trap, Escape and its return.
 ///
 /// `{key}` keys the panel, `{key}-scrim` what it sits on, `{key}-close`
-/// its close (unless [`Sheet::close_as`] names it), and `{key}-header-rule`
+/// its close (unless a desktop prompt names it), and `{key}-header-rule`
 /// and `{key}-footer-rule` its rules.
 pub(crate) struct Sheet {
     key: &'static str,
@@ -70,6 +70,7 @@ impl Sheet {
     /// A dialogue: a compact glass sheet that asks one thing, as an
     /// extension's or a Lua script's prompt does. It says only its title,
     /// its body and the keys that answer it; `close` is how it is declined.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn dialogue(
         key: &'static str,
         title: impl Into<Cow<'static, str>>,
@@ -80,6 +81,7 @@ impl Sheet {
 
     /// Key the close `key` and name it `name` for a screen reader, where
     /// the sheet's close is known by a name of its own.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) const fn close_as(mut self, key: &'static str, name: &'static str) -> Self {
         self.close_as = Some((key, name));
         self
