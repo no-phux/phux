@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.14.0...opencode-plugin-v0.15.0) (2026-12-18)
+
+
+### Features
+
+* **opencode:** open Phux in a native Desktop terminal panel ([7a3c458](https://github.com/no-phux/phux/commit/7a3c4584f98b4954bb2ae3d4e22e1e2bf801ee39))
+
 ## [0.14.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.13.0...opencode-plugin-v0.14.0) (2026-12-13)
 
 
