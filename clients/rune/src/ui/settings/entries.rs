@@ -398,62 +398,90 @@ const UPDATES: Spec = Spec {
     },
 };
 
-/// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 53] = [
-    &THEME,
-    &SCHEME,
-    &SYSTEM_ACCENT,
-    &GLASS,
-    &CLASSIC_TABS,
-    &HOVER_TOOLBAR,
-    &DENSITY,
-    &MOTION,
-    &SESSION_ACTIONS,
-    &SESSION_INDICATORS,
-    &SQUARE_CORNERS,
-    &INTERFACE_SIZE,
-    &TERMINAL_PREVIEW,
-    &TEXT_SIZE,
-    &FONT,
-    &FONT_WEIGHT,
-    &FONT_FEATURES,
-    &LINE_HEIGHT,
-    &CONTRAST,
-    &EXTENDED_PALETTE,
-    &PADDING,
-    &CURSOR,
-    &CURSOR_BLINK,
-    &CURSOR_THICKNESS,
-    &CURSOR_ROUNDED,
-    &CURSOR_SMOOTH,
-    &DISPLAY_P3,
-    &COPY_SELECT,
-    &CONFIRM_CLOSE,
-    &UNDO_CLOSE,
-    &LAST_TAB,
-    &OPTION_META,
-    &SECURE_INPUT,
-    &WHEEL_ARROWS,
-    &SMOOTH_SCROLL,
-    &TRACKPAD_GESTURES,
-    &PIN_ARROWS,
-    &ACCESSORY_SYMBOLS,
-    &ACCESSORY_NAVIGATION,
-    &QUICK_TERMINAL,
-    &QUICK_CHORD,
-    &QUICK_PRIVATE,
-    &NOTIFICATIONS,
-    &PHONE_BANNERS,
-    &MENU_BAR_ICON,
-    &LOGIN_ITEM,
-    &READ_OUTPUT,
-    &HOSTS,
-    &PAIR_PHONE,
-    &DEVELOPER_MODE,
-    &DIAGNOSTICS,
-    &GET_STARTED,
-    &UPDATES,
+/// Keep desktop headings with their rows so a platform hiding the first
+/// setting in a group never hides its heading or leaves an empty section.
+static GROUPS: &[(Option<&str>, &[&Spec])] = &[
+    (None, &[&THEME, &SCHEME, &SYSTEM_ACCENT, &GLASS]),
+    (
+        Some("Window and tabs"),
+        &[&CLASSIC_TABS, &HOVER_TOOLBAR, &DENSITY, &MOTION],
+    ),
+    (
+        Some("Sidebar and interface size"),
+        &[
+            &SESSION_ACTIONS,
+            &SESSION_INDICATORS,
+            &SQUARE_CORNERS,
+            &INTERFACE_SIZE,
+        ],
+    ),
+    (
+        None,
+        &[
+            &TERMINAL_PREVIEW,
+            &TEXT_SIZE,
+            &FONT,
+            &FONT_WEIGHT,
+            &FONT_FEATURES,
+            &LINE_HEIGHT,
+        ],
+    ),
+    (
+        Some("Colours and contrast"),
+        &[&CONTRAST, &EXTENDED_PALETTE, &PADDING],
+    ),
+    (
+        Some("Cursor and display"),
+        &[
+            &CURSOR,
+            &CURSOR_BLINK,
+            &CURSOR_THICKNESS,
+            &CURSOR_ROUNDED,
+            &CURSOR_SMOOTH,
+            &DISPLAY_P3,
+        ],
+    ),
+    (
+        Some("Selection and closing"),
+        &[&COPY_SELECT, &CONFIRM_CLOSE, &UNDO_CLOSE, &LAST_TAB],
+    ),
+    (
+        Some("Keyboard and scrolling"),
+        &[
+            &OPTION_META,
+            &SECURE_INPUT,
+            &WHEEL_ARROWS,
+            &SMOOTH_SCROLL,
+            &TRACKPAD_GESTURES,
+            &PIN_ARROWS,
+            &ACCESSORY_SYMBOLS,
+            &ACCESSORY_NAVIGATION,
+        ],
+    ),
+    (
+        Some("Quick terminal access"),
+        &[&QUICK_TERMINAL, &QUICK_CHORD, &QUICK_PRIVATE],
+    ),
+    (
+        None,
+        &[
+            &NOTIFICATIONS,
+            &PHONE_BANNERS,
+            &MENU_BAR_ICON,
+            &LOGIN_ITEM,
+            &READ_OUTPUT,
+        ],
+    ),
+    (None, &[&HOSTS, &PAIR_PHONE]),
+    (None, &[&DEVELOPER_MODE, &DIAGNOSTICS]),
+    (None, &[&GET_STARTED, &UPDATES]),
 ];
+
+fn grouped_specs() -> impl Iterator<Item = (&'static Spec, Option<&'static str>)> {
+    GROUPS
+        .iter()
+        .flat_map(|&(title, rows)| rows.iter().map(move |&row| (row, title)))
+}
 
 impl Spec {
     /// What the row says under its title: its detail, or that the file
@@ -538,7 +566,7 @@ impl Spec {
 /// A row as Settings lists it: one from the table, or one per lab.
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
-    Fixed(&'static Spec),
+    Fixed(&'static Spec, Option<&'static str>),
     /// One row per `[labs]` flag.
     Lab(&'static Lab),
     /// One row per command, to record its shortcut.
@@ -547,10 +575,9 @@ pub(super) enum Entry {
 
 impl Entry {
     fn for_category(desk: &Desk, category: Category) -> Vec<Self> {
-        let mut rows: Vec<_> = SPECS
-            .iter()
-            .filter(|spec| spec.category == category && (spec.shown)(desk))
-            .map(|spec| Self::Fixed(spec))
+        let mut rows: Vec<_> = grouped_specs()
+            .filter(|(spec, _)| spec.category == category && (spec.shown)(desk))
+            .map(|(spec, title)| Self::Fixed(spec, title))
             .collect();
         match category {
             Category::Labs => rows.extend(LABS.iter().map(Self::Lab)),
@@ -564,7 +591,7 @@ impl Entry {
 
     fn matches(self, desk: &Desk, category: Category, query: &str) -> bool {
         let (title, detail, value, aliases) = match self {
-            Self::Fixed(spec) => (
+            Self::Fixed(spec, _) => (
                 spec.title,
                 (spec.detail)(desk),
                 spec.value(desk),
@@ -584,47 +611,21 @@ impl Entry {
         query.split_whitespace().all(|word| haystack.contains(word))
     }
 
+    pub(super) const fn group(self) -> Option<&'static str> {
+        match self {
+            Self::Fixed(_, title) => title,
+            Self::Lab(_) | Self::Key(_) => None,
+        }
+    }
+
     pub(super) fn view(self, desk: &Desk, t: &Tokens) -> El {
         match self {
-            Self::Fixed(spec) => spec.view(desk, t),
+            Self::Fixed(spec, _) => spec.view(desk, t),
             Self::Lab(lab) => lab_toggle(lab, desk, t),
             Self::Key(action) => keyboard::key_row(action, desk, t),
         }
     }
 }
 
-pub(super) fn category_value(category: Category, desk: &Desk) -> String {
-    match category {
-        Category::Appearance => theme_name(desk),
-        Category::Terminal => font_size(desk),
-        Category::Keyboard => keyboard::value(desk),
-        Category::Notifications if (NOTIFICATIONS.shown)(desk) => NOTIFICATIONS.value(desk),
-        Category::Notifications => NOT_YET.to_owned(),
-        Category::RemoteHosts => HOSTS.value(desk),
-        Category::Developer => DEVELOPER_MODE.value(desk),
-        Category::Labs => {
-            let on = LABS.iter().filter(|lab| desk.lab_on(lab)).count();
-            format!("{on} on")
-        }
-        Category::About => (desk.native.as_ref())
-            .and_then(|native| native.app.clone())
-            .unwrap_or_else(|| crate::updates::VERSION.to_owned()),
-    }
-}
-
-pub(super) fn matching(desk: &Desk) -> Vec<(Category, Vec<Entry>)> {
-    let query = desk.settings_ui.query.text.trim().to_lowercase();
-    let chosen = desk.settings_ui.category.unwrap_or(Category::Appearance);
-    Category::shown()
-        .filter_map(|category| {
-            if query.is_empty() && category != chosen {
-                return None;
-            }
-            let mut entries = Entry::for_category(desk, category);
-            if !query.is_empty() {
-                entries.retain(|entry| entry.matches(desk, category, &query));
-            }
-            (!entries.is_empty()).then_some((category, entries))
-        })
-        .collect()
-}
+mod categories;
+pub(super) use categories::{category_value, matching};

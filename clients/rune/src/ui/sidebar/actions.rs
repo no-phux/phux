@@ -5,6 +5,24 @@ use crate::desk::Desk;
 use phux_protocol::ids::SessionKey;
 use rune::{El, el};
 
+/// A session's fold: its own press, since the heading's opens the session.
+pub(super) fn fold_button(path: &str, name: &str, folded: bool, t: &Tokens) -> El {
+    let path = path.to_owned();
+    let verb = if folded { "Expand" } else { "Collapse" };
+    let help = format!("{verb} session {name}");
+    crate::ui::pressable(super::element_keys::fold(&path), t)
+        .size(t.space.pointer_min + t.space.s1, t.space.row_h)
+        .radius(t.radius.sm)
+        .center()
+        .focusable(false)
+        .role("button")
+        .expanded(!folded)
+        .label(help.clone())
+        .help(help)
+        .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
+        .child(super::outline::chevron(folded, t))
+}
+
 /// A fixed close slot for local sessions. Satellites have no supported
 /// session mutation on this connection, so expose no misleading button.
 pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) -> El {

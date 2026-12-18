@@ -23,6 +23,7 @@ const fn prompt(mode: Mode, phone: bool) -> &'static str {
         Mode::Essentials => "The keys worth learning first; pick one to try it…",
         Mode::Tabs => "Find a tab by name or number…",
         Mode::Sessions => "Find a session or conversation…",
+        Mode::SidebarViews => "Choose a sidebar view…",
         Mode::Themes => "Preview a theme…",
         Mode::Paths => "Find a file or folder…",
         Mode::Screens => "Filter displays and windows…",
@@ -40,6 +41,7 @@ const fn mode_name(mode: Mode) -> Option<&'static str> {
         Mode::Essentials => "Essentials",
         Mode::Tabs => "Tabs",
         Mode::Sessions => "Sessions",
+        Mode::SidebarViews => "Sidebar views",
         Mode::Themes => "Themes",
         Mode::Paths => "Paths",
         Mode::Screens => "Screens",
@@ -48,15 +50,15 @@ const fn mode_name(mode: Mode) -> Option<&'static str> {
     })
 }
 
-/// What Return does, and the glyph the field leads with.
-pub(super) fn verb_and_glyph(mode: Mode) -> (&'static str, &'static rune::Icon) {
+fn glyph(mode: Mode) -> &'static rune::Icon {
     match mode {
-        Mode::Paths => ("insert", &icons::FOLDER),
-        Mode::Themes => ("keep", &icons::PALETTE),
-        Mode::Sessions | Mode::Tabs => ("switch", &icons::WINDOW),
-        Mode::SplitHosts => ("split", &icons::MACHINES),
-        Mode::Popup => ("run", &icons::BOLT),
-        _ => ("open", &icons::SEARCH),
+        Mode::Paths => &icons::FOLDER,
+        Mode::Themes => &icons::PALETTE,
+        Mode::Sessions | Mode::Tabs => &icons::WINDOW,
+        Mode::SidebarViews => &icons::SIDEBAR,
+        Mode::SplitHosts => &icons::MACHINES,
+        Mode::Popup => &icons::BOLT,
+        _ => &icons::SEARCH,
     }
 }
 
@@ -66,6 +68,11 @@ fn field(rows: &Rows<'_>, font: rune::TextStyle) -> El {
     // The field keeps the keys while ↑/↓ move the pick: naming the picked
     // row as its active descendant lets a screen reader say each one.
     let picked = rows.picked.map(crate::ui::element_keys::palette_row);
+    let placeholder = if rows.grid.phone {
+        r.text.faint
+    } else {
+        r.text.dim
+    };
     text_input(&desk.palette_query, font)
         .key("palette-query")
         .label("Command search")
@@ -78,7 +85,7 @@ fn field(rows: &Rows<'_>, font: rune::TextStyle) -> El {
         // A narrow window truncates the hint rather than overflowing.
         .min_w(0.0)
         .color(r.text.text.paint())
-        .placeholder(prompt(desk.palette_mode, rows.grid.phone), r.text.faint.paint())
+        .placeholder(prompt(desk.palette_mode, rows.grid.phone), placeholder.paint())
         .on_edit(|d: &mut Desk| &mut d.palette_query)
         .on_input_key(|d: &mut Desk, event, tx| d.palette_key(event, tx))
         .on_input_change(|d: &mut Desk, tx| {
@@ -94,22 +101,42 @@ fn field(rows: &Rows<'_>, font: rune::TextStyle) -> El {
 
 /// The desktop's field row: the mode's glyph in the marks' column, the
 /// query on the titles', scope and result count at the trailing edge.
-pub(super) fn desktop_header(rows: &Rows<'_>, count: usize) -> El {
+pub(super) fn desktop_header(
+    rows: &Rows<'_>,
+    count: usize,
+    verb: Option<&str>,
+    multiple: bool,
+) -> El {
     let (desk, t, g) = (rows.desk, rows.t, &rows.grid);
     let s = &t.space;
     let r = &t.roles;
     let inset = g.inset;
-    let (_, glyph) = verb_and_glyph(desk.palette_mode);
+    let instructions = match verb {
+        Some(what) if multiple => {
+            format!("Up and Down to move. Return to {what}. Escape to close.")
+        }
+        Some(what) => format!("Return to {what}. Escape to close."),
+        None => "Escape to close.".to_owned(),
+    };
+    let query = field(rows, g.ty.lead).description(instructions);
+    let scope = mode_name(desk.palette_mode);
+    let query = match scope {
+        Some(_) if desk.palette_mode == Mode::Popup => query.label("Popup command"),
+        Some(name) => query.label(format!("{name} search")),
+        None => query,
+    };
     let typed = !desk.palette_query.text.trim().is_empty();
-    let counted = match count {
-        1 => "1 result".to_owned(),
-        n => format!("{n} results"),
+    let glyph_ink = if typed {
+        r.accent.accent_text
+    } else {
+        r.text.dim
     };
     let search = row()
         .key("palette-search")
         .w_full()
         .min_h(EXTENTS.palette_header_h - 2.0 * inset)
-        .px(g.pad)
+        .pl(g.pad)
+        .pr(g.end_pad)
         .gap(g.gap)
         .items_center()
         .radius(g.row_radius(t))
@@ -118,25 +145,31 @@ pub(super) fn desktop_header(rows: &Rows<'_>, count: usize) -> El {
         .child(
             g.mark_cell(
                 "palette-glyph".to_owned(),
-                rune::icon(glyph, t.icon.size.md)
-                    .color(r.text.dim.paint())
+                rune::icon(glyph(desk.palette_mode), t.icon.size.md)
+                    .color(glyph_ink.paint())
                     .a11y_hidden(),
             ),
         )
-        .child(field(rows, g.ty.lead))
-        .children(mode_name(desk.palette_mode).map(|name| {
+        .child(query)
+        .children(scope.map(|name| {
             text(name)
                 .key("palette-mode")
-                .label(format!("{name} mode"))
+                .a11y_hidden()
                 .font(g.ty.caption.medium())
                 .color(r.text.dim.paint())
         }))
-        .children((typed && count > 0).then(|| {
-            text(counted)
-                .key("palette-count")
-                .font(g.ty.caption.figures())
-                .color(r.text.dim.paint())
-        }));
+        .children(
+            (typed && count > 0 && desk.palette_mode != Mode::Popup).then(|| {
+                let counted = match count {
+                    1 => "1 result".to_owned(),
+                    n => format!("{n} results"),
+                };
+                text(counted)
+                    .key("palette-count")
+                    .font(g.ty.caption.figures())
+                    .color(r.text.dim.paint())
+            }),
+        );
     let search = if t.increased_contrast {
         search.border(s.hairline, r.border.control.paint())
     } else {

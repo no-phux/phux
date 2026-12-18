@@ -47,6 +47,7 @@ mod heading;
 pub(crate) use heading::Level as Heading;
 mod hosts;
 mod outline;
+mod pins;
 
 /// Which session a header heads: a local one, by its id, or another
 /// machine's, by its place in the outline's model. The two never share an
@@ -200,7 +201,11 @@ fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     };
     // Selection slides under the row as a pill; the name keeps its weight
     // so nothing beside it moves.
-    let font = Heading::Session.font(t);
+    let font = if inline {
+        Heading::Session.font(t)
+    } else {
+        t.ty.body.semibold()
+    };
     let host = session.host.map(|(host, _)| host);
     let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
@@ -235,8 +240,10 @@ fn heading_content(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     heading.children((session.count == 0 && !inline).then(|| {
         text("no panes")
             .font(t.ty.caption)
-            .color(t.roles.text.faint.paint())
-            .ml(t.space.s1)
+            .color(t.roles.text.dim.paint())
+            .min_w(0.0)
+            .shrink()
+            .truncate()
             .a11y_hidden()
     }))
 }
@@ -294,9 +301,19 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                 })
                 .on_double_press(move |d: &mut Desk| d.rename_session(key, &label))
         }
-        None => heading.label(session.name.to_owned()),
+        None => heading
+            .role("treeitem")
+            .level(session.level)
+            .label(session_name(session)),
     };
     match &session.fold {
+        Some((_, folded)) if session.key.is_some() && !inline => {
+            heading.expanded(!folded).description(if *folded {
+                "Right arrow to expand"
+            } else {
+                "Left arrow to collapse"
+            })
+        }
         Some((_, folded)) => heading.expanded(!folded),
         None => heading,
     }
@@ -306,6 +323,7 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
 /// many of its terminals need you.
 fn session_name(session: &Header<'_>) -> String {
     match session.counts.needs_you {
+        0 if session.count == 0 => format!("Session {}, no panes", session.name),
         0 => format!("Session {}", session.name),
         1 => format!("Session {}, 1 needs you", session.name),
         n => format!("Session {}, {n} need you", session.name),
@@ -357,7 +375,7 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
             session
                 .fold
                 .as_ref()
-                .map(|(path, folded)| fold_button(path, *folded, t)),
+                .map(|(path, folded)| actions::fold_button(path, session.name, *folded, t)),
         )
         .child(session_heading(session, false, t).grow(1.0))
         .children(
@@ -395,31 +413,16 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
         .items_center()
         // An empty session's heading already says `no panes`.
         .children((session.indicators && session.pane_count > 0).then(|| {
+            let panes = phux_design::plural("count.panes", session.pane_count as u64)
+                .unwrap_or_default();
             text(session.pane_count.to_string())
                 .font(t.ty.caption.figures())
-                .color(t.roles.text.faint.paint())
+                .color(t.roles.text.dim.paint())
                 .mr(t.space.s1)
-                .label(
-                    phux_design::plural("count.panes", session.pane_count as u64)
-                        .unwrap_or_default(),
-                )
+                .help(panes.clone())
+                .label(panes)
         }))
         .child(controls)
-}
-
-/// A session's fold: its own press, since the heading's opens the session.
-fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
-    let path = path.to_owned();
-    let help = Heading::Session.fold_help(folded);
-    super::pressable(element_keys::fold(&path), t)
-        .size(t.space.pointer_min, t.space.pointer_min)
-        .radius(t.radius.sm)
-        .center()
-        .focusable(false)
-        .label(help.clone())
-        .help(help)
-        .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
-        .child(outline::chevron(folded, t))
 }
 
 /// Native controls keep their own band; the machine menu gets a readable row.
@@ -489,6 +492,8 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_edge_fade(s.s3)
+                .children(pins::section(desk, t))
                 .child(list),
             desk,
             t,
@@ -496,7 +501,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         .children(crate::features::session_actions(desk, t))
         .children(crate::features::sidebar(desk, t))
         .child(
-            row()
+            col()
                 .key("sidebar-footer")
                 .w_full()
                 .px(s.s2)
@@ -507,6 +512,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 })
                 .gap(s.s1)
                 .child(rule(t))
+                .child(chrome::navigation(desk, t))
                 .child(chrome::creation(desk, t, starter)),
         )
 }

@@ -49,7 +49,7 @@ impl Painter<'_, '_> {
                 // machine picker; only other machines get a heading.
                 let here = group.host.is_some_and(|h| self.model.hosts[h].here);
                 if !here {
-                    out.push(self.slot(self.host_heading(group), None, None, false));
+                    out.push(self.slot(self.host_heading(group).level(depth), None, None, false));
                 }
                 self.nodes(&group.children, depth + u32::from(!here), out);
                 if !group.folded && group.children.is_empty() {
@@ -115,6 +115,7 @@ impl Painter<'_, '_> {
                 text(words)
                     .font(t.ty.caption)
                     .color(t.roles.text.dim.paint())
+                    .help_when_truncated(words)
                     .truncate(),
             );
         Some(match listing {
@@ -136,22 +137,24 @@ impl Painter<'_, '_> {
         // A project is led by what it is: a folder, or its branch when it
         // holds only its own work.
         let lead = (level == Heading::Project).then(|| {
-            if group.children.is_empty() && !folded {
+            let glyph = if group.children.is_empty() && !folded {
                 super::super::branch_mark(t)
             } else {
                 rune::icon(&crate::ui::icons::FOLDER, t.icon.size.sm)
                     .color(t.roles.text.dim.paint())
                     .a11y_hidden()
-            }
+            };
+            crate::ui::tile::cell(t).center().child(glyph)
         });
         let count = (folded && group.leaves > 0).then(|| {
             text(group.leaves.to_string())
                 .font(t.ty.caption.figures())
-                .color(t.roles.text.faint.paint())
+                .color(t.roles.text.dim.paint())
                 .a11y_hidden()
         });
         level
             .shell(element_keys::group(&group.path), t)
+            .min_h(t.space.row_h)
             .pressable(t)
             .role("treeitem")
             // The list's arrows press what they reach: a heading they
@@ -162,7 +165,7 @@ impl Painter<'_, '_> {
             .help(level.fold_help(folded))
             .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
             .children(lead)
-            .child(level.title(group.label.clone(), t))
+            .child(level.tree_title(&group.label, t))
             .children(count)
             .child(attention_count(group.needs_you, &t.ty, t))
             .child(disclosure(folded, t))
@@ -186,6 +189,7 @@ impl Painter<'_, '_> {
                         // Out of the arrows' reach: one passing it would move the
                         // window to that machine.
                         hosts::glance_row(machine.clone(), &host.name, glance, *dial, t)
+                            .level(depth)
                             .focusable(false),
                         None,
                         None,

@@ -197,7 +197,7 @@ fn the_palette_keeps_one_column_grid() {
                 assert!(row[3] >= tall - 0.01, "{tag}: row {i} is {row:?}");
                 assert!(mark[2] > 0.0 && title[0] > mark[0], "{tag}: row {i}");
                 // A pane under its tab sits a column in; the rest share one.
-                if rt.state.palette_hits()[i].item.kind == "pane" {
+                if rt.state.palette_rows()[i].item.kind == "pane" {
                     continue;
                 }
                 assert!(
@@ -331,6 +331,14 @@ fn the_desktop_list_ends_through_half_a_row() {
         let rt = palette_window((1100.0, 720.0), false, true, state, false);
         let list = rt.presented("palette-scroll").expect("list").0;
         let bottom = list[1] + list[3];
+        if state == "empty" {
+            // All suggestions fit. The half-row cue belongs only to lists
+            // with more results below the viewport.
+            let index = rt.state.palette_rows().len() - 1;
+            let row = rt.presented(&format!("palette-row-{index}")).unwrap().0;
+            assert!(row[1] + row[3] <= bottom);
+            continue;
+        }
         let cut = (0..crate::palette::ROWS)
             .filter_map(|i| rt.presented(&format!("palette-row-{i}")))
             .map(|(r, ..)| r)

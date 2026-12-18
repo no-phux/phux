@@ -129,6 +129,8 @@ fn picking_the_palette_row_runs_the_action() {
     let mut rt = window(INIT);
     rt.update(|d, tx| {
         d.toggle_palette();
+        d.palette_query.replace_text("greet");
+        d.palette_edited();
         d.palette_run_target(Target::Feature("lua:greet".to_owned()), tx);
     });
     until(&mut rt, "the action's question", asking);

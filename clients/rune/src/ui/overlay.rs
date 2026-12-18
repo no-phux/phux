@@ -400,6 +400,8 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
         .child(find_input(desk, miss, field_w, t))
         .children((!status.is_empty()).then(|| {
             text(status)
+                .key("find-status")
+                .role("status")
                 .font(font)
                 .color(ink.paint())
                 .shrink()
@@ -507,6 +509,11 @@ fn find_input(desk: &Desk, miss: bool, basis: f32, t: &Tokens) -> El {
         .px(s.s2)
         .py(s.s1)
         .clip_fade(s.s2, 0.0, 0.0, 0.0);
+    let editor = if desk.connection.find_query.text.is_empty() {
+        editor
+    } else {
+        editor.described_by("find-status")
+    };
     let field = row()
         .key("find-field")
         .w(basis)

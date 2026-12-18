@@ -101,6 +101,68 @@ fn prepare(rt: &mut Runtime<Desk>, scene: Scene, light: bool) {
     scene.check(rt);
 }
 
+#[test]
+fn desktop_approval_help_reveals_only_the_clipped_details() {
+    let (_, mut rt) = fixture((1100, 720), false, 1.0);
+    let subject = format!("terminal:{}production", "verification-".repeat(10));
+    let requester = "release-worker-".repeat(10);
+    rt.update(|d, _| {
+        let mut request = approval();
+        request.subjects = vec![subject.clone(), "short".into()];
+        request.requester.client_name = Some(requester.clone());
+        d.inbox.approvals.push(request);
+        d.toggle_inbox();
+    });
+    settle_layout(&mut rt);
+    let elements = rt.elements();
+    for detail in [subject, format!("Asked by {requester}")] {
+        assert!(
+            elements.iter().any(|e| e.help.as_ref() == Some(&detail)),
+            "{detail}"
+        );
+    }
+    let short = elements
+        .iter()
+        .find(|e| e.text.as_deref() == Some("short"))
+        .unwrap();
+    assert!(short.help.is_none());
+}
+
+#[test]
+fn desktop_shortcuts_follow_the_picked_approval_or_question() {
+    let (_, mut rt) = fixture((1100, 720), false, 1.0);
+    let second = format!("{:032x}", 1);
+    rt.update(|d, _| {
+        question(d, &ANSWERS);
+        d.inbox.approvals.push(approval());
+        d.inbox.approvals.push(Approval {
+            id: second.clone(),
+            ..approval()
+        });
+        d.toggle_inbox();
+    });
+    let terminal = &rt.state.connection.shown.as_ref().unwrap().resource;
+    let chip = format!("chip-{terminal}-Wait");
+    for picked in 0..3 {
+        rt.update(|d, tx| d.pick_item(picked, tx));
+        settle_layout(&mut rt);
+        let tree = rt.accessibility_json();
+        for (index, id) in [APPROVAL_ID, second.as_str()].into_iter().enumerate() {
+            for action in ["Approve", "Deny"] {
+                let key = format!("decide-{action}-{id}");
+                let node = crate::ui::keyed(&tree, &key).unwrap();
+                assert_eq!(node["shortcut"].is_string(), picked == index, "{node}");
+            }
+        }
+        let suggestion = crate::ui::keyed(&tree, &chip).unwrap();
+        if picked == 2 {
+            assert_eq!(suggestion["shortcut"], format!("{}3", super::MOD));
+        } else {
+            assert!(suggestion["shortcut"].is_null());
+        }
+    }
+}
+
 // Rendering and waiting for the real ApplyInput request can cross a second.
 // Freeze only question time, leaving delivery and its deadlines untouched.
 struct QuestionClock(Option<Instant>);
@@ -123,6 +185,10 @@ fn pending_answer_keeps_the_gallery_question_age() {
     let start = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
     let _clock = QuestionClock::freeze(start);
     prepare(&mut rt, Scene::Sending, false);
+    assert!(
+        rt.elements().iter().any(|e| e.role == "group" && e.busy),
+        "the desktop question group stays busy until the receipt arrives"
+    );
     let items = rt.state.inbox_items();
     assert_eq!(items[0].clock().as_deref(), Some("0s"));
     assert!(

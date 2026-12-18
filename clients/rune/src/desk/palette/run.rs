@@ -2,7 +2,7 @@
 
 use rune::{Key, KeyEvent, Tx};
 
-use super::PathSearch;
+use super::{PathSearch, Selection};
 use crate::desk::input::list_nav;
 use crate::desk::{Desk, NoticeKind};
 use crate::palette::{Mode, Target};
@@ -28,14 +28,21 @@ impl Desk {
     /// Arrow keys and Escape inside the palette's field.
     pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Only the rendered rows can be highlighted.
-        let count = self.palette_mode.rendered_rows(self.palette_hits().len());
+        let rows = self.palette_rows();
+        let count = self.palette_mode.rendered_rows(rows.len());
         let typed = !self.palette_query.text.is_empty();
-        let moved = list_nav(count, self.palette_picked, event, typed);
+        let current = self.selected_row(&rows).unwrap_or(self.palette_picked);
+        let moved = list_nav(count, current, event, typed);
         match (&event.key, moved) {
             // The first press on a phone's touch list shows the row Return
             // runs before it moves anything.
-            (_, Some(_)) if !self.palette_pick_shown() => self.palette_keyed = true,
-            (_, Some(next)) => self.palette_picked = next,
+            (_, Some(_)) if !self.palette_pick_shown() => self.palette_selection = Selection::Keyed,
+            (_, Some(next)) => {
+                self.palette_picked = next;
+                if self.palette_home() {
+                    self.palette_selection = Selection::Suggestion(rows[next].item.target.clone());
+                }
+            }
             (Key::Escape, None) => {
                 self.close_palette();
                 tx.blur();
@@ -53,7 +60,7 @@ impl Desk {
     /// the row Return runs.
     pub fn palette_pick_shown(&self) -> bool {
         self.phone.is_none()
-            || self.palette_keyed
+            || matches!(self.palette_selection, Selection::Keyed)
             || self.palette_mode == Mode::Themes
             || !self.palette_query.text.trim().is_empty()
     }
@@ -65,9 +72,18 @@ impl Desk {
             .then_some(self.palette_picked.min(last))
     }
 
+    pub(crate) fn selected_row(&self, rows: &[crate::palette::Hit]) -> Option<usize> {
+        if self.palette_home()
+            && let Selection::Suggestion(target) = &self.palette_selection
+        {
+            return rows.iter().position(|hit| hit.item.target == *target);
+        }
+        self.palette_pick(rows.len())
+    }
+
     pub(in crate::desk) fn palette_target(&self, index: Option<usize>) -> Option<Target> {
-        let hits = self.palette_hits();
-        let at = index.or_else(|| self.palette_pick(hits.len()))?;
+        let hits = self.palette_rows();
+        let at = index.or_else(|| self.selected_row(&hits))?;
         hits.into_iter().nth(at).map(|hit| hit.item.target)
     }
 
@@ -76,7 +92,7 @@ impl Desk {
     /// first one instead, and a second Return runs it.
     pub fn palette_run(&mut self, index: Option<usize>, tx: &mut Tx) {
         if index.is_none() && !self.palette_pick_shown() {
-            self.palette_keyed = true;
+            self.palette_selection = Selection::Keyed;
             return;
         }
         // A pending path query's rows are the last query's.
@@ -90,12 +106,12 @@ impl Desk {
 
     /// Pointer events name the row drawn, never the row at a now-stale index.
     pub fn palette_run_target(&mut self, target: Target, tx: &mut Tx) {
-        if self.palette_open
-            && self
-                .palette_hits()
-                .iter()
-                .any(|hit| hit.item.target == target)
-        {
+        if !self.palette_open {
+            return;
+        }
+        let rows = self.palette_rows();
+        let visible = self.palette_mode.rendered_rows(rows.len());
+        if rows[..visible].iter().any(|hit| hit.item.target == target) {
             self.commit_palette(target, tx);
         }
     }
@@ -140,6 +156,7 @@ impl Desk {
             Target::RunInTab(line) => self.run_in_new_tab(&line, None),
             Target::KeepAwake(mode) => self.set_keep_awake(mode),
             Target::SidebarView(name) => self.pick_sidebar_view(&name),
+            Target::PinSession(owner, key, pinned) => self.set_session_pin(owner, key, pinned),
             Target::SizeLock(locked) => self.set_size_lock(locked),
             Target::StopForward(local) => self.stop_forward(Some(local)),
             Target::StopForwards => self.stop_forward(None),

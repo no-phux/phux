@@ -417,6 +417,9 @@ impl Desk {
     }
 
     pub fn focus_changed(&mut self, focused: bool) {
+        if focused && !self.focused && self.phone.is_none() {
+            self.refresh_pins();
+        }
         self.place_focus_changed(focused);
         self.focused = focused;
         // Let go before another app takes the keyboard, not at the next poll.

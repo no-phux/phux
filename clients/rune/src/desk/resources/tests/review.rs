@@ -141,6 +141,11 @@ fn foreign_fixture() -> (Arc<Client>, Runtime<Desk>) {
 }
 
 fn open_foreign(client: &Client, rt: &mut Runtime<Desk>) -> u32 {
+    rt.update(|d, _| {
+        d.toggle_palette();
+        d.palette_query.replace_text("foreign");
+        d.palette_edited();
+    });
     let row = rt.state.palette_hits().iter().position(|hit| matches!(&hit.item.target,
         crate::palette::Target::Terminal { id: target, session } if *target == id(2) && session == "foreign")).expect("foreign document is discoverable in A’s palette");
     rt.update(|d, tx| d.palette_run(Some(row), tx));

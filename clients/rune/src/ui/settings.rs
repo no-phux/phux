@@ -42,7 +42,14 @@ fn search(desk: &Desk, t: &Tokens) -> El {
         .single_line()
         .grow(1.0)
         .color(t.roles.text.text.paint())
-        .placeholder("Search", t.roles.text.dim.paint())
+        .placeholder(
+            if t.touch() {
+                "Search"
+            } else {
+                "Search all settings"
+            },
+            t.roles.text.dim.paint(),
+        )
         .on_edit(|d: &mut Desk| &mut d.settings_ui.query)
         .on_input_key(Desk::settings_field_key)
         .on_input_change(|d: &mut Desk, tx| d.settings_search_edited(tx));
@@ -72,7 +79,7 @@ fn search(desk: &Desk, t: &Tokens) -> El {
         }))
 }
 
-fn category_icon(category: Category, t: &Tokens) -> El {
+fn category_icon(category: Category, selected: bool, t: &Tokens) -> El {
     let glyph = match category {
         Category::Appearance => &icons::SIDEBAR,
         Category::Terminal => &icons::PROMPT,
@@ -83,14 +90,19 @@ fn category_icon(category: Category, t: &Tokens) -> El {
         Category::Labs => &icons::BOLT,
         Category::About => &icons::MORE,
     };
-    rune::icon(glyph, t.icon.grid)
-        .color(t.roles.text.dim.paint())
-        .a11y_hidden()
+    let ink = if selected {
+        t.roles.accent.accent_text.paint()
+    } else {
+        t.roles.text.dim.paint()
+    };
+    rune::icon(glyph, t.icon.grid).color(ink).a11y_hidden()
 }
 
 fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
     let s = &t.space;
-    let selected = desk.settings_ui.category.unwrap_or(Category::Appearance) == category;
+    let selected = !phone
+        && desk.settings_ui.query.text.trim().is_empty()
+        && desk.settings_ui.category.unwrap_or(Category::Appearance) == category;
     // The rail's selection slides between categories, as the tabs' does,
     // under the row's icon and name.
     let pill = (!phone)
@@ -108,14 +120,19 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
         .label(category.name())
         .on_press(move |d: &mut Desk| d.settings_category(category))
         .children(pill)
-        .child(category_icon(category, t))
+        .child(category_icon(category, selected, t))
         .child(category_copy(category, desk, t, phone));
     if phone {
         return item
             .a11y_value(entries::category_value(category, desk))
             .child(super::rows::disclosure(true, t.icon.size.sm, t));
     }
-    item.focus_selected(selected)
+    let item = super::rows::inset_ring(item.focus_selected(selected), t);
+    if selected {
+        item.description("Current category")
+    } else {
+        item
+    }
 }
 
 fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
@@ -184,39 +201,114 @@ fn large_phone_text(t: &Tokens) -> bool {
     t.touch() && t.large_text()
 }
 
+/// Search already groups results by category. Keep it compact and retain
+/// the continuous list on phones, including at accessibility text sizes.
+fn setting_rows(entries: &[entries::Entry], desk: &Desk, t: &Tokens, searching: bool) -> El {
+    let rows = |items: &[entries::Entry]| {
+        controls::rows(items.iter().map(|entry| entry.view(desk, t)).collect(), t)
+    };
+    if t.touch() || searching {
+        return rows(entries);
+    }
+    let sections = entries.chunk_by(|a, b| a.group() == b.group());
+    col()
+        .w_full()
+        .gap(t.space.section)
+        .children(sections.map(|items| {
+            let Some(title) = items[0].group() else {
+                return rows(items);
+            };
+            col()
+                .w_full()
+                .gap(t.space.s1)
+                .child(heading(Level::Group, title, false, t).wrap().px(t.space.s4))
+                .child(rows(items))
+        }))
+}
+
+fn result_summary(groups: &[(Category, Vec<entries::Entry>)], t: &Tokens) -> El {
+    let count: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
+    let summary = match (count, groups.len()) {
+        (1, _) => "1 result".to_owned(),
+        (_, 1) => format!("{count} results"),
+        (_, n) => format!("{count} results in {n} categories"),
+    };
+    text(summary)
+        .key("settings-result-count")
+        .role("status")
+        .font(t.ty.caption)
+        .color(t.roles.text.dim.paint())
+        .px(t.space.s4)
+        .wrap()
+}
+
 fn detail(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
     let searching = !desk.settings_ui.query.text.trim().is_empty();
     if !searching && desk.phone.is_some() && desk.settings_ui.category.is_none() {
         return categories(desk, t);
     }
     let groups = entries::matching(desk);
-    let mut body = col().w_full().gap(if t.touch() { s.s4 } else { s.section });
     if groups.is_empty() {
         return no_results(t);
     }
+    let body = category_list(desk, t, searching, &groups);
+    if searching && !t.touch() {
+        return col()
+            .w_full()
+            .gap(t.space.s2)
+            .child(result_summary(&groups, t))
+            .child(body);
+    }
+    body
+}
+
+fn category_list(
+    desk: &Desk,
+    t: &Tokens,
+    searching: bool,
+    groups: &[(Category, Vec<entries::Entry>)],
+) -> El {
+    let s = &t.space;
+    let mut body = col().w_full().gap(if t.touch() { s.s4 } else { s.section });
     // At accessibility sizes the keyboard and editor can leave only one
     // line for results. Put the first setting there when it's the only group.
     let show_group = !searching || !large_phone_text(t) || groups.len() > 1;
     for (category, entries) in groups {
-        let rows = entries
-            .into_iter()
-            .map(|entry| entry.view(desk, t))
-            .collect();
-        let in_header = !searching && t.touch() && desk.settings_ui.category == Some(category);
-        let title = heading(Level::Section, category.name(), t.touch(), t);
-        body = body.child(
-            col()
-                .w_full()
-                .gap(s.s1)
-                .children((show_group && !in_header).then(|| title.wrap().px(s.s4)))
-                .child(controls::rows(rows, t)),
-        );
-        if category == Category::Appearance && !searching {
+        let section = category_heading(*category, desk, t, searching, show_group);
+        body = body.child(section.child(setting_rows(entries, desk, t, searching)));
+        if *category == Category::Appearance && !searching {
             body = body.child(controls::preview(desk, t));
         }
     }
     body
+}
+
+fn category_heading(
+    category: Category,
+    desk: &Desk,
+    t: &Tokens,
+    searching: bool,
+    show_group: bool,
+) -> El {
+    let s = &t.space;
+    let in_header = !searching && t.touch() && desk.settings_ui.category == Some(category);
+    let level = if t.touch() {
+        Level::Section
+    } else {
+        Level::Card
+    };
+    col()
+        .w_full()
+        .gap(if t.touch() { s.s1 } else { s.s2 })
+        .children((show_group && !in_header).then(|| heading(level, category.name(), t.touch(), t).wrap().px(s.s4)))
+        .children((!t.touch() && category == Category::Keyboard && !searching).then(|| {
+            text("Select a shortcut and press the new keys. Escape cancels. Backspace removes the shortcut.")
+                .key("settings-keyboard-help")
+                .font(t.ty.caption)
+                .color(t.roles.text.dim.paint())
+                .wrap()
+                .px(s.s4)
+        }))
 }
 
 /// A search that found nothing, and what to try instead.
@@ -395,7 +487,13 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s1)
         .role("navigation")
         .label("Settings categories")
-        .children(Category::shown().map(|c| category_row(c, desk, t, false)));
+        .children(Category::shown().map(|c| {
+            let item = category_row(c, desk, t, false);
+            match c {
+                Category::RemoteHosts | Category::Labs => item.mt(s.s2),
+                _ => item,
+            }
+        }));
     let detail = col()
         .grow(1.0)
         .min_w(0.0)

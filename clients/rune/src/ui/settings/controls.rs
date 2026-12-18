@@ -210,7 +210,7 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
             .shrink()
             .wrap()
     } else {
-        title.grow(1.0)
+        title.grow(1.0).min_w(0.0).wrap()
     };
     let value = el().min_w(t.icon.button.lg).center().child(
         text(spec.shown.clone())
@@ -265,7 +265,7 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
     if phone {
         row.flex_wrap().justify_between()
     } else {
-        row
+        crate::ui::rows::inset_ring(row.radius(t.radius.sm), t)
     }
 }
 

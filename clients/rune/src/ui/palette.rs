@@ -14,18 +14,20 @@ use rune::{El, col, el, row, text};
 use super::overlay::{EXTENTS, Glass};
 use super::state_marks::attention_count;
 use super::tokens::{Paint, Tier, Tokens, Type};
-use super::{Rule, element_keys, empty_state, footer_hints, icons};
+use super::{Rule, element_keys, empty_state, icons};
 use crate::desk::Desk;
 use crate::palette::{Hit, Mode};
 use crate::ui::Cover;
 
+mod footer;
 mod header;
+use footer::{footer, return_verb};
 mod marks;
 pub(in crate::ui) use marks::action_mark;
 mod menu;
 mod page;
 mod rows;
-use header::{desktop_header, verb_and_glyph};
+use header::desktop_header;
 pub(super) use menu::context_menu;
 #[cfg(test)]
 use rows::details_keys;
@@ -42,6 +44,8 @@ pub(super) struct Grid {
     pub inset: f32,
     /// A row's own padding before its mark.
     pub pad: f32,
+    /// Space after the last accessory, shared with the search and footer.
+    pub end_pad: f32,
     /// The marks' column.
     pub slot: f32,
     /// Between a mark and its title.
@@ -64,6 +68,7 @@ impl Grid {
                 // cells do: the row pads its mark in.
                 inset: super::tokens::phone::page_margin(),
                 pad: m.pl,
+                end_pad: m.pr,
                 // The Sessions page's leading column: its step up to the
                 // grid's text cap, then as wide as the grown mark and a step.
                 slot: ((s.s5 + s.s1) * t.type_scale.min(crate::desk::accessibility::GRID_CAP))
@@ -77,6 +82,7 @@ impl Grid {
             Self {
                 inset: s.s2,
                 pad: m.pl,
+                end_pad: m.pr,
                 slot: s.s6,
                 gap: m.gap,
                 row_h: m.min_h,
@@ -155,7 +161,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .key(element_keys::palette_section(at))
         .w_full()
         .pl(g.pad)
-        .pr(g.pad)
+        .pr(g.end_pad)
         .pt(heading_top(at, g, t))
         .pb(s.s1)
         .gap(s.s2)
@@ -289,7 +295,7 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
         Some(note) => results.child(
             el().w_full()
                 .pl(g.text() - g.list_edge())
-                .pr(g.pad)
+                .pr(g.end_pad)
                 .py(t.space.s1)
                 .child(
                     text(note)
@@ -314,7 +320,7 @@ fn rows<'a>(
         desk,
         t,
         grid: *g,
-        picked: desk.palette_pick(hits.len()),
+        picked: desk.selected_row(hits),
         ground: if g.phone {
             card_fill(t)
         } else {
@@ -406,7 +412,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let phone = desk.phone.is_some();
     let mode = desk.palette_mode;
     let g = Grid::new(t, phone);
-    let hits = desk.palette_hits();
+    let hits = desk.palette_rows();
     // Counted before the list is cut to its rows. What a search that
     // found nothing offers to create are no results.
     let offers = |hit: &Hit| {
@@ -419,7 +425,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     };
     let hits = &hits[..mode.rendered_rows(hits.len())];
     let headings = desk.palette_headings(hits);
-    let bare = mode == Mode::Themes || !headings.is_empty();
+    let bare = matches!(mode, Mode::Themes | Mode::SidebarViews) || !headings.is_empty();
     let (width, rows_h) = if mode == Mode::Paths {
         (EXTENTS.paths_w, EXTENTS.paths_rows_h)
     } else {
@@ -437,7 +443,8 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
         .modal(true, |d: &mut Desk| d.close_palette());
     let scrim = super::motion::at_once(scrim);
-    let (verb, _) = verb_and_glyph(mode);
+    let verb = rows.picked.map(|i| return_verb(&hits[i].item.target, mode));
+    let multiple = hits.len() > 1;
     let panel = col()
         .key("palette")
         // A narrow window takes what it has.
@@ -450,18 +457,11 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         // Its height eases to what the results take (the query's commits
         // animate on a desktop, `header::field`), the footer with it.
         .token_motion(t.motion.select.enter)
-        .child(super::motion::typed(desktop_header(&rows, found)))
+        .child(super::motion::typed(desktop_header(&rows, found, verb, multiple)))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
-        // The hints follow the query: Enter's verb goes with the last row.
-        .child(super::motion::typed(
-            el().key("palette-footer")
-                .w_full()
-                .px(g.lead())
-                .py(s.s2)
-                .child(footer_hints(&hints(!hits.is_empty(), verb), t)),
-        ));
+        .child(super::motion::typed(footer(&g, t, verb, multiple)));
     let panel = Surface::new(Tier::Overlay)
         .ground(Ground::Glass(Glass::Overlay, r.layer.overlay))
         .edge(Edging::Sheen)
@@ -494,14 +494,6 @@ fn glance_wash(t: &Tokens) -> El {
         .fill(t.alpha(scrim, scrim.a / 3.0))
         .inert()
         .transition(super::motion::fade(t))
-}
-
-/// The keys the foot teaches: with nothing to move to or open, only
-/// Escape does anything.
-fn hints(rows: bool, verb: &'static str) -> Vec<(&'static str, &'static str)> {
-    let moves = [("↑↓", "move"), ("↩", verb)];
-    let moves = if rows { &moves[..] } else { &[] };
-    moves.iter().copied().chain([("esc", "close")]).collect()
 }
 
 /// The room above the desktop panel: its usual drop, or a share of a short
@@ -539,6 +531,7 @@ const fn try_hint(mode: Mode) -> &'static str {
         Mode::Sessions => "Type a new session name or search for a conversation.",
         Mode::Themes => "Try a theme name.",
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
+        Mode::SidebarViews => "Try a view name, like Projects or Sessions.",
         Mode::Paths => "Try another file or folder name.",
         Mode::Screens => "Try a display or window name.",
         Mode::SplitHosts => "Try a host name, Right or Down.",

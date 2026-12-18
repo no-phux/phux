@@ -5,8 +5,10 @@
 
 use rune::{El, TextStyle, el, row, text};
 
+use super::super::motion;
 use super::super::state_marks::{Counts, attention_count, attention_dot};
-use super::super::{motion, under_pointer};
+// Expanded groups keep their disclosure in sight, like sessions.
+pub(super) use super::outline::chevron as disclosure;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// Where a heading sits in the sidebar's outline.
@@ -19,8 +21,7 @@ pub(crate) enum Level {
     Project,
     /// A state or kind: a quiet caption over its rows.
     Group,
-    /// A session: a quiet caption over its rows, its left edge on their
-    /// tiles' and room above it, as a launcher labels a group.
+    /// A session: a label above its rows or a caption on a merged row.
     Session,
 }
 
@@ -44,8 +45,7 @@ impl Level {
     /// The title's type.
     pub(super) fn font(self, t: &Tokens) -> TextStyle {
         match self {
-            Self::Host => t.ty.label,
-            Self::Project => t.ty.label.semibold(),
+            Self::Host | Self::Project => t.ty.label.semibold(),
             Self::Group | Self::Session => t.ty.caption.semibold(),
         }
     }
@@ -96,22 +96,19 @@ impl Level {
             .grow(1.0)
     }
 
+    /// The parent tree item already speaks the full title.
+    pub(super) fn tree_title(self, words: &str, t: &Tokens) -> El {
+        self.title(words, t)
+            .min_w(0.0)
+            .help_when_truncated(words)
+            .a11y_hidden()
+    }
+
     /// What the fold's press does, for its tooltip.
     pub(super) fn fold_help(self, folded: bool) -> String {
         let verb = if folded { "Show" } else { "Hide" };
         format!("{verb} {}", self.holds())
     }
-}
-
-/// The fold's chevron: shown while folded, else under the pointer.
-pub(super) fn disclosure(folded: bool, t: &Tokens) -> El {
-    folded_or_hovered(super::outline::chevron(folded, t), folded)
-}
-
-/// `e` always while folded, so the way back is in sight and in reach;
-/// while open, under the pointer.
-pub(super) fn folded_or_hovered(e: El, folded: bool) -> El {
-    if folded { e } else { under_pointer(e) }
 }
 
 /// A folded session's attention cue: the needs-you shape and count when

@@ -41,6 +41,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
         );
         frames(&mut rt, 0.4);
         let wait = drive::rect(&rt, "placeholder-title");
+        assert_eq!(rt.find("workspace-loader").is_some(), !phone);
         let stage_key = if phone { "phone-stage" } else { "terminal" };
         let terminal = drive::rect(&rt, stage_key);
         assert!(rt.find("link-connecting").is_none());
@@ -67,6 +68,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
         });
         frames(&mut rt, 0.5);
         assert!(rt.presented("placeholder-title").is_none());
+        assert!(rt.presented("workspace-loader").is_none());
         assert_eq!(drive::rect(&rt, stage_key), terminal);
         assert!(
             rt.find(&crate::ui::element_keys::pane_card(&replica.terminal))

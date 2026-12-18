@@ -74,13 +74,13 @@ pub(super) fn host_header(
         .pressable(t)
         // In the arrows' list, which press what they reach: pointer only.
         .focusable(false)
-        .role("button")
+        .role("treeitem")
         .expanded(open)
         .label(named)
         .on_press(press)
         .help(Level::Host.fold_help(!open))
         .child(el().w(s.s5 + s.s1).center().child(ringed(dot, label, health, t)))
-        .child(Level::Host.title(label, t))
+        .child(Level::Host.tree_title(label, t))
         .children(count.map(|count| text(count).font(t.ty.caption.figures()).color(dim)))
         .child(attention_count(needs_you, &t.ty, t))
         .child(disclosure(!open, t))
@@ -133,6 +133,7 @@ pub(super) fn glance_row(
         Rhythm::List,
     )
     .leading(mark)
+    .role("treeitem")
     .trailing(
         text(terminals.clone())
             .font(t.ty.caption)

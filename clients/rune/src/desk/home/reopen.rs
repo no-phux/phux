@@ -80,6 +80,91 @@ fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<
 }
 
 #[test]
+fn pins_survive_relaunch_and_only_follow_the_original_authority_and_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("prefs.json");
+    let (_, mut first) = open(&path, 1, 1, 2, false);
+    let (_, mut background) = open(&path, 1, 1, 2, false);
+    background.focus_changed(false);
+    let owner = first.pin_authority().unwrap();
+    let key = SessionKey::new([1; 16]).unwrap();
+    first.set_session_pin(owner, key, true);
+    background.focus_changed(true);
+    assert_eq!(background.pinned_sessions(), [(owner, key, "work")]);
+    let (_, mut reopened) = open(&path, 1, 1, 9, false);
+    assert_eq!(reopened.pinned_sessions(), [(owner, key, "work")]);
+    reopened.connection.topology.as_mut().unwrap().sessions[0].name = "renamed".into();
+    assert_eq!(reopened.pinned_sessions(), [(owner, key, "renamed")]);
+    for (authority, session, phone) in [(2, 1, false), (1, 2, false), (1, 1, true)] {
+        let (_, mut other) = open(&path, authority, session, 9, phone);
+        assert!(other.pinned_sessions().is_empty());
+        other.set_session_pin(owner, key, false);
+    }
+    let (_, mut same) = open(&path, 1, 1, 9, false);
+    assert_eq!(same.pinned_sessions().len(), 1);
+    same.set_session_pin(owner, key, false);
+    assert!(open(&path, 1, 1, 9, false).1.pinned_sessions().is_empty());
+}
+
+#[test]
+fn pinned_session_visual_review_frames() {
+    let directory = tempfile::tempdir().unwrap();
+    let (client, mut desk) = open(&directory.path().join("prefs.json"), 1, 1, 2, false);
+    desk.launch.session = Some("work".into());
+    assert!(desk.settle_home(&client));
+    desk.show(&ResourceId::local(2), "work");
+    let size = (1000.0, 660.0);
+    let mut rt = crate::test_support::app(desk, size, 1.0);
+    crate::test_support::drive::settle(&mut rt);
+    let key = SessionKey::new([1; 16]).unwrap();
+    let shortcut = format!("sidebar-pin-{key}");
+    rt.update(|d, tx| {
+        d.toggle_palette();
+        d.palette_query.replace_text("pin session");
+        d.palette_edited();
+        assert_eq!(
+            d.palette_rows()[0].item.target,
+            d.pin_command().unwrap().target
+        );
+        d.palette_run(None, tx);
+    });
+    crate::test_support::drive::settle(&mut rt);
+    for id in ["sidebar-pinned-sessions", &shortcut] {
+        assert!(crate::ui::element(&rt, id).focusable);
+    }
+    let gpu = crate::test_support::gpu();
+    crate::test_support::server::paint(gpu, &mut rt, size, 1.0, "gallery", "pinned");
+    for visible in [false, true] {
+        let (x, y) = rt.find("sidebar-pinned-sessions").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        crate::test_support::drive::settle(&mut rt);
+        assert_eq!(rt.find(&shortcut).is_some(), visible);
+        assert_eq!(rt.state.pinned_sessions().len(), 1);
+    }
+    let (x, y) = rt.find(&shortcut).unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    crate::test_support::drive::settle(&mut rt);
+    assert_eq!(client.selected_session(), Some(1));
+    let (x, y) = rt.find(&shortcut).unwrap();
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    crate::test_support::drive::settle(&mut rt);
+    let unpin = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.role == "menuitem" && e.label.as_deref() == Some("Unpin Session"))
+        .unwrap();
+    let (x, y) = rt.find(&unpin.key.unwrap()).unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    crate::test_support::drive::settle(&mut rt);
+    assert!(rt.find(&shortcut).is_none());
+    assert_eq!(client.selected_session(), Some(1));
+}
+
+#[test]
 fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
     for native in [true, false] {
         let directory = tempfile::tempdir().unwrap();

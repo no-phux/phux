@@ -13,6 +13,19 @@ use serde::Serialize;
 pub(super) struct Saved(Prefs);
 
 impl Saved {
+    /// Merge a change to one entry without replacing another window's edits.
+    pub(super) fn update<T: Serialize + serde::de::DeserializeOwned + Default>(
+        &mut self,
+        key: &str,
+        edit: impl FnOnce(&mut T),
+    ) -> Result<T, PrefsError> {
+        self.reread();
+        let mut value = self.0.get(key).unwrap_or_default();
+        edit(&mut value);
+        self.0.set(key, &value)?;
+        Ok(value)
+    }
+
     /// Set `key` over what the file holds now, and save.
     pub(super) fn set<T: Serialize + ?Sized>(
         &mut self,
@@ -30,7 +43,7 @@ impl Saved {
     }
 
     /// What another window saved since this one last read the file.
-    fn reread(&mut self) {
+    pub(super) fn reread(&mut self) {
         if let Some(path) = self.0.path().map(std::path::Path::to_path_buf) {
             self.0 = Prefs::at(path);
         }

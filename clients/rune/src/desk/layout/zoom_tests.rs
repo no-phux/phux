@@ -169,7 +169,11 @@ fn by_palette_target(rt: &mut Runtime<Desk>, target: &Target) {
         .into_iter()
         .find(|hit| hit.item.target == *target)
         .unwrap_or_else(|| panic!("palette hit for {target:?}"));
-    rt.update(|d, tx| d.palette_run_target(found.item.target, tx));
+    rt.update(|d, tx| {
+        d.palette_query.replace_text(&found.item.title);
+        d.palette_edited();
+        d.palette_run_target(found.item.target, tx);
+    });
     assert!(!rt.state.palette_open, "palette closed");
 }
 

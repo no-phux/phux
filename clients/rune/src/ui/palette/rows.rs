@@ -88,7 +88,7 @@ impl Rows<'_> {
         } else {
             row
         };
-        let row = if g.phone {
+        if g.phone {
             let trailing = match (agents, self.check_slot(item, index)) {
                 (Some(agents), check) => Some(
                     rune::row()
@@ -99,11 +99,13 @@ impl Rows<'_> {
                 ),
                 (None, check) => check,
             };
-            row.line(self.subtitle(detail, status)).trailing(trailing)
+            row.line(self.subtitle(detail, status))
+                .trailing(trailing)
+                .build(self.t)
         } else {
             row.trailing(self.trailing(item, index, detail, status, agents))
-        };
-        row.build(self.t)
+                .with_radius(g.row_radius(self.t), self.t)
+        }
     }
 
     /// A phone row's second line: its detail, then its state in its tone,
@@ -253,6 +255,7 @@ impl Rows<'_> {
     fn detail(&self, item: &Item, detail: &str, ink: rune::Color) -> El {
         if details_keys(item, &self.desk.features.keys) {
             return shortcut_text(detail.to_owned(), self.t)
+                .group_color(self.t.roles.text.text.paint())
                 .truncate()
                 .shrink()
                 .min_w(0.0);

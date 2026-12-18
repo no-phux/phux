@@ -8,27 +8,36 @@ use rune_kit::{MenuEntry as KitEntry, MenuItem, context_menu as kit_menu};
 use super::super::kit_overlay;
 use super::super::tokens::Tokens;
 use super::super::tokens::layout::OVERLAY;
-use crate::desk::{Desk, MenuEntry, MenuRow};
+use crate::desk::{Desk, MenuEntry, MenuFor, MenuRow};
 
 /// The right-click menu (kit `context_menu`): it opens at the press, flips
 /// to stay inside the window, takes the keyboard (arrows, Home and End,
 /// Return, Escape) and gives focus back on close. A submenu opens on hover
 /// or Right. The menu mounts in the kit layer; what this returns marks its
 /// place.
-pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
-    let t = p;
-    let mut menu = kit_menu("context", el(), Some(at)).on_close(|d: &mut Desk| d.close_menu());
+pub(crate) fn context_menu(desk: &Desk, at: PointerPress, t: &Tokens) -> El {
+    let label = match desk.pointer.menu_for {
+        MenuFor::Pane => "Pane actions",
+        MenuFor::Tab(_) => "Tab actions",
+        MenuFor::Session(_) => "Session actions",
+    };
+    let mut menu = kit_menu("context", el(), Some(at))
+        .label(label)
+        .on_close(|d: &mut Desk| d.close_menu());
+    let entries = desk.context_entries();
+    // The kit reserves the chevron column on every sibling, including
+    // ordinary rows whose shortcut ends just before that column.
+    let submenu = entries.iter().any(|e| matches!(e, MenuEntry::Submenu(..)));
     let mut widest: f32 = 0.0;
-    for entry in desk.context_entries() {
+    for entry in entries {
         match entry {
             MenuEntry::Separator => menu = menu.separator(),
             MenuEntry::Row(row) => {
-                widest = widest.max(context_row_width(&row.title, &row.hint, t));
+                widest = widest.max(context_row_width(&row.title, &row.hint, submenu, t));
                 menu = menu.item(context_item(row));
             }
             MenuEntry::Submenu(title, rows) => {
-                // The row's chevron takes a chord's room.
-                widest = widest.max(context_row_width(&title, "▸", t));
+                widest = widest.max(context_row_width(&title, "", submenu, t));
                 let entries = (rows.into_iter())
                     .map(|row| KitEntry::item(context_item(row)))
                     .collect();
@@ -54,15 +63,23 @@ pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
 /// The width a kit menu row needs to show `title` and `hint` whole: the
 /// list's inset, the row's padding, the label, a clear gap and the chord,
 /// each in the face the kit sets them in.
-fn context_row_width(title: &str, hint: &str, t: &Tokens) -> f32 {
+fn context_row_width(title: &str, hint: &str, submenu: bool, t: &Tokens) -> f32 {
     let ty = &t.kit.ty;
     let (label, _) = rune::text::measure(title, &[], ty.ui_compact, None);
-    let chord = if hint.is_empty() {
-        0.0
-    } else {
-        rune::text::measure(hint, &[], ty.small_medium, None).0 + t.space.s6
-    };
-    (label + chord + OVERLAY.menu_row_chrome).ceil()
+    let mut width = label + OVERLAY.menu_row_chrome;
+    if !hint.is_empty() || submenu {
+        width += t.space.s6;
+    }
+    if !hint.is_empty() {
+        width += rune::text::measure(hint, &[], ty.small_medium, None).0;
+        if submenu {
+            width += t.space.s2;
+        }
+    }
+    if submenu {
+        width += t.kit.text_size(t.space.s4);
+    }
+    width.ceil()
 }
 
 fn context_item(row: MenuRow) -> MenuItem {

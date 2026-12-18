@@ -50,6 +50,7 @@ pub enum TabPick {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionPick {
     NewTab,
+    Pin(phux_protocol::ids::AuthorityId, bool),
     Rename,
     MoveUp,
     MoveDown,
@@ -356,15 +357,27 @@ impl Desk {
         let up = row("Move Up", SessionPick::MoveUp).disabled(at == 0);
         let down = row("Move Down", SessionPick::MoveDown).disabled(at + 1 >= keys.len());
         let close = row(title(Shortcut::CloseSession), SessionPick::Close).danger();
-        vec![
+        let mut entries = vec![
             MenuEntry::Row(new_tab),
             MenuEntry::Row(rename),
             MenuEntry::Separator,
+        ];
+        if let Some(owner) = self.pin_authority() {
+            let pinned = self.session_pinned(owner, key);
+            let label = if pinned {
+                "Unpin Session"
+            } else {
+                "Pin Session"
+            };
+            entries.push(MenuEntry::Row(row(label, SessionPick::Pin(owner, !pinned))));
+        }
+        entries.extend([
             MenuEntry::Row(up),
             MenuEntry::Row(down),
             MenuEntry::Separator,
             MenuEntry::Row(close),
-        ]
+        ]);
+        entries
     }
 
     /// A row of the open menu.
@@ -410,6 +423,7 @@ impl Desk {
     fn session_pick(&mut self, pick: SessionPick, key: SessionKey) {
         match pick {
             SessionPick::NewTab => self.new_terminal_in_session(key),
+            SessionPick::Pin(owner, pinned) => self.set_session_pin(owner, key, pinned),
             SessionPick::Rename => self.rename_session_key(key),
             SessionPick::MoveUp => self.step_session_order(key, -1),
             SessionPick::MoveDown => self.step_session_order(key, 1),

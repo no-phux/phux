@@ -76,7 +76,7 @@ impl Desk {
         Some(rune::prefs::Prefs::at(path))
     }
 
-    fn place_authority(&self, client: &Client) -> Option<AuthorityId> {
+    pub(super) fn place_authority(&self, client: &Client) -> Option<AuthorityId> {
         client.with_control(|c| {
             let current = c.status() == Status::Attached
                 && c.connection_epoch() == self.connection.view_epoch

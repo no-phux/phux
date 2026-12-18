@@ -1,10 +1,11 @@
 //! Search, inbox and creation controls around the session navigator.
 
 use phux_design::Tone;
-use rune::{El, Icon, el};
+use rune::{El, Icon, el, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant};
 
-use super::super::{Paint, Tokens, icons, tip};
+use super::super::tokens::Voice;
+use super::super::{Paint, Tokens, icons, pressable, tip};
 use crate::desk::Desk;
 use crate::keys::Shortcut;
 
@@ -15,6 +16,71 @@ pub(super) fn rule(t: &Tokens) -> El {
         .pin(Some(s.s3), Some(0.0), Some(s.s3), None)
         .inert()
         .a11y_hidden()
+}
+
+/// Keep navigation outside the tree's focus-follows group. The view title
+/// gives way first, leaving the switcher and the picker mark in reach.
+pub(super) fn navigation(desk: &Desk, t: &Tokens) -> El {
+    let s = &t.space;
+    let title = desk.views.title();
+    let button = |key: &'static str| {
+        pressable(key, t)
+            .role("button")
+            .focusable(true)
+            .min_w(s.pointer_min)
+            .min_h(if desk.sidebar_compact() {
+                s.pointer_min
+            } else {
+                s.row_h
+            })
+            .radius(t.radius.sm)
+            .px(s.s2)
+            .gap(s.s1)
+            .items_center()
+    };
+    let mark = |glyph: &'static Icon| {
+        rune::icon(glyph, t.icon.size.sm)
+            .color(t.roles.text.dim.paint())
+            .a11y_hidden()
+    };
+    let view = button("sidebar-view")
+        .w(0.0)
+        .grow(1.0)
+        .label(format!("Sidebar view: {title}"))
+        .help(format!("Choose sidebar view · {title}"))
+        .on_press(Desk::choose_sidebar_view)
+        .child(
+            text(title.to_owned())
+                .font(t.ty.label.semibold())
+                .color(t.roles.text.text.paint())
+                .min_w(0.0)
+                .shrink()
+                .truncate()
+                .a11y_hidden(),
+        )
+        .child(mark(&icons::CHEVRON_UP_DOWN));
+    let switch = button("sidebar-switch-session")
+        .label("Switch Session")
+        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.shortcut(Shortcut::SwitchSession, tx))
+        .child(mark(&icons::SESSIONS))
+        .child(
+            text("Switch")
+                .font(t.ty.caption.medium())
+                .color(t.roles.text.dim.paint())
+                .a11y_hidden(),
+        );
+    row()
+        .role("group")
+        .label("Sidebar navigation")
+        .w_full()
+        .gap(s.s1)
+        .child(view)
+        .child(tip(
+            &desk.features.keys,
+            switch,
+            "Switch Session",
+            Shortcut::SwitchSession,
+        ))
 }
 
 pub(super) fn creation(desk: &Desk, t: &Tokens, agent: Option<crate::features::Starter>) -> El {
@@ -147,7 +213,7 @@ pub(super) fn inbox_button(desk: &Desk, waiting: usize, t: &Tokens) -> El {
     }))
 }
 
-/// Stable-width creation controls (kit ghost buttons); keyboard hints wait
+/// Stable-width creation controls; keyboard hints wait
 /// in the tooltip instead of moving labels. A click hands the keyboard back
 /// to the terminal, or the next Space would create another.
 fn foot(
@@ -169,7 +235,7 @@ fn foot(
 
 fn plus(title: &'static str, key: &'static str, up: bool, press: fn(&mut Desk), t: &Tokens) -> El {
     Button::new(title)
-        .variant(ButtonVariant::GhostMuted)
+        .variant(ButtonVariant::Outline)
         .icon(&icons::PLUS)
         .disabled(!up)
         .on_press(move |d: &mut Desk, tx: &mut rune::Tx| {

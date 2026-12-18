@@ -57,6 +57,7 @@ pub(crate) fn section(item: &Item) -> &'static str {
         | (Target::NewSession(_) | Target::NewWorktree(_) | Target::RunInTab(_), _) => CREATE,
         (Target::Theme(_), _) => THEMES,
         (Target::Setting(_), _) => SETTINGS,
+        (Target::Session(_), "recent-session") => "Recent sessions",
         (Target::Session(_), _) => SESSIONS,
         (Target::Path(_), _) => FILES,
         (_, "document") => WINDOWS,

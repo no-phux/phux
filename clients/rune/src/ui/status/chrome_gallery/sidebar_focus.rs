@@ -187,7 +187,11 @@ fn the_palettes_sidebar_focus_outlives_the_palette() {
         rt.update(|d, _| d.toggle_palette());
         crate::test_support::drive::settle(&mut rt);
         let action = crate::palette::Target::Action(crate::keys::Shortcut::FocusSidebar);
-        rt.update(|d, tx| d.palette_run_target(action, tx));
+        rt.update(|d, tx| {
+            d.palette_query.replace_text("focus sidebar");
+            d.palette_edited();
+            d.palette_run_target(action, tx);
+        });
         crate::test_support::drive::settle(&mut rt);
         assert!(!rt.state.palette_open);
         let row = crate::ui::element(

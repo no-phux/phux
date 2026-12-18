@@ -10,6 +10,53 @@ use crate::ui::tokens::{Inputs, Tokens};
 
 const HZ: f64 = 120.0;
 
+#[test]
+fn desktop_indicator_sleeps_between_samples_and_stops_when_still() {
+    use crate::ui::Paint;
+    use phux_config_core::rune::MotionStyle;
+
+    fn indicator(inputs: &Inputs, _: &mut Cx<Inputs>) -> El {
+        let t = Tokens::resolve(inputs);
+        el().size(100.0, 100.0).child(super::indicator(
+            t.icon.size.sm,
+            t.roles.text.dim.paint(),
+            &t,
+        ))
+    }
+
+    let mut rt = Runtime::new(
+        Inputs::system(true),
+        indicator,
+        (100.0, 100.0),
+        Env::new(true, 1.0),
+    );
+    assert!(!rt.frame(0.0), "no display-rate redraw");
+    let due = rt.wake_deadline().expect("active loader");
+    assert!((due - 1.0 / 24.0).abs() < 1e-6);
+    let commits = rt.stats.commits;
+    assert!(!rt.frame(due));
+    assert_eq!(rt.stats.commits, commits, "rotation needs no view rebuild");
+
+    for inputs in [
+        Inputs {
+            active: false,
+            ..Inputs::system(true)
+        },
+        Inputs {
+            reduce_motion: true,
+            ..Inputs::system(true)
+        },
+        Inputs {
+            motion: MotionStyle::Off,
+            ..Inputs::system(true)
+        },
+    ] {
+        let mut rt = Runtime::new(inputs, indicator, (100.0, 100.0), Env::new(true, 1.0));
+        assert!(!rt.frame(0.0));
+        assert_eq!(rt.wake_deadline(), None);
+    }
+}
+
 /// A window with one wait in it while Settings is open: the flag stands in
 /// for whatever state a real wait follows.
 fn view(d: &Desk, cx: &mut Cx<Desk>) -> El {

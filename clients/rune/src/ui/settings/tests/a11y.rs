@@ -3,6 +3,81 @@ use super::*;
 use crate::ui::keyed;
 
 #[test]
+fn desktop_search_reports_scope_and_restores_the_current_category() {
+    let mut rt = runtime((520.0, 360.0), false);
+    crate::test_support::drive::settle_frames(&mut rt, 2, 1.0);
+    let before = rect(&rt, "settings");
+    let current = |rt: &Runtime<Desk>| {
+        let tree = rt.accessibility_json();
+        Category::ALL
+            .into_iter()
+            .filter(|category| {
+                keyed(&tree, category.key())
+                    .is_some_and(|node| node["description"] == "Current category")
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(current(&rt), [Category::Appearance]);
+    assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+    rt.key(crate::keys::plain(Key::Text("a".into())));
+    crate::test_support::drive::settle_frames(&mut rt, 2, 1.0);
+    assert!(current(&rt).is_empty());
+    let matches = entries::matching(&rt.state);
+    assert!(matches.len() > 1);
+    let count: usize = matches.iter().map(|(_, rows)| rows.len()).sum();
+    let status = crate::ui::element(&rt, "settings-result-count");
+    assert_eq!(status.role, "status");
+    assert_eq!(
+        status.text,
+        Some(format!("{count} results in {} categories", matches.len()))
+    );
+    assert!(crate::ui::element(&rt, "settings-query").focused);
+    rt.update(Desk::clear_settings_search);
+    crate::test_support::drive::settle_frames(&mut rt, 2, 1.0);
+    assert_eq!(current(&rt), [Category::Appearance]);
+    assert!(!crate::ui::shows(&rt, "results in"));
+    assert_eq!(rect(&rt, "settings"), before);
+}
+
+#[test]
+fn terminal_subheadings_are_desktop_only_and_disappear_during_search() {
+    for phone in [false, true] {
+        let mut rt = runtime((640.0, 720.0), phone);
+        rt.update(|d, tx| {
+            d.settings_category(Category::Terminal);
+            tx.instant();
+        });
+        rt.frame(1.0);
+        let headings = |rt: &Runtime<Desk>| {
+            rt.elements()
+                .into_iter()
+                .filter(|e| e.role == "heading")
+                .filter_map(|e| e.text)
+                .collect::<Vec<_>>()
+        };
+        let titles = headings(&rt);
+        for title in [
+            "Colours and contrast",
+            "Cursor and display",
+            "Selection and closing",
+        ] {
+            assert_eq!(
+                titles.iter().filter(|t| *t == title).count(),
+                usize::from(!phone)
+            );
+        }
+        rt.update(|d, tx| {
+            d.settings_ui.query = rune::TextEdit::new("copy on select");
+            tx.instant();
+        });
+        rt.frame(1.0);
+        assert!(rt.find("set-copy-select").is_some());
+        assert!(!crate::ui::shows(&rt, "Selection and closing"));
+        assert_eq!(rt.find("settings-result-count").is_some(), !phone);
+    }
+}
+
+#[test]
 fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
     for (source, expected, count) in [
         ("", false, "1 on"),

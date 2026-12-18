@@ -357,9 +357,11 @@ fn backspace_takes_a_shortcut_away_and_the_system_keeps_its_own() {
 #[test]
 fn settings_search_finds_shortcuts_by_shortcut_and_keybinding() {
     let (mut rt, _) = keyboard("search");
+    assert!(shows(&rt, "Backspace removes the shortcut."));
     for query in ["shortcut", "keybinding", "split right"] {
         rt.update(|d, _| d.settings_ui.query = rune::TextEdit::new(query));
         rt.frame(1.0);
+        assert!(!shows(&rt, "Backspace removes the shortcut."));
         let groups = crate::ui::settings::entries::matching(&rt.state);
         assert!(
             groups

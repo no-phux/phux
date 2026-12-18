@@ -98,6 +98,62 @@ fn the_arrows_move_the_picked_row() {
 }
 
 #[test]
+fn desktop_suggestions_match_the_keyboard_list_in_order() {
+    let rt = palette(true, false);
+    let rows = rt.state.palette_rows();
+    assert!(rows.len() < rt.state.palette_hits().len());
+    for (index, hit) in rows.iter().enumerate() {
+        let key = crate::ui::element_keys::palette_row(index);
+        let row = crate::ui::element(&rt, &key);
+        assert_eq!(row.label.as_deref(), Some(hit.item.title.as_str()));
+    }
+    let next = crate::ui::element_keys::palette_row(rows.len());
+    assert!(rt.find(&next).is_none());
+}
+
+#[test]
+fn desktop_return_hint_tracks_the_action_without_moving_focus() {
+    let mut rt = palette(true, false);
+    rt.update(|d, _| {
+        d.palette_query.replace_text("htop -d 5");
+        d.palette_edited();
+    });
+    for verb in ["create", "run"] {
+        rt.frame(0.0);
+        let hint = crate::ui::element(&rt, "palette-return");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| { e.path.starts_with(&hint.path) && e.text.as_deref() == Some(verb) })
+        );
+        assert!(rt.find("palette-move").is_some());
+        assert!(crate::ui::element(&rt, "palette-query").focused);
+        let tree = rt.accessibility_json();
+        let query = crate::ui::keyed(&tree, "palette-query").unwrap();
+        assert!(
+            query["description"]
+                .as_str()
+                .is_some_and(|s| s.contains(verb)),
+            "{query}"
+        );
+        rt.key(crate::keys::plain(rune::Key::Down));
+    }
+}
+
+#[test]
+fn desktop_context_menu_names_its_scope() {
+    let mut rt = palette(false, false);
+    rt.update(|d, _| {
+        d.close_palette();
+        d.pointer.menu = Some(rune::PointerPress { x: 420.0, y: 260.0 });
+    });
+    crate::test_support::drive::settle_animations(&mut rt);
+    let tree = rt.accessibility_json();
+    let menu = crate::ui::keyed(&tree, "context-menu").unwrap();
+    assert_eq!(menu["name"], "Pane actions");
+}
+
+#[test]
 fn phone_options_only_report_a_selection_after_a_keyboard_pick() {
     let mut rt = palette(true, true);
     assert!(!crate::ui::element(&rt, "palette-row-0").item_selected);
@@ -113,6 +169,8 @@ fn the_popup_prompt_explains_what_to_type_before_there_is_a_result() {
     rt.update(|d, _| d.palette_mode = crate::palette::Mode::Popup);
     rt.frame(0.0);
     assert!(rt.find("palette-row-0").is_none());
+    assert!(rt.find("palette-move").is_none());
+    assert!(rt.find("palette-return").is_none());
     assert!(
         rt.elements()
             .iter()
@@ -124,6 +182,9 @@ fn the_popup_prompt_explains_what_to_type_before_there_is_a_result() {
         d.palette_edited();
     });
     rt.frame(0.0);
+    assert!(rt.find("palette-move").is_none());
+    assert!(rt.find("palette-count").is_none());
+    assert!(rt.find("palette-return").is_some());
     let query_x = crate::ui::element(&rt, "palette-query").rect[0];
     let title_x = crate::ui::element(&rt, "palette-title-0").rect[0];
     assert!((query_x - title_x).abs() < 0.5, "{query_x} vs {title_x}");

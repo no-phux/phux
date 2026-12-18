@@ -30,11 +30,18 @@ impl Visited {
         });
     }
 
+    /// This machine's visits only, newest first.
+    pub(crate) fn recent<'a>(&'a self, server: &'a [u8]) -> impl Iterator<Item = &'a str> {
+        self.0
+            .iter()
+            .filter(move |(on, _)| on == server)
+            .map(|(_, name)| name.as_str())
+    }
+
     /// Where `session` on `server` falls in the window's memory, newest
     /// first: `None` when the window was never in it.
     pub(crate) fn rank(&self, server: &[u8], session: &str) -> Option<usize> {
-        let mine = self.0.iter().filter(|(on, _)| on == server);
-        mine.map(|(_, name)| name).position(|name| name == session)
+        self.recent(server).position(|name| name == session)
     }
 }
 

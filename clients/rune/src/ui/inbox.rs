@@ -7,7 +7,7 @@ use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, col, el, row, text};
-use rune_kit::{ButtonVariant, Spinner};
+use rune_kit::ButtonVariant;
 
 use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
 use super::tokens::{Paint, Tier, Tokens};
@@ -76,6 +76,9 @@ fn chip(
     } else {
         chip
     };
+    let chord = index
+        .filter(|i| !phone && *i < 9)
+        .map(|i| format!("{MOD}{}", i + 1));
     let chip = if phone {
         chip.w_full().min_h(s.touch_min).py(s.s1).child(
             text(answer.to_owned())
@@ -93,15 +96,15 @@ fn chip(
                     .color(ink.paint())
                     .a11y_hidden(),
             )
-            .children(
-                index
-                    .filter(|i| *i < 9)
-                    .map(|i| shortcut_text(format!("{MOD}{}", i + 1), t)),
-            )
+            .children(chord.as_ref().map(|key| shortcut_text(key, t)))
     };
     if busy {
         return chip.disabled(true);
     }
+    let chip = match chord {
+        Some(key) => chip.shortcut_hint(key),
+        None => chip,
+    };
     chip.fill(r.wash.hover.paint())
         .pressable(t)
         .focusable(true)
@@ -131,12 +134,7 @@ fn chips(terminal: &ResourceId, ask: &Ask, keyed: bool, busy: bool, phone: bool,
 fn header(mark: Mark, title: String, detail: String, busy: bool, phone: bool, t: &Tokens) -> El {
     let r = &t.roles;
     let icon = mark_icon(mark, t);
-    let spinner = busy.then(|| {
-        Spinner::new()
-            .size(t.icon.size.sm)
-            .color(r.text.dim.paint())
-            .build(&t.kit)
-    });
+    let spinner = busy.then(|| super::delay::indicator(t.icon.size.sm, r.text.dim.paint(), t));
     if phone {
         return phone::header(icon, title, &detail, spinner, t);
     }
@@ -200,6 +198,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         ""
     };
     let mut body = col()
+        .busy(busy && !phone)
         .w_full()
         .gap(t.space.s2)
         .child(header(
@@ -262,13 +261,17 @@ fn approval_subject(subject: &str, phone: bool, t: &Tokens) -> El {
     if phone {
         line.w_full().wrap()
     } else {
-        line.truncate()
+        line.truncate().help_when_truncated(subject)
     }
 }
 
-fn approval_card(approval: &Approval, phone: bool, t: &Tokens) -> El {
+fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> El {
     let r = &t.roles;
-    let requester = inbox::approval_requester(approval);
+    let requester = format!("Asked by {}", inbox::approval_requester(approval));
+    let by = text(requester.clone())
+        .font(t.ty.caption)
+        .color(r.text.dim.paint())
+        .truncate();
     let mono = t.ty.mono_caption;
     let mut body = col()
         .w_full()
@@ -281,12 +284,11 @@ fn approval_card(approval: &Approval, phone: bool, t: &Tokens) -> El {
             phone,
             t,
         ))
-        .child(
-            text(format!("Asked by {requester}"))
-                .font(t.ty.caption)
-                .color(r.text.dim.paint())
-                .truncate(),
-        );
+        .child(if phone {
+            by
+        } else {
+            by.help_when_truncated(requester)
+        });
     if let Some(credential) = &approval.credential {
         for detail in inbox::credential_details(approval) {
             body = body.child(
@@ -314,10 +316,10 @@ fn approval_card(approval: &Approval, phone: bool, t: &Tokens) -> El {
         let id = approval.id.clone();
         let key = format!("decide-{label}-{id}");
         let button = Button::new(key, label, variant, Size::LARGE.touch(phone));
-        let button = if phone {
-            button
-        } else {
+        let button = if picked && !phone {
             button.shortcut(format!("{MOD}{chord}"))
+        } else {
+            button
         };
         (button.build(t))
             .on_press(move |d: &mut Desk| d.decide(&id, decision))
@@ -362,7 +364,7 @@ pub(crate) fn item_key(item: &Item) -> String {
 
 fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) -> El {
     let body = match item {
-        Item::Approval(approval) => approval_card(approval, desk.phone.is_some(), t),
+        Item::Approval(approval) => approval_card(approval, desk.phone.is_some(), picked, t),
         Item::Terminal(waiting) => waiting_card(desk, waiting, picked, t),
     };
     let row = el()

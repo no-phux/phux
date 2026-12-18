@@ -2,7 +2,6 @@
 //! Send beside it, pinned above the keyboard.
 
 use rune::{El, col, text_input};
-use rune_kit::Spinner;
 
 use crate::desk::Desk;
 use crate::inbox::Item;
@@ -77,7 +76,7 @@ fn send_reply(desk: &Desk, t: &Tokens) -> El {
             .border(s.hairline, r.border.muted.paint());
     }
     let glyph = if busy {
-        Spinner::new().size(t.icon.size.md).color(ink).build(&t.kit)
+        crate::ui::delay::indicator(t.icon.size.md, ink, t)
     } else {
         rune::icon(&icons::ARROW_UP, t.icon.size.md).color(ink)
     };

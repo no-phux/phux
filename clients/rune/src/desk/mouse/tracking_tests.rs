@@ -47,6 +47,34 @@ fn press(phase: Phase, x: f32, y: f32) -> Press {
 }
 
 #[test]
+fn secondary_click_respects_tracking_shift_and_a_retired_pane() {
+    let (client, mut rt, terminal) = fixture(false);
+    let mut click = press(Phase::Down, 10.0, 10.0);
+    click.button = PointerButton::Secondary;
+    let at = PointerPress { x: 320.0, y: 180.0 };
+    rt.update(|d, _| d.secondary_press(&terminal, click, at));
+    let events = mouse(&client);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].action, MouseAction::Press);
+    assert_eq!(events[1].action, MouseAction::Release);
+    assert!(events.iter().all(|e| e.button == MouseButton::Right));
+    assert!(rt.state.pointer.menu.is_none());
+
+    click.mods.shift = true;
+    let choice = rt.state.connection.view_choice;
+    rt.update(|d, _| d.secondary_press(&ResourceId::local(999), click, at));
+    assert_eq!(rt.state.connection.view_choice, choice);
+    assert!(
+        rt.state.pointer.menu.is_none(),
+        "no fallback to another pane"
+    );
+    rt.update(|d, _| d.secondary_press(&terminal, click, at));
+    let menu = rt.state.pointer.menu.expect("Shift opens the local menu");
+    assert_eq!([menu.x, menu.y], [at.x, at.y]);
+    assert!(mouse(&client).is_empty());
+}
+
+#[test]
 fn clicks_drags_and_releases_use_the_requested_precision() {
     for pixels in [false, true] {
         let (client, mut rt, terminal) = fixture(pixels);

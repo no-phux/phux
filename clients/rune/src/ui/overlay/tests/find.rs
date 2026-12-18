@@ -66,6 +66,7 @@ fn the_find_bar_names_its_controls_and_marks_a_miss_invalid() {
     }
     let tree = rt.accessibility_json();
     assert!(!has(find_by(&tree, "key", "find-query"), "invalid"));
+    assert!(crate::ui::keyed(&tree, "find-status").is_none());
     rt.update(|d, _| {
         d.connection
             .find_query
@@ -74,6 +75,11 @@ fn the_find_bar_names_its_controls_and_marks_a_miss_invalid() {
     });
     settle(&mut rt);
     let tree = rt.accessibility_json();
+    assert!(has(find_by(&tree, "key", "find-status"), "live-polite"));
+    assert_eq!(
+        find_by(&tree, "key", "find-query")["description"],
+        "no matches"
+    );
     assert!(
         has(find_by(&tree, "key", "find-query"), "invalid"),
         "a miss is invalid"
@@ -88,6 +94,28 @@ fn the_find_bar_names_its_controls_and_marks_a_miss_invalid() {
         case_on,
         "Aa toggles case"
     );
+}
+
+#[test]
+fn find_describes_matches_until_the_query_is_cleared() {
+    let mut rt = window(true, None, false);
+    rt.update(|d, _| d.open_find());
+    for query in ["Welcome", ""] {
+        rt.update(|d, _| {
+            d.connection.find_query.replace_text(query);
+            d.run_search();
+        });
+        settle(&mut rt);
+        let tree = rt.accessibility_json();
+        let field = find_by(&tree, "key", "find-query");
+        if query.is_empty() {
+            assert!(crate::ui::keyed(&tree, "find-status").is_none());
+            assert!(field["description"].is_null());
+        } else {
+            assert_eq!(field["description"], "1 of 1");
+            assert!(has(find_by(&tree, "key", "find-status"), "live-polite"));
+        }
+    }
 }
 
 /// A long query widens the bar leftward from the pane's trailing edge,

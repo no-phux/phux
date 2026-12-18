@@ -6,6 +6,7 @@ use phux_protocol::ids::ResourceId;
 use crate::palette::{self, Hit, Mode, Target};
 
 mod context;
+mod desktop;
 mod effective_keys;
 mod extensions;
 mod menus;
@@ -20,6 +21,14 @@ pub(crate) use context::{MenuEntry, MenuFor, MenuRow};
 pub(crate) use menus::{MenuBar, with_menus};
 pub(super) use paths::PathSearch;
 
+pub(super) enum Selection {
+    Initial,
+    /// The first keyboard press reveals the phone's highlight.
+    Keyed,
+    /// Desktop suggestions may reorder while the user is navigating.
+    Suggestion(Target),
+}
+
 impl Desk {
     pub fn toggle_palette(&mut self) {
         if self.palette_open {
@@ -32,7 +41,7 @@ impl Desk {
             self.refresh_plugin_actions();
         }
         self.palette_picked = 0;
-        self.palette_keyed = false;
+        self.palette_selection = Selection::Initial;
         self.palette_query.clear();
         // Ask once; the runtime keeps the field's focus from here.
         self.palette_query.focused = true;
@@ -40,6 +49,10 @@ impl Desk {
 
     pub(crate) fn find_tab(&mut self) {
         self.open_palette(Mode::Tabs);
+    }
+
+    pub(crate) fn choose_sidebar_view(&mut self) {
+        self.open_palette(Mode::SidebarViews);
     }
 
     /// The palette listing every chord; picking one runs it.
@@ -76,6 +89,9 @@ impl Desk {
     /// puts back the theme a preview replaced, and only a move onto a theme
     /// row (an arrow, ⌃N) previews one there.
     pub fn palette_edited(&mut self) {
+        if matches!(self.palette_selection, Selection::Suggestion(_)) {
+            self.palette_selection = Selection::Initial;
+        }
         // Paths keep the rows they had, and so the pick, until the host
         // answers the new query (`install_path_answer`).
         if self.palette_mode != Mode::Paths {
@@ -134,6 +150,7 @@ impl Desk {
             self.let_prefetch_go();
         }
         self.palette_open = false;
+        self.palette_selection = Selection::Initial;
         self.palette_mode = Mode::All;
         self.palette_query.clear();
         self.palette_query.focused = false;
@@ -188,7 +205,8 @@ impl Desk {
         out
     }
 
-    /// Current query's rows, best first.
+    /// Full catalog for the current query, including targets available to
+    /// direct callers. The field and its keyboard cursor use `palette_rows`.
     pub fn palette_hits(&self) -> Vec<Hit> {
         let topology = self.connection.topology.as_ref();
         let query = &self.palette_query.text;
@@ -214,12 +232,7 @@ impl Desk {
                 let mut items: Vec<palette::Item> = self
                     .quick
                     .is_some()
-                    .then(|| palette::Item {
-                        title: "Move to a Tab".to_owned(),
-                        detail: "into the main window".to_owned(),
-                        kind: palette::sections::SUGGESTED_KIND,
-                        target: Target::MoveToTab,
-                    })
+                    .then(Self::move_to_tab_item)
                     .into_iter()
                     .collect();
                 let shown = self.addressable();
@@ -245,6 +258,7 @@ impl Desk {
                 items.push(super::size_lock::item(self.connection.size_locked));
                 items.extend(crate::ui::setting_items(self, query));
                 items.extend(super::views::items(&self.views));
+                items.extend(self.pin_command());
                 items.extend(self.forward_items());
                 items.extend(self.port_offer_items());
                 items.extend(Self::resource_items());
@@ -262,6 +276,7 @@ impl Desk {
             Mode::Themes => palette::rank(palette::theme_items(), query),
             Mode::Tabs => crate::ui::tab_hits(self, query),
             Mode::Sessions => self.session_hits(query),
+            Mode::SidebarViews => palette::rank(super::views::picker_items(&self.views), query),
             Mode::Popup => super::popup::item(query)
                 .into_iter()
                 .map(Hit::unranked)

@@ -5,6 +5,80 @@ use phux_protocol::ids::ResourceId;
 
 use super::tests::{focusable, listed};
 
+#[test]
+fn view_picker_lists_configured_views_and_reflects_the_pick() {
+    let mut rt = listed(true);
+    let views = rt.state.views.listed();
+    click(&mut rt, "sidebar-view");
+    assert!(rt.state.palette_open);
+    assert_eq!(rt.state.palette_mode, crate::palette::Mode::SidebarViews);
+    let hits = rt.state.palette_hits();
+    assert_eq!(hits.len(), views.len());
+    for (name, _) in &views {
+        assert!(hits.iter().any(|hit| {
+            matches!(&hit.item.target, crate::palette::Target::SidebarView(view) if view == name)
+        }), "missing {name}");
+    }
+    let (name, title) = views
+        .iter()
+        .find(|(name, _)| name != &rt.state.views.name)
+        .unwrap();
+    let target = crate::palette::Target::SidebarView(name.clone());
+    let index = hits
+        .iter()
+        .position(|hit| hit.item.target == target)
+        .unwrap();
+    rt.update(|d, tx| d.palette_run(Some(index), tx));
+    crate::test_support::drive::settle(&mut rt);
+    assert_eq!(&rt.state.views.name, name);
+    assert_eq!(
+        crate::ui::element(&rt, "sidebar-view").label,
+        Some(format!("Sidebar view: {title}"))
+    );
+}
+
+#[test]
+fn empty_session_keeps_its_name_and_state_at_minimum_width() {
+    let mut rt = listed(true);
+    let name = "Release engineering and nightly qualification";
+    rt.update(|d, _| {
+        d.settings.sidebar_width = Some(crate::ui::tokens::layout::SIDEBAR_SET.0);
+        let top = d.connection.topology.as_mut().unwrap();
+        top.sessions
+            .push(crate::test_support::server::session(2, name, 2));
+    });
+    crate::test_support::drive::settle(&mut rt);
+    let heading = crate::ui::element(&rt, "select-session-2");
+    assert_eq!(heading.label, Some(format!("Session {name}, no panes")));
+    let title = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.starts_with(&heading.path) && e.text.as_deref() == Some(name))
+        .unwrap();
+    assert!(title.visible[2] >= phux_design::tokens::SPACE.pointer_min);
+}
+
+#[test]
+fn navigation_keeps_two_distinct_targets_even_at_minimum_width() {
+    let mut rt = listed(false);
+    rt.update(|d, _| {
+        d.settings.sidebar_width = Some(crate::ui::tokens::layout::SIDEBAR_SET.0);
+        d.views.spec.title = Some("A very long custom view title".repeat(4));
+    });
+    crate::test_support::drive::settle(&mut rt);
+    let view = crate::ui::element(&rt, "sidebar-view");
+    let switch = crate::ui::element(&rt, "sidebar-switch-session");
+    let min = phux_design::tokens::SPACE.pointer_min;
+    for button in [&view, &switch] {
+        assert!(button.focusable);
+        assert!(button.visible[2] >= min && button.visible[3] >= min);
+    }
+    assert!(view.rect[0] + view.rect[2] <= switch.rect[0]);
+    click(&mut rt, "sidebar-switch-session");
+    assert!(rt.state.palette_open);
+    assert_eq!(rt.state.palette_mode, crate::palette::Mode::Sessions);
+}
+
 fn header_path_holds(rt: &rune::Runtime<crate::desk::Desk>, header: &str, row: &str) -> bool {
     let row = crate::ui::element(rt, row);
     row.path.split('/').any(|part| part == header)
@@ -64,6 +138,11 @@ fn headings_and_other_machines_stay_out_of_the_arrows_reach() {
     assert!(!focusable(&rt, "host-mini"));
     assert!(rt.find("glance-mini-build").is_some(), "opened");
     assert!(!focusable(&rt, "glance-mini-build"));
+    for (key, depth) in [("host-mini", 1), ("glance-mini-build", 2)] {
+        let item = crate::ui::element(&rt, key);
+        assert_eq!(item.role, "treeitem");
+        assert_eq!(item.level, Some(depth));
+    }
 }
 
 /// Only what a fold leaves on screen is a drop target or a focus target.
@@ -104,6 +183,14 @@ fn clicking_a_session_chevron_folds_and_opens_it() {
     let path = session_fold_path(&rt);
     let fold = crate::ui::element_keys::fold(&path);
     for want in [true, false] {
+        let control = crate::ui::element(&rt, &fold);
+        let verb = if want { "Collapse" } else { "Expand" };
+        assert_eq!(control.label, Some(format!("{verb} session work")));
+        assert!(!control.focusable);
+        assert_eq!(
+            control.rect[3],
+            crate::ui::element(&rt, "select-session-1").rect[3]
+        );
         click(&mut rt, &fold);
         assert_eq!(rt.state.views.fold(&path), Some(want), "click {want}");
     }

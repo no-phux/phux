@@ -6,6 +6,11 @@ pointer. The chords themselves are in [Desktop app shortcuts](../../docs/referen
 
 ## Moving through a list
 
+On desktop the command palette opens with work needing attention, recent
+sessions and common commands. Start typing to search the full catalog.
+The Return hint follows the highlighted result. In the terminal, **Menu**
+or **Shift+F10** opens pane actions at the text cursor.
+
 The command palette and the pickers built on it (Insert Path, Change Theme,
 Switch Session, the inbox) share these keys:
 

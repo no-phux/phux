@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use rune::{Beat, Color, Easing, El, Sequence, Tx, el};
-use rune_kit::Spinner;
+use rune_kit::{Loader, Spinner};
 
 use super::Cover;
 use super::motion;
@@ -115,13 +115,26 @@ pub(crate) fn fade_in(e: El, t: &Tokens) -> El {
     e.sequence(Sequence::new(REVEAL))
 }
 
-/// The kit spinner at `size` in the dim ink, once the wait is noticeable.
+/// A single round-ended arc stays legible in small desktop controls. Its
+/// timer sleeps between samples and stops when the window loses focus or
+/// motion is off. The phone keeps its familiar dot sweep.
+pub(in crate::ui) fn indicator(size: f32, ink: Color, t: &Tokens) -> El {
+    if t.touch() {
+        return Spinner::new().size(size).color(ink).build(&t.kit);
+    }
+    Loader::new()
+        .size(size)
+        .color(ink)
+        .period(1.2)
+        .fps(24.0)
+        .paused(!t.motion.breathe)
+        .build(&t.kit)
+}
+
+/// The indicator at `size` in the dim ink, once the wait is noticeable.
 /// What it means is said by its control, so it reads as nothing itself.
 pub(crate) fn spinner(key: impl rune::IntoMemoKey, size: f32, waits: &Waits, t: &Tokens) -> El {
-    let spin = Spinner::new()
-        .size(size)
-        .color(t.roles.text.dim.paint())
-        .build(&t.kit)
+    let spin = indicator(size, t.roles.text.dim.paint(), t)
         .key(key)
         .a11y_hidden();
     shown(spin, waits, t)

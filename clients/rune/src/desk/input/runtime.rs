@@ -6,6 +6,43 @@ mod keyboard_return;
 mod scroll_keys;
 
 #[test]
+fn terminal_menu_keys_open_at_the_cursor_without_typing() {
+    for (key, mods) in [
+        (Key::ContextMenu, Mods::NONE),
+        (Key::Function(10), Mods::SHIFT),
+    ] {
+        let (client, mut rt) = crate::test_support::input_fixture_showing("\x1b[4;12H");
+        crate::test_support::drive::settle(&mut rt);
+        let cursor = rt.state.cursor_point().expect("terminal cursor");
+        rt.key(KeyEvent { key, mods });
+        rt.frame(0.0);
+        rt.frame(1.0);
+        let at = rt.state.pointer.menu.expect("pane menu");
+        assert_eq!([at.x, at.y], cursor);
+        assert!(rt.find("context-menu").is_some());
+        rt.key(crate::keys::plain(Key::Escape));
+        rt.frame(0.0);
+        assert!(rt.state.pointer.menu.is_none());
+        crate::test_support::assert_no_typing(&client);
+    }
+}
+
+#[test]
+fn plain_f10_and_phone_shift_f10_stay_out_of_the_desktop_menu() {
+    let (_, mut rt) = crate::test_support::input_fixture();
+    rt.frame(0.0);
+    rt.frame(1.0);
+    rt.key(crate::keys::plain(Key::Function(10)));
+    assert!(rt.state.pointer.menu.is_none());
+    rt.state.phone.get_or_insert_default();
+    rt.key(KeyEvent {
+        key: Key::Function(10),
+        mods: Mods::SHIFT,
+    });
+    assert!(rt.state.pointer.menu.is_none());
+}
+
+#[test]
 fn find_clipboard_commands_cannot_escape_to_the_terminal() {
     let (client, mut rt) = crate::test_support::input_fixture();
     let board = rune::clipboard::memory();

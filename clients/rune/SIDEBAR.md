@@ -16,8 +16,10 @@ window's facts into that tree; `src/ui/sidebar/outline.rs` draws it.
 
 Built in: **Sessions** (host, session; other hosts folded),
 **Projects**, **Hosts**, **Needs attention** (by state, loudest first)
-and **Flat**. "Sidebar view" in the palette lists them with every
-`[sidebar.views]` table. The pick is remembered.
+and **Flat**. Click the view name above the creation buttons to choose
+one or search your configured `[sidebar.views]`. **Switch** beside it
+opens recent sessions and searches conversations. You can also type
+“Sidebar view” in the command palette. The pick is remembered.
 config.toml is read again when it changes, so an edited view redraws at
 once.
 
@@ -55,6 +57,14 @@ folded or not.
 ⌘J jumps to what needs you; ⌘B folds the sidebar.
 
 ## Sessions and moving work
+
+On desktop, right-click a session and choose **Pin Session** to keep a
+shortcut above the list. Right-click the shortcut to unpin it. You can
+also search for **Pin session** or **Unpin session** in the command
+palette to act on the current session. Pins are
+saved on this device for the connected server and follow session renames.
+They leave the shared order alone. Collapse **Pinned** to save space.
+Pinning requires a live connection with stable session identities.
 
 Session names line up with the titles underneath. The count is panes, not
 tabs. **+** adds a pane to that session; **+ Session** in the footer makes

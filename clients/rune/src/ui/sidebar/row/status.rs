@@ -92,10 +92,7 @@ impl Row<'_> {
                     .help("That pane didn't load. Press the row to try again."),
             ),
             Arrival::Opening => Some(
-                rune_kit::Spinner::new()
-                    .size(t.icon.size.sm)
-                    .color(t.roles.text.dim.paint())
-                    .build(&t.kit)
+                crate::ui::delay::indicator(t.icon.size.sm, t.roles.text.dim.paint(), t)
                     .key("row-opening")
                     .label("Opening"),
             ),

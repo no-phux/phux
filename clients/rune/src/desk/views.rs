@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use phux_client_runtime::outline::{HostScope, Level, Show, ViewSpec};
 use phux_config_core::views::SidebarViews;
+use phux_protocol::ids::{AuthorityId, SessionKey};
 use rune::Tx;
 
 use super::Desk;
@@ -19,6 +20,8 @@ use crate::machines::LOCAL;
 const PICKED: &str = "sidebar_view";
 /// The prefs key holding fold choices, `view|path` to folded.
 const FOLDS: &str = "sidebar_folds";
+const PINS: &str = "sidebar_pins";
+type Pins = Vec<(AuthorityId, SessionKey)>;
 /// The least time between looks at config.toml's stamp, in seconds. It is
 /// looked at only as the window wakes for something else (a key, the
 /// pointer, focus, output), so an idle window stays asleep.
@@ -35,6 +38,7 @@ pub struct Views {
     pub(super) classic_tabs: bool,
     /// Folds the person chose, by `view|path`.
     folds: HashMap<String, bool>,
+    pins: Pins,
     /// config.toml's modification time when last read, and when looked at.
     stamp: Option<SystemTime>,
     checked: f64,
@@ -55,6 +59,7 @@ impl Views {
             spec,
             classic_tabs: prefs.get("classic_tabs").unwrap_or(false),
             folds: prefs.get(FOLDS).unwrap_or_default(),
+            pins: prefs.get(PINS).unwrap_or_default(),
             stamp: stamp(),
             checked: 0.0,
             moved: f64::NEG_INFINITY,
@@ -79,7 +84,12 @@ impl Views {
 
     /// The drawn view's title.
     pub fn title(&self) -> &str {
-        self.spec.title_or(&self.name)
+        let fallback = if self.name == phux_config_core::views::DEFAULT_VIEW {
+            "Sessions"
+        } else {
+            &self.name
+        };
+        self.spec.title_or(fallback)
     }
 
     /// Take `config` as the file now has it, keeping the drawn view when it
@@ -102,15 +112,23 @@ fn stamp() -> Option<SystemTime> {
 
 /// One palette row per view, the drawn one marked.
 pub(crate) fn items(views: &Views) -> Vec<crate::palette::Item> {
+    let mut items = picker_items(views);
+    for item in &mut items {
+        item.title.insert_str(0, "Sidebar view: ");
+    }
+    items
+}
+
+pub(super) fn picker_items(views: &Views) -> Vec<crate::palette::Item> {
     views
         .listed()
         .into_iter()
         .map(|(name, title)| crate::palette::Item {
-            title: format!("Sidebar view: {title}"),
+            title,
             detail: if name == views.name {
                 "current".to_owned()
             } else {
-                "organize the sidebar this way".to_owned()
+                String::new()
             },
             kind: "sidebar-view",
             target: crate::palette::Target::SidebarView(name),
@@ -119,6 +137,87 @@ pub(crate) fn items(views: &Views) -> Vec<crate::palette::Item> {
 }
 
 impl Desk {
+    /// A different window may have edited this list while we were away.
+    pub(super) fn refresh_pins(&mut self) {
+        self.prefs.reread();
+        self.views.pins = self.prefs.get(PINS).unwrap_or_default();
+    }
+
+    pub(crate) fn pin_authority(&self) -> Option<AuthorityId> {
+        if self.phone.is_some() {
+            return None;
+        }
+        self.place_authority(self.connection.client.as_ref()?)
+    }
+
+    pub(crate) fn session_pinned(&self, authority: AuthorityId, key: SessionKey) -> bool {
+        self.views.pins.contains(&(authority, key))
+    }
+
+    pub(super) fn pin_command(&self) -> Option<crate::palette::Item> {
+        let owner = self.pin_authority()?;
+        let key = self.selected_key()?;
+        let session = self.connection.topology.as_ref()?.session_keyed(&key)?;
+        if super::quick::hidden(&session.name) {
+            return None;
+        }
+        let pinned = self.session_pinned(owner, key);
+        Some(crate::palette::Item {
+            title: if pinned {
+                "Unpin session"
+            } else {
+                "Pin session"
+            }
+            .to_owned(),
+            detail: session.name.clone(),
+            kind: "action",
+            target: crate::palette::Target::PinSession(owner, key, !pinned),
+        })
+    }
+
+    /// Resolve names at display time. Neither a rename nor a reused name
+    /// should change the destination of a shortcut.
+    pub(crate) fn pinned_sessions(&self) -> Vec<(AuthorityId, SessionKey, &str)> {
+        if self.views.pins.is_empty() {
+            return Vec::new();
+        }
+        let (Some(owner), Some(topology)) = (self.pin_authority(), &self.connection.topology)
+        else {
+            return Vec::new();
+        };
+        self.views
+            .pins
+            .iter()
+            .filter(|(a, _)| *a == owner)
+            .filter_map(|&(_, key)| {
+                let name = topology.session_keyed(&key)?.name.as_str();
+                (!super::quick::hidden(name)).then_some((owner, key, name))
+            })
+            .collect()
+    }
+
+    pub(crate) fn set_session_pin(&mut self, owner: AuthorityId, key: SessionKey, pinned: bool) {
+        if self.pin_authority() != Some(owner)
+            || self
+                .connection
+                .topology
+                .as_ref()
+                .and_then(|t| t.session_keyed(&key))
+                .is_none()
+        {
+            return;
+        }
+        match self.prefs.update(PINS, |pins: &mut Pins| {
+            pins.retain(|pin| *pin != (owner, key));
+            if pinned {
+                pins.push((owner, key));
+            }
+        }) {
+            Ok(pins) => self.views.pins = pins,
+            Err(_) => self.say(super::NoticeKind::Error, "Couldn’t save pinned sessions"),
+        }
+    }
+
     /// Draw the view `name` names, and remember it.
     pub fn pick_sidebar_view(&mut self, name: &str) {
         let Some(spec) = self.views.config.get(name) else {
@@ -144,8 +243,16 @@ impl Desk {
     /// Fold or open the group at `path`, which is `folded` now.
     pub fn toggle_fold(&mut self, path: &str, folded: bool) {
         let key = format!("{}|{path}", self.views.name);
-        self.views.folds.insert(key, !folded);
-        let _ = self.prefs.set(FOLDS, &self.views.folds);
+        match self
+            .prefs
+            .update(FOLDS, |folds: &mut HashMap<String, bool>| {
+                folds.insert(key.clone(), !folded);
+            }) {
+            Ok(folds) => self.views.folds = folds,
+            Err(_) => {
+                self.views.folds.insert(key, !folded);
+            }
+        }
         self.want_glances();
     }
 
@@ -231,6 +338,22 @@ mod tests {
         assert_eq!(desk.views.name, phux_config_core::views::DEFAULT_VIEW);
         desk.views.adopt(gone);
         assert_eq!(desk.views.name, phux_config_core::views::DEFAULT_VIEW);
+    }
+
+    #[test]
+    fn windows_keep_each_others_folds() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prefs.json");
+        let mut first = crate::test_support::window();
+        let mut second = crate::test_support::window();
+        assert_eq!(first.views.title(), "Sessions");
+        first.prefs = rune::prefs::Prefs::at(&file).into();
+        second.prefs = rune::prefs::Prefs::at(&file).into();
+        first.toggle_fold("host:mini", true);
+        second.toggle_fold("host:studio", false);
+        let views = Views::new(SidebarViews::default(), &rune::prefs::Prefs::at(file));
+        assert_eq!(views.fold("host:mini"), Some(false));
+        assert_eq!(views.fold("host:studio"), Some(true));
     }
 
     #[test]

@@ -69,9 +69,13 @@ fn face(desk: &Desk, acts: &[Act], step: WaitStep, fades: &Fades<'_>, t: &Tokens
     } else {
         (t.ty.lead, t.ty.body)
     };
-    let symbol = rune::icon(&icons::PROMPT, t.icon.size.lg)
-        .color(t.roles.text.dim.paint())
-        .a11y_hidden();
+    let ink = t.roles.text.dim.paint();
+    let symbol = if phone {
+        rune::icon(&icons::PROMPT, t.icon.size.lg).color(ink)
+    } else {
+        // The stage has already waited through its quiet step.
+        crate::ui::delay::indicator(t.icon.size.lg, ink, t).key("workspace-loader")
+    };
     let heading = text(title(desk))
         .key("placeholder-title")
         .font(lead.medium())
@@ -101,7 +105,7 @@ fn face(desk: &Desk, acts: &[Act], step: WaitStep, fades: &Fades<'_>, t: &Tokens
         .px(t.space.sheet_pad)
         .gap(t.space.s2)
         .items_center()
-        .child(symbol)
+        .child(symbol.a11y_hidden())
         .child(heading)
         .child(detail)
         .child(offer(acts, step, fades.offer, phone, t))

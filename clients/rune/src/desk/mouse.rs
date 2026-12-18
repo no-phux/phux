@@ -231,6 +231,21 @@ impl Desk {
     /// tracks the mouse, else the context menu. The click holds nothing, so a
     /// press the program already has keeps its capture and gets its release.
     pub fn secondary_press(&mut self, terminal: &ResourceId, at: Press, window: PointerPress) {
+        if self.phone.is_none() {
+            self.chief.disarm();
+            // A pane can disappear before release. Reject stale clicks
+            // before they change focus or open another pane's menu.
+            let live = match self.connection.popup.terminal() {
+                Some(popup) => popup == terminal,
+                None => {
+                    self.shown_resource() == Some(terminal)
+                        || self.connection.others.contains_key(terminal)
+                }
+            };
+            if !live {
+                return;
+            }
+        }
         self.focus_pane(terminal);
         if self.mouse_mode(terminal) != MouseMode::None && !at.mods.shift {
             let held = (

@@ -101,3 +101,39 @@ fn another_machine_starts_with_no_visits() {
         "stored order, the current session last"
     );
 }
+
+#[test]
+fn desktop_suggestions_skip_the_current_missing_and_other_machines_sessions() {
+    let (client, desk) = three_sessions();
+    let mut rt = window(desk);
+    switch(&client, &mut rt, "a");
+    switch(&client, &mut rt, "b");
+    switch(&client, &mut rt, "c");
+    rt.update(|d, _| {
+        d.was_in("gone");
+        d.toggle_palette();
+    });
+    let rows = rt.state.palette_rows();
+    assert_eq!(rows[0].item.target, session("b"));
+    assert_eq!(rows[1].item.target, session("a"));
+    assert_eq!(
+        rt.state.palette_headings(&rows),
+        [(0, "Recent sessions"), (2, "Commands")]
+    );
+    rt.update(|d, tx| {
+        let down = crate::keys::plain(rune::Key::Down);
+        d.palette_key(&down, tx);
+        d.palette_key(&down, tx);
+    });
+    let picked = rt.state.palette_target(None);
+    assert_eq!(picked, Some(rows[2].item.target.clone()));
+    rt.update(|d, _| d.connection.seed_view_sources(&[2; 16], &[]));
+    assert_eq!(rt.state.palette_target(None), picked);
+    assert_eq!(rt.state.selected_row(&rt.state.palette_rows()), Some(0));
+    assert!(
+        rt.state
+            .palette_rows()
+            .iter()
+            .all(|row| !matches!(row.item.target, Target::Session(_)))
+    );
+}

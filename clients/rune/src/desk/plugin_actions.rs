@@ -173,7 +173,7 @@ impl Desk {
         self.rehover();
         if let Some(picked) = picked {
             self.palette_picked = self
-                .palette_hits()
+                .palette_rows()
                 .iter()
                 .position(|hit| same_target(&hit.item.target, &picked))
                 .unwrap_or_default();

@@ -60,6 +60,7 @@ pub enum Target {
     SizeLock(bool),
     /// Organize the sidebar by the `[sidebar.views]` view of this name.
     SidebarView(String),
+    PinSession(phux_protocol::ids::AuthorityId, SessionKey, bool),
     /// Stop the forward listening here at this address.
     StopForward(std::net::SocketAddr),
     /// Stop every forward.
@@ -88,6 +89,8 @@ pub enum Mode {
     Tabs,
     /// Recent sessions, with conversations and creation actions while searching.
     Sessions,
+    /// Only sidebar views, including custom views from config.toml.
+    SidebarViews,
     /// Themes, previewed as the highlight moves.
     Themes,
     /// Paths on the focused pane's host, in the server's order.
