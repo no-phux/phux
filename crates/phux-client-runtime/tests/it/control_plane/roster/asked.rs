@@ -101,6 +101,30 @@ fn a_gap_can_hide_an_edit_even_when_the_question_id_has_not_changed()
 }
 
 #[test]
+fn a_delivery_during_a_gap_waits_for_the_original_question()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (prompt, expected) in [("Proceed?", vec!["q1"]), ("Deploy?", vec![])] {
+        let (mut plane, first) = reading_question()?;
+        plane.reply(first, question_reply("q1")?);
+        assert_eq!(question_ids(&mut plane), ["q1"]);
+        let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
+        let request = answer::typed(&outbound(&mut plane)).ok_or("missing answer")?;
+
+        journal_gap(&mut plane);
+        let fresh = read_from_inventory(&mut plane)?;
+        answer(&mut plane, request, CommandResult::Ok);
+        assert!(answer::withdrawn(&outbound(&mut plane)).is_empty());
+        assert!(plane.take_events().iter().any(|event| matches!(event,
+            Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Delivered, .. }
+                if *delivery_id == delivery)));
+
+        plane.reply(fresh, reply_with("q1", prompt, &[])?);
+        assert_eq!(answer::withdrawn(&outbound(&mut plane)), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_held_answer_waits_for_confirmation_after_a_gap() -> Result<(), Box<dyn std::error::Error>> {
     for (current, announced) in [("q1", vec![]), ("q2", vec!["q2"])] {
         let (mut plane, first) = reading_question()?;
