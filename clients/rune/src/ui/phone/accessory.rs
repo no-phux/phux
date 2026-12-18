@@ -5,9 +5,7 @@
 //! Every key is a full touch target.
 
 use crate::ui::tokens::Voice;
-use crate::ui::{Button, Size};
 use rune::{Cursor, El, Key, Live, col, el, row, text};
-use rune_kit::ButtonVariant;
 
 use super::{Look, glyph, icons, touchable};
 use crate::desk::Desk;
@@ -19,18 +17,34 @@ use crate::ui::tokens::Paint;
 /// scrolls instead of squeezing its keys; at this width the sixth peeks in
 /// to say so.
 fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Look) -> El {
-    // A latched key is the accent's submit face; the rest are neutral.
-    let variant = if lit {
-        ButtonVariant::Submit
+    let (fill, ink) = if lit {
+        (
+            p.roles.accent.accent.paint(),
+            p.roles.accent.on_accent.paint(),
+        )
     } else {
-        ButtonVariant::Neutral
+        (p.roles.layer.raised.paint(), p.roles.text.text.paint())
     };
-    Button::new(key, label, variant, Size::LARGE.touch(true))
-        .capsule()
-        .build(p)
+    let face = el()
+        .min_w(p.space.s8)
+        .min_h(p.space.s6 + p.space.s1)
+        .px(p.space.s2)
+        .radius(p.radius.sm)
+        .fill(fill)
+        .center()
+        .child(text(label).font(p.phone.label.medium()).color(ink));
+    let chip = el()
+        .key(key)
+        .min_w(p.round())
+        .min_h(p.round())
+        .px(p.space.s1)
+        .py(p.space.s1)
+        .radius(p.radius.full)
+        .center()
+        .motion(p.motion.control.enter)
         .label(name)
-        // A tap on a key must not take focus from the field it types into.
-        .focusable(false)
+        .child(p.key_finish(face));
+    p.key_travel(touchable(chip, p))
 }
 
 /// What a terminal needs that a phone keyboard buries or lacks, in the
@@ -72,7 +86,6 @@ fn strip(
         .min_h(p.round())
         .radius(p.radius.full)
         .items_center()
-        .gap(p.space.s0_5)
         .scroll_x()
         .description("Swipe sideways for more keys")
         // Keys past the edge fade out instead of being cut in half.
@@ -128,7 +141,7 @@ fn strip(
 /// Optional individual navigation keys live in the scrollable middle;
 /// the drag pad never competes with their horizontal scrolling gesture.
 fn navigation_keys(p: &Look) -> El {
-    row().items_center().gap(p.space.s0_5).children(
+    row().items_center().children(
         [
             ("←", "Left", Key::Left),
             ("↓", "Down", Key::Down),
