@@ -113,7 +113,7 @@ Organization records own execution, not scheduling. The
 [work store](../crates/phux-work/src/lib.rs) has one keeper writer per store on
 its host; missions use its client and never open SQLite. Operation ids
 deduplicate mutations and expected revisions refuse stale edits. Mail and path
-claims are advisory ([agents](./agents.md)).
+claims are advisory ([agents](./agents.md#mail-and-path-claims)).
 
 [`phux mission start`](./reference/cli.md#phux-mission-start) creates a
 worktree, brief, session and worker under an agent cap, pinning the queued
@@ -139,6 +139,40 @@ reads the retained worker receipt and does not relaunch without it.
 
 The projection is pure in [`mission/state.rs`](../crates/phux-work/src/mission/state.rs)
 and applied by [`mission_project.rs`](../crates/phux/src/commands/mission_project.rs).
+
+## Mail and path claim receipts
+
+The [coordination CLI](../crates/phux/src/commands/coord.rs) includes
+`schema: "phux.coord/v1"` and `schema_version: 1` in these `--json` results.
+
+| Command | Other fields | Meaning |
+| --- | --- | --- |
+| `mail send` | `mail`, `operation_id`, `scope`, `replayed` | A retry with the same operation id and payload returns the original message. |
+| `mail read` | `reader`, `mail` | An array of messages. `--peek` leaves read status unchanged. |
+| `mail ack` | `mail` | One message acknowledged by this recipient. |
+| `claim take` | `holder`, `claim` | `claim.outcome` is `granted` or `conflict`. On conflict, `claim.claims` lists the blocking claims, the command exits 1 and the caller acquires nothing. |
+| `claim renew` | `holder`, `claims` | The same paths and sharing mode with a new deadline. |
+| `claim release` | `holder`, `released` | The number of paths released. |
+| `claim list` | `claims` | Live claims matching the filters. |
+
+Each [message](../crates/phux-work/src/coord/mail.rs) carries `id`, `thread`,
+`from`, `to` (an array), `body` and `created_at`. `read_at` and `acked_at`
+describe the individual reader. A send receipt alone tells you neither.
+
+Each [claim](../crates/phux-work/src/coord/claims.rs) carries `path`, `holder`,
+`exclusive`, `fence`, `note` and `expires_at` (Unix seconds). On a grant,
+save the fence from `claim.claims[0].fence`. It covers every path acquired
+together. A second `take` never renews the first, even from the same pane.
+
+For example, if a worker takes two paths, releases them and takes them again,
+the second grant has a fresh fence. A delayed `release` with the old fence
+returns `released: 0`; `renew` with that fence exits 1 with `claim_not_found`.
+The same rules apply to another holder's fence. Never substitute a fence
+from `list` during cleanup: that could release a successor's paths.
+For a handoff, stop writes, release the original grant and have the next
+worker take a fresh one. Process exit alone leaves the lease in place until
+expiry. The [CLI tests](../crates/phux/tests/coord_claims.rs) exercise this
+release and reacquisition sequence.
 
 ## Restore and executable authority
 
