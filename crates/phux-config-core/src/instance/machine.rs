@@ -32,7 +32,7 @@ pub(super) fn scope(shared: PathBuf) -> PathBuf {
 
 /// [`scope`] for the machine `me`.
 fn scope_for(shared: PathBuf, me: &str) -> PathBuf {
-    match owner(&shared, me) {
+    match recorded(&shared).or_else(|| adopt(&shared, me)) {
         Some(owner) if owner != me => shared.join(MACHINES_DIR).join(me),
         _ => shared,
     }
@@ -52,23 +52,19 @@ pub(super) fn note(shared: &Path) -> Option<String> {
     ))
 }
 
-/// The machine `shared` records, recording `me` when the directory exists
-/// and names nobody yet. `None` when there is no answer: no directory, or a
-/// file that cannot be read or written.
-fn owner(shared: &Path, me: &str) -> Option<String> {
-    if let Some(owner) = recorded(shared) {
-        return Some(owner);
-    }
+/// Adopt an existing directory after a lookup found no owner. On a collision,
+/// read the winner once. An in-progress, empty marker still names nobody.
+fn adopt(shared: &Path, me: &str) -> Option<String> {
     if !shared.is_dir() {
         return None;
     }
-    // `create_new`: of two machines adopting one directory, one wins and the
-    // other reads its name next time.
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(shared.join(IDENTITY_FILE))
-        .ok()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    let mut file = match options.open(shared.join(IDENTITY_FILE)) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => return recorded(shared),
+        Err(_) => return None,
+    };
     file.write_all(format!("{me}\n").as_bytes()).ok()?;
     Some(me.to_owned())
 }
@@ -162,6 +158,16 @@ mod tests {
         std::fs::create_dir(&shared).expect("mkdir");
         assert_eq!(scope_for(shared.clone(), "alpha"), shared);
         assert_eq!(recorded(&shared).as_deref(), Some("alpha"));
+    }
+
+    #[test]
+    fn a_losing_adopter_reads_the_completed_winner() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        // Both machines saw no marker before alpha finished first.
+        assert_eq!(adopt(dir.path(), "alpha").as_deref(), Some("alpha"));
+        assert_eq!(adopt(dir.path(), "beta").as_deref(), Some("alpha"));
+        assert_eq!(recorded(dir.path()).as_deref(), Some("alpha"));
+        Ok(())
     }
 
     #[test]
