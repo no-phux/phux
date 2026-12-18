@@ -524,6 +524,8 @@ mod member_tests;
 #[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
+mod peek_tests;
+#[cfg(test)]
 pub(in crate::ui) mod tests;
 #[cfg(test)]
 mod views_tests;

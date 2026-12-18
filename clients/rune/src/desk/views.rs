@@ -47,6 +47,8 @@ pub struct Views {
     /// The sidebar's edge held: the width it took hold at and the width
     /// the pointer has it at now (`settings/sidebar_edge.rs`).
     pub(super) edge: Option<[f32; 2]>,
+    /// The folded sidebar's hover peek (`settings/sidebar_peek.rs`).
+    pub(super) peek: super::settings::HoverPeek,
 }
 
 impl Views {
@@ -57,6 +59,7 @@ impl Views {
             config,
             name,
             spec,
+            peek: super::settings::HoverPeek::default(),
             classic_tabs: prefs.get("classic_tabs").unwrap_or(false),
             folds: prefs.get(FOLDS).unwrap_or_default(),
             pins: prefs.get(PINS).unwrap_or_default(),

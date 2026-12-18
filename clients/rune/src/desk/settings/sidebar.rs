@@ -56,6 +56,8 @@ impl Desk {
         if open != self.sidebar_open {
             self.views.moved = self.clock;
         }
+        // A docked sidebar is no peek, and folding one leaves none behind.
+        self.sidebar_peek = false;
         self.sidebar_open = open;
         let _ = self.prefs.set("sidebar_open", &self.sidebar_open);
     }
@@ -98,11 +100,14 @@ impl Desk {
     }
 
     pub fn sidebar_shown(&self) -> bool {
-        if self.sidebar_narrow() {
-            self.sidebar_peek
-        } else {
-            self.sidebar_preferred()
-        }
+        self.sidebar_docked() || self.sidebar_peek
+    }
+
+    /// Whether the sidebar is out over the panes instead of beside them:
+    /// a narrow window's, or a folded one the pointer or the toggle
+    /// brought out for a moment.
+    pub(crate) fn sidebar_floats(&self) -> bool {
+        self.sidebar_peek && !self.sidebar_docked()
     }
 
     /// The sidebar's width: where its held edge has it, else the setting

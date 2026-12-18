@@ -52,6 +52,7 @@ mod ergonomics;
 mod file;
 mod ground;
 pub(crate) use ground::Ground;
+pub(crate) use sidebar_peek::HoverPeek;
 mod keyboard;
 mod labs;
 mod levels;
@@ -62,6 +63,7 @@ pub(super) mod pair;
 mod pointer;
 mod sidebar;
 mod sidebar_edge;
+mod sidebar_peek;
 mod switches;
 mod terminal;
 
@@ -383,6 +385,7 @@ impl Desk {
     pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
         self.follow_omarchy()
             | self.follow_theme_file()
+            | self.pump_sidebar_peek()
             | self.pump_pairing(tx)
             | self.pump_login_item()
             | self.settle_settings(tx)

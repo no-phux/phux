@@ -51,3 +51,18 @@ pub(in crate::ui) fn grip(desk: &Desk, t: &Tokens) -> Option<El> {
         .on_double_press(Desk::reset_sidebar_width);
     Some(grip.child(under_pointer(line().fill(t.roles.border.control.paint()))))
 }
+
+/// The window's leading edge: while the sidebar is folded away, rest the
+/// pointer here and the sidebar comes out over the panes. It only watches
+/// the pointer; a press here still lands on what is under it. Always in
+/// the tree, so the panes beside it keep their place as the sidebar folds.
+pub(in crate::ui) fn peek_edge(desk: &Desk, t: &Tokens) -> El {
+    let edge =
+        el().key("sidebar-peek-edge")
+            .pin(Some(0.0), Some(t.space.titlebar_h), None, Some(0.0));
+    if !desk.sidebar_peek_edge() {
+        return edge.w(0.0).inert();
+    }
+    edge.w(SIDEBAR_EDGE)
+        .on_hover_change(|d: &mut Desk, over, tx| d.hover_sidebar_edge(over, tx))
+}

@@ -250,7 +250,8 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                  .children(status::hover_toolbar(desk, p, chrome)),
         )
         // Over both sides of the sidebar's edge, so after the stage.
-        .children(sidebar::edge::grip(desk, p));
+        .children(sidebar::edge::grip(desk, p))
+        .child(sidebar::edge::peek_edge(desk, p));
     // No root paste hook: it would read the clipboard before anything here
     // saw the key. ⌘V and Edit ▸ Paste come to `Desk::key` instead, which
     // answers to the modal and keeps the terminal asked for.
@@ -337,7 +338,7 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
     } else {
         host.inert()
     };
-    if !desk.sidebar_narrow() {
+    if !desk.sidebar_floats() && !desk.sidebar_narrow() {
         return host
             .h_full()
             .child(sidebar::view(desk, t, band, chrome.leading));
@@ -352,6 +353,7 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
             tx.live_only();
         })
         .on_background_press(|_: &mut Desk| {})
+        .on_hover_change(|d: &mut Desk, over, _| d.hover_sidebar(over))
         .child(sidebar::view(desk, t, s.titlebar_h, 0.0))
         .child(
             el().pin(None, Some(0.0), Some(0.0), Some(0.0))

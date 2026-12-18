@@ -95,7 +95,9 @@ session (or `--session NAME`). It never creates a session on its own.
 - **Sidebar.** Compact sessions and their panes, always visible locally,
   each with its tool's icon and whether it needs you. Sessions and panes
   drag separately.
-  ⌘J jumps to what needs you; ⌘B folds the sidebar.
+  ⌘J jumps to what needs you; ⌘B folds the sidebar; folded, it comes
+  out over the panes while the pointer rests on the window's left edge and
+  goes when the pointer leaves it.
   [Sidebar navigation](./SIDEBAR.md) covers states, child panes, session actions
   and moving work between sessions.
 - **Command palette.** ⌘K (or ⌘P) reaches every pane, session and
