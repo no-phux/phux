@@ -1,59 +1,19 @@
 use super::*;
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-fn assignment(dir: &std::path::Path, target: &str, session: &str) -> Value {
-    let offline = |args: &[&str]| {
-        common::Out::of(common::phux_cmd(runner::phux_bin()).arg("fleet").args(args)).json()
-    };
-    let key = dir.join("issuer.key");
-    let key = key.to_str().unwrap();
-    let public = offline(&["keygen", "--key", key]);
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .create(dir.join("ledger"))
-        .unwrap();
-    let policy = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(dir.join("policy.json"))
-        .unwrap();
+fn assignment(dir: &tempfile::TempDir, target: &str, session: &str) -> Value {
     let probe = concat!(
         "test ! -t 0 && test ! -t 1 && test ! -t 2 && ",
         r#"test -z "${SERVER_SECRET+x}" && test -z "${CLIENT_SECRET+x}""#
     );
-    serde_json::to_writer(
-        policy,
-        &json!({
-            "issuer": "dispatcher", "public_key": public["public_key"],
-            "target": target, "profile": "worker", "session": session,
-            "kind": "process", "cwd": dir, "argv": ["/bin/sh", "-c", probe],
-            "max_age_seconds": 600
-        }),
-    )
-    .unwrap();
-    let expires = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 300;
-    offline(&[
-        "assign",
-        "--key",
-        key,
-        "--issuer",
-        "dispatcher",
-        "--target",
+    fleet::sign_assignment(
+        dir,
         target,
-        "--profile",
-        "worker",
-        "--operation",
-        "0123456789abcdef0123456789abcdef",
-        "--expires-at",
-        &expires.to_string(),
-    ])
+        session,
+        json!({"kind": "process", "argv": ["/bin/sh", "-c", probe]}),
+        300,
+    )
 }
 
 fn empty_session(prefix: &str) -> (common::ServerGuard, String) {
@@ -90,7 +50,7 @@ fn fleet_recovers_one_process_without_a_terminal_or_inherited_secrets() {
     let api = server.json(&["api", "list", "--json"]);
     let target = api["authority"].as_str().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let signed = assignment(dir.path(), target, &session);
+    let signed = assignment(&dir, target, &session);
     let deliver = |verb: &str| {
         let mut child = server
             .cmd(&["fleet", verb, "--policy"])

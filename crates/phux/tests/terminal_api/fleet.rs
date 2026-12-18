@@ -10,32 +10,46 @@ fn offline(args: &[&str]) -> Value {
 }
 
 fn prepare(dir: &tempfile::TempDir, target: &str, session: &str) -> Value {
+    sign_assignment(
+        dir,
+        target,
+        session,
+        json!({"argv": ["/bin/sleep", "60"]}),
+        600,
+    )
+}
+
+pub(super) fn sign_assignment(
+    dir: &tempfile::TempDir,
+    target: &str,
+    session: &str,
+    mut policy: Value,
+    lifetime_secs: u64,
+) -> Value {
     let key = dir.path().join("issuer.key");
     let key = key.to_str().unwrap();
     let public = offline(&["keygen", "--key", key]);
-    let policy = dir.path().join("policy.json");
     let ledger = dir.path().join("ledger");
     fs::DirBuilder::new().mode(0o700).create(&ledger).unwrap();
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&policy)
+        .open(dir.path().join("policy.json"))
         .unwrap();
-    serde_json::to_writer(
-        file,
-        &json!({
-            "issuer": "dispatcher", "public_key": public["public_key"],
-            "target": target, "profile": "worker", "session": session,
-            "cwd": dir.path(), "argv": ["/bin/sleep", "60"], "max_age_seconds": 600
-        }),
-    )
-    .unwrap();
+    policy["issuer"] = json!("dispatcher");
+    policy["public_key"] = public["public_key"].clone();
+    policy["target"] = json!(target);
+    policy["profile"] = json!("worker");
+    policy["session"] = json!(session);
+    policy["cwd"] = json!(dir.path());
+    policy["max_age_seconds"] = json!(600);
+    serde_json::to_writer(file, &policy).unwrap();
     let expires = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs()
-        + 600;
+        + lifetime_secs;
     offline(&[
         "assign",
         "--key",
