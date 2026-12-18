@@ -106,10 +106,10 @@ impl Aggregate {
         if row.partial {
             self.degraded.push(row.source);
         }
-        self.add_counts(row.counts)
+        self.add_counts(&row.counts)
     }
 
-    fn add_counts(&mut self, other: Counts) -> Result<(), String> {
+    fn add_counts(&mut self, other: &Counts) -> Result<(), String> {
         let counts = &mut self.counts;
         counts.working = add(counts.working, other.working)?;
         counts.blocked = add(counts.blocked, other.blocked)?;

@@ -16,6 +16,17 @@ pub(crate) struct FleetArgs {
     pub(crate) command: FleetCommand,
 }
 
+impl FleetArgs {
+    pub(crate) const fn socketless_verb(&self) -> Option<&'static str> {
+        match self.command {
+            FleetCommand::Keygen { .. } => Some("fleet keygen"),
+            FleetCommand::Report { .. } => None,
+            FleetCommand::Combine { .. } => Some("fleet combine"),
+            FleetCommand::Verify { .. } => Some("fleet verify"),
+        }
+    }
+}
+
 #[derive(Debug, Subcommands)]
 pub(crate) enum FleetCommand {
     /// Generate a signing key

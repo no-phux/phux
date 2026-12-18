@@ -131,7 +131,7 @@ mod tests {
         }
         fs::set_permissions(&path, fs::Permissions::from_mode(0o400))?;
         let key = load(&path).map_err(std::io::Error::other)?;
-        assert!(key.to_bytes() == [42; SEED_LEN]);
+        assert_eq!(key.to_bytes(), [42; SEED_LEN]);
         Ok(())
     }
 

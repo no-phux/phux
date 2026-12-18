@@ -277,12 +277,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ProjectAction::Inspect { .. } => Some("project inspect"),
         },
         Command::Workload(..) => Some("workload"),
-        Command::Fleet(FleetArgs { command }) => match command {
-            FleetCommand::Keygen { .. } => Some("fleet keygen"),
-            FleetCommand::Report { .. } => None,
-            FleetCommand::Combine { .. } => Some("fleet combine"),
-            FleetCommand::Verify { .. } => Some("fleet verify"),
-        },
+        Command::Fleet(args) => args.socketless_verb(),
         Command::Share(..) => Some("share"),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),
