@@ -89,8 +89,10 @@ impl Desk {
         if let Some((target, _)) = &self.connection.wanted {
             missing.push(Some(target.clone()));
         }
+        // Parked on Sessions, nothing is on its way.
         if missing.is_empty()
             && self.connection.shown.is_none()
+            && !self.phone_parked()
             && self.inventory() == Standing::Opening
         {
             missing.push(None);
