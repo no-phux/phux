@@ -1110,6 +1110,31 @@
         }
       ]
     },
+    "NoticeCorner": {
+      "description": "`[rune] notifications-corner`: where the notification stack sits.",
+      "oneOf": [
+        {
+          "const": "bottom-left",
+          "description": "The foot of the panes, on the left.",
+          "type": "string"
+        },
+        {
+          "const": "bottom-right",
+          "description": "The foot of the panes, on the right.",
+          "type": "string"
+        },
+        {
+          "const": "top-left",
+          "description": "The top of the panes, on the left.",
+          "type": "string"
+        },
+        {
+          "const": "top-right",
+          "description": "The top of the panes, on the right.",
+          "type": "string"
+        }
+      ]
+    },
     "NotificationsCfg": {
       "additionalProperties": false,
       "description": "`[notifications]`: how the TUI tells you an agent needs you or finished\n(`docs/status-bar.md#notifications`). Read by the client, live on\nreload.",
@@ -1971,6 +1996,18 @@
             "null"
           ]
         },
+        "notifications-corner": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NoticeCorner"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The corner of the panes where toasts, an agent's question and update\nnotices stack: `\"bottom-left\"` (the default), `\"bottom-right\"`,\n`\"top-left\"` or `\"top-right\"`."
+        },
         "option-as-meta": {
           "default": null,
           "description": "Option sends Meta (Esc-prefixed) instead of composing characters.",
@@ -2044,6 +2081,14 @@
             "null"
           ]
         },
+        "sidebar-hover-peek": {
+          "default": null,
+          "description": "With the sidebar folded, a pointer resting on the window's left edge\nbrings it out over the panes. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "sidebar-width": {
           "default": null,
           "description": "The sidebar's width in points, 160 to 480. Unset, it follows the\nwindow: about a quarter of its width, 208 to 264. Dragging the\nsidebar's edge sets it too; this key wins when a window opens.",
@@ -2088,6 +2133,14 @@
           ],
           "default": null,
           "description": "Where the terminal tabs go: `\"auto\"` in the title bar while the\nsidebar is folded (the sidebar lists them while it shows), `\"top\"`\nalways in the title bar, `\"bottom\"` under the panes, or `\"hidden\"`."
+        },
+        "tab-previews": {
+          "default": null,
+          "description": "A pointer resting on a tab shows a card of what runs in it. On when\nunset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "theme": {
           "default": null,
@@ -3335,6 +3388,7 @@
         "motion": null,
         "new-window-screen": null,
         "notifications": null,
+        "notifications-corner": null,
         "option-as-meta": null,
         "padding-color": null,
         "quick-terminal": null,
@@ -3343,11 +3397,13 @@
         "quick-terminal-size": null,
         "recent-first": null,
         "secure-input": null,
+        "sidebar-hover-peek": null,
         "sidebar-width": null,
         "smooth-scroll": null,
         "ssh-agent": null,
         "system-accent": null,
         "tab-bar": null,
+        "tab-previews": null,
         "theme": null,
         "title-bar": null,
         "trackpad-gestures": null,

@@ -174,6 +174,9 @@ chief = "staff"                   # session the right-Cmd tap prompts; "none" is
 ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 smooth-scroll = false             # wheel notches and Page Up/Down land whole rows
 trackpad-gestures = false         # no pinch-to-zoom or sidebar swipe over panes
+notifications-corner = "top-right" # where toasts, questions and update notices stack
+sidebar-hover-peek = false        # the folded sidebar stays folded under the pointer
+tab-previews = false              # no card under a tab the pointer rests on
 ```
 
 `motion` sets how panes, the sidebar, the palette and sheets move: `snappy`

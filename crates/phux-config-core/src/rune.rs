@@ -52,6 +52,16 @@ pub struct RuneCfg {
     /// toggle zoom, and swipe sideways from the sidebar's edge to show or
     /// hide it. On when unset.
     pub trackpad_gestures: Option<bool>,
+    /// The corner of the panes where toasts, an agent's question and update
+    /// notices stack: `"bottom-left"` (the default), `"bottom-right"`,
+    /// `"top-left"` or `"top-right"`.
+    pub notifications_corner: Option<NoticeCorner>,
+    /// With the sidebar folded, a pointer resting on the window's left edge
+    /// brings it out over the panes. On when unset.
+    pub sidebar_hover_peek: Option<bool>,
+    /// A pointer resting on a tab shows a card of what runs in it. On when
+    /// unset.
+    pub tab_previews: Option<bool>,
     /// Ask before closing a terminal or tab with something running.
     pub confirm_close: Option<bool>,
     /// Bold text in ANSI colours 0 to 7 draws in the bright variant, 8 to
@@ -277,6 +287,56 @@ pub enum TitleBar {
     Hover,
     /// Never; a thin strip along the top still moves the window.
     Hidden,
+}
+
+/// `[rune] notifications-corner`: where the notification stack sits.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoticeCorner {
+    /// The foot of the panes, on the left.
+    #[default]
+    BottomLeft,
+    /// The foot of the panes, on the right.
+    BottomRight,
+    /// The top of the panes, on the left.
+    TopLeft,
+    /// The top of the panes, on the right.
+    TopRight,
+}
+
+impl NoticeCorner {
+    /// Every corner, in the order Settings lists them.
+    pub const ALL: [Self; 4] = [
+        Self::BottomLeft,
+        Self::BottomRight,
+        Self::TopLeft,
+        Self::TopRight,
+    ];
+
+    /// The id the corner is written and saved by.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+        }
+    }
+
+    /// Whether the stack hangs from the top of the panes.
+    #[must_use]
+    pub const fn top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::TopRight)
+    }
+
+    /// Whether the stack keeps to the right.
+    #[must_use]
+    pub const fn right(self) -> bool {
+        matches!(self, Self::BottomRight | Self::TopRight)
+    }
 }
 
 /// `[rune] motion`: how the window's springs move.

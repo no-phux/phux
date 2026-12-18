@@ -2,6 +2,7 @@
 //! the notification stack keeps to, and whether the folded sidebar and
 //! the tabs answer a resting pointer.
 
+use phux_config_core::rune::{NoticeCorner, RuneCfg};
 use rune::prefs::Prefs;
 
 use crate::desk::Desk;
@@ -10,60 +11,20 @@ const CORNER: &str = "notice_corner";
 const HOVER_PEEK: &str = "sidebar_hover_peek";
 const TAB_PREVIEWS: &str = "tab_previews";
 
-/// The corner of the panes the notification stack keeps to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-pub enum NoticeCorner {
-    #[default]
-    BottomLeading,
-    BottomTrailing,
-    TopLeading,
-    TopTrailing,
+/// The corner `id` names; the default for one this build doesn't know.
+pub(crate) fn corner(id: &str) -> NoticeCorner {
+    (NoticeCorner::ALL.into_iter())
+        .find(|corner| corner.id() == id)
+        .unwrap_or_default()
 }
 
-impl NoticeCorner {
-    /// Every corner, in the order Settings lists them.
-    pub const ALL: [Self; 4] = [
-        Self::BottomLeading,
-        Self::BottomTrailing,
-        Self::TopLeading,
-        Self::TopTrailing,
-    ];
-
-    /// The id a corner is saved and picked by.
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::BottomLeading => "bottom-left",
-            Self::BottomTrailing => "bottom-right",
-            Self::TopLeading => "top-left",
-            Self::TopTrailing => "top-right",
-        }
-    }
-
-    /// The corner `id` names; the default for one this build doesn't know.
-    pub fn from_id(id: &str) -> Self {
-        (Self::ALL.into_iter())
-            .find(|corner| corner.id() == id)
-            .unwrap_or_default()
-    }
-
-    /// What Settings calls it.
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::BottomLeading => "Bottom left",
-            Self::BottomTrailing => "Bottom right",
-            Self::TopLeading => "Top left",
-            Self::TopTrailing => "Top right",
-        }
-    }
-
-    /// Whether the stack hangs from the top of the panes.
-    pub const fn top(self) -> bool {
-        matches!(self, Self::TopLeading | Self::TopTrailing)
-    }
-
-    /// Whether the stack keeps to the trailing side.
-    pub const fn trailing(self) -> bool {
-        matches!(self, Self::BottomTrailing | Self::TopTrailing)
+/// What Settings calls a corner.
+pub(crate) const fn corner_title(corner: NoticeCorner) -> &'static str {
+    match corner {
+        NoticeCorner::BottomLeft => "Bottom left",
+        NoticeCorner::BottomRight => "Bottom right",
+        NoticeCorner::TopLeft => "Top left",
+        NoticeCorner::TopRight => "Top right",
     }
 }
 
@@ -93,26 +54,50 @@ impl Chrome {
     pub(super) fn load(prefs: &Prefs) -> Self {
         Self {
             notice_corner: (prefs.get::<String>(CORNER))
-                .map_or_else(NoticeCorner::default, |id| NoticeCorner::from_id(&id)),
+                .map_or_else(NoticeCorner::default, |id| corner(&id)),
             hover_peek: prefs.get(HOVER_PEEK).unwrap_or(true),
             tab_previews: prefs.get(TAB_PREVIEWS).unwrap_or(true),
         }
+    }
+
+    pub(super) fn over(self, file: &RuneCfg) -> Self {
+        Self {
+            notice_corner: file.notifications_corner.unwrap_or(self.notice_corner),
+            hover_peek: file.sidebar_hover_peek.unwrap_or(self.hover_peek),
+            tab_previews: file.tab_previews.unwrap_or(self.tab_previews),
+        }
+    }
+
+    /// These choices in a `[rune]` table, each only when it isn't its
+    /// default, so the table still loads in a phux that predates them.
+    pub(super) fn table(self, table: &mut RuneCfg) {
+        let default = Self::default();
+        table.notifications_corner =
+            (self.notice_corner != default.notice_corner).then_some(self.notice_corner);
+        table.sidebar_hover_peek = (!self.hover_peek).then_some(false);
+        table.tab_previews = (!self.tab_previews).then_some(false);
     }
 }
 
 impl Desk {
     /// Keep the notification stack to `corner`.
     pub(crate) fn set_notice_corner(&mut self, corner: NoticeCorner) {
+        if self.file_managed(self.file.notifications_corner.is_some()) {
+            return;
+        }
         self.settings.chrome.notice_corner = corner;
         let _ = self.prefs.set(CORNER, &corner.id().to_owned());
     }
 
     /// What Settings shows for the stack's corner.
     pub(crate) fn notice_corner_label(&self) -> String {
-        self.settings.chrome.notice_corner.title().to_owned()
+        corner_title(self.settings.chrome.notice_corner).to_owned()
     }
 
     pub(crate) fn toggle_hover_peek(&mut self) {
+        if self.file_managed(self.file.sidebar_hover_peek.is_some()) {
+            return;
+        }
         let on = !self.settings.chrome.hover_peek;
         self.settings.chrome.hover_peek = on;
         // One that is out now stays until the pointer leaves it.
@@ -120,6 +105,9 @@ impl Desk {
     }
 
     pub(crate) fn toggle_tab_previews(&mut self) {
+        if self.file_managed(self.file.tab_previews.is_some()) {
+            return;
+        }
         let on = !self.settings.chrome.tab_previews;
         self.settings.chrome.tab_previews = on;
         let _ = self.prefs.set(TAB_PREVIEWS, &on);
@@ -132,11 +120,26 @@ mod tests {
 
     #[test]
     fn a_corner_round_trips_by_its_id_and_an_unknown_one_is_the_default() {
-        for corner in NoticeCorner::ALL {
-            assert_eq!(NoticeCorner::from_id(corner.id()), corner);
+        for each in NoticeCorner::ALL {
+            assert_eq!(corner(each.id()), each);
         }
-        assert_eq!(NoticeCorner::from_id("middle"), NoticeCorner::BottomLeading);
-        assert!(NoticeCorner::TopTrailing.top() && NoticeCorner::TopTrailing.trailing());
-        assert!(!NoticeCorner::BottomLeading.top() && !NoticeCorner::BottomLeading.trailing());
+        assert_eq!(corner("middle"), NoticeCorner::BottomLeft);
+    }
+
+    #[test]
+    fn the_file_wins_and_the_table_writes_only_what_differs() {
+        let mut table = RuneCfg::default();
+        Chrome::default().table(&mut table);
+        assert_eq!(table, RuneCfg::default());
+        let file = RuneCfg {
+            notifications_corner: Some(NoticeCorner::TopRight),
+            tab_previews: Some(false),
+            ..RuneCfg::default()
+        };
+        let chrome = Chrome::default().over(&file);
+        assert_eq!(chrome.notice_corner, NoticeCorner::TopRight);
+        assert!(chrome.hover_peek && !chrome.tab_previews);
+        chrome.table(&mut table);
+        assert_eq!(table, file);
     }
 }

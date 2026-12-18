@@ -191,7 +191,7 @@ fn the_stack_keeps_to_the_corner_settings_names() -> Result {
     settle(&mut rt);
     let foot = rect(&rt, "toast");
     let stage = rect(&rt, "stage");
-    rt.update(|d, _| d.set_notice_corner(crate::desk::NoticeCorner::TopTrailing));
+    rt.update(|d, _| d.set_notice_corner(phux_config_core::rune::NoticeCorner::TopRight));
     settle(&mut rt);
     let toast = rect(&rt, "toast");
     let question = (rt.elements().into_iter())

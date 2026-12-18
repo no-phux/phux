@@ -1,9 +1,9 @@
 //! Appearance's rows for how the chrome behaves: the notification
 //! stack's corner, and what a resting pointer brings out.
 
-use super::{Category, Choice, Desk, Row, Spec, desktop_only, never};
-use crate::desk::NoticeCorner;
-use phux_config_core::rune::TitleBar;
+use super::{Category, Choice, Desk, Row, Spec, desktop_only};
+use crate::desk::{notice_corner, notice_corner_title};
+use phux_config_core::rune::{NoticeCorner, TitleBar};
 
 pub(super) const NOTICE_CORNER: Spec = Spec {
     category: Category::Appearance,
@@ -11,17 +11,22 @@ pub(super) const NOTICE_CORNER: Spec = Spec {
     detail: |_| "The corner of the panes where toasts, an agent's question and update notices stack.",
     aliases: "toast toasts notification stack position corner location place question update",
     shown: desktop_only,
-    managed: never,
+    managed: |d| d.file.notifications_corner.is_some(),
     row: Row::Choice(Choice {
         key: "settings-notice-corner",
         value: Desk::notice_corner_label,
         options: |_| {
             (NoticeCorner::ALL.iter())
-                .map(|corner| (corner.id().to_owned(), corner.title().to_owned()))
+                .map(|&corner| {
+                    (
+                        corner.id().to_owned(),
+                        notice_corner_title(corner).to_owned(),
+                    )
+                })
                 .collect()
         },
         current: |d| d.settings.chrome.notice_corner.id().to_owned(),
-        pick: |d, id| d.set_notice_corner(NoticeCorner::from_id(id)),
+        pick: |d, id| d.set_notice_corner(notice_corner(id)),
     }),
 };
 
@@ -34,7 +39,7 @@ pub(super) const HOVER_PEEK: Spec = Spec {
     },
     aliases: "sidebar hover peek edge reveal folded hidden float",
     shown: desktop_only,
-    managed: never,
+    managed: |d| d.file.sidebar_hover_peek.is_some(),
     row: Row::Switch {
         key: "set-hover-peek",
         on: |d| d.settings.chrome.hover_peek,
@@ -48,7 +53,7 @@ pub(super) const TAB_PREVIEWS: Spec = Spec {
     detail: |_| "Rest the pointer on a tab to see what runs in it and whether it needs you.",
     aliases: "tab tabs hover preview card tooltip peek",
     shown: desktop_only,
-    managed: never,
+    managed: |d| d.file.tab_previews.is_some(),
     row: Row::Switch {
         key: "set-tab-previews",
         on: |d| d.settings.chrome.tab_previews,

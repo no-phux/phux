@@ -52,7 +52,7 @@ mod chrome;
 mod ergonomics;
 mod file;
 mod ground;
-pub(crate) use chrome::NoticeCorner;
+pub(crate) use chrome::{corner as notice_corner, corner_title as notice_corner_title};
 pub(crate) use ground::Ground;
 pub(crate) use sidebar_peek::HoverPeek;
 mod keyboard;
@@ -239,7 +239,7 @@ impl Settings {
             trackpad_gestures: file.trackpad_gestures.unwrap_or(self.trackpad_gestures),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
-            chrome: self.chrome,
+            chrome: self.chrome.over(file),
             ground: self.ground,
             ground_image: self.ground_image,
             title_bar: file.title_bar.unwrap_or(self.title_bar),

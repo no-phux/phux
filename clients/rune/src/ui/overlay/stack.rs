@@ -144,8 +144,8 @@ fn toasts(desk: &Desk, t: &Tokens) -> Option<El> {
 }
 
 /// `slot` holding its card to the side of the panes `corner` names.
-fn sided(slot: El, corner: crate::desk::NoticeCorner) -> El {
-    if corner.trailing() {
+fn sided(slot: El, corner: phux_config_core::rune::NoticeCorner) -> El {
+    if corner.right() {
         slot.justify_end()
     } else {
         slot

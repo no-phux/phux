@@ -80,6 +80,7 @@ impl Desk {
         };
         settings.terminal.table(&mut table);
         settings.mac.table(&mut table);
+        settings.chrome.table(&mut table);
         table
     }
 }

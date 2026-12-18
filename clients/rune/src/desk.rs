@@ -103,7 +103,9 @@ pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::{
     CURSOR_THICKNESSES, FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch,
 };
-pub(crate) use settings::{Ground, NoticeCorner, login_can_change, login_detail};
+pub(crate) use settings::{
+    Ground, login_can_change, login_detail, notice_corner, notice_corner_title,
+};
 pub(crate) use tabs::{RENAME_TAB_HINT, Renaming, Tab, UNDO, UNDO_CLOSE_SECS};
 
 /// How long a requested terminal may stay missing from the server's list

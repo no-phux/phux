@@ -31,6 +31,8 @@ more to choose.
   an agent's question and update notices stack: bottom left (the default),
   bottom right, top left or top right. The toasts keep nearest the edge.
   A phone's stack stays at the top of the terminal.
+  `[rune] notifications-corner`, `sidebar-hover-peek` and `tab-previews`
+  set the same three from `config.toml`.
 - **Peek sidebar on hover** and **Tab previews** (Appearance) switch off the
   folded sidebar's hover peek and the card a resting pointer shows under a
   tab.
