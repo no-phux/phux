@@ -156,6 +156,7 @@ impl ControlPlane {
                             question: question.clone(),
                             suggestions: suggestions.clone(),
                             confirmed: true,
+                            withdraw_on_confirmation: false,
                         },
                     );
                 }

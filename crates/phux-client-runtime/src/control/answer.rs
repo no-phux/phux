@@ -15,6 +15,7 @@ pub(super) struct HeldAsk {
     pub(super) question: String,
     pub(super) suggestions: Vec<String>,
     pub(super) confirmed: bool,
+    pub(super) withdraw_on_confirmation: bool,
 }
 
 impl ControlPlane {
@@ -35,9 +36,14 @@ impl ControlPlane {
         let Some(held) = self.live_asks.get_mut(terminal) else {
             return false;
         };
-        held.confirmed =
-            held.id == id && held.question == question && held.suggestions == suggestions;
-        held.confirmed
+        if held.id != id || held.question != question || held.suggestions != suggestions {
+            return false;
+        }
+        held.confirmed = true;
+        if std::mem::take(&mut held.withdraw_on_confirmation) {
+            self.withdraw_ask(terminal, id);
+        }
+        true
     }
 
     /// Keep the question to suppress duplicate announcements, but never type an
@@ -111,6 +117,15 @@ impl ControlPlane {
     /// question took its place. A title ask closes itself; this is a no-op
     /// for it. The reply resolves nothing.
     pub(super) fn withdraw_ask(&mut self, terminal_id: &ResourceId, question_id: &str) {
+        // Delivery can race the post-gap read. A replacement can reuse the ID,
+        // so wait for the prompt and choices before clearing the server flag.
+        if let Some(held) = self.live_asks.get_mut(terminal_id)
+            && held.id == question_id
+            && !held.confirmed
+        {
+            held.withdraw_on_confirmation = true;
+            return;
+        }
         self.queue_command(
             Command::ReportAsked {
                 terminal_id: terminal_id.clone(),
