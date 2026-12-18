@@ -245,7 +245,7 @@ fn reexec_isolated(dir: &Path, home: &Path) -> String {
     };
     let mut cmd = Command::new(exe);
     cmd.args(std::env::args_os().skip(1)).env_clear();
-    for key in ["PATH", "USER", "LOGNAME", "LANG", "TMPDIR"] {
+    for key in ["PATH", "USER", "LOGNAME", "LANG", "TMPDIR", "RUST_LOG"] {
         if let Some(value) = std::env::var_os(key) {
             cmd.env(key, value);
         }

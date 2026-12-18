@@ -203,7 +203,23 @@ impl Link {
                 .await
                 .map_err(|e| e.to_string()),
         };
-        sent.map_err(|e| format!("send: {e}"))
+        match sent {
+            Ok(()) => Ok(()),
+            Err(e) => Err(format!("send: {e}{}", self.last_word().await)),
+        }
+    }
+
+    /// After a failed send: the last frame the server sent before it
+    /// closed, if any, so a dropped connection names its reason.
+    async fn last_word(&mut self) -> String {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(500);
+        let mut last = None;
+        while let Ok(Ok(Some((_, frame)))) = tokio::time::timeout_at(deadline, self.recv()).await {
+            last = Some(frame);
+        }
+        last.map_or_else(String::new, |f| {
+            format!(" (server's last frame: {})", brief(&f))
+        })
     }
 
     /// The next frame and its wire type byte, or `None` at a clean EOF.
