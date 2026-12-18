@@ -19,7 +19,7 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         .or_else(|| desk.selected_session_name());
     // With no terminal on screen the title names the computer instead.
     let title = if desk.connection.shown.is_some() {
-        pane_title(desk)
+        asking(desk).unwrap_or_else(|| pane_title(desk))
     } else {
         desk.machines.label().to_owned()
     };
@@ -78,6 +78,14 @@ fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
         _ => detail,
     };
     Some((title, Some(detail), true))
+}
+
+/// What the pane on screen asks now, while it asks: an agent's own title
+/// names its first task and goes stale over a run of questions.
+fn asking(desk: &Desk) -> Option<String> {
+    let ask = desk.activities.ask(desk.shown_resource()?)?;
+    let line = ask.text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.to_owned())
 }
 
 /// The shown pane's own name, in the frame it shows: the window title

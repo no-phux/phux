@@ -142,3 +142,46 @@ fn the_header_subtitle_fits() -> Checked {
     }
     Ok(())
 }
+
+fn title(rt: &Runtime<Desk>) -> Option<String> {
+    (rt.elements().into_iter())
+        .filter_map(|e| e.key)
+        .find_map(|k| k.strip_prefix("phone-place-title-").map(str::to_owned))
+}
+
+/// While the pane on screen asks, the header names what it asks now, not
+/// the title the agent gave its first task.
+#[test]
+fn an_asking_pane_is_titled_by_its_current_question() -> Checked {
+    let (_, mut rt) = lone();
+    let named = title(&rt);
+    for text in ["Create probe-phux.txt?", "Create probe-phux2.txt?\nAllow once"] {
+        let asked = phux_client_runtime::control::Event::AgentAsked {
+            terminal_id: id(1),
+            question_id: format!("q-{text}"),
+            text: text.to_owned(),
+            suggestions: Vec::new(),
+            waiting_seconds: None,
+        };
+        rt.update(|d, _| {
+            d.activities.apply(&asked, &[]);
+        });
+        step(&mut rt);
+    }
+    let asking = title(&rt);
+    if asking.as_deref() != Some("Create probe-phux2.txt?") {
+        return Err(format!("the current ask titles the pane: {asking:?}"));
+    }
+    let answered = phux_client_runtime::control::Event::AgentAskedState {
+        terminal_id: id(1),
+        asked: false,
+    };
+    rt.update(|d, _| {
+        d.activities.apply(&answered, &[]);
+    });
+    step(&mut rt);
+    if title(&rt) != named {
+        return Err(format!("answered, its own name again: {:?}", title(&rt)));
+    }
+    Ok(())
+}

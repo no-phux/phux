@@ -357,10 +357,14 @@ fn inline_phone_answers_scroll_within_the_pane_and_no_choices_has_an_honest_hint
         "the scroll boundary is not a phantom button"
     );
     let before = rt.presented(&key).unwrap().0[1];
+    // The header names the question too; the swipe is on the card's.
     let question = rt
         .elements()
         .into_iter()
-        .find(|e| e.text.as_deref() == Some(WORDS))
+        .find(|e| {
+            e.text.as_deref() == Some(WORDS)
+                && !(e.key.as_deref()).is_some_and(|k| k.starts_with("phone-place-"))
+        })
         .unwrap();
     let [x, y, w, h] = question.visible;
     assert!(h > 0.0, "the swipe starts on actual question text");
