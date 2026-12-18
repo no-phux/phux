@@ -58,14 +58,15 @@ async fn connect(
 }
 
 #[tokio::test]
-async fn process_create_and_stop_refuse_before_sending_without_process_support() {
+async fn process_create_and_stop_refuse_before_sending_without_process_support()
+-> Result<(), Box<dyn std::error::Error>> {
     let spec = org_spec(OrgFixture::new()).server_features_ext2(ServerFeatureExt2Set::with(&[
         ServerFeatureExt2::SessionEnsure,
     ]));
     let (mut conn, server, _dir) = connect(spec).await;
     let command = Command::ResourceCreate {
         operation: mint_operation(),
-        session: SessionKey::new([8; 16]).unwrap(),
+        session: SessionKey::new([8; 16]).ok_or("invalid session key")?,
         kind: ResourceKind::Process,
         launch: Some(Box::new(
             LaunchSpec::new(vec!["/bin/true".into()]).with_cwd(Some("/".into())),
@@ -81,7 +82,7 @@ async fn process_create_and_stop_refuse_before_sending_without_process_support()
     ));
     let stop = Command::ProcessStop {
         operation: mint_operation(),
-        resource: ResourceKey::new([9; 16]).unwrap(),
+        resource: ResourceKey::new([9; 16]).ok_or("invalid resource key")?,
         activation: phux_protocol::ids::ActivationId::new(1),
         instance: phux_protocol::ids::ServerInstance::new([1; 16]),
     };
@@ -92,15 +93,16 @@ async fn process_create_and_stop_refuse_before_sending_without_process_support()
     drop(conn);
     assert!(
         !server
-            .await
-            .unwrap()
+            .await?
             .iter()
             .any(|frame| matches!(frame, phux_protocol::wire::frame::FrameKind::Command { .. }))
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn process_stop_checks_authority_before_sending_the_original_pin() {
+async fn process_stop_checks_authority_before_sending_the_original_pin()
+-> Result<(), Box<dyn std::error::Error>> {
     use phux_protocol::wire::frame::FrameKind;
 
     let fixture = OrgFixture::new();
@@ -108,11 +110,11 @@ async fn process_stop_checks_authority_before_sending_the_original_pin() {
     let spec = org_spec(fixture)
         .server_features_ext2(ServerFeatureExt2Set::with(&[ServerFeatureExt2::Process]));
     let (mut conn, server, _dir) = connect(spec).await;
-    let resource = ResourceKey::new([9; 16]).unwrap();
+    let resource = ResourceKey::new([9; 16]).ok_or("invalid resource key")?;
     let operation = mint_operation();
     let mut pin = phux_protocol::api::ExecutionRef {
         authority: phux_protocol::ids::AuthorityId::new([2; 16])
-            .unwrap()
+            .ok_or("invalid authority")?
             .to_string(),
         resource: resource.to_string(),
         activation: 7,
@@ -120,7 +122,8 @@ async fn process_stop_checks_authority_before_sending_the_original_pin() {
     };
     let error = crate::process::stop(&mut conn, &operation.to_hex(), &pin)
         .await
-        .unwrap_err();
+        .err()
+        .ok_or("stop accepted a mismatched authority")?;
     assert!(error.contains("expected authority"));
     pin.authority = authority.to_string();
     // The fixture has no such execution. The server must receive the exact
@@ -132,8 +135,7 @@ async fn process_stop_checks_authority_before_sending_the_original_pin() {
     );
     drop(conn);
     let commands: Vec<_> = server
-        .await
-        .unwrap()
+        .await?
         .into_iter()
         .filter_map(|frame| match frame {
             FrameKind::Command { command, .. } => Some(command),
@@ -146,10 +148,12 @@ async fn process_stop_checks_authority_before_sending_the_original_pin() {
         Command::ProcessStop { operation: sent, resource: key, activation, instance },
     ] if *first == resource && *second == resource && *sent == operation
         && *key == resource && activation.get() == 7 && instance.as_bytes() == &[3; 16]));
+    Ok(())
 }
 
 #[tokio::test]
-async fn create_resource_retains_processes_and_removes_terminals_on_exit() {
+async fn create_resource_retains_processes_and_removes_terminals_on_exit()
+-> Result<(), Box<dyn std::error::Error>> {
     for (kind, features, policy) in [
         (
             ResourceKind::Process,
@@ -173,10 +177,9 @@ async fn create_resource_retains_processes_and_removes_terminals_on_exit() {
             Some(LaunchSpec::new(vec!["/bin/true".into()]).with_cwd(Some("/".into()))),
             LaunchMode::Immediate,
         )
-        .await
-        .unwrap();
+        .await?;
         drop(conn);
-        let seen = server.await.unwrap();
+        let seen = server.await?;
         assert!(seen.iter().any(|frame| matches!(
             frame,
             phux_protocol::wire::frame::FrameKind::Command {
@@ -185,6 +188,7 @@ async fn create_resource_retains_processes_and_removes_terminals_on_exit() {
             } if *sent == kind && *on_exit == policy
         )));
     }
+    Ok(())
 }
 
 #[tokio::test]

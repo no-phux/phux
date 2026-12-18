@@ -216,28 +216,30 @@ mod tests {
     };
 
     #[test]
-    fn lookup_requires_the_original_unplaced_creation() {
-        let session = SessionKey::new([1; 16]).unwrap();
-        let operation = OperationId::new([2; 16]).unwrap();
-        let key = ResourceKey::new([3; 16]).unwrap();
+    fn lookup_requires_the_original_unplaced_creation() -> Result<(), String> {
+        let session = SessionKey::new([1; 16]).ok_or("invalid session key")?;
+        let operation = OperationId::new([2; 16]).ok_or("invalid operation")?;
+        let key = ResourceKey::new([3; 16]).ok_or("invalid resource key")?;
         let mut receipt = Committed::new(operation, Revision::new(1)).with_session(Some(session));
         assert!(process_key(session, operation, &receipt).is_err());
         receipt.resource = Some(key);
-        assert_eq!(process_key(session, operation, &receipt).unwrap(), key);
-        assert!(process_key(session, OperationId::new([4; 16]).unwrap(), &receipt).is_err());
+        assert_eq!(process_key(session, operation, &receipt)?, key);
+        let other = OperationId::new([4; 16]).ok_or("invalid operation")?;
+        assert!(process_key(session, other, &receipt).is_err());
         receipt.entry = Some([5; 16]);
         assert!(process_key(session, operation, &receipt).is_err());
         receipt.entry = None;
         receipt.session = None;
         assert!(process_key(session, operation, &receipt).is_err());
+        Ok(())
     }
 
     #[test]
-    fn replay_checks_membership_and_keeps_the_original_activation() {
-        let authority = AuthorityId::new([1; 16]).unwrap();
-        let session = SessionKey::new([2; 16]).unwrap();
-        let key = ResourceKey::new([3; 16]).unwrap();
-        let operation = OperationId::new([4; 16]).unwrap();
+    fn replay_checks_membership_and_keeps_the_original_activation() -> Result<(), String> {
+        let authority = AuthorityId::new([1; 16]).ok_or("invalid authority")?;
+        let session = SessionKey::new([2; 16]).ok_or("invalid session key")?;
+        let key = ResourceKey::new([3; 16]).ok_or("invalid resource key")?;
+        let operation = OperationId::new([4; 16]).ok_or("invalid operation")?;
         let activation = |id| {
             ActivationInfo::new(
                 ActivationId::new(id),
@@ -254,19 +256,13 @@ mod tests {
             .with_activation(Some(activation(2)));
         assert!(project(session, &receipt, authority, &record).is_err());
         record.kind = ResourceKind::Process;
-        let replay = project(session, &receipt, authority, &record).unwrap();
+        let replay = project(session, &receipt, authority, &record)?;
         assert!(replay.replayed);
-        assert_eq!(replay.execution_ref.unwrap().activation, 1);
-        assert!(
-            project(
-                session,
-                &receipt,
-                AuthorityId::new([6; 16]).unwrap(),
-                &record
-            )
-            .is_err()
-        );
-        record.session = SessionKey::new([7; 16]).unwrap();
+        assert_eq!(replay.execution_ref.map(|pin| pin.activation), Some(1));
+        let other = AuthorityId::new([6; 16]).ok_or("invalid authority")?;
+        assert!(project(session, &receipt, other, &record).is_err());
+        record.session = SessionKey::new([7; 16]).ok_or("invalid session key")?;
         assert!(project(session, &receipt, authority, &record).is_err());
+        Ok(())
     }
 }

@@ -45,8 +45,12 @@ struct Policy {
     argv: Vec<String>,
     max_age_seconds: u64,
     // Keep existing terminal reservations recoverable with the original digest.
-    #[serde(default, skip_serializing_if = "Kind::is_terminal")]
+    #[serde(default, skip_serializing_if = "is_default")]
     kind: Kind,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -300,7 +304,7 @@ mod tests {
     fn terminal_kind_preserves_legacy_policy_bytes() -> Result<(), String> {
         let legacy = r#"{"issuer":"dispatch","public_key":"key","target":"target","profile":"build-v1","session":"session","cwd":"/","argv":["/bin/true"],"max_age_seconds":60}"#;
         let policy: Policy = bounded(legacy.as_bytes(), 4096)?;
-        assert!(policy.kind.is_terminal());
+        assert!(matches!(policy.kind, Kind::Terminal));
         let mut json = serde_json::json!(policy);
         json["kind"] = "terminal".into();
         let explicit: Policy = bounded(json.to_string().as_bytes(), 4096)?;

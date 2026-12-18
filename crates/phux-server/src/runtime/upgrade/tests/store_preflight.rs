@@ -2,10 +2,10 @@ use super::super::*;
 use crate::org_store::{OrgStore as _, SqliteOrgStore};
 
 #[tokio::test(flavor = "current_thread")]
-async fn handle_free_process_blocks_upgrade_until_exit() {
+async fn handle_free_process_blocks_upgrade_until_exit() -> Result<(), String> {
     let state = SharedState::new();
     let token = state.with_mut(|s| {
-        let session = s.seed_empty_session("jobs").unwrap();
+        let session = s.seed_empty_session("jobs").ok_or("missing jobs session")?;
         let commit = s
             .commit_system(phux_core::Op::ResourceCreate {
                 session: s.registry().session_key(session),
@@ -23,11 +23,12 @@ async fn handle_free_process_blocks_upgrade_until_exit() {
                     launch_mode: phux_core::LaunchMode::Immediate,
                 },
             })
-            .unwrap();
+            .map_err(|err| format!("process creation failed: {err:?}"))?;
         let (_, id) = commit.handles.resources_added[0];
         assert!(s.resources().handle(id).is_none());
-        s.activation_token(id).unwrap()
-    });
+        s.activation_token(id)
+            .ok_or_else(|| String::from("missing activation token"))
+    })?;
     assert!(matches!(
         prepare_upgrade_inner(&state).await,
         Err(UpgradeError::ActiveProcess)
@@ -38,7 +39,7 @@ async fn handle_free_process_blocks_upgrade_until_exit() {
         Err(UpgradeError::ActiveProcess)
     ));
     state.with_mut(|s| s.activation_ended(token, phux_core::ExitOutcome::exited(0), false));
-    validate_upgrade_org(&state).unwrap();
+    validate_upgrade_org(&state).map_err(|err| format!("upgrade after exit failed: {err:?}"))
 }
 
 /// The live tree is valid but a different connection has removed its stored

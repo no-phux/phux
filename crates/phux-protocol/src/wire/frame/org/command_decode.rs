@@ -194,14 +194,14 @@ pub(in crate::wire) fn decode_org_command(
 }
 
 #[test]
-fn process_stop_requires_each_exact_field_once() {
+fn process_stop_requires_each_exact_field_once() -> Result<(), Box<dyn std::error::Error>> {
     use crate::ids::{ActivationId, OperationId, ResourceKey, ServerInstance};
     use crate::wire::frame::command_codec::decode_command;
 
-    let operation = OperationId::new([1; 16]).unwrap();
+    let operation = OperationId::new([1; 16]).ok_or("invalid operation")?;
     let command = Command::ProcessStop {
         operation,
-        resource: ResourceKey::new([2; 16]).unwrap(),
+        resource: ResourceKey::new([2; 16]).ok_or("invalid resource")?,
         activation: ActivationId::new(3),
         instance: ServerInstance::new([4; 16]),
     };
@@ -213,7 +213,7 @@ fn process_stop_requires_each_exact_field_once() {
         &mut super::Encoder::new(&mut encoded)
     ));
     let decode = |bytes: &[u8]| decode_command(&mut Decoder::new(bytes));
-    assert_eq!(decode(&encoded).unwrap(), command);
+    assert_eq!(decode(&encoded)?, command);
     assert_eq!(encoded[0], 0x60);
     let mut start = 1;
     for (id, len) in [(1, 16), (3, 16), (17, 8), (34, 16)] {
@@ -237,4 +237,5 @@ fn process_stop_requires_each_exact_field_once() {
     assert_eq!(start, encoded.len());
     encoded.extend_from_slice(&[99, 4, 0]);
     assert!(decode(&encoded).is_err());
+    Ok(())
 }

@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::commands::{build_cli_runtime, mission_start::owner_on, server_target::ServerTarget};
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase", try_from = "String")]
 pub(super) enum Kind {
     #[default]
@@ -32,16 +32,6 @@ impl TryFrom<String> for Kind {
             "process" => Ok(Self::Process),
             _ => Err("expected terminal or process"),
         }
-    }
-}
-
-impl Kind {
-    #[allow(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde skip_serializing_if borrows its field"
-    )]
-    pub(super) const fn is_terminal(&self) -> bool {
-        matches!(self, Self::Terminal)
     }
 }
 

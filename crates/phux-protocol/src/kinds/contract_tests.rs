@@ -108,13 +108,13 @@ fn check_codec_gates(spec: &KindSpec) {
 }
 
 #[test]
-fn process_is_an_organization_only_root() {
+fn process_is_an_organization_only_root() -> Result<(), &'static str> {
     use crate::caps::{
         ServerFeatureExt2, ServerFeatureExt2Set, ServerFeatureExtSet, ServerFeatureSet,
     };
 
-    let spec = kind_spec(ResourceKind::Process).unwrap();
-    let gate = spec.gate.unwrap();
+    let spec = kind_spec(ResourceKind::Process).ok_or("missing process kind")?;
+    let gate = spec.gate.ok_or("missing process gate")?;
     assert_eq!(gate, FeatureGate::ext2(ServerFeatureExt2::Process));
     let supported = |bits| {
         gate.advertised(
@@ -129,6 +129,7 @@ fn process_is_an_organization_only_root() {
     assert!(spec.stream.resume.is_none());
     assert!(spec.methods.is_empty());
     assert!(spec.spawn.forbidden.contains(&spawn_field::KIND));
+    Ok(())
 }
 
 #[test]

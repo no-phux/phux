@@ -167,36 +167,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_explicit_environment_reaches_the_child() {
+    async fn only_explicit_environment_reaches_the_child() -> Result<(), String> {
         for (env, code) in [(Vec::new(), 1), (vec![("HOME".into(), "/".into())], 0)] {
             let child = spawn(&ProcessLaunch {
                 argv: vec!["/usr/bin/printenv".into(), "HOME".into()],
                 cwd: Some("/".into()),
                 env,
-            })
-            .unwrap();
+            })?;
             let outcome = reap(child, &ExecutionStop::default()).await;
             assert_eq!(outcome, ExitOutcome::exited(code));
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn shutdown_reaps_the_isolated_child() {
+    async fn shutdown_reaps_the_isolated_child() -> Result<(), Box<dyn std::error::Error>> {
         let child = spawn(&ProcessLaunch {
             argv: vec!["/bin/sleep".into(), "30".into()],
             cwd: Some("/".into()),
             env: Vec::new(),
-        })
-        .unwrap();
-        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id().unwrap()).unwrap());
-        assert_eq!(nix::unistd::getsid(Some(pid)).unwrap(), pid);
-        assert_eq!(nix::unistd::getpgid(Some(pid)).unwrap(), pid);
+        })?;
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id().ok_or("missing pid")?)?);
+        assert_eq!(nix::unistd::getsid(Some(pid))?, pid);
+        assert_eq!(nix::unistd::getpgid(Some(pid))?, pid);
         let shutdown = ExecutionStop::default();
         shutdown.force.cancel();
         let outcome =
-            tokio::time::timeout(std::time::Duration::from_secs(2), reap(child, &shutdown))
-                .await
-                .unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(2), reap(child, &shutdown)).await?;
         assert_eq!(outcome, ExitOutcome::signaled(libc::SIGKILL));
+        Ok(())
     }
 }

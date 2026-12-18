@@ -1,13 +1,14 @@
 use super::*;
 
 #[test]
-fn process_launch_round_trips_without_terminal_fields() {
+fn process_launch_round_trips_without_terminal_fields() -> Result<(), &'static str> {
     let spec = frame::LaunchSpec::new(vec!["echo".to_owned(), "two words".to_owned()])
         .with_cwd(Some("/work".to_owned()))
         .with_env(vec![("MODE".to_owned(), "test".to_owned())]);
-    let core = core_launch(phux_core::ResourceKind::Process, &spec).expect("process launch");
+    let core = core_launch(phux_core::ResourceKind::Process, &spec).ok_or("process launch")?;
     assert_eq!(core.kind(), phux_core::ResourceKind::Process);
     assert_eq!(launch(&core), spec);
+    Ok(())
 }
 
 /// ADR-0168: the `project.*` attribute pairs become one typed identity
