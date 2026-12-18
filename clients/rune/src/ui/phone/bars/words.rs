@@ -36,7 +36,11 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         (detail, Some(machine)) if session.is_none() && title.trim().is_empty() => {
             return (machine.to_owned(), detail, false);
         }
-        (Some(detail), Some(machine)) if session.as_deref() != Some(machine) => {
+        // Naming both the tab and the pane leaves no room for the
+        // computer; it is back once the keyboard goes down.
+        (Some(detail), Some(machine))
+            if session.as_deref() != Some(machine) && !both_places(desk) =>
+        {
             Some(format!("{detail} · {machine}"))
         }
         (detail, _) => detail,
@@ -138,6 +142,12 @@ fn place_detail(desk: &Desk, session: &str) -> String {
         detail = format!("{detail} · pane {at}/{of}");
     }
     detail
+}
+
+/// Whether the line names both the tab and the pane: the on-screen
+/// keyboard has tucked both strips away.
+fn both_places(desk: &Desk) -> bool {
+    tucked_tab(desk).is_some() && desk.phone_panes_tucked() && desk.phone_pane_place().is_some()
 }
 
 pub(super) fn session_position(desk: &Desk, session: &str) -> Option<String> {
