@@ -176,8 +176,58 @@ pub(crate) fn clipboard_reply_bytes(selection: u8, text: &str) -> Vec<u8> {
 }
 
 #[cfg(test)]
-#[test]
-fn clipboard_reply_is_one_osc_52_with_base64_text() {
-    assert_eq!(clipboard_reply_bytes(b'c', "hi"), b"\x1b]52;c;aGk=\x1b\\");
-    assert_eq!(clipboard_reply_bytes(b'p', ""), b"\x1b]52;p;\x1b\\");
+mod tests {
+    use super::*;
+    use libghostty_vt::mouse::{EncoderOptions, Format, TrackingMode};
+    use phux_protocol::input::{
+        key::ModSet,
+        mouse::{MouseAction, MouseButton, MouseEvent},
+    };
+
+    #[test]
+    fn clipboard_reply_is_one_osc_52_with_base64_text() {
+        assert_eq!(clipboard_reply_bytes(b'c', "hi"), b"\x1b]52;c;aGk=\x1b\\");
+        assert_eq!(clipboard_reply_bytes(b'p', ""), b"\x1b]52;p;\x1b\\");
+    }
+
+    #[test]
+    fn lane_encoder_deduplicates_motion_within_one_cell() {
+        let snapshot = InputEncoderSnapshot {
+            mouse: EncoderOptions {
+                tracking_mode: TrackingMode::Any,
+                format: Format::Sgr,
+            },
+            ..InputEncoderSnapshot::default()
+        };
+        let (_tx, rx) = tokio::sync::watch::channel(snapshot);
+        let mut lane = LaneEncoderSet::new(rx).expect("lane encoder");
+        let motion = |x, y| {
+            TerminalInput::Mouse(MouseEvent {
+                action: MouseAction::Motion,
+                button: MouseButton::Unknown,
+                mods: ModSet::empty(),
+                x,
+                y,
+            })
+        };
+
+        let first = lane
+            .prepare(&motion(80.0, 80.0))
+            .expect("first motion")
+            .expect("first cell emits");
+        assert_eq!(first.into_request().bytes.as_ref(), b"\x1b[<35;11;6M");
+
+        assert!(
+            lane.prepare(&motion(84.0, 88.0))
+                .expect("same-cell motion")
+                .is_none(),
+            "repeated motion inside the same cell must be dropped",
+        );
+
+        let next = lane
+            .prepare(&motion(88.0, 88.0))
+            .expect("next-cell motion")
+            .expect("new cell emits");
+        assert_eq!(next.into_request().bytes.as_ref(), b"\x1b[<35;12;6M");
+    }
 }

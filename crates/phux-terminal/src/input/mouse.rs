@@ -2,10 +2,13 @@
 //! The wire atoms are libghostty's own types;
 //! [`MouseButton::Unknown`] is the wire's "no button" sentinel for motion.
 
+use std::num::NonZeroU16;
+
 use libghostty_vt::{
     Error, Terminal as GhosttyTerminal,
     mouse::{
-        Encoder as LgMouseEncoder, EncoderSize, Event as LgMouseEvent, Position as LgMousePosition,
+        Encoder as LgMouseEncoder, EncoderOptions, EncoderSize, Event as LgMouseEvent,
+        Position as LgMousePosition,
     },
 };
 use phux_protocol::input::mouse::{MouseButton, MouseEvent};
@@ -40,18 +43,31 @@ fn mouse_event_to_libghostty(ev: &MouseEvent) -> Result<LgMouseEvent<'static>, E
 /// Per-pane mouse encoder: tracking mode, format, and motion-dedupe state
 /// reflect one pane's terminal.
 #[derive(Debug)]
-pub struct PerTerminalMouseEncoder {
+pub struct PerTerminalMouseEncoder(Box<MouseEncoderState>);
+
+#[derive(Debug)]
+struct MouseEncoderState {
     encoder: LgMouseEncoder<'static>,
+    /// Reusable probe for reading terminal modes without clearing `encoder`'s
+    /// motion-deduplication state.
+    probe: Option<LgMouseEncoder<'static>>,
+    last_options: Option<EncoderOptions>,
+    last_geometry: Option<(u16, u16, NonZeroU16, NonZeroU16)>,
     buf: Vec<u8>,
 }
 
 impl PerTerminalMouseEncoder {
     /// Construct a new per-pane mouse encoder.
     pub fn new() -> Result<Self, Error> {
-        Ok(Self {
-            encoder: LgMouseEncoder::new()?,
+        let mut encoder = LgMouseEncoder::new()?;
+        encoder.set_track_last_cell(true);
+        Ok(Self(Box::new(MouseEncoderState {
+            encoder,
+            probe: None,
+            last_options: None,
+            last_geometry: None,
             buf: Vec::with_capacity(32),
-        })
+        })))
     }
 
     /// Encode a wire mouse event into PTY bytes, with tracking mode and
@@ -73,36 +89,51 @@ impl PerTerminalMouseEncoder {
     pub(crate) fn options_from_terminal(
         &mut self,
         terminal: &GhosttyTerminal<'_, '_>,
-    ) -> Result<libghostty_vt::mouse::EncoderOptions, Error> {
-        self.encoder.set_options_from_terminal(terminal);
-        self.encoder.options()
+    ) -> Result<EncoderOptions, Error> {
+        let probe = match &mut self.0.probe {
+            Some(probe) => probe,
+            None => self.0.probe.insert(LgMouseEncoder::new()?),
+        };
+        probe.set_options_from_terminal(terminal);
+        probe.options()
     }
 
     /// Encode from exact terminal-derived mode and geometry snapshots.
     pub fn encode_with_options(
         &mut self,
         event: &MouseEvent,
-        options: libghostty_vt::mouse::EncoderOptions,
+        options: EncoderOptions,
         cols: u16,
         rows: u16,
         cell_px: (u16, u16),
     ) -> Result<&[u8], Error> {
+        let state = &mut *self.0;
         let lg_event = mouse_event_to_libghostty(event)?;
-        let cell_width = u32::from(cell_px.0.max(1));
-        let cell_height = u32::from(cell_px.1.max(1));
-        self.encoder.set_options(options).set_size(EncoderSize {
-            screen_width: u32::from(cols).saturating_mul(cell_width),
-            screen_height: u32::from(rows).saturating_mul(cell_height),
-            cell_width,
-            cell_height,
-            padding_top: 0,
-            padding_bottom: 0,
-            padding_right: 0,
-            padding_left: 0,
-        })?;
-        self.buf.clear();
-        self.encoder.encode_to_vec(&lg_event, &mut self.buf)?;
-        Ok(&self.buf)
+        let cell_width = NonZeroU16::new(cell_px.0).unwrap_or(NonZeroU16::MIN);
+        let cell_height = NonZeroU16::new(cell_px.1).unwrap_or(NonZeroU16::MIN);
+        if state.last_options != Some(options) {
+            state.encoder.set_options(options);
+            state.last_options = Some(options);
+        }
+        let geometry = (cols, rows, cell_width, cell_height);
+        if state.last_geometry != Some(geometry) {
+            let cell_width = u32::from(cell_width.get());
+            let cell_height = u32::from(cell_height.get());
+            state.encoder.set_size(EncoderSize {
+                screen_width: u32::from(cols).saturating_mul(cell_width),
+                screen_height: u32::from(rows).saturating_mul(cell_height),
+                cell_width,
+                cell_height,
+                padding_top: 0,
+                padding_bottom: 0,
+                padding_right: 0,
+                padding_left: 0,
+            })?;
+            state.last_geometry = Some(geometry);
+        }
+        state.buf.clear();
+        state.encoder.encode_to_vec(&lg_event, &mut state.buf)?;
+        Ok(&state.buf)
     }
 }
 
@@ -214,5 +245,287 @@ mod tests {
             let got = enc.encode(&event, &terminal, cell_px).expect("encode");
             assert_eq!(got, want, "{button:?} at ({x}, {y}) with {cell_px:?}");
         }
+    }
+
+    fn motion_event(button: MouseButton, x: f64, y: f64) -> MouseEvent {
+        MouseEvent {
+            action: MouseAction::Motion,
+            button,
+            mods: ModSet::empty(),
+            x,
+            y,
+        }
+    }
+
+    #[test]
+    fn motion_is_deduplicated_once_per_cell() {
+        // Any-event tracking (?1003h) + SGR (?1006h): repeats inside one cell
+        // encode to nothing; crossing into a new cell or returning emits again.
+        let mut terminal = GhosttyTerminal::new(80, 24).expect("Terminal::new");
+        terminal.vt_write(b"\x1b[?1003h\x1b[?1006h");
+        let mut enc = PerTerminalMouseEncoder::new().expect("encoder");
+
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 80.0, 80.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;11;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 87.0, 95.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 88.0, 95.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;12;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 82.0, 81.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;11;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 83.0, 82.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+
+        // Repeated wheel and click events in the same cell are never dropped.
+        for _ in 0..2 {
+            let wheel = MouseEvent {
+                action: MouseAction::Press,
+                button: MouseButton::Four,
+                mods: ModSet::empty(),
+                x: 83.0,
+                y: 82.0,
+            };
+            assert_eq!(
+                enc.encode(&wheel, &terminal, (8, 16)).expect("encode"),
+                b"\x1b[<64;11;6M"
+            );
+        }
+    }
+
+    #[test]
+    fn button_drag_and_x10_motion_deduplicate_per_cell() {
+        // Dragging under ?1002h+?1006h deduplicates inside one cell and still
+        // emits on cell transition and release.
+        let mut terminal = GhosttyTerminal::new(80, 24).expect("Terminal::new");
+        terminal.vt_write(b"\x1b[?1002h\x1b[?1006h");
+        let mut enc = PerTerminalMouseEncoder::new().expect("encoder");
+
+        let press = MouseEvent {
+            action: MouseAction::Press,
+            button: MouseButton::Left,
+            mods: ModSet::empty(),
+            x: 80.0,
+            y: 80.0,
+        };
+        let release = MouseEvent {
+            action: MouseAction::Release,
+            button: MouseButton::Left,
+            mods: ModSet::empty(),
+            x: 89.0,
+            y: 85.0,
+        };
+        assert_eq!(
+            enc.encode(&press, &terminal, (8, 16)).expect("encode"),
+            b"\x1b[<0;11;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Left, 85.0, 85.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Left, 89.0, 85.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<32;12;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Left, 91.0, 86.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+        assert_eq!(
+            enc.encode(&release, &terminal, (8, 16)).expect("encode"),
+            b"\x1b[<0;12;6m"
+        );
+
+        // X10 cell encoding (?1003h without ?1006h) also deduplicates by cell.
+        let mut x10 = GhosttyTerminal::new(80, 24).expect("Terminal::new");
+        x10.vt_write(b"\x1b[?1003h");
+        let mut x10_enc = PerTerminalMouseEncoder::new().expect("encoder");
+        assert!(
+            !x10_enc
+                .encode(
+                    &motion_event(MouseButton::Unknown, 80.0, 80.0),
+                    &x10,
+                    (8, 16)
+                )
+                .expect("encode")
+                .is_empty()
+        );
+        assert_eq!(
+            x10_enc
+                .encode(
+                    &motion_event(MouseButton::Unknown, 84.0, 88.0),
+                    &x10,
+                    (8, 16)
+                )
+                .expect("encode"),
+            b""
+        );
+        assert!(
+            !x10_enc
+                .encode(
+                    &motion_event(MouseButton::Unknown, 88.0, 88.0),
+                    &x10,
+                    (8, 16)
+                )
+                .expect("encode")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn sgr_pixels_preserves_subcell_motion() {
+        let mut terminal = GhosttyTerminal::new(80, 24).expect("Terminal::new");
+        terminal.vt_write(b"\x1b[?1003h\x1b[?1016h");
+        let mut enc = PerTerminalMouseEncoder::new().expect("encoder");
+
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 80.0, 80.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;80;80M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 82.0, 83.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;82;83M"
+        );
+    }
+
+    #[test]
+    fn options_probe_preserves_dedupe_and_mode_or_geometry_changes_reset_it() {
+        let mut terminal = GhosttyTerminal::new(80, 24).expect("Terminal::new");
+        terminal.vt_write(b"\x1b[?1003h\x1b[?1006h");
+        let mut enc = PerTerminalMouseEncoder::new().expect("encoder");
+
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 80.0, 80.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;11;6M"
+        );
+        // Probing terminal options (as snapshot publication does on PTY output)
+        // must not clear the encoder's last-cell state when modes did not change.
+        let _ = enc.options_from_terminal(&terminal).expect("probe");
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 84.0, 84.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+
+        // Changing tracking mode off and back on resets last-cell state while
+        // keeping motion deduplication active.
+        terminal.vt_write(b"\x1b[?1003l");
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 84.0, 84.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+        terminal.vt_write(b"\x1b[?1003h");
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 84.0, 84.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b"\x1b[<35;11;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 85.0, 85.0),
+                &terminal,
+                (8, 16)
+            )
+            .expect("encode"),
+            b""
+        );
+
+        // Changing cell geometry resets last-cell state so the next motion emits,
+        // and subsequent repeats at the new geometry deduplicate again.
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 100.0, 100.0),
+                &terminal,
+                (10, 20)
+            )
+            .expect("encode"),
+            b"\x1b[<35;11;6M"
+        );
+        assert_eq!(
+            enc.encode(
+                &motion_event(MouseButton::Unknown, 105.0, 110.0),
+                &terminal,
+                (10, 20)
+            )
+            .expect("encode"),
+            b""
+        );
     }
 }
