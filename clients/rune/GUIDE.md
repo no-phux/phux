@@ -73,8 +73,15 @@ session (or `--session NAME`). It never creates a session on its own.
   ⌘1–⌘9) and a reply field; actions the server is holding for approval
   (⌘↩ approves, ⌘⌫ denies; plain Return never does); finished agents and
   failed commands. Answers go through the runtime's stale-question gate, so
-  a reply can't land on whatever the agent moved on to. The focused pane
-  shows its agent's question as a card you can answer with a click.
+  a reply can't land on whatever the agent moved on to. The focused pane's
+  agent's question shows as a card you can answer with a click, in the
+  window's one notification stack.
+- **Notification stack.** Everything that comes and goes stacks bottom left,
+  like a phone's notifications: toasts nearest the window's foot, the
+  focused pane's question above them, an available update above that. Each
+  is the same card, and each makes room for the next as it arrives or
+  leaves. On a phone the stack hangs from the top of the terminal: the
+  front notice, then the question.
 - **Notifications.** When something needs you and you can't see it, the
   installed app posts a notification once (macOS, or on Linux through
   `notify-send`); clicking it goes there, and it is withdrawn when answered

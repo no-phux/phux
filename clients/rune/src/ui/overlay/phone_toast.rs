@@ -1,16 +1,19 @@
-//! Phone notices stay inside the terminal stage, never behind the composer.
+//! Phone notices stay inside the terminal stage, never behind the composer:
+//! the one stack at the stage's top, the front notice nearest the edge and
+//! the focused pane's question under it, both the shared card.
 use crate::ui::{CloseAt, close_button};
 use phux_design::State;
 use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::ToastRegion;
 use rune_kit::toast_stack::ToastEntry;
 
-use super::{EXTENTS, named_machine, notice_role, notice_text, toast_hover};
+use super::stack::toast_hover;
+use super::{EXTENTS, named_machine, notice_card, notice_role, notice_text};
 use crate::desk::{Desk, Notice, NoticeKind, UNDO};
 use crate::host_color::dot;
 use crate::mobile::Control;
 use crate::ui::phone::{close_button as glass_close, glass_capsule, native_glass};
-use crate::ui::tokens::{Paint, Tier, Tokens, Voice};
+use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{badge, pressable};
 
 /// Whether the notice is the system's Liquid Glass: on the native host
@@ -131,40 +134,60 @@ fn brief(notice: &Notice) -> bool {
         && notice.text.chars().count() <= 32
 }
 
-pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
+/// The front notice, if any, and the focused pane's question under it.
+/// One readable notice at a time on a phone, even while a touch pauses its
+/// timer; dismiss and offer still advance the same unmodified queue.
+pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
-    let undo = entry.options.action.is_some_and(|(label, _)| label == UNDO);
-    let card = match glassy(desk, t) {
-        true if undo || brief(&entry.options) => pill(desk, entry, undo, t),
-        true => glass(desk, entry, t),
-        false => card(desk, entry, t),
-    };
-    // One readable notice at a time on a phone, even while a touch pauses
-    // its timer. Dismiss/offer still advances the same unmodified queue.
+    let toast = (!desk.inbox.open)
+        .then(|| desk.toasts().front())
+        .flatten()
+        .map(|entry| entry_slot(format!("toast-entry-{}", entry.id), toast(desk, entry, t)));
+    let ask = crate::ui::inbox::ask_card(desk, t).map(|(id, card)| {
+        entry_slot(format!("notice-ask-{id}"), card).transition(crate::ui::motion::phone_toast(t))
+    });
+    if toast.is_none() && ask.is_none() {
+        return None;
+    }
     let stack = col()
         .key("toast-stack")
         .w_full()
         .shrink()
         .min_h(0.0)
+        .gap(s.s2)
         .items_center()
-        .child(
-            col()
-                .key(format!("toast-entry-{}", entry.id))
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .items_center()
-                .child(card),
-        );
+        .token_motion(t.motion.list.enter)
+        .children(toast)
+        .children(ask);
     // Both vertical pins provide the bound through the shrinking columns.
     // This empty region has no handlers: the terminal below a short toast
     // keeps its gestures.
-    ToastRegion::new().toast(stack).build(&t.kit).pin(
+    Some(ToastRegion::new().toast(stack).build(&t.kit).pin(
         Some(s.s3),
         Some(s.s3),
         Some(s.s3),
         Some(s.s3),
-    )
+    ))
+}
+
+/// A member's place in the stack, shrinking so a long one scrolls.
+fn entry_slot(key: String, card: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .items_center()
+        .child(card)
+}
+
+fn toast(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
+    let undo = entry.options.action.is_some_and(|(label, _)| label == UNDO);
+    match glassy(desk, t) {
+        true if undo || brief(&entry.options) => pill(desk, entry, undo, t),
+        true => glass(desk, entry, t),
+        false => card(desk, entry, t),
+    }
 }
 
 /// A short message centres beside Dismiss; a long one keeps Dismiss at
@@ -196,10 +219,6 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let notice = &entry.options;
     let id = entry.id;
     let ground = t.roles.layer.overlay.paint();
-    let edge = match notice.kind {
-        NoticeKind::Error => t.roles.status.failed_edge,
-        NoticeKind::Info | NoticeKind::Tip => t.roles.border.base,
-    };
     let close = close_button(
         "toast-close",
         "Dismiss",
@@ -279,15 +298,8 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .child(el().h(s.s2)),
         None => contents,
     };
-    let card = toast_column(t)
-        .min_h(0.0)
-        .shrink()
-        .radius(t.radius.lg)
-        .continuous_corners()
-        .fill(ground)
-        .border(s.hairline, edge.paint())
-        .child(contents);
-    t.elevate(card, Tier::Floating)
+    let card = toast_column(t).min_h(0.0).shrink().child(contents);
+    notice_card::dress(card, true, notice.kind == NoticeKind::Error, t)
 }
 
 /// Glass and card share a width and a short entrance from the top.

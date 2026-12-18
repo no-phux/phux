@@ -375,14 +375,15 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
         .children(notices(desk, p))
 }
 
-/// The confirm bar and the front notice, over whatever the stage shows.
+/// The confirm bar and the notification stack, over whatever the stage
+/// shows.
 fn notices(desk: &Desk, p: &Look) -> impl Iterator<Item = El> {
     // Over the key bar, they ride the keyboard with it.
     let over = |e: El| match &desk.phone {
         Some(phone) => riding::ride(e.paint_order(2), phone),
         None => e.paint_order(2),
     };
-    (status::confirm_bar(desk, p).map(over).into_iter()).chain(overlay::toast(desk, p).map(over))
+    (status::confirm_bar(desk, p).map(over).into_iter()).chain(overlay::notices(desk, p).map(over))
 }
 
 /// Opaque phone chrome: one continuous face with a quiet edge, stronger

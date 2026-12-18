@@ -366,10 +366,9 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         desk.painting(view, &frame);
     }
     let area = desk.pane_area(id).unwrap_or([0.0, 0.0]);
-    let question = focused
-        .then(|| super::inbox::ask_card(desk, id, area, ink))
-        .flatten();
-    let editing = question.as_ref().is_some_and(|card| card.editing);
+    // The stack's question card is about this pane: a field of it typing
+    // takes the IME from the terminal.
+    let editing = focused && super::inbox::ask_editing(desk, id);
     let grid_layer = terminal_layer(desk, id, &frame, looks, editing, ink);
     // A phone's switched-to pane brightens in; a first frame where the
     // ground showed fades in over it.
@@ -400,7 +399,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .child(padding)
         .child(grid_layer)
         .children(overlay::history(desk, id, &frame, area, ink))
-        .children(question.map(|card| card.content))
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
     let reader = desk.grid_reader();

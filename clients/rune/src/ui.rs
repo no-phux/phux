@@ -238,7 +238,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                                 .child(onboarding::stage(desk, p, cx))
                                 .children(status::confirm_bar(desk, p))
                                 .children(which_key::view(desk, p))
-                                .children(overlay::toast(desk, p)),
+                                .children(overlay::notices(desk, p)),
                         ),
                 )
                 .children(status::tab_row(
@@ -372,12 +372,11 @@ fn tooltip(t: &Tokens) -> rune::HelpLook {
         .help_look()
 }
 
-/// What floats over the window: banners, cards, sheets and menus.
+/// What floats over the window: banners, sheets and menus.
 fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &Cx<Desk>) -> El {
     let root = root
         .on_key(|d: &mut Desk, event, _| d.heard_key(event))
-        .children(status::banner(desk, p))
-        .children(updates::card(desk, p, band));
+        .children(status::banner(desk, p));
     floating_surfaces(root, desk, p, band, cx)
 }
 
@@ -422,8 +421,8 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
             .pointer
             .menu
             .map(|at| palette::context_menu(desk, at, p)),
-        // The toasts are drawn in the stage, clear of the live pill
-        // (`overlay::toast`).
+        // The toasts are drawn in the stage's one notification stack,
+        // clear of the live pill (`overlay::notices`).
         Surface::Toasts => None,
     }
 }
@@ -445,7 +444,7 @@ fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Des
         .child(panes::view(desk, p, cx))
         .children(status::confirm_bar(desk, p))
         .children(which_key::view(desk, p))
-        .children(overlay::toast(desk, p));
+        .children(overlay::notices(desk, p));
     let main = col().key("main").w_full().h_full().child(band).child(stage);
     let fill = panes::bare_ground(desk, p);
     if fill != p.roles.layer.ground.paint() {

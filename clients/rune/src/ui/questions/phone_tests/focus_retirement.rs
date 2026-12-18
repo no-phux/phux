@@ -269,3 +269,38 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
     assert_typing_reaches_the_terminal(&client, &mut rt, &terminal);
     assert_current_untouched(&rt.state, &current);
 }
+
+/// The question card lives in the notification stack, outside its pane's
+/// subtree, yet a focused answer field still takes the IME from the pane.
+#[test]
+fn a_focused_answer_field_in_the_stack_takes_the_ime_from_its_pane()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (client, mut rt) = scene(true);
+    let terminal = rt
+        .state
+        .connection
+        .shown
+        .as_ref()
+        .ok_or("shown")?
+        .resource
+        .clone();
+    let region = crate::ui::element(&rt, "toast-region");
+    let card = crate::ui::element(&rt, &format!("ask-{terminal}"));
+    assert!(card.path.starts_with(&region.path), "a member of the stack");
+    let field = owner(&rt.state).field_key("text");
+    assert!(rt.accessibility_action(&field, rune::accesskit::Action::Focus, None));
+    settle_animations(&mut rt);
+    assert!(crate::ui::inbox::ask_editing(&rt.state, &terminal));
+    assert!(rt.find("ime-caret").is_none(), "the pane yields its IME");
+    rt.ime(rune::Ime::Commit("typed into the answer".into()));
+    settle_animations(&mut rt);
+    let draft = rt
+        .state
+        .inbox
+        .questions
+        .draft(owner(&rt.state))
+        .ok_or("draft")?;
+    assert_eq!(draft.text("text"), "typed into the answer");
+    assert_no_input(&client);
+    Ok(())
+}

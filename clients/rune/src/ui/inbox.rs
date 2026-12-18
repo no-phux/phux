@@ -1,5 +1,6 @@
 //! The inbox: a drawer of everything waiting on you, answerable in place,
-//! and the card a focused pane shows when its agent is asking.
+//! and the card the notification stack shows when the focused pane's agent
+//! is asking.
 
 use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::Voice;
@@ -24,7 +25,7 @@ mod inline;
 mod phone;
 use header::title;
 mod reply;
-pub(super) use inline::ask_card;
+pub(super) use inline::{ask_card, ask_editing};
 
 /// Under a question Rune can't send an answer to (it has no id).
 const IN_ITS_PANE: &str =

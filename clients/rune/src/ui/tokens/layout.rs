@@ -57,14 +57,14 @@ pub(crate) struct Overlay {
     pub(crate) paths_rows_h: f32,
     /// The inbox drawer.
     pub(crate) drawer_w: f32,
-    /// A focused pane's ask card.
-    pub(crate) ask_w: f32,
-    /// The narrowest pane an ask card still fits.
-    pub(crate) ask_min_w: f32,
+    /// A centred message's widest line, as an empty state says it.
+    pub(crate) words_w: f32,
     pub(crate) find_w: f32,
     pub(crate) find_min_w: f32,
     /// Below this width the query gets a line of its own.
     pub(crate) find_inline_w: f32,
+    /// Every member of the notification stack: a toast, a question, an
+    /// update.
     pub(crate) toast_w: f32,
     /// The share of the window the popup takes, each way.
     pub(crate) popup_share: f32,
@@ -91,8 +91,7 @@ pub(crate) const OVERLAY: Overlay = Overlay {
     palette_rows_h: 2.0 * SPACE.s2 + 11.5 * SPACE.s8,
     paths_rows_h: 240.0,
     drawer_w: 400.0,
-    ask_w: 340.0,
-    ask_min_w: 160.0,
+    words_w: 340.0,
     find_w: 340.0,
     find_min_w: 160.0,
     find_inline_w: 240.0,
@@ -275,13 +274,6 @@ pub(crate) const PLUGIN_UI: PluginUi = PluginUi {
     status: 22.0,
     panel: 480.0,
 };
-
-/// The update's corner card.
-pub(crate) struct Updates {
-    pub(crate) card_w: f32,
-}
-
-pub(crate) const UPDATES: Updates = Updates { card_w: 320.0 };
 
 /// The tab strip, in points on the 4 point grid.
 pub(crate) struct Tabs {

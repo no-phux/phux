@@ -3,8 +3,6 @@
 
 use rune::{El, col, row, text};
 
-use super::super::controls::Surface;
-use super::super::tokens::Tier;
 use super::super::{Paint, keep_from_pane};
 use super::{Act, Tokens, Voice, mid_sentence, said, updates_can_fix};
 use crate::desk::Desk;
@@ -99,10 +97,7 @@ fn desktop_banner(
         .px(s.card_inset)
         .py(s.s2)
         .gap(s.s3)
-        .radius(t.radius.md)
-        .continuous_corners()
         .items_center()
-        .fill(fill)
         .child(crate::host_color::dot(machine, s.s2, fill))
         .child(
             col()
@@ -131,5 +126,6 @@ fn desktop_banner(
     place
         .px(s.s3)
         .items_center()
-        .child(Surface::new(Tier::Raised).dress(surface, t))
+        // The notifications' own card: one material for all that floats.
+        .child(crate::ui::overlay::notice_card::dress(surface, false, false, t))
 }

@@ -239,10 +239,6 @@ pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t
         .max_w(STATUS.banner_w)
         .min_h(0.0)
         .shrink()
-        .radius(t.radius.md)
-        .continuous_corners()
-        .fill(r.layer.raised.paint())
-        .border(s.hairline, r.border.base.paint())
         .no_window_drag()
         .child(content);
     col()
@@ -250,7 +246,8 @@ pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t
         .pin(Some(0.0), Some(banner_top(desk)), Some(0.0), Some(s.s3))
         .px(s.s3)
         .items_center()
-        .child(t.elevate(card, super::Tier::Raised))
+        // The notifications' own card, drawn opaque as a phone's are.
+        .child(crate::ui::overlay::notice_card::dress(card, true, false, t))
 }
 
 /// A phone's empty list on the raised tier: its symbol, what is missing

@@ -1,20 +1,19 @@
-//! Updates on screen: a corner card that never takes the keyboard by
-//! itself, the status-line pill that reopens it, and the section in
-//! settings.
+//! Updates on screen: a card in the notification stack that never takes
+//! the keyboard by itself, the status-line pill that reopens it, and the
+//! section in settings.
 
 mod phux;
 
 #[cfg(test)]
 mod checking_tests;
 
-use super::tokens::layout::UPDATES as GEOMETRY;
-use crate::ui::controls::{Ground, Surface};
+use super::overlay::notice_card;
 use crate::ui::tokens::Voice;
-use rune::{El, TextStyle, col, row, text};
+use rune::{El, TextStyle, Transition, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
 
 use super::settings::{Toggle, primary, secondary, toggle};
-use super::tokens::{Paint, Tier, Tokens};
+use super::tokens::{Paint, Tokens};
 use super::{Button, Level, Size, button, delay, heading};
 use crate::desk::Desk;
 use crate::desk::updates::{Action, Updater, Work};
@@ -105,9 +104,11 @@ fn lines(desk: &Desk, t: &Tokens, style: TextStyle) -> El {
     list
 }
 
-pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
+/// The update, while it is due: a member of the notification stack
+/// (`overlay::stack`), above any question and toast, that never takes the
+/// keyboard by itself.
+pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
-    let s = &t.space;
     let updater = &desk.updater;
     if !updater.card_open() {
         return None;
@@ -116,58 +117,36 @@ pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
         Work::Downloading(percent) => Some(percent),
         _ => None,
     };
-    let body = col()
-        .key("update-card")
-        .w(GEOMETRY.card_w)
-        .padding(s.card_inset)
-        .gap(s.s2)
-        .transition(super::motion::fade(t))
-        .child(
-            row()
-                .w_full()
-                .gap(s.s2)
-                .items_start()
-                .child(
-                    text(headline(updater, false))
-                        .font(t.ty.label.semibold())
-                        .color(t.roles.text.text.paint())
-                        .wrap()
-                        .grow(1.0),
-                )
-                .child(super::close_button(
-                    "update-dismiss",
-                    "Dismiss",
-                    super::CloseAt::Card,
-                    t,
-                    |d: &mut Desk| d.updater.dismiss(),
-                )),
-        )
-        .child(lines(desk, t, t.ty.caption))
-        .children(percent.map(|percent| progress(percent, t).key("update-card-progress")))
+    let close = super::close_button(
+        "update-dismiss",
+        "Dismiss",
+        super::CloseAt::Card,
+        t,
+        |d: &mut Desk| d.updater.dismiss(),
+    );
+    let headline = notice_card::title(headline(updater, false), t).wrap();
+    let action = updater
+        .action()
+        .map(|action| act_button(action, "update-act", Size::SMALL, t));
+    let card = notice_card::column("update-card", t)
+        // Its slot moves it, as a toast's does.
+        .transition(Transition::none())
+        .child(notice_card::header(None::<El>, headline, [close], t))
         .children(
-            updater
-                .action()
-                .map(|action| row().child(act_button(action, "update-act", Size::LARGE, t))),
-        );
-    Some(
-        row()
-            .key("update-corner")
-            .absolute(0.0, top + s.s2)
-            .w_full()
-            .pr(s.card_inset)
-            .justify_end()
-            .child(
-                Surface::new(Tier::Raised)
-                    .radius(t.radius.md)
-                    .ground(Ground::Fill(t.roles.layer.raised.paint()))
-                    .dress(body, t),
-            ),
-    )
+            // No empty row of detail to hold the action off its headline.
+            (!detail(updater, desk.machines.current.as_deref()).is_empty())
+                .then(|| notice_card::body(lines(desk, t, t.ty.caption), t)),
+        )
+        .children(percent.map(|percent| {
+            notice_card::body(progress(percent, t).key("update-card-progress"), t)
+        }))
+        .children(action.map(|action| notice_card::body(notice_card::actions([action], t), t)));
+    Some(notice_card::dress(card, false, false, t))
 }
 
 /// Check now, always in its place: held while any update work runs, and
 /// while a check runs it says so, its spinner beside it once that takes
-/// long enough to notice. It answers in Settings, never in the corner.
+/// long enough to notice. It answers in Settings, never in the stack.
 fn check_button(desk: &Desk, t: &Tokens) -> [El; 2] {
     let updater = &desk.updater;
     let checking = updater.work == Work::Checking;

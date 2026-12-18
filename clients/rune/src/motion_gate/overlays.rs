@@ -17,6 +17,8 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("toast/stacks", toast_stacks),
         cell("toast/expires", toast_expires),
         cell("toast/dismissed", toast_dismissed),
+        cell("notices/question-lifts", question_lifts),
+        cell("notices/update-joins", update_joins),
         cell("confirm/open-cancel", confirm),
         cell("menu/open-close", menu),
         cell("titlebar/hover", titlebar_hover),
@@ -30,7 +32,17 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
-    Vec::new()
+    vec![
+        AllowRow::new(
+            "ink-overlap",
+            "ask-@",
+            "notices/question-lifts",
+            "a dismissed toast fades where it stood while the question above \
+             closes up into its place, as the stack's rows close over one \
+             leaving; the toast's last faint frame meets the card's chips",
+        )
+        .max(1),
+    ]
 }
 
 /// A bare key, as a person presses it.
@@ -98,6 +110,53 @@ fn toast_dismissed() -> Recording {
     let mut s = Stage::new(false);
     s.arrive(say("Copied 3 lines"), 1.0)
         .click("toast-close", 1.0);
+    s.done()
+}
+
+/// The focused pane's agent asks, as the server says it.
+fn asks(d: &mut Desk) {
+    let Some(terminal) = d.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        return;
+    };
+    d.activities.apply(
+        &crate::test_support::server::agent_named(terminal.clone(), "claude-2", "blocked"),
+        &[],
+    );
+    d.activities.apply(
+        &phux_client_runtime::control::Event::AgentAsked {
+            terminal_id: terminal,
+            question_id: "release-review".into(),
+            text: "Run the native input checks before publishing?".into(),
+            suggestions: vec!["Run the checks".into(), "Wait".into()],
+            waiting_seconds: None,
+        },
+        &[],
+    );
+}
+
+/// A question joins the stack at its foot; a toast arriving under it
+/// lifts it rather than covering it, and leaves, letting it back down.
+fn question_lifts() -> Recording {
+    let mut s = Stage::new(false);
+    s.arrive(asks, 1.0)
+        .arrive(say("Copied 3 lines"), 1.0)
+        .click("toast-close", 1.0);
+    s.done()
+}
+
+/// An update joins over a question and a toast, and is dismissed.
+fn update_joins() -> Recording {
+    let mut s = Stage::new(false);
+    s.arrive(asks, 0.6)
+        .arrive(say("Copied 3 lines"), 0.6)
+        .arrive(
+            |d| {
+                d.updater.install = Ok("/not-an-installed-app".into());
+                d.updater.staged = Some("999.0.0".into());
+            },
+            1.0,
+        );
+    s.click("update-dismiss", 1.0);
     s.done()
 }
 

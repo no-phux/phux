@@ -103,7 +103,7 @@ pub(crate) fn marked_state(
             .align(Align::Center)
             .wrap()
             .w_full()
-            .max_w(crate::ui::tokens::layout::OVERLAY.ask_w)
+            .max_w(crate::ui::tokens::layout::OVERLAY.words_w)
     };
     col()
         .w_full()

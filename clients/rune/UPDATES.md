@@ -56,8 +56,9 @@ bootstrap another copy.
 ## The Rune app
 
 Phux Rune itself has one independent app feed, not Stable/Next app channels.
-**Check automatically** checks at launch and every six hours. A corner card
-that never takes the keyboard offers the update.
+**Check automatically** checks at launch and every six hours. A card in the
+window's notification stack, bottom left, offers the update and never takes
+the keyboard.
 
 **Download update** fetches the archive and refuses it unless a release key
 signed its checksum and the new build can draw a frame on this computer. The

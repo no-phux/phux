@@ -115,7 +115,7 @@ impl Scene {
                 let id = rt.state.connection.shown.as_ref().unwrap().resource.clone();
                 assert!(
                     rt.find(&format!("ask-{id}")).is_some(),
-                    "actual pane owns the inline question"
+                    "the stack shows the focused pane's question"
                 );
             }
             Self::Question => {

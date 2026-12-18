@@ -69,7 +69,7 @@ desktop one, so every CI build and release proves it draws a session.
 | Hosts, What's new and rename as bottom sheets at phone width | `src/ui/controls.rs` (`Sheet`), `src/ui/machines.rs`, `src/ui/inbox.rs`, `src/ui/status.rs` |
 | Reconnect banner with full-width Retry and Pair again | `src/ui/status/phone.rs`, `src/desk/phone/runtime/navigation/render/reconnect.rs` |
 | In front, the app redials about once a second for the first 30 s of an outage, and on a restarted server it restores the session's ended panes itself ("Restoring panes…") and opens one; Restore stays the fallback | `src/desk/link/retry.rs`, `src/desk/link/standing.rs`, `src/desk/sessions.rs` (`restore_session`) |
-| Notices above the composer and keyboard, one at a time | `src/ui/overlay/phone_toast.rs`, `src/desk/phone/runtime/composer/toasts.rs` |
+| Notices above the composer and keyboard, one at a time, the focused pane's question under the front one in the same stack | `src/ui/overlay/phone_toast.rs`, `src/ui/inbox/inline.rs`, `src/desk/phone/runtime/composer/toasts.rs` |
 
 ## Stand-ins and next steps
 
