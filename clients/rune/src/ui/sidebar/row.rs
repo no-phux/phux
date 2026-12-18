@@ -82,6 +82,8 @@ pub(super) struct Row<'a> {
     pub(super) panes: usize,
     /// The whole tab to lift from a split title. Members keep their own clicks.
     pub(super) split: Option<[u8; 16]>,
+    /// The tab it is, for its right-click menu.
+    pub(super) tab: Option<[u8; 16]>,
     pub(super) conversation: Option<Conversation<'a>>,
     pub(super) selected: bool,
     /// The selection pill's group: it fades rather than slides into
@@ -145,6 +147,7 @@ impl<'a> Row<'a> {
                 .as_tab()
                 .filter(|tab| tab.resources.len() > 1)
                 .map(|tab| tab.id),
+            tab: item.as_tab().map(|tab| tab.id),
             selected,
             group: selection_group(desk),
             arrival: Arrival::of(
@@ -179,6 +182,7 @@ impl<'a> Row<'a> {
             mark: desk.activities.mark(id),
             panes: 1,
             split: None,
+            tab: None,
             conversation: None,
             selected: desk.selection_target() == Some(id),
             group: selection_group(desk),
@@ -462,7 +466,15 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     let row = pressed(row, pane)
         .with_radius(t.radius.md, t)
         .level(pane.level);
-    drag::row(member_keys(row, pane), pane)
+    let row = drag::row(member_keys(row, pane), pane);
+    // A relayed pane has no session here to offer a menu for.
+    let (tab, key) = (pane.tab, pane.key);
+    match key {
+        Some(key) => row.on_secondary_press_local(move |d: &mut Desk, event, _| {
+            d.open_row_menu(tab, key, event.window());
+        }),
+        None => row,
+    }
 }
 
 /// What a screen reader hears after a row's name: its session, then what

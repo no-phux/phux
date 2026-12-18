@@ -162,3 +162,48 @@ fn which_key(rt: &mut Runtime<Desk>) {
     });
     assert!(rt.state.features.typing.shown);
 }
+
+/// Right-click a sidebar row: its tab's menu when the tab is the shown
+/// session's, else its session's menu; it never selects the row.
+#[test]
+fn a_sidebar_row_right_click_opens_its_tab_or_session_menu() -> Result<(), String> {
+    let mut rt = window((1100, 720), true, "normal");
+    let key = (rt.state.ordered_sessions().iter())
+        .find(|s| s.id == 1)
+        .and_then(|s| s.key)
+        .ok_or("session 1 has a key")?;
+    let row = crate::ui::element_keys::sidebar_row(&ResourceId::local(1));
+    let click = |rt: &mut Runtime<Desk>| -> Result<(), String> {
+        rt.update(|d, _| d.pointer.menu = None);
+        crate::test_support::drive::settle(rt);
+        let (x, y) = rt.find(&row).ok_or("a sidebar row")?;
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        crate::test_support::drive::settle(rt);
+        Ok(())
+    };
+    let selected = rt.state.selected_session_name();
+    click(&mut rt)?;
+    if rt.state.pointer.menu.is_none() || rt.state.pointer.menu_for != MenuFor::Session(key) {
+        return Err(format!("no session menu: {:?}", rt.state.pointer.menu_for));
+    }
+    if rt.state.selected_session_name() != selected {
+        return Err("the right-click selected the row".to_owned());
+    }
+    let tab = crate::desk::Tab {
+        id: [9; 16],
+        name: "1".into(),
+        resources: vec![ResourceId::local(1)],
+        active: true,
+        locked: false,
+    };
+    rt.update(|d, _| {
+        d.connection.tabs.by_session.insert(1, vec![tab.clone()]);
+        d.connection.tabs.list = vec![tab.clone()];
+    });
+    click(&mut rt)?;
+    if rt.state.pointer.menu_for != MenuFor::Tab([9; 16]) {
+        return Err(format!("no tab menu: {:?}", rt.state.pointer.menu_for));
+    }
+    Ok(())
+}

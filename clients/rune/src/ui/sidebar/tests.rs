@@ -146,6 +146,7 @@ fn twins_with_an_agent_still_name_their_pane() {
             mark: crate::activity::Mark::Done,
             panes: 1,
             split: None,
+            tab: None,
             conversation: None,
             selected: false,
             group: crate::ui::element_keys::SIDEBAR_SELECTION,
