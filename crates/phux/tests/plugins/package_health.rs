@@ -27,7 +27,7 @@ fn installed_and_linked_are_verified_independent_of_native_or_server_activity() 
     let installed = install(&home, "example.installed-health");
     let linked = home.scratch.join("external-link");
     write_fixture_plugin(&linked, "example.linked-health", "0.2.0", "0.0.1", "");
-    assert_eq!(home.run(&["plugin", "link", linked.to_str().unwrap()]).0, 0);
+    home.run_ok(&["plugin", "link", linked.to_str().unwrap()]);
     let value = query(&home, &["plugin", "list", "--json"]);
     let rows = value["health"]["plugins"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
@@ -48,11 +48,7 @@ fn installed_and_linked_are_verified_independent_of_native_or_server_activity() 
         value["plugins"][0]["actions"][0]["id"], "open",
         "legacy JSON readers retain declaration fields"
     );
-    assert_eq!(
-        home.run(&["plugin", "disable", "example.installed-health"])
-            .0,
-        0
-    );
+    home.run_ok(&["plugin", "disable", "example.installed-health"]);
     let value = inspected(&home, "example.installed-health");
     let row = &value["health"]["plugins"][0];
     assert_eq!(row["enabled"], false);
@@ -274,7 +270,7 @@ fn legacy_lock_is_unknown_until_exact_snapshot_adoption() {
             .contains("legacy v1")
     );
     assert_eq!(std::fs::read_to_string(home.lockfile()).unwrap(), text);
-    assert_eq!(home.run(&["plugin", "restore", id]).0, 0);
+    home.run_ok(&["plugin", "restore", id]);
     assert_eq!(
         inspected(&home, id)["health"]["plugins"][0]["package"]["value"]["state"],
         "installed"
@@ -290,10 +286,7 @@ fn real_private_hello_observes_runtime_retries_not_another_clients_native_activi
     let manifest = source.join("phux-plugin.toml");
     let text = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(&manifest, format!("{text}\n[[startup]]\nid = 'stopped'\ncommand = ['/bin/sh', '-c', 'exit 0']\n[[startup]]\nid = 'retry'\ncommand = ['/bin/sh', '-c', 'exit 7']\n")).unwrap();
-    assert_eq!(
-        home.run(&["plugin", "install", source.to_str().unwrap()]).0,
-        0
-    );
+    home.run_ok(&["plugin", "install", source.to_str().unwrap()]);
     let server = PrivateServer::start(&home);
     let deadline = Instant::now() + Duration::from_secs(15);
     let observed = loop {

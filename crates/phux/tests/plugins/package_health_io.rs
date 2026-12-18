@@ -43,10 +43,7 @@ fn fifo_fences_and_locks_are_unknown_not_hangs_or_install_proof() {
     let home = TestHome::new();
     let source = home.scratch.join("source");
     write_fixture_plugin(&source, "example.record-io", "0.1.0", "0.0.1", "");
-    assert_eq!(
-        home.run(&["plugin", "install", source.to_str().unwrap()]).0,
-        0
-    );
+    home.run_ok(&["plugin", "install", source.to_str().unwrap()]);
     for name in [".writer.lock", "plugins.lock"] {
         let path = home.plugins_dir().join(name);
         let saved = home.scratch.join(format!("saved-{name}"));

@@ -17,7 +17,7 @@ fn immutable_update_keeps_old_cwd_unknown_data_and_disabled_intent() {
     install(&home, source.to_str().unwrap());
     let old = home.installed_dir(id);
     std::fs::write(old.join("unknown.sqlite"), "operator data").unwrap();
-    assert_eq!(home.run(&["plugin", "disable", id]).0, 0);
+    home.run_ok(&["plugin", "disable", id]);
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
     home.run_ok(&["plugin", "update", id]);
     let new = home.installed_dir(id);
@@ -201,7 +201,7 @@ fn interrupted_real_update_pointer_cutover_recovers_on_next_writer() {
     )
     .unwrap();
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
-    assert_eq!(home.run(&["plugin", "update", id]).0, 0);
+    home.run_ok(&["plugin", "update", id]);
     let config_after = std::fs::read_to_string(home.config_toml()).unwrap();
     let lock_after_text = std::fs::read_to_string(home.lockfile()).unwrap();
     let lock_after =
@@ -248,7 +248,7 @@ fn update_of_unlinked_package_does_not_reenable_it() {
     let id = "example.unlinked";
     write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
     install(&home, source.to_str().unwrap());
-    assert_eq!(home.run(&["plugin", "unlink", id]).0, 0);
+    home.run_ok(&["plugin", "unlink", id]);
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
     home.run_ok(&["plugin", "update", id]);
     let (_, output, _) = home.run(&["plugin", "list", "--json"]);

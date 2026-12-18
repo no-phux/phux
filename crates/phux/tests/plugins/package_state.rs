@@ -109,10 +109,7 @@ fn update_migrates_known_legacy_state_without_overwrite_and_retains_source() {
     let source = home.scratch.join("continuum");
     let id = "com.phux.demo.continuum";
     write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
-    assert_eq!(
-        home.run(&["plugin", "install", source.to_str().unwrap()]).0,
-        0
-    );
+    home.run_ok(&["plugin", "install", source.to_str().unwrap()]);
     let old = home.installed_dir(id);
     std::fs::create_dir(old.join("state")).unwrap();
     std::fs::write(old.join("state/default.json"), "legacy archive").unwrap();

@@ -335,7 +335,7 @@ fn direct_agent_case(alias: bool) {
         "unmanaged checkout must keep direct legacy compatibility"
     );
     assert!(source.join("state/integrations/codex.link").is_file());
-    assert_eq!(home.run(&["plugin", "restore", id]).0, 0);
+    home.run_ok(&["plugin", "restore", id]);
 }
 
 #[test]
@@ -405,7 +405,7 @@ fn direct_continuum_case(alias: bool) {
         std::path::Path::new(output["state_path"].as_str().unwrap()),
         home.plugin_state(id)
     );
-    assert_eq!(home.run(&["plugin", "restore", id]).0, 0);
+    home.run_ok(&["plugin", "restore", id]);
 }
 
 #[test]
@@ -420,9 +420,9 @@ fn installed_agent_tools_actions_keep_links_across_update_without_package_writes
     let linked = home.plugin_state(id).join("integrations/codex.link");
     let bytes = std::fs::read(&linked).unwrap();
     change_version(&source);
-    assert_eq!(home.run(&["plugin", "update", id]).0, 0);
+    home.run_ok(&["plugin", "update", id]);
     assert_ne!(old, home.installed_dir(id));
     assert_eq!(std::fs::read(linked).unwrap(), bytes);
     assert!(!home.installed_dir(id).join("state").exists());
-    assert_eq!(home.run(&["plugin", "restore", id]).0, 0);
+    home.run_ok(&["plugin", "restore", id]);
 }
