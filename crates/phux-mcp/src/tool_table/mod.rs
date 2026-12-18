@@ -96,6 +96,13 @@ pub(crate) const SHARE_READ: &str = "SHARE (read)";
 
 pub(crate) const CURRENT_QUESTIONS: &str = "NATIVE_AGENT (current questions)";
 
+const DOCUMENT_INPUT: Touches = Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]);
+const READ_SCREEN: Touches = Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREEN"]);
+const UPDATE_METADATA: Touches = Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE]);
+const ATTACH_DETACH: Touches = Touches::Wire(&[RESOLVE, "ATTACH_RESOURCE", "DETACH_RESOURCE"]);
+const TERMINAL_INPUT: Touches = Touches::Wire(&[RESOLVE, "ROUTE_INPUT", "APPLY_INPUT"]);
+const READ_SHARE: Touches = Touches::Wire(&[SHARE_READ]);
+
 /// Why the `AgentSession` verbs stay on the CLI.
 const AGENT_SESSION: &str = "the Terminal-to-AgentSession resolution and the result documents \
      are assembled in the CLI command (`commands/agent/resource_session.rs`)";
@@ -164,43 +171,23 @@ pub(crate) const TOOLS: &[Row] = &[
         Touches::Wire(&[RESOLVE, "PUT_FILE"]),
     ),
     cli("phux_git", "git", Touches::Wire(&[RESOLVE, "CHECKOUT"])),
-    cli("phux_share_ls", "share ls", Touches::Wire(&[SHARE_READ])),
-    cli(
-        "phux_share_read",
-        "share read",
-        Touches::Wire(&[SHARE_READ]),
-    ),
+    cli("phux_share_ls", "share ls", READ_SHARE),
+    cli("phux_share_read", "share read", READ_SHARE),
     cli("phux_share_write", "share write", Touches::Wire(&["SHARE"])),
     cli("phux_share_edit", "share edit", Touches::Wire(&["SHARE"])),
-    cli(
-        "phux_share_grep",
-        "share grep",
-        Touches::Wire(&[SHARE_READ]),
-    ),
+    cli("phux_share_grep", "share grep", READ_SHARE),
     Row {
         name: "phux_share_changes",
         surface: Surface::AutomationOnly(
             "the share change feed waits on S06 and does not invent an empty change list",
         ),
         exec: Exec::InProcess,
-        touches: Touches::Wire(&[SHARE_READ]),
+        touches: READ_SHARE,
     },
     cli("phux_share_rm", "share rm", Touches::Wire(&["SHARE"])),
-    cli(
-        "phux_snapshot",
-        "snapshot",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREEN"]),
-    ),
-    cli(
-        "phux_send_keys",
-        "send-keys",
-        Touches::Wire(&[RESOLVE, "ROUTE_INPUT", "APPLY_INPUT"]),
-    ),
-    cli(
-        "phux_paste",
-        "paste",
-        Touches::Wire(&[RESOLVE, "ROUTE_INPUT", "APPLY_INPUT"]),
-    ),
+    cli("phux_snapshot", "snapshot", READ_SCREEN),
+    cli("phux_send_keys", "send-keys", TERMINAL_INPUT),
+    cli("phux_paste", "paste", TERMINAL_INPUT),
     residue(
         "phux_run",
         "run",
@@ -304,31 +291,19 @@ pub(crate) const TOOLS: &[Row] = &[
         "signal",
         Touches::Wire(&[RESOLVE, "SIGNAL_TERMINAL"]),
     ),
-    cli(
-        "phux_tag",
-        "tag",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE]),
-    ),
+    cli("phux_tag", "tag", UPDATE_METADATA),
     cli(
         "phux_rename",
         "rename",
         Touches::Wire(&[SESSION_NAME_KEY, "SESSION_RENAME"]),
     ),
-    cli(
-        "phux_insert_pane",
-        "insert-pane",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE]),
-    ),
+    cli("phux_insert_pane", "insert-pane", UPDATE_METADATA),
     cli(
         "phux_move_pane",
         "mv",
         Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE, "MOVE_RESOURCE"]),
     ),
-    cli(
-        "phux_swap_pane",
-        "swap-pane",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", METADATA_WRITE]),
-    ),
+    cli("phux_swap_pane", "swap-pane", UPDATE_METADATA),
     residue(
         "phux_archive",
         "archive",
@@ -357,21 +332,9 @@ pub(crate) const TOOLS: &[Row] = &[
         exec: Exec::InProcess,
         touches: Touches::LocalRead,
     },
-    cli(
-        "phux_agent_list",
-        "agent list",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREEN"]),
-    ),
-    cli(
-        "phux_agent_show",
-        "agent show",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREEN"]),
-    ),
-    cli(
-        "phux_agent_explain",
-        "agent explain",
-        Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREEN"]),
-    ),
+    cli("phux_agent_list", "agent list", READ_SCREEN),
+    cli("phux_agent_show", "agent show", READ_SCREEN),
+    cli("phux_agent_explain", "agent explain", READ_SCREEN),
     cli(
         "phux_agent_questions",
         "agent questions",
@@ -456,12 +419,7 @@ pub(crate) const TOOLS: &[Row] = &[
         AGENT_SESSION,
         Touches::Wire(&[RESOLVE, "APPEND_RESOURCE_OUTPUT"]),
     ),
-    residue(
-        "phux_agent_log",
-        "agent log",
-        AGENT_SESSION,
-        Touches::Wire(&[RESOLVE, "ATTACH_RESOURCE", "DETACH_RESOURCE"]),
-    ),
+    residue("phux_agent_log", "agent log", AGENT_SESSION, ATTACH_DETACH),
     cli("phux_mail_send", "mail send", Touches::LocalWrite),
     cli("phux_mail_read", "mail read", Touches::LocalWrite),
     cli("phux_mail_ack", "mail ack", Touches::LocalWrite),
@@ -518,11 +476,7 @@ pub(crate) const TOOLS: &[Row] = &[
         exec: Exec::InProcess,
         touches: Touches::Wire(&[RESOLVE]),
     },
-    cli(
-        "phux_tree_snapshot",
-        "agent tree snapshot",
-        Touches::Wire(&[RESOLVE, "ATTACH_RESOURCE", "DETACH_RESOURCE"]),
-    ),
+    cli("phux_tree_snapshot", "agent tree snapshot", ATTACH_DETACH),
     cli(
         "phux_tree_wait",
         "agent tree follow",
@@ -536,33 +490,17 @@ pub(crate) const TOOLS: &[Row] = &[
     cli(
         "phux_surface_snapshot",
         "agent surface snapshot",
-        Touches::Wire(&[RESOLVE, "ATTACH_RESOURCE", "DETACH_RESOURCE"]),
+        ATTACH_DETACH,
     ),
     cli(
         "phux_document_navigate",
         "agent page navigate",
-        Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]),
+        DOCUMENT_INPUT,
     ),
-    cli(
-        "phux_document_click",
-        "agent page click",
-        Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]),
-    ),
-    cli(
-        "phux_document_type",
-        "agent page type",
-        Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]),
-    ),
-    cli(
-        "phux_document_key",
-        "agent page key",
-        Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]),
-    ),
-    cli(
-        "phux_document_scroll",
-        "agent page scroll",
-        Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]),
-    ),
+    cli("phux_document_click", "agent page click", DOCUMENT_INPUT),
+    cli("phux_document_type", "agent page type", DOCUMENT_INPUT),
+    cli("phux_document_key", "agent page key", DOCUMENT_INPUT),
+    cli("phux_document_scroll", "agent page scroll", DOCUMENT_INPUT),
     cli(
         "phux_click_element",
         "agent tree click",
