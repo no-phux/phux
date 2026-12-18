@@ -253,3 +253,20 @@ fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
     }
     Ok(())
 }
+
+/// "Copied" after a long press is one small pill over the top row, not a
+/// card over the first three.
+#[test]
+fn copied_is_a_small_pill_off_the_first_rows() -> Checked {
+    let (_, mut rt) = lone();
+    rt.update(|d, _| d.say(crate::desk::NoticeKind::Info, "Copied"));
+    step(&mut rt);
+    if rt.find("toast-glass").is_some() {
+        return Err("no card".to_owned());
+    }
+    let [_, _, w, h] = rect(&rt, "toast-pill")?;
+    if w >= 200.0 || h > 48.0 {
+        return Err(format!("small: {w}×{h}"));
+    }
+    Ok(())
+}

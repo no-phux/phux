@@ -71,19 +71,24 @@ fn glass(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .children(offer)
 }
 
-/// A close's Undo: one small glass pill, "↺ Tab closed", that undoes it
-/// at a tap and leaves on its own, clear of all but the top row.
-fn undo_pill(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
+/// A close's Undo, or a word of news ("Copied"): one small glass pill,
+/// "↺ Tab closed", clear of all but the top row, that leaves on its own.
+/// A tap undoes the close, or puts the word away.
+fn pill(desk: &Desk, entry: &ToastEntry<Notice>, undo: bool, t: &Tokens) -> El {
     let s = &t.space;
     let id = entry.id;
     let said = entry.options.text.clone();
-    let name = format!("{said}. {UNDO}");
+    let (name, symbol) = if undo {
+        (format!("{said}. {UNDO}"), "arrow.uturn.backward")
+    } else {
+        (said.clone(), "checkmark")
+    };
     let pill = Control {
         title: Some(said.clone()),
         ..Control::glass(
-            "toast-undo",
+            if undo { "toast-undo" } else { "toast-pill" },
             &name,
-            "arrow.uturn.backward",
+            symbol,
             t.dark(),
             t.roles.text.text.paint(),
         )
@@ -103,16 +108,30 @@ fn undo_pill(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         );
     let pill = glass_capsule(desk, s.touch_min, pill, t)
         .child(room)
-        .role("button")
-        .on_press(move |d: &mut Desk| d.take_offer_of(id));
+        .role(if undo { "button" } else { notice_role(&entry.options) })
+        .on_press(move |d: &mut Desk| {
+            if undo {
+                d.take_offer_of(id);
+            } else {
+                d.dismiss_toast(id);
+            }
+        });
     toast_column(t).items_center().child(pill)
+}
+
+/// A word of news with nothing more to read or do: a pill, not a card.
+fn brief(notice: &Notice) -> bool {
+    notice.kind == NoticeKind::Info
+        && notice.action.is_none()
+        && notice.detail().is_none()
+        && notice.text.chars().count() <= 32
 }
 
 pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let s = &t.space;
     let undo = entry.options.action.is_some_and(|(label, _)| label == UNDO);
     let card = match glassy(desk, t) {
-        true if undo => undo_pill(desk, entry, t),
+        true if undo || brief(&entry.options) => pill(desk, entry, undo, t),
         true => glass(desk, entry, t),
         false => card(desk, entry, t),
     };
