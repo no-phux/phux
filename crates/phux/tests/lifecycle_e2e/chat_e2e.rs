@@ -129,6 +129,10 @@ fn success(output: &std::process::Output) -> Value {
     hermetic::json_doc(output)
 }
 
+fn read_chat(dir: &Path, alias: &str) -> Value {
+    success(&invoke(dir, &["chat", "read", alias, "--json"], b""))
+}
+
 fn has_body(document: &Value, body: &str) -> bool {
     document["mail"]
         .as_array()
@@ -362,11 +366,7 @@ fn chat_explicit_mcp_route_works_under_an_unrelated_home_and_defaults_its_identi
     assert!(child.wait().unwrap().success());
     assert!(!wrong.join("state/phux/work/work-v1.sqlite").exists());
     assert!(has_body(
-        &success(&invoke(
-            &peers.hub,
-            &["chat", "read", "buddy", "--json"],
-            b""
-        )),
+        &read_chat(&peers.hub, "buddy"),
         "explicit MCP route"
     ));
 }
@@ -583,11 +583,7 @@ fn chat_agent_adapter_receives_native_mail_and_replies_through_the_exact_record(
     assert_eq!(delivered["delivered"], true);
     assert_eq!(delivered["resumesIdle"], true);
     assert!(has_body(
-        &success(&invoke(
-            &peers.hub,
-            &["chat", "read", "buddy", "--json",],
-            b""
-        )),
+        &read_chat(&peers.hub, "buddy"),
         "reply from the agent adapter"
     ));
 }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use phux_client::conversation::ConversationRoute;
 
-use super::{Peers, has_body, hermetic, invoke, success, text};
+use super::{Peers, has_body, hermetic, invoke, read_chat, success, text};
 
 #[test]
 #[ignore = "isolated real paired QUIC hub; e2e lane"]
@@ -58,25 +58,14 @@ fn chat_two_peers_exchange_confirm_and_reopen_without_changing_global_coordinati
         &["chat", "send", "buddy", "-m", "A to B", "--json"],
         b"",
     ));
-    let peer_read = success(&invoke(
-        &peers.peer,
-        &["chat", "read", "friend", "--json"],
-        b"",
-    ));
+    let peer_read = read_chat(&peers.peer, "friend");
     assert!(has_body(&peer_read, "A to B"));
     success(&invoke(
         &peers.peer,
         &["chat", "send", "friend", "-m", "B to A", "--json"],
         b"",
     ));
-    assert!(has_body(
-        &success(&invoke(
-            &peers.hub,
-            &["chat", "read", "buddy", "--json"],
-            b""
-        )),
-        "B to A"
-    ));
+    assert!(has_body(&read_chat(&peers.hub, "buddy"), "B to A"));
 
     let operation = "1234567890abcdef1234567890abcdef";
     let original = [
@@ -112,11 +101,7 @@ fn chat_two_peers_exchange_confirm_and_reopen_without_changing_global_coordinati
         b"",
     );
     assert!(!conflicting.status.success());
-    let history = success(&invoke(
-        &peers.hub,
-        &["chat", "read", "buddy", "--json"],
-        b"",
-    ));
+    let history = read_chat(&peers.hub, "buddy");
     assert_eq!(
         history["mail"]
             .as_array()
@@ -135,11 +120,7 @@ fn chat_two_peers_exchange_confirm_and_reopen_without_changing_global_coordinati
     assert!(typed.status.success(), "{}", text(&typed.stderr));
     assert!(text(&typed.stdout).contains("Type a message"));
     assert!(has_body(
-        &success(&invoke(
-            &peers.hub,
-            &["chat", "read", "buddy", "--json"],
-            b""
-        )),
+        &read_chat(&peers.hub, "buddy"),
         "from the native conversation view"
     ));
 
@@ -168,11 +149,7 @@ fn chat_two_peers_exchange_confirm_and_reopen_without_changing_global_coordinati
     );
     success(&explicit);
     assert!(has_body(
-        &success(&invoke(
-            &peers.hub,
-            &["chat", "read", "buddy", "--json"],
-            b""
-        )),
+        &read_chat(&peers.hub, "buddy"),
         "reply under a different home"
     ));
 
@@ -195,14 +172,7 @@ fn chat_two_peers_exchange_confirm_and_reopen_without_changing_global_coordinati
     assert!(taken["text"].as_str().unwrap().contains(record));
 
     peers.restart();
-    assert!(has_body(
-        &success(&invoke(
-            &peers.peer,
-            &["chat", "read", "friend", "--json"],
-            b""
-        )),
-        "A to B"
-    ));
+    assert!(has_body(&read_chat(&peers.peer, "friend"), "A to B"));
     assert_eq!(
         success(&invoke(
             &peers.hub,
