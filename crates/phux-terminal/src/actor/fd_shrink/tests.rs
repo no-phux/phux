@@ -93,6 +93,41 @@ fn spawn(cmd: &CommandBuilder) -> Result<Spawned, LaunchDiagnostic> {
 }
 
 #[test]
+fn strict_spawn_makes_the_child_the_foreground_group_leader() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir()?;
+    let cmd = strict_cwd_command(LaunchCommand::new("/bin/cat"), dir.path());
+    let Spawned {
+        mut child,
+        _master: master,
+    } = spawn(&cmd).map_err(anyhow::Error::msg)?;
+    // cat waits for input without changing the launcher's foreground group.
+    let foreground = master.process_group_leader();
+    let pid = child.process_id();
+
+    // Stop only our direct child and reap it before asserting on the sample.
+    let killed = child.kill();
+    drop(master);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            result => {
+                crate::actor::process::spawn_detached_reaper(pid);
+                panic!("could not reap cat: kill={killed:?}, wait={result:?}");
+            }
+        }
+    }
+    killed.context("kill cat")?;
+    let pid = i32::try_from(pid.context("missing cat PID")?)?;
+    assert_eq!(foreground, Some(pid));
+    Ok(())
+}
+
+#[test]
 fn relative_executable_uses_effective_directory() {
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("only-here");
