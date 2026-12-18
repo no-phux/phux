@@ -7,8 +7,8 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-`just ui-test` builds once and runs 105 all-feature tests on macOS and Linux
-(102 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just ui-test` builds once and runs 110 all-feature tests on macOS and Linux
+(107 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
 `just rune-check` also runs them. To replay only the native menu, run this in
 `clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 
@@ -23,6 +23,10 @@ credentials. The full suite separately checks launch and persistence.
 Back cancels adding or forgetting a computer while the list stays open.
 The saved list and active computer stay unchanged. The terminal receives
 no key, paste, mouse or focus input.
+
+Settings tests change notification and hover preferences independently, pick
+a font in Rune's menu, and check pairing restrictions and search scroll position
+on desktop and phone. Pairing uses fixture data; no enrollment takes place.
 
 Notification tests follow the same question and toast through all four desktop
 corners, check update placement, Find and error accessibility, and check phone

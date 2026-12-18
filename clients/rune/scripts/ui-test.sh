@@ -2,6 +2,11 @@
 set -euo pipefail
 cases=(
     test_support::ui_cycle::settings
+    ui::settings::tests::choices::notification_corner_and_hover_switches_change_independently
+    ui::settings::tests::choices::without_native_popups_the_kit_menu_picks
+    ui::settings::tests::pair::a_policy_that_locks_pairing_shows_who_instead_of_a_code
+    ui::settings::tests::pair::search_finds_pairing_and_a_phone_never_offers_it
+    ui::settings::tests::overflow::a_changed_search_starts_at_its_first_result_in_both_forms
     test_support::ui_cycle::phone_pages
     handset::tests::the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer
     handset::tests::back_on_the_welcome_with_no_computer_leaves_the_app
@@ -104,14 +109,14 @@ cases=(
     features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
     features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
 )
-expected=102
+expected=107
 if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
     cases+=(
         features::plugins::tests::sections_and_widgets_draw_in_the_window
         features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
         features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
     )
-    expected=105
+    expected=110
 fi
 # One invocation. libtest accepts missing names and even zero matches.
 [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
