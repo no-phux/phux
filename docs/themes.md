@@ -38,6 +38,10 @@ follows its switcher; [`phux omarchy setup`](./distros.md#omarchy) wires the
 repaint hook for you. With nothing selected, the chrome uses the house look
 (`phux`, or `phux-light` in light mode).
 
+Edits to the selected theme's `colors.toml` apply live: the terminal client
+notices a save within about a second and repaints. A save that does not parse
+is ignored and the last good theme stays.
+
 `phux theme list` marks the selected theme with `*`; `phux theme show [NAME]`
 prints resolved colours and the foreground-on-background contrast, flagging
 anything under 4.5:1.

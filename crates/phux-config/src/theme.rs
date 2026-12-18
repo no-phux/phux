@@ -539,6 +539,20 @@ pub fn resolve_selected(
     }
 }
 
+/// The `colors.toml` [`resolve_selected`] would read, without reading it:
+/// what a client watches to apply edits live. `None` when `[theme]` selects
+/// nothing or names a theme the catalog cannot find.
+#[must_use]
+pub fn selected_colors_path(cfg: &ThemeCfg, plugins: &[PluginManifest]) -> Option<PathBuf> {
+    match cfg.selection() {
+        ThemeSelection::None => None,
+        ThemeSelection::File(file) => Some(expand_home(file)),
+        ThemeSelection::Name(name) => find(name, plugins)
+            .ok()
+            .map(|entry| entry.dir.join(COLORS_FILE)),
+    }
+}
+
 /// `~/x` to `$HOME/x`; anything else unchanged.
 #[must_use]
 pub fn expand_home(path: &str) -> PathBuf {

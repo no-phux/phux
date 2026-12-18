@@ -24,6 +24,10 @@ impl super::super::SessionLoop {
                 .deadline()
                 .map(tokio::time::Instant::from_std),
             self.lua.asking_until.map(tokio::time::Instant::from_std),
+            self.settings
+                .theme_watch
+                .deadline()
+                .map(tokio::time::Instant::from_std),
             self.lua
                 .focus
                 .as_ref()
@@ -44,6 +48,10 @@ impl super::super::SessionLoop {
         sidebar: Option<SidebarReservation>,
     ) {
         self.on_notify_due(out);
+        // A saved edit to the selected theme file applies at once.
+        if self.settings.theme_watch.changed(Instant::now()) {
+            self.reload_config(out, sidebar);
+        }
         self.heal_kitty_images(out, sidebar, Instant::now(), false);
         if self
             .lua

@@ -16,6 +16,7 @@ pub(crate) mod health;
 mod keys;
 mod reload;
 mod source;
+pub(crate) mod theme_watch;
 use keys::merged_keybindings;
 pub(crate) use keys::{build_resolver_from, keybind_error_line};
 use phux_config::plugin::PluginManifest;
@@ -110,6 +111,8 @@ pub struct TuiSettings {
     /// Whether any host names a theme: only then does a focus that crosses
     /// machines rebuild the chrome. Live on reload.
     pub(crate) host_themes: bool,
+    /// The selected theme file, stat-ed for live edits.
+    pub(crate) theme_watch: theme_watch::ThemeWatch,
 }
 
 impl std::fmt::Debug for TuiSettings {
@@ -192,6 +195,7 @@ impl TuiSettings {
         self.notifications = new.notifications;
         self.outer_title = new.outer_title;
         self.host_themes = new.host_themes;
+        self.theme_watch.follow(new.theme_watch.path());
     }
 
     /// The seed when the config does not load: the shipped defaults, keys
@@ -338,6 +342,10 @@ impl TuiSettings {
         crate::attach::set_server_restores(cfg.restore.on_start);
         phux_client::session_order::set_recent_first(cfg.sidebar.recent_first);
         phux_config::pane_icon::learn(cfg.icons.clone());
+        let theme_watch = theme_watch::ThemeWatch::new(phux_config::theme::selected_colors_path(
+            &viewed_theme(cfg),
+            &catalog.manifests,
+        ));
         let mut settings = Self {
             which_key: WhichKey {
                 enabled: keybindings.which_key,
@@ -369,6 +377,7 @@ impl TuiSettings {
             notifications: cfg.notifications,
             outer_title: cfg.chrome.title.clone(),
             host_themes: cfg.any_host_theme(),
+            theme_watch,
         };
         health::NativeHealth::observe(&mut settings);
         settings
