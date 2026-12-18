@@ -30,18 +30,8 @@ fn malformed_cp_arguments_do_not_connect() {
         vec!["/etc/hostname", "/tmp/out"],
         vec!["--bogus", "/etc/hostname", "box:"],
     ] {
-        let out = common::phux_cmd(runner::phux_bin())
-            .args(["--socket", socket, "cp"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(!out.status.success());
+        let out = common::reject_before_connect("cp", &args, &[]);
         assert!(out.stdout.is_empty());
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            !err.contains("no server"),
-            "connected before validation: {err}"
-        );
     }
     let out = common::phux_cmd(runner::phux_bin())
         .args(["--socket", socket, "cp", "--json", "relative", "box:"])

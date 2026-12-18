@@ -27,28 +27,16 @@ fn malformed_upload_arguments_do_not_connect_or_read() {
         vec!["--remote", "mini"],
         vec!["--bogus"],
     ] {
-        let out = common::phux_cmd(runner::phux_bin())
-            .args([
-                "--socket",
-                "/nonexistent/upload-test.sock",
-                "upload",
-                "@1",
-                "/nonexistent/upload-source",
-                "--json",
-            ])
-            .args(options)
-            .output()
-            .unwrap();
-        assert!(!out.status.success());
+        let out = common::reject_before_connect(
+            "upload",
+            &["@1", "/nonexistent/upload-source", "--json"],
+            &options,
+        );
         assert!(out.stdout.is_empty());
-        let err = String::from_utf8_lossy(&out.stderr);
+        let err = &out.stderr;
         assert!(
             !err.contains("could not read upload file"),
             "read before validation: {err}"
-        );
-        assert!(
-            !err.contains("no server"),
-            "connected before validation: {err}"
         );
     }
 }

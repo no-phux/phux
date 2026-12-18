@@ -277,6 +277,24 @@ pub fn phux(args: &[&str]) -> Out {
     Out::of(phux_cmd(crate::runner::phux_bin()).args(args))
 }
 
+/// Invalid transfer arguments must fail before contacting the missing server.
+pub fn reject_before_connect(command: &str, args: &[&str], options: &[&str]) -> Out {
+    let socket = format!("/nonexistent/{command}-test.sock");
+    let out = Out::of(
+        phux_cmd(crate::runner::phux_bin())
+            .args(["--socket", &socket, command])
+            .args(args)
+            .args(options),
+    );
+    assert!(!out.success());
+    assert!(
+        !out.stderr.contains("no server"),
+        "connected before validation: {}",
+        out.stderr
+    );
+    out
+}
+
 pub fn phux_in<K, V>(env: impl IntoIterator<Item = (K, V)>, args: &[&str]) -> Out
 where
     K: AsRef<OsStr>,

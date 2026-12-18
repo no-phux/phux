@@ -24,24 +24,9 @@ fn malformed_download_arguments_do_not_connect_or_write() {
         vec!["--remote", "mini"],
         vec!["--bogus"],
     ] {
-        let out = common::phux_cmd(runner::phux_bin())
-            .args([
-                "--socket",
-                "/nonexistent/download-test.sock",
-                "download",
-                "/nonexistent/source",
-                "--json",
-            ])
-            .args(options)
-            .output()
-            .unwrap();
-        assert!(!out.status.success());
+        let out =
+            common::reject_before_connect("download", &["/nonexistent/source", "--json"], &options);
         assert!(out.stdout.is_empty());
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            !err.contains("no server"),
-            "connected before validation: {err}"
-        );
     }
     // A relative source, a host prefix on a relative path, and an occupied
     // local path are refused before any connection; the occupied file is
@@ -57,22 +42,7 @@ fn malformed_download_arguments_do_not_connect_or_write() {
         ),
         ("/nonexistent/source", existing.display().to_string()),
     ] {
-        let out = common::phux_cmd(runner::phux_bin())
-            .args([
-                "--socket",
-                "/nonexistent/download-test.sock",
-                "download",
-                source,
-                &local,
-            ])
-            .output()
-            .unwrap();
-        assert!(!out.status.success());
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            !err.contains("no server"),
-            "connected before validation: {err}"
-        );
+        common::reject_before_connect("download", &[source, &local], &[]);
     }
     assert_eq!(std::fs::read(&existing).unwrap(), b"keep");
     assert!(
