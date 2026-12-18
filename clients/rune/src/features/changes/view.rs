@@ -18,11 +18,7 @@ use crate::ui::tokens::layout::CHANGES as EXTENTS;
 use crate::ui::{Paint, Sheet, Size, Tokens, button, delay, lifted};
 
 fn note(words: &str, t: &Tokens) -> El {
-    text(words.to_owned())
-        .w_full()
-        .wrap_anywhere()
-        .font(t.ty.label)
-        .color(t.roles.text.dim.paint())
+    crate::ui::note(crate::ui::Note::Body, words, t)
 }
 
 fn message(title: &'static str, detail: &str, t: &Tokens) -> El {

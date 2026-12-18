@@ -12,6 +12,7 @@ use crate::test_support::server;
 use crate::theme::Theme;
 
 mod a11y;
+mod chips;
 pub(super) mod fixture;
 mod ground;
 mod notices;

@@ -5,13 +5,13 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use phux_protocol::ids::ResourceId;
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 use session_view::TimelineHost as _;
 
 pub(super) use super::super::entry::pane_switch as open_terminal;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{delay, empty_state};
+use crate::ui::{Room, delay, empty_state, pane_chip};
 
 /// Narrow region-cache stamp for `session-view`'s timeline body, strictly
 /// excluding composer draft/hover/picker/slash-menu state so typing hits the
@@ -69,17 +69,14 @@ pub(super) fn drop_hint(t: &Tokens) -> El {
         .inert()
         .items_center()
         .justify_center()
-        .child(
-            el().padding(t.space.s3)
-                .radius(t.radius.md)
-                .fill(t.roles.layer.overlay.paint())
-                .border(t.space.hairline, t.roles.border.focus.paint())
-                .child(
-                    text("Drop to attach to the prompt")
-                        .font(t.ty.body)
-                        .color(t.roles.text.text.paint()),
-                ),
-        )
+        .child(pane_chip(
+            text("Drop to attach to the prompt")
+                .font(t.ty.body)
+                .color(t.roles.text.text.paint()),
+            Room::Roomy,
+            Some(t.roles.border.focus.paint()),
+            t,
+        ))
 }
 
 /// Inert, non-focusable dock placeholder shown while rechecking endpoint
@@ -143,7 +140,7 @@ fn said(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
         .w_full()
         .items_center()
         .child(empty_state(
-            None,
+            Some(&crate::ui::icons::PROMPT),
             "OpenCode session",
             Some(words.to_owned()),
             &t.ty,

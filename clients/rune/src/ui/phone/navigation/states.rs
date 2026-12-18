@@ -25,36 +25,14 @@ pub(super) fn empty_state(desk: &Desk, searching: bool, p: &Look) -> El {
     if searching {
         return no_matches(p);
     }
-    let s = &p.space;
-    col()
-        .key("phone-session-empty")
-        .w_full()
-        .items_center()
-        .px(s.s6)
-        .py(s.s10)
-        .gap(s.s2)
-        .child(
-            el().size(s.s12, s.s12).center().mb(s.s2).child(
-                rune::icon(&icons::PROMPT, p.icon.size.lg)
-                    .color(p.roles.text.dim.paint())
-                    .a11y_hidden(),
-            ),
-        )
-        .child(
-            text("No sessions yet")
-                .font(p.phone.lead.semibold())
-                .color(p.roles.text.text.paint())
-                .role("heading")
-                .align(rune::Align::Center)
-                .wrap_anywhere(),
-        )
-        .child(
-            text("Start one with New session below.")
-                .font(p.phone.body)
-                .color(p.roles.text.dim.paint())
-                .align(rune::Align::Center)
-                .wrap(),
-        )
+    crate::ui::empty_state(
+        Some(&icons::PROMPT),
+        "No sessions yet",
+        Some("Start one with New session below.".to_owned()),
+        &p.phone,
+        p,
+    )
+    .key("phone-session-empty")
 }
 
 /// The inventory can't arrive until its connection is repaired. The

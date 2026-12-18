@@ -250,21 +250,6 @@ pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t
         .child(crate::ui::overlay::notice_card::dress(card, true, false, t))
 }
 
-/// A phone's empty list on the raised tier: its symbol, what is missing
-/// and what lands here, centred on the stage's measure.
-pub(in crate::ui) fn empty(
-    key: &str,
-    icon: &'static rune::Icon,
-    title: &str,
-    detail: &str,
-    t: &Tokens,
-) -> El {
-    // A list already sits on the raised tier: its disc sinks to the
-    // sidebar's, so it still reads as a shape in a light theme.
-    let fill = t.roles.layer.sidebar.paint();
-    message(key, disc(key, icon, fill, t), title, detail, t)
-}
-
 /// A symbol over a heading and its detail, centred on one measure.
 fn message(key: &str, symbol: El, title: &str, detail: &str, t: &Tokens) -> El {
     let s = &t.space;

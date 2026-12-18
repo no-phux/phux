@@ -13,7 +13,8 @@ use rune_kit::ButtonVariant;
 use super::overlay::{EXTENTS, notice_words, shortcut_text};
 use super::tokens::{Paint, Tokens};
 use super::{
-    Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted,
+    Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, form_type, icons,
+    lifted,
 };
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
@@ -455,15 +456,18 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     // A phone centres its empty state on the drawer; a desktop's sits atop
     // its list.
     let centred = items.is_empty() && desk.phone.is_some();
-    if items.is_empty() && !centred {
-        let empty = empty_state(
+    let empty = || {
+        empty_state(
             Some(&icons::INBOX),
             "Nothing needs you",
             Some(EMPTY_DETAIL.to_owned()),
-            &t.ty,
+            &form_type(t.touch(), t),
             t,
-        );
-        list = list.child(empty.key("inbox-empty"));
+        )
+        .key("inbox-empty")
+    };
+    if items.is_empty() && !centred {
+        list = list.child(empty());
     }
     let reply = reply::phone_reply(desk, &items, picked, t);
     let footer = footer(desk, items.is_empty(), t);
@@ -484,13 +488,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                 .min_h(0.0)
                 .center()
                 .pb(s.s12)
-                .child(super::status::phone_empty(
-                    "inbox-empty",
-                    &icons::INBOX,
-                    "Nothing needs you",
-                    EMPTY_DETAIL,
-                    t,
-                ))
+                .child(empty())
         } else {
             super::phone::swipe_list(
                 desk,

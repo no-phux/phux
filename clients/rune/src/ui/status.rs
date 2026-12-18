@@ -16,11 +16,10 @@ use crate::desk::{Desk, Pending};
 use crate::keys::Shortcut;
 use crate::launch::INSTALL;
 
+mod banner;
 mod confirm;
 mod dead_end;
 mod phone;
-pub(in crate::ui) use phone::empty as phone_empty;
-mod banner;
 mod titlebar;
 mod wait;
 pub(super) use banner::banner;

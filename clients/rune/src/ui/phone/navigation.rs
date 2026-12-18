@@ -212,11 +212,10 @@ fn button(
 }
 
 fn note(words: impl Into<String>, p: &Look) -> El {
-    el().w_full().px(p.space.s3).py(p.space.s3).child(
-        text(words.into())
-            .font(p.phone.body)
-            .color(p.roles.text.dim.paint()),
-    )
+    el().w_full()
+        .px(p.space.s3)
+        .py(p.space.s3)
+        .child(crate::ui::note(crate::ui::Note::Body, words, p))
 }
 
 fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {

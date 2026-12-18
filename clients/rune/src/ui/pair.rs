@@ -9,7 +9,7 @@ use rune_kit::ButtonVariant;
 
 use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
-use super::{Cover, Level, ListRow, Rhythm, Size, delay, empty_state, form_type, heading};
+use super::{Cover, Level, ListRow, Rhythm, Size, delay, empty_state, form_type, heading, icons};
 use crate::desk::Desk;
 use crate::pair::{self, Code, countdown, last_seen, needs_enable, no_address, trouble};
 
@@ -263,7 +263,13 @@ fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
     };
     if devices.is_empty() {
         let ty = form_type(phone, t);
-        return Some(list.child(empty_state(None, "No devices yet.", None, &ty, t)));
+        return Some(list.child(empty_state(
+            Some(&icons::MACHINES),
+            "No devices yet.",
+            None,
+            &ty,
+            t,
+        )));
     }
     for (at, device) in devices.into_iter().enumerate() {
         let id = device.id.clone();

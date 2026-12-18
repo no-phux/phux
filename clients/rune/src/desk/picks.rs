@@ -15,7 +15,7 @@ const RECENT: usize = 32;
 
 impl Desk {
     /// Number the tab's panes, the first nine, until the next key.
-    pub(super) fn display_panes(&mut self) {
+    pub(crate) fn display_panes(&mut self) {
         let mut panes = self.navigation_tree().map_or_default(leaves);
         panes.truncate(9);
         self.pane_numbers = panes;

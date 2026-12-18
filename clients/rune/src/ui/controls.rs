@@ -10,6 +10,7 @@ use super::tokens::{Paint, Tokens};
 use crate::desk::Desk;
 
 mod button;
+mod chip;
 mod chrome;
 mod close;
 mod field;
@@ -18,12 +19,15 @@ mod surface;
 mod words;
 
 pub(crate) use button::{Button, Size, button, grown};
+pub(crate) use chip::{Room, pane_chip, pane_tag};
 pub(crate) use chrome::{Rule, footer_hints};
 pub(crate) use close::{CloseAt, close_button, row_action};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use sheet::Sheet;
 pub(crate) use surface::{Edging, Ground, Surface};
-pub(crate) use words::{Level, empty_state, error_line, form_type, heading, marked_state};
+pub(crate) use words::{
+    Level, Note, empty_state, error_line, form_type, heading, marked_state, note,
+};
 
 /// The one scrim every modal sits on (`layer.scrim`): `base` over the
 /// whole window, fading in and out, trapping focus as a modal named

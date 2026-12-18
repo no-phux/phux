@@ -176,10 +176,7 @@ fn say(words: &str, font: TextStyle, t: &Tokens) -> El {
 }
 
 fn note(words: &str, t: &Tokens) -> El {
-    text(words.to_owned())
-        .font(t.ty.caption)
-        .color(t.roles.text.dim.paint())
-        .wrap()
+    super::note(super::Note::Caption, words, t)
 }
 
 /// A permission request's raw fields, for knowing what is being allowed.
