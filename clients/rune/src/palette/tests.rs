@@ -219,3 +219,20 @@ fn terminals_sit_under_their_tab_and_a_search_keeps_the_heading() {
         [row("tab", "editor"), row("pane", "vim"), row("pane", "zsh")]
     );
 }
+
+#[test]
+fn back_and_unread_find_their_commands() -> Result<(), String> {
+    for (query, action) in [
+        ("back", Shortcut::LastPane),
+        ("go back", Shortcut::LastPane),
+        ("unread", Shortcut::JumpToAttention),
+    ] {
+        let found = rank(items(None, &[], &[], |_| None), query)
+            .iter()
+            .any(|hit| hit.item.target == Target::Action(action));
+        if !found {
+            return Err(format!("{query} finds no {action:?}"));
+        }
+    }
+    Ok(())
+}

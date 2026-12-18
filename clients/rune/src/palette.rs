@@ -425,6 +425,8 @@ fn scored(item: &Item, query: &Query, words: &[&str]) -> Option<(i32, Vec<usize>
         Target::Action(Shortcut::ReopenClosedTab) => {
             &["reopen closed tab", "reopen pane", "reopen session"]
         }
+        Target::Action(Shortcut::LastPane) => &["back", "go back", "previous pane"],
+        Target::Action(Shortcut::JumpToAttention) => &["unread", "next unread"],
         Target::Setting(title) => crate::ui::setting_aliases(title),
         _ => &[],
     };
