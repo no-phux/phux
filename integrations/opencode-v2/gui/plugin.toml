@@ -1,0 +1,6 @@
+id = "phux-terminal"
+name = "Phux"
+version = "1.0.0"
+contract = "1.20"
+description = "Attach to Phux in a native OpenCode terminal."
+capabilities = ["terminal"]

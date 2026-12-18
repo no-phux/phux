@@ -20,6 +20,21 @@ it: OpenCode never updates plugins on its own, so run `opencode plugin check`
 and `opencode plugin update` (or the TUI's Plugins dialog) to move to the
 newest release.
 
+## OpenCode Desktop
+
+On Desktop 2.6.3, open **+ → Phux**, run **Phux: Toggle terminal** in
+the command palette, or enter `/phux`. To give it a shortcut, search
+Settings → Shortcuts for Phux. The panel uses OpenCode's native terminal
+surface and runs `phux attach` in the workspace directory. It follows your
+normal Phux default session selection. Different chats can therefore see
+the same Phux session. Closing the panel closes the attached client;
+the server and its panes keep running. Use **Attach to Phux** after detaching.
+
+The panel requires a writable local connection and the experimental GUI
+plugin contract 1.20. It honors the plugin's `executable` and `socket`
+options. The built-in terminal and agent shell remain available. Opening a
+panel gives the agent no additional tools or permissions.
+
 ## OpenCode 1.x
 
 1.x loads the plugin's server part (`@phux/opencode` 0.10.0 or newer; older

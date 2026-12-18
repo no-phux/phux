@@ -20,6 +20,7 @@
     "index.d.ts",
     "index.js",
     "tui.js",
+    "gui",
     "README.md"
   ],
   "sideEffects": false,
@@ -32,7 +33,8 @@
       "types": "./index.d.ts",
       "import": "./index.js"
     },
-    "./tui": "./tui.js"
+    "./tui": "./tui.js",
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "scripts": {
     "compile": "bun scripts/build.mjs",

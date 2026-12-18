@@ -38,9 +38,13 @@ test("packed plugin shares the host OpenTUI and Solid runtime outside the checko
     const output = command([process.execPath, "--eval", `
       import { Host } from '@opencode/plugin/host';
        const entrypoints = Host.resolve({ directory: ${JSON.stringify(directory)}, name: '@phux/opencode' });
-      if (!entrypoints.server || !entrypoints.tui || entrypoints.gui || entrypoints.rpc) {
-        throw new Error('native loader must discover exactly the packed server and TUI entrypoints');
+      // The 2.2.6 host ignores Desktop manifests. Newer hosts load the same package.
+      if (!entrypoints.server || !entrypoints.tui || entrypoints.rpc) {
+        throw new Error('missing packed server or TUI entrypoint, or unexpected RPC entrypoint');
       }
+      const gui = Bun.resolveSync('@phux/opencode/gui-experimental', ${JSON.stringify(directory)});
+      if (!gui.endsWith('/gui/plugin.toml') || !(await Bun.file(gui.replace(/plugin\\.toml$/, 'init.js')).exists()))
+        throw new Error('missing packed GUI manifest or window entrypoint');
       // The real CLI loads its runtime first. Loading a plugin in a fresh process
       // alone misses incompatible OpenTUI environment registration and Solid roots.
       for (const name of ['@opentui/core', '@opentui/solid', 'solid-js']) {
