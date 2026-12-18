@@ -22,8 +22,7 @@ fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() 
     let new = home.scratch.join("new-source");
     let id = "example.migrated";
     write_fixture_plugin(&old, id, "0.1.0", "0.0.1", "");
-    let (code, _, stderr) = home.run(&["plugin", "install", old.to_str().unwrap(), "--json"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "install", old.to_str().unwrap(), "--json"]);
     let installed = home.installed_dir(id);
     std::fs::create_dir(installed.join("state")).unwrap();
     std::fs::write(installed.join("state/operator.json"), "operator archive").unwrap();
@@ -60,8 +59,7 @@ fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() 
         .unwrap();
     lock["plugin"][0]["ref"] = toml_edit::value(new.to_str().unwrap());
     std::fs::write(home.lockfile(), lock.to_string()).unwrap();
-    let (code, _, stderr) = home.run(&["plugin", "update", id, "--json"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "update", id, "--json"]);
     assert_eq!(
         std::fs::read_to_string(backup.join("state/operator.json")).unwrap(),
         "operator archive"

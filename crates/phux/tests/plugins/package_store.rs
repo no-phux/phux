@@ -2,12 +2,10 @@
 use crate::support::{TestHome, commit_all, init_repo, write_fixture_plugin};
 
 fn install(home: &TestHome, source: &str) {
-    let (code, _, err) = home.run(&["plugin", "install", source, "--yes"]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "install", source, "--yes"]);
 }
 fn restore(home: &TestHome, id: &str) {
-    let (code, _, err) = home.run(&["plugin", "restore", id, "--json"]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "restore", id, "--json"]);
 }
 
 #[test]
@@ -21,8 +19,7 @@ fn immutable_update_keeps_old_cwd_unknown_data_and_disabled_intent() {
     std::fs::write(old.join("unknown.sqlite"), "operator data").unwrap();
     assert_eq!(home.run(&["plugin", "disable", id]).0, 0);
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
-    let (code, _, err) = home.run(&["plugin", "update", id]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "update", id]);
     let new = home.installed_dir(id);
     assert_ne!(old, new);
     assert!(new.join("phux-plugin.toml").is_file());
@@ -253,8 +250,7 @@ fn update_of_unlinked_package_does_not_reenable_it() {
     install(&home, source.to_str().unwrap());
     assert_eq!(home.run(&["plugin", "unlink", id]).0, 0);
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
-    let (code, _, err) = home.run(&["plugin", "update", id]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "update", id]);
     let (_, output, _) = home.run(&["plugin", "list", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert!(doc["plugins"].as_array().unwrap().is_empty());
@@ -285,10 +281,8 @@ fn inherited_pointer_cutover_preserves_siblings_and_disabled_intent() {
     )
     .unwrap();
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
-    let (code, _, err) = home.run(&["plugin", "update", id]);
-    assert_eq!(code, 0, "{err}");
-    let (code, output, err) = home.run(&["plugin", "list", "--json"]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "update", id]);
+    let output = home.run_ok(&["plugin", "list", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(doc["plugins"].as_array().unwrap().len(), 2);
     assert_eq!(doc["plugins"][0]["version"], "0.2.0");

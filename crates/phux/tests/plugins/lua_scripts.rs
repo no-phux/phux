@@ -82,8 +82,7 @@ fn json_reserves_stdout_for_the_result_even_when_lua_prints() {
     let noisy = "print('trace'); io.write('noise'); io.stdout:write('more')";
     std::fs::write(home.scratch.join("init.lua"), noisy).unwrap();
     for verb in ["check", "actions", "keymap"] {
-        let (code, out, err) = home.run(&["lua", verb, "--config", "init.lua", "--json"]);
-        assert_eq!(code, 0, "{err}");
+        let out = home.run_ok(&["lua", verb, "--config", "init.lua", "--json"]);
         serde_json::from_str::<serde_json::Value>(&out).unwrap();
     }
     let run = |tail| home.run(&["lua", "do", "--json", "-e", &format!("{noisy}; {tail}")]);
@@ -220,8 +219,7 @@ fn example() -> PathBuf {
 fn validate_reports_lua_grants_before_linking() {
     let home = TestHome::new();
     let plugin = repo_root().join("examples/plugins/lua-agent-bell");
-    let (code, out, err) = home.run(&["plugin", "validate", plugin.to_str().unwrap(), "--json"]);
-    assert_eq!(code, 0, "{err}");
+    let out = home.run_ok(&["plugin", "validate", plugin.to_str().unwrap(), "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
     let script = &doc["plugins"][0]["startup"][0];
     assert_eq!(script["id"], "agent-bell");
@@ -308,8 +306,7 @@ fn kill(pid: i64) {
 }
 
 fn link(home: &TestHome, dir: &Path) {
-    let (code, _, error) = home.run(&["plugin", "link", dir.to_str().unwrap()]);
-    assert_eq!(code, 0, "{error}");
+    home.run_ok(&["plugin", "link", dir.to_str().unwrap()]);
 }
 
 #[test]
@@ -347,8 +344,7 @@ fn the_example_event_script_runs_restarts_after_a_crash_and_shows_in_inspect() {
         "{text}"
     );
 
-    let (code, text, error) = home.run(&["plugin", "log", "--startup", "journal"]);
-    assert_eq!(code, 0, "{error}");
+    let text = home.run_ok(&["plugin", "log", "--startup", "journal"]);
     assert!(text.contains("session created lua-two"), "{text}");
 }
 

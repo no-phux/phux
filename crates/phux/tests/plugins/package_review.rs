@@ -4,8 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn install(home: &TestHome, source: &Path) {
-    let (code, _, err) = home.run(&["plugin", "install", source.to_str().unwrap()]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "install", source.to_str().unwrap()]);
 }
 
 #[test]
@@ -95,8 +94,7 @@ fn mixed_v1_upgrade_marks_remaining_legacy_entries_explicitly() {
     }
     std::fs::write(home.lockfile(), "version = 1\n[[plugin]]\nid = 'example.one'\nsource = 'dir'\nref = '/offline/one'\n[[plugin]]\nid = 'example.two'\nsource = 'dir'\nref = '/offline/two'\n").unwrap();
     for id in ["example.one", "example.two"] {
-        let (code, _, err) = home.run(&["plugin", "restore", id]);
-        assert_eq!(code, 0, "{err}");
+        home.run_ok(&["plugin", "restore", id]);
         assert!(home.installed_dir(id).join("payload.txt").is_file());
         if id == "example.one" {
             assert!(
@@ -216,8 +214,7 @@ fn installed_continuum_saves_updates_and_restores_from_external_state() {
         String::from_utf8_lossy(&saved.stderr)
     );
     change_version(&source);
-    let (code, _, err) = home.run(&["plugin", "update", id]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "update", id]);
     let current = home.installed_dir(id);
     assert_ne!(old, current);
     let restored = run_script(&current, "restore-latest.sh", &state, &stub);
@@ -402,8 +399,7 @@ fn direct_continuum_case(alias: bool) {
             "explicit {variable} must not require the resolver"
         );
     }
-    let (code, output, err) = home.run(&["plugin", "state-path", root.to_str().unwrap(), "--json"]);
-    assert_eq!(code, 0, "{err}");
+    let output = home.run_ok(&["plugin", "state-path", root.to_str().unwrap(), "--json"]);
     let output: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(
         std::path::Path::new(output["state_path"].as_str().unwrap()),
@@ -420,8 +416,7 @@ fn installed_agent_tools_actions_keep_links_across_update_without_package_writes
     install(&home, &source);
     let id = "com.phux.demo.agent-tools";
     let old = home.installed_dir(id);
-    let (code, _, err) = home.run(&["config", "run", id, "link-integration"]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["config", "run", id, "link-integration"]);
     let linked = home.plugin_state(id).join("integrations/codex.link");
     let bytes = std::fs::read(&linked).unwrap();
     change_version(&source);

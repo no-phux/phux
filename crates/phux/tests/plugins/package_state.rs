@@ -117,8 +117,7 @@ fn update_migrates_known_legacy_state_without_overwrite_and_retains_source() {
     std::fs::create_dir(old.join("state")).unwrap();
     std::fs::write(old.join("state/default.json"), "legacy archive").unwrap();
     write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
-    let (code, _, err) = home.run(&["plugin", "update", id]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["plugin", "update", id]);
     let target = home.plugin_state(id).join("default.json");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "legacy archive");
     assert_eq!(

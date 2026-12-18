@@ -10,13 +10,11 @@ use crate::support::{TestHome, write_fixture_plugin};
 fn install(home: &TestHome, id: &str) -> PathBuf {
     let source = home.scratch.join(id);
     write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
-    let (code, _, error) = home.run(&["plugin", "install", source.to_str().unwrap()]);
-    assert_eq!(code, 0, "{error}");
+    home.run_ok(&["plugin", "install", source.to_str().unwrap()]);
     home.installed_dir(id)
 }
 fn query(home: &TestHome, args: &[&str]) -> serde_json::Value {
-    let (code, output, error) = home.run(args);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(args);
     serde_json::from_str(&output).unwrap()
 }
 fn inspected(home: &TestHome, id: &str) -> serde_json::Value {

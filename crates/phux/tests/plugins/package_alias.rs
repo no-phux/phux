@@ -13,8 +13,7 @@ fn builtin_list_and_inspect_verify_selector_at_logical_owner_through_symlink_sto
     let legacy = owner.join("distros/starter");
     std::fs::create_dir_all(&legacy).unwrap();
     std::fs::write(legacy.join(".phux-bundled"), "old").unwrap();
-    let (code, _, error) = home.run(&["config", "distro", "use", "starter"]);
-    assert_eq!(code, 0, "{error}");
+    home.run_ok(&["config", "distro", "use", "starter"]);
     assert!(owner.join(phux_config::distro::BUNDLED_POINTER).is_file());
     assert!(
         !physical
@@ -24,8 +23,7 @@ fn builtin_list_and_inspect_verify_selector_at_logical_owner_through_symlink_sto
             .exists()
     );
     for action in ["list", "inspect"] {
-        let (code, output, error) = home.run(&["plugin", action, "--json"]);
-        assert_eq!(code, 0, "{error}");
+        let output = home.run_ok(&["plugin", action, "--json"]);
         let value: serde_json::Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["package_observer"]["available"], true);
         let rows = value["health"]["plugins"].as_array().unwrap();
@@ -65,12 +63,10 @@ fn list_keeps_original_manifest_label_and_escapes_version_controls_in_text() {
         format!("[[plugins]]\nmanifest='{label}'\n"),
     )
     .unwrap();
-    let (code, output, error) = home.run(&["plugin", "list", "--json"]);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(&["plugin", "list", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(value["plugins"][0]["manifest"], label);
-    let (code, output, error) = home.run(&["plugin", "list"]);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(&["plugin", "list"]);
     assert!(!output.contains('\u{1b}'));
     assert!(!output.contains('\u{7}'));
     assert!(output.contains("\\u001b"));

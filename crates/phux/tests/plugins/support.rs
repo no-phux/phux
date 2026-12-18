@@ -47,6 +47,13 @@ impl TestHome {
         self.run_with(args, |_| {})
     }
 
+    #[track_caller]
+    pub fn run_ok(&self, args: &[&str]) -> String {
+        let (code, stdout, stderr) = self.run(args);
+        assert_eq!(code, 0, "{stderr}");
+        stdout
+    }
+
     pub fn run_with(
         &self,
         args: &[&str],

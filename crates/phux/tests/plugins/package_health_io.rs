@@ -73,8 +73,7 @@ fn fifo_bundle_selector_does_not_rewrite_old_code_or_claim_installed() {
     let starter = root.join("distros/starter");
     std::fs::create_dir_all(&starter).unwrap();
     std::fs::write(starter.join(".phux-bundled"), "old").unwrap();
-    let (code, _, err) = home.run(&["config", "distro", "use", "starter"]);
-    assert_eq!(code, 0, "{err}");
+    home.run_ok(&["config", "distro", "use", "starter"]);
     let snapshot = phux_config::distro::bundled_snapshot(&root)
         .unwrap()
         .unwrap();

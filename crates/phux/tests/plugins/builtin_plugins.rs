@@ -5,8 +5,7 @@ use super::support::{TestHome, repo_root};
 const CONTINUUM: &str = "com.phux.demo.continuum";
 
 fn listed_ids(home: &TestHome) -> Vec<String> {
-    let (code, output, error) = home.run(&["plugin", "list", "--json"]);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(&["plugin", "list", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
     value["plugins"]
         .as_array()
@@ -33,8 +32,7 @@ fn opt_in_builtins_load_nothing_by_default() {
 #[test]
 fn enable_by_name_loads_from_the_snapshot_and_disable_by_id_removes_it() {
     let home = TestHome::new();
-    let (code, output, error) = home.run(&["plugin", "enable", "continuum", "--json"]);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(&["plugin", "enable", "continuum", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(value["builtin"]["name"], "continuum");
     assert_eq!(value["builtin"]["enabled"], true);
@@ -45,8 +43,7 @@ fn enable_by_name_loads_from_the_snapshot_and_disable_by_id_removes_it() {
     );
     assert_eq!(listed_ids(&home), [CONTINUUM]);
 
-    let (code, output, error) = home.run(&["plugin", "disable", CONTINUUM]);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(&["plugin", "disable", CONTINUUM]);
     assert!(
         output.contains("built-in plugin continuum disabled"),
         "{output}"
@@ -59,8 +56,7 @@ fn enable_by_name_loads_from_the_snapshot_and_disable_by_id_removes_it() {
 #[test]
 fn a_builtin_the_config_already_lists_loads_once() {
     let home = TestHome::new();
-    let (code, _, error) = home.run(&["plugin", "enable", "continuum"]);
-    assert_eq!(code, 0, "{error}");
+    home.run_ok(&["plugin", "enable", "continuum"]);
     let own = repo_root().join("plugins/continuum/phux-plugin.toml");
     std::fs::write(
         home.config_toml(),
@@ -71,8 +67,7 @@ fn a_builtin_the_config_already_lists_loads_once() {
     )
     .unwrap();
     assert_eq!(listed_ids(&home), [CONTINUUM]);
-    let (code, output, error) = home.run(&["plugin", "list", "--json"]);
-    assert_eq!(code, 0, "{error}");
+    let output = home.run_ok(&["plugin", "list", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(
         value["plugins"][0]["manifest"].as_str(),

@@ -70,8 +70,7 @@ fn remote_build_requires_yes_off_a_terminal() {
     assert!(stderr.contains("echo built"), "{stderr}");
     assert!(!home.plugins_dir().join("example.remote-build").exists());
 
-    let (code, _, stderr) = home.run(&["plugin", "install", &url, "--yes"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "install", &url, "--yes"]);
     assert!(
         home.installed_dir("example.remote-build")
             .join("build-out.txt")
@@ -107,8 +106,7 @@ fn rev_pins_a_commit_until_latest() {
     write_plugin(&repo, "example.pin", "0.2.0", false);
     commit_all(&repo, "v2");
 
-    let (code, stdout, stderr) = home.run(&["plugin", "install", &url, "--rev", &pinned, "--json"]);
-    assert_eq!(code, 0, "{stderr}");
+    let stdout = home.run_ok(&["plugin", "install", &url, "--rev", &pinned, "--json"]);
     let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(value["installed"]["version"], "0.1.0");
     assert_eq!(value["installed"]["rev"], pinned);
@@ -118,16 +116,13 @@ fn rev_pins_a_commit_until_latest() {
     assert_ne!(code, 0, "short SHA fetch should say so; stderr={stderr}");
     assert!(stderr.contains("full 40-character SHA"), "{stderr}");
 
-    let (code, stdout, stderr) = home.run(&["plugin", "update", "example.pin", "--json"]);
-    assert_eq!(code, 0, "{stderr}");
+    let stdout = home.run_ok(&["plugin", "update", "example.pin", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(value["updated"][0]["rev"], pinned);
     let installed = installed_manifest(&home, "example.pin");
     assert!(installed.contains("version = \"0.1.0\""), "{installed}");
 
-    let (code, stdout, stderr) =
-        home.run(&["plugin", "update", "example.pin", "--latest", "--json"]);
-    assert_eq!(code, 0, "{stderr}");
+    let stdout = home.run_ok(&["plugin", "update", "example.pin", "--latest", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_ne!(value["updated"][0]["rev"], pinned);
     let installed = installed_manifest(&home, "example.pin");
@@ -141,8 +136,7 @@ fn update_refuses_a_rewritten_branch_without_latest() {
     write_plugin(&repo, "example.ff", "0.1.0", false);
     let url = init_repo(&repo, "v1");
     let first = head(&repo);
-    let (code, _, stderr) = home.run(&["plugin", "install", &url]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "install", &url]);
 
     write_plugin(&repo, "example.ff", "0.2.0", false);
     commit_all(&repo, "v2");
@@ -165,8 +159,7 @@ fn update_refuses_a_rewritten_branch_without_latest() {
     let installed = installed_manifest(&home, "example.ff");
     assert!(installed.contains("version = \"0.2.0\""), "{installed}");
 
-    let (code, _, stderr) = home.run(&["plugin", "update", "example.ff", "--latest"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "update", "example.ff", "--latest"]);
     let installed = installed_manifest(&home, "example.ff");
     assert!(installed.contains("version = \"0.3.0\""), "{installed}");
 }
@@ -192,8 +185,7 @@ fn update_changed_build_steps_need_yes_off_a_terminal() {
     manifest_with_build(&repo, "evil", "0.1.0", "echo A > approved.txt");
     let url = init_repo(&repo, "step A");
 
-    let (code, _, stderr) = home.run(&["plugin", "install", &url, "--yes"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "install", &url, "--yes"]);
     let installed = home.installed_dir("evil");
     assert!(installed.join("approved.txt").is_file());
 
@@ -208,8 +200,7 @@ fn update_changed_build_steps_need_yes_off_a_terminal() {
     assert!(installed.join("approved.txt").is_file());
     assert!(!installed.join("slipped.txt").exists());
 
-    let (code, _, stderr) = home.run(&["plugin", "update", "evil", "--yes"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "update", "evil", "--yes"]);
     assert!(home.installed_dir("evil").join("slipped.txt").is_file());
     assert!(
         installed.join("approved.txt").is_file(),
@@ -234,8 +225,7 @@ fn update_reasks_when_the_stored_build_hash_does_not_match() {
     manifest_with_build(&repo, "stale", "0.1.0", &script);
     let url = init_repo(&repo, "build");
 
-    let (code, _, stderr) = home.run(&["plugin", "install", &url, "--yes"]);
-    assert_eq!(code, 0, "{stderr}");
+    home.run_ok(&["plugin", "install", &url, "--yes"]);
     assert_eq!(std::fs::read_to_string(&marker).unwrap().lines().count(), 1);
 
     // Any other digest, including an older encoding, takes this re-ask path.
