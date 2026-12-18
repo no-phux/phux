@@ -75,6 +75,49 @@ fn an_offline_answer_is_refused_instead_of_replayed_on_reconnect() -> Result<(),
 }
 
 #[test]
+fn an_answer_never_waits_behind_input_to_the_same_pane() -> Result<(), &'static str> {
+    let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
+    let prior = plane.apply_line(&terminal(), "earlier");
+    let request = typed(&outbound(&mut plane)).ok_or("missing prior input")?;
+    let refused = plane.apply_answer(&terminal(), "q1", "Yes");
+    let frames = outbound(&mut plane);
+    assert_eq!(typed(&frames), None);
+    assert!(withdrawn(&frames).is_empty());
+    let receipts = plane.take_events();
+
+    let other = ResourceId::local(8);
+    event(
+        &mut plane,
+        Some(other.clone()),
+        AgentEvent::Asked {
+            id: "other".into(),
+            question: "Continue?".into(),
+            suggestions: vec![],
+            elapsed_seconds: None,
+        },
+    );
+    plane.apply_answer(&other, "other", "Yes");
+    assert!(outbound(&mut plane).iter().any(|frame| matches!(frame,
+        FrameKind::Command { command: Command::ApplyInput { terminal_id, .. }, .. }
+            if terminal_id == &other)));
+
+    asked_event(&mut plane, "q2");
+    answer(&mut plane, request, CommandResult::Ok);
+    let frames = outbound(&mut plane);
+    assert_eq!(typed(&frames), None, "q1 must not be typed into q2");
+    assert!(withdrawn(&frames).is_empty());
+    assert!(receipts.iter().any(|event| matches!(event,
+        Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Refused, .. }
+            if *delivery_id == refused)));
+    assert!(plane.take_events().iter().any(|event| matches!(event,
+        Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Delivered, .. }
+            if *delivery_id == prior)));
+    plane.apply_answer(&terminal(), "q2", "No");
+    typed(&outbound(&mut plane)).ok_or("the idle pane must accept q2")?;
+    Ok(())
+}
+
+#[test]
 fn an_answer_to_a_pane_back_at_its_shell_types_nothing_and_closes_the_question() {
     let mut plane = asking(r#"{"foreground":"zsh","is_pane_shell":true}"#);
     let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
