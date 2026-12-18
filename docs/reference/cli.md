@@ -6839,7 +6839,7 @@ Examples:
 
     $ phux process operation --session KEY --operation ID
 
-    $ phux process stop --yes --operation NEW_ID --execution-json 'EXECUTION_REF'
+    $ phux process stop --yes --operation ID --execution-json 'EXECUTION_REF'
 ```
 
 ## `phux process create`

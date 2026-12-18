@@ -8,7 +8,7 @@ use usage::{Args, Subcommands};
 #[usage(
     example = "phux process create --session KEY --operation ID --cwd / -- /bin/true",
     example = "phux process operation --session KEY --operation ID",
-    example = "phux process stop --yes --operation NEW_ID --execution-json 'EXECUTION_REF'"
+    example = "phux process stop --yes --operation ID --execution-json 'EXECUTION_REF'"
 )]
 pub(crate) struct ProcessArgs {
     #[usage(subcommand)]
