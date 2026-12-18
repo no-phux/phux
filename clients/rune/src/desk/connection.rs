@@ -89,6 +89,9 @@ pub struct Connection {
     pub reorder: reorder::Reorder,
     /// The server's keep-awake record; `None` while its mode is `off`.
     pub keep_awake: Option<super::keep_awake::Awake>,
+    /// The computer's name and its phux version, as its server says
+    /// (`phux.whoami/v1`), for About.
+    pub server_version: Option<(String, String)>,
     /// Last exposed panes. Only local ones are reported (`phux.in-view/v1`).
     pub(super) in_view: HashSet<ResourceId>,
     /// This window holds the view size lock; claimed again on each attach.

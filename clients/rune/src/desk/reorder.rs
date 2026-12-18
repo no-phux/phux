@@ -12,7 +12,7 @@ use phux_client_runtime::Client;
 use phux_client_runtime::control::SessionDescriptor;
 use phux_client_runtime::session_order::{self, SESSION_ORDER_KEY};
 use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
-use phux_protocol::wire::frame::Scope;
+use phux_protocol::wire::frame::{Scope, WHOAMI_KEY, WhoamiRecord};
 use rune::{Drag, Phase};
 
 use super::Desk;
@@ -466,6 +466,9 @@ impl Desk {
                 let _ = client.with_control(|control| {
                     control.watch_global_metadata(phux_config::KeepAwake::STATUS_KEY.to_owned())
                 });
+                let _ = client.with_control(|control| {
+                    control.watch_global_metadata(WHOAMI_KEY.to_owned())
+                });
                 self.connection.reorder.watching = Arc::downgrade(client);
                 let written = self.connection.reorder.written.take().is_some();
                 !std::mem::take(&mut self.connection.reorder.order).is_empty() || written
@@ -479,6 +482,11 @@ impl Desk {
             } else if value.key == phux_config::KeepAwake::STATUS_KEY {
                 self.connection.keep_awake =
                     super::keep_awake::Awake::parse(value.value.as_deref());
+                changed = true;
+            } else if value.key == WHOAMI_KEY {
+                let record = (value.value.as_deref())
+                    .and_then(|bytes| serde_json::from_slice::<WhoamiRecord>(bytes).ok());
+                self.connection.server_version = record.map(|r| (r.host, r.server_version));
                 changed = true;
             } else if value.key == creature::KEY {
                 self.fleet.here = Stats::parse(value.value.as_deref(), self.clock);

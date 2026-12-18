@@ -29,6 +29,8 @@ pub struct Platform {
     pub(crate) target: Target,
     /// The distributed app and its version ("phux 0.4.98"), when it says.
     pub(crate) app: Option<String>,
+    /// The device and its system ("iPhone18,1 · iOS 27.2.1"), when it says.
+    pub(crate) device: Option<String>,
     pub connection_requested: bool,
     /// A command asked for the system pasteboard, which only the host reads.
     pub paste_requested: bool,
@@ -137,6 +139,7 @@ impl Platform {
         Self {
             target,
             app: None,
+            device: None,
             active: true,
             connection_requested: false,
             paste_requested: false,
@@ -187,6 +190,9 @@ pub struct Configuration {
     /// The distributed app and its version, for About. Words only.
     #[serde(default)]
     pub app: Option<String>,
+    /// The device model and its system, for About. Words only.
+    #[serde(default)]
+    pub device: Option<String>,
     /// Relay SNI; also scopes the end-to-end authority handshake to its route.
     #[serde(default)]
     pub tls_server_name: Option<String>,
@@ -407,6 +413,7 @@ pub fn state_with_identity(
     state.link.prefer_remembered = configuration.resume;
     if let Some(native) = state.native.as_mut() {
         native.app = configuration.app;
+        native.device = configuration.device;
     }
     Ok(state)
 }

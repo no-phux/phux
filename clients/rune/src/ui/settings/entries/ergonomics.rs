@@ -18,7 +18,7 @@ pub(super) const CLASSIC_TABS: Spec = Spec {
 pub(super) const SQUARE_CORNERS: Spec = Spec {
     category: Category::Appearance,
     title: "Square corners",
-    detail: |_| "Give Phux’s phone controls, cards, and sheets square corners.",
+    detail: |_| "Give phux’s phone controls, cards, and sheets square corners.",
     aliases: "ios mobile phone rounding radius shape",
     shown: |d| d.phone.is_some(),
     managed: never,

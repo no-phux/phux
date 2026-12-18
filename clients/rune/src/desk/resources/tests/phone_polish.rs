@@ -185,3 +185,71 @@ fn an_asking_pane_is_titled_by_its_current_question() -> Checked {
     }
     Ok(())
 }
+
+fn texts(rt: &Runtime<Desk>) -> Vec<String> {
+    (rt.elements().into_iter()).filter_map(|e| e.text).collect()
+}
+
+/// About on the phone lists the app, the device and its system and the
+/// computer's phux, copies them in one tap, opens What's new, and says
+/// nothing of desktop binaries.
+#[test]
+fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
+    let (client, mut rt) = lone();
+    rt.update(|d, _| {
+        if let Some(native) = d.native.as_mut() {
+            native.app = Some("phux 0.4.137".to_owned());
+            native.device = Some("iPhone18,1 · iOS 27.2.1".to_owned());
+        }
+    });
+    // The server's answer to the window's whoami watch.
+    step(&mut rt);
+    let whoami = serde_json::json!({
+        "schema_version": 1, "principal": null, "credential_id": null,
+        "auth_route": "bearer-quic", "peer_uid": null,
+        "serving_user": {"uid": 1000, "name": "field"},
+        "host": "fr-host", "server_version": "0.181.0",
+    });
+    client
+        .feed(FrameKind::MetadataChanged {
+            scope: phux_protocol::wire::frame::Scope::Global,
+            key: phux_protocol::wire::frame::WHOAMI_KEY.to_owned(),
+            value: Some(whoami.to_string().into_bytes()),
+            actor: None,
+        })
+        .map_err(|e| format!("{e:?}"))?;
+    step(&mut rt);
+    rt.update(|d, tx| {
+        d.toggle_settings();
+        d.settings_category(crate::desk::SettingsCategory::About);
+        tx.instant();
+    });
+    step(&mut rt);
+    let words = texts(&rt);
+    let lines = ["iPhone18,1 · iOS 27.2.1", "fr-host · phux 0.181.0"];
+    for line in lines {
+        if !words.iter().any(|w| w == line) {
+            return Err(format!("About lists {line:?}: {words:?}"));
+        }
+    }
+    if words.iter().any(|w| w.contains("desktop binary")) {
+        return Err("no desktop words on a phone".to_owned());
+    }
+    if !rt.accessibility_action("about-copy", rune::accesskit::Action::Click, None) {
+        return Err("Copy version info".to_owned());
+    }
+    rt.frame(1.0);
+    let write = rt.copy_request.take();
+    let copied = write.as_ref().map(|w| w.content().text()).unwrap_or_default();
+    if !lines.iter().all(|line| copied.contains(line)) {
+        return Err(format!("copied: {copied:?}"));
+    }
+    if !rt.accessibility_action("about-news", rune::accesskit::Action::Click, None) {
+        return Err("What's new".to_owned());
+    }
+    step(&mut rt);
+    if !rt.state.news.open {
+        return Err("What's new opens".to_owned());
+    }
+    Ok(())
+}
