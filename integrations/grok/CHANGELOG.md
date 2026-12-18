@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.2...grok-plugin-v0.5.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **agent:** show a pane's rename label as its agent title ([#3527](https://github.com/no-phux/phux/issues/3527)) ([96f0d53](https://github.com/no-phux/phux/commit/96f0d53f2320bff475e9a00e38087307d5f50630)), closes [#3517](https://github.com/no-phux/phux/issues/3517)
+
 ## [0.5.2](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.1...grok-plugin-v0.5.2) (2026-12-14)
 
 
