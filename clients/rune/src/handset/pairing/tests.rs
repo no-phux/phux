@@ -31,17 +31,14 @@ fn enroll(flow: &mut Flow) -> u64 {
 
 #[test]
 fn handset_reviews_enrolls_and_retries_the_same_identity_after_save_failure() {
-    use crate::handset::{shell, store::Store};
-    use crate::test_support::{app, drive, play};
-    use rune::credentials::Credentials;
+    use crate::test_support::{drive, play};
 
     fn flow(desk: &mut crate::Desk) -> &mut Flow {
         let native = desk.native.as_mut().unwrap();
         &mut native.handset.as_mut().unwrap().flow
     }
 
-    let desk = shell::launch(Store::at(None, Credentials::memory()));
-    let mut rt = app(desk, (393.0, 852.0), 2.0);
+    let mut rt = crate::handset::tests::welcome();
     let board = rune::clipboard::memory();
     board.set_text(&link("Studio%20mini"));
     rt.use_clipboard(&board);

@@ -14,10 +14,27 @@ fn store(name: &str) -> (Store, std::path::PathBuf) {
     )
 }
 
+/// The welcome shell without opening the app's preferences through `launch`.
+pub(super) fn welcome() -> rune::Runtime<crate::Desk> {
+    use crate::mobile::{HostKind, Platform};
+
+    let launch = crate::launch::Resolved::embedded(None);
+    let mut desk = crate::Desk::with_preferences(&launch, None, rune::prefs::Prefs::memory());
+    let target = phux_client_runtime::Target::uds("/nonexistent");
+    desk.machines.current = Some(target.name.clone());
+    let mut native = Platform::new(target, HostKind::Rune);
+    let store = Store::at(None, Credentials::memory());
+    native.handset = Some(Box::new(shell::Shell::new(store)));
+    desk.native = Some(native);
+    crate::test_support::app(desk.with_phone(true), (393.0, 852.0), 2.0)
+}
+
 #[test]
 fn the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer() {
-    let desk = shell::launch(Store::at(None, Credentials::memory()));
-    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
+    check_welcome(welcome());
+}
+
+fn check_welcome(mut rt: rune::Runtime<crate::Desk>) {
     rt.set_safe_area([47.0, 0.0, 34.0, 0.0]);
     crate::test_support::play(&mut rt, 0.2);
     for key in [
@@ -116,10 +133,76 @@ fn back_closes_the_list_over_the_open_computer_and_keys_stay_out_of_its_terminal
 }
 
 #[test]
+fn back_cancels_add_and_forget_without_leaving_the_computer_list() {
+    use crate::test_support::{assert_no_input, drive, play, terminal::Replica};
+    use rune::BackGestureEvent::Committed;
+
+    fn back(desk: &mut crate::Desk, tx: &mut rune::Tx) {
+        assert!(super::back::back(desk, Committed, tx));
+    }
+
+    let mut rt = welcome();
+    let replica = Replica::new(40, 20, 1);
+    replica.show(&mut rt.state);
+    let native = rt.state.native.as_mut().unwrap();
+    let chooser = native.handset.as_mut().unwrap();
+    chooser.computers = serde_json::from_value(serde_json::json!([
+        {"endpoint": "quic://mini.local:8788", "key_id": "00"},
+        {"endpoint": "quic://laptop.local:8788", "key_id": "01"}
+    ]))
+    .unwrap();
+    let saved = chooser.computers.clone();
+    chooser.current = Some(saved[0].endpoint.clone());
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-forget-00").is_none());
+    let _ = replica.client.take_outbound();
+
+    drive::tap(&mut rt, "handset-add", 0.3);
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-back").is_some());
+    rt.update(back);
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-back").is_none());
+    drive::tap(&mut rt, "handset-forget-01", 0.8);
+    play(&mut rt, 0.2);
+    assert!(rt.find("handset-forget-confirm").is_some());
+    let chooser = shell::showing(&rt.state).unwrap();
+    assert_eq!(chooser.forgetting.as_ref(), Some(&saved[1].endpoint));
+
+    rt.update(back);
+    play(&mut rt, 0.2);
+    let chooser = shell::showing(&rt.state).unwrap();
+    assert!(chooser.forgetting.is_none());
+    assert_eq!(chooser.current.as_ref(), Some(&saved[0].endpoint));
+    assert_eq!(chooser.computers, saved);
+    assert!(rt.find("handset-forget-confirm").is_none());
+    assert!(rt.find("handset-forget-01").is_some());
+    assert!(rt.find("handset-add").is_some());
+    assert_no_input(&replica.client);
+}
+
+#[test]
 fn back_on_the_welcome_with_no_computer_leaves_the_app() {
+    check_back(welcome());
+}
+
+#[test]
+fn empty_store_launch_shows_welcome_and_allows_back() {
+    crate::test_support::isolated_preferences(
+        "handset::tests::empty_store_launch_shows_welcome_and_allows_back",
+        || {
+            let launch = || {
+                let store = Store::at(None, Credentials::memory());
+                crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0)
+            };
+            check_welcome(launch());
+            check_back(launch());
+        },
+    );
+}
+
+fn check_back(mut rt: rune::Runtime<crate::Desk>) {
     use rune::{BackGestureEvent, Key};
-    let store = Store::at(None, Credentials::memory());
-    let mut rt = crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0);
     let mut consumed = true;
     rt.update(|desk, tx| consumed = super::back::back(desk, BackGestureEvent::Committed, tx));
     assert!(!consumed, "nothing to step back from");
