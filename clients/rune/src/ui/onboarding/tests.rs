@@ -502,3 +502,14 @@ fn look_choices_are_radios_and_actions_are_tab_stops() {
         assert!(crate::ui::element(&rt, key).focusable, "{key}");
     }
 }
+
+/// Traffic lights belong to the Mac: the appearance previews draw them
+/// only there.
+#[test]
+fn appearance_previews_draw_traffic_lights_only_on_the_mac() -> Result<(), String> {
+    let rt = house(Step::Look, (1024.0, 700.0), false, false, 1.0);
+    if has(&rt, "preview-lights") != cfg!(target_os = "macos") {
+        return Err("traffic lights off the Mac, or none on it".to_owned());
+    }
+    Ok(())
+}
