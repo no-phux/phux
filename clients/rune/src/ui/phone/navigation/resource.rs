@@ -1,6 +1,7 @@
 //! One screen-addressable resource: identity, useful detail and its state
 //! as the status ladder draws it (colour, mark and word together).
 use rune::{El, col, row, text};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::{Desk, Look, control, grid};
 use crate::activity::Mark;
@@ -65,19 +66,7 @@ pub(super) fn pair(
     } else {
         button
     };
-    vec![
-        row()
-            .w_full()
-            .items_center()
-            .px(p.space.s1)
-            .child(button)
-            .child(
-                resource_row(desk, child, place, p)
-                    .w(0.0)
-                    .grow(1.0)
-                    .min_w(0.0),
-            ),
-    ]
+    vec![pane_row(desk, child, place, p, Some(button))]
 }
 
 fn target(resource: &Addressable, place: Place, label: &str, current: bool, p: &Look) -> El {
@@ -102,6 +91,41 @@ fn target(resource: &Addressable, place: Place, label: &str, current: bool, p: &
 }
 
 pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p: &Look) -> El {
+    pane_row(desk, resource, place, p, None)
+}
+
+fn pane_row(
+    desk: &Desk,
+    resource: &Addressable,
+    place: Place,
+    p: &Look,
+    terminal: Option<El>,
+) -> El {
+    let pane = pane_button(desk, resource, place, p);
+    let Some(agent) = &resource.agent else {
+        return pane;
+    };
+    // A split arriving between an accessibility press and its frame can
+    // unpair the terminal. Keep the conversation's path across that change,
+    // but retire it on rebinding without publishing the native session ID.
+    let mut binding = DefaultHasher::new();
+    agent.hash(&mut binding);
+    let key = format!(
+        "phone-agent-{place:?}-{}-{:x}",
+        resource.id,
+        binding.finish()
+    );
+    let group = row().key(key).w_full().items_center();
+    match terminal {
+        Some(button) => group
+            .px(p.space.s1)
+            .child(button)
+            .child(pane.w(0.0).grow(1.0).min_w(0.0)),
+        None => group.child(pane),
+    }
+}
+
+fn pane_button(desk: &Desk, resource: &Addressable, place: Place, p: &Look) -> El {
     let s = &p.space;
     let mark = desk.activities.mark(&resource.id);
     let presentation = resource.presentation(desk);

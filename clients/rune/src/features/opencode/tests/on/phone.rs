@@ -27,6 +27,7 @@ use crate::features::opencode::compose;
 use crate::test_support::PHONE;
 
 mod discovery;
+mod first_ax;
 mod permissions;
 mod scenes;
 mod scroll;
