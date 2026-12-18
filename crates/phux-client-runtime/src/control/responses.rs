@@ -190,6 +190,8 @@ impl ControlPlane {
         self.attach_target = Some(AttachTarget::ById(snapshot.focused_session));
         let mut topology = self.project_topology(snapshot);
         topology.keep_foregrounds(self.topology.as_ref());
+        // Retire the previous attachment's questions before installing fresh titles.
+        self.forget_roster_subscriptions();
         self.topology = Some(topology);
         self.error = None;
         self.apply_engine(EngineEvent::AttachStarted {
@@ -204,8 +206,6 @@ impl ControlPlane {
         });
         self.push_event(Event::TopologyChanged);
         self.fence_topology_read();
-        // Any earlier attachment's subscriptions ended with it.
-        self.forget_roster_subscriptions();
         self.sync_agent_metadata();
         // Manual embedders own request ids. An autonomous project-tag GET
         // would steal the first metadata read their fixtures answer.

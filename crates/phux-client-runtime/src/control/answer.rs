@@ -1,6 +1,7 @@
 //! Answering a pane's ask: typed only into the question it names, and
 //! withdrawn once delivered or once the asker is gone.
 
+use phux_client_core::ask::parse_ask_title;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::native_agent::questions::{CurrentQuestion, CurrentQuestions, QuestionTarget};
 use phux_protocol::native_agent::{NativeRequest, NativeRequestPayload};
@@ -53,6 +54,18 @@ impl ControlPlane {
         for ask in self.live_asks.values_mut() {
             ask.confirmed = false;
         }
+        // Inventory refreshes carry live titles forward. An ask marker also
+        // authorizes input, so only a fresh snapshot or retitle can restore it.
+        if let Some(topology) = &mut self.topology {
+            for pane in &mut topology.panes {
+                forget_ask_title(&mut pane.title);
+            }
+            for resource in &mut topology.resources {
+                if resource.kind.is_terminal() {
+                    forget_ask_title(&mut resource.title);
+                }
+            }
+        }
     }
 
     /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
@@ -75,7 +88,7 @@ impl ControlPlane {
             .as_ref()
             .and_then(|topology| topology.pane(terminal_id))
             .and_then(|pane| pane.title.as_deref())
-            .and_then(phux_client_core::ask::parse_ask_title);
+            .and_then(parse_ask_title);
         let live = title
             .as_ref()
             .map(|ask| ask.id.as_str())
@@ -149,6 +162,12 @@ impl ControlPlane {
             },
             Pending::Call(None),
         );
+    }
+}
+
+fn forget_ask_title(title: &mut Option<String>) {
+    if title.as_deref().and_then(parse_ask_title).is_some() {
+        *title = None;
     }
 }
 
