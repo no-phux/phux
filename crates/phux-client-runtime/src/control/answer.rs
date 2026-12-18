@@ -80,9 +80,10 @@ impl ControlPlane {
 
 impl ControlPlane {
     /// A pane is asking but this connection never heard the question (it was
-    /// asked before the connection started, or during a gap): read the pane's
-    /// current question, the read `phux agent questions` makes. The reply
-    /// lands as the asked event would have. Nothing on a server without it.
+    /// asked before the connection started, or replaced the one held during a
+    /// gap): read the pane's current question, the read `phux agent questions`
+    /// makes. The reply lands as the asked event would have. Nothing on a
+    /// server without it.
     pub(super) fn read_current_question(&mut self, terminal_id: &ResourceId) {
         let supported = (self.server.as_ref())
             .is_some_and(|server| server.has_ext(ServerFeatureExt::CurrentQuestions));
@@ -105,8 +106,8 @@ impl ControlPlane {
         );
     }
 
-    /// The pane's current question, announced unless a live asked event
-    /// already did.
+    /// The pane's current question, announced unless this connection already
+    /// holds that very question (a live asked event announced it).
     pub(super) fn resolve_current_question(
         &mut self,
         terminal_id: ResourceId,
@@ -137,7 +138,8 @@ impl ControlPlane {
                     })
             });
         if let Some(event) = asked
-            && !self.live_asks.contains_key(&terminal_id)
+            && !matches!(&event, AgentEvent::Asked { id, .. }
+                if self.live_asks.get(&terminal_id) == Some(id))
         {
             self.fold_agent_event(terminal_id, event);
         }
