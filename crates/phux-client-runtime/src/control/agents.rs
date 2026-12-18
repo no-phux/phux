@@ -147,7 +147,13 @@ impl ControlPlane {
                 elapsed_seconds,
             } => {
                 self.roster.question_reads.remove(&terminal_id);
-                self.live_asks.insert(terminal_id.clone(), id.clone());
+                self.live_asks.insert(
+                    terminal_id.clone(),
+                    super::answer::HeldAsk {
+                        id: id.clone(),
+                        confirmed: true,
+                    },
+                );
                 self.push_event(Event::AgentAsked {
                     terminal_id,
                     question_id: id,

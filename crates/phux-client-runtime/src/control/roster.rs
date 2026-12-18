@@ -74,7 +74,7 @@ impl ControlPlane {
             return;
         }
         self.fence_topology_read();
-        self.roster.question_reads.clear();
+        self.invalidate_questions();
         for read in self.roster.reads.values_mut() {
             read.superseded = true;
             // Wait for the recovered inventory before reading its declarations.
@@ -89,7 +89,7 @@ impl ControlPlane {
     /// subscription (docs/protocol.md). The next inventory subscribes afresh.
     pub(super) fn forget_roster_subscriptions(&mut self) {
         self.roster.subscribed.clear();
-        self.roster.question_reads.clear();
+        self.invalidate_questions();
     }
 
     pub(super) fn observe_roster_event(&mut self, event: &AgentEvent) {

@@ -34,7 +34,12 @@ fn question_reply(id: &str) -> Result<CommandResult, Box<dyn std::error::Error>>
 }
 
 fn reading_question() -> Result<(ControlPlane, u32), &'static str> {
-    let hello = hello_ok_ext(&[ServerFeatureExt::CurrentQuestions]);
+    let hello = server_hello()
+        .features(ServerFeatureSet::with(&[ServerFeature::AcknowledgedInput]))
+        .features_ext(ServerFeatureExtSet::with(&[
+            ServerFeatureExt::CurrentQuestions,
+        ]))
+        .build();
     let mut plane = opened(ControlOptions::default(), hello);
     let asked = asked_id(&answer_queued_state(&mut plane, snapshot()));
     answer_metadata(&mut plane, asked, Some(b"1"));
@@ -51,6 +56,33 @@ fn question_ids(plane: &mut ControlPlane) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn a_held_answer_waits_for_confirmation_after_a_gap() -> Result<(), Box<dyn std::error::Error>> {
+    for (current, announced) in [("q1", vec![]), ("q2", vec!["q2"])] {
+        let (mut plane, first) = reading_question()?;
+        plane.reply(first, question_reply("q1")?);
+        assert_eq!(question_ids(&mut plane), ["q1"]);
+        journal_gap(&mut plane);
+        let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
+        let frames = outbound(&mut plane);
+        assert_eq!(answer::typed(&frames), None);
+        assert!(answer::withdrawn(&frames).is_empty());
+        assert!(plane.take_events().iter().any(|event| matches!(event,
+            Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Refused, .. }
+                if *delivery_id == delivery)));
+
+        answer_state(&mut plane, state_id(&frames), snapshot());
+        let asked = asked_id(&outbound(&mut plane));
+        answer_metadata(&mut plane, asked, Some(b"1"));
+        let fresh = question_read(&mut plane).ok_or("post-gap question read")?;
+        plane.reply(fresh, question_reply(current)?);
+        assert_eq!(question_ids(&mut plane), announced);
+        plane.apply_answer(&terminal(), current, "Yes");
+        assert!(answer::typed(&outbound(&mut plane)).is_some());
+    }
+    Ok(())
 }
 
 #[test]

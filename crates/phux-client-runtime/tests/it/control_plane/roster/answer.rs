@@ -22,7 +22,7 @@ fn asking(record: &str) -> ControlPlane {
     plane
 }
 
-fn typed(frames: &[FrameKind]) -> Option<u32> {
+pub(super) fn typed(frames: &[FrameKind]) -> Option<u32> {
     frames.iter().find_map(|frame| match frame {
         FrameKind::Command {
             request_id,
@@ -32,7 +32,7 @@ fn typed(frames: &[FrameKind]) -> Option<u32> {
     })
 }
 
-fn withdrawn(frames: &[FrameKind]) -> Vec<String> {
+pub(super) fn withdrawn(frames: &[FrameKind]) -> Vec<String> {
     frames
         .iter()
         .filter_map(|frame| match frame {
@@ -49,6 +49,29 @@ fn withdrawn(frames: &[FrameKind]) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn an_offline_answer_is_refused_instead_of_replayed_on_reconnect() -> Result<(), &'static str> {
+    let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
+    plane.connection_lost(None);
+    let delivery = plane.apply_answer(&terminal(), "q1", "Yes");
+    assert!(plane.take_events().iter().any(|event| matches!(event,
+        Event::InputDelivery { delivery_id, outcome: DeliveryOutcome::Refused, .. }
+            if *delivery_id == delivery)));
+    reopen(
+        &mut plane,
+        hello_ok_with(&[ServerFeature::AcknowledgedInput]),
+    );
+    let frames = outbound(&mut plane);
+    assert_eq!(typed(&frames), None);
+    answer_state(&mut plane, state_id(&frames), snapshot());
+    plane.apply_answer(&terminal(), "q1", "Yes");
+    assert_eq!(typed(&outbound(&mut plane)), None);
+    asked_event(&mut plane, "q2");
+    plane.apply_answer(&terminal(), "q2", "No");
+    typed(&outbound(&mut plane)).ok_or("a fresh live question can be answered")?;
+    Ok(())
 }
 
 #[test]

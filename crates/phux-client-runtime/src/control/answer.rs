@@ -9,31 +9,48 @@ use super::{
     AgentEvent, Command, CommandResult, CommandValue, ControlPlane, Event, Pending, ResourceId,
 };
 
+#[derive(Debug)]
+pub(super) struct HeldAsk {
+    pub(super) id: String,
+    pub(super) confirmed: bool,
+}
+
 impl ControlPlane {
+    /// Keep the ID to suppress duplicate announcements, but never type an
+    /// answer based on a question we may have missed seeing replaced.
+    pub(super) fn invalidate_questions(&mut self) {
+        self.roster.question_reads.clear();
+        for ask in self.live_asks.values_mut() {
+            ask.confirmed = false;
+        }
+    }
+
     /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
     /// behind the staleness gate `phux agent answer` applies. The live ask is
     /// the pane's ADR-0035 title sentinel when it carries one, else the id the
     /// event stream last announced (a hook-reported ask sets no title).
-    /// Nothing is typed when the pane is not asking, is asking something
-    /// else, its own shell has the foreground again and is not reading a
-    /// line (the asker is gone, and the question is withdrawn), or the text is unsafe to type as one
-    /// line; the refusal names which, as the acknowledged receipt. A
-    /// delivered answer withdraws its question.
+    /// A held question must be confirmed after a gap or reconnect. Refuse
+    /// unsafe text and stale questions before journaling input. Withdraw
+    /// the question on delivery or when the asker has left the foreground.
     pub fn apply_answer(&mut self, terminal_id: &ResourceId, question_id: &str, text: &str) -> u64 {
         if let Some(reason) = phux_client_core::ask::answer_text_refusal(text) {
             return self.refuse_acknowledged_input(&reason);
         }
-        let live = self
+        if !self.handshake_ready {
+            return self.refuse_acknowledged_input("wait for the connection before answering");
+        }
+        let held = self.live_asks.get(terminal_id);
+        let title = self
             .topology
             .as_ref()
             .and_then(|topology| topology.pane(terminal_id))
             .and_then(|pane| pane.title.as_deref())
-            .and_then(phux_client_core::ask::parse_ask_title)
-            .map_or_else(
-                || self.live_asks.get(terminal_id).cloned(),
-                |marker| Some(marker.id),
-            );
-        match live.as_deref() {
+            .and_then(phux_client_core::ask::parse_ask_title);
+        let live = title
+            .as_ref()
+            .map(|ask| ask.id.as_str())
+            .or_else(|| held.map(|ask| ask.id.as_str()));
+        match live {
             None => {
                 return self.refuse_acknowledged_input("the pane is not asking anything");
             }
@@ -44,6 +61,9 @@ impl ControlPlane {
             }
             Some(id) if id != question_id => {
                 return self.refuse_acknowledged_input("the pane is asking something else now");
+            }
+            Some(id) if held.is_some_and(|ask| ask.id == id && !ask.confirmed) => {
+                return self.refuse_acknowledged_input("the pane's question is not yet confirmed");
             }
             Some(_) => {}
         }
@@ -91,7 +111,12 @@ impl ControlPlane {
         if !asked {
             self.roster.question_reads.remove(&terminal_id);
             self.live_asks.remove(&terminal_id);
-        } else if !live || !self.live_asks.contains_key(&terminal_id) {
+        } else if !live
+            || self
+                .live_asks
+                .get(&terminal_id)
+                .is_none_or(|ask| !ask.confirmed)
+        {
             self.read_current_question(&terminal_id);
         }
         Event::AgentAskedState { terminal_id, asked }
@@ -152,7 +177,10 @@ impl ControlPlane {
             else {
                 continue;
             };
-            if self.live_asks.get(&terminal_id) == Some(&id) {
+            if let Some(held) = self.live_asks.get_mut(&terminal_id)
+                && held.id == id
+            {
+                held.confirmed = true;
                 return;
             }
             self.fold_agent_event(

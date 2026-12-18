@@ -375,6 +375,7 @@ impl ControlPlane {
             self.attach_target = None;
             self.preserve_terminal_geometry.clear();
         }
+        self.invalidate_questions();
         self.roster = roster::RosterRecovery::default();
         self.geometry_bootstrapped.clear();
         self.connection_epoch = self.connection_epoch.saturating_add(1);

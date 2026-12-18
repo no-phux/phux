@@ -275,7 +275,7 @@ pub struct ControlPlane {
     /// `AgentAsked`, cleared by the `asked: false` level and by pane close.
     /// The fallback [`ControlPlane::apply_answer`] guards with when the
     /// pane's title carries no ADR-0035 sentinel (a hook-reported ask).
-    live_asks: HashMap<ResourceId, String>,
+    live_asks: HashMap<ResourceId, answer::HeldAsk>,
     /// Panes whose occupant record says their own shell has the foreground
     /// and is not reading a line: nothing else reads the pty, so
     /// [`ControlPlane::apply_answer`] refuses.
