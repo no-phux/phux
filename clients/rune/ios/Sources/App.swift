@@ -285,6 +285,15 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         if let title = app["CFBundleDisplayName"] as? String, let version = app["CFBundleShortVersionString"] as? String {
             configuration["app"] = "\(title) \(version)"
         }
+        // About's device line: the model identifier ("iPhone18,1") and the
+        // system, words only.
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { bytes in
+            String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+        let device = UIDevice.current
+        configuration["device"] = "\(model) · \(device.systemName) \(device.systemVersion)"
         let surface = RuneView(configuration:configuration)
         surface.qualification = probe
         probe?.surface = surface

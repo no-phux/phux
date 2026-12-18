@@ -37,6 +37,7 @@ impl Desk {
         if let Some(phone) = &mut self.phone {
             phone.return_to = None;
         }
+        self.phone_unpark();
         self.link.creating = None;
         self.link.created = None;
         self.link.uncertain_session = None;

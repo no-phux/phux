@@ -13,6 +13,7 @@ mod coast;
 pub(crate) mod composer;
 pub(crate) mod dictation;
 pub(crate) mod dismiss;
+mod ended;
 pub(crate) mod follow;
 pub(crate) mod haptics;
 pub(crate) mod lessons;
@@ -119,6 +120,9 @@ pub struct Phone {
     pub pinch: pinch::Pinch,
     /// The system keyboard's edge, as the native host reports it.
     pub ride: ride::Ride,
+    /// The session whose pane last left the screen, and whether its end
+    /// parked the phone on Sessions ([`ended`]).
+    pub(crate) ended: ended::Ended,
 }
 
 impl Default for Phone {
@@ -162,6 +166,7 @@ impl Default for Phone {
             lessons: lessons::Lessons::default(),
             pinch: pinch::Pinch::default(),
             ride: ride::Ride::default(),
+            ended: ended::Ended::default(),
         }
     }
 }
@@ -392,6 +397,12 @@ impl Desk {
     pub fn phone_tabs_tucked(&self) -> bool {
         let several = self.connection.tabs.list.len() > 1;
         self.phone_typing() && !(several && self.hardware_keys_only())
+    }
+
+    /// Whether a split tab's pane chips step aside while typing. A
+    /// hardware keyboard takes no rows, so they stay, in every tab.
+    pub fn phone_panes_tucked(&self) -> bool {
+        self.phone_typing() && !self.hardware_keys_only()
     }
 
     /// A hardware keyboard types with no on-screen keyboard up: at most

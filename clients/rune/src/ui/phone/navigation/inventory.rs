@@ -63,7 +63,7 @@ pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
     };
     let query = terms(&phone.query.text);
     let searching = !query.is_empty();
-    let all = desk.addressable();
+    let all = resource::told_apart(desk, desk.addressable());
     let model = Model::new(desk, &all);
     let nodes = model.outline_folded(desk, &|path: &str| fold(desk, path, searching));
     let mut layout = Layout {
@@ -523,7 +523,7 @@ fn listing_note(listing: &Listing) -> Option<String> {
 fn needs_you(desk: &Desk, all: &[Addressable], p: &Look) -> Option<El> {
     let waiting: Vec<_> = all
         .iter()
-        .filter(|r| r.id.host().is_none() && desk.activities.mark(&r.id).needs_you())
+        .filter(|r| r.id.host().is_none() && desk.activities.waits_on_you(&r.id))
         .collect();
     if waiting.is_empty() {
         return None;

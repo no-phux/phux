@@ -515,6 +515,7 @@ mod closing;
 mod input;
 mod lifecycle;
 mod native;
+mod phone_polish;
 mod phone_tabs;
 mod receipts;
 mod review;

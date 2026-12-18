@@ -209,6 +209,7 @@ fn a_native_connection_replacement_keeps_its_host_and_trust() {
         || {
             let mut state = crate::mobile::state(crate::mobile::Configuration {
                 app: None,
+                device: None,
                 endpoint: "quic://localhost:8788".into(),
                 name: None,
                 tls_server_name: None,
