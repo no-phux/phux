@@ -76,6 +76,15 @@ impl Shell {
         self.computers = self.store.computers();
     }
 
+    /// The saved computers, over the open one (`Desk::toggle_machines`).
+    /// Shown in the handler that asked, not on a later poll: Rune runs no
+    /// poll after every kind of input.
+    pub(crate) fn show_computers(&mut self) {
+        self.refresh();
+        self.shown = true;
+        self.adding = false;
+    }
+
     fn receive(&mut self, link: &str) {
         let (_, discard) = self.flow.receive(link);
         self.discard(discard);
@@ -228,31 +237,13 @@ pub(crate) fn setup(desk: &mut State, waker: Waker) {
     }
 }
 
-/// `AppSpec::poll`: land worker results, answer a request to change
-/// computer, then poll the Desk when it has one.
+/// `AppSpec::poll`: land worker results, then poll the Desk when it has
+/// one.
 pub(crate) fn poll(desk: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let landed = land(desk);
-    let asked = answer_request(desk);
     let connected = shell(desk).is_none_or(|shell| shell.current.is_some());
     let polled = connected && desk.poll(clock, tx);
-    landed | asked | polled
-}
-
-/// The phone asked to change computer (`Desk::toggle_machines`): the list.
-fn answer_request(desk: &mut State) -> bool {
-    let Some(native) = desk.native.as_mut() else {
-        return false;
-    };
-    if !std::mem::take(&mut native.connection_requested) {
-        return false;
-    }
-    let Some(shell) = native.handset.as_deref_mut() else {
-        return false;
-    };
-    shell.refresh();
-    shell.shown = true;
-    shell.adding = false;
-    true
+    landed | polled
 }
 
 fn land(desk: &mut State) -> bool {

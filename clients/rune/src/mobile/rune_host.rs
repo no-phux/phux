@@ -22,12 +22,6 @@ const PASTE_LIMIT: usize = 1 << 20;
 /// The largest file an attachment carries, as the iOS host's pickers.
 const ATTACH_LIMIT: u64 = 48_000_000;
 
-/// The desk's poll, then what the phone asked of its system since.
-pub(crate) fn poll(desk: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let changed = desk.poll(clock, tx);
-    serve(desk, tx) | changed
-}
-
 /// Answer the phone's pending system requests in-process. True when the
 /// screen changed. Nothing under any other host.
 pub(crate) fn serve(desk: &mut State, tx: &mut Tx) -> bool {

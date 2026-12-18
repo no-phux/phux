@@ -63,11 +63,12 @@ fn spec() -> rune::AppSpec<mobile::State> {
     spec
 }
 
-/// The shell's pairing results, then the Desk's system requests. Both run
-/// every poll: one changing must not starve the other.
+/// The shell's poll (pairing results, then the Desk's own poll), then what
+/// the phone asked of its system since. Both run every tick: one changing
+/// must not starve the other, and the Desk is polled once.
 fn poll(desk: &mut mobile::State, clock: f64, tx: &mut rune::Tx) -> bool {
     let shell = shell::poll(desk, clock, tx);
-    let host = mobile::rune_host::poll(desk, clock, tx);
+    let host = mobile::rune_host::serve(desk, tx);
     shell || host
 }
 

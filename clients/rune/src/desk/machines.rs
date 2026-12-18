@@ -293,7 +293,12 @@ impl Desk {
 
     pub fn toggle_machines(&mut self) {
         if let Some(native) = &mut self.native {
-            native.connection_requested = true;
+            // Under Rune's own host the app's shell lists the computers;
+            // the iOS host answers the request after the frame.
+            match native.handset.as_deref_mut() {
+                Some(shell) => shell.show_computers(),
+                None => native.connection_requested = true,
+            }
             return;
         }
         if self.machines.open {

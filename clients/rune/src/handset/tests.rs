@@ -35,6 +35,24 @@ fn the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer() {
 }
 
 #[test]
+fn change_computer_in_pane_actions_brings_the_list_up() {
+    let (store, _dir) = store("actions");
+    let open = store
+        .save(&issued("mini.local"), Some("Studio mini"))
+        .unwrap();
+    store.open(&open.endpoint, false).unwrap();
+    let mut rt = crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0);
+    crate::test_support::play(&mut rt, 0.2);
+    crate::test_support::drive::tap(&mut rt, "phone-more", 0.3);
+    crate::test_support::play(&mut rt, 0.6);
+    crate::test_support::drive::reveal(&mut rt, "phone-action-Machines");
+    // No poll: the tap alone brings the list up.
+    crate::test_support::drive::tap(&mut rt, "phone-action-Machines", 1.0);
+    crate::test_support::play(&mut rt, 0.4);
+    assert!(rt.find("handset-add").is_some(), "the computer list is up");
+}
+
+#[test]
 fn asking_to_change_computer_brings_the_list_up_over_the_open_one() {
     let (store, dir) = store("list");
     let open = store
@@ -48,9 +66,6 @@ fn asking_to_change_computer_brings_the_list_up_over_the_open_one() {
     assert!(rt.find("handset").is_none(), "the open computer's terminal");
 
     rt.update(|desk, _| desk.toggle_machines());
-    rt.update(|desk, tx| {
-        shell::poll(desk, 0.0, tx);
-    });
     crate::test_support::play(&mut rt, 0.2);
     for key in [
         "handset-close".to_owned(),
