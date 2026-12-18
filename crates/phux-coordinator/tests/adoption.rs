@@ -17,8 +17,8 @@ use phux_coordinator::{
 };
 use rusqlite::Connection;
 use support::{
-    Setup, all_events, create_objective, create_run, create_session, end_binding, open_binding,
-    principal, submit, submit_result,
+    Setup, all_events, create_session, end_binding, open_binding, principal, submit,
+    submit_objective_and_run, submit_result,
 };
 
 #[test]
@@ -30,18 +30,7 @@ fn preexisting_terminal_like_rows_never_become_work_sessions_or_bindings() {
         let mut coordinator = setup.open();
         let guard = setup.activate(&mut coordinator);
         let actor = principal();
-        submit(
-            &mut coordinator,
-            &guard,
-            actor,
-            create_objective(objective_id),
-        );
-        submit(
-            &mut coordinator,
-            &guard,
-            actor,
-            create_run(objective_id, run_id),
-        );
+        submit_objective_and_run(&mut coordinator, &guard, actor, objective_id, run_id);
         assert!(coordinator.project().bindings().is_empty());
         assert!(coordinator.project().work_sessions().is_empty());
     }
@@ -143,18 +132,7 @@ fn malformed_binding_references_are_refused_before_admission() {
     let objective_id = ObjectiveId::generate().expect("objective");
     let run_id = RunId::generate().expect("run");
     let session_id = WorkSessionId::generate().expect("session");
-    submit(
-        &mut coordinator,
-        &guard,
-        actor,
-        create_objective(objective_id),
-    );
-    submit(
-        &mut coordinator,
-        &guard,
-        actor,
-        create_run(objective_id, run_id),
-    );
+    submit_objective_and_run(&mut coordinator, &guard, actor, objective_id, run_id);
     submit(
         &mut coordinator,
         &guard,
@@ -217,18 +195,7 @@ fn a_signal_is_closed_and_bound_to_its_session_without_touching_bindings() {
     let run_id = RunId::generate().expect("run");
     let session_id = WorkSessionId::generate().expect("session");
     let signal_id = phux_coordinator::SignalId::generate().expect("signal");
-    submit(
-        &mut coordinator,
-        &guard,
-        actor,
-        create_objective(objective_id),
-    );
-    submit(
-        &mut coordinator,
-        &guard,
-        actor,
-        create_run(objective_id, run_id),
-    );
+    submit_objective_and_run(&mut coordinator, &guard, actor, objective_id, run_id);
     submit(
         &mut coordinator,
         &guard,

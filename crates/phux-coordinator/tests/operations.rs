@@ -17,7 +17,7 @@ use phux_coordinator::{
 };
 use support::{
     Setup, all_events, binding_ref, create_objective, create_run, create_session, end_binding,
-    open_binding, principal, retention, submit, submit_op, submit_result,
+    open_binding, principal, retention, submit, submit_objective_and_run, submit_op, submit_result,
 };
 
 #[test]
@@ -302,18 +302,7 @@ fn event_reads_are_bounded_and_indexed_by_sequence() {
     let actor = principal();
     let objective_id = phux_coordinator::ObjectiveId::generate().expect("objective");
     let run_id = phux_coordinator::RunId::generate().expect("run");
-    submit(
-        &mut coordinator,
-        &guard,
-        actor,
-        create_objective(objective_id),
-    );
-    submit(
-        &mut coordinator,
-        &guard,
-        actor,
-        create_run(objective_id, run_id),
-    );
+    submit_objective_and_run(&mut coordinator, &guard, actor, objective_id, run_id);
 
     assert!(matches!(
         coordinator.events_after(&guard, EventCut::ZERO, 0),

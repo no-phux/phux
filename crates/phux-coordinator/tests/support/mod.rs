@@ -181,6 +181,27 @@ pub fn submit(
     submit_result(coordinator, guard, principal, command, Vec::new()).expect("submit")
 }
 
+pub fn submit_objective_and_run(
+    coordinator: &mut Coordinator,
+    guard: &AuthorityGuard,
+    principal: Principal,
+    objective_id: ObjectiveId,
+    run_id: RunId,
+) {
+    submit(
+        coordinator,
+        guard,
+        principal,
+        create_objective(objective_id),
+    );
+    submit(
+        coordinator,
+        guard,
+        principal,
+        create_run(objective_id, run_id),
+    );
+}
+
 /// Ids of one explicit objective -> run -> work session -> binding chain.
 pub struct Work {
     pub objective_id: ObjectiveId,
@@ -201,18 +222,7 @@ pub fn create_work(
     let work_session_id = WorkSessionId::generate().expect("session");
     let binding_id = BindingId::generate().expect("binding");
     let signal_id = SignalId::generate().expect("signal");
-    submit(
-        coordinator,
-        guard,
-        principal,
-        create_objective(objective_id),
-    );
-    submit(
-        coordinator,
-        guard,
-        principal,
-        create_run(objective_id, run_id),
-    );
+    submit_objective_and_run(coordinator, guard, principal, objective_id, run_id);
     submit(
         coordinator,
         guard,
