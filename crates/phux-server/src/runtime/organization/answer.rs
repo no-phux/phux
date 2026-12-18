@@ -59,35 +59,47 @@ pub(crate) fn answer(s: &mut ServerState, applied: &phux_core::Applied) -> Comma
             _ => None,
         })
     });
-    let visible = creation_still_in_origin(s, &created, receipt.as_ref());
-    let target = created_target(s, &created, visible);
+    let process = receipt.as_ref().and_then(|r| process_session(&r.op));
+    let tracked = created.entry.is_some() || process.is_some();
+    let visible = !tracked || creation_still_in_origin(s, &created, receipt.as_ref());
+    let target = created_target(s, &created, visible && process.is_none());
     let committed = Committed::new(
         operation,
         ow::revision(revision.unwrap_or(phux_core::Revision::ZERO)),
     )
-    .with_session(created.session.and_then(ow::session_key))
+    .with_session(created.session.or(process).and_then(ow::session_key))
     .with_resource(created.resource.and_then(ow::resource_key))
     .with_target(target)
     .with_revisions(revisions)
     .with_prior_awaiting(prior_awaiting)
     .with_replayed(applied.replayed)
     .with_creation(
-        created
-            .entry
-            .and_then(|_| phux_protocol::ids::AuthorityId::new(*s.org().authority().id.as_bytes())),
+        tracked
+            .then(|| phux_protocol::ids::AuthorityId::new(*s.org().authority().id.as_bytes()))
+            .flatten(),
         created
             .arrangement
             .and_then(ow::arrangement_key)
             .filter(|_| created.entry.is_some()),
         created.entry,
-        creation_activation(s, &created, visible),
+        creation_activation(s, &created, visible && tracked),
     );
     CommandResult::OkWith(CommandValue::Committed(Box::new(committed)))
 }
 
-/// Recover a retained placed-create receipt without resubmitting its command.
+fn process_session(op: &Op) -> Option<phux_core::SessionKey> {
+    match op {
+        Op::ResourceCreate {
+            session, resource, ..
+        } if resource.kind == phux_core::ResourceKind::Process => *session,
+        _ => None,
+    }
+}
+
+/// Recover a retained creation without resubmitting its command.
 pub(super) fn lookup_creation(
     s: &mut ServerState,
+    client: crate::state::ClientId,
     operation: phux_protocol::ids::OperationId,
     session: phux_protocol::ids::SessionKey,
 ) -> CommandResult {
@@ -98,12 +110,18 @@ pub(super) fn lookup_creation(
     };
     let Op::ResourceCreate {
         session: original,
-        placement: Some(_),
+        placement,
         ..
     } = &receipt.op
     else {
         return CommandResult::Refused(ow::refusal(&Refusal::NotFound));
     };
+    if placement.is_none()
+        && (process_session(&receipt.op).is_none()
+            || !super::launch_admission::local_owner(s, client))
+    {
+        return CommandResult::Refused(ow::refusal(&Refusal::NotFound));
+    }
     if original.unwrap_or_else(|| s.org().authority().intake_session()) != session {
         return CommandResult::Refused(ow::refusal(&Refusal::NotFound));
     }
@@ -122,9 +140,6 @@ fn creation_still_in_origin(
     created: &phux_core::Created,
     receipt: Option<&phux_core::Receipt>,
 ) -> bool {
-    if created.entry.is_none() {
-        return true;
-    }
     let Some(record) = created.resource.and_then(|key| s.org().resource(&key)) else {
         return false;
     };
@@ -172,7 +187,6 @@ fn creation_activation(
     if !visible {
         return None;
     }
-    created.entry?;
     let key = created.resource?;
     let activation = s.org().resource(&key)?.activation.as_ref()?;
     if activation.id != phux_core::ActivationId::FIRST {

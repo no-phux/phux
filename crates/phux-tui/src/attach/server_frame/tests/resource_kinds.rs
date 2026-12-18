@@ -97,6 +97,22 @@ fn mixed_document_ready_never_requires_a_terminal_replica_or_writes_document_byt
 }
 
 #[test]
+fn process_only_session_has_no_attach_participants_or_layout_leaves() {
+    let session = SessionId::new(1);
+    let snapshot = SessionSnapshot::new(session, WindowId::new(0), tid(3))
+        .with_sessions(vec![SessionInfo::new(session, "jobs")])
+        .with_resources(vec![
+            ResourceInfo::resource(tid(3), ResourceKind::Process).with_session(Some(session)),
+        ]);
+    let mut h = H::new();
+    assert!(h.send(attached(snapshot, 1)).attach_panes.is_empty());
+    h.send(FrameKind::AttachReady { attach_id: 1 });
+    assert!(h.mirror.focused_resource.is_none());
+    assert!(h.mirror.panes.is_empty());
+    assert!(h.leaves().is_empty());
+}
+
+#[test]
 fn document_only_session_is_read_only_without_a_fake_terminal_slot() {
     let tree = tid(3);
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(0), tree.clone())

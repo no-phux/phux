@@ -91,6 +91,7 @@ pub(crate) use org::ensure_arrangements;
 pub use org::{ActivationToken, OrgCommit, Reconciled, TerminalTarget, fresh_org, now_stamp};
 pub use registration::ResourceRegistrationError;
 pub(crate) use resolve::{RelayRoute, Resolved, ResolvedOwned};
+pub(crate) use resource_table::ExecutionStop;
 use resource_table::ResourceTable;
 use session_table::SessionTable;
 pub use upgrade_blob::RebuildError;

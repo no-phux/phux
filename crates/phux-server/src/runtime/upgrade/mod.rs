@@ -50,6 +50,9 @@ pub(crate) enum UpgradeError {
     /// aborted before anything irreversible happens.
     #[error("new binary failed validation: {0}")]
     Validation(String),
+    /// Process supervision has no handoff across exec.
+    #[error("cannot upgrade while a process resource is active; wait for it to exit or stop it")]
+    ActiveProcess,
     /// The resumed image would start with `--hub` and fail to validate the
     /// on-disk satellite registry after the irreversible exec, so the
     /// upgrade is refused while the panes are still ours.
@@ -182,7 +185,7 @@ pub(super) async fn prepare_upgrade(state: &SharedState) -> Result<UpgradePlan, 
 }
 
 async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, UpgradeError> {
-    refuse_invalid_org_store(state)?;
+    validate_upgrade_org(state)?;
     let mut cuts = crate::runtime::upgrade::kinds::begin(state).ok_or(UpgradeError::TreeChanged)?;
     let UpgradeContext {
         listener_fd,
@@ -218,7 +221,7 @@ async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, Upgra
         preflight_blob(&executable.path, &mut blob_file)?;
         // Handoffs and candidate probes yield or run subprocesses. A different
         // connection may have written since the initial validation.
-        refuse_invalid_org_store(state)?;
+        validate_upgrade_org(state)?;
         let fd_flags = clear_inherited_cloexec(blob_fd, listener_fd, &blob, &cuts)?;
         Ok((
             listener,
@@ -255,10 +258,25 @@ async fn prepare_upgrade_inner(state: &SharedState) -> Result<UpgradePlan, Upgra
     })
 }
 
-fn refuse_invalid_org_store(state: &SharedState) -> Result<(), UpgradeError> {
-    state
-        .with_mut(crate::ServerState::validate_org_store)
-        .map_err(|error| UpgradeError::Validation(error.to_string()))
+fn validate_upgrade_org(state: &SharedState) -> Result<(), UpgradeError> {
+    state.with_mut(|s| {
+        // Processes have no pane handle or blob entry. Check the live authority
+        // again after handoffs and immediately before exec, including Starting
+        // and Stopping activations whose children may still need reaping.
+        if s.resources().has_supervised_executions()
+            || s.org().resources().any(|resource| {
+                resource.kind == phux_core::ResourceKind::Process
+                    && resource
+                        .activation
+                        .as_ref()
+                        .is_some_and(|a| a.state.is_current())
+            })
+        {
+            return Err(UpgradeError::ActiveProcess);
+        }
+        s.validate_org_store()
+            .map_err(|error| UpgradeError::Validation(error.to_string()))
+    })
 }
 
 /// Lift every kind's cut concurrently, each within its own bound.
@@ -379,7 +397,7 @@ impl UpgradePlan {
         };
         // The caller awaited the acknowledgement after preparation. Recheck
         // now too, before releasing anything or invoking the irreversible exec.
-        if let Err(error) = refuse_invalid_org_store(state) {
+        if let Err(error) = validate_upgrade_org(state) {
             return std::io::Error::new(std::io::ErrorKind::InvalidData, error);
         }
         let mut command = Command::new(&exe);

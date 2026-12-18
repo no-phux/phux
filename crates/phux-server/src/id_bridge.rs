@@ -170,6 +170,7 @@ pub(crate) const fn wire_kind(
     use phux_core::resource::ResourceKind;
     match kind {
         ResourceKind::Terminal => phux_protocol::ids::ResourceKind::Terminal,
+        ResourceKind::Process => phux_protocol::ids::ResourceKind::Process,
         ResourceKind::AgentSession => phux_protocol::ids::ResourceKind::AgentSession,
         ResourceKind::AccessibilityTree => phux_protocol::ids::ResourceKind::AccessibilityTree,
         ResourceKind::PixelSurface => phux_protocol::ids::ResourceKind::PixelSurface,
@@ -186,6 +187,7 @@ pub(crate) const fn core_kind(
     use phux_core::resource::ResourceKind;
     match kind {
         phux_protocol::ids::ResourceKind::Terminal => Some(ResourceKind::Terminal),
+        phux_protocol::ids::ResourceKind::Process => Some(ResourceKind::Process),
         phux_protocol::ids::ResourceKind::AgentSession => Some(ResourceKind::AgentSession),
         phux_protocol::ids::ResourceKind::AccessibilityTree => {
             Some(ResourceKind::AccessibilityTree)
@@ -277,16 +279,15 @@ mod tests {
 
     /// The domain's parent facts restate the protocol catalog's
     /// `ParentRule`: a kind requires a parent exactly when its spawn must
-    /// name one, and only a root (today, only a Terminal, which runs a
-    /// process) can be a parent. A kind that breaks the second pairing must
-    /// say so here.
+    /// name one. Of the independent kinds, only a Terminal hosts producers.
     #[test]
     fn domain_parent_rules_agree_with_the_protocol_catalog() {
         use phux_core::resource::ResourceKind;
         use phux_protocol::kinds::{KINDS, ParentRule, parent_rule};
 
-        const SERVED: [ResourceKind; 5] = [
+        const SERVED: [ResourceKind; 6] = [
             ResourceKind::Terminal,
+            ResourceKind::Process,
             ResourceKind::AgentSession,
             ResourceKind::AccessibilityTree,
             ResourceKind::PixelSurface,
@@ -295,6 +296,7 @@ mod tests {
         // Stops compiling when a kind is added, so `SERVED` is revisited.
         const _: () = match ResourceKind::Terminal {
             ResourceKind::Terminal
+            | ResourceKind::Process
             | ResourceKind::AgentSession
             | ResourceKind::AccessibilityTree
             | ResourceKind::PixelSurface
@@ -302,6 +304,7 @@ mod tests {
         };
 
         for kind in SERVED {
+            assert_eq!(core_kind(wire_kind(kind)), Some(kind));
             let rule = parent_rule(wire_kind(kind));
             assert_eq!(
                 kind.requires_parent(),
@@ -310,7 +313,7 @@ mod tests {
             );
             assert_eq!(
                 kind.can_parent(),
-                rule == ParentRule::Forbidden,
+                rule == ParentRule::Forbidden && kind != ResourceKind::Process,
                 "{kind}: can_parent disagrees with the catalog",
             );
         }

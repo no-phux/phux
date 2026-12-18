@@ -49,10 +49,35 @@ pub async fn show_key_level_on(
     Ok((authority, record.map(|record| project(authority, record))))
 }
 
+/// Inspect every visible member of one session, including resources without streams.
+///
+/// # Errors
+/// Connection failures, refused reads and missing sessions.
+pub async fn list_session(
+    socket: &Path,
+    session: phux_protocol::ids::SessionKey,
+) -> Result<Vec<ResourceObserved>, OrgError> {
+    let mut conn = Connection::connect(socket)
+        .await
+        .map_err(OrgError::Attach)?;
+    let inventory = org::fetch(&mut conn, OrgFilter::Session(session), 1).await?;
+    if inventory.session(&session).is_none() {
+        return Err(OrgError::NotFound(format!("^{session}")));
+    }
+    Ok(inventory
+        .resources
+        .into_iter()
+        .filter(|r| r.session == session)
+        .map(|record| project(inventory.authority, record))
+        .collect())
+}
+
 fn project(authority: AuthorityId, record: ResourceRecord) -> ResourceObserved {
     let authority = authority.to_string();
     let resource = record.key.to_string();
-    let execution = record.activation.map(crate::terminal::observation);
+    let execution = record
+        .activation
+        .map(crate::resource::execution::observation);
     let execution_ref = execution
         .as_ref()
         .map(|observation| ExecutionRef::from_observation(&authority, &resource, observation));

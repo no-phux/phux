@@ -10,19 +10,20 @@ fn at(kind: ResourceKind) -> Resolved {
     }
 }
 
-const ALL: [ResourceKind; 6] = [
+const ALL: [ResourceKind; 7] = [
     ResourceKind::Terminal,
     ResourceKind::AgentSession,
     ResourceKind::AccessibilityTree,
     ResourceKind::PixelSurface,
     ResourceKind::Document,
+    ResourceKind::Process,
     ResourceKind::Unknown { tag: 200 },
 ];
 
 #[test]
 fn each_verb_routes_each_kind_from_the_catalog() {
     use Route::{Document as Doc, Terminal};
-    let expect = |verb: Verb| -> [Option<Route>; 6] {
+    let expect = |verb: Verb| -> [Option<Route>; 7] {
         match verb {
             Verb::Snapshot => [
                 Some(Terminal),
@@ -30,6 +31,7 @@ fn each_verb_routes_each_kind_from_the_catalog() {
                 Some(Doc(Kind::Tree)),
                 Some(Doc(Kind::Surface)),
                 Some(Doc(Kind::Document)),
+                None,
                 None,
             ],
             Verb::Wait => [
@@ -39,8 +41,9 @@ fn each_verb_routes_each_kind_from_the_catalog() {
                 None,
                 Some(Doc(Kind::Document)),
                 None,
+                None,
             ],
-            _ => [Some(Terminal), None, None, None, None, None],
+            _ => [Some(Terminal), None, None, None, None, None, None],
         }
     };
     for verb in Verb::ALL {

@@ -54,11 +54,13 @@ pub(super) fn session_create(
         revision: Revision::FIRST,
         recent: None,
     });
+    let headless = resource.is_some_and(|spec| spec.kind == crate::ResourceKind::Process);
     let resource = match resource {
         Some(spec) => Some(tx.create_resource(fresh, key, spec)?),
         None => None,
     };
-    let arrangement = tx.arrange_new_session(fresh, key, resource.as_slice())?;
+    let visible = resource.filter(|_| !headless);
+    let arrangement = tx.arrange_new_session(fresh, key, visible.as_slice())?;
     Ok(Out::created(
         Some(Revision::FIRST),
         Created {

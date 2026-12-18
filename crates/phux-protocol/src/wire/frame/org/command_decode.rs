@@ -3,6 +3,40 @@
 use super::{Command, DecodeError, Decoder, Fields, TerminateMode, enum_byte, req};
 use crate::wire::frame::command_codec::unknown_command;
 
+/// A destructive request must name one exact activation. The general
+/// accumulator accepts repeated scalars and integer prefixes.
+fn decode_process_stop(dec: &mut Decoder<'_>) -> Result<Command, DecodeError> {
+    use super::{
+        ActivationId, ResourceKey, ServerInstance, field::org, key_bytes, read_key, read_operation,
+    };
+
+    let (mut operation, mut resource, mut activation, mut instance) = (None, None, None, None);
+    while let Some((id, wire_type, value)) = dec.read_typed_field()? {
+        if wire_type != crate::wire::encode::wire_type::BYTES {
+            return Err(DecodeError::InvalidProcessStop);
+        }
+        let slot = match id {
+            org::OPERATION => &mut operation,
+            org::RESOURCE => &mut resource,
+            org::ACTIVATION => &mut activation,
+            org::INSTANCE => &mut instance,
+            _ => return Err(DecodeError::InvalidProcessStop),
+        };
+        if slot.replace(value).is_some() {
+            return Err(DecodeError::InvalidProcessStop);
+        }
+    }
+    let bytes = req(activation)?
+        .try_into()
+        .map_err(|_| DecodeError::InvalidProcessStop)?;
+    Ok(Command::ProcessStop {
+        operation: read_operation(req(operation)?)?,
+        resource: read_key(req(resource)?, ResourceKey::new)?,
+        activation: ActivationId::new(u64::from_be_bytes(bytes)),
+        instance: ServerInstance::new(key_bytes(req(instance)?)?),
+    })
+}
+
 /// Decode the organization command with nested tag `tag` from its
 /// field-tagged body; a tag in its range that names no command is
 /// `UnknownEnumValue { field: "Command" }`.
@@ -22,6 +56,9 @@ pub(in crate::wire) fn decode_org_command(
         COMMAND_TAG_SESSION_CREATE, COMMAND_TAG_SESSION_DELETE, COMMAND_TAG_SESSION_RENAME,
         COMMAND_TAG_SESSION_SET_LIFETIME,
     };
+    if tag == crate::wire::frame::COMMAND_TAG_PROCESS_STOP {
+        return decode_process_stop(dec);
+    }
     // The body is read before the tag is matched: `decode_command` routes
     // the whole organization range here, so a freed tag in it (`0x2a`) with
     // a malformed body fails as malformed rather than as unknown.
@@ -154,4 +191,50 @@ pub(in crate::wire) fn decode_org_command(
         _ => return Err(unknown_command(tag)),
     };
     Ok(command)
+}
+
+#[test]
+fn process_stop_requires_each_exact_field_once() {
+    use crate::ids::{ActivationId, OperationId, ResourceKey, ServerInstance};
+    use crate::wire::frame::command_codec::decode_command;
+
+    let operation = OperationId::new([1; 16]).unwrap();
+    let command = Command::ProcessStop {
+        operation,
+        resource: ResourceKey::new([2; 16]).unwrap(),
+        activation: ActivationId::new(3),
+        instance: ServerInstance::new([4; 16]),
+    };
+    assert!(command.is_organization());
+    assert_eq!(command.idempotency_key(), Some(&operation));
+    let mut encoded = bytes::BytesMut::new();
+    assert!(super::encode_org_command(
+        &command,
+        &mut super::Encoder::new(&mut encoded)
+    ));
+    let decode = |bytes: &[u8]| decode_command(&mut Decoder::new(bytes));
+    assert_eq!(decode(&encoded).unwrap(), command);
+    assert_eq!(encoded[0], 0x60);
+    let mut start = 1;
+    for (id, len) in [(1, 16), (3, 16), (17, 8), (34, 16)] {
+        assert_eq!(&encoded[start..start + 3], &[id, 4, len]);
+        let end = start + 3 + usize::from(len);
+        let mut wrong_type = encoded.to_vec();
+        wrong_type[start + 1] = 0;
+        assert!(decode(&wrong_type).is_err());
+        let mut missing = encoded.to_vec();
+        missing.drain(start..end);
+        assert!(decode(&missing).is_err());
+        let mut repeated = encoded.to_vec();
+        repeated.extend_from_slice(&encoded[start..end]);
+        assert!(decode(&repeated).is_err());
+        let mut oversized = encoded.to_vec();
+        oversized[start + 2] += 1;
+        oversized.insert(end, 0);
+        assert!(decode(&oversized).is_err());
+        start = end;
+    }
+    assert_eq!(start, encoded.len());
+    encoded.extend_from_slice(&[99, 4, 0]);
+    assert!(decode(&encoded).is_err());
 }

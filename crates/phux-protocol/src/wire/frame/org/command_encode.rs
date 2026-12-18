@@ -26,6 +26,7 @@ pub(super) const fn org_command_tag(command: &Command) -> Option<u8> {
         Command::SessionSetLifetime { .. } => COMMAND_TAG_SESSION_SET_LIFETIME,
         Command::SessionDelete { .. } => COMMAND_TAG_SESSION_DELETE,
         Command::ResourceCreate { .. } => COMMAND_TAG_RESOURCE_CREATE,
+        Command::ProcessStop { .. } => crate::wire::frame::COMMAND_TAG_PROCESS_STOP,
         Command::ResourceMove { .. } => COMMAND_TAG_RESOURCE_MOVE,
         Command::ResourceMoveMany { .. } => COMMAND_TAG_RESOURCE_MOVE_MANY,
         Command::ResourceRename { .. } => COMMAND_TAG_RESOURCE_RENAME,
@@ -221,6 +222,17 @@ pub(in crate::wire) fn encode_org_command(command: &Command, enc: &mut Encoder<'
             write_operation(enc, operation);
             enc.write_field_with(field::org::TARGET, |e| encode_live_target(target, e));
             enc.write_u8_field(field::org::MODE, mode.to_u8());
+        }
+        Command::ProcessStop {
+            operation,
+            resource,
+            activation,
+            instance,
+        } => {
+            write_operation(enc, operation);
+            write_resource(enc, resource);
+            enc.write_u64_field(field::org::ACTIVATION, activation.get());
+            write_key(enc, field::org::INSTANCE, instance.as_bytes());
         }
         Command::ResourceRemove {
             operation,

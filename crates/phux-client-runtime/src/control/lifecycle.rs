@@ -330,12 +330,12 @@ impl ControlPlane {
         terminal_id: &ResourceId,
         role_policy: Option<RolePolicy>,
     ) -> bool {
-        if self.terminal_is_admitted(terminal_id) {
+        let kind = self.resource_kind_of(terminal_id);
+        if kind == phux_protocol::ResourceKind::Process || self.terminal_is_admitted(terminal_id) {
             return false;
         }
         self.terminal_roles
             .insert(terminal_id.clone(), role_policy.unwrap_or_default());
-        let kind = self.resource_kind_of(terminal_id);
         self.subscriptions
             .insert(terminal_id, kind, Origin::AttachResource)
     }

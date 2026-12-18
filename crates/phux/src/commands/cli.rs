@@ -16,6 +16,7 @@ mod pane;
 mod pane_input;
 mod pane_read;
 mod panes;
+mod process;
 mod project;
 mod recording;
 mod reopen;
@@ -40,6 +41,7 @@ pub(crate) use self::pane::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
+pub(crate) use self::process::*;
 pub(crate) use self::project::*;
 pub(crate) use self::recording::*;
 pub(crate) use self::reopen::*;
@@ -245,6 +247,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Tabs and panes", display_order = 42)]
     On(OnArgs),
+
+    #[usage(help_heading = "Scripting", display_order = 144)]
+    Process(ProcessArgs),
 
     #[usage(help_heading = "Scripting", display_order = 146)]
     Resource(ResourceArgs),

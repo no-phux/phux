@@ -117,10 +117,10 @@ async fn watch(
                 event: agent,
                 ..
             } => {
-                occupants
+                let block = occupants
                     .lifecycle(&mut stream, terminal.as_ref(), &agent)
                     .await?;
-                lookup.events(&agent, terminal.as_ref()).await
+                lookup.events(&agent, block).await
             }
             FrameKind::MetadataChanged {
                 scope: Scope::Resource(id),
@@ -214,13 +214,15 @@ impl Occupants {
         Ok(())
     }
 
-    async fn lifecycle(
+    /// Only a tracked Terminal is a Rex block. Close events carry no kind,
+    /// so consult the subscription before forgetting the resource.
+    async fn lifecycle<'a>(
         &mut self,
         stream: &mut Connection,
-        terminal: Option<&ResourceId>,
+        terminal: Option<&'a ResourceId>,
         agent: &AgentEvent,
-    ) -> Result<(), AttachError> {
-        let Some(id) = terminal else { return Ok(()) };
+    ) -> Result<Option<&'a ResourceId>, AttachError> {
+        let Some(id) = terminal else { return Ok(None) };
         match agent {
             AgentEvent::ResourceSpawned {
                 kind: ResourceKind::Terminal,
@@ -229,11 +231,11 @@ impl Occupants {
                 self.subscribe(stream, id).await?;
             }
             AgentEvent::ResourceClosed { .. } => {
-                self.names.remove(id);
+                return Ok(self.names.remove(id).map(|_| id));
             }
             _ => {}
         }
-        Ok(())
+        Ok(self.names.contains_key(id).then_some(id))
     }
 
     fn change(&mut self, id: &ResourceId, bytes: Option<&[u8]>) -> Option<String> {

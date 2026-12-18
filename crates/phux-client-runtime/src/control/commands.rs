@@ -16,7 +16,8 @@ use phux_protocol::caps::ServerFeature;
 use phux_protocol::wire::frame::InputMode;
 
 use super::{
-    AttachTarget, Command, ControlPlane, Event, FrameKind, Observation, Pending, ResourceId, Status,
+    AttachTarget, Command, ControlPlane, Event, FrameKind, Observation, Pending, ResourceId,
+    ResourceKind, Status,
 };
 
 /// Foreign sessions whose streams stay up after a switch away from them.
@@ -230,7 +231,7 @@ impl ControlPlane {
 
     /// Subscribe to one terminal's stream on the live socket
     /// (`Command::AttachResource`); the reply is [`Event::TerminalAttached`]
-    /// with the returned correlation.
+    /// with the returned correlation. Returns zero for a known nonstreaming process.
     pub fn attach_terminal(&mut self, terminal_id: &ResourceId) -> u32 {
         if self.subscriptions.has_any(terminal_id, STREAMED)
             || self.attach_request_for_terminal(terminal_id).is_some()
@@ -242,6 +243,9 @@ impl ControlPlane {
 
     fn queue_terminal_attach(&mut self, terminal_id: &ResourceId) -> u32 {
         let kind = self.resource_kind_of(terminal_id);
+        if kind == ResourceKind::Process {
+            return 0;
+        }
         let policy = KindPolicy::of(kind);
         self.subscriptions
             .insert(terminal_id, kind, Origin::AttachResource);
@@ -282,6 +286,9 @@ impl ControlPlane {
     /// reply is [`Event::TerminalDetached`]. Never for a terminal of the
     /// attached session: its stream rides the session pumps.
     pub fn detach_terminal(&mut self, terminal_id: &ResourceId) -> u32 {
+        if self.resource_kind_of(terminal_id) == ResourceKind::Process {
+            return 0;
+        }
         self.preserve_terminal_geometry.remove(terminal_id);
         self.prefetched.remove(terminal_id);
         self.terminal_roles.remove(terminal_id);
@@ -394,8 +401,20 @@ impl ControlPlane {
     }
 
     /// Extension point: send any `COMMAND` and receive its reply as
-    /// [`Event::CommandResult`].
+    /// [`Event::CommandResult`]. Returns zero for a subscription or input request
+    /// targeting a known process.
     pub fn send_command(&mut self, command: Command) -> u32 {
+        if let Command::AcquireInput { terminal_id, .. }
+        | Command::ApplyInput { terminal_id, .. }
+        | Command::RouteInput { terminal_id, .. }
+        | Command::ReleaseInput { terminal_id }
+        | Command::SendDocumentInput { terminal_id, .. }
+        | Command::DetachResource { terminal_id }
+        | Command::AttachResource { terminal_id, .. } = &command
+            && self.resource_kind_of(terminal_id) == ResourceKind::Process
+        {
+            return 0;
+        }
         self.queue_command(command, Pending::Extension)
     }
 

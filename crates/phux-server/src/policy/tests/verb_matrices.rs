@@ -217,9 +217,16 @@ fn relaunch_samples(world: &World) -> [FrameKind; 2] {
 /// Owner-socket only: no scoped grant, not even `*@global`, mints or
 /// withdraws a delegation or reviews and approves a raw archived recipe.
 fn owner_socket_rows(world: &World) -> Vec<Row> {
+    use phux_protocol::ids::{ActivationId, OperationId, ServerInstance};
     delegation_samples(world)
         .into_iter()
         .chain(relaunch_samples(world))
+        .chain([command(Command::ProcessStop {
+            operation: OperationId::new([5; 16]).unwrap(),
+            resource: world.org.resource,
+            activation: ActivationId::new(1),
+            instance: ServerInstance::new([1; 16]),
+        })])
         .map(|frame| row(frame, &[], &[&["*@global"]]))
         .collect()
 }

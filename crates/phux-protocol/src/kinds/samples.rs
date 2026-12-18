@@ -319,6 +319,7 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
         "SESSION_DELETE",
         "RESOURCE_TERMINATE",
         "RESOURCE_REMOVE",
+        "PROCESS_STOP",
         "SESSION_KILL",
     ]
     .into_iter()
@@ -347,6 +348,10 @@ fn only_organization_commands_need_the_v2_verbs() {
             let ext = |feature| Some(FeatureGate::ext(feature));
             let gate = match command {
                 Command::SessionKill { .. } => ext(crate::caps::ServerFeatureExt::SessionKill),
+                Command::ProcessStop { .. } => {
+                    assert_eq!(rule.classification(), Classification::Deny);
+                    Some(FeatureGate::ext2(crate::caps::ServerFeatureExt2::Process))
+                }
                 Command::SessionEnsure { .. } => Some(FeatureGate::ext2(
                     crate::caps::ServerFeatureExt2::SessionEnsure,
                 )),
@@ -414,7 +419,10 @@ fn freeze_resume_and_deny_are_the_payload_exceptions() {
 #[test]
 fn every_served_child_kind_spawns_on_the_parent_rows() {
     let remote_parent = ResourceId::satellite("h", 7);
-    for spec in KINDS.iter().filter(|spec| !spec.kind.is_terminal()) {
+    for spec in KINDS
+        .iter()
+        .filter(|spec| spec.spawn.parent == ParentRule::Required)
+    {
         let child = |parent: ResourceId| SpawnResource {
             kind: spec.kind,
             ..agent(parent)
@@ -445,4 +453,24 @@ fn every_served_child_kind_spawns_on_the_parent_rows() {
         frame_rule(&spawn(None, None, Some(unknown))),
         unclassified
     ));
+}
+
+#[test]
+fn process_never_inherits_terminal_or_child_spawn_authority() {
+    for host in [None, Some("h")] {
+        for owner in [None, Some(terminal())] {
+            for parent in [None, Some(terminal()), Some(ResourceId::satellite("h", 7))] {
+                let process = SpawnResource {
+                    kind: ResourceKind::Process,
+                    parent,
+                    ..SpawnResource::default()
+                };
+                let frame = spawn(host, owner.clone(), Some(process));
+                assert!(std::ptr::eq(
+                    frame_rule(&frame),
+                    &raw const F_SPAWN_KIND_MISMATCH
+                ));
+            }
+        }
+    }
 }

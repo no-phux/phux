@@ -12,6 +12,9 @@ use crate::state::{ClientId, ServerState, SharedState};
 
 use crate::runtime::organization::{answer, effects::LiveTermination, run_effect};
 
+#[cfg(test)]
+mod process_tests;
+
 /// Owner, expected revision, and group count of an arrangement replace,
 /// captured before `op` moves into the command.
 const fn arrangement_save_fields(op: &Op) -> Option<(phux_core::ArrangementOwner, u64, usize)> {
@@ -159,10 +162,22 @@ fn admit_request(
         | Command::ResourceRelaunch { .. } => phux_core::Verb::Create,
         Command::SessionDelete { .. }
         | Command::SessionKill { .. }
+        | Command::ProcessStop { .. }
         | Command::ResourceTerminate { .. }
         | Command::ResourceRemove { .. } => phux_core::Verb::Terminate,
         _ => phux_core::Verb::Organize,
     };
+    let owner_only = matches!(
+        request,
+        Command::ProcessStop { .. }
+            | Command::ResourceCreate {
+                kind: phux_protocol::ids::ResourceKind::Process,
+                ..
+            }
+    );
+    if owner_only && !crate::runtime::organization::launch_admission::local_owner(s, client) {
+        return Err(Refusal::Unauthorized { verb });
+    }
     let grant = s
         .connection_grant(client)
         .ok_or(Refusal::Unauthorized { verb })?;
@@ -173,6 +188,17 @@ fn admit_request(
 /// App support is checked only for a new operation. Receipts remain the
 /// authority for retries, even after an engine has started or been retained.
 fn launch_refusal(s: &ServerState, operation: phux_core::OperationId, op: &Op) -> Option<Refusal> {
+    // A stored process command is evidence, never permission to execute it.
+    if let Op::ResourceRelaunch { resource, .. } = op
+        && s.org()
+            .resource(resource)
+            .is_some_and(|r| r.kind == phux_core::ResourceKind::Process)
+    {
+        return Some(Refusal::Unsupported {
+            capability: "relaunching a process; create a new process with an explicit command"
+                .to_owned(),
+        });
+    }
     if s.org().receipt(&operation).is_some() {
         return None;
     }

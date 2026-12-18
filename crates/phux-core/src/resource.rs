@@ -44,6 +44,8 @@ pub enum ResourceKind {
     /// (Markdown, SVG, JSON, PNG...), published by a helper that runs in a
     /// Terminal; the newest document wins.
     Document,
+    /// A headless command with no PTY, grid, or terminal input.
+    Process,
 }
 
 impl ResourceKind {
@@ -56,6 +58,7 @@ impl ResourceKind {
             Self::AccessibilityTree => "accessibility-tree",
             Self::PixelSurface => "pixel-surface",
             Self::Document => "document",
+            Self::Process => "process",
         }
     }
 }
@@ -67,7 +70,7 @@ impl ResourceKind {
     #[must_use]
     pub const fn requires_parent(self) -> bool {
         match self {
-            Self::Terminal => false,
+            Self::Terminal | Self::Process => false,
             Self::AgentSession | Self::AccessibilityTree | Self::PixelSurface | Self::Document => {
                 true
             }
@@ -75,16 +78,18 @@ impl ResourceKind {
     }
 
     /// Whether a resource of this kind can be such a parent: it runs a
-    /// process that can supervise a producer. A projection runs none. This is
+    /// terminal that can supervise a producer. This is
     /// the structural fact the organization can know; whether a live parent
     /// is fit to supervise a given producer is its app's check at spawn.
     #[must_use]
     pub const fn can_parent(self) -> bool {
         match self {
             Self::Terminal => true,
-            Self::AgentSession | Self::AccessibilityTree | Self::PixelSurface | Self::Document => {
-                false
-            }
+            Self::AgentSession
+            | Self::AccessibilityTree
+            | Self::PixelSurface
+            | Self::Document
+            | Self::Process => false,
         }
     }
 }
@@ -93,6 +98,19 @@ impl std::fmt::Display for ResourceKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// A headless command. There is no implicit login shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessLaunch {
+    /// Explicit program followed by its arguments.
+    pub argv: Vec<String>,
+    /// Working directory.
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+    /// Extra environment, in order.
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
 }
 
 /// How a Terminal starts.
@@ -240,6 +258,8 @@ pub enum LaunchSpec {
     Surface(SurfaceLaunch),
     /// A [`ResourceKind::Document`] binding.
     Document(DocumentLaunch),
+    /// A [`ResourceKind::Process`] launch.
+    Process(ProcessLaunch),
 }
 
 impl LaunchSpec {
@@ -252,6 +272,7 @@ impl LaunchSpec {
             Self::Tree(_) => ResourceKind::AccessibilityTree,
             Self::Surface(_) => ResourceKind::PixelSurface,
             Self::Document(_) => ResourceKind::Document,
+            Self::Process(_) => ResourceKind::Process,
         }
     }
 }

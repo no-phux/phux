@@ -89,11 +89,13 @@ pub(crate) fn prepare_attach(
             .into_iter()
             .filter(|pane| crate::id_bridge::client_decodes(&client_caps, pane.handle.kind))
             .collect();
+        // A Process never has a stream handle. Its activation reports exit.
         let closed = snapshot
             .resources
             .iter()
             .filter(|resource| {
                 resource.session == Some(snapshot.focused_session)
+                    && resource.kind != phux_protocol::ResourceKind::Process
                     && !bootstrapped.contains(&resource.id)
             })
             .map(|resource| resource.id.clone())

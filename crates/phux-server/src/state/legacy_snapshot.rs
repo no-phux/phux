@@ -48,14 +48,15 @@ impl ServerState {
             .filter(|p| members.contains(p))
     }
 
-    /// Whether a legacy client sees `resource`: its engine is live, or its
-    /// activation is current.
+    /// A Process is visible only in organization inventory: it has no
+    /// stream to attach to or focus, even during a current activation.
     pub(super) fn resource_is_visible(&self, resource: ResourceId) -> bool {
         self.resources().handle(resource).is_some()
             || self
                 .sessions
                 .registry
                 .record(resource)
+                .filter(|r| r.kind != ResourceKind::Process)
                 .and_then(|r| r.activation.as_ref())
                 .is_some_and(|a| a.state.is_current())
     }

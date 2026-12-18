@@ -367,6 +367,7 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
         ext(Organization) dangerous;
     "RESOURCE_RELAUNCH" => Command(COMMAND_TAG_RESOURCE_RELAUNCH) [C_RESOURCE_RELAUNCH]
         ext2(ArchivedLaunchAdmission);
+    "PROCESS_STOP" => Command(COMMAND_TAG_PROCESS_STOP) [C_PROCESS_STOP] ext2(Process) dangerous;
     "INBOX_RESOLVE" => Command(COMMAND_TAG_INBOX_RESOLVE) [C_SESSION_ORGANIZE] ext(Organization);
     "ORGANIZATION_UNDO" => Command(COMMAND_TAG_ORGANIZATION_UNDO) [C_ORGANIZATION_UNDO]
         ext(Organization);

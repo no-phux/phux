@@ -1,4 +1,4 @@
-use phux_protocol::caps::ServerFeatureExtSet;
+use phux_protocol::caps::{ServerFeatureExt2Set, ServerFeatureExtSet};
 use phux_protocol::wire::frame::{
     CreatePlacement, ExecState, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter, SessionLifetime,
 };
@@ -55,6 +55,136 @@ async fn connect(
 ) {
     let (dir, conn, server) = crate::testkit::connect_one(spec).await;
     (conn, server, dir)
+}
+
+#[tokio::test]
+async fn process_create_and_stop_refuse_before_sending_without_process_support() {
+    let spec = org_spec(OrgFixture::new()).server_features_ext2(ServerFeatureExt2Set::with(&[
+        ServerFeatureExt2::SessionEnsure,
+    ]));
+    let (mut conn, server, _dir) = connect(spec).await;
+    let command = Command::ResourceCreate {
+        operation: mint_operation(),
+        session: SessionKey::new([8; 16]).unwrap(),
+        kind: ResourceKind::Process,
+        launch: Some(Box::new(
+            LaunchSpec::new(vec!["/bin/true".into()]).with_cwd(Some("/".into())),
+        )),
+        name: None,
+        on_exit: ExitPolicy::Retain,
+        launch_mode: LaunchMode::Immediate,
+        placement: None,
+    };
+    assert!(matches!(
+        request(&mut conn, 1, command).await,
+        Err(OrgError::Unsupported)
+    ));
+    let stop = Command::ProcessStop {
+        operation: mint_operation(),
+        resource: ResourceKey::new([9; 16]).unwrap(),
+        activation: phux_protocol::ids::ActivationId::new(1),
+        instance: phux_protocol::ids::ServerInstance::new([1; 16]),
+    };
+    assert!(matches!(
+        request(&mut conn, 2, stop).await,
+        Err(OrgError::Unsupported)
+    ));
+    drop(conn);
+    assert!(
+        !server
+            .await
+            .unwrap()
+            .iter()
+            .any(|frame| matches!(frame, phux_protocol::wire::frame::FrameKind::Command { .. }))
+    );
+}
+
+#[tokio::test]
+async fn process_stop_checks_authority_before_sending_the_original_pin() {
+    use phux_protocol::wire::frame::FrameKind;
+
+    let fixture = OrgFixture::new();
+    let authority = fixture.inventory().authority;
+    let spec = org_spec(fixture)
+        .server_features_ext2(ServerFeatureExt2Set::with(&[ServerFeatureExt2::Process]));
+    let (mut conn, server, _dir) = connect(spec).await;
+    let resource = ResourceKey::new([9; 16]).unwrap();
+    let operation = mint_operation();
+    let mut pin = phux_protocol::api::ExecutionRef {
+        authority: phux_protocol::ids::AuthorityId::new([2; 16])
+            .unwrap()
+            .to_string(),
+        resource: resource.to_string(),
+        activation: 7,
+        instance: phux_protocol::ids::hex16(&[3; 16]),
+    };
+    let error = crate::process::stop(&mut conn, &operation.to_hex(), &pin)
+        .await
+        .unwrap_err();
+    assert!(error.contains("expected authority"));
+    pin.authority = authority.to_string();
+    // The fixture has no such execution. The server must receive the exact
+    // pin to distinguish a missing execution from a retained replay.
+    assert!(
+        crate::process::stop(&mut conn, &operation.to_hex(), &pin)
+            .await
+            .is_err()
+    );
+    drop(conn);
+    let commands: Vec<_> = server
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command { command, .. } => Some(command),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(commands.as_slice(), [
+        Command::GetOrganization { filter: OrgFilter::Resource(first), .. },
+        Command::GetOrganization { filter: OrgFilter::Resource(second), .. },
+        Command::ProcessStop { operation: sent, resource: key, activation, instance },
+    ] if *first == resource && *second == resource && *sent == operation
+        && *key == resource && activation.get() == 7 && instance.as_bytes() == &[3; 16]));
+}
+
+#[tokio::test]
+async fn create_resource_retains_processes_and_removes_terminals_on_exit() {
+    for (kind, features, policy) in [
+        (
+            ResourceKind::Process,
+            ServerFeatureExt2Set::with(&[ServerFeatureExt2::Process]),
+            ExitPolicy::Retain,
+        ),
+        (
+            ResourceKind::Terminal,
+            ServerFeatureExt2Set::with(&[]),
+            ExitPolicy::Remove,
+        ),
+    ] {
+        let mut fixture = OrgFixture::new();
+        let session = fixture.session("work", SessionLifetime::Persistent);
+        let (mut conn, server, _dir) =
+            connect(org_spec(fixture).server_features_ext2(features)).await;
+        create_resource(
+            &mut conn,
+            session,
+            kind,
+            Some(LaunchSpec::new(vec!["/bin/true".into()]).with_cwd(Some("/".into()))),
+            LaunchMode::Immediate,
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        let seen = server.await.unwrap();
+        assert!(seen.iter().any(|frame| matches!(
+            frame,
+            phux_protocol::wire::frame::FrameKind::Command {
+                command: Command::ResourceCreate { kind: sent, on_exit, .. },
+                ..
+            } if *sent == kind && *on_exit == policy
+        )));
+    }
 }
 
 #[tokio::test]

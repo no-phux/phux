@@ -14,6 +14,8 @@ mod failures;
 mod fleet;
 #[path = "terminal_api/hardening.rs"]
 mod hardening;
+#[path = "terminal_api/process.rs"]
+mod process;
 
 #[test]
 fn api_lookup_dial_failure_preserves_unknown_outcome() {

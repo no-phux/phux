@@ -82,7 +82,7 @@ pub async fn relaunch(conn: &mut Connection, resource: ResourceKey) -> Result<Co
 ///
 /// It starts from `launch`, or, under [`LaunchMode::Deferred`], stays a
 /// dormant record holding `launch` until [`relaunch`] or [`restore`] starts
-/// it. The record is removed when its process exits.
+/// it. Process records are retained on exit; other kinds are removed.
 ///
 /// # Errors
 ///
@@ -105,7 +105,11 @@ pub async fn create_resource(
             kind,
             launch: launch.map(Box::new),
             name: None,
-            on_exit: ExitPolicy::Remove,
+            on_exit: if kind == ResourceKind::Process {
+                ExitPolicy::Retain
+            } else {
+                ExitPolicy::Remove
+            },
             launch_mode,
         },
     )

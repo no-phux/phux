@@ -4,7 +4,7 @@ use super::{
     arrangement_key, document, kind, launch, lifetime, live_target, name, nonzero16, op, pairs,
     pin, resource_key, rev, session_key,
 };
-use phux_protocol::ids::WorkspaceKey;
+use phux_protocol::ids::{ActivationId, ServerInstance, WorkspaceKey};
 use phux_protocol::wire::frame::{
     Command, ExitPolicy, LaunchMode, MoveItem, OrgFilter, TerminateMode,
 };
@@ -165,6 +165,14 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
                 },
             }
         }),
+        (op(), resource_key(), any::<u64>(), any::<[u8; 16]>()).prop_map(
+            |(operation, resource, activation, instance)| Command::ProcessStop {
+                operation,
+                resource,
+                activation: ActivationId::new(activation),
+                instance: ServerInstance::new(instance),
+            }
+        ),
         (op(), resource_key()).prop_map(|(operation, resource)| {
             Command::ResourceRemove {
                 operation,

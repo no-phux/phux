@@ -397,6 +397,12 @@ pub(crate) struct TagArgs {
 /// resumable wait on its exit.
 #[derive(Debug, Subcommands)]
 pub(crate) enum ResourceAction {
+    /// List durable resources in a session, including headless processes
+    List {
+        /// Full destination session key.
+        #[usage(long, value_name = "KEY")]
+        session: String,
+    },
     /// Read or wait for one exact durable execution; outputs JSON
     Execution {
         /// Exact execution identity and optional `timeout_secs` as a JSON object.

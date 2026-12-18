@@ -17,7 +17,8 @@ impl ResourceKindSet {
         | Self::bit(crate::ids::RESOURCE_KIND_TAG_AGENT_SESSION)
         | Self::bit(crate::ids::RESOURCE_KIND_TAG_ACCESSIBILITY_TREE)
         | Self::bit(crate::ids::RESOURCE_KIND_TAG_PIXEL_SURFACE)
-        | Self::bit(crate::ids::RESOURCE_KIND_TAG_DOCUMENT);
+        | Self::bit(crate::ids::RESOURCE_KIND_TAG_DOCUMENT)
+        | Self::bit(crate::ids::RESOURCE_KIND_TAG_PROCESS);
 
     /// What a `HELLO` without `RESOURCE_KINDS` accepts: the five kinds that
     /// existed when the field was added. Clients from 1.0 up to the

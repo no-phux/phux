@@ -33,7 +33,8 @@ mod tests {
             ResourceKindSet::LEGACY
         );
         assert_eq!(ResourceKindSet::default(), ResourceKindSet::LEGACY);
-        assert!(!ResourceKindSet::LEGACY.contains(crate::ids::ResourceKind::Unknown { tag: 5 }));
+        assert!(!ResourceKindSet::LEGACY.contains(crate::ids::ResourceKind::Process));
+        assert!(ResourceKindSet::all().contains(crate::ids::ResourceKind::Process));
         assert!(
             !ResourceKindSet::from_wire(u64::MAX)
                 .contains(crate::ids::ResourceKind::Unknown { tag: 64 })

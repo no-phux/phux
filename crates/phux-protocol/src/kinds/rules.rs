@@ -289,6 +289,7 @@ rule_table! {
     C_RESOURCE_TERMINATE = verbs("`RESOURCE_TERMINATE`", [Terminate], NamedTerminal);
     C_RESOURCE_REMOVE = verbs("`RESOURCE_REMOVE`", [Terminate], KeyedResource);
     C_RESOURCE_RELAUNCH = verbs("`RESOURCE_RELAUNCH`", [Create], KeyedResource);
+    C_PROCESS_STOP = deny("`PROCESS_STOP` (owner only)");
     C_ORGANIZATION_UNDO = verbs("`ORGANIZATION_UNDO`", [Organize], UndoneOperation);
     C_ARRANGEMENT_GET = verbs("`ARRANGEMENT_GET`", [Inventory], ArrangementOwner);
     C_ARRANGEMENT_REPLACE = verbs(

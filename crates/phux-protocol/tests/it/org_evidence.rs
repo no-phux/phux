@@ -18,6 +18,46 @@ fn durable_resource_filter_roundtrips_in_existing_organization_command() {
     });
 }
 #[test]
+fn headless_process_creation_and_exit_use_organization_frames() {
+    let session = SessionKey::new([2; 16]).unwrap();
+    roundtrip(&FrameKind::Command {
+        request_id: 1,
+        command: Command::ResourceCreate {
+            operation: OperationId::new([5; 16]).unwrap(),
+            session,
+            kind: ResourceKind::Process,
+            launch: Some(Box::new(
+                LaunchSpec::new(vec!["/usr/bin/make".to_owned()]).with_cwd(Some("/src".to_owned())),
+            )),
+            name: None,
+            on_exit: ExitPolicy::Retain,
+            launch_mode: LaunchMode::Immediate,
+            placement: None,
+        },
+    });
+    let activation = ActivationInfo::new(
+        ActivationId::new(1),
+        ServerInstance::new([4; 16]),
+        ExecState::Completed,
+    )
+    .with_outcome(Some(Outcome::Exited(2)));
+    let row = ResourceRecord::new(
+        ResourceKey::new([3; 16]).unwrap(),
+        session,
+        Revision::new(2),
+    )
+    .with_kind(ResourceKind::Process)
+    .with_on_exit(ExitPolicy::Retain)
+    .with_activation(Some(activation));
+    let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(2), 2)
+        .with_resources(vec![row]);
+    roundtrip(&FrameKind::CommandResult {
+        request_id: 2,
+        result: CommandResult::OkWith(CommandValue::OrganizationPage(Box::new(page))),
+    });
+}
+
+#[test]
 fn inventory_and_creation_carry_identical_optional_evidence() {
     let activation = ActivationInfo::new(
         ActivationId::new(1),

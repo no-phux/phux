@@ -36,8 +36,7 @@ impl KindPolicy {
                 resumes_from_cursor: true,
                 joins_attach_barrier: false,
             },
-            // Documents and kinds this build does not know: a stream with
-            // no geometry and no cursor.
+            // No geometry or cursor. Processes never reach attach_command.
             _ => Self {
                 votes_on_geometry: false,
                 resumes_from_cursor: false,
@@ -303,8 +302,8 @@ impl Subscriptions {
 
 impl super::ControlPlane {
     /// The kind of `resource_id` as this connection knows it: the topology's
-    /// listing first, then what it was subscribed as. An unlisted resource
-    /// is taken for a Terminal, the kind every subscription began as.
+    /// listing first, then its subscription or live organization record.
+    /// Unlisted ids retain the legacy Terminal default.
     pub(super) fn resource_kind_of(&self, resource_id: &ResourceId) -> ResourceKind {
         self.topology
             .as_ref()
@@ -316,6 +315,12 @@ impl super::ControlPlane {
                     .map(|resource| resource.kind)
             })
             .or_else(|| self.subscriptions.kind(resource_id))
+            .or_else(|| {
+                self.organization
+                    .resource_by_live(resource_id)
+                    .filter(|_| self.organization.is_live())
+                    .map(|r| r.kind)
+            })
             .unwrap_or(ResourceKind::Terminal)
     }
 

@@ -26,6 +26,7 @@ pub(crate) fn run(args: crate::commands::ResourceArgs, socket: Option<PathBuf>) 
     let local_socket = || socket.clone().unwrap_or_else(default_socket_path);
     let action = args.action;
     match &action {
+        ResourceAction::List { session } => run_list(&local_socket(), session),
         ResourceAction::Execution {
             request_json,
             remote,
@@ -56,6 +57,31 @@ pub(crate) fn run(args: crate::commands::ResourceArgs, socket: Option<PathBuf>) 
         ),
         ResourceAction::Methods { json, target } => run_methods(&local_socket(), target, json.json),
     }
+}
+
+fn run_list(socket: &Path, session: &str) -> ExitCode {
+    use json_err::Refusal;
+    let Some(key) = phux_protocol::ids::SessionKey::parse(session) else {
+        return Refusal::new(
+            codes::CLI_ERROR,
+            "invalid session key",
+            "Use the full key from `phux ls --json`.",
+            EXIT_USAGE,
+        )
+        .emit(true);
+    };
+    block_on(async {
+        match phux_client::resource::show::list_session(socket, key).await {
+            Ok(resources) => crate::output::json(&resources),
+            Err(error) => Refusal::new(
+                codes::CLI_ERROR,
+                error.to_string(),
+                "Check the session key and server socket.",
+                EXIT_FAILURE,
+            )
+            .emit(true),
+        }
+    })
 }
 
 fn run_execution(target: super::server_target::ServerSpec, request_json: &str) -> ExitCode {

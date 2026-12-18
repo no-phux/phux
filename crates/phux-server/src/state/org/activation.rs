@@ -66,9 +66,9 @@ impl ServerState {
                 .resource_id(&key)
                 .is_some_and(|id| self.resources().handle(id).is_some());
             // A recorded running in-process projection cannot outlive its
-            // server. Terminal processes can, even if identity capture failed.
+            // server. Independent processes can, even if identity capture failed.
             let verdict = if !vouched
-                && kind != phux_core::ResourceKind::Terminal
+                && kind.requires_parent()
                 && proc.is_none()
                 && matches!(state, ExecState::Running | ExecState::Stopping)
             {

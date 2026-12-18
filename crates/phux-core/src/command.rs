@@ -37,7 +37,7 @@ pub struct NewResource {
     #[serde(default)]
     pub name: Option<String>,
     /// How it starts. `Some` commits a launch intent in the same
-    /// transaction unless `launch_mode` defers it; a Terminal requires one.
+    /// transaction unless `launch_mode` defers it; Terminal and Process require one.
     #[serde(default)]
     pub launch: Option<LaunchSpec>,
     /// What an observed exit does to the record.

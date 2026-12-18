@@ -323,7 +323,8 @@ impl<'a> Tx<'a> {
             },
             launch: spec.launch.clone(),
             on_exit: spec.on_exit,
-            durable_result: false,
+            durable_result: spec.kind == crate::ResourceKind::Process
+                && spec.on_exit == crate::ExitPolicy::Retain,
             activation,
             revision: Revision::FIRST,
         };

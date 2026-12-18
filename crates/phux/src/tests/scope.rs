@@ -206,6 +206,53 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
 }
 
 #[test]
+fn process_uses_the_local_socket_and_preserves_literal_argv() -> Result<(), String> {
+    use crate::commands::{ProcessAction, ProcessArgs};
+
+    let create = "phux process create --session k --operation op --cwd /tmp";
+    let lookup = "phux process operation --session k --operation op";
+    parse("phux process").expect_err("action required");
+    let stop = "phux process stop --operation op --execution-json ref";
+    for line in [create, lookup, stop] {
+        for flag in ["--json", "--remote mini"] {
+            let suffix = if line == create { " -- /bin/echo" } else { "" };
+            parse(&format!("{line} {flag}{suffix}")).expect_err("local JSON only");
+        }
+    }
+    assert_parses(&[
+        (create, false),
+        (stop, true),
+        ("phux process stop --operation op", false),
+        ("phux process stop --execution-json ref", false),
+        (
+            "phux process create --session k --operation op -- /bin/echo",
+            false,
+        ),
+        ("phux process operation --operation op", false),
+        ("phux process operation --session k", false),
+        (
+            "phux process operation --session k --operation op --cwd /tmp",
+            false,
+        ),
+    ]);
+    let cli = parse(&format!("{lookup} --socket /tmp/x.sock"))?;
+    let command = cli.command.as_ref().ok_or("process operation")?;
+    assert_eq!(crate::commands::socketless_verb(command), None);
+    assert_eq!(crate::commands::verb_remote(command), None);
+    let cli = parse(&format!(
+        "{create} --socket /tmp/x.sock -- /bin/echo --json --remote mini"
+    ))?;
+    let Some(Command::Process(ProcessArgs {
+        action: ProcessAction::Create { argv, .. },
+    })) = cli.command
+    else {
+        return Err("expected process create".into());
+    };
+    assert_eq!(argv, ["/bin/echo", "--json", "--remote", "mini"]);
+    Ok(())
+}
+
+#[test]
 fn fleet_requires_all_options_and_routes_socket_access_by_verb() -> Result<(), String> {
     parse("phux fleet").expect_err("fleet requires a subcommand");
     let assign =

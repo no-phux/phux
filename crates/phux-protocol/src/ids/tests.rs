@@ -6,6 +6,9 @@ fn resource_kind_tags_are_stable_and_unknown_round_trips() {
     assert_eq!(ResourceKind::AgentSession.as_wire(), 1);
     assert_eq!(ResourceKind::from_wire(0), ResourceKind::Terminal);
     assert_eq!(ResourceKind::from_wire(1), ResourceKind::AgentSession);
+    assert_eq!(ResourceKind::Process.as_wire(), 5);
+    assert_eq!(ResourceKind::from_wire(5), ResourceKind::Process);
+    assert_eq!(ResourceKind::from_wire(6), ResourceKind::Unknown { tag: 6 });
     assert_eq!(
         ResourceKind::from_wire(200),
         ResourceKind::Unknown { tag: 200 }
@@ -29,8 +32,9 @@ fn document_and_leaf_kinds_are_derived_from_one_place() {
     for kind in [ResourceKind::Terminal, ResourceKind::Unknown { tag: 90 }] {
         assert!(!kind.is_document() && kind.can_occupy_leaf(), "{kind}");
     }
-    let agent = ResourceKind::AgentSession;
-    assert!(!agent.is_document() && !agent.can_occupy_leaf());
+    for kind in [ResourceKind::AgentSession, ResourceKind::Process] {
+        assert!(!kind.is_document() && !kind.can_occupy_leaf(), "{kind}");
+    }
 }
 
 #[test]

@@ -79,6 +79,13 @@ impl LeafBook {
         true
     }
 
+    /// A process can appear in the inventory but has no attachable stream.
+    pub(super) fn is_process(&self, id: &ResourceId) -> bool {
+        self.entries
+            .get(id)
+            .is_some_and(|entry| entry.kind == ResourceKind::Process)
+    }
+
     /// The documents, trees, and surfaces `session` holds, sorted: views
     /// `reopen-views` may restore. Agent sessions belong to their pane.
     pub(super) fn documents_in(&self, session: SessionId) -> Vec<ResourceId> {

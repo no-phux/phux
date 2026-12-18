@@ -19,6 +19,9 @@ pub(super) fn resource_create(
     if tx.session(session).is_none() {
         return Err(Refusal::NotFound);
     }
+    if placement.is_some() && spec.kind == crate::ResourceKind::Process {
+        return Err(Refusal::invalid("placement", "a process has no pane"));
+    }
     let key = tx.create_resource(fresh, session, spec)?;
     if placement.is_some() && spec.on_exit == ExitPolicy::Retain {
         tx.resource_mut(key)

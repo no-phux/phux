@@ -86,7 +86,7 @@ fn gate_json(gate: FeatureGate) -> Option<Value> {
 }
 
 /// A gate in any caps word, `{ word, feature, mask }`: `word` names the
-/// `HELLO_OK.server_caps` field (`features` or `features_ext`) and `mask` is
+/// `HELLO_OK.server_caps` field (`features`, `features_ext`, or `features_ext2`) and `mask` is
 /// the bit value in that word.
 fn feature_gate_json(gate: FeatureGate) -> Value {
     json!({
@@ -269,7 +269,7 @@ mod tests {
     }
 
     /// Each kind's tag, and its gate when the gate is in `features`; a
-    /// gate in `features_ext` is not rendered here (see `gate_json`).
+    /// gate in either trailing word is not rendered here (see `gate_json`).
     fn assert_kind_rows(kinds: &[Value]) {
         assert_eq!(kinds[0]["tag"], 0);
         assert!(kinds[0]["gate"].is_null());
@@ -279,6 +279,13 @@ mod tests {
         assert!(kinds[2]["gate"].is_null());
         assert_eq!(kinds[3]["tag"], 3);
         assert_eq!(kinds[4]["tag"], 4);
+        assert_eq!(kinds[5]["tag"], 5);
+        assert!(kinds[5]["gate"].is_null());
+        assert_eq!(
+            kinds[5]["feature_gate"],
+            json!({ "word": "features_ext2", "feature": "process", "mask": 0x400 })
+        );
+        assert_eq!(kinds[5]["methods"], json!([]));
     }
 
     #[test]
@@ -297,7 +304,8 @@ mod tests {
                 "AGENT_SESSION",
                 "ACCESSIBILITY_TREE",
                 "PIXEL_SURFACE",
-                "DOCUMENT"
+                "DOCUMENT",
+                "PROCESS"
             ]
         );
         assert_kind_rows(kinds);

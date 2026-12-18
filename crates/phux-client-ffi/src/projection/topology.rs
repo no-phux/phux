@@ -22,18 +22,12 @@ pub const fn exec_word(state: ExecState) -> &'static str {
     }
 }
 
-/// The stable word for a resource kind (`terminal`, `agent_session`,
-/// `accessibility_tree`, `pixel_surface`); an unknown wire kind reads
-/// `kind-<tag>`.
+/// The catalog word for a resource kind; an unknown wire kind reads `kind-<tag>`.
 #[must_use]
 pub fn kind_word(kind: ResourceKind) -> String {
     match kind {
-        ResourceKind::Terminal => "terminal".to_owned(),
-        ResourceKind::AgentSession => "agent_session".to_owned(),
-        ResourceKind::AccessibilityTree => "accessibility_tree".to_owned(),
-        ResourceKind::PixelSurface => "pixel_surface".to_owned(),
-        ResourceKind::Document => "document".to_owned(),
-        other => format!("kind-{}", other.as_wire()),
+        ResourceKind::Unknown { tag } => format!("kind-{tag}"),
+        known => known.as_str().to_owned(),
     }
 }
 
@@ -55,4 +49,10 @@ pub fn group_id_text(id: &[u8; 16]) -> String {
         let _ = write!(text, "{byte:02x}");
         text
     })
+}
+
+#[test]
+fn process_has_a_catalog_word_and_unknown_tags_keep_their_number() {
+    assert_eq!(kind_word(ResourceKind::from_wire(5)), "process");
+    assert_eq!(kind_word(ResourceKind::Unknown { tag: 90 }), "kind-90");
 }

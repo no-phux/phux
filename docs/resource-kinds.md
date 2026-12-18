@@ -10,7 +10,66 @@ window's pixels, a browser page, a typed document) and how to produce one.
 The kind catalog, with each kind's methods and grants, is
 [kinds](./reference/kinds.md).
 
-## Available now
+## Headless processes
+
+`Process` runs a program in a session without allocating a terminal, a
+PTY, or a pane. You can use it directly from a harness or script. The
+caller chooses the command and decides what to do with the result.
+
+For a fresh server, `phux server --no-seed` skips the initial shell.
+Use a separate socket and clean state if you don't want previous sessions
+restored. In another shell on the same local owner socket:
+
+```sh
+phux new --empty --json -s jobs
+session=$(phux ls --json | jq -r '.sessions[] | select(.name == "jobs") | .key')
+op=$(openssl rand -hex 16)
+phux process create --session "$session" --operation "$op" --cwd / \
+  -- /bin/true > created.json
+phux resource execution --request-json \
+  "$(jq -c '{execution:.execution_ref,timeout_secs:10}' created.json)"
+```
+
+The server requires an absolute program and working directory. It runs
+the supplied arguments directly, with standard input, output and error
+on `/dev/null` and no inherited environment. Use an explicit output file
+if the program needs to save data. The program runs as the server user,
+with that user's filesystem and network access. This provides no sandbox.
+Creation and lookup require the local owner connection without delegation.
+
+Success from `create` means the server recorded the launch request.
+Inspect the [exact execution result](./scripting.md#exact-execution-results)
+for the actual outcome. If the reply was lost, look up the original request:
+
+```sh
+phux process operation --session "$session" --operation "$op"
+phux resource list --session "$session"
+```
+
+`resource list` includes durable members without live pane handles. `ls`
+counts them in session membership but omits them from its live pane list.
+
+To force-stop a running process, use its exact execution reference and a
+fresh operation ID. Keep that ID if you need to repeat the stop request:
+
+```sh
+stop=$(openssl rand -hex 16)
+phux process stop --operation "$stop" \
+  --execution-json "$(jq -c .execution_ref created.json)"
+```
+
+Acceptance records the request. Read `resource execution` to confirm the
+exit. The server signals the child's process group. Descendants that leave
+the group can survive. Killing the entire session requests a graceful stop
+before escalating to a forced stop.
+
+Lookup never launches a program. The server retains operation records for
+up to 24 hours or 10,000 newer operations. After eviction, reusing an ID can
+run the command again. Reconcile unknown outcomes before retrying. A server
+crash can leave a surviving process or an unobserved exit. Active processes
+block live server upgrades. A cold start does not rerun a saved process.
+
+## Document resources
 
 Besides `Terminal` and `AgentSession`, the host carries three
 whole-document kinds:

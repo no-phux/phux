@@ -38,4 +38,5 @@ fn create(name: &str, lifetime: SessionLifetime, resource: Option<NewResource>) 
 
 mod execution;
 mod organization;
+mod process;
 mod sessions;

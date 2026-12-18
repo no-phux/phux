@@ -93,6 +93,8 @@ pub struct Decoder<'a> {
     shared: Option<bytes::Bytes>,
 }
 
+type TypedField<'a> = (u32, u8, &'a [u8]);
+
 impl<'a> Decoder<'a> {
     /// Wrap `input` for primitive reads.
     #[must_use]
@@ -344,19 +346,24 @@ impl<'a> Decoder<'a> {
     /// `Ok(None)` at the end of the body. Every top-level field is
     /// length-delimited, so a caller skips an unknown id by ignoring its slice.
     pub fn read_field(&mut self) -> Result<Option<(u32, &'a [u8])>, DecodeError> {
+        Ok(self.read_typed_field()?.map(|(id, _, value)| (id, value)))
+    }
+
+    /// Retain the wire type for commands requiring exact TLV fields.
+    pub(super) fn read_typed_field(&mut self) -> Result<Option<TypedField<'a>>, DecodeError> {
         if self.at_body_end() {
             return Ok(None);
         }
         let field_id =
             u32::try_from(self.read_varint()?).map_err(|_| DecodeError::LengthOverflow)?;
-        let _wire_type = self.read_u8()?; // always length-delimited here
+        let wire_type = self.read_u8()?;
         let len = self.read_varint()?;
         if len > u64::from(MAX_FRAME_LEN) {
             return Err(DecodeError::LengthOverflow);
         }
         let len_usize = usize::try_from(len).map_err(|_| DecodeError::LengthOverflow)?;
         let value = self.take(len_usize)?;
-        Ok(Some((field_id, value)))
+        Ok(Some((field_id, wire_type, value)))
     }
 
     /// Read one complete frame; returns it and the unconsumed input tail.

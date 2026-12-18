@@ -27,14 +27,14 @@ pub(crate) fn page() -> Page {
          envelope, a denied method) counts as mutating. A gate is the \
          `HELLO_OK` feature bit a client must see before relying on the \
          method, named as `phux status --json` names it; a gate in the \
-         trailing `features_ext` word is marked `(features_ext)`, \
-         and any other lives in `features`. In `phux --capabilities --json` \
+         trailing words is marked `(features_ext)` or `(features_ext2)`. \
+         Unmarked gates live in `features`. In `phux --capabilities --json` \
          every gate is `feature_gate: { \"word\": \"features\" | \
-         \"features_ext\", \"feature\": name, \"mask\": value }`, where \
+         \"features_ext\" | \"features_ext2\", \"feature\": name, \"mask\": value }`, where \
          `mask` is the bit's value in that word of `HELLO_OK.server_caps`, \
          not a bit index. The older `gate: { \"feature\", \"mask\" }` field \
-         covers only the `features` word and is `null` for a \
-         `features_ext` gate.\n\n\
+         covers only the `features` word and is `null` for gates in \
+         either trailing word.\n\n\
          Transport ALPNs are not methods. `phux-quic/1` is the terminal \
          channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay \
          connector, `phux-satellite/1` a satellite's link, `phux-coord/1` \
@@ -56,7 +56,7 @@ pub(crate) fn page() -> Page {
     push_methods(
         &mut body,
         "## Substrate methods",
-        "Answered by every resource kind.",
+        "Shared across resource kinds. Only resources with an output stream support attachment.",
         kinds::SUBSTRATE_METHODS,
     );
     push_events(&mut body, "## Substrate events", kinds::SUBSTRATE_EVENTS);

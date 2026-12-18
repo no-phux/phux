@@ -13,12 +13,14 @@ pub(crate) mod agent_session;
 pub(crate) mod document;
 pub(crate) mod terminal;
 
-pub(crate) const KIND_ORDER: [ResourceKind; 5] = [
+pub(crate) const KIND_ORDER: [ResourceKind; 6] = [
     ResourceKind::Terminal,
     ResourceKind::AgentSession,
     ResourceKind::AccessibilityTree,
     ResourceKind::PixelSurface,
     ResourceKind::Document,
+    // No cut or resume entry; preserve the indices of all carried kinds.
+    ResourceKind::Process,
 ];
 use crate::runtime::connections::pane_events::PaneEvents;
 use crate::runtime::upgrade::UpgradeError;
@@ -67,26 +69,31 @@ pub(crate) trait KindResume: KindRebuild {
 
 /// Begin carrying every kind, or `None` while another upgrade holds one.
 pub(crate) fn begin(state: &SharedState) -> Option<Vec<Box<dyn UpgradeCut>>> {
-    KIND_ORDER
-        .into_iter()
-        .map(|kind| match kind {
+    let mut cuts = Vec::new();
+    for kind in KIND_ORDER {
+        let cut = match kind {
+            // Active processes block upgrade in validate_upgrade_org.
+            ResourceKind::Process => continue,
             ResourceKind::Terminal => {
-                Some(Box::<terminal::TerminalCut>::default() as Box<dyn UpgradeCut>)
+                Box::<terminal::TerminalCut>::default() as Box<dyn UpgradeCut>
             }
-            ResourceKind::AgentSession => agent_session::begin(state),
-            ResourceKind::AccessibilityTree => Some(document::DocumentCut::<TreeDocument>::begin()),
-            ResourceKind::PixelSurface => Some(document::DocumentCut::<SurfaceDocument>::begin()),
-            ResourceKind::Document => Some(document::DocumentCut::<TypedDocument>::begin()),
-        })
-        .collect()
+            ResourceKind::AgentSession => agent_session::begin(state)?,
+            ResourceKind::AccessibilityTree => document::DocumentCut::<TreeDocument>::begin(),
+            ResourceKind::PixelSurface => document::DocumentCut::<SurfaceDocument>::begin(),
+            ResourceKind::Document => document::DocumentCut::<TypedDocument>::begin(),
+        };
+        cuts.push(cut);
+    }
+    Some(cuts)
 }
 
 /// Every kind's half of a resume, made before the rebuild takes the lock.
 pub(crate) fn resumes(state: &SharedState) -> Vec<Box<dyn KindResume>> {
     KIND_ORDER
         .into_iter()
-        .map(|kind| -> Box<dyn KindResume> {
-            match kind {
+        .filter_map(|kind| -> Option<Box<dyn KindResume>> {
+            Some(match kind {
+                ResourceKind::Process => return None,
                 ResourceKind::Terminal => terminal::resume(state),
                 ResourceKind::AgentSession => Box::new(agent_session::AgentSessionResume),
                 ResourceKind::AccessibilityTree => {
@@ -94,13 +101,13 @@ pub(crate) fn resumes(state: &SharedState) -> Vec<Box<dyn KindResume>> {
                 }
                 ResourceKind::PixelSurface => document::DocumentResume::<SurfaceDocument>::begin(),
                 ResourceKind::Document => document::DocumentResume::<TypedDocument>::begin(),
-            }
+            })
         })
         .collect()
 }
 
 /// Rebuild `blob` into `state` through `resumes`, in [`KIND_ORDER`] order: the
-/// Terminal, every other kind's parent, comes first.
+/// Terminal comes before its children. Processes have no engine to rebuild.
 pub(crate) fn rebuild(
     state: &mut ServerState,
     blob: &StateBlob,

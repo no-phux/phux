@@ -331,6 +331,7 @@ const fn document_kind(kind: ResourceKind) -> Option<Kind> {
 pub fn kind_label(kind: ResourceKind) -> String {
     match kind {
         ResourceKind::Terminal => "a terminal".to_owned(),
+        ResourceKind::Process => "a process".to_owned(),
         ResourceKind::AgentSession => "an agent session".to_owned(),
         ResourceKind::AccessibilityTree => "an accessibility tree".to_owned(),
         ResourceKind::PixelSurface => "a pixel surface".to_owned(),

@@ -39,9 +39,19 @@ fn paste_then_key(text: &str, trust: PasteTrust, key: PhysicalKey) -> Vec<InputE
 }
 
 impl ControlPlane {
+    fn raw_input_blocked(&self, terminal_id: &ResourceId) -> bool {
+        if self.delivery_fenced(terminal_id) {
+            return true;
+        }
+        // Session participants and our own spawns are always terminals.
+        // Avoid a topology scan for every keystroke on those streams.
+        !self.subscriptions.has_any(terminal_id, RIDES_SHARED_PUMP)
+            && self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Process
+    }
+
     /// Send one structured key event on the raw input path.
     pub fn send_key(&mut self, terminal_id: &ResourceId, event: KeyEvent) -> bool {
-        if self.delivery_fenced(terminal_id) {
+        if self.raw_input_blocked(terminal_id) {
             return false;
         }
         self.queue_frame(&FrameKind::InputKey {
@@ -53,7 +63,7 @@ impl ControlPlane {
 
     /// Type `text` as one key event per scalar on the raw path.
     pub fn send_text(&mut self, terminal_id: &ResourceId, text: &str) -> bool {
-        if self.delivery_fenced(terminal_id) {
+        if self.raw_input_blocked(terminal_id) {
             return false;
         }
         for event in keys::key_events_for_text(text) {
@@ -73,7 +83,7 @@ impl ControlPlane {
         data: Vec<u8>,
         trust: PasteTrust,
     ) -> bool {
-        if self.delivery_fenced(terminal_id) || data.len() > MAX_RAW_PASTE {
+        if self.raw_input_blocked(terminal_id) || data.len() > MAX_RAW_PASTE {
             return false;
         }
         self.queue_frame(&FrameKind::InputPaste {
@@ -85,7 +95,7 @@ impl ControlPlane {
 
     /// Send one mouse event.
     pub fn send_mouse(&mut self, terminal_id: &ResourceId, event: MouseEvent) -> bool {
-        if self.delivery_fenced(terminal_id) {
+        if self.raw_input_blocked(terminal_id) {
             return false;
         }
         self.queue_frame(&FrameKind::InputMouse {
@@ -101,6 +111,9 @@ impl ControlPlane {
     /// behind an input fence. Returns whether a wire focus event was queued;
     /// only input-ready terminals send one.
     pub fn send_focus(&mut self, terminal_id: &ResourceId, event: FocusEvent) -> bool {
+        if self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Process {
+            return false;
+        }
         let changed = match event {
             FocusEvent::Gained => self.clipboard_focus.as_ref() != Some(terminal_id),
             FocusEvent::Lost => self.clipboard_focus.as_ref() == Some(terminal_id),

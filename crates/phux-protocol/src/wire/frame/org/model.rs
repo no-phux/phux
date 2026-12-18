@@ -107,6 +107,26 @@ impl LaunchSpec {
         fn with_restore(restore: Option<Vec<u8>>) => restore;
     }
 
+    /// Check a headless launch without consulting the host filesystem.
+    ///
+    /// # Errors
+    /// Requires explicit absolute paths and refuses terminal-only options.
+    pub fn validate_process(&self) -> Result<(), String> {
+        self.validate_command()?;
+        if self.term.is_some() || self.restore.is_some() {
+            return Err("processes cannot use terminal settings or restore records".into());
+        }
+        if self.cwd.is_none()
+            || !self
+                .command
+                .first()
+                .is_some_and(|s| std::path::Path::new(s).is_absolute())
+        {
+            return Err("processes require an absolute program and working directory".into());
+        }
+        Ok(())
+    }
+
     /// Validate terminal launch values without filesystem or authority checks.
     /// Empty command selects the default shell. Paths use the executing OS's
     /// absolute-path rules; existence and enterability belong to the host.
@@ -115,6 +135,10 @@ impl LaunchSpec {
     /// Oversized lists, invalid argv/cwd or environment overrides of private
     /// routing/bootstrap variables.
     pub fn validate_terminal(&self) -> Result<(), String> {
+        self.validate_command()
+    }
+
+    fn validate_command(&self) -> Result<(), String> {
         if self.command.first().is_some_and(String::is_empty) {
             return Err("argv[0] must not be empty".into());
         }

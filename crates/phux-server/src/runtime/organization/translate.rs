@@ -115,52 +115,36 @@ pub(crate) fn translate(
             launch_mode,
             placement,
         } => {
-            if placement.is_some()
-                && s.org().receipt(&ow::core_operation(&operation)).is_none()
-                && let Some(launch) = launch.as_deref()
-                && let Err(reason) = validate_placed_launch(launch)
-            {
-                return Some((
-                    ow::core_operation(&operation),
-                    Err(Refusal::InvalidArgument {
-                        field: "launch",
-                        reason,
-                    }),
-                ));
-            }
-            let kind = crate::id_bridge::core_kind(kind);
-            let op = kind
-                .ok_or_else(|| Refusal::Unsupported {
-                    capability: "this resource kind".to_owned(),
-                })
-                .and_then(|kind| {
-                    let on_exit =
-                        ow::core_exit_policy(on_exit).ok_or_else(|| Refusal::Unsupported {
-                            capability: "this exit policy".to_owned(),
-                        })?;
-                    Ok((kind, on_exit))
-                })
-                .map(|(kind, on_exit)| Op::ResourceCreate {
-                    placement: placement.as_deref().map(core_placement),
-                    session: Some(ow::core_session_key(&session)),
-                    resource: phux_core::NewResource {
-                        kind,
-                        name,
-                        launch: launch
-                            .as_deref()
-                            .and_then(|launch| ow::core_launch(kind, launch))
-                            .or_else(|| {
-                                (kind == ResourceKind::Terminal).then(|| {
+            let first = s.org().receipt(&ow::core_operation(&operation)).is_none();
+            let op = validate_create(
+                kind,
+                launch.as_deref(),
+                placement.is_some(),
+                on_exit,
+                launch_mode,
+                first,
+            )
+            .map(|(kind, on_exit)| Op::ResourceCreate {
+                placement: placement.as_deref().map(core_placement),
+                session: Some(ow::core_session_key(&session)),
+                resource: phux_core::NewResource {
+                    kind,
+                    name,
+                    launch: launch
+                        .as_deref()
+                        .and_then(|launch| ow::core_launch(kind, launch))
+                        .or_else(|| {
+                            (kind == ResourceKind::Terminal).then(|| {
                                     phux_core::LaunchSpec::Terminal(
                                         phux_core::TerminalLaunch::default(),
                                     )
                                 })
-                            }),
-                        on_exit,
-                        parent: None,
-                        launch_mode: ow::core_launch_mode(launch_mode),
-                    },
-                });
+                        }),
+                    on_exit,
+                    parent: None,
+                    launch_mode: ow::core_launch_mode(launch_mode),
+                },
+            });
             (ow::core_operation(&operation), op)
         }
         Command::ResourceMove {
@@ -219,6 +203,20 @@ pub(crate) fn translate(
                 resource: ow::core_resource_key(&resource),
                 name,
             }),
+        ),
+        Command::ProcessStop {
+            operation,
+            resource,
+            activation,
+            instance,
+        } => (
+            ow::core_operation(&operation),
+            process_stop(
+                s,
+                ow::core_resource_key(&resource),
+                ow::core_activation_id(activation),
+                instance,
+            ),
         ),
         Command::ResourceTerminate {
             operation,
@@ -316,8 +314,40 @@ pub(crate) fn translate(
     })
 }
 
-/// `RESOURCE_TERMINATE`'s live target as core's terminate: the handle must
-/// name a local resource of this server instance.
+/// Pin the recorded execution, even when the server has since restarted.
+fn process_stop(
+    s: &ServerState,
+    resource: phux_core::ResourceKey,
+    activation: phux_core::ActivationId,
+    instance: phux_protocol::ids::ServerInstance,
+) -> Result<Op, Refusal> {
+    let record = s.org().resource(&resource).ok_or(Refusal::NotFound)?;
+    if record.kind != ResourceKind::Process {
+        return Err(Refusal::InvalidArgument {
+            field: "resource",
+            reason: "expected a process".into(),
+        });
+    }
+    let current = record
+        .activation
+        .as_ref()
+        .ok_or(Refusal::Stale { current: None })?;
+    if current.id != activation || current.instance.as_bytes() != instance.as_bytes() {
+        return Err(Refusal::Stale {
+            current: Some(current.id),
+        });
+    }
+    if current.state == phux_core::ExecState::Lost && current.host_proc.is_none() {
+        return Err(Refusal::ExecutionUncertain);
+    }
+    Ok(Op::ResourceTerminate {
+        resource,
+        activation,
+        mode: phux_core::TerminateMode::Force,
+    })
+}
+
+/// `RESOURCE_TERMINATE`'s live handle must name a local resource of this instance.
 fn terminate_op(
     s: &ServerState,
     target: &LiveTarget,
@@ -355,8 +385,59 @@ fn record_pin(s: &ServerState, pin: &RecordRevision) -> phux_core::RevisionPin {
     }
 }
 
+fn validate_create(
+    kind: phux_protocol::ids::ResourceKind,
+    launch: Option<&phux_protocol::wire::frame::LaunchSpec>,
+    placed: bool,
+    on_exit: phux_protocol::wire::frame::ExitPolicy,
+    mode: phux_protocol::wire::frame::LaunchMode,
+    first: bool,
+) -> Result<(ResourceKind, phux_core::ExitPolicy), Refusal> {
+    match kind {
+        phux_protocol::ids::ResourceKind::Process => {
+            validate_process_create(launch, placed, on_exit, mode, first)
+        }
+        _ if first && placed => launch.map_or(Ok(()), validate_placed_launch),
+        _ => Ok(()),
+    }
+    .map_err(|reason| Refusal::InvalidArgument {
+        field: "launch",
+        reason,
+    })?;
+    let kind = crate::id_bridge::core_kind(kind).ok_or_else(|| Refusal::Unsupported {
+        capability: "this resource kind".to_owned(),
+    })?;
+    let on_exit = ow::core_exit_policy(on_exit).ok_or_else(|| Refusal::Unsupported {
+        capability: "this exit policy".to_owned(),
+    })?;
+    Ok((kind, on_exit))
+}
+
 fn validate_placed_launch(launch: &phux_protocol::wire::frame::LaunchSpec) -> Result<(), String> {
     launch.validate_terminal()?;
+    validate_cwd(launch)
+}
+
+fn validate_process_create(
+    launch: Option<&phux_protocol::wire::frame::LaunchSpec>,
+    placed: bool,
+    on_exit: phux_protocol::wire::frame::ExitPolicy,
+    mode: phux_protocol::wire::frame::LaunchMode,
+    first: bool,
+) -> Result<(), String> {
+    use phux_protocol::wire::frame::{ExitPolicy, LaunchMode};
+    if placed || on_exit != ExitPolicy::Retain || mode != LaunchMode::Immediate {
+        return Err("processes require immediate launch, retention and no placement".into());
+    }
+    let launch = launch.ok_or("missing process launch")?;
+    launch.validate_process()?;
+    if first {
+        validate_cwd(launch)?;
+    }
+    Ok(())
+}
+
+fn validate_cwd(launch: &phux_protocol::wire::frame::LaunchSpec) -> Result<(), String> {
     if let Some(cwd) = &launch.cwd {
         let cwd = std::path::Path::new(cwd);
         if !cwd.is_absolute()

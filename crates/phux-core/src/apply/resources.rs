@@ -106,16 +106,11 @@ pub(super) fn resource_relaunch(
 ) -> Result<Out, Refusal> {
     let r = tx.checked_resource(key, expected)?;
     require_inactive(r)?;
-    if replacement.is_some_and(|launch| launch.kind() != r.kind) {
-        return Err(Refusal::invalid(
-            "launch",
-            "launch spec is for another kind",
-        ));
-    }
     let spec = replacement
         .or(r.launch.as_ref())
-        .ok_or_else(|| Refusal::invalid("resource", "no launch spec to relaunch"))?
-        .clone();
+        .ok_or_else(|| Refusal::invalid("resource", "no launch spec to relaunch"))?;
+    super::validate::validate_launch(r.kind, spec)?;
+    let spec = spec.clone();
     let id = r
         .activation
         .as_ref()
@@ -169,7 +164,12 @@ pub(super) fn arrangement_replace(
         carried = crate::arrangement::carry_tabs(current.map_or(&[], |a| &a.groups), groups);
         &carried
     };
-    validate_groups(groups, &s.members).map_err(|e| Refusal::invalid("groups", e.to_string()))?;
+    // A headless member cannot occupy a leaf or a background slot tab.
+    let visible = s.members.iter().filter(|&&key| {
+        tx.resource(key)
+            .is_some_and(|r| r.kind != crate::ResourceKind::Process)
+    });
+    validate_groups(groups, visible).map_err(|e| Refusal::invalid("groups", e.to_string()))?;
     let groups = carry_locks(existing.and_then(|k| tx.arrangement(k)), groups)?;
     let (key, revision, created) = if let Some(key) = existing {
         let a = tx.arrangement_mut(key).ok_or(Refusal::NotFound)?;
@@ -292,12 +292,7 @@ pub(super) fn resource_launch_reported(
         });
     }
     let record = tx.resource(resource).ok_or(Refusal::NotFound)?;
-    if launch.kind() != record.kind {
-        return Err(Refusal::invalid(
-            "launch",
-            "launch spec is for another kind",
-        ));
-    }
+    super::validate::validate_launch(record.kind, launch)?;
     if record.launch.as_ref() == Some(launch) {
         return Ok(Out::ok(Some(record.revision)));
     }

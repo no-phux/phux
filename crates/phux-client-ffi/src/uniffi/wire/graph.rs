@@ -208,13 +208,13 @@ pub struct ResourceRecordDescriptor {
     pub session_key: String,
     pub name: Option<String>,
     /// `terminal`, `agent_session`, `accessibility_tree`, `pixel_surface`,
-    /// `document`, or `kind-<tag>`.
+    /// `document`, `process`, or `kind-<tag>`.
     pub kind: String,
     /// `remove` or `retain`.
     pub on_exit: String,
     pub activation: Option<ActivationDescriptor>,
     pub revision: u64,
-    /// The live terminal id while it executes here.
+    /// The live resource id while it executes here.
     pub live: Option<String>,
     /// Whether a server stop ended it, so restore relaunches it.
     #[uniffi(default)]

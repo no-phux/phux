@@ -188,6 +188,10 @@ pub enum DecodeError {
     #[error("organization key must be 16 non-zero bytes")]
     InvalidOrganizationKey,
 
+    /// A stop request had ambiguous or malformed targeting fields.
+    #[error("invalid PROCESS_STOP fields")]
+    InvalidProcessStop,
+
     /// An arrangement document had a split ratio outside `(0, 1)`, a bad
     /// satellite host, or two owners.
     #[error("arrangement document is malformed")]

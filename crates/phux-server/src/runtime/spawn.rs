@@ -158,6 +158,10 @@ pub(crate) async fn dispatch_spawn(
         decodes: request.decodes,
     };
     match kind {
+        // Only organization ResourceCreate can launch a headless process.
+        phux_core::ResourceKind::Process => {
+            refuse_spawn(out_tx, request_id, SpawnError::UnsupportedKind).await;
+        }
         phux_core::ResourceKind::Terminal => terminal::handle_spawn_terminal(spawn).await,
         phux_core::ResourceKind::AgentSession => agent_session::spawn_agent_session(spawn).await,
         phux_core::ResourceKind::AccessibilityTree => {
@@ -289,6 +293,16 @@ mod tests {
             panic!("a typed refusal: {frame:?}");
         };
         error
+    }
+
+    #[tokio::test]
+    async fn process_is_never_a_legacy_spawn() {
+        for profile in [None, Some(BootstrapProfile::SynthesizedVtRaw)] {
+            assert_eq!(
+                refusal(reply(ResourceKind::Process, profile).await),
+                SpawnError::UnsupportedKind
+            );
+        }
     }
 
     /// With no Terminal profile only a kind whose stream needs one is

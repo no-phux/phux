@@ -29,6 +29,9 @@ pub(crate) fn run_effect(state: &SharedState, effect: Effect, root_token: &Cance
             mode,
             proc,
         } => {
+            if state.with(|s| s.resources().stop_execution(resource, activation, mode)) {
+                return;
+            }
             let token = state.with(|s| {
                 let id = s.registry().resource_id(&resource)?;
                 let token = s.activation_token(id)?;
@@ -50,20 +53,15 @@ fn launch(
     spec: &phux_core::LaunchSpec,
     root_token: &CancellationToken,
 ) {
-    let Some((id, kind, token)) =
-        state.with(|s| {
-            let id = s.registry().resource_id(&resource)?;
-            let record = s.org().resource(&resource)?;
-            let current = record.activation.as_ref()?;
-            (current.id == activation && current.state == phux_core::ExecState::Starting)
-                .then_some((id, record.kind, s.activation_token(id)?))
-        })
-    else {
+    let Some((id, kind, token)) = state.with(|s| pending_launch(s, resource, activation)) else {
         return;
     };
     let result = match spec {
         phux_core::LaunchSpec::Terminal(spec) if kind == phux_core::ResourceKind::Terminal => {
             crate::state::execute_admitted_terminal(state, id, token, spec, root_token)
+        }
+        phux_core::LaunchSpec::Process(spec) if kind == phux_core::ResourceKind::Process => {
+            super::process::launch(state, token, spec, root_token)
         }
         _ if spec.kind() == kind => Err(format!(
             "this {kind} projection must be opened by its producer"
@@ -74,6 +72,21 @@ fn launch(
         fail_launch(state, token);
         warn!(?resource, ?activation, %error, "launch effect failed");
     }
+}
+
+fn pending_launch(
+    state: &ServerState,
+    resource: phux_core::ResourceKey,
+    activation: phux_core::ActivationId,
+) -> Option<(ResourceId, phux_core::ResourceKind, ActivationToken)> {
+    let id = state.registry().resource_id(&resource)?;
+    let record = state.org().resource(&resource)?;
+    let current = record.activation.as_ref()?;
+    (current.id == activation && current.state == phux_core::ExecState::Starting).then_some((
+        id,
+        record.kind,
+        state.activation_token(id)?,
+    ))
 }
 
 /// An execution failure settles only the effect that failed. A newer

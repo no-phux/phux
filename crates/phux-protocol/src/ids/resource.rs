@@ -199,6 +199,8 @@ pub const RESOURCE_KIND_TAG_ACCESSIBILITY_TREE: u8 = 2;
 pub const RESOURCE_KIND_TAG_PIXEL_SURFACE: u8 = 3;
 /// Wire tag of [`ResourceKind::Document`].
 pub const RESOURCE_KIND_TAG_DOCUMENT: u8 = 4;
+/// Wire tag of [`ResourceKind::Process`].
+pub const RESOURCE_KIND_TAG_PROCESS: u8 = 5;
 
 /// What backs a served resource.
 ///
@@ -237,6 +239,10 @@ pub enum ResourceKind {
         /// The unrecognised wire tag.
         tag: u8,
     },
+    /// A headless root launched by `RESOURCE_CREATE` (wire tag = 5).
+    /// Observe its activation and outcome through `GET_ORGANIZATION`.
+    /// It has no PTY, placement, input, or attach stream.
+    Process,
 }
 
 impl ResourceKind {
@@ -249,6 +255,7 @@ impl ResourceKind {
             Self::AccessibilityTree => RESOURCE_KIND_TAG_ACCESSIBILITY_TREE,
             Self::PixelSurface => RESOURCE_KIND_TAG_PIXEL_SURFACE,
             Self::Document => RESOURCE_KIND_TAG_DOCUMENT,
+            Self::Process => RESOURCE_KIND_TAG_PROCESS,
             Self::Unknown { tag } => tag,
         }
     }
@@ -262,6 +269,7 @@ impl ResourceKind {
             RESOURCE_KIND_TAG_ACCESSIBILITY_TREE => Self::AccessibilityTree,
             RESOURCE_KIND_TAG_PIXEL_SURFACE => Self::PixelSurface,
             RESOURCE_KIND_TAG_DOCUMENT => Self::Document,
+            RESOURCE_KIND_TAG_PROCESS => Self::Process,
             other => Self::Unknown { tag: other },
         }
     }
@@ -285,8 +293,8 @@ impl ResourceKind {
     }
 
     /// `true` when a resource of this kind can occupy an arrangement leaf,
-    /// as its catalog row says: every kind but `AgentSession`, a record
-    /// stream bound to its parent Terminal. An unknown kind counts, because
+    /// as its catalog row says. `AgentSession` and `Process` cannot.
+    /// An unknown kind counts, because
     /// a newer peer may have placed one and pruning it would lose that
     /// placement.
     #[must_use]
@@ -299,8 +307,8 @@ impl ResourceKind {
     }
 
     /// Lower-case stable name from the catalog (`terminal`,
-    /// `agent_session`, `accessibility_tree`, `pixel_surface`, `document`),
-    /// or `unknown`.
+    /// `agent_session`, `accessibility_tree`, `pixel_surface`, `document`,
+    /// `process`), or `unknown`.
     #[must_use]
     #[inline]
     pub const fn as_str(self) -> &'static str {

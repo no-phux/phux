@@ -93,6 +93,9 @@ impl RemoteClient {
         );
         let request_id = client
             .with_control(|control| control.send_command(DocumentInputs::command(&id, intent)));
+        if request_id == 0 {
+            return 0;
+        }
         let mut state = self.document_input.lock().unwrap();
         state.pending.insert(request_id, (id, copy));
         request_id

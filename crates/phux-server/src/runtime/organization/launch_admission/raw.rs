@@ -38,7 +38,7 @@ fn refused(reason: impl Into<String>) -> CommandResult {
     }))
 }
 
-fn owner(s: &ServerState, client: crate::state::ClientId) -> bool {
+pub(crate) fn owner(s: &ServerState, client: crate::state::ClientId) -> bool {
     s.clients()
         .peer_identity(client)
         .is_some_and(|peer| peer.transport == phux_protocol::policy::TransportType::UnixSocket)
@@ -103,6 +103,9 @@ fn proposal(
         return Err(CommandResult::Refused(ow::refusal(&Refusal::Conflict {
             current: record.revision,
         })));
+    }
+    if record.kind == phux_core::ResourceKind::Process {
+        return Err(refused("a process requires a new explicit launch"));
     }
     let launch = record
         .launch

@@ -100,6 +100,9 @@ pub(crate) struct ResourceTable {
     /// Engine cancellation tokens, usually children of the server root.
     /// Dropping one does not cancel.
     tokens: HashMap<ResourceId, CancellationToken>,
+    // A session kill can remove the registry row before its termination
+    // effect runs. Non-streaming engines remain addressable until reaped.
+    executions: HashMap<(phux_core::ResourceKey, phux_core::ActivationId), ExecutionStop>,
     /// The engine futures. Their `!Send` futures were `spawn_local`ed; this
     /// table is dropped on the `LocalSet` thread at the end of `run_async`,
     /// so `Drop` never polls them cross-thread.
@@ -130,6 +133,12 @@ struct SpawnRecord {
     spawner: ClientId,
     /// Set once any other connection subscribes to or uses it.
     used_by_other: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ExecutionStop {
+    pub graceful: CancellationToken,
+    pub force: CancellationToken,
 }
 
 impl ResourceTable {
@@ -184,10 +193,48 @@ impl ResourceTable {
         }
     }
 
+    pub(crate) fn supervise_execution(
+        &mut self,
+        token: super::ActivationToken,
+        stop: ExecutionStop,
+        task: impl Future<Output = ()> + 'static,
+    ) {
+        self.executions
+            .insert((token.resource, token.activation), stop);
+        self.spawn_actor(task);
+    }
+
+    pub(crate) fn execution_ended(&mut self, token: super::ActivationToken) {
+        self.executions.remove(&(token.resource, token.activation));
+    }
+
+    pub(crate) fn has_supervised_executions(&self) -> bool {
+        !self.executions.is_empty()
+    }
+
+    pub(crate) fn stop_execution(
+        &self,
+        resource: phux_core::ResourceKey,
+        activation: phux_core::ActivationId,
+        mode: phux_core::TerminateMode,
+    ) -> bool {
+        let Some(stop) = self.executions.get(&(resource, activation)) else {
+            return false;
+        };
+        match mode {
+            phux_core::TerminateMode::Graceful => stop.graceful.cancel(),
+            phux_core::TerminateMode::Force => stop.force.cancel(),
+        }
+        true
+    }
+
     /// Shutdown: cancel every registered engine and take all engine futures,
     /// including killed ones still inside their hangup grace, so the caller
     /// can let each finish its teardown before the `LocalSet` drops.
     pub(crate) fn retire_engines(&mut self) -> JoinSet<()> {
+        for stop in self.executions.values() {
+            stop.force.cancel();
+        }
         for token in self.tokens.values() {
             token.cancel();
         }

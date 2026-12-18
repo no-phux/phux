@@ -107,6 +107,7 @@ pub(crate) fn dispatch(
         Some(Command::Wait(args)) => commands::wait::run(args, socket),
         Some(Command::Watch(args)) => commands::watch::run(args, socket),
         Some(Command::On(args)) => commands::watch::on::run(&args, socket),
+        Some(Command::Process(args)) => commands::process::run(&args, socket),
         Some(Command::Resource(args)) => commands::resource::run(args, socket),
         Some(Command::Pane(args)) => commands::pane::run(args, socket),
         Some(Command::Terminal(args)) => commands::terminal::run(args, socket),

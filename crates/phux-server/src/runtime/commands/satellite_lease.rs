@@ -214,7 +214,11 @@ pub(super) async fn relay_satellite_attach(
         .profile
         .is_none_or(|profile| relay.needs_kind_for_profile(profile));
     let kinds = ctx.client_caps.resource_kinds;
-    let narrowed = !kinds.includes(phux_protocol::caps::ResourceKindSet::all());
+    // A lifecycle-only resource never travels over this stream. Older
+    // clients that can decode every stream still qualify for fast attach.
+    let narrowed = phux_protocol::kinds::KINDS
+        .iter()
+        .any(|spec| !spec.stream.codecs.is_empty() && !kinds.contains(spec.kind));
     if kind.is_none() && (cursor || needs_kind_for_profile || narrowed) {
         kind = Some(match relay.resource_kind(target.terminal).await {
             Ok(kind) => kind,

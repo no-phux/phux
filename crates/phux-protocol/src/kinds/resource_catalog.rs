@@ -2,7 +2,7 @@ const ACCESSIBILITY_TREE: FeatureGate = FeatureGate::ext(ServerFeatureExt::Acces
 const PIXEL_SURFACE: FeatureGate = FeatureGate::ext(ServerFeatureExt::PixelSurface);
 const TYPED_DOCUMENT: FeatureGate = FeatureGate::ext(ServerFeatureExt::TypedDocument);
 
-/// The substrate every kind shares: spawn and close, the output
+/// The substrate for live resources: spawn and close, the output
 /// subscription, kill, events, inventory, and the resource's L3 scope.
 pub static SUBSTRATE_METHODS: &[MethodSpec] = methods! {
     "SPAWN_RESOURCE" => Frame(TYPE_SPAWN_RESOURCE) [
@@ -98,7 +98,7 @@ pub static SUBSTRATE_EVENTS: &[EventSpec] = events! {
 };
 
 /// Every resource kind this build serves, in wire-tag order.
-pub static KINDS: [KindSpec; 5] = [
+pub static KINDS: [KindSpec; 6] = [
     KindSpec {
         kind: ResourceKind::Terminal,
         name: "TERMINAL",
@@ -327,6 +327,41 @@ pub static KINDS: [KindSpec; 5] = [
             true,
         ),
         // Fed through the substrate's `PUBLISH_RESOURCE_STATE`.
+        methods: &[],
+        events: &[],
+        metadata_keys: &[],
+    },
+    KindSpec {
+        kind: ResourceKind::Process,
+        name: "PROCESS",
+        key: "process",
+        gate: Some(FeatureGate::ext2(crate::caps::ServerFeatureExt2::Process)),
+        leaf: false,
+        stream: StreamContract {
+            codecs: &[],
+            delivery: &[],
+            geometry: Geometry::None,
+            resume: None,
+            needs_terminal_profile: false,
+        },
+        // A root created only by RESOURCE_CREATE. Refuse the kind tag
+        // itself on SPAWN_RESOURCE, even when no other fields are set.
+        spawn: SpawnContract {
+            parent: ParentRule::Forbidden,
+            provider: SpawnFacet {
+                presence: Presence::Forbidden,
+                meaning: "nothing",
+                max_bytes: crate::wire::frame::MAX_RESOURCE_PROVIDER_BYTES,
+            },
+            native_id: SpawnFacet {
+                presence: Presence::Forbidden,
+                meaning: "nothing",
+                max_bytes: crate::wire::frame::MAX_RESOURCE_NATIVE_ID_BYTES,
+            },
+            forbidden: &[spawn_field::KIND],
+            validate: None,
+            scoped_child: false,
+        },
         methods: &[],
         events: &[],
         metadata_keys: &[],

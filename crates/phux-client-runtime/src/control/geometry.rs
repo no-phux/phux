@@ -207,6 +207,7 @@ impl ControlPlane {
         if !self.handshake_ready
             || self.status.is_terminal()
             || self.terminal_is_admitted(terminal_id)
+            || self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Process
         {
             return 0;
         }

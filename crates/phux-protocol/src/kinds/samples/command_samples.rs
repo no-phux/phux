@@ -69,10 +69,11 @@ const fn command_variant(command: &Command) -> usize {
         Command::Clipboard { .. } => 64,
         Command::HoldClose { .. } => 65,
         Command::ReopenClosed { .. } => 66,
+        Command::ProcessStop { .. } => 67,
     }
 }
 
-const COMMAND_VARIANTS: usize = 67;
+const COMMAND_VARIANTS: usize = 68;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -226,6 +227,15 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 expected: rev,
             },
             &C_RESOURCE_RELAUNCH,
+        ),
+        (
+            Command::ProcessStop {
+                operation: operation(),
+                resource: resource_key(),
+                activation: ActivationId::new(3),
+                instance: ServerInstance::new([7; 16]),
+            },
+            &C_PROCESS_STOP,
         ),
         (
             Command::InboxResolve {

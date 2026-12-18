@@ -122,10 +122,12 @@ fn idempotent_op(op: &Op) -> Op {
 }
 
 fn redact_launch(launch: &mut LaunchSpec) {
-    let LaunchSpec::Terminal(terminal) = launch else {
-        return;
+    let env = match launch {
+        LaunchSpec::Terminal(terminal) => &mut terminal.env,
+        LaunchSpec::Process(process) => &mut process.env,
+        _ => return,
     };
-    for (_, value) in &mut terminal.env {
+    for (_, value) in env {
         *value = hash_env_value(value);
     }
 }

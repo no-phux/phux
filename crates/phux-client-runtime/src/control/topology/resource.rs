@@ -168,6 +168,7 @@ mod tests {
                 resource(4, ResourceKind::AgentSession).with_parent(Some(ResourceId::local(1))),
                 resource(3, ResourceKind::PixelSurface).with_parent(Some(ResourceId::local(1))),
                 resource(2, ResourceKind::AccessibilityTree),
+                resource(6, ResourceKind::Process),
                 resource(9, ResourceKind::Unknown { tag: 90 }),
             ])
     }
@@ -188,6 +189,7 @@ mod tests {
                 (ResourceId::local(4), ResourceKind::AgentSession),
                 (ResourceId::local(3), ResourceKind::PixelSurface),
                 (ResourceId::local(2), ResourceKind::AccessibilityTree),
+                (ResourceId::local(6), ResourceKind::Process),
                 (ResourceId::local(9), ResourceKind::Unknown { tag: 90 }),
             ]
         );
@@ -202,6 +204,8 @@ mod tests {
                 cells: Some((80, 24)),
             }
         );
+        let process = &topology.resources[5];
+        assert!(process.parent.is_none() && process.cells.is_none());
         let document = &topology.resources[0];
         assert_eq!(
             (
@@ -244,7 +248,7 @@ mod tests {
             topology.forget(&ResourceId::local(id));
         }
         let left: Vec<_> = topology.resources.iter().map(|r| r.id.clone()).collect();
-        assert_eq!(left, [3, 2, 9].map(ResourceId::local));
+        assert_eq!(left, [3, 2, 6, 9].map(ResourceId::local));
         assert!(topology.panes.is_empty() && topology.agent_sessions.is_empty());
         assert_eq!(topology.documents.len(), 2);
     }

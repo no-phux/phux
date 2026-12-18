@@ -178,6 +178,7 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::ResourceTerminate { .. } => &C_RESOURCE_TERMINATE,
         Command::ResourceRemove { .. } => &C_RESOURCE_REMOVE,
         Command::ResourceRelaunch { .. } => &C_RESOURCE_RELAUNCH,
+        Command::ProcessStop { .. } => &C_PROCESS_STOP,
         Command::OrganizationUndo { .. } => &C_ORGANIZATION_UNDO,
         Command::ArrangementGet { .. } => &C_ARRANGEMENT_GET,
         Command::ArrangementReplace { .. } | Command::ArrangementLock { .. } => {
@@ -196,7 +197,7 @@ fn attach_rule(target: &AttachTarget) -> &'static Rule {
 
 /// The spawn rows. A kind that contradicts its binding is refused first, so
 /// the decoder's `SPAWN_FAILED` never runs; a Terminal is then placed by its
-/// satellite and owner fields, and every other served kind by its parent.
+/// satellite and owner fields, and a projection by its parent.
 fn spawn_rule(
     satellite: Option<&SatelliteHost>,
     owned: bool,
@@ -221,7 +222,8 @@ fn spawn_rule_in(
         return &F_SPAWN_MACHINE_CONTROL;
     }
     match parent {
-        None => terminal_spawn_rule(satellite.is_some(), owned),
+        None if kind.is_terminal() => terminal_spawn_rule(satellite.is_some(), owned),
+        None => &F_SPAWN_KIND_MISMATCH,
         Some(parent) if is_unowned_scoped_child(catalog, kind, owned) => {
             child_spawn_rule(satellite, parent)
         }

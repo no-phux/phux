@@ -156,6 +156,8 @@ pub(crate) const COMMAND_TAG_CLIPBOARD_REFUSE: u8 = 0x5d;
 pub(crate) const COMMAND_TAG_HOLD_CLOSE: u8 = 0x5e;
 /// Wire tag for [`Command::ReopenClosed`], gated on `features_ext2.UNDO_CLOSE`.
 pub(crate) const COMMAND_TAG_REOPEN_CLOSED: u8 = 0x5f;
+/// Wire tag for [`Command::ProcessStop`], gated on `features_ext2.PROCESS`.
+pub(crate) const COMMAND_TAG_PROCESS_STOP: u8 = 0x60;
 }
 
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.

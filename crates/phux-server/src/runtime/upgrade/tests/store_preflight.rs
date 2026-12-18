@@ -1,6 +1,46 @@
 use super::super::*;
 use crate::org_store::{OrgStore as _, SqliteOrgStore};
 
+#[tokio::test(flavor = "current_thread")]
+async fn handle_free_process_blocks_upgrade_until_exit() {
+    let state = SharedState::new();
+    let token = state.with_mut(|s| {
+        let session = s.seed_empty_session("jobs").unwrap();
+        let commit = s
+            .commit_system(phux_core::Op::ResourceCreate {
+                session: s.registry().session_key(session),
+                placement: None,
+                resource: phux_core::NewResource {
+                    kind: phux_core::ResourceKind::Process,
+                    name: None,
+                    launch: Some(phux_core::LaunchSpec::Process(phux_core::ProcessLaunch {
+                        argv: vec!["true".to_owned()],
+                        cwd: None,
+                        env: Vec::new(),
+                    })),
+                    on_exit: phux_core::ExitPolicy::Retain,
+                    parent: None,
+                    launch_mode: phux_core::LaunchMode::Immediate,
+                },
+            })
+            .unwrap();
+        let (_, id) = commit.handles.resources_added[0];
+        assert!(s.resources().handle(id).is_none());
+        s.activation_token(id).unwrap()
+    });
+    assert!(matches!(
+        prepare_upgrade_inner(&state).await,
+        Err(UpgradeError::ActiveProcess)
+    ));
+    state.with_mut(|s| s.activation_started(token, None));
+    assert!(matches!(
+        validate_upgrade_org(&state),
+        Err(UpgradeError::ActiveProcess)
+    ));
+    state.with_mut(|s| s.activation_ended(token, phux_core::ExitOutcome::exited(0), false));
+    validate_upgrade_org(&state).unwrap();
+}
+
 /// The live tree is valid but a different connection has removed its stored
 /// member. The candidate's blob-only probe used to miss this fatal resume.
 #[tokio::test(flavor = "current_thread")]

@@ -246,6 +246,9 @@ pub fn launch(spec: &phux_core::LaunchSpec) -> frame::LaunchSpec {
             .with_cwd(t.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .with_env(t.env.clone())
             .with_restore(t.restore.clone()),
+        phux_core::LaunchSpec::Process(p) => frame::LaunchSpec::new(p.argv.clone())
+            .with_cwd(p.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()))
+            .with_env(p.env.clone()),
         phux_core::LaunchSpec::Agent(a) => frame::LaunchSpec::new(vec![a.provider.clone()])
             .with_restore(a.native_id.as_ref().map(|id| id.as_bytes().to_vec())),
         _ => frame::LaunchSpec::default(),
@@ -274,6 +277,13 @@ pub(crate) fn core_launch(
                 pane_id: None,
                 parent: None,
                 program_resume: None,
+            }))
+        }
+        phux_core::ResourceKind::Process => {
+            Some(phux_core::LaunchSpec::Process(phux_core::ProcessLaunch {
+                argv: spec.command.clone(),
+                cwd: spec.cwd.as_ref().map(std::path::PathBuf::from),
+                env: spec.env.clone(),
             }))
         }
         phux_core::ResourceKind::AgentSession => {

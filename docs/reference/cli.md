@@ -121,6 +121,7 @@ Scripting:
   mcp           Run the bundled MCP stdio adapter
   skill         Print the agent skill this binary ships with
   completion    Print or install a shell completion script
+  process       Start, inspect or stop a local process
   terminal      Create and place panes from JSON; read creation receipts
   resource      Inspect a resource or wait for its process to exit
   runtime-info  Inspect this binary's protocol and capabilities
@@ -6810,6 +6811,95 @@ Examples:
     $ phux policy --json
 ```
 
+## `phux process`
+
+```text
+Start, inspect or stop a local process
+
+Commands use the local server socket and print JSON. Creation does not confirm
+startup, and accepting a stop does not confirm exit.
+
+Usage: phux process <SUBCOMMAND>
+
+Commands:
+  create     Start a program directly without a terminal
+  operation  Look up a creation receipt without starting another process
+  stop       Force-stop exactly one process execution (SIGKILL)
+  help       Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux process create --session KEY --operation ID --cwd / -- /bin/true
+
+    $ phux process operation --session KEY --operation ID
+
+    $ phux process stop --operation NEW_ID --execution-json 'EXECUTION_REF'
+```
+
+## `phux process create`
+
+```text
+Start a program directly without a terminal
+
+Usage: phux process create <FLAGS> <ARGV>…
+
+Arguments:
+  <ARGV>…  Absolute program path and literal arguments after `--`.
+
+Flags:
+      --session <KEY>   Destination session key.
+      --operation <ID>  Caller-supplied nonzero ID (32 hexadecimal digits) for
+                        this request.
+      --cwd <DIR>       Absolute working directory.
+  -h, --help            Print help
+
+Global flags:
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
+```
+
+## `phux process operation`
+
+```text
+Look up a creation receipt without starting another process
+
+Usage: phux process operation --session <KEY> --operation <ID>
+
+Flags:
+      --session <KEY>   Original destination session key.
+      --operation <ID>  Same 32 hexadecimal digits supplied to `process create`.
+  -h, --help            Print help
+
+Global flags:
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
+```
+
+## `phux process stop`
+
+```text
+Force-stop exactly one process execution (SIGKILL)
+
+Usage: phux process stop --operation <NEW_ID> --execution-json <EXECUTION_REF>
+
+Flags:
+      --operation <NEW_ID>        New nonzero ID (32 hexadecimal digits). Reuse
+                                  it for retries.
+      --execution-json <EXECUTION_REF>  The `execution_ref` JSON object from a
+                                  process receipt.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
+```
+
 ## `phux project`
 
 ```text
@@ -7484,6 +7574,7 @@ Usage: phux resource <SUBCOMMAND>
 
 Commands:
   execution  Read or wait for one exact durable execution; outputs JSON
+  list       List durable resources in a session, including headless processes
   methods    List the methods a resource answers on this server
   show       Show one resource: kind, lifecycle, exit, process, tags, agent
   wait       Wait until a resource's process exits
@@ -7521,6 +7612,22 @@ Flags:
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>         Colour: auto (default), always, never
+```
+
+## `phux resource list`
+
+```text
+List durable resources in a session, including headless processes
+
+Usage: phux resource list --session <KEY>
+
+Flags:
+      --session <KEY>  Full destination session key.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux resource methods`

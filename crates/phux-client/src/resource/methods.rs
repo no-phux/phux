@@ -24,7 +24,7 @@ pub enum Unavailable {
     /// The method, or its kind, needs a feature the server did not
     /// advertise in `HELLO_OK`.
     FeatureUnadvertised,
-    /// The method belongs to another kind's facet.
+    /// The resource kind does not support this method.
     WrongKind,
     /// The method is reachable only over the owner Unix socket.
     Transport,
@@ -51,8 +51,7 @@ impl Unavailable {
 pub struct MethodAvailability {
     /// The catalog entry.
     pub method: &'static MethodSpec,
-    /// The kind whose facet defines it; `None` for the substrate every kind
-    /// shares.
+    /// The kind whose facet defines it; `None` for the live resource substrate.
     pub facet: Option<ResourceKind>,
     /// Why it is unavailable, or `None` when it is available.
     pub unavailable: Option<Unavailable>,
@@ -136,7 +135,8 @@ fn judge(
     kind: ResourceKind,
     negotiated: Negotiated,
 ) -> Option<Unavailable> {
-    if facet.is_some_and(|spec| spec.kind != kind) {
+    // Processes have only a durable organization key, never a live resource ID.
+    if kind == ResourceKind::Process || facet.is_some_and(|spec| spec.kind != kind) {
         return Some(Unavailable::WrongKind);
     }
     if !method.shipped {
@@ -298,6 +298,29 @@ mod tests {
         let advertised =
             methods_against(ServerFeatureSet::with(&[ServerFeature::MoveResource])).await;
         assert_eq!(entry(&advertised, "MOVE_RESOURCE")["available"], true);
+    }
+
+    #[test]
+    fn a_process_has_no_live_resource_methods_even_with_all_features() {
+        let negotiated = Negotiated {
+            features: ServerFeatureSet::with(ServerFeature::ALL),
+            features_ext: ServerFeatureExtSet::with(ServerFeatureExt::ALL),
+            features_ext2: phux_protocol::caps::ServerFeatureExt2Set::all(),
+            owner_uds: true,
+        };
+        let listed = availability(ResourceKind::Process, negotiated);
+        assert_eq!(
+            listed.len(),
+            availability(ResourceKind::Terminal, negotiated).len()
+        );
+        for entry in listed {
+            assert_eq!(
+                entry.unavailable,
+                Some(Unavailable::WrongKind),
+                "{}",
+                entry.method.name
+            );
+        }
     }
 
     /// A host-addressed method, even one a kind's app serves, is not a

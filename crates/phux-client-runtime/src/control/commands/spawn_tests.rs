@@ -29,6 +29,27 @@ fn document_session(kind: ResourceKind, live: bool) -> ControlPlane {
 }
 
 #[test]
+fn a_process_is_catalogued_without_a_terminal_stream_or_input() {
+    let mut plane = document_session(ResourceKind::Process, true);
+    let id = ResourceId::local(17);
+    plane.handshake_ready = true;
+    assert_eq!(plane.resource_kind_of(&id), ResourceKind::Process);
+    assert_eq!(plane.attach_terminal(&id), 0);
+    assert_eq!(plane.attach_terminal_preserving_geometry(&id), 0);
+    assert!(!plane.preserve_terminal_geometry.contains(&id));
+    assert!(!plane.admit_external_attach(&id, None));
+    assert!(!plane.terminal_is_admitted(&id));
+    assert_eq!(plane.detach_terminal(&id), 0);
+    assert!(!plane.send_text(&id, "x"));
+    assert_eq!(plane.acquire_input(&id, false), 0);
+    let delivery = plane.apply_line(&id, "x");
+    assert!(plane.take_events().iter().any(|event| matches!(event,
+        Event::InputDelivery { delivery_id, outcome: crate::control::DeliveryOutcome::Refused, .. }
+            if *delivery_id == delivery)));
+    assert!(plane.take_outbound().is_empty());
+}
+
+#[test]
 fn foreign_document_only_session_routes_spawn_through_its_live_member() {
     let mut plane = document_session(ResourceKind::AgentSession, true);
     let request = plane.spawn_terminal_once(SpawnRequest::default());

@@ -29,7 +29,8 @@ impl OrgReplyExpectation {
             Command::SessionCreate { operation, .. } => Self::SessionCreate(*operation),
             Command::SessionEnsure { operation, .. } => Self::SessionEnsure(*operation),
             Command::ResourceCreate { operation, .. } => Self::ResourceCreate(*operation),
-            Command::ResourceTerminate { operation, .. } => Self::Terminate(*operation),
+            Command::ResourceTerminate { operation, .. }
+            | Command::ProcessStop { operation, .. } => Self::Terminate(*operation),
             _ => command
                 .organization_operation()
                 .copied()

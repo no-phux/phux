@@ -110,6 +110,10 @@ fn instead(verb: Verb, resolved: &Resolved) -> String {
         return "this phux does not know the resource's kind; update phux".to_owned();
     }
     match (verb, resolved.kind) {
+        (_, ResourceKind::Process) => {
+            "use phux_resource_show with the full ^KEY for process state and exit outcome"
+                .to_owned()
+        }
         (Verb::Snapshot, ResourceKind::AccessibilityTree) => "use phux_tree_snapshot".to_owned(),
         (Verb::Snapshot, ResourceKind::PixelSurface) => "use phux_surface_snapshot".to_owned(),
         (Verb::Wait, ResourceKind::AccessibilityTree) => "use phux_tree_wait".to_owned(),
@@ -210,7 +214,7 @@ mod kind_tests {
 
     /// A kind the inventory already named is refused before any command.
     #[test]
-    fn a_known_document_is_refused_before_the_terminal_command() {
+    fn a_known_nonterminal_is_refused_before_the_terminal_command() {
         let target = |kind| Target {
             id: ResourceId::local(5),
             kind: Some(kind),
@@ -219,6 +223,33 @@ mod kind_tests {
         let tree = target(ResourceKind::AccessibilityTree);
         let err = tree.require_terminal("phux_snapshot", Verb::Snapshot).unwrap_err();
         assert!(err.0.contains("phux_tree_snapshot"), "{err}");
+        let process = target(ResourceKind::Process);
+        for (tool, verb) in [
+            ("phux_snapshot", Verb::Snapshot),
+            ("phux_wait", Verb::Wait),
+            ("phux_send_keys", Verb::SendKeys),
+            ("phux_paste", Verb::Paste),
+            ("phux_ask", Verb::Ask),
+            ("phux_upload", Verb::Upload),
+        ] {
+            let err = process.require_terminal(tool, verb).unwrap_err();
+            assert!(err.0.contains("phux_resource_show"), "{err}");
+            assert!(err.0.contains("full ^KEY"), "{err}");
+            assert!(!err.0.contains("phux_resource_wait"), "{err}");
+        }
+        // Signal resolves its own target and translates the client's refusal.
+        let resolved = Resolved {
+            id: process.id,
+            kind: ResourceKind::Process,
+            parent: None,
+        };
+        let refusal = read::require_terminal(Verb::Signal, &resolved).unwrap_err();
+        let err = wrong_kind_error("phux_signal", &refusal);
+        assert!(
+            err.0.contains("phux_resource_show with the full ^KEY"),
+            "{err}"
+        );
+        assert!(!err.0.contains("phux_resource_wait"), "{err}");
         let session = target(ResourceKind::AgentSession);
         let err = session.require_terminal("phux_wait", Verb::Wait).unwrap_err();
         assert!(err.0.contains("phux_agent_log"), "{err}");

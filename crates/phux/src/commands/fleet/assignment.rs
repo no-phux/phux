@@ -9,7 +9,7 @@ use phux_protocol::ids::{AuthorityId, SessionKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{check_name, emit, keys, ledger, now, origin, reduce};
+use super::{check_name, emit, keys, ledger, now, origin, origin::Kind, reduce};
 
 const SCHEMA: &str = "phux.assignment/v1";
 const MAX_LIFETIME: u64 = 86_400;
@@ -44,6 +44,9 @@ struct Policy {
     cwd: String,
     argv: Vec<String>,
     max_age_seconds: u64,
+    // Keep existing terminal reservations recoverable with the original digest.
+    #[serde(default, skip_serializing_if = "Kind::is_terminal")]
+    kind: Kind,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -168,9 +171,12 @@ impl Policy {
         {
             return Err("policy requires absolute cwd and executable".into());
         }
-        phux_protocol::wire::frame::LaunchSpec::new(self.argv.clone())
-            .with_cwd(Some(self.cwd.clone()))
-            .validate_terminal()
+        let launch = phux_protocol::wire::frame::LaunchSpec::new(self.argv.clone())
+            .with_cwd(Some(self.cwd.clone()));
+        match self.kind {
+            Kind::Terminal => launch.validate_terminal(),
+            Kind::Process => launch.validate_process(),
+        }
     }
 
     fn authenticate(&self, envelope: &Envelope) -> Result<[u8; 32], String> {
@@ -228,12 +234,16 @@ pub(super) fn receive(
     let envelope: Envelope = bounded(io::stdin().lock(), 4096)?;
     let (policy, key, fresh) = authorize(path, dir, &envelope, mode)?;
     let request = envelope.assignment;
+    let target = origin::Target {
+        authority: &policy.target,
+        session: &policy.session,
+        operation: &key,
+        kind: policy.kind,
+    };
     let result = if fresh {
         origin::submit(
             socket,
-            &policy.target,
-            &policy.session,
-            &key,
+            target,
             &policy.argv,
             &policy.cwd,
             request
@@ -241,7 +251,7 @@ pub(super) fn receive(
                 .min(request.issued.saturating_add(policy.max_age_seconds)),
         )
     } else {
-        origin::lookup(socket, &policy.target, &policy.session, &key)
+        origin::lookup(socket, target)
     };
     let receipt =
         result.map_err(|err| format!("operation reserved; reconcile with fleet recover: {err}"))?;
@@ -287,6 +297,29 @@ mod tests {
     }
 
     #[test]
+    fn terminal_kind_preserves_legacy_policy_bytes() -> Result<(), String> {
+        let legacy = r#"{"issuer":"dispatch","public_key":"key","target":"target","profile":"build-v1","session":"session","cwd":"/","argv":["/bin/true"],"max_age_seconds":60}"#;
+        let policy: Policy = bounded(legacy.as_bytes(), 4096)?;
+        assert!(policy.kind.is_terminal());
+        let mut json = serde_json::json!(policy);
+        json["kind"] = "terminal".into();
+        let explicit: Policy = bounded(json.to_string().as_bytes(), 4096)?;
+        assert_eq!(
+            serde_json::to_string(&explicit).map_err(|e| e.to_string())?,
+            legacy
+        );
+        for invalid in [
+            "unknown".into(),
+            serde_json::Value::Null,
+            serde_json::json!({"terminal": null}),
+        ] {
+            json["kind"] = invalid;
+            assert!(bounded::<Policy>(json.to_string().as_bytes(), 4096).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn signature_and_reservation_bind_different_trust_boundaries() -> Result<(), String> {
         let signer = SigningKey::from_bytes(&[7; 32]);
         let assignment = request();
@@ -304,8 +337,18 @@ mod tests {
             cwd: "/".into(),
             argv: vec!["/bin/true".into()],
             max_age_seconds: 60,
+            kind: Kind::Terminal,
         };
         let digest = policy.authenticate(&envelope)?;
+        // A pre-kind reservation must still match the full digest and its key prefix.
+        assert_eq!(
+            hex::encode(digest),
+            "5613afc5b4cab29e5ac57f0432811a2cddd4d73445b3301e5cd920b37202bf48"
+        );
+        let mut json = serde_json::json!(policy);
+        json["kind"] = "process".into();
+        let process: Policy = bounded(json.to_string().as_bytes(), 4096)?;
+        assert_ne!(digest, process.authenticate(&envelope)?);
         policy.argv.push("another recipe".into());
         assert_ne!(digest, policy.authenticate(&envelope)?);
         policy.profile = "other".into();

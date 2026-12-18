@@ -310,6 +310,7 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
         | Command::ResourceTerminate { .. }
         | Command::ResourceRemove { .. }
         | Command::ResourceRelaunch { .. }
+        | Command::ProcessStop { .. }
         | Command::InboxResolve { .. }
         | Command::OrganizationUndo { .. }
         | Command::ArrangementGet { .. }

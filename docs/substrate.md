@@ -73,10 +73,22 @@ on a window layout, scheduler or conversation format.
 
 The [signed assignment path](./fleet-assignments.md) is a
 single-origin launch workflow. An issuer selects a versioned profile; the
-origin supplies the recipe and invokes its existing terminal API. A local
+origin supplies the recipe and selects a terminal or headless process. A local
 reservation records a consumed attempt before dispatch. It owns neither
 task state nor a transferable lease. The reporting tree cannot issue work
 unless an operator separately trusts a signing key for that action.
+
+## Runtime and harness responsibilities
+
+Phux identifies resources and individual executions, checks access, records
+creation and exit evidence, and provides communication and observation.
+The caller owns task meaning, planning, delegation, retry policy and the
+choice of where to run work. No task, conversation or fleet membership is
+required to create a process. A session groups resources; membership does
+not establish who initiated a launch or grant permission to control it.
+The actor that requested a launch and the resource that supervises a
+producer have different roles. A caller can create a resource without
+becoming its supervisor.
 
 ## Three principal kinds
 

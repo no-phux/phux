@@ -38,6 +38,11 @@ with mode 0600, replacing the three placeholders:
 }
 ```
 
+To run the same profile as a [headless process](./resource-kinds.md#headless-processes),
+set `"kind": "process"` in the local policy before admission. The default
+is `"terminal"` for compatibility. Changing the kind for an already
+reserved operation fails. A process has no terminal stream or placement.
+
 The operator controls the executable, its dependencies, working directory,
 server environment and credentials. Use a new profile name for a changed
 recipe: the issuer signs the name, not the underlying files. Never accept a
@@ -74,7 +79,7 @@ Reapplying identical valid work only looks up the existing launch record.
 `recover` requires the original reservation and permits expired assignments
 for lookup only. It cannot create a reservation or launch work.
 
-Success returns the assignment ID, derived terminal idempotency key and
+Success returns the assignment ID, derived idempotency key and
 launch record. Use `receipt.execution_ref` for the
 [exact execution result](./scripting.md#exact-execution-results).
 The record confirms that the server accepted the request. Expiry is checked

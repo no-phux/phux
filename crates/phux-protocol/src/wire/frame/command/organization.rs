@@ -120,7 +120,8 @@ macro_rules! organization_commands {
         locked: bool,
     },
     /// Create a resource record in a session, with its membership and launch
-    /// intent, in one transaction.
+    /// intent, in one transaction. A `Process` requires `features_ext2.PROCESS`,
+    /// an explicit launch, and no placement.
     ResourceCreate {
         /// Caller-generated operation id.
         operation: OperationId,
@@ -140,6 +141,17 @@ macro_rules! organization_commands {
         /// Optional placement committed with membership and launch intent.
         /// Requires `features_ext.CREATE_PLACEMENT`; never silently downgrade.
         placement: Option<Box<super::CreatePlacement>>,
+    },
+    /// Stop only the named Process activation. Owner only; requires `features_ext2.PROCESS`.
+    ProcessStop {
+        /// Caller-generated operation id.
+        operation: OperationId,
+        /// Durable Process record.
+        resource: ResourceKey,
+        /// Exact execution to stop.
+        activation: crate::ids::ActivationId,
+        /// Server instance that owns this activation.
+        instance: crate::ids::ServerInstance,
     },
     /// Move one resource between sessions; membership only, no restart.
     ResourceMove {

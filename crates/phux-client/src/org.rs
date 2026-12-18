@@ -16,7 +16,7 @@
 //! selector parsing and rendering.
 
 use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExt2};
-use phux_protocol::ids::OperationId;
+use phux_protocol::ids::{OperationId, ResourceKind};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, Committed, ErrorCode, Refusal,
 };
@@ -160,8 +160,8 @@ impl OrgError {
 ///
 /// # Errors
 ///
-/// [`OrgError::Unsupported`] with nothing sent for a placed create the
-/// server cannot honor; [`OrgError::OutcomeUnknown`]
+/// [`OrgError::Unsupported`] with nothing sent when a required capability
+/// is absent; [`OrgError::OutcomeUnknown`]
 /// after any transport/decode failure following a possible mutating send.
 /// Read-only requests retain their ordinary transport errors.
 pub async fn request(
@@ -169,14 +169,20 @@ pub async fn request(
     request_id: u32,
     command: Command,
 ) -> Result<(OrgOutcome, Degradation), OrgError> {
+    let required_ext2 = match &command {
+        Command::SessionEnsure { .. } => Some(ServerFeatureExt2::SessionEnsure),
+        Command::ProcessStop { .. }
+        | Command::ResourceCreate {
+            kind: ResourceKind::Process,
+            ..
+        } => Some(ServerFeatureExt2::Process),
+        _ => None,
+    };
     if (command.is_organization()
         && !conn
             .server_features_ext()
             .contains(ServerFeatureExt::Organization))
-        || (matches!(&command, Command::SessionEnsure { .. })
-            && !conn
-                .server_features_ext2()
-                .contains(ServerFeatureExt2::SessionEnsure))
+        || required_ext2.is_some_and(|feature| !conn.server_features_ext2().contains(feature))
     {
         return Err(OrgError::Unsupported);
     }

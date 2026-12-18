@@ -14,7 +14,7 @@ fn a_scoped_grant_opens_every_child_kind_beside_a_terminal_it_binds() {
     let grant = |set: &[&str]| -> Vec<String> { set.iter().map(|s| (*s).to_owned()).collect() };
     for spec in phux_protocol::kinds::KINDS
         .iter()
-        .filter(|spec| !spec.kind.is_terminal())
+        .filter(|spec| spec.spawn.scoped_child)
     {
         let frame = spawn(
             None,

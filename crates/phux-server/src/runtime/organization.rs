@@ -17,7 +17,8 @@ use crate::state::{ClientId, SharedState};
 
 mod answer;
 pub(crate) mod effects;
-pub(in crate::runtime) mod launch_admission;
+pub(crate) mod launch_admission;
+mod process;
 mod read;
 mod translate;
 
@@ -55,7 +56,7 @@ pub(super) fn handle(
             .with_mut(|s| organization_page(s, client_id, filter, page_size, cursor.as_deref())),
         Command::ArrangementGet { arrangement } => state.with(|s| arrangement_get(s, &arrangement)),
         Command::GetCreation { operation, session } => {
-            state.with_mut(|s| lookup_creation(s, operation, session))
+            state.with_mut(|s| lookup_creation(s, client_id, operation, session))
         }
         Command::SessionKill { operation, session } => {
             session_kill(state, client_id, &operation, &session, root_token)

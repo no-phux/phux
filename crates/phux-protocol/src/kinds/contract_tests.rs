@@ -15,15 +15,17 @@ fn every_catalog_row_is_self_consistent() {
         let spawn = &spec.spawn;
         assert!(core::ptr::eq(kind_spec(spec.kind).unwrap(), spec), "{name}");
         assert_eq!(spec.key, name.to_ascii_lowercase(), "{name}");
-        assert!(
-            !stream.codecs.is_empty() && !stream.delivery.is_empty(),
-            "{name}"
-        );
-        // Only a Terminal is a root, measures cells, and is the
-        // connection's negotiated profile.
+        let process = spec.kind == ResourceKind::Process;
+        assert_eq!(stream.codecs.is_empty(), process, "{name}");
+        assert_eq!(stream.delivery.is_empty(), process, "{name}");
+        // Only a Terminal measures cells and uses the negotiated profile.
         let terminal = spec.kind.is_terminal();
         assert_eq!(stream.needs_terminal_profile, terminal, "{name}");
-        assert_eq!(spawn.parent == ParentRule::Forbidden, terminal, "{name}");
+        assert_eq!(
+            spawn.parent == ParentRule::Forbidden,
+            terminal || process,
+            "{name}"
+        );
         assert_eq!(stream.geometry.in_bootstrap(), terminal, "{name}");
         assert_eq!(needs_terminal_profile(spec.kind), terminal, "{name}");
         // A cursor resumes a log.
@@ -35,17 +37,7 @@ fn every_catalog_row_is_self_consistent() {
             spec.kind.is_document(),
             stream.delivers(Delivery::WholeDocument)
         );
-        for codec in stream.codecs {
-            // A kind-fixed codec is gated like its kind; a Terminal's is
-            // selected by the connection's profile instead.
-            let gate = codec.gate.map(FeatureGate::wire_name);
-            let want = if terminal {
-                None
-            } else {
-                spec.gate.map(FeatureGate::wire_name)
-            };
-            assert_eq!(gate, want, "{name} {}", codec.name);
-        }
+        check_codec_gates(spec);
         // A projection names its producer; only a projection opts into the
         // parent rows.
         let projection = spawn.parent == ParentRule::Required;
@@ -88,11 +80,55 @@ fn kind_names_are_pinned() {
             "agent_session",
             "accessibility_tree",
             "pixel_surface",
-            "document"
+            "document",
+            "process"
         ]
     );
     assert_eq!(ResourceKind::Unknown { tag: 9 }.as_str(), "unknown");
     assert_eq!(ResourceKind::Unknown { tag: 9 }.to_string(), "unknown(9)");
+}
+
+fn check_codec_gates(spec: &KindSpec) {
+    // The connection profile selects a terminal codec. Other codecs
+    // share their kind's gate.
+    let want = if spec.kind.is_terminal() {
+        None
+    } else {
+        spec.gate.map(FeatureGate::wire_name)
+    };
+    for codec in spec.stream.codecs {
+        assert_eq!(
+            codec.gate.map(FeatureGate::wire_name),
+            want,
+            "{} {}",
+            spec.name,
+            codec.name
+        );
+    }
+}
+
+#[test]
+fn process_is_an_organization_only_root() {
+    use crate::caps::{
+        ServerFeatureExt2, ServerFeatureExt2Set, ServerFeatureExtSet, ServerFeatureSet,
+    };
+
+    let spec = kind_spec(ResourceKind::Process).unwrap();
+    let gate = spec.gate.unwrap();
+    assert_eq!(gate, FeatureGate::ext2(ServerFeatureExt2::Process));
+    let supported = |bits| {
+        gate.advertised(
+            ServerFeatureSet::all(),
+            ServerFeatureExtSet::all(),
+            ServerFeatureExt2Set::from_wire(bits),
+        )
+    };
+    assert!(!supported(0x03ff));
+    assert!(supported(0x0400));
+    assert_eq!(spec.stream.geometry, Geometry::None);
+    assert!(spec.stream.resume.is_none());
+    assert!(spec.methods.is_empty());
+    assert!(spec.spawn.forbidden.contains(&spawn_field::KIND));
 }
 
 #[test]

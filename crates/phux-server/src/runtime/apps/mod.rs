@@ -14,6 +14,7 @@ mod stream_host;
 pub(crate) use stream_host::{StreamHost, StreamLease, StreamReservation};
 pub(crate) mod document;
 pub(crate) mod mirror_demand;
+mod process;
 pub(crate) mod producer_stream;
 pub(crate) mod terminal;
 pub(crate) use context::{FrameAdmission, StreamBootstrap};
@@ -62,10 +63,11 @@ pub(crate) const fn app_for(kind: ResourceKind) -> &'static dyn ResourceApp {
         ResourceKind::AccessibilityTree => &document::TREE_APP,
         ResourceKind::PixelSurface => &document::SURFACE_APP,
         ResourceKind::Document => &document::DOCUMENT_APP,
+        ResourceKind::Process => &process::ProcessApp,
     }
 }
 
-/// Every catalog kind has a stream app.
+/// Every catalog kind maps to a core kind for dispatch.
 const _: () = {
     let kinds = &phux_protocol::kinds::KINDS;
     let mut row = 0;
@@ -77,7 +79,7 @@ const _: () = {
 
 /// Whether this kind owns an engine for organization launch effects.
 pub(crate) const fn supports_organization_launch(kind: ResourceKind) -> bool {
-    matches!(kind, ResourceKind::Terminal)
+    matches!(kind, ResourceKind::Terminal | ResourceKind::Process)
 }
 
 /// Terminal streams on a multi-stream connection wait for `STREAM_BIND`.
@@ -90,7 +92,7 @@ pub(crate) const fn defers_stream_bootstrap(kind: ResourceKind) -> bool {
 /// `STREAM_BIND`. Either later request opens the first generation.
 pub(crate) const fn publishes_session_stream(kind: ResourceKind, deferred: bool) -> bool {
     match kind {
-        ResourceKind::AgentSession => false,
+        ResourceKind::AgentSession | ResourceKind::Process => false,
         kind => !(deferred && defers_stream_bootstrap(kind)),
     }
 }

@@ -25,6 +25,10 @@ pub(super) async fn dispatch(
     claim: Option<&OperationClaim>,
 ) -> CommandResult {
     match kind {
+        ResourceKind::Process => CommandResult::error(
+            ErrorCode::InvalidCommand,
+            "process resources have no interactive stream",
+        ),
         ResourceKind::Terminal => super::terminal::serve(ctx, command, claim).await,
         ResourceKind::AgentSession => match command {
             Command::NativeAgent { request } => {

@@ -149,6 +149,7 @@ impl Command {
             | Self::SessionDelete { operation, .. }
             | Self::SessionKill { operation, .. }
             | Self::ResourceCreate { operation, .. }
+            | Self::ProcessStop { operation, .. }
             | Self::ResourceMove { operation, .. }
             | Self::ResourceMoveMany { operation, .. }
             | Self::ResourceRename { operation, .. }
@@ -182,6 +183,7 @@ impl Command {
                 | Self::SessionDelete { .. }
                 | Self::SessionKill { .. }
                 | Self::ResourceCreate { .. }
+                | Self::ProcessStop { .. }
                 | Self::ResourceMove { .. }
                 | Self::ResourceMoveMany { .. }
                 | Self::ResourceRename { .. }

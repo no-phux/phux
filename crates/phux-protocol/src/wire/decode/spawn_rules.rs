@@ -117,6 +117,7 @@ pub(super) fn validate_spawn_for_kind_in(
         return Err(DecodeError::AgentFacetLimitExceeded);
     }
     let present = |id: u32| match id {
+        field::spawn_terminal::KIND => !resource.kind.is_terminal(),
         field::spawn_terminal::COMMAND => command.is_some(),
         field::spawn_terminal::CWD => cwd.is_some(),
         field::spawn_terminal::ENV => env.is_some(),

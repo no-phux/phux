@@ -5,6 +5,7 @@ use phux_core::{LaunchSpec, Refusal};
 use phux_protocol::ids::{OperationId, ResourceKey, Revision};
 use phux_protocol::wire::frame::{RebootAction, RebootEntry, RebootPlan};
 
+pub(crate) use raw::owner as local_owner;
 #[cfg(test)]
 use raw::{INHERITED_ENV_COUNT_FIELD, INHERITED_ENV_SHA256_FIELD, launch_from_execution};
 pub(in crate::runtime) use raw::{approve, prepare};

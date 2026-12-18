@@ -7,7 +7,7 @@ use crate::{
 use phux_protocol::{
     api,
     caps::ServerFeatureExt,
-    wire::frame::{ActivationInfo, Command, Committed, ExecState, Outcome},
+    wire::frame::{Command, Committed},
 };
 use std::path::Path;
 
@@ -146,7 +146,9 @@ fn project(session: &str, key: &str, receipt: &Committed) -> Result<TerminalCrea
         .resource
         .ok_or_else(|| missing("resource"))?
         .to_string();
-    let execution = receipt.activation.map(observation);
+    let execution = receipt
+        .activation
+        .map(crate::resource::execution::observation);
     let execution_ref = execution
         .as_ref()
         .map(|observation| api::ExecutionRef::from_observation(&authority, &resource, observation));
@@ -171,32 +173,6 @@ fn project(session: &str, key: &str, receipt: &Committed) -> Result<TerminalCrea
             .and_then(|target| target.resource.local_id()),
         replayed: receipt.replayed,
     })
-}
-
-pub(crate) fn observation(activation: ActivationInfo) -> ExecutionObservation {
-    let state = match activation.state {
-        ExecState::Starting => ExecutionState::Starting,
-        ExecState::Running => ExecutionState::Running,
-        ExecState::Stopping => ExecutionState::Stopping,
-        ExecState::Completed => ExecutionState::Completed,
-        ExecState::Failed => ExecutionState::Failed,
-        ExecState::Lost => ExecutionState::Lost,
-        ExecState::Abandoned => ExecutionState::Abandoned,
-        ExecState::Unknown(_) => ExecutionState::Unknown,
-    };
-    let outcome = activation.outcome.map(|outcome| match outcome {
-        Outcome::Exited(code) => ExecutionOutcome::Exited { code },
-        Outcome::Signaled(signal) => ExecutionOutcome::Signaled { signal },
-        _ => ExecutionOutcome::Unobserved,
-    });
-    ExecutionObservation {
-        activation: activation.id.get(),
-        instance: phux_protocol::ids::hex16(activation.instance.as_bytes()),
-        state,
-        outcome,
-        diagnostic: activation.diagnostic,
-        persistence_pending: activation.persistence_pending,
-    }
 }
 
 /// Read a retained creation receipt without repeating any effect.

@@ -270,7 +270,11 @@ async fn prefix(
         .iter()
         .filter(|resource| {
             resource.session == Some(snapshot.focused_session)
-                && resource.kind != phux_protocol::ResourceKind::AgentSession
+                && !matches!(
+                    resource.kind,
+                    phux_protocol::ResourceKind::AgentSession
+                        | phux_protocol::ResourceKind::Process
+                )
         })
         .count();
     let mut profiles = Vec::new();

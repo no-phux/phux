@@ -44,6 +44,10 @@ define_server_feature_word! {
         /// what a pane printed after its current agent registered. A client
         /// MUST see the bit first.
         ScreenSinceAgent = SCREEN_SINCE_AGENT = 0x0000_0200,
+        /// `RESOURCE_CREATE` accepts a headless Process with a launch and no
+        /// placement. `PROCESS_STOP` stops an exact activation for the owner.
+        /// Clients must see both this bit and `features_ext.ORGANIZATION`.
+        Process = PROCESS = 0x0000_0400,
     }
 }
 

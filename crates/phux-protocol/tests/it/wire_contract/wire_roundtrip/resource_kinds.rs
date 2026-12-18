@@ -58,6 +58,19 @@ fn spawn_terminal_explicit_terminal_kind_is_accepted_and_reencodes_absent() {
 }
 
 #[test]
+fn process_cannot_be_created_with_spawn_resource() {
+    let bytes = spawn_terminal_frame(&[(11, &[5])]);
+    assert_eq!(
+        FrameKind::decode(&bytes).unwrap_err(),
+        DecodeError::InvalidSpawnForKind {
+            kind: 5,
+            field: 11,
+            required: false,
+        }
+    );
+}
+
+#[test]
 fn spawn_terminal_kind_rules_are_enforced_per_kind() {
     let parent = local_id_bytes(42);
     // Terminal-kind spawn may not carry the child / facet fields.

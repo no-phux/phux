@@ -143,6 +143,10 @@ pub(super) fn open_satellite_pane(
         focus_in_window(ctx, effects, index, target);
         return;
     }
+    if ctx.leaves.is_process(&target) {
+        effects.bell = true;
+        return;
+    }
     if attach_in_flight(ctx.pending_windows, &target) {
         ctx.hold_typing(true);
         return;

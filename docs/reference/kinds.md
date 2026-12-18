@@ -10,7 +10,7 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 
 Everything below is compiled into the binary from `phux_protocol::kinds`. The same rows drive `phux --capabilities --json` and the workload-auth classifier, so the verbs listed for a method are the verbs dispatch requires. A method is invoked through its typed frame or command. The catalog describes methods and is never an invocation handle, and reading it grants nothing.
 
-Verbs are a closed set. A method whose rows need only `INVENTORY` or `OBSERVE` is read-only; any other verb can change server state; a method no row admits by verb (the `COMMAND` envelope, a denied method) counts as mutating. A gate is the `HELLO_OK` feature bit a client must see before relying on the method, named as `phux status --json` names it; a gate in the trailing `features_ext` word is marked `(features_ext)`, and any other lives in `features`. In `phux --capabilities --json` every gate is `feature_gate: { "word": "features" | "features_ext", "feature": name, "mask": value }`, where `mask` is the bit's value in that word of `HELLO_OK.server_caps`, not a bit index. The older `gate: { "feature", "mask" }` field covers only the `features` word and is `null` for a `features_ext` gate.
+Verbs are a closed set. A method whose rows need only `INVENTORY` or `OBSERVE` is read-only; any other verb can change server state; a method no row admits by verb (the `COMMAND` envelope, a denied method) counts as mutating. A gate is the `HELLO_OK` feature bit a client must see before relying on the method, named as `phux status --json` names it; a gate in the trailing words is marked `(features_ext)` or `(features_ext2)`. Unmarked gates live in `features`. In `phux --capabilities --json` every gate is `feature_gate: { "word": "features" | "features_ext" | "features_ext2", "feature": name, "mask": value }`, where `mask` is the bit's value in that word of `HELLO_OK.server_caps`, not a bit index. The older `gate: { "feature", "mask" }` field covers only the `features` word and is `null` for gates in either trailing word.
 
 Transport ALPNs are not methods. `phux-quic/1` is the terminal channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay connector, `phux-satellite/1` a satellite's link, `phux-coord/1` mail and claims, and `phux-share/1` the terminal-free share channel. A share key and a full-join satellite (`link = "full"`) dial `phux-share/1` only. The full join is read-write on configured shares and nothing else; a missing marker is not a join. `Command::Share` on `phux-quic/1` is owner and local clients only. There is no separate SHARE feature bit in this slice. See `docs/remote.md#linking-machines`.
 
@@ -75,6 +75,7 @@ Addressed to the server or the connection rather than to one resource.
 | `RESOURCE_TERMINATE` | command `0x27` | TERMINATE | yes | `organization` (features_ext) | shipped |
 | `RESOURCE_REMOVE` | command `0x28` | TERMINATE | yes | `organization` (features_ext) | shipped |
 | `RESOURCE_RELAUNCH` | command `0x29` | CREATE | yes | `archived_launch_admission` (features_ext2) | shipped |
+| `PROCESS_STOP` | command `0x60` | deny | yes | `process` (features_ext2) | shipped |
 | `INBOX_RESOLVE` | command `0x2b` | ORGANIZE | yes | `organization` (features_ext) | shipped |
 | `ORGANIZATION_UNDO` | command `0x2c` | ORGANIZE | yes | `organization` (features_ext) | shipped |
 | `ARRANGEMENT_GET` | command `0x2d` | INVENTORY | no | `organization` (features_ext) | shipped |
@@ -109,7 +110,7 @@ Addressed to the server or the connection rather than to one resource.
 
 ## Substrate methods
 
-Answered by every resource kind.
+Shared across resource kinds. Only resources with an output stream support attachment.
 
 | Method | Carrier | Requires | Mutating | Gate | Status |
 |---|---|---|---|---|---|
@@ -297,6 +298,25 @@ None.
 
 None.
 
+## Kind `PROCESS`
+
+Wire tag `5`; gate: `process` (features_ext2).
+
+### Methods
+
+The kind's facet.
+
+| Method | Carrier | Requires | Mutating | Gate | Status |
+|---|---|---|---|---|---|
+
+### Events
+
+None.
+
+### Resource metadata keys
+
+None.
+
 ## Client frame classification
 
 Every client-originated frame lands on exactly one row.
@@ -422,6 +442,7 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `RESOURCE_TERMINATE` | TERMINATE | `NamedTerminal` |
 | `RESOURCE_REMOVE` | TERMINATE | `KeyedResource` |
 | `RESOURCE_RELAUNCH` | CREATE | `KeyedResource` |
+| `PROCESS_STOP` (owner only) | deny | `None` |
 | `ORGANIZATION_UNDO` | ORGANIZE | `UndoneOperation` |
 | `ARRANGEMENT_GET` | INVENTORY | `ArrangementOwner` |
 | `ARRANGEMENT_REPLACE`, `ARRANGEMENT_LOCK` | ORGANIZE | `ArrangementOwner` |

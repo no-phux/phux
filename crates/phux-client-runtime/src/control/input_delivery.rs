@@ -197,6 +197,11 @@ impl ControlPlane {
         events: Vec<InputEvent>,
     ) -> phux_client_core::input_replay::InputSubmission {
         use phux_client_core::input_replay::InputSubmission;
+        if self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Process {
+            return InputSubmission::Refused {
+                delivery_id: self.refuse_acknowledged_input("a process has no terminal input"),
+            };
+        }
         let delivery_id = self.next_delivery_id();
         if matches!(terminal_id, ResourceId::Satellite { .. }) {
             self.push_event(Event::InputDelivery {

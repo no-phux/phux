@@ -126,7 +126,8 @@ impl EventStamp {
 /// [`AgentSession`](ResourceKind::AgentSession) requires `parent` and
 /// `provider` and forbids the PTY-shape fields; a
 /// [`Terminal`](ResourceKind::Terminal) forbids `parent`, `provider`, and
-/// `native_id`; an [`Unknown`](ResourceKind::Unknown) kind is passed through
+/// `native_id`. [`Process`](ResourceKind::Process) is always refused here;
+/// use `RESOURCE_CREATE`. An [`Unknown`](ResourceKind::Unknown) kind is passed through
 /// so the server can answer [`SpawnError::UnsupportedKind`]. A client MUST
 /// see [`ServerFeature::ResourceKinds`](crate::caps::ServerFeature::ResourceKinds)
 /// before asking for another kind.

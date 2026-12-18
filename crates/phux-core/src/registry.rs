@@ -374,10 +374,12 @@ fn facets(r: &Resource, cwd_default: PathBuf) -> (Option<TerminalFacet>, Option<
                 None,
             )
         }
-        // A document kind has no facet of its own: its state lives in its
-        // engine, and a surface's geometry is its newest image's.
+        // Headless commands and documents have no terminal or agent facet.
         (
-            ResourceKind::AccessibilityTree | ResourceKind::PixelSurface | ResourceKind::Document,
+            ResourceKind::AccessibilityTree
+            | ResourceKind::PixelSurface
+            | ResourceKind::Document
+            | ResourceKind::Process,
             _,
         ) => (None, None),
         (ResourceKind::AgentSession, launch) => {
