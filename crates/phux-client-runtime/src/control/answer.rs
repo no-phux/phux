@@ -101,6 +101,19 @@ impl ControlPlane {
             self.withdraw_ask(terminal_id, question_id);
             return self.refuse_acknowledged_input(phux_client_core::ask::QUESTION_CLOSED);
         }
+        self.journal_answer(terminal_id, question_id, text)
+    }
+
+    /// The journal serializes by pane and carries no question ID. A queued
+    /// answer could reach a replacement when earlier input settles.
+    fn journal_answer(&mut self, terminal_id: &ResourceId, question_id: &str, text: &str) -> u64 {
+        if self
+            .input_delivery_ids
+            .values()
+            .any(|(_, pane)| pane == terminal_id)
+        {
+            return self.refuse_acknowledged_input("wait for earlier pane input before answering");
+        }
         let delivery = self.apply_line(terminal_id, text);
         if self
             .input_delivery_ids
