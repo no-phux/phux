@@ -8,7 +8,9 @@ use super::jobs::{Job, JobDone, JobKind, Toast};
 
 /// Whether this process has already looked. Once per restart is enough: the
 /// hint is for the first attach after one, not every session switch.
-static LOOKED: AtomicBool = AtomicBool::new(false);
+static HINT: RestoreHint = RestoreHint(AtomicBool::new(false));
+#[derive(Default)]
+struct RestoreHint(AtomicBool);
 /// `[restore] on-start`: the server brings panes back itself, so say nothing.
 static SERVER_RESTORES: AtomicBool = AtomicBool::new(false);
 
@@ -19,7 +21,7 @@ pub(in crate::attach) fn set_server_restores(on: bool) {
 
 /// A reconnect follows a server restart: the next attach looks again.
 pub(in crate::attach) fn look_again() {
-    LOOKED.store(false, Ordering::Relaxed);
+    HINT.look_again();
 }
 
 /// The job that counts what `phux restore` would relaunch and toasts the
@@ -28,20 +30,30 @@ pub(in crate::attach) fn look_again() {
 // ponytail: reads the records over a second connection so the attach stream
 // is left alone; share the attach connection's read if that ever costs.
 pub(in crate::attach) fn job(dial: Option<&Dial>) -> Option<Job> {
-    let Some(Dial::Uds(socket)) = dial else {
-        return None;
-    };
-    if SERVER_RESTORES.load(Ordering::Relaxed) || LOOKED.swap(true, Ordering::Relaxed) {
-        return None;
+    HINT.job(dial, SERVER_RESTORES.load(Ordering::Relaxed))
+}
+
+impl RestoreHint {
+    fn look_again(&self) {
+        self.0.store(false, Ordering::Relaxed);
     }
-    let socket = socket.clone();
-    Some(Job::new(JobKind::PluginAction, async move {
-        let waiting = phux_client::org::fetch_from_socket(&socket)
-            .await
-            .ok()
-            .map_or(0, |inventory| inventory.restorable(None).len());
-        offer(waiting).map_or_else(JobDone::quiet, JobDone::toast)
-    }))
+
+    fn job(&self, dial: Option<&Dial>, server_restores: bool) -> Option<Job> {
+        let Some(Dial::Uds(socket)) = dial else {
+            return None;
+        };
+        if server_restores || self.0.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        let socket = socket.clone();
+        Some(Job::new(JobKind::PluginAction, async move {
+            let waiting = phux_client::org::fetch_from_socket(&socket)
+                .await
+                .ok()
+                .map_or(0, |inventory| inventory.restorable(None).len());
+            offer(waiting).map_or_else(JobDone::quiet, JobDone::toast)
+        }))
+    }
 }
 
 /// The toast for `waiting` panes that can come back; none for zero.
@@ -81,9 +93,14 @@ mod tests {
     #[test]
     fn a_reconnect_looks_again() {
         let dial = Dial::uds(std::path::Path::new("/nonexistent"));
-        let _ = job(Some(&dial));
-        assert!(job(Some(&dial)).is_none(), "once per process");
-        look_again();
-        assert!(job(Some(&dial)).is_some(), "again after a restart");
+        let hint = RestoreHint::default();
+        assert!(hint.job(Some(&dial), true).is_none());
+        assert!(hint.job(Some(&dial), false).is_some());
+        assert!(hint.job(Some(&dial), false).is_none(), "once per process");
+        hint.look_again();
+        assert!(
+            hint.job(Some(&dial), false).is_some(),
+            "again after a restart"
+        );
     }
 }
