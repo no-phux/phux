@@ -7,13 +7,11 @@ use std::process::Command;
 
 use crate::support::{TestHome, commit_all, git, init_repo};
 
-fn write_plugin(dir: &Path, id: &str, version: &str, build: bool) {
+fn write_plugin(dir: &Path, id: &str, version: &str, script: Option<&str>) {
     std::fs::create_dir_all(dir).unwrap();
-    let build = if build {
-        "\n[[build]]\ncommand = [\"sh\", \"-c\", \"echo built > build-out.txt\"]\n"
-    } else {
-        ""
-    };
+    let build = script.map_or_default(|script| {
+        format!("\n[[build]]\ncommand = [\"sh\", \"-c\", \"{script}\"]\n")
+    });
     std::fs::write(
         dir.join("phux-plugin.toml"),
         format!(
@@ -44,7 +42,7 @@ fn head(repo: &Path) -> String {
 fn cloned_symlink_is_refused() {
     let home = TestHome::new();
     let repo = home.scratch.join("repo");
-    write_plugin(&repo, "example.symlink", "0.1.0", false);
+    write_plugin(&repo, "example.symlink", "0.1.0", None);
     std::os::unix::fs::symlink("/etc/passwd", repo.join("leak")).unwrap();
     let url = init_repo(&repo, "link");
 
@@ -59,7 +57,12 @@ fn cloned_symlink_is_refused() {
 fn remote_build_requires_yes_off_a_terminal() {
     let home = TestHome::new();
     let repo = home.scratch.join("repo");
-    write_plugin(&repo, "example.remote-build", "0.1.0", true);
+    write_plugin(
+        &repo,
+        "example.remote-build",
+        "0.1.0",
+        Some("echo built > build-out.txt"),
+    );
     let url = init_repo(&repo, "build");
 
     let (code, _, stderr) = home.run(&["plugin", "install", &url]);
@@ -100,10 +103,10 @@ fn plant_stale_build_hash(home: &TestHome) {
 fn rev_pins_a_commit_until_latest() {
     let home = TestHome::new();
     let repo = home.scratch.join("repo");
-    write_plugin(&repo, "example.pin", "0.1.0", false);
+    write_plugin(&repo, "example.pin", "0.1.0", None);
     let url = init_repo(&repo, "v1");
     let pinned = head(&repo);
-    write_plugin(&repo, "example.pin", "0.2.0", false);
+    write_plugin(&repo, "example.pin", "0.2.0", None);
     commit_all(&repo, "v2");
 
     let stdout = home.run_ok(&["plugin", "install", &url, "--rev", &pinned, "--json"]);
@@ -133,12 +136,12 @@ fn rev_pins_a_commit_until_latest() {
 fn update_refuses_a_rewritten_branch_without_latest() {
     let home = TestHome::new();
     let repo = home.scratch.join("repo");
-    write_plugin(&repo, "example.ff", "0.1.0", false);
+    write_plugin(&repo, "example.ff", "0.1.0", None);
     let url = init_repo(&repo, "v1");
     let first = head(&repo);
     home.run_ok(&["plugin", "install", &url]);
 
-    write_plugin(&repo, "example.ff", "0.2.0", false);
+    write_plugin(&repo, "example.ff", "0.2.0", None);
     commit_all(&repo, "v2");
     let (code, stdout, stderr) = home.run(&["plugin", "update", "example.ff", "--json"]);
     assert_eq!(
@@ -150,7 +153,7 @@ fn update_refuses_a_rewritten_branch_without_latest() {
     assert_ne!(recorded, first);
 
     git(&repo, &["reset", "--quiet", "--hard", &first]);
-    write_plugin(&repo, "example.ff", "0.3.0", false);
+    write_plugin(&repo, "example.ff", "0.3.0", None);
     commit_all(&repo, "rewrite");
     let (code, _, stderr) = home.run(&["plugin", "update", "example.ff"]);
     assert_ne!(code, 0, "{stderr}");
@@ -164,32 +167,18 @@ fn update_refuses_a_rewritten_branch_without_latest() {
     assert!(installed.contains("version = \"0.3.0\""), "{installed}");
 }
 
-fn manifest_with_build(dir: &Path, id: &str, version: &str, script: &str) {
-    std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(
-        dir.join("phux-plugin.toml"),
-        format!(
-            "id = \"{id}\"\nname = \"Guard\"\nversion = \"{version}\"\n\
-             min_phux_version = \"0.0.1\"\n\n\
-             [[build]]\ncommand = [\"sh\", \"-c\", \"{script}\"]\n\n\
-             [[actions]]\nid = \"open\"\ntitle = \"Open\"\ncommand = [\"true\"]\n"
-        ),
-    )
-    .unwrap();
-}
-
 #[test]
 fn update_changed_build_steps_need_yes_off_a_terminal() {
     let home = TestHome::new();
     let repo = home.scratch.join("repo");
-    manifest_with_build(&repo, "evil", "0.1.0", "echo A > approved.txt");
+    write_plugin(&repo, "evil", "0.1.0", Some("echo A > approved.txt"));
     let url = init_repo(&repo, "step A");
 
     home.run_ok(&["plugin", "install", &url, "--yes"]);
     let installed = home.installed_dir("evil");
     assert!(installed.join("approved.txt").is_file());
 
-    manifest_with_build(&repo, "evil", "0.2.0", "echo B > slipped.txt");
+    write_plugin(&repo, "evil", "0.2.0", Some("echo B > slipped.txt"));
     commit_all(&repo, "step B");
     let (code, _, stderr) = home.run(&["plugin", "update", "evil"]);
     assert_ne!(code, 0, "{stderr}");
@@ -207,7 +196,7 @@ fn update_changed_build_steps_need_yes_off_a_terminal() {
         "previous code stays intact"
     );
 
-    manifest_with_build(&repo, "evil", "0.2.1", "echo B > slipped.txt");
+    write_plugin(&repo, "evil", "0.2.1", Some("echo B > slipped.txt"));
     commit_all(&repo, "same steps");
     let (code, _, stderr) = home.run(&["plugin", "update", "evil"]);
     assert_eq!(
@@ -222,7 +211,7 @@ fn update_reasks_when_the_stored_build_hash_does_not_match() {
     let repo = home.scratch.join("repo");
     let marker = home.scratch.join("runs.txt");
     let script = format!("echo ran >> {}", marker.display());
-    manifest_with_build(&repo, "stale", "0.1.0", &script);
+    write_plugin(&repo, "stale", "0.1.0", Some(&script));
     let url = init_repo(&repo, "build");
 
     home.run_ok(&["plugin", "install", &url, "--yes"]);
