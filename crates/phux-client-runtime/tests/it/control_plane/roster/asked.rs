@@ -33,16 +33,45 @@ fn question_reply(id: &str) -> Result<CommandResult, Box<dyn std::error::Error>>
     )))
 }
 
+fn reading_question() -> Result<(ControlPlane, u32), &'static str> {
+    let hello = hello_ok_ext(&[ServerFeatureExt::CurrentQuestions]);
+    let mut plane = opened(ControlOptions::default(), hello);
+    let asked = asked_id(&answer_queued_state(&mut plane, snapshot()));
+    answer_metadata(&mut plane, asked, Some(b"1"));
+    let first = question_read(&mut plane).ok_or("first question read")?;
+    Ok((plane, first))
+}
+
+fn question_ids(plane: &mut ControlPlane) -> Vec<String> {
+    plane
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::AgentAsked { question_id, .. } => Some(question_id),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_journal_gap_replaces_the_question_read_even_if_the_old_reply_arrives_last()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut plane, old) = reading_question()?;
+    journal_gap(&mut plane);
+    let asked = asked_id(&answer_queued_state(&mut plane, snapshot()));
+    answer_metadata(&mut plane, asked, Some(b"1"));
+    let fresh = question_read(&mut plane).ok_or("post-gap question read")?;
+    assert_ne!(old, fresh);
+    plane.reply(fresh, question_reply("new")?);
+    plane.reply(old, question_reply("old")?);
+    assert_eq!(question_ids(&mut plane), ["new"]);
+    Ok(())
+}
+
 #[test]
 fn late_question_replies_cannot_replace_live_asks_or_revive_cleared_ones()
 -> Result<(), Box<dyn std::error::Error>> {
-    let hello = hello_ok_ext(&[ServerFeatureExt::CurrentQuestions]);
-    let mut plane = opened(ControlOptions::default(), hello);
-    let state = state_id(&outbound(&mut plane));
-    answer_state(&mut plane, state, snapshot());
-    let asked = asked_id(&outbound(&mut plane));
-    answer_metadata(&mut plane, asked, Some(b"1"));
-    let first = question_read(&mut plane).ok_or("first question read")?;
+    let (mut plane, first) = reading_question()?;
     asked_event(&mut plane, "live");
     plane.reply(first, question_reply("stale")?);
 
@@ -65,15 +94,7 @@ fn late_question_replies_cannot_replace_live_asks_or_revive_cleared_ones()
     );
     plane.reply(last, question_reply("closed")?);
 
-    let ids: Vec<_> = plane
-        .take_events()
-        .into_iter()
-        .filter_map(|event| match event {
-            Event::AgentAsked { question_id, .. } => Some(question_id),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(ids, ["live", "current"]);
+    assert_eq!(question_ids(&mut plane), ["live", "current"]);
     Ok(())
 }
 
