@@ -5,10 +5,10 @@
 use rune::{Cx, El, Tx, col, el, row, text};
 use rune_kit::ButtonVariant;
 
-use super::pairing::{PAIR_COMMAND, Problem, Stage};
-use super::shell::Shell;
-use super::store::Computer;
 use crate::desk::Desk;
+use crate::handset::pairing::{PAIR_COMMAND, Problem, Stage};
+use crate::handset::shell::Shell;
+use crate::handset::store::Computer;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{Size, button, icons, pressable};
 
@@ -23,7 +23,7 @@ const fn margin() -> f32 {
 
 pub(crate) fn view(desk: &Desk, shell: &Shell, cx: &mut Cx<Desk>) -> El {
     crate::ui::tokens::phone::observe(cx);
-    let t = crate::ui::phone_page_tokens(desk);
+    let t = super::page_tokens(desk);
     let t = &*t;
     cx.foreground(t.roles.text.text.paint());
     let [top, right, bottom, left] = cx.safe_area();
@@ -150,8 +150,8 @@ fn screen(shell: &Shell, t: &Tokens) -> Vec<El> {
 fn welcome(shell: &Shell, t: &Tokens) -> Vec<El> {
     let (title, detail) = if shell.computers.is_empty() {
         (
-            "Your terminals, wherever you are",
-            "Keep your terminals running on your computer. Open them here.",
+            "Your panes, wherever you are",
+            "Keep your panes running on your computer. Open them here.",
         )
     } else {
         (
@@ -183,7 +183,7 @@ fn welcome(shell: &Shell, t: &Tokens) -> Vec<El> {
         hero("handset-welcome", title, detail, t),
         steps,
         primary("handset-paste", "Paste pairing link", t)
-            .on_press(|_: &mut Desk, tx: &mut Tx| super::shell::paste(tx)),
+            .on_press(|_: &mut Desk, tx: &mut Tx| crate::handset::shell::paste(tx)),
     ];
     if shell.adding {
         parts.push(
@@ -206,7 +206,7 @@ fn computers(shell: &Shell, t: &Tokens) -> Vec<El> {
             if shell.current.is_some() {
                 "Tap a computer to switch to it. Pairing another adds it here."
             } else {
-                "Tap a computer to open its terminals."
+                "Tap a computer to open its panes."
             },
             t,
         ),

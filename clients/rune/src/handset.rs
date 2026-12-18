@@ -32,14 +32,12 @@ use crate::mobile;
 
 mod back;
 mod identity;
-mod pairing;
-mod shell;
-mod store;
-mod view;
+pub(crate) mod pairing;
+pub(crate) mod shell;
+pub(crate) mod store;
 
 pub(crate) use shell::Shell;
 pub(crate) use shell::showing;
-pub(crate) use view::view;
 
 /// Start the phone app. Returns when the platform host ends it.
 pub fn run() {
