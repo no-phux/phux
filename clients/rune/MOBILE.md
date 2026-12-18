@@ -1,9 +1,12 @@
 # Phux Rune on a phone
 
 The phone app shares this client's Desk, terminal runtime and Rune view.
-There are two hosts: the desktop-hosted `--phone` form and a native UIKit
-app using upstream Rune's `embed::LayerHost` and Metal layer. No Rune fork
-is required. See [Native iOS](./ios/README.md) for building and qualification.
+There are three hosts: the desktop-hosted `--phone` form, a native UIKit
+app using upstream Rune's `embed::LayerHost` and Metal layer, and an Android
+app under Rune's own Android host (`RuneActivity`), where Rune draws every
+control and pairing lives in Rust (`src/handset`). No Rune fork is required.
+See [Native iOS](./ios/README.md) and [Android](./android/README.md) for
+building and qualification.
 `--phone` runs the phone form: a 393×852 window over the same runtime as the
 desktop, with every piece of the phone UI working against a live server.
 Whatever Rune can't do on a phone yet is drawn by the app instead; those
@@ -31,6 +34,7 @@ desktop one, so every CI build and release proves it draws a session.
 
 | Piece | Where |
 | --- | --- |
+| Android app: Rune's own host loads `libphux_rune_android.so` (`cargo xtask android build`). Pairing links, enrollment, saved computers and the device key are Rust; the key is a P-256 PKCS#8 under Rune's Keystore-wrapped credentials. Rune draws the controls and menus, pads the safe area, raises the system keyboard for the terminal with the key bar riding it, and serves paste, attach and links in-process; Back closes what is open and otherwise leaves | `android/`, `xtask/src/android.rs`, `src/handset/`, `src/mobile/rune_host.rs`, `src/ui/phone/riding.rs` |
 | Native iOS app: signed simulator bundle with real terminal rendering; a linked device bundle is built in CI, not device-qualified | `xtask/src/ios/build`, `xtask/src/ios/qualify`, `ios/Sources/`, `ios/bridge/` |
 | System text input through UIKit `UITextInput`; the desktop-hosted phone keeps its drawn keyboard | `ios/Sources/RuneInput.swift`, `src/desk/native_input/` |
 | Composer on iPhone, available in Pane actions or from the pencil while typing. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |

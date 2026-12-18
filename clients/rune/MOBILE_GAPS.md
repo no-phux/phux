@@ -7,7 +7,10 @@ What the [phone build](./MOBILE.md) still stands in for, and what replaces it.
 | Stand-in | Waits for, upstream | Then |
 | --- | --- | --- |
 | Liquid Glass reaches floating symbol buttons, New tab, Done, the dock, and long-press menus via UIKit overlays; Rune-drawn surfaces stay opaque/frosted and UIKit overlays can trail a moving Rune surface by up to a frame | Rune's native UIKit material support (`SystemMaterial::Glass` is macOS-only today) | Glass under Rune-owned surfaces without a UIKit view per control |
-| Ad-hoc device updates do not qualify physical-device input/GPU/haptics/keyboard behavior or TestFlight distribution; Android remains a desktop preview | Physical-device qualification and App Store distribution; an Android activity/lifecycle host | Qualify the installed signed build (keyboard/CJK/dictation, rotation, safe areas, haptics) before a TestFlight lane; Android is a separate host project |
+| Ad-hoc device updates do not qualify physical-device input/GPU/haptics/keyboard behavior or TestFlight distribution | Physical-device qualification and App Store distribution | Qualify the installed signed build (keyboard/CJK/dictation, rotation, safe areas, haptics) before a TestFlight lane |
+| Android's local network access (`ACCESS_LOCAL_NETWORK`, enforced for target 37) is declared but granted from the app's settings: a computer at a private LAN address is unreachable until it is | A runtime permission request in Rune's Android host | Ask for it before the first dial to a private address |
+| Android's device key is software P-256 under Keystore-wrapped credentials, not Keystore-resident | A Keystore signing key in Rune's credentials | Sign the client certificate in the Keystore |
+| Android has no Paste menu on a hold's lift (the key bar's Paste stands in) and no swipe-to-dismiss for pages; status bar icons stay light on a light ground | An Android edit-menu and system-bar appearance seam in Rune's host | The iOS behaviors on Android |
 | First-finger presses and drags; extra fingers are ignored (trackpad/wheel scroll and UIKit pinch zoom work natively) | Multi-touch gesture arbitration | Two fingers for panes |
 | No image copy to the clipboard (text copy, paste, attachments and links go through the native host) | App/platform adapters over upstream's runtime | Service it through UIKit |
 
