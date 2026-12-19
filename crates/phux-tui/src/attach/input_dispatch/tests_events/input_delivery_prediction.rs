@@ -81,7 +81,7 @@ async fn assert_answer_blocked(env: &mut Env<'_>, reason: &str) {
 #[tokio::test]
 async fn answer_rows_respect_pending_and_unknown_input_on_their_pane() -> Result<(), &'static str> {
     let journal = journal();
-    let mut env = question_with_pending_input(&journal, 1).await?;
+    let mut env = Box::pin(question_with_pending_input(&journal, 1)).await?;
     assert_answer_blocked(&mut env, "wait for earlier pane input").await;
     let reports = journal
         .borrow_mut()
@@ -100,7 +100,7 @@ async fn answer_rows_respect_pending_and_unknown_input_on_their_pane() -> Result
 async fn pending_input_allows_dismissal_and_answers_elsewhere() -> Result<(), &'static str> {
     for (busy, dismiss) in [(1, true), (2, false)] {
         let journal = journal();
-        let mut env = question_with_pending_input(&journal, busy).await?;
+        let mut env = Box::pin(question_with_pending_input(&journal, busy)).await?;
         let sent = commit_question_row(&mut env, dismiss).await;
         if dismiss {
             assert_eq!(sent.frames.len(), 1);
