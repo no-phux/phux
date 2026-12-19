@@ -63,12 +63,10 @@ pub(in crate::commands::worktree) fn run_open(
             Err(err) => return report_committed(json, &name, &receipt, &err),
         };
         let dial = server.dial();
-        let predict = attach::predictive_config_for(&dial);
         let result = rt.block_on(attach::attach_with_reconnect(
             &dial,
             Some(Box::new(conn)),
             selected,
-            predict,
             None,
             None,
         ));

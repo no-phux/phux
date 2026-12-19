@@ -1,4 +1,4 @@
-use super::{HashMap, PaneSlot, PredictionState, ResourceId};
+use super::{HashMap, PaneSlot, ResourceId};
 /// Per-pane cwds plus a memoized cwd -> branch cache (`.git/HEAD` reads,
 /// never a subprocess). Client-local.
 #[derive(Debug, Default)]
@@ -32,28 +32,6 @@ impl VcsIndex {
     /// The branch for an explicit (live) `cwd`, same memoized read.
     pub(in crate::attach) fn branch_for_cwd(&mut self, cwd: &str) -> Option<String> {
         self.cache.branch_for(std::path::Path::new(cwd))
-    }
-}
-
-/// Re-anchor predictive echo to a newly focused published terminal.
-pub(in crate::attach) fn reanchor_predict_to_pane(
-    predict: &mut PredictionState,
-    panes: &HashMap<ResourceId, PaneSlot>,
-    fid: &ResourceId,
-) {
-    let Some(slot) = panes.get(fid) else {
-        predict.suspend();
-        return;
-    };
-    let (cols, rows) = slot.geometry;
-    if cols > 0 && rows > 0 {
-        predict.set_viewport(cols, rows);
-    } else {
-        predict.clear();
-    }
-    match slot.renderer.last_cursor_local() {
-        Some((row, col)) => predict.set_cursor(row, col),
-        None => predict.suspend(),
     }
 }
 

@@ -19,7 +19,6 @@ use super::pane_state::PaneSlot;
 use super::server_frame::{FrameEnv, handle_server_frame};
 use super::session_mirror::SessionMirror;
 use crate::layout::{ArrangementDoc, Group, LayoutState};
-use crate::predict::{PredictionState, PredictiveConfig};
 
 mod glass;
 use glass::{dump, term_grid};
@@ -65,10 +64,7 @@ impl Rig {
                 &mut kernel_effects,
             )
             .expect("attach started");
-        let mut mirror = SessionMirror::new(
-            kernel,
-            PredictionState::new(PredictiveConfig::disabled(), viewport.0, viewport.1),
-        );
+        let mut mirror = SessionMirror::new(kernel);
         mirror.kernel_effects = kernel_effects;
         mirror.workspace = workspace;
         mirror.focused_resource = focused;

@@ -283,7 +283,6 @@ impl CtxFixture {
     pub(super) async fn apply(&mut self, effects: ActionEffects) -> Vec<FrameKind> {
         let (a, b) = tokio::net::UnixStream::pair().expect("uds pair");
         let mut conn = Connection::from_stream(a);
-        let mut predict = PredictionState::new(PredictiveConfig::disabled(), 80, 24);
         {
             let mut ctx = self.ctx();
             apply_action_effects(
@@ -292,7 +291,6 @@ impl CtxFixture {
                 &mut conn,
                 &mut ctx,
                 &mut None,
-                &mut predict,
                 &HashMap::new(),
             )
             .await

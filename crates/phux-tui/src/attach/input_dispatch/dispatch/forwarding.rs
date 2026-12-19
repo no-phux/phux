@@ -1,9 +1,8 @@
-//! Pane input forwarding, paste protection, and predictive echo.
+//! Pane input forwarding and paste protection.
 
 use super::{
     AttachError, EventEnv, InputEvent, Mode, PasteEvent, ResourceId, clear_attention_on_input,
-    mint_input_operation_id, predict_now_ms, published_replica, published_terminal, render_overlay,
-    send_replay_frames, snap_scrolled_viewport, terminal_in_alt_screen,
+    mint_input_operation_id, published_terminal, send_replay_frames, snap_scrolled_viewport,
 };
 use phux_client_core::input_replay::{
     ReplayDisposition, ReplayReport, UserPasteDelivery, operation_id_hex, user_paste_delivery,
@@ -11,7 +10,7 @@ use phux_client_core::input_replay::{
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// A key press headed for the pane snaps a scrolled viewport back to the
-    /// live screen (tmux), before the predict peek reads the grid.
+    /// live screen (tmux).
     pub(super) fn snap_focused_viewport(&mut self) -> bool {
         let target = self.input_target();
         snap_scrolled_viewport(self.ctx.engine_kernel, self.panes, target.as_ref())
@@ -28,43 +27,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     .and_then(|w| w.focus.as_ref())
             })
             .cloned()
-    }
-
-    /// Feed a key to predictive echo, peeking the focused grid so arrows can
-    /// size the grapheme they cross.
-    pub(super) fn feed_predict(&mut self, ev: &InputEvent) -> bool {
-        use crate::predict::PredictionOutcome;
-        let InputEvent::Key(key_event) = ev else {
-            return false;
-        };
-        if !self.predict.is_enabled()
-            || self.ctx.typing_held()
-            || crate::attach::floating::floating_pane(self.panes).is_some()
-        {
-            return false;
-        }
-        let Some(fid) = self
-            .ctx
-            .workspace
-            .active_group()
-            .and_then(|w| w.focus.as_ref())
-        else {
-            return false;
-        };
-        let Some(walk) = published_replica(self.ctx.engine_kernel, fid) else {
-            return false;
-        };
-        let Some(slot) = self.panes.get_mut(fid) else {
-            return false;
-        };
-        self.predict
-            .set_alt_screen(terminal_in_alt_screen(walk.terminal));
-        let outcome = self
-            .predict
-            .predict_key_with_grid_at(key_event, predict_now_ms(), |r, c| {
-                slot.renderer.read_grapheme_at(walk, r, c).ok().flatten()
-            });
-        matches!(outcome, PredictionOutcome::Predicted)
     }
 
     /// Ghostty's paste protection: a paste the focused pane would take as
@@ -228,28 +190,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     vec![message.to_owned()],
                     self.ctx.theme,
                 )));
-        }
-    }
-
-    /// Paint queued predictions at the focused pane's origin when the
-    /// ADR-0090 display policy allows.
-    pub(super) fn paint_predictions(&mut self) {
-        if !self.predict.should_display(predict_now_ms()) {
-            return;
-        }
-        let focused = self
-            .ctx
-            .workspace
-            .active_group()
-            .and_then(|w| w.focus.as_ref());
-        let origin = focused
-            .and_then(|fid| self.panes.get(fid))
-            .map_or((0, 0), |s| s.renderer.last_origin());
-        let _ = render_overlay(self.predict, origin, self.out);
-        // The guesses now sit over the focused pane's cells; its
-        // front buffer must not keep claiming what was there before them.
-        if let Some(slot) = focused.and_then(|fid| self.panes.get_mut(fid)) {
-            crate::attach::pane_state::invalidate_predicted_rows(slot, self.predict);
         }
     }
 }

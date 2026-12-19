@@ -279,7 +279,7 @@ pub(super) fn new_session_item() -> SelectItem {
 }
 
 /// Apply a window-switch `mutate`; only when the active window changed,
-/// repaint, drop predictions, and move focus. Per-client: nothing is saved.
+/// repaint and move focus. Per-client: nothing is saved.
 pub(super) fn switch_window(
     ctx: &mut DispatchCtx<'_>,
     effects: &mut ActionEffects,
@@ -293,6 +293,5 @@ pub(super) fn switch_window(
     }
     ctx.focus_history.leave_window(left);
     effects.layout_mutated = true;
-    effects.clear_predict = true;
     effects.set_focus = ctx.workspace.active_group().and_then(|w| w.focus.clone());
 }

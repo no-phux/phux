@@ -17,7 +17,6 @@ impl SessionLoop {
     pub(in crate::attach::driver) fn new(
         negotiated: NegotiatedBootstrap,
         mut settings: TuiSettings,
-        predict_cfg: PredictiveConfig,
         onboarding_claim: Option<AttachClaim>,
         initial_pick: EntryPick,
         carried_sidebar: Option<CarriedSidebar>,
@@ -61,14 +60,11 @@ impl SessionLoop {
                 == phux_protocol::caps::OutputMode::StateSync,
             pending_attach_ready: None,
             pending_stream_binds: HashMap::new(),
-            mirror: SessionMirror::new(
-                SessionKernel::with_history_config(
-                    GhosttyAdapter::new(negotiated.limits),
-                    negotiated.profile,
-                    history_config,
-                ),
-                PredictionState::new(predict_cfg, 80, 24),
-            ),
+            mirror: SessionMirror::new(SessionKernel::with_history_config(
+                GhosttyAdapter::new(negotiated.limits),
+                negotiated.profile,
+                history_config,
+            )),
             focus_history: crate::attach::focus::FocusHistory::default(),
             focus_reports: crate::attach::focus::FocusReports::default(),
             unseen: crate::attach::unseen::UnseenMarks::default(),

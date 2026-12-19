@@ -8,8 +8,8 @@ use crate::render::overlay::{SelectionGrab, SelectionMode};
 use super::super::{
     AttachError, EventEnv, InputEvent, ModSet, MouseEvent, PhysicalKey, Point, PointCoordinate,
     PointSpace, ResourceId, ScreenSelectionPoint, StageOutcome, focused_pane_rect, make_named_key,
-    published_terminal, reanchor_predict_to_pane, replica_scroll_moved, scale_to_surface_pixels,
-    terminal_in_alt_screen, terminal_wants_mouse_tracking, wheel_scroll_delta,
+    published_terminal, replica_scroll_moved, scale_to_surface_pixels, terminal_in_alt_screen,
+    terminal_wants_mouse_tracking, wheel_scroll_delta,
 };
 use super::{is_left_press, is_right_press, open_context_menu, quantize_cell};
 
@@ -22,8 +22,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         self.ctx
             .focus_history
             .transition(self.focused_resource, Some(target.clone()));
-        // Re-anchor predict so the next keystroke echoes in the new pane.
-        reanchor_predict_to_pane(self.predict, self.panes, target);
     }
 
     /// Route a press inside a pane: click to focus, then the gestures the

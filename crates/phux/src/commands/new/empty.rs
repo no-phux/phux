@@ -47,8 +47,7 @@ pub(super) fn run_new_empty_attached(
         Err(code) => return code,
     };
     let dial = target.dial();
-    let predict_cfg = super::super::attach::predictive_config_for(&dial);
-    match rt.block_on(run_attach_once(&dial, session_target, predict_cfg)) {
+    match rt.block_on(run_attach_once(&dial, session_target)) {
         Ok(attach_end) => {
             report_attach_end(attach_end);
             ExitCode::SUCCESS

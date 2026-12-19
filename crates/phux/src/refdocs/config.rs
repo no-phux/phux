@@ -290,8 +290,8 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
     ),
     (
         "labs.predictive-echo",
-        "unset — the dial decides: on when the attach leaves the machine, \
-         off otherwise. `true` / `false` force it on every transport",
+        "unset — Rune only: on for another machine's terminals on the \
+         desktop, off on the phone. `true` / `false` force it",
     ),
     (
         "labs.opencode-timeline",

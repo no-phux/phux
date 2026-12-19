@@ -11,7 +11,6 @@ use crate::attach::outcome::AttachError;
 use crate::attach::paint::SidebarReservation;
 use crate::attach::pane_state::{AttachKernel, PaneSlot};
 use crate::layout::ArrangementDoc;
-use crate::predict::PredictionState;
 use crate::render::chrome::status_bar::StatusBarPainter;
 
 use super::engine_route::{KernelRoute, is_terminal, route_engine_frame};
@@ -103,7 +102,6 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     /// `(cols, rows)` of the outer terminal — used by the painter to pick the
     /// bottom row.
     viewport_dims: (u16, u16),
-    predict: &'a mut PredictionState,
     pending_splits: &'a mut HashMap<u32, PendingSplit>,
     pending_windows: &'a mut HashMap<u32, PendingWindow>,
     // Floating overlay spawns awaiting their reply, with titles.
@@ -186,7 +184,6 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         lifetime,
         session_key,
         members,
-        predict,
         pending_splits,
         pending_windows,
         pending_floating,
@@ -240,7 +237,6 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         status_bar,
         sidebar,
         viewport_dims,
-        predict,
         pending_splits,
         pending_windows,
         pending_floating,

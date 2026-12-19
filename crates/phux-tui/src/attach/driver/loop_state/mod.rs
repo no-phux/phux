@@ -32,9 +32,7 @@ pub(super) use crate::attach::paint::{
     SidebarReservation, StatusBarPaint, content_rect, paint_chrome_in_place, paint_full_frame,
     paint_pane_rows_in_place, paint_panes_in_place, sidebar_reservation,
 };
-pub(super) use crate::attach::pane_state::{
-    AttentionNavigation, VcsIndex, reanchor_predict_to_pane,
-};
+pub(super) use crate::attach::pane_state::{AttentionNavigation, VcsIndex};
 pub(super) use crate::attach::path_picker;
 pub(super) use crate::attach::repaint::{PaintPacer, RepaintAccumulator, RepaintLevel};
 pub(super) use crate::attach::server_frame::{
@@ -43,7 +41,6 @@ pub(super) use crate::attach::server_frame::{
 };
 pub(super) use crate::attach::session_mirror::SessionMirror;
 pub(super) use crate::attach::tty_input::TtyInput;
-pub(super) use crate::predict::{PredictionState, PredictiveConfig};
 pub(super) use crate::render::chrome::sidebar::SidebarPainter;
 pub(super) use crate::render::chrome::status_bar::{Notice, StatusBarPainter, widgets::ExecFeed};
 pub(super) use crate::render::overlay::{OverlayState, ToastOverlay};

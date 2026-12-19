@@ -1,8 +1,8 @@
 //! phux reference TUI over the headless [`phux_client`] library: one local
 //! `libghostty_vt::Terminal` per pane, chrome painted by `ratatui`
 //! from [`render`] over disjoint regions. `ratatui` lives only in
-//! this crate; the pane substrate is re-exported as [`layout`],
-//! [`multi_pane`], and [`predict`].
+//! this crate; the pane substrate is re-exported as [`layout`] and
+//! [`multi_pane`].
 
 // Tokio's `AsyncFd` registration requires a caller-side lifetime proof. Keep
 // unsafe denied except for the two audited registrations in `attach::tty_input`.
@@ -30,4 +30,4 @@ mod test_util;
 
 // Pane-interior substrate, re-exported so the `ratatui`-free boundary stays
 // compiler-enforced.
-pub use phux_client_core::{layout, multi_pane, predict};
+pub use phux_client_core::{layout, multi_pane};

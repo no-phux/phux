@@ -217,29 +217,4 @@ async fn deferred_edits_survive_a_failed_arrangement_read_and_are_saved_on_recov
     }
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn deferred_focus_edits_clear_predictions_and_suspend_without_a_known_cursor() {
-    use crate::attach::input_dispatch::DeferredArrangementEdit;
-
-    for edit in [
-        DeferredArrangementEdit::ReopenViews,
-        DeferredArrangementEdit::CloseView {
-            target: ResourceId::local(1),
-        },
-    ] {
-        let (mut state, _client, _server, _out) =
-            bootstrapped_loop_with(ServerFeatureSet::new()).await;
-        state.mirror.members.insert(ResourceId::local(2));
-        state.layout_read_complete = true;
-        state.mirror.predict = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
-        state.mirror.predict.set_cursor(4, 9);
-        state.mirror.predict.predict_key(&crate::test_util::press_text(PhysicalKey::A, Some("a")));
-        assert_eq!(state.mirror.predict.pending_len(), 1);
-        state.deferred_arrangement_edits.push(edit);
-        assert!(state.flush_deferred_arrangement_edits());
-        assert_eq!(state.mirror.predict.pending_len(), 0);
-        assert!(state.mirror.predict.is_suspended());
-    }
-}
-
 // ---- phux-c2td.20: orphaned satellite spawns ------------------------------

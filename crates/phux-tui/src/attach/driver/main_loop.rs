@@ -10,7 +10,6 @@ use phux_protocol::wire::frame::FrameKind;
 use crate::attach::connection::{Connection, NegotiatedBootstrap};
 use crate::attach::exec_widgets::spawn_exec_feed_runners;
 use crate::attach::outcome::AttachError;
-use crate::predict::PredictiveConfig;
 use crate::render::chrome::status_bar::Notice;
 
 use super::entry::{EntryPick, LoopExit};
@@ -61,7 +60,6 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     control_dial: &crate::attach::Dial,
     initial_attached: FrameKind,
     settings: crate::settings::TuiSettings,
-    predict_cfg: PredictiveConfig,
     out: &mut W,
     // The stdout writer's backpressure flag (`None` for the test sink).
     needs_resync: Option<&std::sync::atomic::AtomicBool>,
@@ -91,7 +89,6 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
     let mut session = SessionLoop::new(
         negotiated,
         settings,
-        predict_cfg,
         onboarding_claim,
         initial_pick,
         carried.as_ref().map(|carry| carry.sidebar),

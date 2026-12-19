@@ -18,7 +18,6 @@ use phux_protocol::wire::frame::ResourceLifecycle;
 
 use super::outcome::AttachError;
 use super::render::{ReplicaWalk, TerminalRenderer};
-use crate::predict::PredictionState;
 
 /// Fallback per-cell pixel size for client mirrors: nonzero, or Kitty
 /// placements without `c/r` skip their first render.
@@ -116,9 +115,9 @@ impl AttentionNavigation {
     reason = "independent per-pane flags; a bitset would obscure every read site"
 )]
 pub(super) struct PaneSlot {
-    /// Per-pane render scaffolding (warm iterators, predictive-echo anchor).
+    /// Per-pane render scaffolding (warm iterators).
     pub renderer: TerminalRenderer<'static>,
-    /// Server-authored canonical grid dimensions for prediction and layout metadata.
+    /// Server-authored canonical grid dimensions for layout metadata.
     pub geometry: (u16, u16),
     /// ADR-0033 lifecycle (`Frozen` renders the badge).
     pub lifecycle: ResourceLifecycle,
@@ -373,16 +372,6 @@ pub(super) fn release_hidden_kitty(
 ) {
     for (_, slot) in panes.iter_mut().filter(|(id, _)| !visible(id)) {
         let _ = slot.renderer.release_kitty(out);
-    }
-}
-
-/// Forget the rows the predictive overlay painted over: its guesses are
-/// healed only by a whole-row repaint, and a diff against the pre-guess
-/// front row would strand the underline.
-pub(super) fn invalidate_predicted_rows(slot: &mut PaneSlot, predict: &PredictionState) {
-    for prediction in predict.pending() {
-        slot.renderer
-            .invalidate_front_rows(prediction.row..prediction.row.saturating_add(1));
     }
 }
 

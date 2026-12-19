@@ -327,7 +327,6 @@ impl super::SessionLoop {
                 sidebar,
                 viewport_dims: self.viewport_dims,
                 session_name: &self.mirror.session_name,
-                predict: &mut self.mirror.predict,
             },
             &live,
         );

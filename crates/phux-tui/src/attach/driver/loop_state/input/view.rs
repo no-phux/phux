@@ -168,14 +168,6 @@ impl super::super::SessionLoop {
         // mirror still matches the screen. Clearing here would leave it blank.
         let grid_unchanged = self.viewport_dims == previous_dims;
         self.cell_px_dims = host_cell_px(&viewport);
-        // Predictions are pane-local: bound them to the focused pane's grid.
-        let (predict_cols, predict_rows) = self
-            .mirror
-            .focused_resource
-            .as_ref()
-            .and_then(|fid| self.mirror.panes.get(fid))
-            .map_or((viewport.cols, viewport.rows), |slot| slot.geometry);
-        self.mirror.predict.set_viewport(predict_cols, predict_rows);
         // No window-size vote; the pane targets carry the tiles.
         self.resize_cell_px = resize_cell_px(&viewport);
         self.size_workspace_panes(conn, sidebar).await?;

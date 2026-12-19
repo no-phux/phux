@@ -15,7 +15,6 @@ use crate::attach::agent_forward::AgentLink;
 use crate::attach::connection::{Connection, Dial, NegotiatedBootstrap};
 use crate::attach::outcome::{AttachEnd, AttachError};
 use crate::attach::record::{SessionRecorder, TeeSink};
-use crate::predict::PredictiveConfig;
 use crate::render::chrome::status_bar::Notice;
 use crate::settings::TuiSettings;
 
@@ -41,7 +40,6 @@ enum AttachStart<'a> {
 async fn run_from_start(
     start: AttachStart<'_>,
     target: AttachTarget,
-    predict: PredictiveConfig,
     rec: Option<Rc<RefCell<SessionRecorder>>>,
     initial_notice: Option<Notice>,
     input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
@@ -56,7 +54,6 @@ async fn run_from_start(
     // cooked screen prints `^[]10;rgb:...` beside the reconnect banner.
     let probe_default_colors = initial_notice.is_none();
     let opts = AttachOptions {
-        predict,
         resync: Some(resync.as_ref()),
         writer: Some(writer),
         probe_default_colors,
@@ -81,7 +78,6 @@ async fn run_from_start(
 pub async fn run_dial(
     dial: &Dial,
     target: AttachTarget,
-    predict: PredictiveConfig,
     rec: Option<Rc<RefCell<SessionRecorder>>>,
     initial_notice: Option<Notice>,
     input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
@@ -89,7 +85,6 @@ pub async fn run_dial(
     run_from_start(
         AttachStart::Dial(dial),
         target,
-        predict,
         rec,
         initial_notice,
         input_replay,
@@ -104,7 +99,6 @@ pub async fn run_connection(
     connection: Connection,
     dial: &Dial,
     target: AttachTarget,
-    predict: PredictiveConfig,
     rec: Option<Rc<RefCell<SessionRecorder>>>,
     initial_notice: Option<Notice>,
     input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
@@ -112,7 +106,6 @@ pub async fn run_connection(
     run_from_start(
         AttachStart::Connection(Box::new(connection), dial),
         target,
-        predict,
         rec,
         initial_notice,
         input_replay,
@@ -130,7 +123,6 @@ pub async fn run_with_stdout<W: crate::attach::RenderSink>(
     // Synchronous-sink test seam: no off-loop writer, no resync flag, and no
     // replay journal — the UDS lane never carries one.
     let opts = AttachOptions {
-        predict: PredictiveConfig::disabled(),
         resync: None,
         writer: None,
         probe_default_colors: false,
@@ -219,7 +211,6 @@ fn stop_writer(writer: &mut Option<crate::attach::stdout_writer::WriterHandle>) 
 
 /// The per-invocation knobs of [`attach_session`].
 struct AttachOptions<'a> {
-    predict: PredictiveConfig,
     resync: Option<&'a AtomicBool>,
     /// `None` for a synchronous sink.
     writer: Option<crate::attach::stdout_writer::WriterHandle>,
@@ -297,7 +288,6 @@ async fn attach_session<W: crate::attach::RenderSink>(
             dial,
             attached,
             settings,
-            opts.predict,
             out,
             opts.resync,
             negotiated,

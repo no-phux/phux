@@ -47,7 +47,6 @@ impl LoopRig {
             SessionLoop::new(
                 negotiated,
                 crate::settings::TuiSettings::load_tolerant(),
-                PredictiveConfig::disabled(),
                 None,
                 EntryPick::default(),
                 None,

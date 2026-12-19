@@ -6,8 +6,6 @@ use std::rc::Rc;
 
 use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachEnd, AttachError, Dial, InputReplayJournal};
-use phux_client::predict::PredictiveConfig;
-use phux_config::loader as config_loader;
 use phux_protocol::wire::frame::AttachTarget;
 use phux_tui::attach::{self, record::SessionRecorder, status_bar::Notice};
 
@@ -105,15 +103,13 @@ fn finalize_recording(rec: Option<&RecordSpec>) {
 pub(crate) async fn run_attach_once(
     dial: &Dial,
     target: AttachTarget,
-    predict_cfg: PredictiveConfig,
 ) -> Result<AttachEnd, AttachError> {
-    attach::run_dial(dial, target, predict_cfg, None, None, None).await
+    attach::run_dial(dial, target, None, None, None).await
 }
 
 struct AttachAttempt<'a> {
     dial: &'a Dial,
     target: &'a AttachTarget,
-    predict_cfg: PredictiveConfig,
     default_name: Option<&'a str>,
     recorder: Option<&'a RecorderHandle>,
     input_replay: Option<&'a ReplayHandle>,
@@ -157,7 +153,6 @@ impl AttachAttempt<'_> {
                     *connection,
                     self.dial,
                     target,
-                    self.predict_cfg,
                     recorder,
                     notice,
                     replay,
@@ -166,12 +161,7 @@ impl AttachAttempt<'_> {
             }
             None => {
                 Box::pin(attach::run_dial(
-                    self.dial,
-                    target,
-                    self.predict_cfg,
-                    recorder,
-                    notice,
-                    replay,
+                    self.dial, target, recorder, notice, replay,
                 ))
                 .await
             }
@@ -199,46 +189,8 @@ fn close_recorder(recorder: Option<RecorderHandle>) {
     }
 }
 
-/// An unreadable snapshot disables prediction, unlike a missing config file.
+/// One config snapshot per attach; an unreadable file is not a missing one.
 pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigError>;
-
-/// The predictive-echo setting for one dial: the config's explicit value,
-/// else on for a dial that leaves the machine. A config that fails to load
-/// disables prediction: an unreadable file may well have said `false`.
-pub(crate) fn predictive_config_for(dial: &Dial) -> PredictiveConfig {
-    prediction(dial, &config_loader::load())
-}
-
-fn prediction(dial: &Dial, config: &AttachConfig) -> PredictiveConfig {
-    match config {
-        Ok(cfg) => PredictiveConfig {
-            enabled: cfg
-                .labs
-                .predictive_echo_for(&cfg.experimental, dial_leaves_the_machine(dial)),
-        },
-        Err(err) => {
-            warn!(
-                "config load failed ({err}); predictive echo stays off \
-                 (an unreadable config is not consent to turn it on)"
-            );
-            PredictiveConfig::disabled()
-        }
-    }
-}
-
-/// Whether this dial crosses a network. Keys on the resolved address for
-/// QUIC and on the URL host for WebSocket (loopback is local whatever the
-/// transport); an unparseable URL answers local, failing closed.
-fn dial_leaves_the_machine(dial: &Dial) -> bool {
-    match dial {
-        Dial::Uds(_) => false,
-        Dial::Ssh { .. } | Dial::Iroh(_) => true,
-        Dial::Quic(quic) => !quic.addr.ip().is_loopback(),
-        Dial::Ws(ws) => {
-            phux_dial::ws::WsTarget::parse(&ws.url).is_ok_and(|target| !target.is_loopback())
-        }
-    }
-}
 
 mod home;
 mod local;

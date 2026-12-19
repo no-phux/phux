@@ -35,34 +35,6 @@ fn nested_attach_is_refused_only_against_the_panes_own_server() {
     );
     assert!(!is_nested_attach(own, true, None, false), "no pane socket");
 }
-/// The gate is whether the dial actually crosses a network, not whether
-/// the transport could: a loopback QUIC or WebSocket dial has no round
-/// trip to hide, so it must not predict.
-#[test]
-fn only_a_dial_that_crosses_a_network_leaves_the_machine() {
-    let uds = Dial::uds(std::path::Path::new("/tmp/phux-test.sock"));
-    let quic_loopback = quic_dial("127.0.0.1:8788");
-    let quic_remote = quic_dial("203.0.113.7:8788");
-    let ws_loopback = ws_dial("ws://127.0.0.1:8787");
-    let ws_localhost = ws_dial("ws://localhost:8787");
-    let ws_remote = ws_dial("wss://example.invalid:8787");
-
-    // Loopback QUIC/ws (and `localhost` by name) is a network transport
-    // with no network between the ends: no latency to hide, only mispaints.
-    for local in [&uds, &quic_loopback, &ws_loopback, &ws_localhost] {
-        assert!(!dial_leaves_the_machine(local), "{local:?}");
-    }
-    assert!(dial_leaves_the_machine(&quic_remote));
-    assert!(dial_leaves_the_machine(&ws_remote));
-}
-
-#[test]
-fn unreadable_attach_config_is_not_consent_to_remote_prediction() {
-    let remote = ws_dial("wss://example.invalid:8787");
-    assert!(prediction(&remote, &Ok(phux_config::Config::default())).enabled);
-    let unreadable = phux_config::ConfigError::Io(io::ErrorKind::PermissionDenied.into());
-    assert!(!prediction(&remote, &Err(unreadable)).enabled);
-}
 
 fn quic_dial(addr: &str) -> Dial {
     Dial::Quic(QuicDial {

@@ -6,7 +6,7 @@
 //! adapter (`docs/architecture.md#crates`). It owns
 //! no PTY and no screen and links no `ratatui`; the interactive attach is
 //! `phux-tui`, which depends on this crate (ADR-0100). The pane-interior
-//! substrate is `phux-client-core`, re-exported as [`layout`] and [`predict`].
+//! substrate is `phux-client-core`, re-exported as [`layout`].
 //!
 //! The `testkit` feature exposes the scripted server the workspace's
 //! client-side tests speak to.
@@ -90,4 +90,4 @@ pub mod whoami;
 pub mod workspace_place;
 
 pub use phux_client_core::session::agent_transcript;
-pub use phux_client_core::{layout, predict, rename};
+pub use phux_client_core::{layout, rename};

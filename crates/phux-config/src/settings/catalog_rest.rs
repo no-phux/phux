@@ -90,12 +90,11 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.predictive-echo",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "Mosh-class predictive local echo; unset lets the dial decide",
-        detail: "Unset means the transport decides: on over a remote dial, off over the \
-                 local Unix socket (a loopback QUIC or WebSocket dial counts as local). true \
-                 engages prediction everywhere including UDS; false disables it everywhere \
-                 including remote dials. Replaces experimental.predictive-echo, which is \
-                 still read when this is unset.",
+        summary: "Rune draws typing before the server echoes it",
+        detail: "Only Rune acts on it; the terminal UI ignores it. Unset, Rune on the \
+                 desktop predicts for another machine's terminals and the phone waits for \
+                 the echo; true and false force it. Replaces experimental.predictive-echo, \
+                 which is still read when this is unset.",
         applies: Applies::NextAttach,
     },
     SettingSpec {

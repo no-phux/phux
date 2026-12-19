@@ -31,18 +31,16 @@ pub(super) struct Env<'a> {
     pub(super) fx: CtxFixture,
     pub(super) panes: HashMap<ResourceId, PaneSlot>,
     pub(super) focused: Option<ResourceId>,
-    pub(super) predict: PredictionState,
     pub(super) journal: Option<&'a RefCell<InputReplayJournal>>,
 }
 
 impl Env<'_> {
-    /// Focus on pane 1, predictor disabled, with shipped keybindings.
+    /// Focus on pane 1, with shipped keybindings.
     pub(super) fn new(fx: CtxFixture) -> Self {
         Self {
             fx,
             panes: HashMap::new(),
             focused: Some(tid(1)),
-            predict: PredictionState::new(PredictiveConfig::disabled(), 80, 24),
             journal: None,
         }
     }
@@ -70,7 +68,6 @@ impl Env<'_> {
                 &mut conn,
                 &mut events,
                 &mut self.focused,
-                &mut self.predict,
                 &mut self.panes,
                 &mut ctx,
             )

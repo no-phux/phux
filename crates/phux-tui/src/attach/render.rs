@@ -230,12 +230,9 @@ pub struct TerminalRenderer<'alloc> {
     /// Last authoritative cursor in outer-viewport coords, for the host
     /// cursor restore; `None` while hidden.
     last_cursor: Option<(u16, u16)>,
-    /// Pane-local cursor `(row, col)` from the last render: the
-    /// predictive-echo anchor. `None` while hidden.
+    /// Pane-local cursor `(row, col)` from the last render. `None` while
+    /// hidden.
     last_cursor_local: Option<(u16, u16)>,
-    /// Outer-viewport origin `(x, y)` of the last paint, added to pane-local
-    /// predictions by the echo overlay.
-    last_origin: (u16, u16),
     /// Copy-mode marks (selection and search hits) for the next render; set
     /// just before a copy-mode repaint and cleared right after.
     marks: CopyMarks,
@@ -372,9 +369,8 @@ struct CellScratch {
     /// One painted row's VT bytes, handed to the sink in a single
     /// `write_all` instead of one call per cell.
     row: Vec<u8>,
-    /// The current cell's grapheme cluster, encoded in place (point reads for
-    /// the predictive-echo reconcile; the paint reads whole rows via
-    /// [`Self::rowbuf`]).
+    /// The current cell's grapheme cluster, encoded in place (point reads;
+    /// the paint reads whole rows via [`Self::rowbuf`]).
     cluster: String,
     /// One row's cells: a compact record per cell, styles deduplicated into
     /// runs, and every cluster's bytes back to back. Grows to the widest row
@@ -394,7 +390,6 @@ impl<'alloc> TerminalRenderer<'alloc> {
             kitty: kitty::PaneKitty::new()?,
             last_cursor: None,
             last_cursor_local: None,
-            last_origin: (0, 0),
             marks: CopyMarks::default(),
             scratch: CellScratch::default(),
             front: FrontBuffer::default(),
@@ -416,8 +411,8 @@ impl<'alloc> TerminalRenderer<'alloc> {
         self.kitty.forget();
     }
 
-    /// Forget the pane-local `rows` only (the predictive-echo overlay knows
-    /// which rows it painted).
+    /// Forget the pane-local `rows` only (a writer outside the renderer
+    /// knows which rows it painted).
     pub fn invalidate_front_rows(&mut self, rows: std::ops::Range<u16>) {
         self.front.invalidate_rows(rows);
     }
@@ -429,24 +424,15 @@ impl<'alloc> TerminalRenderer<'alloc> {
         self.last_cursor
     }
 
-    /// Pane-local cursor `(row, col)` as of the last render (the predict
-    /// anchor); `None` if hidden or never rendered.
+    /// Pane-local cursor `(row, col)` as of the last render; `None` if
+    /// hidden or never rendered.
     #[must_use]
     pub const fn last_cursor_local(&self) -> Option<(u16, u16)> {
         self.last_cursor_local
     }
 
-    /// Outer-viewport origin `(x, y)` of the most recent `render_at` paint.
-    /// The predictive-echo overlay adds this to each pane-local prediction
-    /// to position it over the focused pane's cells.
-    #[must_use]
-    pub const fn last_origin(&self) -> (u16, u16) {
-        self.last_origin
-    }
-
     /// The base grapheme at `(row, col)`, or `None` for a blank, wide-tail, or
-    /// out-of-range cell (a space yields `Some(' ')`). Takes a fresh snapshot;
-    /// used by the predict-layer reconcile.
+    /// out-of-range cell (a space yields `Some(' ')`). Takes a fresh snapshot.
     pub fn read_grapheme_at(
         &mut self,
         walk: ReplicaWalk<'_, 'alloc, '_>,
@@ -623,9 +609,6 @@ impl<'alloc> TerminalRenderer<'alloc> {
         force_full: bool,
     ) -> Result<Dirty, RenderError> {
         let _timed = phux_client::perf::PAINT_PANE.timer();
-        // Record the origin before any early return: the predictive-echo
-        // overlay places echoes from it even after a clean render.
-        self.last_origin = origin;
         let prepare_timer = phux_client::perf::PAINT_PREPARE.timer();
         let projected = self.pool.begin(walk.terminal, walk.generation);
         drop(prepare_timer);
@@ -1808,18 +1791,16 @@ mod tests {
         assert!(sink.bytes > 0);
     }
 
-    /// Regression: a pane painted at a non-zero origin caches its cursor both
-    /// outer-absolute (host restore) and pane-local (predict anchor); feeding
-    /// predict the outer cursor produced the ghost echo.
+    /// A pane painted at a non-zero origin caches its cursor both
+    /// outer-absolute (host restore) and pane-local.
     #[test]
-    fn render_at_offset_caches_pane_local_cursor_and_origin() {
+    fn render_at_offset_caches_outer_and_pane_local_cursor() {
         let t = pane(5, 2, b"ab");
         let mut r = renderer();
         r.render_at(ReplicaWalk::for_test(&t), &mut Vec::new(), (0, 13), (5, 2))
             .expect("render_at");
         assert_eq!(r.last_cursor_local(), Some((0, 2)));
         assert_eq!(r.last_cursor(), Some((13, 2)));
-        assert_eq!(r.last_origin(), (0, 13));
     }
 
     /// A cursor-only move (rows Clean) still repositions the host cursor and
@@ -2051,7 +2032,6 @@ mod tests {
         assert_eq!((at(1, 2), at(1, 5), at(2, 2)), ("W", "Z", "M"));
         assert_eq!(r.last_cursor_local(), Some((1, 2)));
         assert_eq!(r.last_cursor(), Some((2, 4)), "cursor includes the pad");
-        assert_eq!(r.last_origin(), (2, 1));
     }
 
     /// A mirror equal to or larger than the rect paints byte-identically to
@@ -2611,7 +2591,7 @@ mod tests {
         assert_glass_shows(&glass, &pane, (0, 0), "few changes per dirty row");
     }
 
-    /// A writer outside the renderer (a modal box, a predictive-echo guess)
+    /// A writer outside the renderer (a modal box)
     /// heals only once the front is invalidated for its rows; each control
     /// run proves the case has teeth.
     #[test]
@@ -2872,7 +2852,7 @@ mod tests {
     }
 
     /// Any edit sequence painted through the diff (with modals, forgotten
-    /// predictions, stray pens, forced repaints) leaves the glass matching
+    /// rows, stray pens, forced repaints) leaves the glass matching
     /// the whole-row painter and a full repaint of the final grid.
     #[test]
     fn random_edits_through_the_diff_painter_match_a_full_repaint() {

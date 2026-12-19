@@ -11,7 +11,6 @@ use crate::attach::paint::{SidebarReservation, StatusBarPaint, content_rect, pai
 use crate::attach::pane_state::{AttachKernel, PaneSlot, published_replica};
 use crate::attach::render::ReplicaWalk;
 use crate::layout::{ArrangementDoc, LayoutState, Rect};
-use crate::predict::{PredictionState, reconcile_terminal_output_per_cell_at, render_overlay};
 use crate::render::chrome::status_bar::StatusBarPainter;
 
 /// Fold applied VT bytes into the pane's chrome caches and paint the result.
@@ -91,7 +90,6 @@ pub(super) fn handle_terminal_output<W: crate::attach::RenderSink>(
             sidebar: ctx.sidebar,
             viewport_dims: ctx.viewport_dims,
             session_name: ctx.session_name.as_str(),
-            predict: ctx.predict,
         },
         std::slice::from_ref(terminal_id),
     );
@@ -121,12 +119,10 @@ pub(in crate::attach) struct OutputFrame<'a, W> {
     pub(in crate::attach) sidebar: Option<SidebarReservation>,
     pub(in crate::attach) viewport_dims: (u16, u16),
     pub(in crate::attach) session_name: &'a str,
-    pub(in crate::attach) predict: &'a mut PredictionState,
 }
 
 /// Composite and ship one DEC 2026 frame covering every pane in `targets`,
-/// with the predictive overlay, bar, and cursor, so a paced settle of
-/// several panes cannot tear.
+/// with the bar and cursor, so a paced settle of several panes cannot tear.
 pub(in crate::attach) fn paint_output_frame<W: crate::attach::RenderSink>(
     paint: OutputFrame<'_, W>,
     targets: &[ResourceId],
@@ -142,7 +138,6 @@ pub(in crate::attach) fn paint_output_frame<W: crate::attach::RenderSink>(
         sidebar,
         viewport_dims,
         session_name,
-        predict,
     } = paint;
     // Tile against the zoom-honoring view; panes off it get no rect.
     let Some(active_ls) = workspace.render_group(zoomed) else {
@@ -165,7 +160,7 @@ pub(in crate::attach) fn paint_output_frame<W: crate::attach::RenderSink>(
             let rect = rect.unwrap_or_else(|| {
                 crate::attach::floating::untiled_rect(panes, terminal_id, content)
             });
-            paint_focused_interior(&mut block, rect, panes, kernel, terminal_id, walk, predict);
+            let _ = paint_focused_pane(&mut block, rect, panes, kernel, terminal_id, false);
         } else if let Some(rect) = rect {
             // Non-focused panes repaint on their own output; no rect, no paint.
             paint_background_interior(&mut block, rect, panes, terminal_id, walk);
@@ -236,54 +231,6 @@ fn finish_output_frame<W: crate::attach::RenderSink>(
         // runs only if a setter already marked the strip dirty.
         crate::render::chrome::status_bar::ComposePolicy::WhenDirty,
     )
-}
-
-/// Render the focused pane's interior and reconcile predictions against the
-/// cells that just landed.
-fn paint_focused_interior<W: crate::attach::RenderSink>(
-    out: &mut W,
-    rect: Rect,
-    panes: &mut HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    fid: &ResourceId,
-    walk: ReplicaWalk<'_, 'static, 'static>,
-    predict: &mut PredictionState,
-) {
-    let _ = paint_focused_pane(out, rect, panes, kernel, fid, false);
-    // Reconcile and overlay run in pane-local coordinates.
-    let (focused_cursor_local, pane_origin) = panes.get(fid).map_or((None, (0, 0)), |s| {
-        (s.renderer.last_cursor_local(), s.renderer.last_origin())
-    });
-    // Sync the screen mode first; a screen switch drops predictions
-    // anchored to the other screen.
-    predict.set_alt_screen(crate::attach::input_dispatch::terminal_in_alt_screen(
-        walk.terminal,
-    ));
-    // Per-cell reconcile of pending predictions (see [`crate::predict`]).
-    let now_ms = crate::attach::input_dispatch::predict_now_ms();
-    if let Some((row, col)) = focused_cursor_local {
-        let _stats = reconcile_terminal_output_per_cell_at(predict, row, col, now_ms, |r, c| {
-            panes.get_mut(fid).and_then(|s| {
-                // Full grapheme clusters, so multi-codepoint predictions match.
-                s.renderer
-                    .read_grapheme_string_at(walk, r, c)
-                    .ok()
-                    .flatten()
-            })
-        });
-    } else {
-        // Cursor hidden: cannot anchor, drain wholesale.
-        predict.clear();
-    }
-    // Paint surviving predictions, gated by the ADR-0090 display policy.
-    if predict.should_display(now_ms) {
-        let _ = render_overlay(predict, pane_origin, out);
-        // The guesses now sit over the pane's cells; the front
-        // buffer must not keep claiming what was there before them.
-        if let Some(slot) = panes.get_mut(fid) {
-            crate::attach::pane_state::invalidate_predicted_rows(slot, predict);
-        }
-    }
 }
 
 /// Repaint a non-focused pane on its own output (dirty rows only); the
