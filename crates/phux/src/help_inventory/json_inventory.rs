@@ -103,10 +103,6 @@ const NO_JSON: &[(&str, &str)] = &[
     ),
     ("phux credentials serve", "a long-running credential helper"),
     ("phux host attach", "an interactive terminal client"),
-    (
-        "phux host minimal watch",
-        "a service loop that runs until stopped",
-    ),
     ("phux lua types", "prints Lua Language Server definitions"),
     ("phux man", "prints a man page"),
     ("phux mcp", "speaks MCP over stdio"),

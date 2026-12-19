@@ -74,31 +74,10 @@ impl HubFiles {
     }
 }
 
-/// Mint NAME's join code for a satellite that dials `hub`, as `phux host
-/// ticket` does, for a caller that delivers it itself (`phux host
-/// minimal`): the code and the ticket id that withdraws it.
-pub(super) fn mint_code(
-    name: &str,
-    hub: &str,
-    minutes: i64,
-    files: &HubFiles,
-    adopt_inbound: bool,
-) -> Result<(String, String), CliError> {
-    let minted = ticket::mint_in(
-        name,
-        Some(hub),
-        minutes,
-        files,
-        adopt_inbound,
-        &TicketMode::Full,
-    )?;
-    Ok((minted.code.to_link(), minted.ticket.id))
-}
-
 mod chat;
 pub(crate) use chat::{MailInvitation, mint_mail_invitation, withdraw_mail_invitation};
 
-/// Withdraw an unredeemed ticket `mint_code` returned.
+/// Withdraw an unredeemed ticket.
 pub(super) fn withdraw_ticket(registry: &Path, id: &str) -> Result<(), String> {
     let tickets_path = tickets::tickets_path(registry);
     tickets::revoke_ticket(&tickets_path, id)
@@ -125,8 +104,8 @@ struct Minted {
 /// existing state for an `inbound://` entry when `adopt_inbound` is set. A
 /// name registered under any other endpoint is refused, so a ticket never
 /// silently replaces a dialed satellite or drops its auth material. An
-/// `inbound://` name is refused the same way when the caller did not mint
-/// it (`phux host minimal`).
+/// `inbound://` name is refused the same way without `adopt_inbound`, as a
+/// mail invitation mints.
 fn inbound_entry_enabled(config: &Path, name: &str, adopt_inbound: bool) -> Result<bool, CliError> {
     let existing = satellite_registry::load_registry_from(config)
         .map_err(registry_failure)?
@@ -288,15 +267,13 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
 /// # Errors
 ///
 /// The workload registry could not be read or written. The error is the
-/// caller's to surface: `phux host minimal` keeps the box and retries, and
-/// does not report the satellite revoked.
+/// caller's to surface.
 pub(super) fn revoke_satellite(name: &str) -> Result<usize, String> {
-    revoke_satellite_at(&WorkloadPaths::from_env().registry, name)
-}
-
-pub(super) fn revoke_satellite_at(registry: &Path, name: &str) -> Result<usize, String> {
-    phux_server::workload::WorkloadRegistry::revoke_satellite(registry, name)
-        .map_err(|err| err.to_string())
+    phux_server::workload::WorkloadRegistry::revoke_satellite(
+        &WorkloadPaths::from_env().registry,
+        name,
+    )
+    .map_err(|err| err.to_string())
 }
 
 /// `phux host join CODE`, or `phux host join -` to read CODE from stdin.

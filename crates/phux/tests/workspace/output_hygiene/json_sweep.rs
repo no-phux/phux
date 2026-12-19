@@ -9,7 +9,6 @@
 const SWEEP_SKIP: &[&str] = &[
     "phux service ",
     "phux update",
-    "phux host minimal ",
     "phux omarchy ",
     "phux agent install-",
     "phux agent uninstall-",

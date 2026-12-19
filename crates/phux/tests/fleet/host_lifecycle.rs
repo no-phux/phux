@@ -231,3 +231,20 @@ fn an_ssh_entry_names_only_commands_that_work() {
     assert_ne!(code, 0);
     assert!(stderr.contains("takes no path"), "{stderr}");
 }
+
+#[test]
+fn host_minimal_points_at_its_integration_script() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let (code, stdout, stderr) = run_with_xdg(
+        &["host", "minimal", "sync", "--hub", "h:1"],
+        &tmp.path().join("xdg"),
+    );
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("moved to integrations/minimal")
+            && stderr.contains("bun integrations/minimal/phux-minimal.ts sync --hub h:1"),
+        "{stderr}"
+    );
+    Ok(())
+}
