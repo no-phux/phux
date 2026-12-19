@@ -191,16 +191,7 @@ fn run_launcher(args: &Request<'_>) -> ExitCode {
     };
     match spawned {
         SpawnResult::Ok(pane) => report(&pane, &file, &loaded, args),
-        SpawnResult::Err(err) => crate::commands::spawn::report_spawn_error(args.json, &err),
-        // `SpawnResult` is `#[non_exhaustive]`: a kind with no arm here is a
-        // vocabulary this client does not have, i.e. version skew.
-        _ => {
-            error!(
-                "{}",
-                phux_client::explain::unexpected_reply("SPAWN_RESOURCE")
-            );
-            ExitCode::FAILURE
-        }
+        other => crate::commands::spawn::report_spawn_failure(args.json, &other),
     }
 }
 

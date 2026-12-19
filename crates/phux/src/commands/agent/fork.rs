@@ -144,14 +144,7 @@ async fn fork_pane(
             record_parent(&socket, &child, parent).await;
             print_forked(&pane, &child, placement, &resolved, &argv, json)
         }
-        Ok(SpawnResult::Err(err)) => crate::commands::spawn::report_spawn_error(json, &err),
-        Ok(_) => {
-            error!(
-                "{}",
-                phux_client::explain::unexpected_reply("SPAWN_RESOURCE")
-            );
-            ExitCode::FAILURE
-        }
+        Ok(other) => crate::commands::spawn::report_spawn_failure(json, &other),
         Err(err) => {
             crate::commands::spawn::report_placement_error(&err, &socket, VERB, &target, json)
         }

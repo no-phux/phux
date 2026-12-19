@@ -148,16 +148,7 @@ pub(crate) fn run_spawn(
             EXIT_USAGE,
         )
         .emit(json),
-        Ok(SpawnResult::Err(err)) => report_spawn_error(json, &err),
-        // `SpawnResult` is `#[non_exhaustive]`: a kind with no arm here is a
-        // vocabulary this client does not have, i.e. version skew.
-        Ok(_) => {
-            error!(
-                "{}",
-                phux_client::explain::unexpected_reply("SPAWN_RESOURCE")
-            );
-            ExitCode::FAILURE
-        }
+        Ok(other) => report_spawn_failure(json, &other),
         Err(code) => code,
     }
 }
@@ -348,6 +339,19 @@ fn print_app(socket_path: &Path, pane: &ResourceId, json: bool) -> ExitCode {
         }
     );
     ExitCode::SUCCESS
+}
+
+/// Report a spawn reply after the caller handles its success and replay cases.
+pub(super) fn report_spawn_failure(json: bool, reply: &SpawnResult) -> ExitCode {
+    if let SpawnResult::Err(err) = reply {
+        return report_spawn_error(json, err);
+    }
+    // Any other reply is outside the vocabulary this command understands.
+    error!(
+        "{}",
+        phux_client::explain::unexpected_reply("SPAWN_RESOURCE")
+    );
+    ExitCode::FAILURE
 }
 
 /// Map the typed `SpawnError` to an actionable diagnostic

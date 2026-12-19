@@ -10,7 +10,7 @@ use phux_protocol::wire::frame::{FrameKind, SpawnResult};
 
 use crate::commands::agent::{PreparedAgentSession, prepare_for_launch};
 use crate::commands::spawn::{
-    dispatch_spawn, dispatch_spawn_placed, owner_pane, report_spawn_error,
+    dispatch_spawn, dispatch_spawn_placed, owner_pane, report_spawn_failure,
 };
 use crate::commands::{SpawnSplit, json_err};
 use crate::output::quoted;
@@ -184,16 +184,7 @@ fn spawn_resolved(
     };
     match result {
         Ok(SpawnResult::Ok(terminal_id)) => print_launched(resolved, argv, &terminal_id, json),
-        Ok(SpawnResult::Err(err)) => report_spawn_error(json, &err),
-        // `SpawnResult` is `#[non_exhaustive]`: a kind with no arm here is a
-        // vocabulary this client does not have, i.e. version skew.
-        Ok(_) => {
-            error!(
-                "{}",
-                phux_client::explain::unexpected_reply("SPAWN_RESOURCE")
-            );
-            ExitCode::FAILURE
-        }
+        Ok(other) => report_spawn_failure(json, &other),
         Err(code) => code,
     }
 }
