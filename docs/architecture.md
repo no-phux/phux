@@ -198,6 +198,37 @@ catalog classifies each frame and the grant must cover it
 separate keeper store ([organization](./organization.md#work-and-missions),
 [substrate](./substrate.md)).
 
+### Plan usage snapshots
+
+The [usage plugin](../plugins/usage/README.md) runs `phux agent usage --publish`
+on client attach and agent state changes. Clients with `observe@global` can
+read the Global metadata key `phux.usage/v1`. It holds the same JSON shape
+as `phux agent usage --json`, limited to 16 KiB. Readers should ignore
+unknown fields. The [snapshot types](../crates/phux-usage/src/model.rs)
+define the fields:
+
+| Record | Fields |
+| --- | --- |
+| Snapshot | `schema` (`phux.usage/v1`), `host`, `observed_at_ms`, `plans` |
+| Plan | `provider`, `harness`, `plan`, `label`, `account`, `source`, `status`, `error`, `fetched_at_ms`, `windows` |
+| Window | `id`, `label`, `minutes`, `used_percent`, `resets_at_ms` |
+
+Use each plan's `status` and `fetched_at_ms` to judge freshness. A snapshot
+published now (`observed_at_ms`) can still contain yesterday's `stale`
+windows. `ok` means a recent reading, `unavailable` means the source could
+not be read, and `error` means another failure. Times are Unix milliseconds;
+fetch and reset times can be null. Usage can exceed 100%. When present,
+`account` is a 12-digit hexadecimal fingerprint. Keep credentials and email
+addresses out of this shared document.
+
+The [publisher](../crates/phux/src/commands/plan_usage.rs) can exit
+successfully without writing. It skips a busy state lock or a run within
+ten seconds of the last one. It writes a missing snapshot, a changed host
+or plan, or a snapshot at least five minutes old. A change to read times
+alone doesn't count. `--refresh` bypasses the ten-second check and forces
+a write. A new `phux.usage.refresh/v1` value only asks the next collection
+to check sources early, once. Both respect vendor rate limits.
+
 ## Where to look
 
 | To change | Start at |
