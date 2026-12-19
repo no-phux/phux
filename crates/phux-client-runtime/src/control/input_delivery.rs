@@ -6,7 +6,7 @@ use super::{
     ControlPlane, DeliveryOutcome, ErrorCode, Event, INPUT_RETRY_HORIZON, InputEvent, Instant,
     PasteTrust, ReplayDisposition, ReplayReport, ResourceId, mint_input_operation_id,
 };
-use phux_client_core::input_replay::operation_id_hex;
+use phux_client_core::input_replay::{ReplayPolicy, operation_id_hex};
 use phux_client_core::session::{InputBlockReason, InputEligibility};
 
 impl ControlPlane {
@@ -16,7 +16,12 @@ impl ControlPlane {
         if !self.input_ready(terminal_id) && !self.input_waits(terminal_id) {
             return self.refuse_acknowledged_input("the terminal is not ready for input");
         }
-        self.apply_line_with_trust(terminal_id, text, PasteTrust::Untrusted)
+        self.apply_line_with_trust(
+            terminal_id,
+            text,
+            PasteTrust::Untrusted,
+            ReplayPolicy::SameServer,
+        )
     }
 
     /// Whether raw input this terminal can't take right now only waits for
@@ -155,14 +160,7 @@ impl ControlPlane {
     /// whether any resolved.
     pub(crate) fn expire_inputs(&mut self) -> bool {
         let before = self.events.len();
-        let now_ms = self.now_ms();
-        let mut request_id = self.request_seq;
-        let (reports, frames) = self.input_replay.next_frames_at(&mut request_id, now_ms);
-        self.request_seq = request_id;
-        self.publish_replay_reports(reports, None);
-        for frame in &frames {
-            self.queue_frame(frame);
-        }
+        self.advance_input_journal();
         self.events.len() != before
     }
     // ----- acknowledged input --------------------------------------------
@@ -182,9 +180,10 @@ impl ControlPlane {
         &mut self,
         terminal_id: &ResourceId,
         events: Vec<InputEvent>,
+        policy: ReplayPolicy,
     ) -> u64 {
         use phux_client_core::input_replay::InputSubmission;
-        match self.submit_acknowledged_input(terminal_id, events) {
+        match self.submit_acknowledged_input(terminal_id, events, policy) {
             InputSubmission::Refused { delivery_id }
             | InputSubmission::AwaitingReceipt { delivery_id } => delivery_id,
             InputSubmission::NotQueued | InputSubmission::QueuedRaw => unreachable!(),
@@ -195,6 +194,7 @@ impl ControlPlane {
         &mut self,
         terminal_id: &ResourceId,
         events: Vec<InputEvent>,
+        policy: ReplayPolicy,
     ) -> phux_client_core::input_replay::InputSubmission {
         use phux_client_core::input_replay::InputSubmission;
         if self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Process {
@@ -215,12 +215,20 @@ impl ControlPlane {
         let operation_id = mint_input_operation_id();
         let key = operation_id_hex(&operation_id);
         let now_ms = self.now_ms();
+        // Opening the journal sweeps operations from the previous connection.
+        // Do that before binding this input to the current one.
+        if policy == ReplayPolicy::CurrentConnection {
+            self.start_input_replay_if_needed(now_ms);
+        }
         self.input_delivery_ids
             .insert(key.clone(), (delivery_id, terminal_id.clone()));
-        match self
-            .input_replay
-            .submit_at(operation_id, terminal_id.clone(), events, now_ms)
-        {
+        match self.input_replay.submit_with_policy_at(
+            operation_id,
+            terminal_id.clone(),
+            events,
+            now_ms,
+            policy,
+        ) {
             Ok(()) => {
                 self.input_deadlines
                     .insert(key, self.observed_time() + INPUT_RETRY_HORIZON);
@@ -251,9 +259,13 @@ impl ControlPlane {
 
     /// Build the next serialized `APPLY_INPUT` attempt per terminal.
     pub(super) fn queue_durable_frames(&mut self) {
-        if !self.handshake_ready {
-            return;
+        if self.handshake_ready {
+            self.advance_input_journal();
         }
+    }
+
+    // Expiry also runs offline, when the journal can report but cannot send.
+    fn advance_input_journal(&mut self) {
         let now_ms = self.now_ms();
         let mut request_id = self.request_seq;
         let (reports, frames) = self.input_replay.next_frames_at(&mut request_id, now_ms);

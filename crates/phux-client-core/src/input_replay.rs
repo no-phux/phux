@@ -65,11 +65,24 @@ pub(crate) const INPUT_JOURNAL_MAX_EVENTS: usize = 4096;
 /// Maximum estimated in-memory bytes retained across acknowledged operations.
 pub(crate) const INPUT_JOURNAL_MAX_BYTES: usize = 1024 * 1024;
 
+const READ_BEFORE_RETRY: &str =
+    "an earlier acknowledged input has unknown delivery; read the pane before retrying";
+
+/// Whether an operation is still meaningful after reconnecting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayPolicy {
+    /// Retry within the dedupe horizon on the original server.
+    SameServer,
+    /// The prompt may change before the next connection.
+    CurrentConnection,
+}
+
 /// One journaled acknowledged operation. The operation id and payload never
 /// change; only connection-local bookkeeping (`attempts`, the in-flight
 /// request id held by [`ConnectionContext`]) does.
 #[derive(Debug)]
 struct PendingOp {
+    policy: ReplayPolicy,
     operation_id: InputOperationId,
     terminal_id: ResourceId,
     events: Vec<InputEvent>,
@@ -274,43 +287,41 @@ impl InputReplayJournal {
         events: Vec<InputEvent>,
         now_ms: u64,
     ) -> Result<(), ReplayReport> {
-        if self.poisoned_terminals.contains(&terminal_id) {
-            let report = ReplayReport {
-                disposition: ReplayDisposition::Refused,
-                operation_id: operation_id_hex(&operation_id),
-                message: "an earlier acknowledged input has unknown delivery; read the pane before retrying"
-                    .to_owned(),
-            };
-            self.defer_report(report.clone());
-            return Err(report);
-        }
-        if let Err(refusal) = validate_apply_input_batch(&events) {
-            let report = ReplayReport {
-                disposition: ReplayDisposition::Refused,
-                operation_id: operation_id_hex(&operation_id),
-                message: refusal.to_string(),
-            };
-            self.defer_report(report.clone());
-            return Err(report);
-        }
-        let retained_bytes = retained_event_bytes(&events, events.capacity());
-        if events.is_empty()
-            || self.retained_events.saturating_add(events.len()) > INPUT_JOURNAL_MAX_EVENTS
-            || self.retained_bytes.saturating_add(retained_bytes) > INPUT_JOURNAL_MAX_BYTES
-        {
-            let report = ReplayReport {
-                disposition: ReplayDisposition::Refused,
-                operation_id: operation_id_hex(&operation_id),
-                message: format!(
-                    "acknowledged-input queue full (max {INPUT_JOURNAL_MAX_EVENTS} events / {INPUT_JOURNAL_MAX_BYTES} bytes)"
-                ),
-            };
-            self.defer_report(report.clone());
-            return Err(report);
-        }
+        self.submit_with_policy_at(
+            operation_id,
+            terminal_id,
+            events,
+            now_ms,
+            ReplayPolicy::SameServer,
+        )
+    }
+
+    /// Submit with an explicit reconnect policy. A connection-bound operation
+    /// needs a live journal and cannot wait for the next handshake.
+    pub fn submit_with_policy_at(
+        &mut self,
+        operation_id: InputOperationId,
+        terminal_id: ResourceId,
+        events: Vec<InputEvent>,
+        now_ms: u64,
+        policy: ReplayPolicy,
+    ) -> Result<(), ReplayReport> {
+        let retained_bytes = self
+            .check_destination(&terminal_id, policy)
+            .and_then(|()| self.batch_bytes(&events, events.capacity()))
+            .map_err(|message| {
+                let report = ReplayReport {
+                    disposition: ReplayDisposition::Refused,
+                    operation_id: operation_id_hex(&operation_id),
+                    message,
+                };
+                self.defer_report(report.clone());
+                report
+            })?;
         self.retained_events += events.len();
         self.retained_bytes += retained_bytes;
         self.ops.push_back(PendingOp {
+            policy,
             operation_id,
             terminal_id,
             events,
@@ -320,6 +331,34 @@ impl InputReplayJournal {
             retained_bytes,
         });
         Ok(())
+    }
+
+    fn check_destination(
+        &self,
+        terminal_id: &ResourceId,
+        policy: ReplayPolicy,
+    ) -> Result<(), String> {
+        if policy == ReplayPolicy::CurrentConnection && !self.active() {
+            return Err("the connection is no longer active".to_owned());
+        }
+        if self.poisoned_terminals.contains(terminal_id) {
+            return Err(READ_BEFORE_RETRY.to_owned());
+        }
+        Ok(())
+    }
+
+    fn batch_bytes(&self, events: &[InputEvent], capacity: usize) -> Result<usize, String> {
+        validate_apply_input_batch(events).map_err(|refusal| refusal.to_string())?;
+        let bytes = retained_event_bytes(events, capacity);
+        if events.is_empty()
+            || self.retained_events.saturating_add(events.len()) > INPUT_JOURNAL_MAX_EVENTS
+            || self.retained_bytes.saturating_add(bytes) > INPUT_JOURNAL_MAX_BYTES
+        {
+            return Err(format!(
+                "acknowledged-input queue full (max {INPUT_JOURNAL_MAX_EVENTS} events / {INPUT_JOURNAL_MAX_BYTES} bytes)"
+            ));
+        }
+        Ok(bytes)
     }
 
     /// Whether later input for `terminal_id` must join the journal to remain

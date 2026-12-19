@@ -1,14 +1,14 @@
 //! Folding results into verdicts, stranding, and report bookkeeping.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use phux_protocol::ids::{InputOperationId, ResourceId};
 use phux_protocol::input::InputEvent;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
 use super::{
-    INPUT_RETRY_HORIZON_MS, InputReplayJournal, MAX_DEFERRED_REPORTS, PendingOp, ReplayDisposition,
-    ReplayReport,
+    INPUT_RETRY_HORIZON_MS, InputReplayJournal, MAX_DEFERRED_REPORTS, PendingOp, READ_BEFORE_RETRY,
+    ReplayDisposition, ReplayReport,
 };
 
 impl InputReplayJournal {
@@ -53,10 +53,7 @@ impl InputReplayJournal {
         };
         if disposition == ReplayDisposition::Unknown {
             self.poisoned_terminals.insert(op.terminal_id.clone());
-            let blocked = self.strand_terminal(
-                &op.terminal_id,
-                "an earlier acknowledged input has unknown delivery; read the pane before retrying",
-            );
+            let blocked = self.strand_terminal(&op.terminal_id, READ_BEFORE_RETRY);
             self.defer_reports(blocked);
         }
         Some(report)
@@ -68,45 +65,29 @@ impl InputReplayJournal {
         self.strand_all(why)
     }
 
-    /// Strand queued operations that can no longer be replayed against the
-    /// current connection: expired, or first-attempted against a different
-    /// incarnation.
+    /// Strand operations that cannot cross this connection boundary.
     pub(super) fn sweep(&mut self, now_ms: u64) -> Vec<ReplayReport> {
         let server_id = self
             .connection
             .as_ref()
             .map_or_default(|ctx| ctx.server_id.clone());
         let mut reports = Vec::new();
-        let mut poisoned_terminals = HashSet::new();
         let mut kept = VecDeque::with_capacity(self.ops.len());
         while let Some(op) = self.ops.pop_front() {
-            let poison_message = poisoned_terminals.contains(&op.terminal_id).then_some(
-                "an earlier acknowledged input has unknown delivery; read the pane before retrying",
-            );
-            if let Some(message) = poison_message {
-                reports.push(strand_report(&op, message));
-            } else if operation_expired(&op, now_ms) {
-                let report = strand_report(&op, "the acknowledged-input retry horizon expired");
-                if report.disposition == ReplayDisposition::Unknown {
-                    poisoned_terminals.insert(op.terminal_id.clone());
-                    self.poisoned_terminals.insert(op.terminal_id.clone());
-                }
-                reports.push(report);
-            } else if op
-                .expected_server_id
-                .as_ref()
-                .is_some_and(|expected| *expected != server_id)
-            {
-                let report = strand_report(&op, "the server restarted in between");
-                if report.disposition == ReplayDisposition::Unknown {
-                    poisoned_terminals.insert(op.terminal_id.clone());
-                    self.poisoned_terminals.insert(op.terminal_id.clone());
-                }
-                reports.push(report);
-            } else {
+            let poison_message = self
+                .delivery_fenced(&op.terminal_id)
+                .then_some(READ_BEFORE_RETRY);
+            let Some(message) =
+                poison_message.or_else(|| reconnect_refusal(&op, &server_id, now_ms))
+            else {
                 kept.push_back(op);
                 continue;
+            };
+            let report = strand_report(&op, message);
+            if report.disposition == ReplayDisposition::Unknown {
+                self.poisoned_terminals.insert(op.terminal_id.clone());
             }
+            reports.push(report);
             self.release_accounting(&op);
         }
         self.ops = kept;
@@ -144,10 +125,7 @@ impl InputReplayJournal {
             ));
             if op.attempts > 0 {
                 self.poisoned_terminals.insert(op.terminal_id.clone());
-                reports.extend(self.strand_terminal(
-                    &op.terminal_id,
-                    "an earlier acknowledged input has unknown delivery; read the pane before retrying",
-                ));
+                reports.extend(self.strand_terminal(&op.terminal_id, READ_BEFORE_RETRY));
             }
         }
         reports
@@ -204,6 +182,21 @@ pub(super) const fn disposition_index(disposition: ReplayDisposition) -> usize {
         ReplayDisposition::Unknown => 1,
         ReplayDisposition::Refused => 2,
     }
+}
+
+fn reconnect_refusal(op: &PendingOp, server_id: &[u8], now_ms: u64) -> Option<&'static str> {
+    if operation_expired(op, now_ms) {
+        return Some("the acknowledged-input retry horizon expired");
+    }
+    if op
+        .expected_server_id
+        .as_deref()
+        .is_some_and(|expected| expected != server_id)
+    {
+        return Some("the server restarted in between");
+    }
+    (op.policy == super::ReplayPolicy::CurrentConnection)
+        .then_some("the connection ended before input was confirmed")
 }
 
 /// The stranding verdict: an attempted operation is *unknown* (its bytes may

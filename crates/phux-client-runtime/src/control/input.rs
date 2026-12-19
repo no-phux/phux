@@ -6,7 +6,9 @@ use super::{
     MAX_APPLY_INPUT_COMMAND_BODY, MouseEvent, PasteEvent, PasteTrust, Pending, ResourceId, Status,
     keys,
 };
-use phux_client_core::input_replay::{InputSubmission, UserPasteDelivery, user_paste_delivery};
+use phux_client_core::input_replay::{
+    InputSubmission, ReplayPolicy, UserPasteDelivery, user_paste_delivery,
+};
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::wire::frame::MAX_FRAME_LEN;
 
@@ -143,7 +145,12 @@ impl ControlPlane {
     /// acknowledged path. Returns the correlation [`Event::InputDelivery`]
     /// resolves.
     pub fn apply_line(&mut self, terminal_id: &ResourceId, text: &str) -> u64 {
-        self.apply_line_with_trust(terminal_id, text, PasteTrust::Trusted)
+        self.apply_line_with_trust(
+            terminal_id,
+            text,
+            PasteTrust::Trusted,
+            ReplayPolicy::SameServer,
+        )
     }
 
     pub(super) fn apply_line_with_trust(
@@ -151,12 +158,13 @@ impl ControlPlane {
         terminal_id: &ResourceId,
         text: &str,
         trust: PasteTrust,
+        policy: ReplayPolicy,
     ) -> u64 {
         if text.len() > MAX_APPLY_INPUT_COMMAND_BODY - APPLY_LINE_OVERHEAD {
             return self.refuse_acknowledged_input("input exceeds the 64 KiB command limit");
         }
         let events = paste_then_key(text, trust, PhysicalKey::Enter);
-        self.begin_acknowledged_input(terminal_id, events)
+        self.begin_acknowledged_input(terminal_id, events, policy)
     }
 
     /// Atomically deliver one untrusted paste through the acknowledged
@@ -165,7 +173,11 @@ impl ControlPlane {
         if text.len() > MAX_APPLY_INPUT_COMMAND_BODY - APPLY_PASTE_OVERHEAD {
             return self.refuse_acknowledged_input("input exceeds the 64 KiB command limit");
         }
-        self.begin_acknowledged_input(terminal_id, paste(text, PasteTrust::Untrusted))
+        self.begin_acknowledged_input(
+            terminal_id,
+            paste(text, PasteTrust::Untrusted),
+            ReplayPolicy::SameServer,
+        )
     }
 
     /// Submit the user's clipboard paste. The borrowed portable policy chooses
@@ -178,9 +190,11 @@ impl ControlPlane {
             self.input_replay.must_order_after(terminal_id),
             self.delivery_fenced(terminal_id),
         ) {
-            UserPasteDelivery::Acknowledged => {
-                self.submit_acknowledged_input(terminal_id, paste(text, PasteTrust::Trusted))
-            }
+            UserPasteDelivery::Acknowledged => self.submit_acknowledged_input(
+                terminal_id,
+                paste(text, PasteTrust::Trusted),
+                ReplayPolicy::SameServer,
+            ),
             UserPasteDelivery::Raw => {
                 if self.send_paste(terminal_id, text.as_bytes().to_vec(), PasteTrust::Trusted) {
                     InputSubmission::QueuedRaw
@@ -204,7 +218,7 @@ impl ControlPlane {
             return self.refuse_acknowledged_input("input exceeds the 64 KiB command limit");
         }
         let events = paste_then_key(text, PasteTrust::Untrusted, PhysicalKey::Tab);
-        self.begin_acknowledged_input(terminal_id, events)
+        self.begin_acknowledged_input(terminal_id, events, ReplayPolicy::SameServer)
     }
 
     /// Whether the terminal's shell is running a command, as this
@@ -425,11 +439,7 @@ mod tests {
             })
     }
 
-    /// The gate `phux agent answer` applies, on the runtime path: no ask,
-    /// a different ask, and an unsafe answer each type nothing; the ask the
-    /// event stream announced is answerable even with no title sentinel.
-    #[test]
-    fn an_answer_only_types_into_the_question_it_names() -> Result<(), ControlError> {
+    fn connected_control() -> Result<ControlPlane, ControlError> {
         use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
         use phux_wire_fixtures::{HelloOk, l3_caps};
 
@@ -440,6 +450,15 @@ mod tests {
             .features(ServerFeatureSet::with(&[ServerFeature::AcknowledgedInput]));
         control.feed(hello.build())?;
         control.take_outbound();
+        Ok(control)
+    }
+
+    /// The gate `phux agent answer` applies, on the runtime path: no ask,
+    /// a different ask, and an unsafe answer each type nothing; the ask the
+    /// event stream announced is answerable even with no title sentinel.
+    #[test]
+    fn an_answer_only_types_into_the_question_it_names() -> Result<(), ControlError> {
+        let mut control = connected_control()?;
         let pane = ResourceId::local(7);
         control.apply_answer(&pane, "q1", "yes");
         assert!(refusal(&mut control).is_some(), "no live ask must refuse");
@@ -465,6 +484,27 @@ mod tests {
             "the live ask is answerable"
         );
         assert!(control.has_outbound());
+        Ok(())
+    }
+
+    #[test]
+    fn a_first_answer_can_start_an_inactive_journal() -> Result<(), ControlError> {
+        let mut control = connected_control()?;
+        control.input_replay.connection_lost();
+        let pane = ResourceId::local(7);
+        control.fold_agent_event(
+            pane.clone(),
+            AgentEvent::Asked {
+                id: "q1".into(),
+                question: "Deploy?".into(),
+                suggestions: Vec::new(),
+                elapsed_seconds: None,
+            },
+        );
+        control.apply_answer(&pane, "q1", "yes");
+        assert!(control.input_replay.active());
+        assert!(control.has_outbound());
+        assert!(refusal(&mut control).is_none());
         Ok(())
     }
 }

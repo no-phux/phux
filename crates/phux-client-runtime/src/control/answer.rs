@@ -68,8 +68,8 @@ impl ControlPlane {
         }
     }
 
-    /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
-    /// behind the staleness gate `phux agent answer` applies. The live ask is
+    /// Answer the ask `question_id` names on `terminal_id`. Unlike ordinary
+    /// lines, answers are never retried across connections. The live ask is
     /// the pane's ADR-0035 title sentinel when it carries one, else the id the
     /// event stream last announced (a hook-reported ask sets no title).
     /// A held question must be confirmed after a gap or reconnect. Refuse
@@ -127,7 +127,12 @@ impl ControlPlane {
         {
             return self.refuse_acknowledged_input("wait for earlier pane input before answering");
         }
-        let delivery = self.apply_line(terminal_id, text);
+        let delivery = self.apply_line_with_trust(
+            terminal_id,
+            text,
+            super::PasteTrust::Trusted,
+            phux_client_core::input_replay::ReplayPolicy::CurrentConnection,
+        );
         if self
             .input_delivery_ids
             .values()

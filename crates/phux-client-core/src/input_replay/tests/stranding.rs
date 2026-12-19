@@ -2,6 +2,90 @@
 
 use super::*;
 
+fn queue_answer(journal: &mut InputReplayJournal) -> Result<(), ReplayReport> {
+    journal.submit_with_policy_at(
+        operation_id(1),
+        tid(1),
+        paste("yes"),
+        100,
+        ReplayPolicy::CurrentConnection,
+    )
+}
+
+#[test]
+fn connection_bound_input_needs_an_active_journal() {
+    let mut journal = InputReplayJournal::new();
+    assert_eq!(
+        queue_answer(&mut journal).map_err(|report| report.disposition),
+        Err(ReplayDisposition::Refused)
+    );
+    assert!(journal.ops.is_empty());
+}
+
+#[test]
+fn interrupted_answers_keep_the_specific_reconnect_diagnosis() -> Result<(), ReplayReport> {
+    for (server, now, reason) in [
+        (
+            SERVER_A,
+            102,
+            "the connection ended before input was confirmed",
+        ),
+        (SERVER_B, 102, "the server restarted in between"),
+        (
+            SERVER_A,
+            100 + INPUT_RETRY_HORIZON_MS,
+            "the acknowledged-input retry horizon expired",
+        ),
+    ] {
+        let mut journal = armed_journal();
+        queue_answer(&mut journal)?;
+        assert!(journal.next_frame_at(&mut 1, 101).1.is_some());
+        journal.connection_lost();
+        let reports = journal.begin_connection_at(Some(&server), true, now);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].disposition, ReplayDisposition::Unknown);
+        assert_eq!(reports[0].message, reason);
+        assert!(journal.delivery_fenced(&tid(1)));
+        assert_eq!((journal.retained_events, journal.retained_bytes), (0, 0));
+    }
+    Ok(())
+}
+
+#[test]
+fn rolled_back_answer_is_refused_without_fencing_or_replaying() -> Result<(), ReplayReport> {
+    let mut journal = armed_journal();
+    queue_answer(&mut journal)?;
+    let (_, frames) = journal.next_frames_at(&mut 1, 101);
+    assert_eq!(frames.len(), 1);
+    journal.rollback_unsent(&frames);
+    let reports = journal.begin_connection_at(Some(&SERVER_A), true, 102);
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].disposition, ReplayDisposition::Refused);
+    assert!(!journal.delivery_fenced(&tid(1)));
+    assert_eq!((journal.retained_events, journal.retained_bytes), (0, 0));
+    assert!(journal.next_frame_at(&mut 2, 103).1.is_none());
+    Ok(())
+}
+
+#[test]
+fn cancelling_an_attempted_answer_reports_unknown_once() -> Result<(), ReplayReport> {
+    let mut journal = armed_journal();
+    queue_answer(&mut journal)?;
+    assert!(journal.next_frame_at(&mut 1, 101).1.is_some());
+    let reports = journal.drain_unresolved("cancelled");
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].disposition, ReplayDisposition::Unknown);
+    assert_eq!(reports[0].message, "cancelled");
+    assert!(
+        journal
+            .begin_connection_at(Some(&SERVER_A), true, 102)
+            .is_empty()
+    );
+    assert!(journal.delivery_fenced(&tid(1)));
+    assert!(journal.next_frame_at(&mut 2, 103).1.is_none());
+    Ok(())
+}
+
 // ---- point 5: incarnation binding --------------------------------
 
 /// An attempted operation must not be replayed against a different
