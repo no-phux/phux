@@ -298,17 +298,59 @@ async fn call_share(
 mod share_cas;
 
 #[tokio::test]
-async fn share_changes_reports_the_pending_feed() {
-    let error = call_share(
-        "phux_share_changes",
-        json!({"name": "notes", "since_seq": 0}),
-        file_share(b"abcdef", 4, Seen::default()),
-    )
+async fn share_changes_uses_the_server_cursor_even_for_withheld_rows()
+-> Result<(), crate::tools::ToolError> {
+    for after in [0, 8] {
+        let mut args = json!({"name": "notes"});
+        if after != 0 {
+            args["since_seq"] = json!(after);
+        }
+        let result = call_share("phux_share_changes", args, move || {
+            use phux_protocol::share::{DEFAULT_SHARE_CHANGES, ShareRequest};
+            phux_client::testkit::ScriptSpec::new().share_responder(move |name, request| {
+                assert_eq!(name, "notes");
+                assert_eq!(
+                    request,
+                    &ShareRequest::Changes {
+                        after,
+                        wait_secs: 0,
+                        limit: DEFAULT_SHARE_CHANGES,
+                    }
+                );
+                let mut rows = Vec::new();
+                if after == 0 {
+                    rows.push(json!({"seq": 5, "path": "note", "op": "write", "rev": 4,
+                        "sha256": "abc", "size": 6, "actor_credential": "private", "ts": 1}));
+                }
+                json!({"op": "changes", "changes": rows, "cursor": after + 8}).to_string()
+            })
+        })
+        .await?;
+        let expected = if after == 0 {
+            json!([{"path": "note", "op": "write", "rev": 4}])
+        } else {
+            json!([])
+        };
+        assert_eq!(
+            result,
+            json!({"schema_version": 1, "name": "notes",
+            "seq": after + 8, "changes": expected})
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn share_changes_reports_expiration_instead_of_an_empty_page() {
+    let error = call_share("phux_share_changes", json!({"name": "notes"}), || {
+        phux_client::testkit::ScriptSpec::new()
+            .share_responder(|_, _| json!({"op": "cursor_expired", "oldest": 12}).to_string())
+    })
     .await
-    .expect_err("change feed");
+    .expect_err("expired cursor");
     let document = error.document();
-    assert_eq!(document["error"]["code"], "not_yet_available");
-    assert_eq!(document["error"]["waiting_on"], "S06");
+    assert_eq!(document["error"]["code"], "cursor_expired");
+    assert_eq!(document["error"]["oldest"], 12);
 }
 
 #[tokio::test]

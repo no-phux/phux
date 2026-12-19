@@ -139,12 +139,12 @@ pub(super) fn grep_schema() -> Value {
 pub(super) fn changes_schema() -> Value {
     schema(
         "phux_share_changes",
-        "List share changes after since_seq. The feed waits on S06 and returns \
-         not_yet_available. It does not return an empty change list. \
-         While [share] enabled is false, returns share disabled.",
+        "List one page of share changes without waiting. Pass the returned seq as \
+         since_seq next, even for an empty page. On cursor_expired, list the share \
+         again. Unavailable with PHUX_SHARE_KEY.",
         json!({
             "name": name_schema(),
-            "since_seq": { "type": "integer", "minimum": 0, "description": "Return changes after this share sequence. Omit for the whole feed." },
+            "since_seq": { "type": "integer", "minimum": 0, "description": "Return changes after this share sequence. Defaults to zero." },
             "socket": socket_schema()
         }),
         &["name"],

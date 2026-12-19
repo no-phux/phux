@@ -1,4 +1,4 @@
-//! Share writes, removal, and the operations that still wait on a later slice.
+//! Share writes and removal.
 
 use std::path::Path;
 
@@ -26,7 +26,6 @@ const EDIT_ARGS: &[&str] = &[
     "idempotency_key",
     "socket",
 ];
-const CHANGES_ARGS: &[&str] = &["name", "since_seq", "socket"];
 const RM_ARGS: &[&str] = &["name", "path", "idempotency_key", "socket"];
 
 pub(super) async fn write(args: &Value) -> Result<Value, ToolError> {
@@ -77,16 +76,6 @@ pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
         "sha256": sha256,
         "size": size,
     }))
-}
-
-pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, CHANGES_ARGS, &["name"])?;
-    let name = share_name(args)?;
-    let _since = client::optional_u64(args, "since_seq")?;
-    let socket = socket_arg(args)?;
-    // TODO(S06): share change feed. Do not answer with an empty change list.
-    client::ensure_enabled(&socket, name).await?;
-    Err(client::not_yet("S06", "share changes"))
 }
 
 pub(super) async fn rm(args: &Value) -> Result<Value, ToolError> {

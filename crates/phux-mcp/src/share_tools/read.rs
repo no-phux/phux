@@ -1,4 +1,4 @@
-//! Share listing, regex search, and byte and line paging.
+//! Share listing, change feed, regex search, and byte and line paging.
 
 use std::path::Path;
 
@@ -10,6 +10,7 @@ use super::client::{self, entry_json, share_name, share_path};
 use crate::tools::{ToolError, contract_error, required_str, socket_arg, strict_object};
 
 const LS_ARGS: &[&str] = &["name", "prefix", "socket"];
+const CHANGES_ARGS: &[&str] = &["name", "since_seq", "socket"];
 const GREP_ARGS: &[&str] = &["name", "pattern", "path", "socket"];
 const READ_ARGS: &[&str] = &[
     "name",
@@ -46,6 +47,36 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
         "baselined": baselined,
         "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
     }))
+}
+
+pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {
+    strict_object(args, CHANGES_ARGS, &["name"])?;
+    let name = share_name(args)?;
+    let after = client::optional_u64(args, "since_seq")?.unwrap_or_default();
+    let socket = socket_arg(args)?;
+    // The owner socket would expose the history of paths outside the grant.
+    if super::share_key_set() {
+        return Err(client::not_yet("S07", "share changes with a share key"));
+    }
+    let request = ShareRequest::Changes {
+        after,
+        wait_secs: 0,
+        limit: phux_protocol::share::DEFAULT_SHARE_CHANGES,
+    };
+    match client::exchange(&socket, name, request).await? {
+        ShareAnswer::Changes { changes, cursor } => Ok(json!({
+            "schema_version": 1,
+            "name": name,
+            "seq": cursor,
+            "changes": changes.iter().map(|row| json!({
+                "path": row.path, "rev": row.rev, "op": row.op,
+            })).collect::<Vec<_>>(),
+        })),
+        ShareAnswer::CursorExpired { oldest } => Err(client::cursor_expired(oldest)),
+        _ => Err(ToolError::new(
+            "share changes returned an unexpected answer",
+        )),
+    }
 }
 
 pub(super) async fn grep(args: &Value) -> Result<Value, ToolError> {

@@ -176,14 +176,7 @@ pub(crate) const TOOLS: &[Row] = &[
     cli("phux_share_write", "share write", Touches::Wire(&["SHARE"])),
     cli("phux_share_edit", "share edit", Touches::Wire(&["SHARE"])),
     cli("phux_share_grep", "share grep", READ_SHARE),
-    Row {
-        name: "phux_share_changes",
-        surface: Surface::AutomationOnly(
-            "the share change feed waits on S06 and does not invent an empty change list",
-        ),
-        exec: Exec::InProcess,
-        touches: READ_SHARE,
-    },
+    cli("phux_share_changes", "share changes", READ_SHARE),
     cli("phux_share_rm", "share rm", Touches::Wire(&["SHARE"])),
     cli("phux_snapshot", "snapshot", READ_SCREEN),
     cli("phux_send_keys", "send-keys", TERMINAL_INPUT),

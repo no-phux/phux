@@ -25,25 +25,16 @@ pub(super) async fn exchange(
     }
 }
 
-pub(super) async fn ensure_enabled(socket: &Path, name: &str) -> Result<(), ToolError> {
-    match phux_client::share::share(
-        socket,
-        name,
-        ShareRequest::Ls {
-            prefix: String::new(),
-        },
-    )
-    .await
-    {
-        Ok(ShareAnswer::Error {
-            code,
-            current_rev,
-            current_sha,
-            detail,
-        }) => Err(from_code(code, current_rev, current_sha, detail)),
-        Ok(_) => Ok(()),
-        Err(error) => Err(map_transport(&error, socket)),
-    }
+pub(super) fn cursor_expired(oldest: u64) -> ToolError {
+    let error = contract_error(
+        "cursor_expired",
+        "the share change cursor expired",
+        &format!("list the share again, then resume with since_seq {oldest}"),
+        1,
+    );
+    enrich(&error, |document| {
+        document["error"]["oldest"] = json!(oldest);
+    })
 }
 
 fn map_transport(error: &AttachError, socket: &Path) -> ToolError {
@@ -222,10 +213,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refusal_detail_survives_exchange_and_enabled_probe() {
+    async fn refusal_detail_survives_listing_and_changes() {
         use phux_client::testkit::{ScriptSpec, ScriptedServer};
 
-        for probe in [false, true] {
+        for request in [
+            ShareRequest::Ls {
+                prefix: String::new(),
+            },
+            ShareRequest::Changes {
+                after: 0,
+                wait_secs: 0,
+                limit: 1,
+            },
+        ] {
             let temp = tempfile::tempdir().unwrap();
             let socket = temp.path().join("s");
             let listener = tokio::net::UnixListener::bind(&socket).unwrap();
@@ -239,19 +239,7 @@ mod tests {
             let serialized = serde_json::to_string(&answer).unwrap();
             let spec = ScriptSpec::new().share_responder(move |_, _| serialized.clone());
             let server = tokio::spawn(async move { ScriptedServer::accept(&listener, spec).await });
-            let error = if probe {
-                ensure_enabled(&socket, "notes").await.unwrap_err()
-            } else {
-                exchange(
-                    &socket,
-                    "notes",
-                    ShareRequest::Ls {
-                        prefix: String::new(),
-                    },
-                )
-                .await
-                .unwrap_err()
-            };
+            let error = exchange(&socket, "notes", request).await.unwrap_err();
             server.await.unwrap();
             let document = error.document();
             assert_eq!(document["error"]["code"], "too_large");

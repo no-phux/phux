@@ -270,7 +270,8 @@ hand-off is done.
 A `base_rev` that is not the file's current revision fails with
 `stale_revision` and `current_rev`. Read again. Do not invent a revision.
 For `phux_share_edit`, choose `old` text that appears exactly once.
-Use the returned `rev` for the next change. `phux_share_changes` waits on S06.
+Use the returned `rev` for the next change. On the owner socket, poll
+`phux_share_changes` with the previous page's `seq` as `since_seq`.
 
 Use `phux_share_grep` with a regex `pattern` to search a share. If
 `truncated` is true, narrow the search with a file or directory `path`.

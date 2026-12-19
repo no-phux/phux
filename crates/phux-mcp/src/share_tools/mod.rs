@@ -13,7 +13,7 @@
 //! non-UTF-8 value refuses to start instead of falling open to that catalog.
 //!
 //! The server checks `base_rev` at publication for writes and edits.
-//! The change feed still returns `not_yet_available`.
+//! The change feed stays unavailable to share keys until grants are enforced.
 
 mod client;
 mod mutate;
@@ -114,7 +114,7 @@ async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
         "phux_share_write" => mutate::write(args).await,
         "phux_share_edit" => mutate::edit(args).await,
         "phux_share_grep" => read::grep(args).await,
-        "phux_share_changes" => mutate::changes(args).await,
+        "phux_share_changes" => read::changes(args).await,
         "phux_share_rm" => mutate::rm(args).await,
         other => Err(ToolError::new(format!("unknown share tool: {other}"))),
     }

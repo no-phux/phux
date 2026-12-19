@@ -233,7 +233,13 @@ write or edit tells the server which revision you read. If it has changed,
 the server returns `stale_revision` and `current_rev` without changing the
 file. For an edit, `old` must occur exactly once. Set `new` to an empty
 string to delete that occurrence.
-The change feed waits on S06.
+
+On the owner socket, `phux_share_changes` returns one page immediately.
+Each change contains `path`, `op`, and `rev`. Pass the page's `seq` as
+`since_seq` on the next call, even if `changes` is empty. The first call
+defaults to zero. On `cursor_expired`, list the share again and follow the
+retry instruction in the error. The feed stays unavailable with
+`PHUX_SHARE_KEY` until the server can enforce the grant on that connection.
 
 `phux_share_grep` searches for a regex `pattern` in the whole share or
 within a file or directory named by `path`. Each match includes the
