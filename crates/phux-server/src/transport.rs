@@ -104,10 +104,7 @@ impl<T: 'static> Admissions<T> {
 /// Read side of a client connection: yields one complete encoded frame (length
 /// prefix included) per call, or `None` at end-of-stream.
 pub(crate) trait FrameReader {
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "production callers read via read_frame_capped")
-    )]
+    #[cfg(test)]
     async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
         self.read_frame_capped(phux_protocol::wire::frame::MAX_FRAME_LEN)
             .await

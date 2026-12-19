@@ -27,6 +27,20 @@ async fn a_silent_peer_does_not_wedge_the_listener() {
     );
 }
 
+async fn send_oversized(
+    addr: SocketAddr,
+    token_hex: &str,
+    payload: Vec<u8>,
+) -> WebSocketStream<TcpStream> {
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let (mut ws, _) = tokio_tungstenite::client_async(bearer_request(addr, token_hex), tcp)
+        .await
+        .expect("upgrade");
+    // The server stops reading partway, so the send may break.
+    let _ = ws.send(Message::Binary(payload.into())).await;
+    ws
+}
+
 /// A message larger than any frame is refused as a framing violation
 /// without the server buffering it whole first.
 #[tokio::test]
@@ -40,12 +54,7 @@ async fn an_oversized_message_is_a_framing_violation() {
         reader.read_frame().await
     };
     let client = async {
-        let tcp = TcpStream::connect(addr).await.unwrap();
-        let (mut ws, _) = tokio_tungstenite::client_async(bearer_request(addr, &token_hex), tcp)
-            .await
-            .expect("upgrade");
-        // The server stops reading partway, so the send may break.
-        let _ = ws.send(Message::Binary(oversized.into())).await;
+        let _ws = send_oversized(addr, &token_hex, oversized).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     let (read, ()) = tokio::join!(server, client);
@@ -71,29 +80,24 @@ async fn a_pre_hello_websocket_message_past_cap_is_rejected() {
     let mut payload = vec![0_u8; LENGTH_PREFIX + over as usize];
     payload[..LENGTH_PREFIX].copy_from_slice(&over.to_be_bytes());
     let server = async {
-        let (mut reader, _writer, _peer) = listener.accept().await.unwrap();
+        let (mut reader, _writer, _peer) = listener.accept().await?;
         reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN).await
     };
     let client = async {
-        let tcp = TcpStream::connect(addr).await.unwrap();
-        let (mut ws, _) = tokio_tungstenite::client_async(bearer_request(addr, &token_hex), tcp)
-            .await
-            .expect("upgrade");
-        let _ = ws.send(Message::Binary(payload.into())).await;
+        send_oversized(addr, &token_hex, payload).await;
     };
     let (read, ()) = tokio::join!(server, client);
     let err = read.expect_err("over the pre-HELLO cap");
     let violation = err
         .get_ref()
         .and_then(|source| source.downcast_ref::<framing::FramingError>())
-        .copied()
-        .expect("a typed framing violation");
+        .copied();
     assert_eq!(
         violation,
-        framing::FramingError::ExceedsCap {
+        Some(framing::FramingError::ExceedsCap {
             length: over,
             max: MAX_PRE_HELLO_FRAME_LEN,
-        }
+        })
     );
 }
 
