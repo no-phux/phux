@@ -1,0 +1,11 @@
+#!/bin/sh
+printf '%s\n' "$@" > "$LOOKUP_ARGS"
+[ "$1 $2" = "pr list" ] || { echo "only the read-only lookup is permitted" >&2; exit 99; }
+if [ -n "$LOOKUP_FAIL" ]; then
+    echo 'gh: lookup refused' >&2
+    printf '%s' "$LOOKUP_FAIL_STDOUT"
+    exit 7
+fi
+if [ -n "${LOOKUP_RAW+set}" ]; then printf '%s' "$LOOKUP_RAW"; exit 0; fi
+/bin/cat "$LOOKUP_RESPONSE"
+echo

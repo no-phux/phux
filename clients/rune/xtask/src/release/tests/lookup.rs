@@ -1,29 +1,13 @@
 //! The bump lookup across the actual subprocess and JSON boundary, without
-//! contacting GitHub (was `scripts/test_release_open.py`). The fake `gh` is a
-//! test fixture written per test.
+//! contacting GitHub (was `scripts/test_release_open.py`).
 
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
 use anyhow::Result;
 use serde_json::{Value, json};
 
 use super::super::{Shell as _, System, Train};
-
-const FAKE_GH: &str = r#"#!/bin/sh
-: > "$LOOKUP_ARGS"
-for arg in "$@"; do printf '%s\n' "$arg" >> "$LOOKUP_ARGS"; done
-[ "$1 $2" = "pr list" ] || { echo "only the read-only lookup is permitted" >&2; exit 99; }
-if [ -n "$LOOKUP_FAIL" ]; then
-    echo 'gh: lookup refused' >&2
-    printf '%s' "$LOOKUP_FAIL_STDOUT"
-    exit 7
-fi
-if [ -n "${LOOKUP_RAW+set}" ]; then printf '%s' "$LOOKUP_RAW"; exit 0; fi
-cat "$LOOKUP_RESPONSE"
-echo
-"#;
 
 struct Lookup {
     _dir: tempfile::TempDir,
@@ -38,14 +22,12 @@ impl Lookup {
             .tempdir()
             .unwrap();
         let root = dir.path().to_path_buf();
-        let gh = root.join("gh");
-        std::fs::write(&gh, FAKE_GH).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A concurrent fork can inherit a newly written executable's writer
+        // and cause ETXTBSY on Linux. Keep only the data files per test.
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/src/release/tests/fixtures");
+        assert!(!fixtures.contains(':'), "gh needs a single PATH entry");
         let env = vec![
-            (
-                "PATH".to_owned(),
-                format!("{}:/usr/bin:/bin", root.display()),
-            ),
+            ("PATH".to_owned(), fixtures.to_owned()),
             (
                 "LOOKUP_RESPONSE".to_owned(),
                 root.join("response.json").display().to_string(),
@@ -79,18 +61,11 @@ impl Lookup {
             printed: Vec::new(),
         };
         let result = train.open_bump_pr();
-        self.assert_invoked_lookup();
-        result
-    }
-
-    fn assert_invoked_lookup(&self) {
-        let args = std::fs::read_to_string(self.root.join("arguments.txt")).unwrap();
+        let args = std::fs::read_to_string(self.root.join("arguments.txt"))
+            .unwrap_or_else(|err| panic!("missing gh arguments: {err}; lookup: {result:#?}"));
         // The fake `gh` records the arguments after its own name.
         assert_eq!(args.lines().collect::<Vec<_>>(), super::lookup_call()[1..]);
-    }
-
-    fn lookup(&self, payload: &Value) -> Result<Option<Value>> {
-        self.invoke(payload)
+        result
     }
 }
 
@@ -113,7 +88,7 @@ fn the_fake_gh_refuses_anything_but_the_lookup() {
 
 #[test]
 fn no_open_bump_is_an_empty_array_not_empty_json() {
-    assert_eq!(Lookup::new().lookup(&json!([])).unwrap(), None);
+    assert_eq!(Lookup::new().invoke(&json!([])).unwrap(), None);
 }
 
 #[test]
@@ -121,7 +96,7 @@ fn same_repository_bump_is_preserved_including_opaque_extra_fields() {
     let mut own = pr(42, false);
     own["futureField"] = json!({ "opaque": "kept" });
     assert_eq!(
-        Lookup::new().lookup(&json!([own.clone()])).unwrap(),
+        Lookup::new().invoke(&json!([own.clone()])).unwrap(),
         Some(own)
     );
 }
@@ -131,7 +106,7 @@ fn matching_fork_is_not_armed_and_does_not_hide_own_bump() {
     let own = pr(43, false);
     assert_eq!(
         Lookup::new()
-            .lookup(&json!([pr(42, true), own.clone()]))
+            .invoke(&json!([pr(42, true), own.clone()]))
             .unwrap(),
         Some(own)
     );
@@ -139,13 +114,13 @@ fn matching_fork_is_not_armed_and_does_not_hide_own_bump() {
 
 #[test]
 fn only_matching_forks_means_no_own_bump() {
-    assert_eq!(Lookup::new().lookup(&json!([pr(42, true)])).unwrap(), None);
+    assert_eq!(Lookup::new().invoke(&json!([pr(42, true)])).unwrap(), None);
 }
 
 #[test]
 fn unexpected_container_fails_closed() {
     for payload in [Value::Null, json!({}), Value::from("unexpected")] {
-        assert!(Lookup::new().lookup(&payload).is_err(), "{payload:?}");
+        assert!(Lookup::new().invoke(&payload).is_err(), "{payload:?}");
     }
 }
 
@@ -164,7 +139,7 @@ fn missing_or_unsupported_repository_identity_fails_closed() {
     }
     for record in records {
         assert!(
-            Lookup::new().lookup(&json!([record])).is_err(),
+            Lookup::new().invoke(&json!([record])).is_err(),
             "{record:?}"
         );
     }
