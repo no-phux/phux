@@ -123,12 +123,13 @@ pub(crate) fn foreground_observation(
     let Some(argv) = proc_query::process_argv(pgid) else {
         return (Occupancy::Unresolved, None);
     };
-    let mut pane_occupant = pane_occupant(pgid, pane_child_pid, &argv);
+    let kind = kind_from_argv(&argv, rules);
+    let mut pane_occupant = pane_occupant(pgid, pane_child_pid, &argv, kind.as_deref());
     // ponytail: walks the pane's tree each full recheck (5 s); scope it to
     // idle panes if that ever shows in the detector's perf budget.
     pane_occupant.background =
         proc_query::background_descendant(pane_child_pid.unwrap_or(pgid), pgid);
-    let occupancy = kind_from_argv(&argv, rules).map_or(Occupancy::Vacant { pgid }, |kind| {
+    let occupancy = kind.map_or(Occupancy::Vacant { pgid }, |kind| {
         Occupancy::Agent {
             kind,
             // Only agents pay for the start-time query.
@@ -138,14 +139,27 @@ pub(crate) fn foreground_observation(
     (occupancy, Some(pane_occupant))
 }
 
-fn pane_occupant(pgid: i32, pane_child_pid: Option<i32>, argv: &[String]) -> PaneOccupant {
-    let foreground = argv.first().map_or("", String::as_str);
-    let foreground = basename(foreground).trim_start_matches('-').to_owned();
+/// The record for the group `argv` leads. A [runtime
+/// wrapper](RUNTIME_WRAPPERS) hosting an agent of `kind` (`phux launch`'s
+/// `sh phux-agent-wrap.sh -- claude`, `node …/claude-code/cli.js`) is that
+/// agent's foreground, so the pane is named after the agent, not its host.
+fn pane_occupant(
+    pgid: i32,
+    pane_child_pid: Option<i32>,
+    argv: &[String],
+    kind: Option<&str>,
+) -> PaneOccupant {
+    let leader = argv.first().map_or("", String::as_str);
+    let leader = basename(leader).trim_start_matches('-');
+    let is_pane_shell = pane_child_pid == Some(pgid)
+        && PANE_SHELLS.contains(&leader)
+        && argv.iter().skip(1).all(|arg| interactive_flag(arg));
+    let foreground = kind
+        .filter(|_| is_runtime_wrapper(leader))
+        .unwrap_or(leader);
     PaneOccupant {
-        is_pane_shell: pane_child_pid == Some(pgid)
-            && PANE_SHELLS.contains(&foreground.as_str())
-            && argv.iter().skip(1).all(|arg| interactive_flag(arg)),
-        foreground,
+        is_pane_shell,
+        foreground: foreground.to_owned(),
         background: false,
         password: false,
         line_mode: false,
