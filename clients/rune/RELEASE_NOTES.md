@@ -1,5 +1,88 @@
-**Phux Rune 0.1.96**: 5 changes since 0.1.95.
+**Phux Rune 0.1.97**: 88 changes since 0.1.95.
 
+- Hold keys typed while a dropped link dials back (#3638)
+- Send session ATTACH when promoting a browsing connection
+- Start an agent from the ios action button by voice (#3637)
+- Keep a server restart from landing the phone on sessions (#3625)
+- Follow android's font size and draw the undo pill on android (#3622)
+- Option as meta picks off, both, left only or right only (#3621)
+- Open the main window hidden until it has more than its ground (#3620)
+- Hide desktop-only Interface size from phone Settings
+- Own the Xvfb authority directory during Linux qualification
+- Keep Sessions presses bound to the same conversation across layout changes
+- Package the desktop executable reported by Cargo
+- Make strict library rustdoc clean and gate it in rune-check
+- Fit OpenCode choices before the parent grid is measured
+- Keep OpenCode choices visible in narrow desktop panes
+- Build prompt sheet helpers only on Linux and macOS
+- Set the window's ground and its picture from config.toml
+- Keep the phone accessory keys as compact keycaps
+- Named surface presets for every floating surface
+- Set the notification corner and hover reveals from config.toml
+- Allow confirmed OpenCode launches time to publish identity
+- Choose the notification stack's corner and switch hover reveals
+- One notification stack for toasts, questions and updates
+- Foxfire house palette for phux and phux-light
+- Preview a tab after the pointer rests on it
+- Run the phone app under Rune's own Android host (#3610)
+- Peek the folded sidebar from the window's edge
+- Read OpenCode theme files and follow the themes folder live
+- Trim the theme catalog and add OpenCode, Vesper and Ayu
+- Clear the lint failures holding main red
+- Replace the dither plate with a selectable window ground
+- Distinguish installed builds, updater channels and mobile source pins
+- Pin desktop sessions and streamline navigation, commands and settings
+- Wave-8 polish: connecting state, dnf update switch, colour scheme, row menus (#3599)
+- Wave-8 phone polish (pane actions, chips, subtitle, session end, names, About) (#3601)
+- Stop repainting an idle window for an unchanged plugin catalog (#3600)
+- Teach the phone key bar and calm the spacebar trackpad (#3588)
+- Find and drag crowded tabs and return to the right conversation
+- Reuse mounted fields when native input retirement leaves the tree intact
+- Zoom the whole desktop window and add Classic tabs
+- Give keys, fields and workspace chrome a consistent matte finish
+- Make sidebar sessions, split drags and OpenCode views predictable
+- Keep native OpenCode controls and conversations in their terminal panes
+- Resolve Finder file reference URLs and refuse remote file paths
+- Borrow native input snapshots through iOS frame and edit delivery
+- Point desktop NOTICE at the bundled third-party licenses
+- Follow the best OpenCode slash match after editing
+- Offer undo for the whole close time limit (#3567)
+- Open galaxy from the phone's navigation menu (#3573)
+- Respect phone navigation and search during OpenCode launch
+- Keep Return and screen readers on the displayed palette row
+- Read the macOS machine UUID without spawning sysctl
+- Make palette visibility and unranked constructors const
+- Keep launch folders out of creation matches
+- Find and resume conversations from Switch Session
+- Respect developer mode in phone and rebound shortcut palettes
+- Keep unmatched multi-select prompt open until a choice
+- Share palette destinations and resume work before creating it
+- Separate OpenCode creation from unrelated palette commands
+- Find conversations and terminals together by work type
+- Reuse pane paths across Sessions and bound quiet previews
+- Reclaim unused checkmark width for large-text session titles
+- Parse configured shortcuts once and derive coverage from the enum
+- Return from a shared terminal to the conversation just left
+- Keep the phone launch target and feedback beside creation controls
+- Reserve the measured phone header above a shared transcript viewport
+- Show one live conversation title across Sessions and pane headers
+- Pair native creation buttons and lead large-text Sessions with conversations
+- Open conversations directly in Sessions and start OpenCode beside terminals
+- Tell a screen reader how deep each sidebar row sits (#3536)
+- Keep attachment server identity available without OpenCode
+- Bind OpenCode attachments to their session and recheck before send
+- Fence file upload replay to its origin server incarnation
+- Say banners aren't there yet instead of a blank Notifications page (#3524)
+- Keep tab chips up, list every tab, undo as a small pill (#3523)
+- Name split members and palette rows without pane ids (#3522)
+- Send keypad enter as keypad enter (#3510)
+- An ask rune can't answer says so instead of a dead card (#3511)
+- Adding a host keeps the window on its own sessions (#3512)
+- Change every setting from the keyboard (#3514)
+- Build the window's dither plate once, not every frame (#3515)
+- Cursor thickness, rounded corners, smooth movement and a live preview (#3525)
+- Land the first launch picture whole, with its rows (#3528)
+- Configure the native fixture title model through V2
 - Add OpenCode slash commands and native-view performance fixes
 - Open sign-in links from a headless pane with no setup (#3469)
 - Skip file watchers in the isolated OpenCode simulator fixture
