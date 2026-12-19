@@ -1,6 +1,7 @@
 //! Handshake, attach, and command response handling.
 
 use super::subscriptions::{Origin, barrier_resources};
+use phux_protocol::ids::SessionId;
 #[cfg(feature = "engine")]
 use std::sync::Arc;
 
@@ -298,19 +299,26 @@ impl ControlPlane {
         self.status == Status::Negotiated && self.active_attach_id.is_some() && request_id.is_none()
     }
 
-    /// A browsing connection promoted with `ATTACH` keeps its socket open if
-    /// that target disappeared before the server answered; clear the pending
-    /// attach so a later selection can anchor cleanly.
-    fn clear_browsing_attach_refusal(&mut self, request_id: Option<u32>) {
-        if request_id.is_none()
-            && self.active_attach_id.is_some()
-            && self.attached_session.is_none()
+    /// A browsing connection stays open when its first selection disappears.
+    fn browsing_attach_refused(&mut self, request_id: Option<u32>, code: ErrorCode) {
+        if request_id.is_some()
+            || self.active_attach_id.is_none()
+            || self.attached_session.is_some()
         {
-            let refused = self.pending_attach.take().map(|(session, _)| session);
-            if self.selected_session == refused {
-                self.selected_session = None;
-            }
-            self.active_attach_id = None;
+            return;
+        }
+        self.active_attach_id = None;
+        let Some((refused, _)) = self.pending_attach.take() else {
+            return;
+        };
+        if self.selected_session == Some(refused) {
+            self.selected_session = None;
+        } else if code == ErrorCode::SessionNotFound
+            && let Some(newer) = self.selected_session.take()
+        {
+            // The newer selection only opened per-terminal streams. Recheck
+            // it against the live topology and give it the session attach.
+            self.attach_session(AttachTarget::ById(SessionId::new(newer)));
         }
     }
 
@@ -346,7 +354,7 @@ impl ControlPlane {
             });
             return Err(ControlError::Refused(rendered));
         }
-        self.clear_browsing_attach_refusal(request_id);
+        self.browsing_attach_refused(request_id, code);
         if request_id.is_some_and(|id| self.project_tag_pending == Some(id)) {
             self.project_tag_pending = None;
             return Ok(());

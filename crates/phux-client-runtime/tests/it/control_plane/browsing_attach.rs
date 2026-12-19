@@ -75,8 +75,7 @@ fn first_selection_on_a_browsing_connection_sends_session_attach_without_redial(
     assert!(plane.input_ready(&terminal()));
 }
 
-#[test]
-fn switching_sessions_before_promoted_attach_answers_keeps_the_newer_selection() {
+fn switched_before_reply() -> (ControlPlane, u32) {
     let mut plane = browsing_ready();
 
     assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(1))));
@@ -96,7 +95,12 @@ fn switching_sessions_before_promoted_attach_answers_keeps_the_newer_selection()
         })
         .collect();
     assert_eq!(attached_resources, vec![ResourceId::local(8)]);
+    (plane, attach_id)
+}
 
+#[test]
+fn switching_sessions_before_promoted_attach_answers_keeps_the_newer_selection() {
+    let (mut plane, attach_id) = switched_before_reply();
     // ATTACHED for session 1 arrives: anchors attached_session without yanking
     // selected_session back from 2.
     plane.attached(attach_id, two_session_snapshot(false));
@@ -108,6 +112,48 @@ fn switching_sessions_before_promoted_attach_answers_keeps_the_newer_selection()
     assert_eq!(plane.selected_session(), Some(2));
 }
 
+fn missing_session(request_id: Option<u32>) -> FrameKind {
+    FrameKind::Error {
+        request_id,
+        code: ErrorCode::SessionNotFound,
+        message: "session disappeared".to_owned(),
+    }
+}
+
+#[test]
+fn a_stale_refusal_promotes_the_newer_selection_once() -> Result<(), ControlError> {
+    let (mut plane, first) = switched_before_reply();
+    // A command can have the same numeric ID as the outstanding ATTACH.
+    plane.feed(missing_session(Some(first)))?;
+    assert!(outbound(&mut plane).is_empty());
+    plane.feed(missing_session(None))?;
+    assert_eq!(plane.selected_session(), Some(2));
+    assert!(matches!(
+        outbound(&mut plane).as_slice(),
+        [FrameKind::Attach { attach_id, target: AttachTarget::ById(id), .. }]
+            if *attach_id != first && id.get() == 2
+    ));
+
+    // If the newer selection also vanished, don't retry it.
+    plane.feed(missing_session(None))?;
+    assert_eq!(plane.status(), Status::Attached);
+    assert_eq!(plane.selected_session(), None);
+    assert!(outbound(&mut plane).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_fatal_refusal_never_promotes_the_newer_selection() {
+    let (mut plane, _) = switched_before_reply();
+    let result = plane.feed(FrameKind::Error {
+        request_id: None,
+        code: ErrorCode::VersionIncompatible,
+        message: "incompatible".to_owned(),
+    });
+    assert!(matches!(result, Err(ControlError::Refused(_))));
+    assert!(outbound(&mut plane).is_empty());
+}
+
 #[test]
 fn refused_promoted_attach_keeps_browsing_alive_and_allows_attaching_another_session() {
     let mut plane = browsing_ready();
@@ -115,13 +161,7 @@ fn refused_promoted_attach_keeps_browsing_alive_and_allows_attaching_another_ses
     assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(1))));
     let _ = take_attach(&mut plane);
 
-    plane
-        .feed(FrameKind::Error {
-            request_id: None,
-            code: ErrorCode::SessionNotFound,
-            message: "session disappeared".to_owned(),
-        })
-        .expect("browsing connection survives a stale session attach refusal");
+    plane.feed(missing_session(None)).expect("keep browsing");
     assert_eq!(plane.status(), Status::Attached);
     assert_eq!(plane.attached_session(), None);
     assert_eq!(plane.selected_session(), None);
