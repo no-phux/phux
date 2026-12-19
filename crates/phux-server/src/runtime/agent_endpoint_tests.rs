@@ -254,29 +254,19 @@ async fn a_registration_without_a_password_needs_no_auth() {
 }
 
 #[tokio::test]
-async fn the_probe_reaches_a_real_listener_and_not_a_closed_port() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    assert!(
-        super::probe(super::loopback_addrs(
-            &format!("http://127.0.0.1:{port}"),
-            port
-        ))
-        .await
-    );
-    drop(listener);
-    assert!(
-        !super::probe(super::loopback_addrs(
-            &format!("http://127.0.0.1:{port}"),
-            port
-        ))
-        .await
-    );
+async fn the_probe_reaches_a_real_listener_and_not_a_closed_port() -> std::io::Result<()> {
+    // Reserve the port through both probes so a parallel test cannot claim it.
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind(([127, 0, 0, 1], 0).into())?;
+    let addr = socket.local_addr()?;
+    let addrs = super::loopback_addrs(&format!("http://{addr}"), addr.port());
+    assert!(!super::probe(addrs.clone()).await);
+    let _listener = socket.listen(1)?;
+    assert!(super::probe(addrs).await);
     assert!(super::process_alive(
         i32::try_from(std::process::id()).expect("pid")
     ));
+    Ok(())
 }
 
 #[test]
