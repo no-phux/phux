@@ -162,9 +162,21 @@ fn frost_springs(p: &Look) -> rune::SpringPair {
 /// is the one that closes it. The row is the top bar's slot tall, so what
 /// follows starts where the terminal did. A title that wraps grows the row
 /// downward and never moves the close. A sheet's grabber is drawn by its
-/// layer, out of flow, over the row's middle.
-pub(in crate::ui) fn page_header(leading: Option<El>, title: El, close: El, p: &Tokens) -> El {
+/// layer, out of flow, over the row's middle; under one (`grabber`) the
+/// title moves down as its type grows, so it never runs under it.
+pub(in crate::ui) fn page_header(
+    leading: Option<El>,
+    title: El,
+    close: El,
+    grabber: bool,
+    p: &Tokens,
+) -> El {
     let s = &p.space;
+    let drop = if grabber {
+        crate::ui::phone::sheet::below_grabber(p)
+    } else {
+        0.0
+    };
     row()
         .w_full()
         .pl(crate::ui::tokens::phone::page_margin())
@@ -182,7 +194,8 @@ pub(in crate::ui) fn page_header(leading: Option<El>, title: El, close: El, p: &
                 .key("phone-page-title")
                 .grow(1.0)
                 .min_w(0.0)
-                .min_h(s.touch_min)
+                .min_h(s.touch_min + drop)
+                .pt(drop)
                 .items_center()
                 .child(title.min_w(0.0).shrink()),
         )

@@ -52,7 +52,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         Page::Actions => "Pane actions",
         Page::Switcher => unreachable!(),
     };
-    let header = header(desk, title, p);
+    let header = header(desk, title, page != Page::Sessions, p);
     let body = match page {
         Page::Sessions => sessions(desk, phone, p),
         Page::Actions => actions(desk, p),
@@ -110,7 +110,7 @@ fn modal(layer: El, page: Page, title: &'static str, open: bool, p: &Look) -> El
 /// title on the page margin and the round close where the terminal's ⋯
 /// stood. The title takes the bar's capped type, so at the largest text
 /// sizes it keeps beside its close and leaves the room to the list.
-fn header(desk: &Desk, title: &'static str, p: &Look) -> El {
+fn header(desk: &Desk, title: &'static str, grabber: bool, p: &Look) -> El {
     // In the Tab order first, as Done was: opening Sessions focuses it,
     // never the search field, which would bring the keyboard up.
     let close = super::close_button(desk, "phone-navigation-close", "Close", p)
@@ -123,6 +123,7 @@ fn header(desk: &Desk, title: &'static str, p: &Look) -> El {
             .wrap_anywhere()
             .key("phone-navigation-heading"),
         close,
+        grabber,
         p,
     )
     .max_w(column_max())

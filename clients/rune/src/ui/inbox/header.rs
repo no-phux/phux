@@ -64,5 +64,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
         .child(heading)
         .children(count)
         .children(receipt);
-    crate::ui::phone::navigation::page_header(None, leading, close, t).key("inbox-header")
+    // Clear of the sheet's grabber even while a typed reply hides it, so
+    // the title stays put as it comes and goes.
+    crate::ui::phone::navigation::page_header(None, leading, close, true, t).key("inbox-header")
 }

@@ -32,6 +32,19 @@ pub(in crate::ui) fn grabber(top: f32, p: &Tokens) -> El {
         .a11y_hidden()
 }
 
+/// How far below a sheet's top its grabber ends ([`grabber`]).
+pub(in crate::ui) fn grabber_end(p: &Tokens) -> f32 {
+    let s = &p.space;
+    s.s1 + s.s0_5 + s.s1 + s.s0_5 / 2.0
+}
+
+/// How far a sheet's title, centred in a touch row, moves down to clear
+/// the grabber: nothing at the standard size, and the more its type grows.
+pub(in crate::ui) fn below_grabber(p: &Tokens) -> f32 {
+    let centred = (p.space.touch_min - title_type(p).size) / 2.0;
+    (grabber_end(p) - centred).max(0.0)
+}
+
 /// A sheet's title in the phone's own type: the heading its header leads
 /// with, beside its close.
 pub(in crate::ui) fn title(words: impl Into<String>, p: &Tokens) -> El {
