@@ -214,7 +214,9 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let config = dir.path().join("config.toml");
         let hook = |word: &str| {
-            format!("[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"echo {word}\" }}\n")
+            format!(
+                "[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"echo {word}\" }}\n"
+            )
         };
         let commands = |catalog: &super::StartupCatalog| {
             format!("{:?}", catalog.hooks.as_ref().map(|h| &h.config_hooks))
