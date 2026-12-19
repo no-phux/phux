@@ -75,6 +75,100 @@ fn an_offline_answer_is_refused_instead_of_replayed_on_reconnect() -> Result<(),
 }
 
 #[test]
+fn an_interrupted_answer_never_replays_into_a_replacement() -> Result<(), &'static str> {
+    for replace_before_loss in [false, true] {
+        let mut plane = asking(r#"{"foreground":"bash","is_pane_shell":false}"#);
+        let first = plane.apply_answer(&terminal(), "q1", "Yes");
+        // Drop the frame before it reaches the server. Dedupe has no record.
+        typed(&outbound(&mut plane)).ok_or("missing first attempt")?;
+        let later = plane.apply_line(&terminal(), "behind q1");
+        let other = plane.apply_line(&ResourceId::local(8), "ordinary");
+        let original = only_input(&mut plane)?;
+        if replace_before_loss {
+            // Discarding the old withdrawal must not restore replay eligibility.
+            asked_event(&mut plane, "q2");
+        } else {
+            plane.connection_lost(None);
+        }
+        reopen(
+            &mut plane,
+            hello_ok_with(&[ServerFeature::AcknowledgedInput]),
+        );
+        let retry = only_input(&mut plane)?;
+        assert_ne!(original.0, retry.0);
+        assert_eq!(
+            original.1, retry.1,
+            "preserve the ordinary operation id and payload"
+        );
+        answer(&mut plane, retry.0, CommandResult::Ok);
+        assert_eq!(
+            deliveries(&mut plane),
+            [
+                (first, DeliveryOutcome::Unknown),
+                (later, DeliveryOutcome::Refused),
+                (other, DeliveryOutcome::Delivered),
+            ]
+        );
+        check_answer_fence(&mut plane, first)?;
+    }
+    Ok(())
+}
+
+fn only_input(plane: &mut ControlPlane) -> Result<(u32, Command), &'static str> {
+    let frames = outbound(plane);
+    assert!(withdrawn(&frames).is_empty());
+    let mut inputs = frames.into_iter().filter_map(|frame| match frame {
+        FrameKind::Command {
+            request_id,
+            command: command @ Command::ApplyInput { .. },
+        } => Some((request_id, command)),
+        _ => None,
+    });
+    let input = inputs.next().ok_or("missing ordinary input")?;
+    assert!(inputs.next().is_none(), "unexpected extra input for q1");
+    Ok(input)
+}
+
+fn deliveries(plane: &mut ControlPlane) -> Vec<(u64, DeliveryOutcome)> {
+    plane
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::InputDelivery {
+                delivery_id,
+                outcome,
+                ..
+            } => Some((delivery_id, outcome)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn check_answer_fence(plane: &mut ControlPlane, first: u64) -> Result<(), &'static str> {
+    let old = plane.projection_fence(&terminal()).ok_or("missing fence")?;
+    assert_eq!(old.delivery_id, first);
+    asked_event(plane, "q2");
+    let blocked = plane.apply_answer(&terminal(), "q2", "No");
+    assert_eq!(deliveries(plane), [(blocked, DeliveryOutcome::Refused)]);
+    let frames = outbound(plane);
+    assert_eq!(typed(&frames), None);
+    assert!(withdrawn(&frames).is_empty());
+
+    reopen(plane, hello_ok_with(&[ServerFeature::AcknowledgedInput]));
+    assert!(deliveries(plane).is_empty());
+    assert!(!plane.acknowledge_projection_if(&terminal(), old));
+    let current = plane.projection_fence(&terminal()).ok_or("lost fence")?;
+    assert!(plane.acknowledge_projection_if(&terminal(), current));
+    asked_event(plane, "q2");
+    let fresh = plane.apply_answer(&terminal(), "q2", "No");
+    let request = typed(&outbound(plane)).ok_or("fresh answer blocked")?;
+    answer(plane, request, CommandResult::Ok);
+    assert_eq!(deliveries(plane), [(fresh, DeliveryOutcome::Delivered)]);
+    assert_eq!(withdrawn(&outbound(plane)), ["q2"]);
+    Ok(())
+}
+
+#[test]
 fn manual_lifecycle_fences_answers_without_requesting_recovery() {
     check_manual_gap(journal_gap);
     check_manual_gap(|plane| {

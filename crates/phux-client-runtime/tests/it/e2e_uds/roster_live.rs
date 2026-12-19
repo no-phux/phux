@@ -145,9 +145,21 @@ async fn asked_before_connecting(got: &std::path::Path) -> Result<(), Box<dyn st
 #[test]
 fn a_question_replaced_while_disconnected_arrives_on_reconnect_and_takes_an_answer()
 -> Result<(), Box<dyn std::error::Error>> {
+    reconnect_with_replacement(false)
+}
+
+#[test]
+fn an_answer_lost_on_a_half_open_link_never_reaches_the_next_question()
+-> Result<(), Box<dyn std::error::Error>> {
+    reconnect_with_replacement(true)
+}
+
+fn reconnect_with_replacement(interrupt_answer: bool) -> Result<(), Box<dyn std::error::Error>> {
     let dir = TempDir::new()?;
     let mut outcome = Ok(());
-    run_local(async { outcome = replaced_while_disconnected(&dir.path().join("got")).await });
+    run_local(async {
+        outcome = replaced_while_disconnected(&dir.path().join("got"), interrupt_answer).await;
+    });
     outcome
 }
 
@@ -185,13 +197,16 @@ async fn expect_question(client: &Client, terminal: &ResourceId, id: &str, quest
 async fn answer_no(reader: &Client, terminal: &ResourceId, id: &str, got: &std::path::Path) {
     reader.with_control(|control| control.apply_answer(terminal, id, "No"));
     wait_until("the answer typed into read", || {
-        std::fs::read_to_string(got).is_ok_and(|text| text == "No")
+        let first = std::fs::read_to_string(got).unwrap_or_default();
+        assert_ne!(first, "Yes", "staging answer reached production");
+        first == "No"
     })
     .await;
 }
 
 async fn replaced_while_disconnected(
     got: &std::path::Path,
+    interrupt_answer: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let live = asking_server(got);
     let relay = live.tmp.path().join("relay.sock");
@@ -215,11 +230,24 @@ async fn replaced_while_disconnected(
         matches!(event, Event::AgentAsked { question_id, .. } if question_id == "q2").then_some(())
     })
     .await;
+    // The reader still sees staging. No probe or retry can reach the server
+    // over this socket, so a retry would be the first write to the PTY.
+    let attempted = interrupt_answer.then(|| reader.apply_answer(&terminal, "q1", "Yes"));
     frozen_below.store(1, Ordering::SeqCst);
-    reader.resync();
+    if attempted.is_none() {
+        reader.resync();
+    }
 
     expect_question(&reader, &terminal, "q2", PRODUCTION).await;
-    answer_no(&reader, &terminal, "q2", got).await;
+    if let Some(delivery) = attempted {
+        // The reader cannot know whether Yes arrived. Use the independent
+        // writer to answer q2 and check the very first line the PTY read.
+        let fence = reader.with_control(|control| control.projection_fence(&terminal));
+        answer_no(&writer, &terminal, "q2", got).await;
+        assert_eq!(fence.map(|f| f.delivery_id), Some(delivery));
+    } else {
+        answer_no(&reader, &terminal, "q2", got).await;
+    }
     reader.close();
     writer.close();
     live.stop().await;
