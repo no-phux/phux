@@ -401,6 +401,21 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
 
 /// Run `phux share`.
 pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
+    if !matches!(
+        args.action,
+        ShareAction::Grants | ShareAction::Revoke { .. }
+    ) && let Err(reason) = phux_config::machine_policy::MachinePolicy::read().share()
+    {
+        use crate::commands::json_err::{CliError, codes};
+        return grant::finish(
+            Err(CliError::new(
+                codes::PERMISSION_DENIED,
+                reason.to_string(),
+                phux_config::machine_policy::REMEDY,
+            )),
+            args.json,
+        );
+    }
     let action = match grant::try_run(args.action, args.json) {
         Ok(code) => return code,
         Err(action) => action,

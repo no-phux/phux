@@ -4,6 +4,7 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use super::{Feature, MachinePolicy, Store};
+mod rules;
 
 /// A private policy directory holding `policy.toml` with `text`, and the
 /// uid that owns them (the test's own user stands in for root).

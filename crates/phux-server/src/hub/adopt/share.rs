@@ -90,7 +90,10 @@ impl ShareView {
             .map(|entry| entry.name.clone())
             .collect();
         Self {
-            enabled: share.enabled,
+            enabled: share.enabled
+                && phux_config::machine_policy::MachinePolicy::read()
+                    .share()
+                    .is_ok(),
             folders: share.entries.clone(),
             full: Some(full),
         }
@@ -124,6 +127,9 @@ impl ShareConfigReader {
     /// The live `[share]` table. A read error is returned, not replaced with
     /// a startup snapshot.
     pub(crate) fn share_cfg(&self) -> Result<ShareCfg, String> {
+        phux_config::machine_policy::MachinePolicy::read()
+            .share()
+            .map_err(|e| e.to_string())?;
         let read = Arc::clone(&self.read);
         read().map(|(share, _satellites)| share)
     }
@@ -225,6 +231,9 @@ impl ShareDoor {
     /// The live `[share]` table. No reader, or a failed read, is an error.
     /// Callers must not substitute the startup snapshot for a failed read.
     pub(crate) fn share_cfg(&self) -> Result<ShareCfg, String> {
+        phux_config::machine_policy::MachinePolicy::read()
+            .share()
+            .map_err(|e| e.to_string())?;
         let read = self.cfg().as_ref().cloned();
         read.map_or_else(
             || Err("share config reader is not installed".to_owned()),

@@ -16,6 +16,7 @@ workspace = true
 phux-config-core.workspace = true
 phux-protocol.workspace = true
 serde.workspace = true
+ipnet = { version = "2", features = ["serde"] }
 toml.workspace = true
 # Comment-preserving edits to the user's config.toml.
 toml_edit.workspace = true

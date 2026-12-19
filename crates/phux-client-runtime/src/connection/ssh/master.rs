@@ -149,6 +149,7 @@ pub(in super::super) async fn ensure(
     destination: &str,
     askpass: Option<&Path>,
 ) -> Result<(), String> {
+    phux_dial::network::ssh().map_err(|err| err.to_string())?;
     let Some(dir) = phux_config_core::instance::ssh_control_dir(true) else {
         return Ok(());
     };

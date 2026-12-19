@@ -1,4 +1,4 @@
-use super::{Feature, MachinePolicy, PolicyFile, Store};
+use super::{MachinePolicy, PolicyFile, Store};
 use std::{io, path::PathBuf};
 
 /// Executable selected exclusively by a trusted machine-policy source.
@@ -16,6 +16,7 @@ pub struct NetworkPlugin {
 
 impl PolicyFile {
     pub(super) fn validate_routes(&self) -> Result<(), &'static str> {
+        self.network.validate()?;
         for route in [&self.ws_dial_plugin, &self.ws_listen_plugin]
             .into_iter()
             .flatten()
@@ -41,9 +42,6 @@ impl MachinePolicy {
     /// # Errors
     /// A remote lock or inconsistent routes forbid connecting.
     pub fn ws_plugin(&self, listen: bool) -> io::Result<Option<&NetworkPlugin>> {
-        if let Some(reason) = self.refusal(Feature::Remote) {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
-        }
         let mut routes = self.sources().filter_map(|source| {
             let Store::Valid(file) = &source.store else {
                 return None;
@@ -55,6 +53,7 @@ impl MachinePolicy {
             }
         });
         let first = routes.next();
+        self.transport("ws", first)?;
         if routes.any(|r| Some(r) != first) {
             return Err(io::Error::other(
                 "conflicting WebSocket plugins in machine policy",

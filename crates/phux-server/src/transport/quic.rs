@@ -191,6 +191,9 @@ pub(super) fn server_endpoint(
     max_bidi_streams: Option<u64>,
     replies: Arc<ReplyFailures>,
 ) -> Result<quinn::Endpoint, QuicBindError> {
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    policy.transport("quic", None)?;
+    policy.overlay_address(addr.ip())?;
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
     let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
     let mut transport = quinn::TransportConfig::default();
@@ -368,6 +371,8 @@ impl Incoming for QuicListener {
                 let incoming = self.endpoint.accept().await.ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "quic endpoint closed")
                 })?;
+                phux_config::machine_policy::MachinePolicy::read()
+                    .address(true, Some(incoming.remote_address().ip()))?;
                 let pending = admission::PendingHandshake::new(incoming);
                 let admission = admit_connection(
                     pending,

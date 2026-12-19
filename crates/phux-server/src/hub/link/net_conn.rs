@@ -80,32 +80,7 @@ impl LinkTransport for NetLinkTransport {
             DialSpec::Ssh { user, host, port } => {
                 // SSH authenticates the channel; there is no token.
                 debug_assert!(token.is_none(), "ssh dials carry no bearer token");
-                let mut child = tokio::process::Command::new(&self.ssh_program)
-                    .args(ssh_argv(user.as_deref(), host, *port))
-                    .stdin(std::process::Stdio::piped())
-                    .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::piped())
-                    .kill_on_drop(true)
-                    .spawn()
-                    .map_err(|err| {
-                        format!("spawn {}: {err}", self.ssh_program.to_string_lossy())
-                    })?;
-                // Missing pipes are a failed dial, not a panic.
-                let stdin = child.stdin.take().ok_or("ssh child has no stdin pipe")?;
-                let stdout = child.stdout.take().ok_or("ssh child has no stdout pipe")?;
-                let mut stderr = child.stderr.take().ok_or("ssh child has no stderr pipe")?;
-                // Drain fd 2 for the link's life (see `stderr_reader`).
-                let stderr_reader = AbortOnDrop(tokio::task::spawn_local(async move {
-                    read_tail(&mut stderr, SSH_STDERR_TAIL_MAX).await
-                }));
-                Ok(NetLinkConn::Ssh {
-                    child,
-                    stdin,
-                    stdout,
-                    stderr_reader,
-                    buf: bytes::BytesMut::with_capacity(8192),
-                    negotiated: None,
-                })
+                ssh_link(&self.ssh_program, ssh_argv(user.as_deref(), host, *port))
             }
         };
         let mut conn = result?;
@@ -116,6 +91,34 @@ impl LinkTransport for NetLinkTransport {
         conn.install_negotiated(selection)?;
         Ok(conn)
     }
+}
+
+fn ssh_link(program: &std::ffi::OsStr, args: Vec<String>) -> Result<NetLinkConn, String> {
+    phux_dial::network::ssh().map_err(|err| err.to_string())?;
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|err| format!("spawn {}: {err}", program.to_string_lossy()))?;
+    // Missing pipes are a failed dial, not a panic.
+    let stdin = child.stdin.take().ok_or("ssh child has no stdin pipe")?;
+    let stdout = child.stdout.take().ok_or("ssh child has no stdout pipe")?;
+    let mut stderr = child.stderr.take().ok_or("ssh child has no stderr pipe")?;
+    // Drain fd 2 for the link's life (see `stderr_reader`).
+    let stderr_reader = AbortOnDrop(tokio::task::spawn_local(async move {
+        read_tail(&mut stderr, SSH_STDERR_TAIL_MAX).await
+    }));
+    Ok(NetLinkConn::Ssh {
+        child,
+        stdin,
+        stdout,
+        stderr_reader,
+        buf: bytes::BytesMut::with_capacity(8192),
+        negotiated: None,
+    })
 }
 
 impl LinkConn for NetLinkConn {

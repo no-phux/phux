@@ -28,13 +28,7 @@ pub(super) fn apply(
     for warning in policy.warnings() {
         tracing::warn!("{warning}");
     }
-    if policy.lock(Feature::Forwarding).is_some() {
-        if config.forward.tcp || config.forward.agent {
-            refused(policy, Feature::Forwarding, "[forward]");
-        }
-        config.forward.tcp = false;
-        config.forward.agent = false;
-    }
+    restrict_services(policy, config);
     if policy.lock(Feature::Relay).is_some() {
         if let Some(relay) = connect.take() {
             refused(policy, Feature::Relay, &format!("--connect {relay}"));
@@ -62,6 +56,22 @@ pub(super) fn apply(
     config.policy.mode = Some(phux_config::PolicyMode::Local);
     config.policy.tailnet_owner = false;
     (listeners, connect)
+}
+
+fn restrict_services(policy: &MachinePolicy, config: &mut phux_config::Config) {
+    if let Err(reason) = policy.share() {
+        if config.share.enabled {
+            tracing::warn!("{reason}");
+        }
+        config.share.enabled = false;
+    }
+    if let Err(reason) = policy.transport("forward", None) {
+        if config.forward.tcp || config.forward.agent {
+            tracing::warn!("[forward]: {reason}");
+        }
+        config.forward.tcp = false;
+        config.forward.agent = false;
+    }
 }
 
 /// Pin the browser origins the policy names, and clear the listener

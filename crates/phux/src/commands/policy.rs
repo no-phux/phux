@@ -8,6 +8,7 @@ use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY, Source, Store}
 use serde_json::{Value, json};
 
 use crate::commands::json_err::{CliError, codes};
+mod explain;
 
 /// The refusal for a command that would turn `feature` on, when the
 /// machine policy locks it.
@@ -65,15 +66,27 @@ pub(crate) fn refuses(policy: &MachinePolicy, fix: &str) -> Option<String> {
 }
 
 pub(crate) fn run(args: &crate::commands::PolicyArgs) -> ExitCode {
+    if !explain::valid(args) {
+        error!("expected policy show and a known transport or share");
+        return ExitCode::from(2);
+    }
     let policy = MachinePolicy::read();
     for warning in policy.warnings() {
         warn!("{warning}");
     }
+    let explain = explain::requested(args).then(|| explain::report(&policy, args));
     if args.json.json {
-        outln!("{:#}", document(&policy));
+        let mut report = document(&policy);
+        if let Some(detail) = explain {
+            report["explain"] = detail;
+        }
+        outln!("{report:#}");
     } else {
         for line in lines(&policy) {
             outln!("{line}");
+        }
+        if let Some(detail) = explain {
+            explain::print(&detail);
         }
     }
     // An install script can check its work: only a source that cannot be

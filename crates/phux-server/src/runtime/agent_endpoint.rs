@@ -412,24 +412,21 @@ fn process_alive(pid: i32) -> bool {
 /// Whether one of `addrs` accepts a TCP connection within the timeout.
 /// Probes multiple loopback addresses concurrently so an IPv6-only listener
 /// does not wait out an IPv4 timeout first.
-async fn probe(addrs: Vec<SocketAddr>) -> bool {
+async fn probe(mut addrs: Vec<SocketAddr>) -> bool {
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    if policy.transport("probe", None).is_err() {
+        return false;
+    }
+    addrs.retain(|addr| policy.address(false, Some(addr.ip())).is_ok());
     if addrs.len() <= 1 {
-        let Some(&addr) = addrs.first() else {
-            return false;
+        return match addrs.first() {
+            Some(addr) => accepts_tcp(*addr).await,
+            None => false,
         };
-        return matches!(
-            tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect(addr)).await,
-            Ok(Ok(_))
-        );
     }
     let mut set = tokio::task::JoinSet::new();
     for addr in addrs {
-        set.spawn(async move {
-            matches!(
-                tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect(addr)).await,
-                Ok(Ok(_))
-            )
-        });
+        set.spawn(accepts_tcp(addr));
     }
     while let Some(res) = set.join_next().await {
         if matches!(res, Ok(true)) {
@@ -438,6 +435,13 @@ async fn probe(addrs: Vec<SocketAddr>) -> bool {
         }
     }
     false
+}
+
+async fn accepts_tcp(addr: SocketAddr) -> bool {
+    matches!(
+        tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect(addr)).await,
+        Ok(Ok(_))
+    )
 }
 
 #[cfg(test)]

@@ -72,8 +72,30 @@ pub(crate) struct DownloadArgs {
 /// by root, or writable by other users), which locks every feature, and
 /// prints the command that fixes it. Needs no server.
 #[derive(Debug, Args)]
-#[usage(example = "phux policy", example = "phux policy --json")]
+#[usage(
+    example = "phux policy",
+    example = "phux policy --json",
+    example = "phux policy show --explain --transport ws --host build.corp.example --peer 192.0.2.8:443"
+)]
 pub(crate) struct PolicyArgs {
+    /// Show the effective policy (default).
+    #[usage(value_name = "show")]
+    pub(crate) action: Option<String>,
+    /// Explain each source and decisions for this destination without connecting.
+    #[usage(long)]
+    pub(crate) explain: bool,
+    /// Limit the decision to one transport or share.
+    #[usage(long, value_name = "NAME")]
+    pub(crate) transport: Option<String>,
+    /// Evaluate incoming traffic instead of a dial.
+    #[usage(long)]
+    pub(crate) listen: bool,
+    /// Original destination before DNS resolution.
+    #[usage(long, value_name = "NAME")]
+    pub(crate) host: Option<String>,
+    /// Peer address for CIDR and relay checks.
+    #[usage(long, value_name = "IP:PORT")]
+    pub(crate) peer: Option<std::net::SocketAddr>,
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
 }

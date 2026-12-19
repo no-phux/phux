@@ -72,23 +72,35 @@ enum Failure {
 
 /// Run `phux attach --ssh`.
 pub(crate) fn run(args: SshAttach<'_>) -> ExitCode {
-    if let Err(code) = attach::interactive_tty_preflight() {
+    if let Err(code) = preflight(&args) {
         return code;
     }
+    attach_after_preflight(args)
+}
+
+fn preflight(args: &SshAttach<'_>) -> Result<(), ExitCode> {
+    if let Err(err) = phux_dial::network::ssh() {
+        error!("{err}");
+        return Err(ExitCode::FAILURE);
+    }
+    attach::interactive_tty_preflight()?;
     if args.destination.is_empty() || args.destination.starts_with('-') {
         error!(
             "--ssh needs an ssh destination such as me@host, got {}",
             crate::output::quoted(&args.destination)
         );
-        return ExitCode::from(2);
+        return Err(ExitCode::from(2));
     }
     if let Some(ports) = args.udp_ports.as_deref()
         && let Err(err) = super::bootstrap::parse_port_range(ports)
     {
         error!("--udp-ports: {err}");
-        return ExitCode::from(2);
+        return Err(ExitCode::from(2));
     }
+    Ok(())
+}
 
+fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
     // One prompt for the bootstrap, the stdio fallback and `ssh -t`.
     login(&args.destination);
     let host = ssh_hostname(&args.destination);

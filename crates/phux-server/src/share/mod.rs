@@ -86,6 +86,9 @@ pub fn handle(
     request: ShareRequest,
     actor: &str,
 ) -> CommandResult {
+    if let Err(reason) = phux_config::machine_policy::MachinePolicy::read().share() {
+        return CommandResult::error(ErrorCode::Unavailable, reason.to_string());
+    }
     if !cfg.enabled {
         return CommandResult::error(
             ErrorCode::Unavailable,

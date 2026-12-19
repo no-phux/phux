@@ -227,6 +227,12 @@ fn admit_open_unix(
 /// machine's two loopback addresses, and any other name must be one
 /// `allow` spells out.
 fn target(addr: &str, port: u16, allow: &[String]) -> Result<Target, CommandResult> {
+    if let Err(err) = phux_config::machine_policy::MachinePolicy::read().hostname(addr) {
+        return Err(CommandResult::error(
+            ErrorCode::Unavailable,
+            err.to_string(),
+        ));
+    }
     if port == 0 {
         return Err(CommandResult::error(
             ErrorCode::InvalidCommand,
@@ -404,12 +410,23 @@ async fn open(
 }
 
 async fn connect(target: Target) -> std::io::Result<Stream> {
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    policy.transport("forward", None)?;
     match target {
-        Target::Name(name) => TcpStream::connect(name).await.map(Stream::from),
+        Target::Name(name) => {
+            let (host, port) = name
+                .rsplit_once(':')
+                .ok_or(std::io::ErrorKind::InvalidInput)?;
+            let port = port.parse().map_err(|_| std::io::ErrorKind::InvalidInput)?;
+            phux_dial::network::tcp("forward", host, port)
+                .await
+                .map(Stream::from)
+        }
         Target::Unix(path) => UnixStream::connect(path).await.map(Stream::from),
         Target::Addrs(addrs) => {
             let mut last = None;
             for addr in addrs {
+                policy.address(false, Some(addr.ip()))?;
                 match TcpStream::connect(addr).await {
                     Ok(stream) => return Ok(stream.into()),
                     Err(err) => last = Some(err),

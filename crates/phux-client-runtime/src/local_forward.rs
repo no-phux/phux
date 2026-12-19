@@ -204,6 +204,9 @@ impl LocalForwards {
     /// Not connected, no `FORWARD_TCP`, [`EnsureError::PortTaken`] for
     /// [`Port::Same`], or nothing here can listen.
     pub fn ensure_remote(&self, remote: Remote, wanted: Port) -> Result<SocketAddr, EnsureError> {
+        phux_dial::network::MachinePolicy::read()
+            .transport("forward", None)
+            .map_err(|e| EnsureError::Listen(e.to_string()))?;
         let port = remote.port;
         let mut running = self.lock();
         if let Some(found) = reusable(&running, &remote, wanted) {
@@ -261,6 +264,7 @@ impl LocalForwards {
     }
 
     fn listen_to(&self, bind: impl ToSocketAddrs, reach: Reach) -> io::Result<SocketAddr> {
+        phux_dial::network::MachinePolicy::read().transport("forward", None)?;
         let listener = std::net::TcpListener::bind(bind)?;
         listener.set_nonblocking(true)?;
         let listener = {
@@ -431,6 +435,12 @@ impl Carrier {
 
     /// One accepted connection: ask the server to dial, then pump both ways.
     async fn carry(self: Arc<Self>, local: TcpStream) {
+        if let Err(err) = local.peer_addr().and_then(|peer| {
+            phux_dial::network::MachinePolicy::read().address(true, Some(peer.ip()))
+        }) {
+            self.failed(Stage::Accept, ForwardError::Local(err.to_string()));
+            return;
+        }
         let epoch = self.client.connection_epoch();
         let opened = match &self.reach {
             Reach::Unix(path) => forward::open_unix(&self.client, path).await,

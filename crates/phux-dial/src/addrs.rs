@@ -62,6 +62,9 @@ impl Resolved {
 /// has no addresses.
 pub async fn lookup(host: &str, port: u16) -> std::io::Result<Resolved> {
     let bare = host.trim_matches(['[', ']']);
+    let policy = crate::network::MachinePolicy::read();
+    policy.transport("quic", None)?;
+    policy.hostname(bare)?;
     if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
         return Ok(Resolved {
             addr: SocketAddr::new(ip, port),

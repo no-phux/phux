@@ -18,7 +18,6 @@ use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{LIVE_GRANT_KEY_PREFIX, PUSH_GRANT_KEY_PREFIX, Scope};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tracing::{debug, warn};
 
 use crate::state::{ClientId, ServerState, SharedState};
@@ -400,7 +399,7 @@ async fn post_json(target: &GrantValue, body: &serde_json::Value) -> Result<u16,
         version = env!("CARGO_PKG_VERSION"),
     );
     tokio::time::timeout(SEND_TIMEOUT, async {
-        let tcp = TcpStream::connect((gateway.host.as_str(), gateway.port))
+        let tcp = phux_dial::network::tcp("push", &gateway.host, gateway.port)
             .await
             .map_err(|err| format!("connect {}:{}: {err}", gateway.host, gateway.port))?;
         if gateway.tls {

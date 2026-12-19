@@ -305,6 +305,12 @@ impl SignInError {
 ///
 /// When there is no Tailscale to sign in to, or the client refuses.
 pub fn sign_in() -> Result<Tailnet, SignInError> {
+    if let Err(reason) = crate::machine_policy::MachinePolicy::read().transport("overlay", None) {
+        return Err(SignInError::new(
+            reason.to_string(),
+            crate::machine_policy::REMEDY,
+        ));
+    }
     sign_in_with(tailscale_cli().as_ref(), open_macos_app)
 }
 

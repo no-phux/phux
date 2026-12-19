@@ -165,6 +165,10 @@ fn banner(listen: SocketAddr, routes: &[String], fingerprint: &str) -> String {
 /// current-thread runtime until Ctrl-C — the same wiring shape as
 /// `phux server`.
 fn run_relay_run(listen: SocketAddr, max_conns: usize) -> ExitCode {
+    if let Err(err) = phux_config::machine_policy::MachinePolicy::read().opaque("relay", true) {
+        error!("relay: {err}");
+        return ExitCode::FAILURE;
+    }
     // A long-running foreground process arms the durable panic hook itself,
     // like `phux server`.
     phux_server::telemetry::install_server_panic_hook();

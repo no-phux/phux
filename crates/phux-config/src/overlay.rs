@@ -18,6 +18,12 @@ use std::net::IpAddr;
 /// nothing is detected).
 #[must_use]
 pub fn detect() -> Vec<IpAddr> {
+    if crate::machine_policy::MachinePolicy::read()
+        .transport("overlay", None)
+        .is_err()
+    {
+        return Vec::new();
+    }
     detect_with_addresses(std::env::var_os("PHUX_OVERLAY_ADDRS").as_deref(), || {
         detect_from_override(std::env::var_os("PHUX_TAILSCALE").as_deref())
     })
@@ -278,6 +284,9 @@ pub(crate) fn run_tailscale_capture(
 /// has a `PATH` that misses Homebrew and the macOS app's bundled CLI.
 #[must_use]
 pub fn tailscale_cli() -> Option<std::path::PathBuf> {
+    crate::machine_policy::MachinePolicy::read()
+        .transport("overlay", None)
+        .ok()?;
     if let Some(program) = std::env::var_os("PHUX_TAILSCALE") {
         return Some(program.into());
     }

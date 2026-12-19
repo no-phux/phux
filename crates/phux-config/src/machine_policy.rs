@@ -18,7 +18,9 @@ use crate::plugin::version::parse_version;
 pub const PATH: &str = "/etc/phux/policy.toml";
 
 mod network;
+mod rules;
 pub use network::NetworkPlugin;
+pub use rules::{NetworkRules, TRANSPORTS};
 
 /// Where macOS keeps the settings a configuration profile for the
 /// `sh.phux.policy` domain forces on the whole machine. Only the
@@ -101,6 +103,10 @@ pub struct PolicyFile {
     pub allow_relay: bool,
     /// `false` locks [`Feature::Forwarding`].
     pub allow_forwarding: bool,
+    /// File sharing, including the share-only ALPN.
+    pub allow_share: bool,
+    /// Network restrictions, intersected across policy sources.
+    pub network: Box<NetworkRules>,
     /// Who manages this machine, named in every refusal.
     pub managed_by: Option<String>,
     /// Below this phux version every feature is locked.
@@ -125,6 +131,8 @@ impl Default for PolicyFile {
             allow_pairing: true,
             allow_relay: true,
             allow_forwarding: true,
+            allow_share: true,
+            network: Box::default(),
             managed_by: None,
             min_version: None,
             websocket_origins: None,
@@ -314,13 +322,22 @@ impl MachinePolicy {
         self.sources()
             .filter_map(|source| Some((source, source.valid()?)))
             .flat_map(|(source, file)| {
-                file.unknown.keys().map(move |key| {
-                    format!(
-                        "{}: this phux does not know `{key}` and ignores it (the policy may be \
-                         written for a newer phux)",
-                        source.path.display()
+                file.unknown
+                    .keys()
+                    .cloned()
+                    .chain(
+                        file.network
+                            .unknown
+                            .keys()
+                            .map(|key| format!("network.{key}")),
                     )
-                })
+                    .map(move |key| {
+                        format!(
+                            "{}: this phux does not know `{key}` and ignores it (the policy may be \
+                         written for a newer phux)",
+                            source.path.display()
+                        )
+                    })
             })
             .collect()
     }

@@ -30,6 +30,7 @@ pub use quictun::secret_file;
 pub mod testing;
 pub mod tls;
 pub use quictun::window;
+pub mod network;
 #[cfg(unix)]
 pub mod network_plugin;
 pub mod ws;

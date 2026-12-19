@@ -269,13 +269,11 @@ async fn resolve_quic_addr<'a>(
         .and_then(|(host, port)| Some((host, port.parse::<u16>().ok()?)))
         .ok_or_else(|| format!("{name}: endpoint quic://{authority} needs HOST:PORT"))?;
     let bare = host.trim_matches(['[', ']']);
-    let addrs = tokio::net::lookup_host((bare, port)).await.map_err(|err| {
+    let resolved = phux_dial::addrs::lookup(bare, port).await.map_err(|err| {
         PlanError::Unresolved(format!(
             "{name}: could not resolve {bare}: {err}; is its network connected?"
         ))
     })?;
-    let resolved = phux_dial::addrs::Resolved::from_addrs(addrs)
-        .ok_or_else(|| PlanError::Unresolved(format!("{name}: {bare} resolved to no addresses")))?;
     Ok((bare, resolved))
 }
 

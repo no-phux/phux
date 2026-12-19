@@ -139,6 +139,11 @@ pub async fn endpoint(
     alpns: Vec<Vec<u8>>,
     bind: Option<SocketAddr>,
 ) -> Result<iroh::Endpoint, DialError> {
+    let policy = crate::network::MachinePolicy::read();
+    policy.opaque("iroh", false).map_err(DialError::Io)?;
+    if !alpns.is_empty() {
+        policy.address(true, None).map_err(DialError::Io)?;
+    }
     let mut builder = match discovery {
         Discovery::N0 => iroh::Endpoint::builder(iroh::endpoint::presets::N0),
         Discovery::Local => iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
@@ -223,6 +228,9 @@ impl IrohLink {
 async fn client_endpoint(discovery: Discovery) -> Result<iroh::Endpoint, DialError> {
     type Bound = Vec<(tokio::runtime::Id, Discovery, iroh::Endpoint)>;
     static BOUND: std::sync::Mutex<Bound> = std::sync::Mutex::new(Vec::new());
+    crate::network::MachinePolicy::read()
+        .opaque("iroh", false)
+        .map_err(DialError::Io)?;
     let bound = || {
         BOUND
             .lock()

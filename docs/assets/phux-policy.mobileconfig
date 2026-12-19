@@ -16,6 +16,14 @@
       <key>PayloadUUID</key><string>0B8D7E6F-5A4B-4C3D-8E2F-1A0B9C8D7E6F</string>
       <key>PayloadVersion</key><integer>1</integer>
       <key>allow-remote</key><false/>
+      <key>allow-forwarding</key><false/>
+      <key>allow-share</key><false/>
+      <key>network</key>
+      <dict>
+        <key>allow-transports</key>
+        <array><string>unix</string></array>
+        <key>require-plugin</key><true/>
+      </dict>
       <key>managed-by</key><string>Example IT</string>
     </dict>
   </array>

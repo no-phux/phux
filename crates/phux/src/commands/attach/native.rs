@@ -46,11 +46,9 @@ fn resolve_quic_target(
     let bare_host = host.trim_matches(['[', ']']);
     let host_is_ip_literal = bare_host.parse::<std::net::IpAddr>().is_ok();
 
-    let resolved = rt
-        .block_on(tokio::net::lookup_host((bare_host, port)))
-        .map(phux_dial::addrs::Resolved::from_addrs);
+    let resolved = rt.block_on(phux_dial::addrs::lookup(bare_host, port));
     let detail = match resolved {
-        Ok(Some(addrs)) => {
+        Ok(addrs) => {
             // The TLS server name defaults to the dialed hostname when one
             // was given (conventional SNI); an IP-literal target keeps the
             // historical `localhost` default, matching the server's
@@ -62,7 +60,6 @@ fn resolve_quic_target(
             };
             return Ok((addrs, server_name));
         }
-        Ok(None) => "name resolution returned no addresses".to_owned(),
         Err(err) => format!("name resolution failed: {err}"),
     };
     // An unresolvable name is the overlay-down shape (MagicDNS unreachable),

@@ -121,6 +121,12 @@ async fn establish_iroh(plan: &phux_dial::iroh::IrohDial) -> Result<Io, DialFail
 
 #[cfg(unix)]
 async fn establish_uds(path: &Path) -> Result<Io, DialFailure> {
+    phux_dial::network::MachinePolicy::read()
+        .transport("unix", None)
+        .map_err(|error| DialFailure::Uds {
+            path: path.to_path_buf(),
+            error,
+        })?;
     let stream = tokio::net::UnixStream::connect(path)
         .await
         .map_err(|error| DialFailure::Uds {

@@ -114,6 +114,7 @@ impl WsListener {
     /// Bind a plaintext, unauthenticated listener (loopback browser client)
     /// that admits browser pages only from `origins`.
     pub(crate) async fn bind(addr: SocketAddr, origins: AllowedOrigins) -> io::Result<Self> {
+        phux_config::machine_policy::MachinePolicy::read().transport("ws", None)?;
         let mut listener = Self::from_parts(
             Listener::Direct(TcpListener::bind(addr).await?),
             None,
@@ -137,6 +138,7 @@ impl WsListener {
         origins: AllowedOrigins,
     ) -> io::Result<Self> {
         let policy = phux_config::machine_policy::MachinePolicy::read();
+        policy.overlay_address(addr.ip())?;
         let tcp = match policy.ws_plugin(true)? {
             Some(plugin) => Listener::Managed(Box::new(
                 phux_dial::network_plugin::Listener::bind(plugin, addr).await?,
@@ -242,6 +244,8 @@ impl Incoming for WsListener {
         self.admissions
             .next(|| async {
                 let (tcp, peer) = self.tcp.accept().await?;
+                phux_config::machine_policy::MachinePolicy::read()
+                    .address(true, Some(peer.ip()))?;
                 let admission = ws_admit(
                     tcp,
                     peer,

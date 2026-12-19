@@ -12,7 +12,7 @@
 //! flow-control config, which quinn fixes at accept time, before the ALPN is
 //! known. The tag selects a config, never a role: admission is still by ALPN.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -275,6 +275,7 @@ pub(crate) async fn dial_relayed(
     inner: &InnerTls,
     alpn: &[u8],
 ) -> Result<(quinn::Endpoint, quinn::Connection, InnerStream), DialError> {
+    crate::network::relay(d)?;
     let outer = QuicDial {
         token: None,
         inner: None,
@@ -375,6 +376,9 @@ async fn handshake(
                 .to_owned(),
         ));
     }
+    if alpn == QUIC_RELAY_ALPN {
+        crate::network::relay(d)?;
+    }
     let order = crate::addrs::attempt_order(d.addr, &d.alternates);
     crate::addrs::race(order, crate::addrs::ATTEMPT_DELAY, |addr| {
         handshake_one(d, addr, alpn, identity)
@@ -408,17 +412,7 @@ async fn handshake_one(
     Ok((endpoint, conn))
 }
 
-/// A client endpoint able to reach `addr`: a v4 client socket cannot reach
-/// a v6 listener and vice versa.
-pub(crate) fn client_endpoint(addr: SocketAddr) -> Result<quinn::Endpoint, DialError> {
-    let bind = if addr.is_ipv6() {
-        SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0)
-    } else {
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)
-    };
-    quinn::Endpoint::client(bind)
-        .map_err(|err| DialError::Connect(format!("bind QUIC client socket: {err}")))
-}
+pub(crate) use crate::network::client_endpoint;
 
 /// Classify a failed handshake like [`close_error`], naming the address.
 fn handshake_error(addr: SocketAddr, err: &quinn::ConnectionError) -> DialError {

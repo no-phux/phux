@@ -46,6 +46,7 @@ impl SshOutput {
 /// `BatchMode=yes` so a missing key errors instead of prompting. `Err` means ssh
 /// could not run at all.
 pub(crate) fn ssh_run(ssh_host: &str, argv: &[&str]) -> Result<SshOutput, String> {
+    phux_dial::network::ssh().map_err(|e| e.to_string())?;
     let program = ssh_program();
     retry_pre_auth_drops(|| {
         let output = ssh_command(&program, ssh_host, argv)
@@ -84,6 +85,7 @@ pub(crate) fn ssh_run_with_stdin(
     argv: &[&str],
     stdin: &[u8],
 ) -> Result<SshOutput, String> {
+    phux_dial::network::ssh().map_err(|e| e.to_string())?;
     let program = ssh_program();
     retry_pre_auth_drops(|| ssh_once_with_stdin(&program, ssh_host, argv, stdin))
 }
@@ -158,6 +160,9 @@ impl From<std::process::Output> for SshOutput {
 /// `BatchMode` ones included, rides it instead of authenticating again.
 pub(crate) fn login(destination: &str) {
     use std::io::IsTerminal as _;
+    if phux_dial::network::ssh().is_err() {
+        return;
+    }
     if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
         return;
     }
@@ -204,6 +209,9 @@ pub(crate) fn ssh_program() -> OsString {
 /// alias with a `HostName` resolves to the machine it names. Falls back to
 /// the host spelled in the destination when `ssh -G` has no answer.
 pub(crate) fn ssh_hostname(destination: &str) -> String {
+    if phux_dial::network::ssh().is_err() {
+        return destination_host(destination);
+    }
     Command::new(ssh_program())
         .arg("-G")
         .arg("--")

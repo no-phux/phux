@@ -25,7 +25,14 @@ pub(super) async fn explain(target: &Target, end: ConnectionEnd) -> ConnectionEn
     if target.tls_server_name.is_some() || !silent(why) {
         return end;
     }
-    let probe = tokio::time::timeout(PROBE, tokio::net::TcpStream::connect(authority.as_str()));
+    let Some((host, port)) = authority.rsplit_once(':') else {
+        return end;
+    };
+    let Ok(port) = port.parse() else { return end };
+    let probe = tokio::time::timeout(
+        PROBE,
+        phux_dial::network::tcp("quic", host.trim_matches(['[', ']']), port),
+    );
     let up = match probe.await {
         Ok(Ok(_)) => true,
         Ok(Err(error)) => error.kind() == std::io::ErrorKind::ConnectionRefused,

@@ -109,6 +109,7 @@ fn abandon(client: &Client, forward: u64, why: String) -> ForwardError {
 }
 
 async fn dial(target: &LocalTarget) -> std::io::Result<Local> {
+    phux_dial::network::MachinePolicy::read().transport("forward", None)?;
     match target {
         LocalTarget::Tcp { host, port } => dial_tcp(host, *port).await,
         LocalTarget::Unix(path) => dial_unix(path).await,
@@ -119,8 +120,14 @@ async fn dial(target: &LocalTarget) -> std::io::Result<Local> {
 /// loopback addresses, never looked up; anything else resolves as usual.
 async fn dial_tcp(host: &str, port: u16) -> std::io::Result<Local> {
     if !phux_protocol::forward::is_localhost_name(host) {
-        return TcpStream::connect((host, port)).await.map(Local::Tcp);
+        return phux_dial::network::tcp("forward", host, port)
+            .await
+            .map(Local::Tcp);
     }
+    let policy = phux_dial::network::MachinePolicy::read();
+    policy.hostname(host)?;
+    policy.address(false, Some(Ipv4Addr::LOCALHOST.into()))?;
+    policy.address(false, Some(Ipv6Addr::LOCALHOST.into()))?;
     let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
     match TcpStream::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await {
         Ok(stream) => Ok(Local::Tcp(stream)),

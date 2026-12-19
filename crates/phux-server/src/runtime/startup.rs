@@ -119,6 +119,19 @@ pub(in crate::runtime) async fn adopt_or_bind_listener(
             .ok();
         return Ok((listener, lock));
     }
+    let lock = claim_socket(socket_path)?;
+    handle_existing_socket(socket_path).await?;
+    let listener = UnixListener::bind(socket_path).map_err(ServerError::Bind)?;
+    secure_socket_file(socket_path)?;
+    let listener = crate::transport::UdsListener::new(listener);
+    info!(path = %socket_path.display(), "phux-server listening on UDS");
+    Ok((listener, Some(lock)))
+}
+
+fn claim_socket(socket_path: &Path) -> Result<SocketLock, ServerError> {
+    phux_config::machine_policy::MachinePolicy::read()
+        .transport("unix", None)
+        .map_err(ServerError::Bind)?;
     validate_socket_path_len(socket_path)?;
     // Before anything that could unlink a stale production socket.
     phux_config::socket::refuse_dev_on_production(socket_path).map_err(|refusal| {
@@ -131,7 +144,7 @@ pub(in crate::runtime) async fn adopt_or_bind_listener(
     // The lock, not a connect probe, decides whether a server owns the path:
     // a busy live server can fail a probe, and unlinking its socket strands
     // its panes behind this one.
-    let lock = SocketLock::acquire(socket_path).map_err(|err| {
+    SocketLock::acquire(socket_path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::WouldBlock {
             ServerError::SocketBusy(socket_path.to_path_buf())
         } else {
@@ -139,13 +152,7 @@ pub(in crate::runtime) async fn adopt_or_bind_listener(
             // socket directory is a bind failure.
             ServerError::Bind(err)
         }
-    })?;
-    handle_existing_socket(socket_path).await?;
-    let listener = UnixListener::bind(socket_path).map_err(ServerError::Bind)?;
-    secure_socket_file(socket_path)?;
-    let listener = crate::transport::UdsListener::new(listener);
-    info!(path = %socket_path.display(), "phux-server listening on UDS");
-    Ok((listener, Some(lock)))
+    })
 }
 
 /// Hold the organization store's lock for the server's lifetime: one server

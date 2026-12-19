@@ -6669,20 +6669,31 @@ the file cannot be trusted (not owned by root, or writable by other users),
 which locks every feature, and prints the command that fixes it. Needs no
 server.
 
-Usage: phux policy [--json]
+Usage: phux policy [FLAGS] [show]
+
+Arguments:
+  [show]  Show the effective policy (default).
 
 Flags:
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --explain           Explain each source and decisions for this destination
+                          without connecting.
+      --transport <NAME>  Limit the decision to one transport or share.
+      --listen            Evaluate incoming traffic instead of a dial.
+      --host <NAME>       Original destination before DNS resolution.
+      --peer <IP:PORT>    Peer address for CIDR and relay checks.
+      --json              Print JSON instead of text (`phux help json`).
+  -h, --help              Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 
 Examples:
     $ phux policy
 
     $ phux policy --json
+
+    $ phux policy show --explain --transport ws --host build.corp.example --peer 192.0.2.8:443
 ```
 
 ## `phux process`

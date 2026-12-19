@@ -5,11 +5,16 @@ pub(super) async fn connect(
     host: &str,
     observe: &(impl Fn(WsPhase) + Sync),
 ) -> Result<TcpStream, DialError> {
+    let policy = crate::network::MachinePolicy::read();
+    policy.hostname(host).map_err(DialError::Io)?;
     #[cfg(unix)]
-    if let Some(plugin) = phux_config::machine_policy::MachinePolicy::read()
+    if let Some(plugin) = policy
         .ws_plugin(false)
         .map_err(|e| DialError::Connect(e.to_string()))?
     {
+        policy
+            .address(false, host.parse().ok())
+            .map_err(DialError::Io)?;
         observe(WsPhase::TcpConnect);
         return crate::network_plugin::dial(plugin, host, target.port)
             .await
@@ -27,6 +32,11 @@ pub(super) async fn connect(
             ))
         })?
         .collect();
+    for addr in &addresses {
+        policy
+            .address(false, Some(addr.ip()))
+            .map_err(DialError::Io)?;
+    }
     observe(WsPhase::TcpConnect);
     TcpStream::connect(&addresses[..]).await.map_err(|err| {
         let msg = format!("dial {}: {err}", target.addr_label());

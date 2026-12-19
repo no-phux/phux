@@ -88,6 +88,7 @@ struct Bound {
 
 /// Bind `families` on `port`, the first deciding the port when it is 0.
 async fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
+    phux_config::machine_policy::MachinePolicy::read().transport("forward", None)?;
     let mut sockets = Vec::new();
     let mut port = port;
     for family in families {
@@ -283,6 +284,12 @@ impl Accepting {
     /// Make `stream` a forward and tell the client, or close it when the
     /// connection holds all the forwards it may.
     async fn accept(&self, stream: TcpStream, peer: SocketAddr) {
+        if let Err(err) =
+            phux_config::machine_policy::MachinePolicy::read().address(true, Some(peer.ip()))
+        {
+            tracing::warn!("forward: {err}");
+            return;
+        }
         let Ok(reservation) = self.forwards.reserve(self.label.clone()) else {
             // Dropping `stream` closes it: the peer reads the end.
             self.audit_open(None, peer, crate::audit::Outcome::Denied);
