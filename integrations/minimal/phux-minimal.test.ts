@@ -3,17 +3,9 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  Memory,
-  editDefaults,
-  hubEndpoint,
-  loadJoined,
-  parseSessions,
-  renderLoadout,
-  renderSystemd,
-  satelliteName,
-  sync,
-} from "./phux-minimal.ts";
+import { editDefaults, renderLoadout } from "./files.ts";
+import { renderSystemd } from "./service.ts";
+import { Memory, hubEndpoint, loadJoined, parseSessions, satelliteName, sync } from "./sync.ts";
 
 // Fakes for `phux` and `min` that log every call and keep the satellite
 // registry in a file, so a sync pass runs end to end without either.
