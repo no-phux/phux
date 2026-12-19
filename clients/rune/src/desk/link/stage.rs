@@ -72,6 +72,10 @@ impl WaitStep {
 
 /// The window's stage across connections.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent stage flags (awaiting, visible, dirty, hidden), not one state"
+)]
 pub(crate) struct Stage {
     /// When (app clock) the window began waiting for a picture.
     since: Option<f64>,
@@ -110,6 +114,9 @@ pub(crate) struct Stage {
     pub(crate) panes: PaneFades,
     /// Changed since the poll last said so.
     pub(super) dirty: bool,
+    /// The window opened hidden: it comes on screen once it has more than
+    /// its ground to show, its first picture or the wait saying so.
+    pub(crate) hidden: bool,
 }
 
 impl Default for Stage {
@@ -134,6 +141,7 @@ impl Default for Stage {
             held: None,
             panes: PaneFades::default(),
             dirty: false,
+            hidden: false,
         }
     }
 }
@@ -182,6 +190,14 @@ impl Desk {
         };
         self.link.stage.picture.set(level);
         self.link.stage.dirty |= changed;
+        if self.link.stage.hidden && !self.holds_rows() {
+            self.link.stage.hidden = false;
+            // What it shows is there as it comes on screen: nothing fades in.
+            self.link.stage.fade = Fade::landed();
+            if let Some(window) = &self.machines.window {
+                window.open();
+            }
+        }
         changed
     }
 

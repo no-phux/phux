@@ -3,7 +3,8 @@
 //! answers within a few frames shows nothing but the ground, then its
 //! picture fading in; a slow one says so only once it is worth saying, and
 //! more as it lasts; a retry and a host switch hold the last picture,
-//! dimmed, until the new connection's own lands. No frame is blank.
+//! dimmed, until the new connection's own lands. No frame is blank. The
+//! window opens hidden and comes on screen only with more than its ground.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -66,6 +67,13 @@ pub(super) fn allow() -> Vec<AllowRow> {
         ),
         AllowRow::new(
             "pop-in",
+            "terminal/stage-wait",
+            "launch/cold-slow",
+            "the window opens hidden and comes on screen with its wait: \
+             the wait is there as the window appears, nothing to fade over",
+        ),
+        AllowRow::new(
+            "pop-in",
             "toast-region",
             "machines/switch",
             "the toast region's own entrance, unchanged by the stage",
@@ -102,6 +110,8 @@ fn launched(client: &Arc<Client>) -> Stage {
     // No first-run tour over the terminal.
     desk.heard_before();
     desk.attach_undialed(Arc::clone(client));
+    // As `lib.rs` opens the main window.
+    desk.link.stage.hidden = true;
     // Every live frame, including Stage::act, advances Desk::set_clock.
     // Start far behind real time so a leaked elapsed()/now() is not a
     // load-dependent race: the link must follow the recording's clock.
@@ -174,6 +184,19 @@ fn never_waits(rt: &rune::Runtime<Desk>) {
     assert!(rt.presented("placeholder").is_none(), "a wait flashed");
 }
 
+/// The window stays hidden while only its ground would show, and comes on
+/// screen with its picture or its wait drawn whole.
+fn shown_with_more_than_ground(rt: &rune::Runtime<Desk>, was_hidden: &mut bool) {
+    let more = rt.presented(GRID).or_else(|| rt.presented("placeholder"));
+    let hidden = rt.state.link.stage.hidden;
+    assert_eq!(hidden, more.is_none(), "hidden while only the ground shows");
+    if std::mem::replace(was_hidden, hidden)
+        && let Some((_, opacity)) = more
+    {
+        assert!((opacity - 1.0).abs() < 1e-3, "it comes on whole: {opacity}");
+    }
+}
+
 /// No frame without the terminal on it.
 fn never_blank(rt: &rune::Runtime<Desk>) {
     never_waits(rt);
@@ -185,11 +208,17 @@ fn never_blank(rt: &rune::Runtime<Desk>) {
 fn cold_fast() -> Recording {
     let client = dialed();
     let mut s = launched(&client);
-    polled(&mut s, 2.0 / HZ, &mut never_waits);
+    let mut hidden = true;
+    let mut check = |rt: &rune::Runtime<Desk>| {
+        first_frame_whole(rt);
+        shown_with_more_than_ground(rt, &mut hidden);
+    };
+    polled(&mut s, 2.0 / HZ, &mut check);
     greet(&client, 1);
-    polled(&mut s, 2.0 / HZ, &mut first_frame_whole);
+    polled(&mut s, 2.0 / HZ, &mut check);
     stream(&client, 1, SCREEN);
-    polled(&mut s, 1.0, &mut first_frame_whole);
+    polled(&mut s, 1.0, &mut check);
+    assert!(!hidden, "the picture shows the window");
     let (_, opacity) = s.run.rt.presented(GRID).expect("the terminal");
     assert!((opacity - 1.0).abs() < 1e-3, "the picture lands whole");
     s.done()
@@ -220,8 +249,15 @@ fn first_frame_whole(rt: &rune::Runtime<Desk>) {
 fn cold_slow() -> Recording {
     let client = dialed();
     let mut s = launched(&client);
-    polled(&mut s, 0.2, &mut never_waits);
-    polled(&mut s, 0.4, &mut |_| {});
+    let mut hidden = true;
+    polled(&mut s, 0.2, &mut |rt| {
+        never_waits(rt);
+        shown_with_more_than_ground(rt, &mut hidden);
+    });
+    polled(&mut s, 0.4, &mut |rt| {
+        shown_with_more_than_ground(rt, &mut hidden);
+    });
+    assert!(!hidden, "the wait shows the window");
     let title = |rt: &rune::Runtime<Desk>| rt.presented("placeholder-title").map(|(r, _)| r);
     let said = title(&s.run.rt).expect("the wait shows once due");
     greet(&client, 1);
