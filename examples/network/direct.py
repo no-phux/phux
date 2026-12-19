@@ -14,10 +14,12 @@ def address(pair):
 
 
 def handoff(control, stream):
-    packet = dict(status="connected", peer=address(stream.getpeername()))
+    packet = dict(status="connected", peer=address(stream.getpeername()), ack=True)
     rights = array.array("i", [stream.fileno()])
     control.sendmsg([json.dumps(packet).encode()],
                     [(socket.SOL_SOCKET, socket.SCM_RIGHTS, rights)])
+    if json.loads(control.recv(4096)) != {"status": "received"}:
+        raise ValueError("missing handoff acknowledgement")
 
 
 def direct(host, port):

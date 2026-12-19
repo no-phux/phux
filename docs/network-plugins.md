@@ -42,7 +42,7 @@ cleared environment; it is trusted code with network access.
 
 File descriptor 0 is a private connected Unix datagram socket. Set it to
 blocking mode for synchronous code. stdout and stderr are discarded.
-Each datagram is UTF-8 JSON (maximum reply 4096 bytes). phux sends one:
+Each datagram is UTF-8 JSON (maximum reply 4096 bytes). phux sends one request:
 
 ```json
 {"version":1,"direction":"dial","transport":"ws","host":"Build.corp.example","port":443,"ips":[]}
@@ -55,9 +55,12 @@ DNS in the plugin or let the proxy resolve the name. No URL path, token,
 key or terminal content is in the request.
 
 For `dial`, resolve and connect, then send a connected TCP socket using
-`SCM_RIGHTS` in the same datagram as `{"status":"connected","peer":"192.0.2.8:443"}`.
-Use `getpeername()` (the proxy address for CONNECT). Close your copy and
-exit. For example, in Python:
+`SCM_RIGHTS` in the same datagram as `{"status":"connected","peer":"192.0.2.8:443","ack":true}`.
+Use `getpeername()` (the proxy address for CONNECT). With `ack: true`,
+wait for `{"status":"received"}` before closing each socket copy, including
+on listeners. This avoids intermittent EOF on macOS. Older v1 plugins
+that omit `ack` receive no acknowledgement. Use the examples with a host
+that supports `ack`. A dial provider exits after handoff:
 
 ```python
 import array, json, socket
@@ -69,9 +72,11 @@ assert request["version"] == 1 and request["direction"] == "dial"
 with socket.create_connection((request["host"], request["port"])) as stream:
     ip, port = stream.getpeername()[:2]
     peer = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
-    reply = json.dumps({"status": "connected", "peer": peer}).encode()
+    reply = json.dumps({"status": "connected", "peer": peer, "ack": True}).encode()
     control.sendmsg([reply], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
                                array.array("i", [stream.fileno()]))])
+    if json.loads(control.recv(4096)) != {"status": "received"}:
+        raise ValueError("missing handoff acknowledgement")
 ```
 
 For `listen`, bind the requested address, send

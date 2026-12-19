@@ -22,9 +22,17 @@ mod tests;
 #[derive(serde::Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase", deny_unknown_fields)]
 enum Reply {
-    Bound { local: SocketAddr },
-    Connected { peer: SocketAddr },
-    Refused { reason: String },
+    Bound {
+        local: SocketAddr,
+    },
+    Connected {
+        peer: SocketAddr,
+        #[serde(default)]
+        ack: bool,
+    },
+    Refused {
+        reason: String,
+    },
 }
 
 #[derive(Debug)]
@@ -142,7 +150,7 @@ impl Channel {
     }
 
     async fn connection(&self) -> io::Result<(TcpStream, SocketAddr)> {
-        let (Reply::Connected { peer }, Some(fd)) = self.receive().await? else {
+        let (Reply::Connected { peer, ack }, Some(fd)) = self.receive().await? else {
             return Err(io::Error::other(
                 "expected network plugin connected descriptor",
             ));
@@ -152,7 +160,13 @@ impl Channel {
             return Err(io::Error::other("network plugin peer mismatch"));
         }
         stream.set_nonblocking(true)?;
-        Ok((TcpStream::from_std(stream)?, peer))
+        let stream = TcpStream::from_std(stream)?;
+        // Keep the sender's copy open until the descriptor is installed.
+        // Older providers never read another datagram after handoff.
+        if ack {
+            handshake(self.socket.send(br#"{"status":"received"}"#)).await?;
+        }
+        Ok((stream, peer))
     }
 }
 

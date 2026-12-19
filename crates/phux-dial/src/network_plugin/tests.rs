@@ -48,6 +48,7 @@ async fn descriptor_round_trip() -> io::Result<()> {
         let mut client = dial(&route, "127.0.0.1", listener.local_addr().port()).await?;
         let (mut server, peer) = listener.accept().await?;
         assert_eq!(peer, client.local_addr()?);
+        assert_eq!(server.local_addr()?, client.peer_addr()?);
         server.write_all(b"ok").await?;
         assert_eq!(client.read_u16().await?, u16::from_be_bytes(*b"ok"));
     }

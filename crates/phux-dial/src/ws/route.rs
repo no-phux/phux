@@ -16,7 +16,7 @@ pub(super) async fn connect(
             .address(false, host.parse().ok())
             .map_err(DialError::Io)?;
         observe(WsPhase::TcpConnect);
-        let stream = crate::network_plugin::dial(plugin, host, target.port)
+        let stream = Box::pin(crate::network_plugin::dial(plugin, host, target.port))
             .await
             .map_err(|e| {
                 DialError::Connect(format!("network plugin {}: {e}", plugin.path.display()))
