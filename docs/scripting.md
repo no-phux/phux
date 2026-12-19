@@ -61,6 +61,18 @@ phux spawn --retain=600 -- make test
   `phux terminal operation` using the session and key from the error, rather
   than spawning again.
 
+### Picking, moving files and recovering a pane
+
+| Example | Contract |
+| --- | --- |
+| `phux pick test deploy` | Writes the choice to stdout. Exit 1 on cancellation, 2 without a terminal. |
+| `phux upload --json @7 ./report.txt` | Transfers a local file to the pane's machine without pasting. Check the receipt even on nonzero exit; an unknown outcome needs reconciliation. |
+| `phux download edge:/srv/report.txt ./report.txt` | Copies from a linked machine. Verifies SHA-256 before moving the file into place. Refuses to overwrite by default. |
+| `phux take --ttl 30 @7` | Acquires exclusive input for this connection only. It ends when the command exits, even before the TTL. Use `phux attach --take` to keep control. |
+| `phux give @7` | Releases only this connection's lease. To release another attached client's lease, use that client's `give-input` key or detach it. |
+| `phux detach work` | Detaches every client of `work`. Omitting the session targets **every attached client**. |
+| `phux reopen` | Restores the last close still eligible for Undo Close. Exits 1 when none remains. |
+
 ## Typing into a pane
 
 Flags go before the target; every argument after it is a key. A named key
@@ -89,8 +101,8 @@ exits 125 and neither stops the command nor takes back what was typed.
 
 ## Reading a screen
 
-`phux snapshot` never attaches, resizes, or moves focus, so it is safe to
-poll a pane someone is using.
+An ordinary `phux snapshot` reads a pane without attaching, resizing or
+moving focus. `--rendered` attaches a headless client to compose a frame.
 
 ```sh
 phux snapshot @7                         # text
@@ -105,8 +117,26 @@ Piped, the text is the rows alone, without the frame a terminal gets.
 
 On a document resource, `snapshot` prints its content by kind; a pixel
 surface needs `--out FILE`. Printed document text has control characters
-replaced by visible signs so it cannot drive your terminal; `--out` and
-`--json` keep exact bytes.
+replaced by visible signs so it cannot drive your terminal. Use `--out`
+for exact bytes. `--json` reports the result by resource kind.
+
+### Snapshot JSON
+
+| [Invocation](./reference/cli.md#phux-snapshot) | Result alongside `schema_version` |
+| --- | --- |
+| Pane, v3 | Numeric `pane`, `cols`, `rows`; nullable `cursor` (`x`, `y`, `visible`); string arrays `lines` and `scrollback`, oldest first. |
+| Pane with `--cells` | Adds sparse `cells` with `col`, `row`, optional `semantic` and `style`. |
+| Pane with `--format html` or `--format vt` | `rendered` holds `format` and `data` (HTML text or base64 VT bytes). |
+| `--rendered`, v1 | `cols`, `rows`, nullable `cursor`, dense row-major `cells` of `grapheme` and `style`. Index with `y * cols + x`. |
+| Tree | `seq`, `document` (null before first publication). |
+| Typed document | `seq`, `bytes` (count), `content_type`, `format`, `width`, `height`, `text`. Unavailable details are null. |
+| Document, tree or pixel surface with `--out FILE` | `seq`, `bytes`, `content_type`, `format`, `width`, `height`, `out` (path). |
+
+A pane can also carry `title` and `soft_wrap` (row indices for `lines`
+and `scrollback`). Missing wrap information differs from empty lists.
+`truncated: true` with `truncated_reason: "row_window"` means the requested
+row range dropped earlier rows. It tells you nothing about history already
+evicted by the terminal.
 
 To find which pane printed something, `phux search TEXT` reads every pane
 you may observe, newest match first, and exits 1 when none has it. In the
@@ -262,9 +292,19 @@ chmod +x ~/bin/pbcopy ~/bin/pbpaste
 
 ## JSON output and errors
 
-Every `--json` document has a `schema_version` that changes only when a key
-is removed, renamed, or retyped; ignore keys you don't know. On failure,
-stdout is empty and stderr carries one object:
+Use the [command reference](./reference/cli.md) for accepted flags and
+`phux --capabilities --json` for the installed command and version lists:
+
+```sh
+phux --capabilities --json | jq -r '.json_contracts[] |
+  [.invocation, .kind, (.schema_version // "—")] | @tsv'
+```
+
+Read `document` as one JSON value. For `ndjson` (`watch`, `agent log
+--follow`), decode one record per line. Check versions by invocation:
+even two forms of [snapshot](#snapshot-json) have different layouts.
+Ignore unfamiliar fields within a version. A CLI refusal normally leaves
+stdout empty and writes one error object on stderr:
 
 ```json
 {"error":{"code":"no_such_target","message":"no such target: @99"},"exit_code":1,"remedy":"run `phux ls` to see live sessions and panes","schema_version":1}
@@ -304,6 +344,60 @@ A mutation failure may carry `error.recovery`:
 
 Do not parse identities out of messages. Mail has its own
 [recovery rules](./agents.md#mail-and-path-claims).
+
+### Agent and mail results
+
+These v1 success documents include `schema_version`. For input commands,
+save `operation_id` before interpreting the receipt. A state change and
+delivery are separate observations.
+
+| Command with `--json` | Fields to read |
+| --- | --- |
+| [agent list](./reference/cli.md#phux-agent-list), live `show`, live `explain` | `agents[]` even for a single target. Reports include `terminal`, `session`, `window`, `agent` (`id`, `label`, `kind`), `state`, `confidence`, `attention`, `title`, `cwd`, `sources`, `explanation`, `agent_session`, `address` and `address_refusal`. |
+| `agent explain --file` | Offline `capture` metadata and `explain` evidence. |
+| `agent set`, `agent clear` | `action`, `terminal`, `record`. |
+| `agent fork` | `terminal_id`, `parent`, `placement`, `integration`, `plugin`, `argv`. |
+| `agent session open` | `resource`, `parent`, `provider`, `native_id`. |
+| `agent emit` | `resource`, `seq`, `ts_ms`, `type`. |
+| `agent log` without `--follow` | `resource`, `parent`, `provider`, `native_id`, `records[]`. |
+| [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness` (nullable). A ready result includes `state` and `shell_check`. |
+| [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal`, `baseline`, `state`, `edge` (`from`, `to`, `via`), `agent`, `observations`, `detection`. |
+| [agent prompt](./reference/cli.md#phux-agent-prompt) | `terminal`, `delivery`, `operation_id`, `agent`, `pre_submit_state`, `submit_ms`, `attempts`, `transition_observed`, `matched_by`, `edge`, `waited_ms`, `degraded_to_polling`, `staleness_bound_ms`. |
+| [agent send-keys](./reference/cli.md#phux-agent-send-keys) | `terminal`, `agent`, `keys`, `verified`, `delivery`, `operation_id`, `attempts`. |
+| [agent answer](./reference/cli.md#phux-agent-answer) | `terminal`, `ask` (`id`, `question`, `suggestions`), `answer`, `source`, `operation_id`, `delivered`. |
+| [mail send](./reference/cli.md#phux-mail-send) | `mail` object, `operation_id`, `scope`, `replayed`. |
+| `mail read`, `mail wait` | `reader`, `mail[]`. Wait adds `text` and, for a nonempty leased batch, `receipt`. |
+| `mail ack` | One `mail` object. |
+| `mail release`, `mail settle` | `reader` and respectively `released` or `settled`. |
+
+Mail above also carries `schema: "phux.coord/v1"`. Messages contain
+`id`, `thread`, `from`, `to` (array), `body`, `created_at`, and read and
+acknowledgement timestamps (`read_at`, `acked_at`). `mail hook-context`
+instead writes a hook reply. For matching tool inputs and outputs, see
+[MCP](./agents.md#mcp).
+
+### Configuration inputs and provenance
+
+Use the [configuration schema](./spec/config.schema.json) for types and
+enum choices and the [annotated defaults](./reference/config.md) for a
+complete example. Validate a candidate before reloading:
+
+```sh
+phux config check candidate.toml
+phux config show --layers --json | jq '.keys[] | select(.key == "sidebar.width")'
+```
+
+The second command inspects the active files. Its `config_path` names the
+config, `layers[]` contains `index`, `kind` and `path`, and `keys[]` maps
+each `key` to its one-based `layer` and optional `element_layers` for arrays.
+
+`phux config check --json candidate.toml` writes a v1 report to stdout
+even when validation findings cause exit 1. Read `config`, `exists`,
+`ok`, `truncated` and `findings[]` (`path`, `fault`, `severity`,
+`message`, `origin`). A truncated list can omit further findings.
+
+See also [bindings](./reference/keys.md), [desktop shortcuts](./reference/app-keys.md)
+and [environment variables](./reference/environment.md).
 
 ## Exit codes
 

@@ -79,11 +79,39 @@ with socket.create_connection((request["host"], request["port"])) as stream:
         raise ValueError("missing handoff acknowledgement")
 ```
 
-For `listen`, bind the requested address, send
-`{"status":"bound","local":"[::1]:8443"}` without a descriptor (report
-the assigned port when asked for zero), then send one connected datagram
-per accepted socket, including its peer. Stay alive until stopped.
-The kernel peer must match the report. Use `{"status":"refused","reason":"outside corporate network"}`
-without a descriptor to refuse. Reasons are diagnostic; omit secrets.
-A refusal, malformed response, exit without handoff or ten-second setup
-timeout fails the operation. There is no deadline while waiting for peers.
+For `listen`, the request carries a numeric bind address. For example:
+
+```json
+{"version":1,"direction":"listen","transport":"ws","host":"::1","port":0,"ips":["::1"]}
+```
+
+Bind before replying. Stay alive and send a `connected` datagram for
+each accepted stream. Use these exact reply fields; extra keys fail decoding.
+
+```json
+{"status":"bound","local":"[::1]:8443"}
+```
+
+To decline a request, send a diagnostic without credentials:
+
+```json
+{"status":"refused","reason":"outside corporate network"}
+```
+
+| `status` | Other JSON fields | Descriptors | When accepted |
+| --- | --- | --- | --- |
+| `bound` | `local` string, e.g. `[::1]:8443` | None | First listener reply. IP must match. Port must be nonzero and match the request unless it requested zero. |
+| `connected` | `peer` IP:port string, optional Boolean `ack` (default `false`) | One | Dial or listener after `bound`. Kernel peer must match. phux sets the stream nonblocking before acknowledging. |
+| `refused` | `reason` string | Send none | Ends the operation with `PermissionDenied`. Omit secrets from the diagnostic. |
+
+## Failure handling
+
+Setup has a ten-second deadline, including provider startup and the
+first handoff or bind. Waiting for an incoming connection has no deadline;
+sending its requested acknowledgement has a ten-second deadline. A digest
+mismatch prevents launch. Truncated datagrams, extra descriptors, a wrong
+reply for the current step and exit without a handoff fail the operation.
+There is no fallback to a direct connection. Check
+[the policy decision](./machine-policy.md#inspect-a-decision) first;
+`received` confirms descriptor installation only. TLS and WebSocket setup
+can still fail.

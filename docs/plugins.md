@@ -95,6 +95,38 @@ directory. The tables are `[[actions]]`, `[[events]]`, `[[panes]]`
 `[[build]]` (killed after five minutes), and `[[startup]]`.
 `platforms = ["linux", "macos"]` limits the plugin or one entry.
 
+### Manifest fields
+
+Use the field names as written, including underscores. The table lists
+required fields per entry. All sections below the root are optional.
+The [manifest schema](./spec/plugin.schema.json) gives the nested types
+and enum values. Run `phux plugin validate` on the directory for runtime
+checks such as compatible versions and paths.
+
+For action permissions see [the dialogue protocol](./plugin-dialogue.md).
+For script permissions see [Lua capabilities](./lua.md#plugin-event-scripts).
+Granting a picker to an action does not give a Lua script filesystem access.
+
+| Section | Required | Optional |
+| --- | --- | --- |
+| Root | `id`, `name`, `version`, `min_phux_version` | `actions`, `agents`, `build`, `description`, `events`, `links`, `lua`, `panes`, `platforms`, `profiles`, `rex_api`, `sidebar`, `startup`, `themes`, `ui`, `widgets` |
+| `[lua.capabilities]` | — | `exec`, `network`, `read`, `write` |
+| `[[actions]]` | `id`, `title`, `command` | `capabilities`, `contexts`, `description`, `keys`, `platforms`, `protocol`, `shortcut` |
+| `[[agents]]` | `id`, `label` | `attention`, `contexts`, `description`, `state` |
+| `[[build]]` | `command` | `platforms` |
+| `[[events]]` | `id`, `title`, `on`, `command` | `description`, `platforms` |
+| `[[links]]` | `id`, `title`, `command` | `contexts`, `description`, `patterns`, `platforms`, `run_on`, `schemes` |
+| `[lua]` | — | `capabilities`, `scripts` |
+| `[[lua.scripts]]` | `name`, `path` | `platforms` |
+| `[[panes]]` | `id`, `title`, `command` | `description`, `placement`, `platforms` |
+| `[[profiles]]` | `id`, `title` | `actions`, `agents`, `contexts`, `description`, `events`, `panes` |
+| `[[sidebar]]` | `id`, `title`, `format` | `rows` |
+| `[[startup]]` | `id`, `command` | `platforms` |
+| `[[themes]]` | `name`, `path` | — |
+| `[ui]` | `entry`, `contract` | `capabilities` |
+| `[[widgets]]` | `id`, `kind` | `slot` |
+| `[[profiles.panes]]` | `id`, `pane`, `role` | `description` |
+
 ### What each process gets
 
 All run from the package with `PHUX_PLUGIN_ID`, `PHUX_PLUGIN_ROOT`, and

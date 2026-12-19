@@ -196,6 +196,104 @@ timers, and events. `terminal.process_changed` follows server updates to
 the pane's foreground process. A script run inside a pane starts in that
 pane's session. A script has no client, so client actions fail with `no_client`.
 
+## Lua API signatures
+
+Use `phux lua types` for the type definitions, including callback
+arguments and request and response records. In the signatures below,
+`?` marks an optional argument or a nullable result. Call functions with
+a dot. For methods whose first argument is `self`, use a colon, for
+example `timer:cancel()`. `Rex.Args` is a string-keyed table.
+
+`rex.match.uuid`, `rex.match.id`, `rex.match.name` and `rex.match.any`
+are callable matchers that accept a table with an optional `prefix`.
+Scripts also expose `rex.args`, optional `rex.session_id` and `rex.block_id`,
+and the five functions from `rex.wait` through `rex.every` below.
+
+| Function | Lua type |
+| --- | --- |
+| `rex.match.under` | `fun(dir: string): Rex.Matcher` |
+| `rex.json.encode` | `fun(value: any, options?: { indent?: boolean }): string?, string?` |
+| `rex.json.decode` | `fun(text: string): any, string?` |
+| `rex.client.queue` | `fun(action: string, args?: Rex.Args)` |
+| `rex.layout.block` | `fun(spec: Rex.Args): Rex.LayoutNode` |
+| `rex.layout.horizontal` | `fun(ratio: number, before: Rex.LayoutNode, after: Rex.LayoutNode): Rex.LayoutNode` |
+| `rex.layout.vertical` | `fun(ratio: number, before: Rex.LayoutNode, after: Rex.LayoutNode): Rex.LayoutNode` |
+| `rex.ui.input` | `fun(spec: Rex.Prompt): string?, string?, string?` |
+| `rex.ui.pick` | `fun(spec: Rex.Pick): string\|string[]\|{ text: string }\|nil, string?, string?` |
+| `process.wait` | `fun(self: Rex.Process, seconds?: number): Rex.ExecResult?, string?` |
+| `process.write` | `fun(self: Rex.Process, data: string): boolean?, string?` |
+| `process.close_stdin` | `fun(self: Rex.Process)` |
+| `process.kill` | `fun(self: Rex.Process, signal?: string\|integer): boolean` |
+| `process.running` | `fun(self: Rex.Process): boolean` |
+| `rex.exec` | `fun(argv: (string\|number)[], options?: Rex.ExecOptions): Rex.ExecResult?, string?` |
+| `rex.exec.start` | `fun(argv: (string\|number)[], options?: Rex.ExecStartOptions): Rex.Process?, string?` |
+| `timer.cancel` | `fun(self: Rex.Timer)` |
+| `timer.active` | `fun(self: Rex.Timer): boolean` |
+| `rex.block.call` | `fun(creator: string, method: string, args?: Rex.Args): any, string?` |
+| `rex.call` | `fun(method: string, args?: Rex.Args): any, string?` |
+| `rex.action` | `fun(spec: Rex.Action)` |
+| `rex.invoke` | `fun(action: string, args?: Rex.Args): any, string?` |
+| `rex.bind` | `fun(key: string, target: Rex.KeyTarget, args?: any)` |
+| `rex.unbind` | `fun(key: string\|Rex.Binding\|{ mode: string }, target?: Rex.KeyTarget): integer` |
+| `rex.bindings` | `fun(filter?: Rex.BindingFilter): Rex.Binding[]` |
+| `rex.mode` | `fun(name: string, options?: { exclusive?: boolean })` |
+| `rex.modes` | `fun(): Rex.Mode[]` |
+| `rex.servers` | `fun(): string[]` |
+| `rex.server` | `fun(label: string): Rex.Remote` |
+| `rex.set` | `fun(key: string, value: any)` |
+| `rex.host` | `fun(spec: Rex.HostSpec)` |
+| `rex.log` | `fun(level_or_message: any, message?: any)` |
+| `rex.on` | `fun(event: string, handler: Rex.EventHandler)` |
+| `rex.wait` | `fun(event: string, filter_or_seconds?: Rex.WaitFilter\|number, seconds?: number): Rex.Args?, Rex.Context\|string` |
+| `rex.sleep` | `fun(seconds: number)` |
+| `rex.stop` | `fun(code?: integer)` |
+| `rex.after` | `fun(seconds: number, callback: fun(ctx: Rex.Context)): Rex.Timer` |
+| `rex.every` | `fun(seconds: number, callback: fun(ctx: Rex.Context)): Rex.Timer` |
+
+### Server and client methods
+
+`rex.call("session.list")` and `rex.session.list()` address the same
+method. `rex.server(label)` returns a remote with `call`, `session`
+and `block.call`. The local session and block helpers fill missing IDs
+from context when available. Pass IDs explicitly on remote calls.
+
+| Prefix | Method suffixes |
+| --- | --- |
+| `server.` | `status`, `version` |
+| `client.` | `list`, `set_label` |
+| `target.` | `resolve` |
+| `block.` | `close` |
+| `session.` | `list`, `view`, `attach`, `detach`, `list_blocks`, `describe_block`, `create`, `destroy`, `set_label`, `set_block_label`, `set_window_label`, `close_window`, `new_window`, `new_split`, `new_block`, `swap_blocks`, `move_block`, `resize_pane` |
+| `com.superlogical.terminal.` | `write`, `format`, `process`, `pwd`, `title`, `size`, `list_dir`, `program_status` |
+| `client.` (requires a client) | `undo_close` |
+| `session.` (requires a client) | `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `zoom_block`, `new_layer`, `float_block`, `close_layer`, `resize_layer`, `raise_layer`, `lower_layer`, `set_layer_state` |
+
+The client decides which view operations it implements. The terminal
+adapter's `program_status` currently returns an empty `records` list.
+For status reporting see [OSC 7501](./program-protocol.md).
+
+### Script events
+
+Register `rex.on(name, function(ctx, event) ... end)` in a script.
+`ctx` carries `origin` and, when available, `session_id`, `block_id`,
+`client_id` and `server`. The session creation and destruction events
+pass through session filters. Server [config hooks](./reference/hooks.md)
+have their own names and context keys.
+
+| Event | Payload fields |
+| --- | --- |
+| `session_created` | `session.session_id`, `session.label` |
+| `session_destroyed` | `session_id` |
+| `session_label_changed` | `label` |
+| `session_view_changed` | `revision` (zero if unknown) |
+| `window_created`, `window_label_changed` | `window_id`, `label` |
+| `window_closed` | `window_id` |
+| `block_created`, `block_closed` | `block_id` |
+| `terminal.title_changed`, `terminal.pwd_changed` | `title` or `pwd`, respectively |
+| `terminal.process_changed` | `foreground.name` |
+| `terminal.child_exited` | `exit_code`, plus `error` for nonzero status. Sent before `block_closed` when status is known. |
+| `terminal.bell` | No additional fields |
+
 ## What differs from Rex
 
 - Ids are phux's: `session:<key>`, `window:<session>/<tab>`, `block:<N>`

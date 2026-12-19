@@ -43,14 +43,34 @@ the preference domain `sh.phux.policy`; or start from the sample profile
 `PayloadUUID`s (`uuidgen`). `Payload*` keys are ignored;
 every other key means the same as in the file.
 
-`phux policy` lists each feature as allowed or locked and the key that
-locked it, noting when the profile locked it; `--json` is for scripts (each
-feature's `source` is `file` or `profile`, and `profile` describes the
-profile). A file or profile root doesn't own, that others can write, or
-that doesn't parse locks everything, and `phux policy` then
-exits 1 and prints the `chown` or `chmod` that fixes it. A key this phux
-doesn't know only warns, so a policy written for a newer phux still
-applies.
+## File and profile keys
+
+Each source is limited to 65,536 bytes. Use a top-level dictionary in the
+plist. A TOML table maps to a dictionary, a list to an array. Keep the
+hyphens in key names. Omitted switches below default to `true`.
+
+| Key | Type | Effect |
+| --- | --- | --- |
+| `allow-remote` | Boolean | Controls remote access, including pairing and relay. |
+| `allow-pairing`, `allow-relay`, `allow-forwarding` | Boolean | Lock individual features with `false`. |
+| `allow-share` | Boolean | Controls sharing independently of `allow-remote`. Inspect with `--transport share`. |
+| `managed-by` | String | Optional administrator label. The file wins if both supply one. |
+| `min-version` | Version string | One to three dot-separated unsigned decimal integers; omitted components are zero. Both sources' minimums must be met, even if the summary displays only the first. |
+| `websocket-origins` | String array | Optional. Intersect the lists; `[]` blocks all browser origins. |
+| `network` | Table | Optional [transport and address rules](#network-controls). |
+| `ws-dial-plugin`, `ws-listen-plugin` | Table | Optional [providers](./network-plugins.md). Required absolute `path` string, literal `args` string array (default `[]`), optional `sha256` string of 64 hex digits. |
+
+`phux policy --json` reports `path`, `store` (`absent`, `valid` or
+`untrusted`), `reason`, `fix`, `profile`, `managed_by`, `min_version`,
+`websocket_origins`, `version`, `features` and `warnings` in schema v1.
+Each feature has `allowed`, `key`, `cause` and `source` (`file` or
+`profile` for a lock, otherwise `null`).
+
+An untrusted source locks access and makes `phux policy` exit 1.
+For ownership or mode errors, follow the reported `chown` or
+`chmod` remedy. Unknown top-level and `network` keys warn. Unknown fields
+inside a provider, invalid routes and malformed minimum versions invalidate
+the source. The first lock reason wins, checking the file before the profile.
 
 `phux status` and `phux doctor` also name who manages the machine and what
 its policy turns off (`machine_policy` in `phux status --json`), and
@@ -62,6 +82,20 @@ Both sources can set this table. In a profile, use a dictionary named
 `network`, boolean switches and arrays of strings. All configured lists
 apply together. Omit an allow list for no restriction; an empty allow list
 admits nothing. A denial in either source wins.
+
+| `network` key | Value | If omitted |
+| --- | --- | --- |
+| `allow-transports`, `deny-transports` | Array of transport names below | All eligible, none denied |
+| `allow-hosts`, `deny-hosts` | Array of DNS suffixes without wildcards | All eligible, none denied |
+| `allow-relays`, `deny-relays` | Array of IP:port strings | All eligible, none denied |
+| `allow-ingress`, `deny-ingress`, `allow-egress`, `deny-egress` | Array of CIDR strings per direction | All eligible, none denied |
+| `require-plugin` | Boolean | `false` |
+| `plugin-paths` | Array of executable paths | Any path |
+| `plugin-sha256` | Array of allowed pins, compared case-insensitively | No pin required |
+
+The last two lists filter selected providers. Set `require-plugin` to
+exclude native remote paths too. `share` is an inspection selector only;
+putting it in a transport list invalidates the policy.
 
 ```toml
 [network]
@@ -108,17 +142,29 @@ SSH aliases and
 iroh paths cannot prove a DNS destination. A relay listener cannot check
 individual source addresses and refuses to start under ingress rules.
 
+### Inspect a decision
+
 ```sh
 phux policy show --explain
 phux policy show --explain --transport ws --host build.corp.example --peer 192.0.2.8:443 --json
 phux policy show --explain --listen --transport quic --peer 192.0.2.2:55000
 ```
 
-The `explain` object lists per-source settings and decisions. These are
-policy checks only: no DNS, connection, executable launch or verification
-of installed bytes. Check `allowed` in the selected row. A trusted policy
-can deny an operation while the inspection command succeeds. Reapply the
-policy to running servers before relying on changed listener rules.
+Any of `--transport`, `--listen`, `--host` or `--peer` also requests an
+explanation. Without a transport filter, inspect all ten transports and
+sharing. In [JSON output](./reference/cli.md#phux-policy), read `explain`:
+
+| Field | Meaning |
+| --- | --- |
+| `sources[]` | Valid sources, each with its path in `source` and its policy settings. Provider arguments are omitted. |
+| `direction`, `host`, `peer` | `dial` or `listen`; omitted host and peer appear as `null`. |
+| `decisions[]` | Each row has `transport` and Boolean `allowed`. A denial adds `reason`; success adds `plugin` (`null` or `{path, sha256}`). |
+
+Check `allowed` even on exit 0. Inspection does no DNS, connection,
+provider launch or verification of installed bytes. For a provider dial,
+`--host` takes precedence over `--peer` for the pre-connect IP check:
+supplying both cannot turn a DNS name into a known IP. Reapply changes
+to running servers before relying on listener rules.
 
 ## Web pages
 
