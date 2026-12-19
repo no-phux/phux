@@ -7,7 +7,6 @@ const SECRET: &[u8] = b"hunter2-never-logged";
 
 #[tokio::test(flavor = "current_thread")]
 async fn refusals_holds_and_decisions_are_audited_without_payload_bytes() {
-    use crate::audit::{Kind, Outcome, Transport};
     let dir = tempfile::tempdir().unwrap();
     crate::audit::capture_for_test(dir.path(), crate::audit::ROTATE_BYTES);
     crate::runtime::test_support::local(async {
@@ -54,19 +53,30 @@ async fn refusals_holds_and_decisions_are_audited_without_payload_bytes() {
         approver.send(&decision(11, id, APPROVAL_DENY));
         let result = requester.result(HELD).await;
         assert!(is_denied(&result, "approval denied"), "{result:?}");
+        requester.send(&detach_all(HELD + 1));
+        let detach_id = the_pending_approval(&world.state).await;
+        approver.send(&decision(12, detach_id, APPROVAL_APPROVE));
+        assert!(matches!(
+            requester.result(HELD + 1).await,
+            CommandResult::OkWith(_)
+        ));
         for peer in [requester, approver, unsignaled] {
             peer.finish().await;
         }
     })
     .await;
     crate::audit::release_test_capture();
+    check_records(dir.path());
+}
 
-    let raw = std::fs::read(dir.path().join(crate::audit::LOG_FILE)).unwrap();
+fn check_records(path: &std::path::Path) {
+    use crate::audit::{Kind, Outcome, Transport};
+    let raw = std::fs::read(path.join(crate::audit::LOG_FILE)).unwrap();
     assert!(
         !raw.windows(SECRET.len()).any(|window| window == SECRET),
         "a payload reached the audit log"
     );
-    let records: Vec<crate::audit::AuditRecord> = crate::audit::read_records(dir.path())
+    let records: Vec<crate::audit::AuditRecord> = crate::audit::read_records(path)
         .unwrap()
         .into_iter()
         .map(Result::unwrap)
@@ -108,7 +118,28 @@ async fn refusals_holds_and_decisions_are_audited_without_payload_bytes() {
             .is_some_and(|t| t.starts_with("terminal:"))
     );
     assert_eq!(refused.target, held.target);
+    let executed: Vec<_> = records
+        .iter()
+        .filter(|r| r.detail["phase"] == "executed")
+        .collect();
+    assert_eq!(executed.len(), 1);
+    let receipt = executed[0];
+    assert_eq!(receipt.actor, held.actor);
+    assert_ne!(receipt.detail["id"], held.detail["id"]);
+    let phases: Vec<_> = records
+        .iter()
+        .filter(|r| r.detail["id"] == receipt.detail["id"])
+        .map(|r| (r.kind, r.outcome))
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            (Kind::ApprovalHeld, Outcome::Held),
+            (Kind::ApprovalDecided, Outcome::Approved),
+            (Kind::Command, Outcome::Allowed)
+        ]
+    );
 
-    let report = crate::audit::verify_dir(dir.path()).unwrap();
+    let report = crate::audit::verify_dir(path).unwrap();
     assert_eq!(report.failure, None);
 }

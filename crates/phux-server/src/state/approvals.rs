@@ -219,17 +219,17 @@ impl ServerState {
         &mut self,
         requester: ClientId,
         command: &Command,
-    ) -> Result<Option<oneshot::Receiver<Decision>>, HoldRefusal> {
+    ) -> Result<Option<(ApprovalId, oneshot::Receiver<Decision>)>, HoldRefusal> {
         if command.idempotency_key().is_none() {
             return Ok(None);
         }
         let held = self.held_by(requester);
         let max_pending = self.approvals.limits.max_pending;
-        let Some(pending) = self
+        let Some((&id, pending)) = self
             .approvals
             .pending
-            .values_mut()
-            .find(|pending| pending.requester == requester && pending.command == *command)
+            .iter_mut()
+            .find(|(_, pending)| pending.requester == requester && pending.command == *command)
         else {
             return Ok(None);
         };
@@ -239,7 +239,7 @@ impl ServerState {
         let (sender, decision) = oneshot::channel();
         pending.waiters.push(sender);
         *self.approvals.held.entry(requester).or_default() += 1;
-        Ok(Some(decision))
+        Ok(Some((id, decision)))
     }
 
     /// Release a joined waiter's count (see [`Self::join_approval`]).

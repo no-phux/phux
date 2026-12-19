@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::auth::ConnectionIdentity;
 
+pub(crate) mod network;
 mod reader;
 mod sink;
 mod writer;

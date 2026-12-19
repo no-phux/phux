@@ -99,8 +99,15 @@ impl CommandContext {
     }
 }
 
-/// Dispatch a `COMMAND` and reply with its correlated `COMMAND_RESULT`
-///. The result may follow frames the command triggered.
+/// Dispatch a `COMMAND` and reply with its correlated `COMMAND_RESULT`.
+pub(in crate::runtime) fn handle_command(
+    ctx: &CommandContext,
+    request_id: u32,
+    command: Command,
+) -> impl Future<Output = ()> {
+    dispatch_command(ctx, request_id, command, None)
+}
+
 // `debug`: the span's close timing would otherwise log a line per command at
 // the default level (`RUST_LOG=phux=debug` shows it).
 #[tracing::instrument(
@@ -109,16 +116,42 @@ impl CommandContext {
     skip_all,
     fields(client_id = ?ctx.client_id, request_id, kind = command_kind(&command)),
 )]
-pub(in crate::runtime) async fn handle_command(
+pub(in crate::runtime) async fn dispatch_command(
     ctx: &CommandContext,
     request_id: u32,
     command: Command,
+    approval: Option<phux_protocol::ids::ApprovalId>,
 ) {
+    use crate::audit::{self, Kind, Outcome};
+    use phux_protocol::wire::frame::CommandResult;
     let Some((command, claim)) = route_command(ctx, request_id, command).await else {
         return;
     };
+    // Only the local executor reaches here. Replays and forwarded requests
+    // must never claim execution. Capture the requester before a detach.
+    let receipt = approval.filter(|_| audit::enabled()).map(|id| {
+        Box::new((
+            id,
+            ctx.state.with(|s| s.audit_actor(ctx.client_id)),
+            audit::command_name(&command),
+            audit::command_target(&command),
+        ))
+    });
     let result = dispatch_local(ctx, command, claim.as_ref()).await;
     super::super::keyed_ops::settle(claim, &result);
+    if let Some(receipt) = receipt
+        && matches!(result, CommandResult::Ok | CommandResult::OkWith(_))
+    {
+        let (id, actor, action, target) = *receipt;
+        audit::emit(
+            Kind::Command,
+            actor,
+            action,
+            target,
+            Outcome::Allowed,
+            serde_json::json!({"id":id.to_string(),"phase":"executed"}),
+        );
+    }
     debug!(
         client_id = ?ctx.client_id,
         request_id, "COMMAND dispatched; sending COMMAND_RESULT"

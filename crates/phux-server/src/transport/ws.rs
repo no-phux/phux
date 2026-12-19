@@ -138,10 +138,13 @@ impl WsListener {
         origins: AllowedOrigins,
     ) -> io::Result<Self> {
         let policy = phux_config::machine_policy::MachinePolicy::read();
-        let tcp = match policy.listener(phux_protocol::wire::RemoteListenerTransport::Wss, addr)? {
-            Some(plugin) => Listener::Managed(Box::new(
-                phux_dial::network_plugin::Listener::bind(plugin, addr).await?,
-            )),
+        let transport = phux_protocol::wire::RemoteListenerTransport::Wss;
+        let tcp = match crate::audit::network::listener(&policy, transport, addr)? {
+            Some(plugin) => {
+                let result = phux_dial::network_plugin::Listener::bind(plugin, addr).await;
+                crate::audit::network::bind(transport, "plugin", result.is_ok());
+                Listener::Managed(Box::new(result?))
+            }
             None => Listener::Direct(TcpListener::bind(addr).await?),
         };
         let mut listener = Self::from_parts(tcp, Some(tls), Some(tokens), workload);
@@ -243,8 +246,11 @@ impl Incoming for WsListener {
         self.admissions
             .next(|| async {
                 let (tcp, peer) = self.tcp.accept().await?;
-                phux_config::machine_policy::MachinePolicy::read()
-                    .address(true, Some(peer.ip()))?;
+                crate::audit::network::ingress(
+                    &phux_config::machine_policy::MachinePolicy::read(),
+                    crate::audit::Transport::Wss,
+                    peer,
+                )?;
                 let admission = ws_admit(
                     tcp,
                     peer,

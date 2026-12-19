@@ -59,8 +59,16 @@ device network access separately.
 
 Use `phux approvals --json` to inspect pending proposals. Check the actor,
 method and subjects against [audit records](./security.md#audit-log).
-An approval records a decision; verify the operation result separately
-before claiming execution. Avoid collecting terminal contents as evidence.
+Correlate `approval.held` and `approval.decided` by `detail.id`. For an
+approved command that returns local success, look for `command` with
+the same ID and `detail.phase = "executed"` under the requester. A failed
+permission recheck records `command.refused` with phase `recheck`.
+Forwarded actions and asynchronous effects need separate evidence.
+
+Server `LISTEN` records distinguish managed WebSocket bind results
+(`detail.route = "plugin"`) from listener policy refusals (`machine_policy`).
+Ingress address denials use `connection.refused` with reason `machine_policy`.
+Client dial decisions and checks before audit startup are outside this log.
 
 The server rotates signed, hash-chained records under `audit/` in its
 [state directory](./reference/files.md#state). Archive `audit-key.pub`

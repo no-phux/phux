@@ -192,7 +192,11 @@ pub(super) fn server_endpoint(
     replies: Arc<ReplyFailures>,
 ) -> Result<quinn::Endpoint, QuicBindError> {
     let policy = phux_config::machine_policy::MachinePolicy::read();
-    policy.listener(phux_protocol::wire::RemoteListenerTransport::Quic, addr)?;
+    crate::audit::network::listener(
+        &policy,
+        phux_protocol::wire::RemoteListenerTransport::Quic,
+        addr,
+    )?;
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
     let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
     let mut transport = quinn::TransportConfig::default();
@@ -370,8 +374,11 @@ impl Incoming for QuicListener {
                 let incoming = self.endpoint.accept().await.ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "quic endpoint closed")
                 })?;
-                phux_config::machine_policy::MachinePolicy::read()
-                    .address(true, Some(incoming.remote_address().ip()))?;
+                crate::audit::network::ingress(
+                    &phux_config::machine_policy::MachinePolicy::read(),
+                    crate::audit::Transport::Quic,
+                    incoming.remote_address(),
+                )?;
                 let pending = admission::PendingHandshake::new(incoming);
                 let admission = admit_connection(
                     pending,

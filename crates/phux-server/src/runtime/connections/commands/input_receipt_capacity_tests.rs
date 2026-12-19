@@ -20,7 +20,7 @@ fn paste(data: &[u8]) -> InputEvent {
 
 #[tokio::test(flavor = "current_thread")]
 async fn receipt_refusal_precedes_operation_cache_admission() {
-    local(async {
+    Box::pin(local(async {
         let state = SharedState::new();
         let lane_owner =
             crate::runtime::apps::terminal::input_lane::spawn_input_lane(state.clone()).unwrap();
@@ -96,7 +96,7 @@ async fn receipt_refusal_precedes_operation_cache_admission() {
         drop(lane_owner);
         command_tasks.shutdown().await;
         drop(command_tasks);
-    })
+    }))
     .await;
 }
 

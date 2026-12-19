@@ -43,8 +43,8 @@ pub(super) async fn hold_command(
         .state
         .with_mut(|s| s.join_approval(ctx.client_id, &command))
     {
-        Ok(Some(decision)) => {
-            waiters.spawn_local(wait_joined(ctx, request_id, command, decision));
+        Ok(Some((id, decision))) => {
+            waiters.spawn_local(wait_joined(ctx, request_id, command, id, decision));
             return;
         }
         Err(refusal) => {
@@ -101,7 +101,7 @@ async fn wait_for_decision(
         id,
     };
     let ending = await_ending(&ctx, id, ttl, &mut decision).await;
-    finish(&ctx, request_id, command, ending).await;
+    finish(&ctx, request_id, command, id, ending).await;
 }
 
 /// A request that joined a pending hold: it waits for the same decision,
@@ -110,6 +110,7 @@ async fn wait_joined(
     ctx: CommandContext,
     request_id: u32,
     command: Command,
+    id: ApprovalId,
     mut decision: oneshot::Receiver<Decision>,
 ) {
     // However the waiter ends (the connection closing aborts this task), its
@@ -123,15 +124,23 @@ async fn wait_joined(
         decided = &mut decision => decided.map_or(Ending::Gone, Ending::Decided),
         () = ctx.token.cancelled() => Ending::Gone,
     };
-    finish(&ctx, request_id, command, ending).await;
+    finish(&ctx, request_id, command, id, ending).await;
 }
 
 /// Answer the requester as the ending says: run the approved command, or
 /// refuse it with the reason. A keyed command that two waiters approved
 /// runs once; L20's dedupe answers the other.
-async fn finish(ctx: &CommandContext, request_id: u32, command: Command, ending: Ending) {
+async fn finish(
+    ctx: &CommandContext,
+    request_id: u32,
+    command: Command,
+    id: ApprovalId,
+    ending: Ending,
+) {
     let refusal = match ending {
-        Ending::Decided(Decision::Approve) => return run_approved(ctx, request_id, command).await,
+        Ending::Decided(Decision::Approve) => {
+            return run_approved(ctx, request_id, command, id).await;
+        }
         Ending::Gone => return,
         Ending::Decided(Decision::Deny) => "approval denied",
         Ending::Decided(Decision::TerminalGone) => "terminal gone",
@@ -182,12 +191,20 @@ async fn expire_or_take(
 /// Run an approved command once, as the requester, after classifying it
 /// again under the requester's current grant and topology. A Terminal that
 /// moved out of the grant since, or a grant revoked since, is refused.
-async fn run_approved(ctx: &CommandContext, request_id: u32, command: Command) {
+async fn run_approved(ctx: &CommandContext, request_id: u32, command: Command, id: ApprovalId) {
     let admitted = ctx
         .state
         .with(|s| crate::policy::authorize_command(s, ctx.client_id, &command))
         .is_ok();
     if !admitted {
+        crate::audit::emit(
+            crate::audit::Kind::CommandRefused,
+            ctx.state.with(|s| s.audit_actor(ctx.client_id)),
+            crate::audit::command_name(&command),
+            crate::audit::command_target(&command),
+            crate::audit::Outcome::Denied,
+            serde_json::json!({"id":id.to_string(),"phase":"recheck"}),
+        );
         reply(
             &ctx.out_tx,
             request_id,
@@ -204,7 +221,7 @@ async fn run_approved(ctx: &CommandContext, request_id: u32, command: Command) {
         crate::runtime::connections::route(&command, ctx.input_lane.as_ref()),
         crate::runtime::connections::Route::Handler
     );
-    super::commands::handle_command(ctx, request_id, command).await;
+    super::commands::dispatch_command(ctx, request_id, command, Some(id)).await;
 }
 
 /// The deferred result waits for mailbox capacity rather than being
