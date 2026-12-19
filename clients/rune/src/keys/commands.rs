@@ -423,12 +423,12 @@ pub(crate) const COMMANDS: &[Command] = &[
     // ⌘+ is Shift and the = key on most layouts.
     row!(
         Shortcut::ZoomIn,
-        "Zoom In",
+        "Bigger Text",
         [m('='), m('=').shift()],
         [l('=')]
     ),
-    row!(Shortcut::ZoomOut, "Zoom Out", [m('-')], [l('-')]),
-    row!(Shortcut::ZoomReset, "Reset Zoom", [m('0')], [l('0')]),
+    row!(Shortcut::ZoomOut, "Smaller Text", [m('-')], [l('-')]),
+    row!(Shortcut::ZoomReset, "Default Text Size", [m('0')], [l('0')]),
     row!(
         Shortcut::InterfaceBigger,
         "Bigger Interface",

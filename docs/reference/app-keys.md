@@ -92,9 +92,9 @@ The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+Shift+K</kbd> on Linux) finds
 | Copy selection | `copy` | <kbd>⌘C</kbd> | <kbd>Ctrl+Shift+C</kbd> <kbd>Ctrl+Insert</kbd> |
 | Paste | `paste` | <kbd>⌘V</kbd> | <kbd>Ctrl+Shift+V</kbd> <kbd>Shift+Insert</kbd> |
 | Select all | `select-all` | <kbd>⌘A</kbd> | <kbd>Ctrl+Shift+A</kbd> |
-| Zoom in | `zoom-in` | <kbd>⌘=</kbd> <kbd>⇧⌘=</kbd> | <kbd>Ctrl+Shift+=</kbd> |
-| Zoom out | `zoom-out` | <kbd>⌘-</kbd> | <kbd>Ctrl+Shift+-</kbd> |
-| Reset zoom | `zoom-reset` | <kbd>⌘0</kbd> | <kbd>Ctrl+Shift+0</kbd> |
+| Bigger text | `zoom-in` | <kbd>⌘=</kbd> <kbd>⇧⌘=</kbd> | <kbd>Ctrl+Shift+=</kbd> |
+| Smaller text | `zoom-out` | <kbd>⌘-</kbd> | <kbd>Ctrl+Shift+-</kbd> |
+| Default text size | `zoom-reset` | <kbd>⌘0</kbd> | <kbd>Ctrl+Shift+0</kbd> |
 | Bigger interface | `interface-bigger` | <kbd>⌥⌘=</kbd> <kbd>⌥⇧⌘=</kbd> | <kbd>Ctrl+Alt+Shift+=</kbd> |
 | Smaller interface | `interface-smaller` | <kbd>⌥⌘-</kbd> | <kbd>Ctrl+Alt+Shift+-</kbd> |
 | Default interface size | `interface-reset` | <kbd>⌥⌘0</kbd> | <kbd>Ctrl+Alt+Shift+0</kbd> |

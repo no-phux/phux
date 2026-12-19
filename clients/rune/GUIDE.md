@@ -98,8 +98,9 @@ session (or `--session NAME`). It never creates a session on its own.
   folds and the first tab and **+** stay at the top. Clicking the active tab
   stays put in Classic tabs; otherwise it goes back. Choose Classic tabs again to
   restore the previous layout. Without Classic tabs the strip starts at two tabs.
-- **Zoom.** ⌘+ (or ⌘=) and ⌘− zoom the whole window, including OpenCode.
-  ⌘0 returns to your chosen terminal and interface sizes.
+- **Zoom.** ⌘+ (or ⌘=) and ⌘− change the terminal's text size and ⌘0
+  restores the default. The sidebar, tabs and OpenCode keep the interface
+  size, which ⌥⌘=, ⌥⌘− and ⌥⌘0 change on their own.
 - **Sidebar.** Compact sessions and their panes, always visible locally,
   each with its tool's icon and whether it needs you. Sessions and panes
   drag separately.

@@ -18,7 +18,7 @@ fn reopening_a_session_keeps_the_open_conversation_and_unsent_draft() {
 }
 
 #[test]
-fn classic_tabs_and_zoom_leave_the_conversation_and_its_terminal_reachable() {
+fn classic_tabs_and_interface_size_leave_the_conversation_and_its_terminal_reachable() {
     use crate::keys::Shortcut;
     use crate::test_support::live;
     use session_view::composer::ComposerHost as _;
@@ -32,7 +32,7 @@ fn classic_tabs_and_zoom_leave_the_conversation_and_its_terminal_reachable() {
     writes::type_text(&mut rt, "draft");
     let _ = lanes.taken();
     let scale = rt.zoom();
-    live::press(&mut rt, Shortcut::ZoomIn);
+    live::press(&mut rt, Shortcut::InterfaceBigger);
     settle(&mut rt);
     assert!(rt.zoom() > scale);
     assert_eq!(rt.state.composer_edit().text, "draft");
@@ -62,16 +62,13 @@ fn classic_tabs_keeps_the_switch_in_a_bare_conversation() {
 }
 
 #[test]
-fn classic_tabs_and_opencode_fit_at_maximum_combined_zoom() {
+fn classic_tabs_and_opencode_fit_at_maximum_interface_size() {
     let (_, mut rt) = timeline(true);
     rt.set_viewport((520.0, 360.0), 2.0);
     rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
-    rt.update(|d, tx| {
+    rt.update(|d, _| {
         d.toggle_classic_tabs();
         d.set_interface_size(Some(200));
-        for _ in 0..6 {
-            d.shortcut(crate::keys::Shortcut::ZoomIn, tx);
-        }
         d.connection.tabs.list = vec![crate::test_support::tab(1, true)];
     });
     crate::test_support::drive::settle_layout(&mut rt);
