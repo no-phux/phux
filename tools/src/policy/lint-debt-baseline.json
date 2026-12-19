@@ -27,11 +27,11 @@
   "phux-client-ffi": {
     "allow": 15,
     "unwrap": 144,
-    "expect": 195
+    "expect": 194
   },
   "phux-client-runtime": {
     "allow": 21,
-    "unwrap": 720,
+    "unwrap": 698,
     "expect": 352
   },
   "phux-client": {
