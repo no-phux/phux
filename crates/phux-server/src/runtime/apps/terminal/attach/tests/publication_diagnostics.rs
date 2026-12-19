@@ -89,7 +89,7 @@ async fn activation_refusal_and_actor_loss_are_not_capture_deadlines() {
     request
         .reply
         .send(Err(
-            phux_terminal_api::native_state::NativeStateError::InvalidHandle,
+            phux_terminal_api::native_state::NativeStateError::InvalidState,
         ))
         .unwrap();
     assert!(matches!(
@@ -113,19 +113,22 @@ async fn superseded_activation_is_neither_refused_nor_activated() {
     let (bytes, _guard) = capture();
     let (handle, _, _, mut requests) = native_attach_handle();
     let terminal = handle.terminal().unwrap();
-    let activate = activate_native_publication(terminal, native_capture());
-    tokio::pin!(activate);
-    let request = tokio::select! {
-        result = &mut activate => panic!("unexpected completion: {result:?}"),
-        request = requests.recv() => request.unwrap(),
-    };
-    request
-        .reply
-        .send(Err(
-            phux_terminal_api::native_state::NativeStateError::Resize,
-        ))
-        .unwrap();
-    assert!(matches!(activate.await, Ok(NativePublication::Superseded)));
+    // A resized cut, and one that expired while its frames queued to a
+    // stalled viewer (phux-lvj4t): both are void, and the pump recaptures
+    // instead of ending the connection.
+    for refusal in [
+        phux_terminal_api::native_state::NativeStateError::Resize,
+        phux_terminal_api::native_state::NativeStateError::InvalidHandle,
+    ] {
+        let activate = activate_native_publication(terminal, native_capture());
+        tokio::pin!(activate);
+        let request = tokio::select! {
+            result = &mut activate => panic!("unexpected completion: {result:?}"),
+            request = requests.recv() => request.unwrap(),
+        };
+        request.reply.send(Err(refusal)).unwrap();
+        assert!(matches!(activate.await, Ok(NativePublication::Superseded)));
+    }
     assert_event(&bytes, "native_activation", "superseded");
     let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
     for line in text.lines() {
