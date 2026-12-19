@@ -301,14 +301,14 @@ mod tests {
     }
 
     #[test]
-    fn own_terminal_id_for_scopes_pane_ids_to_the_same_server_socket() {
-        let dir = tempfile::TempDir::new().expect("tempdir");
+    fn own_terminal_id_for_scopes_pane_ids_to_the_same_server_socket() -> std::io::Result<()> {
+        let dir = tempfile::TempDir::new()?;
         let a = dir.path().join("a.sock");
         let b = dir.path().join("b.sock");
-        std::fs::write(&a, b"").expect("socket placeholder");
+        std::fs::write(&a, b"")?;
         let link = dir.path().join("a-link.sock");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&a, &link).expect("symlink");
+        std::os::unix::fs::symlink(&a, &link)?;
 
         assert_eq!(own_terminal_id_for(Some("5"), Some(&a), &a), Some(5));
         assert_eq!(own_terminal_id_for(Some("@5"), Some(&a), &a), Some(5));
@@ -328,5 +328,6 @@ mod tests {
             assert_eq!(own_terminal_id_for(Some(bad), Some(&a), &a), None, "{bad}");
         }
         assert_eq!(own_terminal_id_for(None, Some(&a), &a), None);
+        Ok(())
     }
 }
