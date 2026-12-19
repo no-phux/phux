@@ -2,6 +2,7 @@
 //! (`clients/rune/scripts/test_ios_*.py`), against a scripted simulator.
 
 mod capture;
+mod discovery;
 mod flow;
 mod lane;
 mod limits;
