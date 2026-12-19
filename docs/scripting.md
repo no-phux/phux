@@ -391,10 +391,33 @@ The second command inspects the active files. Its `config_path` names the
 config, `layers[]` contains `index`, `kind` and `path`, and `keys[]` maps
 each `key` to its one-based `layer` and optional `element_layers` for arrays.
 
-`phux config check --json candidate.toml` writes a v1 report to stdout
-even when validation findings cause exit 1. Read `config`, `exists`,
-`ok`, `truncated` and `findings[]` (`path`, `fault`, `severity`,
-`message`, `origin`). A truncated list can omit further findings.
+`phux config check --json` has three outcomes:
+
+| Exit | Result |
+|---|---|
+| 0 | Report on stdout, `ok: true`. A missing default file uses shipped defaults and sets `exists: false`. |
+| 1 | Report on stdout, `ok: false`. Inspect `findings[]` for errors. |
+| 2 | `invalid_config` error on stderr for malformed TOML, an unreadable file or a missing explicit path. |
+
+The report includes `schema_version: 1`, `config`, `exists`, `ok`,
+`truncated` and `findings[]` (`path`, `fault`, `severity`, `message`,
+`origin`). If `truncated` is true, fix the listed problems and run it again.
+
+These integer bounds are inclusive. `config check` checks them even when
+the JSON schema only specifies an unsigned type.
+
+| TOML key | Default | Accepted range |
+|---|---:|---:|
+| `defaults.history-bytes` | 10485760 | 0–67108864 |
+| `defaults.agent-log-bytes` | 4194304 | 0–67108864 |
+| `defaults.event-journal-bytes` | 1048576 | 0–67108864 |
+| `defaults.event-journal-entries` | 4096 | 0–1048576 |
+| `defaults.approval-max-pending` | 64 | 0–1024 |
+| `defaults.approval-max-pending-total` | 1024 | 0–65536 |
+| `defaults.approval-ttl-secs` | 120 | 1–86400 |
+| `defaults.retain-on-exit-max` | 256 | 0–4096 |
+| `limits.metadata-value-bytes` | 262144 | 4096–4294967295 |
+| `restore.scrollback` | 0 | 0–10000 |
 
 See also [bindings](./reference/keys.md), [desktop shortcuts](./reference/app-keys.md)
 and [environment variables](./reference/environment.md).
