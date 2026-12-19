@@ -44,6 +44,9 @@ pub(crate) struct Runtime {
     supported_device_types: Vec<DeviceType>,
 }
 
+/// Per-attempt cap of the first, cold `simctl list runtimes` query.
+pub(crate) const COLD_QUERY_SECS: u64 = 60;
+
 /// `simctl list runtimes|devicetypes -j`.
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -83,11 +86,13 @@ pub(crate) fn simulator_pair(runtimes: &[Runtime], types: &[DeviceType]) -> Resu
 impl Lane {
     /// Create, boot and install before pairing. Only this UUID may be deleted.
     pub(crate) fn create_simulator(&mut self) -> Result<()> {
-        // The first cold CoreSimulator query on a fresh runner can stall past
-        // 30s: reuse the read-only stall contract, at the same per-attempt cap.
+        // The first cold CoreSimulator query on a fresh runner keeps warming
+        // across retries: hosted runners answered after 31-53s in total, and
+        // one never answered within 3 x 30s. It gets 3 x 60s; once it has
+        // answered, the service is warm and later queries keep 30s.
         let runtimes: Lists = serde_json::from_str(&self.simctl_with(
             &["list", "runtimes", "-j"],
-            30,
+            COLD_QUERY_SECS,
             QUERY_ATTEMPTS,
         )?)?;
         let types: Lists = serde_json::from_str(&self.simctl_with(

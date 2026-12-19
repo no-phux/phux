@@ -108,15 +108,16 @@ fn cold_discovery_retries_each_stalled_list_once_before_creating() {
         ["list", "list", "list", "list", "create"]
     );
     assert_eq!(fixture.verbs()[5], "bootstatus");
-    // The retried queries keep their original argv and 30s per-attempt cap.
+    // The retried queries keep their original argv and per-attempt cap:
+    // the cold runtimes query 60s, the warm devicetypes query 30s.
     let simctl = fixture.simctl();
     assert_eq!(simctl[0], ["list", "runtimes", "-j"]);
     assert_eq!(simctl[1], ["list", "runtimes", "-j"]);
     assert_eq!(simctl[2], ["list", "devicetypes", "-j"]);
     assert_eq!(simctl[3], ["list", "devicetypes", "-j"]);
-    for command in 1..=4 {
+    for (command, cap) in [(1, COLD_QUERY_SECS), (2, COLD_QUERY_SECS), (3, 30), (4, 30)] {
         let timing = read(&fixture.out(&format!("command-{command:03}.timing.json")));
-        assert_eq!(timing["deadline_seconds"], 30, "command-{command}");
+        assert_eq!(timing["deadline_seconds"], cap, "command-{command}");
     }
     assert_eq!(
         fixture
@@ -172,9 +173,15 @@ fn cold_discovery_stops_after_query_attempts_for_each_stalled_list() {
                 .iter()
                 .any(|verb| verb == "create" || verb == "delete")
         );
+        let simctl = fixture.simctl();
         for command in 1..=3 + untouched {
             let timing = read(&fixture.out(&format!("command-{command:03}.timing.json")));
-            assert_eq!(timing["deadline_seconds"], 30, "command-{command}");
+            let cap = if simctl[command - 1][1] == "runtimes" {
+                COLD_QUERY_SECS
+            } else {
+                30
+            };
+            assert_eq!(timing["deadline_seconds"], cap, "command-{command}");
         }
     }
 }
