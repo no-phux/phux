@@ -13,7 +13,7 @@ fn ephemeral_drop_serializes_pin_upgrade_and_path_deletion_with_all_store_mutati
         *hook.borrow_mut() = Some(Box::new(move || {
             let independent = filesystem::directory(&root).expect("independent root descriptor");
             assert_eq!(
-                filesystem::lock(&independent, true)
+                filesystem::lock_root(&independent)
                     .expect_err("Drop must hold root serialization")
                     .kind(),
                 io::ErrorKind::WouldBlock
@@ -246,4 +246,158 @@ fn store_root_symlinks_and_directory_replacement_do_not_admit_or_delete() {
             .join("facts")
             .is_file()
     );
+}
+
+#[test]
+fn store_busy_and_live_pin_refusals_report_distinct_reasons_without_waiting_on_pins() {
+    let (_directory, holder) = fixture();
+    let caller = InvocationStore::open(&holder.root.path).expect("independent store");
+
+    let held = holder.root.lock().expect("hold root");
+    let busy = caller
+        .root
+        .lock_within(Duration::ZERO)
+        .err()
+        .expect("contended root must refuse");
+    assert_eq!(busy.kind(), io::ErrorKind::WouldBlock);
+    assert!(busy.to_string().contains("invocation store busy"), "{busy}");
+    assert!(!busy.to_string().contains("live pins"), "{busy}");
+    drop(held);
+
+    let (lease, receipt) = preserved(&holder);
+    let started = Instant::now();
+    let pinned = caller
+        .resolve(&receipt)
+        .expect_err("live pin must refuse immediately");
+    assert_eq!(pinned.kind(), io::ErrorKind::WouldBlock);
+    assert!(
+        pinned.to_string().contains("live pins"),
+        "pin refusal must stay distinguishable from store contention: {pinned}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "live pin refusal must not wait on transaction lock backoff: {:?}",
+        started.elapsed()
+    );
+    drop(lease);
+    caller.resolve(&receipt).expect("resolve once unpinned");
+}
+
+#[test]
+fn store_allocation_waits_for_contended_owner_causally_and_succeeds() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
+
+    let (_directory, holder) = fixture();
+    let caller = InvocationStore::open(&holder.root.path).expect("independent store");
+    let (locked_tx, locked_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let owner = std::thread::spawn(move || {
+        let held = holder.root.lock().expect("hold store root");
+        locked_tx.send(()).expect("signal locked");
+        release_rx.recv().expect("wait for contention");
+        drop(held);
+    });
+
+    locked_rx
+        .recv()
+        .expect("root is locked by independent owner");
+    let observed_busy = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&observed_busy);
+    filesystem::ON_ROOT_LOCK_BUSY.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            seen.store(true, Ordering::SeqCst);
+            release_tx.send(()).expect("release busy owner");
+        }));
+    });
+    let lease = caller
+        .allocate()
+        .expect("allocation must succeed once contending owner releases");
+    owner.join().expect("owner thread");
+    assert!(
+        observed_busy.load(Ordering::SeqCst),
+        "allocation must have exercised the contended root-lock retry path"
+    );
+    let path = lease.path().to_owned();
+    assert!(path.is_dir());
+    drop(lease);
+    assert!(!path.exists());
+}
+
+#[test]
+fn concurrent_independent_stores_allocate_preserve_and_resolve_without_spurious_busy() {
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Barrier};
+
+    let (_directory, store) = fixture();
+    let root = store.root.path.clone();
+    let workers = 8;
+    let barrier = Arc::new(Barrier::new(workers));
+    let mut paths = Vec::with_capacity(workers * 2);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for worker in 0..workers {
+            let root = root.clone();
+            let barrier = Arc::clone(&barrier);
+            handles.push(scope.spawn(move || {
+                let local = InvocationStore::open(&root).expect("independent store");
+                barrier.wait();
+                let ephemeral = local.allocate().expect("ephemeral allocate");
+                let durable = local.allocate().expect("durable allocate");
+                let ephemeral_path = ephemeral.path().to_owned();
+                let durable_path = durable.path().to_owned();
+                let receipt = local
+                    .preserve(&durable, &format!("worker={worker}"))
+                    .expect("preserve under contention");
+                assert!(
+                    local
+                        .entries()
+                        .expect("entries under contention")
+                        .iter()
+                        .any(|entry| entry.id == receipt.id())
+                );
+                drop(durable);
+                local.resolve(&receipt).expect("resolve under contention");
+                assert!(!durable_path.exists());
+                barrier.wait();
+                drop(ephemeral);
+                [ephemeral_path, durable_path]
+            }));
+        }
+        for handle in handles {
+            paths.extend(handle.join().expect("worker"));
+        }
+    });
+    let unique: BTreeSet<_> = paths.iter().collect();
+    assert_eq!(
+        unique.len(),
+        workers * 2,
+        "every allocation must be distinct"
+    );
+    assert!(
+        store.entries().expect("final entries").is_empty(),
+        "every ephemeral and resolved allocation must clean up"
+    );
+}
+
+#[test]
+fn dropping_an_owner_unlocks_its_pin_even_with_a_duplicated_descriptor_while_reopen_stays_pinned() {
+    let (_directory, store) = fixture();
+    let (lease, receipt) = preserved(&store);
+    let reopened = store.reopen(&receipt).expect("independent pin");
+    // Simulate a concurrent fork() holding a cloexec duplicate of `lease`'s fd.
+    let duplicated = lease.0.pin.try_clone().expect("duplicate pin descriptor");
+    drop(lease);
+    assert_eq!(
+        store
+            .resolve(&receipt)
+            .expect_err("independent reopened pin must stay locked")
+            .kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(reopened);
+    store
+        .resolve(&receipt)
+        .expect("explicit unlock releases the dropped owner despite duplicated fd");
+    drop(duplicated);
 }

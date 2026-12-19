@@ -3,6 +3,17 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Bounded wait for normal store transactions across concurrent sessions and
+/// `fsync`-heavy `preserve`/`resolve` writes, while still failing closed if an
+/// external owner wedges on the store lock.
+const TRANSACTION_LOCK_WAIT: Duration = Duration::from_secs(5);
+/// Short bound for `Owner::drop`: an unpreserved allocation already has a
+/// durable initial receipt, so `Drop` must never block on a wedged owner.
+const DROP_LOCK_WAIT: Duration = Duration::from_millis(500);
+const MIN_LOCK_BACKOFF: Duration = Duration::from_millis(1);
+const MAX_LOCK_BACKOFF: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,15 +69,30 @@ impl Root {
         Ok(())
     }
     pub(super) fn lock(&self) -> io::Result<Held<'_>> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        self.lock_within(TRANSACTION_LOCK_WAIT)
+    }
+    pub(super) fn lock_for_drop(&self) -> io::Result<Held<'_>> {
+        self.lock_within(DROP_LOCK_WAIT)
+    }
+    pub(super) fn lock_within(&self, wait: Duration) -> io::Result<Held<'_>> {
+        let deadline = Instant::now() + wait;
+        let mut backoff = MIN_LOCK_BACKOFF;
         loop {
             match self.try_hold() {
                 Ok(held) => return Ok(held),
-                Err(error)
-                    if error.kind() == io::ErrorKind::WouldBlock
-                        && std::time::Instant::now() < deadline =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        return Err(error);
+                    }
+                    #[cfg(test)]
+                    ON_ROOT_LOCK_BUSY.with(|hook| {
+                        if let Some(hook) = hook.borrow_mut().take() {
+                            hook();
+                        }
+                    });
+                    std::thread::sleep(backoff.min(deadline.saturating_duration_since(now)));
+                    backoff = (backoff * 2).min(MAX_LOCK_BACKOFF);
                 }
                 Err(error) => return Err(error),
             }
@@ -74,14 +100,12 @@ impl Root {
     }
     fn try_hold(&self) -> io::Result<Held<'_>> {
         let file = self.file.try_lock().map_err(|error| match error {
-            std::sync::TryLockError::WouldBlock => {
-                io::Error::new(io::ErrorKind::WouldBlock, "invocation store busy")
-            }
+            std::sync::TryLockError::WouldBlock => store_busy(),
             std::sync::TryLockError::Poisoned(_) => {
                 io::Error::other("invocation store lock poisoned")
             }
         })?;
-        lock(&file, true)?;
+        lock_root(&file)?;
         let held = Held(file);
         self.validate()?;
         Ok(held)
@@ -99,7 +123,16 @@ impl Drop for Held<'_> {
     }
 }
 
-pub(super) fn lock(file: &File, exclusive: bool) -> io::Result<()> {
+fn store_busy() -> io::Error {
+    io::Error::new(io::ErrorKind::WouldBlock, "invocation store busy")
+}
+pub(super) fn lock_root(file: &File) -> io::Result<()> {
+    file.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => store_busy(),
+        std::fs::TryLockError::Error(error) => error,
+    })
+}
+pub(super) fn lock_pin(file: &File, exclusive: bool) -> io::Result<()> {
     let result = if exclusive {
         file.try_lock()
     } else {
@@ -334,6 +367,7 @@ pub(super) enum PublishStage {
 thread_local! {
     pub(super) static FAULT: std::cell::Cell<Option<PublishStage>> = const { std::cell::Cell::new(None) };
     pub(super) static AFTER_READ_METADATA: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+    pub(super) static ON_ROOT_LOCK_BUSY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
     pub(super) static READ_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 #[cfg(test)]

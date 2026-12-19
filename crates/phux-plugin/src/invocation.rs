@@ -79,7 +79,7 @@ impl Drop for Owner {
             // Serialize the identity check, pin conversion and deletion with
             // resolve/reopen/allocation. flock upgrades may release a shared
             // lock transiently; never expose a path-reuse gap during Drop.
-            if let Ok(held) = self.store.root.lock() {
+            if let Ok(held) = self.store.root.lock_for_drop() {
                 #[cfg(test)]
                 AFTER_DROP_LOCK.with(|hook| {
                     if let Some(hook) = hook.borrow_mut().take() {
@@ -87,12 +87,13 @@ impl Drop for Owner {
                     }
                 });
                 if self.may_remove(directory.path()).unwrap_or(false)
-                    && filesystem::lock(&self.pin, true).is_ok()
+                    && filesystem::lock_pin(&self.pin, true).is_ok()
                 {
                     drop(directory);
                     // No durable retirement claim exists for an unpreserved
                     // ephemeral allocation. Do not serialize parent fsync here.
                     drop(held);
+                    let _ = self.pin.unlock();
                     return;
                 }
             }
@@ -100,6 +101,11 @@ impl Drop for Owner {
             // The initial durable receipt keeps the allocation reachable.
             let _ = directory.keep();
         }
+        // Release this owner's kernel pin explicitly so an unrelated concurrent
+        // fork() briefly holding a cloexec duplicate of this fd cannot keep the
+        // flock alive past Owner::drop(). Independent reopen() owners hold
+        // separate open file descriptions and remain locked.
+        let _ = self.pin.unlock();
     }
 }
 

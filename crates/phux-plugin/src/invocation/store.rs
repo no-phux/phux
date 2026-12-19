@@ -186,9 +186,15 @@ impl InvocationStore {
     /// `WouldBlock` while pinned; stale/foreign/replaced receipt or filesystem failure.
     /// No authority to terminate native executions is inferred from this receipt.
     pub fn resolve(&self, receipt: &InvocationReceipt) -> io::Result<()> {
+        struct PinUnlock(std::fs::File);
+        impl Drop for PinUnlock {
+            fn drop(&mut self) {
+                let _ = self.0.unlock();
+            }
+        }
         let held = self.root.lock()?;
         let record = self.current(receipt)?;
-        let _pin = self.pin(&record, true)?;
+        let _pin = PinUnlock(self.pin(&record, true)?);
         let target = self.mark_resolved(&record, &held)?;
         std::fs::remove_dir_all(target)?;
         held.sync()
@@ -309,7 +315,7 @@ impl InvocationStore {
     }
     fn pin(&self, record: &Record, exclusive: bool) -> io::Result<std::fs::File> {
         let pin = Self::checked_pin(&self.root.path.join(&record.id), record)?;
-        fs::lock(&pin, exclusive)?;
+        fs::lock_pin(&pin, exclusive)?;
         Ok(pin)
     }
     fn current(&self, receipt: &InvocationReceipt) -> io::Result<Record> {
@@ -328,7 +334,7 @@ fn prepare_files(container: &Path) -> io::Result<(PathBuf, std::fs::File)> {
     let path = container.join(FILES);
     fs::make_directory(&path)?;
     let pin = fs::file(&container.join(PIN), true)?;
-    fs::lock(&pin, false)?;
+    fs::lock_pin(&pin, false)?;
     pin.sync_all()?;
     fs::directory(&path)?.sync_all()?;
     Ok((path, pin))
