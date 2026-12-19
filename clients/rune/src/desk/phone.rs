@@ -455,6 +455,14 @@ impl Desk {
         true
     }
 
+    /// Android's font size, as the phone's view last read it from Rune:
+    /// Rune's host has no category to report (`mobile::rune_host`). True
+    /// when the chrome's text size changed.
+    pub(crate) fn follow_observed_text_scale(&mut self) -> bool {
+        crate::ui::tokens::phone::observed_text_scale()
+            .is_some_and(|scale| self.follow_text_scale(scale))
+    }
+
     /// Whether the terminal's caret holds the system input method: always
     /// but under Rune's host, where holding it is what raises the soft
     /// keyboard, so it holds it only while the terminal asks for one.

@@ -268,6 +268,43 @@ fn a_phone_close_offers_undo_as_one_small_pill() {
     assert_eq!(focus(&rt), Some(id(2)), "and shown");
 }
 
+/// Under Rune's own host (Android) the Undo is the same small pill, drawn by
+/// Rune: the terminal's top rows stay in view for the whole time limit.
+#[test]
+fn a_close_under_runes_host_offers_undo_as_one_small_pill() -> Result<(), String> {
+    let (client, mut rt) = two_tabs();
+    rt.update(|d, _| {
+        let target = phux_client_runtime::Target::uds("/tmp/not-used");
+        d.native = Some(crate::mobile::Platform::new(
+            target,
+            crate::mobile::HostKind::Rune,
+        ));
+    });
+    step(&mut rt);
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTab, tx));
+    step(&mut rt);
+    outbound(&client);
+    if rt.find("toast-undo").is_none() || rt.find("toast-offer").is_some() {
+        return Err("a pill, not a card with an Undo bar".to_owned());
+    }
+    let [_, _, w, h] = crate::ui::element(&rt, "toast-undo").rect;
+    if !(w < 200.0 && h <= 48.0) {
+        return Err(format!("small: {w}×{h}"));
+    }
+    if !rt.accessibility_action("toast-undo", rune::accesskit::Action::Click, None) {
+        return Err("the pill takes a tap".to_owned());
+    }
+    step(&mut rt);
+    let commands = sent_commands(&client);
+    if !arranged(&commands) || terminated(&commands) != 0 {
+        return Err(format!("the tab is put back: {commands:?}"));
+    }
+    if focus(&rt) != Some(id(2)) {
+        return Err("and shown".to_owned());
+    }
+    Ok(())
+}
+
 /// The session overview names every tab of the session you're in, and a
 /// tap on one opens it.
 #[test]

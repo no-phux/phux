@@ -217,3 +217,36 @@ fn the_phone_stays_inside_the_systems_bars() {
         "over the nav bar: {screen:?}"
     );
 }
+
+/// Android's font size (Settings › Display › Font size) reaches the chrome
+/// as iOS Dynamic Type does: 130% picks the nearest text size, and the
+/// chrome's type grows with it. The iOS host keeps reporting its own
+/// category instead.
+#[test]
+fn the_systems_font_size_sizes_the_chrome() -> Result<(), String> {
+    let (_, mut rt) = rune_hosted();
+    let before = rt.state.type_scale();
+    rt.set_system_text_scale(1.3);
+    settle_ticks(&mut rt);
+    serve(&mut rt);
+    if rt.state.content_size() != crate::desk::accessibility::ContentSize::ExtraExtraExtraLarge {
+        return Err(format!(
+            "130% is the nearest size: {:?}",
+            rt.state.content_size()
+        ));
+    }
+    let after = rt.state.type_scale();
+    if after <= before {
+        return Err(format!("the chrome's type grows: {before} -> {after}"));
+    }
+
+    let (_, mut ios) = detailed();
+    hosted_by(&mut ios, HostKind::Native);
+    ios.set_system_text_scale(1.3);
+    settle_ticks(&mut ios);
+    serve(&mut ios);
+    if ios.state.content_size() != crate::desk::accessibility::ContentSize::Large {
+        return Err("the iOS host reports its own category".to_owned());
+    }
+    Ok(())
+}
