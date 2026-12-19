@@ -66,7 +66,10 @@ impl Desk {
         } else {
             changed |= held && self.connection.reveal.is_none();
         }
-        let dictating = self.phone.as_ref().is_some_and(|p| p.dictation.is_some());
+        let dictating = self
+            .phone
+            .as_ref()
+            .is_some_and(|p| p.dictation.is_some() || p.agent.is_some());
         if self.follow_dictation() {
             tx.wake_after(Duration::from_millis(250));
         } else {

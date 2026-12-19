@@ -384,3 +384,30 @@ fn restores_own_refusal_is_shown_and_others_are_left_alone() {
     );
     assert!(desk.link.restore_ops.is_empty());
 }
+
+/// Start Agent's words: a new session of its own, running Claude Code on
+/// them, once the computer's sessions are known.
+#[test]
+fn start_agent_runs_claude_on_the_words_in_a_new_session() {
+    let (client, mut desk) = window();
+    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.start_agent_on(" fix the flaky test, don't skip it \n");
+    assert!(
+        sent(&client).is_empty(),
+        "nothing before the sessions are known"
+    );
+    desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
+    assert!(!desk.follow_dictation(), "started, not waiting");
+    let outgoing = sent(&client);
+    let [(_, Command::SessionCreate { launch, .. })] = outgoing.as_slice() else {
+        panic!("one create: {outgoing:?}");
+    };
+    let argv = launch.as_ref().map_or_else(Vec::new, |l| l.command.clone());
+    assert_eq!(
+        argv.last().map(String::as_str),
+        Some(r"claude 'fix the flaky test, don'\''t skip it'"),
+        "Claude Code on the words, quoted for the login shell"
+    );
+    assert!(!desk.follow_dictation(), "started once");
+    assert!(sent(&client).is_empty());
+}
