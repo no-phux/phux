@@ -121,11 +121,16 @@ CLI archive and runs this lane over both QUIC and WSS. The service, phux
 server, loopback model and simulator are owned by that run and cleaned up
 independently.
 
+The 90s receipt budget starts when the app's live connection trace first shows
+an applied topology, not when `simctl launch` returns, so a slow host's
+redials do not spend it. A 210s overall cap from the launch returning still
+fails an app that never connects, and the failure text says which ran out.
+
 The journey also sends a deterministic long-stream prompt and uses the real
 Stop control; the loopback stub must record an interrupted stream. A failed
 journey may also write `opencode-failure-chronology.json`, explicit
 `UNVALIDATED` evidence never used as a pass/fail input: it records the strict
-90s receipt wait (`receipt_wait`), the app's signed first-send budget, and one
+90s receipt wait (`receipt_wait`, with `connected_unix_ms`), the app's signed first-send budget, and one
 snapshot of the last app stage and loopback call count before and after the
 failure screenshot. That makes late post-timeout progress visible instead of
 letting it read as a cause; it never changes the guards or the budget.

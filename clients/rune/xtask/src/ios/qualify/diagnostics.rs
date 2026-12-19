@@ -157,6 +157,19 @@ pub(crate) fn validate_completion(data: &[u8], events: usize) -> Result<()> {
     Ok(())
 }
 
+/// Whether a live, possibly unfinished trace has a whole row in which the
+/// app applied a topology: its connection is ready. Never a validation.
+pub(crate) fn topology_applied(data: &[u8]) -> bool {
+    let whole = data
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(&[][..], |end| &data[..end]);
+    let text = String::from_utf8_lossy(whole);
+    text.lines()
+        .filter_map(|line| row(line).ok())
+        .any(|row| row.phase == "topology_applied")
+}
+
 pub(crate) fn sha256(data: &[u8]) -> String {
     let hex = |mut out: String, byte: &u8| {
         let _ = write!(out, "{byte:02x}");

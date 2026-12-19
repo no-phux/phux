@@ -21,6 +21,11 @@ use super::Call;
 pub(crate) const BUDGET_MS: u64 = 90_000;
 /// The same budget in the UTC-millisecond domain of the evidence fields.
 const BUDGET_UNIX_MS: i64 = 90_000;
+/// How long past the budget a slow host may take to connect the app: the
+/// journey budget starts at the app's first applied topology, and this caps
+/// the whole wait so an app that never connects still fails.
+pub(crate) const CONNECT_GRACE_MS: u64 = 120_000;
+const CAP_UNIX_MS: i64 = 210_000;
 /// The one bounded file this module writes, and only on failure.
 pub(crate) const FILE: &str = "opencode-failure-chronology.json";
 
@@ -67,6 +72,46 @@ const STAGES: [&str; 30] = [
 /// The only accepted warning text.
 const WARNINGS: [&str; 2] = ["unconfirmed", "refused"];
 
+/// Which part of the receipt wait ran out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Expired {
+    /// The app connected, then spent the whole journey budget.
+    Journey,
+    /// The app connected too late for its budget to fit under the cap.
+    Cap,
+    /// The app never applied a topology before the cap.
+    NeverConnected,
+}
+
+impl Expired {
+    /// Host monotonic seconds: the wait began at `started`, the app's trace
+    /// first showed an applied topology at `connected`, and it is `now`.
+    pub(crate) fn at(started: f64, connected: Option<f64>, now: f64) -> Option<Self> {
+        let secs = |ms: u64| std::time::Duration::from_millis(ms).as_secs_f64();
+        if let Some(at) = connected
+            && now >= at + secs(BUDGET_MS)
+        {
+            return Some(Self::Journey);
+        }
+        let capped = now >= started + secs(BUDGET_MS + CONNECT_GRACE_MS);
+        let reason = if connected.is_some() {
+            Self::Cap
+        } else {
+            Self::NeverConnected
+        };
+        capped.then_some(reason)
+    }
+
+    /// Which part ran out, for the failure text.
+    pub(crate) const fn reason(self) -> &'static str {
+        match self {
+            Self::Journey => "the 90 s journey budget ran out after the app connected",
+            Self::Cap => "the 210 s overall cap ran out before the journey budget did",
+            Self::NeverConnected => "the app never connected within the 210 s overall cap",
+        }
+    }
+}
+
 /// How the strict receipt wait ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -83,6 +128,8 @@ pub(crate) enum Outcome {
 pub(crate) struct Wait {
     budget_ms: u64,
     started_unix_ms: i64,
+    /// When the host first saw the app's applied topology, if it did.
+    connected_unix_ms: Option<i64>,
     deadline_unix_ms: i64,
     ended_unix_ms: i64,
     /// True only when the host's own wall clock ended before it started.
@@ -105,12 +152,22 @@ impl Wait {
         Self {
             budget_ms: BUDGET_MS,
             started_unix_ms,
+            connected_unix_ms: None,
             deadline_unix_ms: started_unix_ms.saturating_add(BUDGET_UNIX_MS),
             ended_unix_ms,
             wall_clock_stepped_back: ended_unix_ms < started_unix_ms,
             elapsed_monotonic_ms,
             outcome,
         }
+    }
+
+    /// The journey deadline runs from `connected`; without it, only the cap.
+    pub(crate) fn connected(mut self, connected: Option<i64>) -> Self {
+        let cap = self.started_unix_ms.saturating_add(CAP_UNIX_MS);
+        self.connected_unix_ms = connected;
+        self.deadline_unix_ms =
+            connected.map_or(cap, |at| at.saturating_add(BUDGET_UNIX_MS).min(cap));
+        self
     }
 }
 
