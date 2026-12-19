@@ -98,13 +98,39 @@ fn apply_initial_notice_sets_the_painter_slot_at_attach() {
     assert!(!apply_initial_notice(Some(&mut painter), None));
 }
 
+/// Regression: a detach printed nothing. Only a detach this client asked
+/// for names the session it left and the way back; other endings explain
+/// themselves through `AttachEnd`.
+#[test]
+fn a_requested_detach_names_the_session_and_the_way_back() {
+    use crate::attach::outcome::AttachEnd;
+    let detached = AttachEnd::Detached { reason: None };
+    let left = |exit: LoopExit| match exit {
+        LoopExit::Detached { detached_from, .. } => detached_from,
+        LoopExit::SwitchTo { .. } => panic!("a detach is not a switch"),
+    };
+    assert_eq!(
+        left(detached_loop_exit(detached, true, "work")).as_deref(),
+        Some("work")
+    );
+    assert_eq!(left(detached_loop_exit(detached, false, "work")), None);
+    let closed = AttachEnd::LastPaneClosed { exit_status: None };
+    assert_eq!(left(detached_loop_exit(closed, true, "work")), None);
+
+    assert_eq!(
+        super::loop_exit::detach_line("work", true),
+        "phux: detached from work, still running; come back with `phux attach work`"
+    );
+    assert_eq!(
+        super::loop_exit::detach_line("work", false),
+        "phux: detached from work, still running; rerun the same phux command to come back"
+    );
+}
+
 fn returning(path: &Path) -> (onboarding::AttachClaim, StatusBarPainter) {
     let intro = onboarding::begin_attach(path).expect("intro claim");
     assert!(intro.commit());
-    assert_eq!(
-        onboarding::after_detach(path),
-        Some(onboarding::DETACH_NOTICE)
-    );
+    assert!(onboarding::after_detach(path));
     let claim = onboarding::begin_attach(path).expect("return claim");
     let mut painter = session_name_painter();
     assert!(apply_initial_notice(

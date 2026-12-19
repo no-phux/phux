@@ -49,7 +49,7 @@ impl super::SessionLoop {
             let end = outcome
                 .exit_reason
                 .unwrap_or(AttachEnd::Detached { reason: None });
-            return Ok(Some(detached_loop_exit(end, false)));
+            return Ok(Some(detached_loop_exit(end, false, "")));
         }
         // Defer outbound writes to the recv-arm drain: a last-pane
         // RESOURCE_CLOSED may already be queued and must fold first.

@@ -36,6 +36,7 @@ impl super::super::SessionLoop {
             return Ok(FrameStep::Exit(detached_loop_exit(
                 end,
                 self.detach_pending,
+                &self.mirror.session_name,
             )));
         }
         if outcome.resync_required {

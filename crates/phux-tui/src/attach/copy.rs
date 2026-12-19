@@ -259,18 +259,20 @@ pub fn osc52_set_clipboard(text: &str) -> Vec<u8> {
 
 /// The copy-mode extraction bridge: resolve `req` against the
 /// focused pane's engine and, when non-empty, write OSC 52 to `out`.
+/// Returns how many lines it copied (`0` when nothing was).
 pub fn copy_to_host_clipboard<W: Write>(
     out: &mut W,
     terminal: &GhosttyTerminal<'_, '_>,
     req: CopyRequest,
-) -> io::Result<()> {
+) -> io::Result<usize> {
     let Some(text) = extract_selection_text(terminal, req) else {
-        return Ok(());
+        return Ok(0);
     };
     if text.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
-    write_host_clipboard(out, &text)
+    write_host_clipboard(out, &text)?;
+    Ok(text.lines().count())
 }
 
 /// Set the host clipboard to `text` with OSC 52 on the outer terminal.

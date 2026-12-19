@@ -118,6 +118,28 @@ async fn copy_mode_page_scroll_mutates_focused_terminal_viewport_until_it_leaves
     assert_eq!(before, visible(&mut env), "back on the live screen");
 }
 
+/// Regression: a copy said nothing. Copying from copy mode leaves a notice
+/// naming how many lines reached the clipboard.
+#[tokio::test]
+async fn copy_mode_copy_says_how_many_lines_it_copied() {
+    let replay = b"line00\r\nline01\r\nline02\r\n";
+    let mut env = Env::new(CtxFixture::default()).published(&[(&tid(1), 8, 4, replay)]);
+    env.fx.viewport = (8, 4);
+    env.fx
+        .overlays
+        .push(Box::new(crate::render::overlay::CopyModeOverlay::new(
+            0, 0, 8, 4,
+        )));
+    env.dispatch(vec![
+        press(PhysicalKey::V, Some("v")),
+        press(PhysicalKey::J, Some("j")),
+        press(PhysicalKey::Y, Some("y")),
+    ])
+    .await;
+    assert!(!env.fx.overlays.is_active(), "y copies and leaves");
+    assert_eq!(env.fx.rename_notice.as_deref(), Some("copied 2 lines"));
+}
+
 /// Copy-mode search end to end through the dispatcher: `/needle` Enter
 /// searches the pane's own loaded history, scrolls the hit into view, and
 /// selects it; `n` wraps to the next hit and `N` goes back.

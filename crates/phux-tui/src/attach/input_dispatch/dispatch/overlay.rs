@@ -166,7 +166,12 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 if let Some(fid) = self.focused_resource.as_ref()
                     && let Some(terminal) = published_terminal(self.ctx.engine_kernel, fid)
                 {
-                    crate::attach::copy::copy_to_host_clipboard(self.out, terminal, req)?;
+                    let lines =
+                        crate::attach::copy::copy_to_host_clipboard(self.out, terminal, req)?;
+                    if lines > 0 {
+                        let plural = if lines == 1 { "" } else { "s" };
+                        *self.ctx.rename_notice = Some(format!("copied {lines} line{plural}"));
+                    }
                 }
                 // Repaint: the selection highlight comes off the pane's cells.
                 Ok(true)
