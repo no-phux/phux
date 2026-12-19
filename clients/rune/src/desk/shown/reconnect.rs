@@ -17,6 +17,7 @@ use crate::test_support::{assert_no_typing, sent_without_typing};
 
 mod motion;
 mod shutdown;
+mod typing;
 
 fn terminal() -> ResourceId {
     ResourceId::local(1)
@@ -171,14 +172,15 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
         "late first frame recovers in place"
     );
 
-    // The socket drops. The screen stays, and input says it can't land.
+    // The socket drops. The screen stays, and input waits for the link
+    // (`typing` follows it there) instead of going out on the dead one.
     client.with_control(|control| control.connection_lost(None));
     poll_at(&mut rt, 1.0);
     assert_eq!(rt.state.connection.status, Status::Connecting);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
     type_x(&mut rt);
     let notice = rt.state.notice.as_ref().map(|notice| notice.text.as_str());
-    assert_eq!(notice, Some(input::INPUT_PAUSED));
+    assert_ne!(notice, Some(input::INPUT_PAUSED));
     assert_no_typing(&client);
 
     // A new connection: its epoch reopens the view in the same poll, on the

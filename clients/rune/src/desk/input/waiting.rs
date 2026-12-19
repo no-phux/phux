@@ -4,9 +4,16 @@
 //! terminal's published replica, and the server sends its replacement a
 //! moment later. Keys typed in that gap wait here and go in order once it
 //! lands, rather than being refused as if the link were down.
+//!
+//! So do keys typed while a link that was attached dials back, as a phone
+//! app's does on coming back from the background: refused, the first key
+//! was lost, and the next one that landed took the notice that said so
+//! away ("echo" arrived as "cho"). They go only to the server they were
+//! typed for, never to a restarted one.
 
 use std::time::Duration;
 
+use phux_client_runtime::control::{ControlPlane, Status};
 use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
@@ -28,6 +35,15 @@ pub(in crate::desk) struct Waiting {
     bytes: usize,
     /// The clock when the first of these keys was typed.
     since: f64,
+    /// The server incarnation they were typed for.
+    server: Option<Vec<u8>>,
+    /// They waited through a redial.
+    redial: bool,
+}
+
+/// Whether a link that was attached is dialing back: input waits for it.
+pub(super) const fn redialing(control: &ControlPlane) -> bool {
+    control.attached_once() && matches!(control.status(), Status::Connecting | Status::Negotiated)
 }
 
 const fn weight(typed: &Typed) -> usize {
@@ -61,21 +77,35 @@ impl Desk {
             keys: vec![typed.clone()],
             bytes: weight(typed),
             since: self.clock,
+            server: self.live_server_identity(),
+            redial: false,
         });
     }
 
     /// Send waiting input, in order, once its terminal takes it. It is
     /// refused out loud if the keyboard moved to another terminal, the
-    /// attach ended, or the replacement never came.
+    /// attach ended, the link came back to a restarted server, or the
+    /// replacement never came.
     pub(in crate::desk) fn tend_waiting(&mut self, tx: &mut Tx) -> bool {
-        let Some(waiting) = self.connection.opening.waiting.take() else {
+        let Some(mut waiting) = self.connection.opening.waiting.take() else {
             return false;
         };
         let client = self.connection.client.clone();
         let terminal = &waiting.terminal;
         let ready = client.as_ref().is_some_and(|c| c.input_ready(terminal));
-        let live = ready || client.as_ref().is_some_and(|c| c.input_waits(terminal));
-        let same = self.keyboard().is_some_and(|(shown, _)| shown == terminal);
+        let status = client.as_ref().map(|c| c.status());
+        let dialing = client
+            .as_ref()
+            .is_some_and(|c| c.with_control(|c| redialing(c)));
+        waiting.redial |= dialing;
+        // Back from a redial, the window subscribes its terminal again on
+        // its next look: the keys wait for that too.
+        let live = ready
+            || dialing
+            || (waiting.redial && status == Some(Status::Attached))
+            || client.as_ref().is_some_and(|c| c.input_waits(terminal));
+        let same = self.keyboard().is_some_and(|(shown, _)| shown == terminal)
+            && (!ready || waiting.server == self.live_server_identity());
         if !same || !live || self.clock - waiting.since >= WAIT_FOR {
             self.refuse_waiting();
             return true;
