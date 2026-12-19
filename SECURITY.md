@@ -57,7 +57,7 @@ No reports have been credited yet.
 In scope:
 
 - the server (`phux server`) and its local, WebSocket, QUIC and iroh
-  listeners, pairing and enrollment, and the machine policy
+  listeners, network plugin handoff, pairing and enrollment, and the machine policy
   ([docs/machine-policy.md](./docs/machine-policy.md))
 - the relay (`phux relay`, `phux_dial::relay`) and hub links
 - clients: the `phux` CLI and TUI, `phux-mcp`, Phux Rune (desktop and mobile),
