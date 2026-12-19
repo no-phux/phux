@@ -122,7 +122,7 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     let mut detail = state
         .filter(|word| !word.is_empty())
         .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
-    // "1 / 1" says nothing, and the line has no room to spare.
+    // "session 1 of 1" says nothing, and the line has no room to spare.
     if desk.settings.session_indicators
         && desk.ordered_sessions().len() > 1
         && let Some(position) = session_position(desk, session)
@@ -153,7 +153,7 @@ fn both_places(desk: &Desk) -> bool {
 pub(super) fn session_position(desk: &Desk, session: &str) -> Option<String> {
     let sessions = desk.ordered_sessions();
     let at = sessions.iter().position(|s| s.name == session)?;
-    Some(format!("{} / {}", at + 1, sessions.len()))
+    Some(format!("session {} of {}", at + 1, sessions.len()))
 }
 
 /// The tab strip steps aside while a keyboard is up: typing wants the

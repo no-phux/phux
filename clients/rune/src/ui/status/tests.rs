@@ -4,6 +4,8 @@ use super::*;
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
 
+mod undo;
+
 /// `secs` of a window's frames, each committing what its poll tended.
 fn frames(rt: &mut rune::Runtime<Desk>, secs: f64) {
     use crate::test_support::drive::TICK;

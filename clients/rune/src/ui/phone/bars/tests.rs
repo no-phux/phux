@@ -14,7 +14,10 @@ fn ergonomics_session_position_uses_visible_session_order() {
     desk.connection.topology = Some(phux_client_runtime::control::Topology::from_snapshot(
         &snapshot,
     ));
-    assert_eq!(session_position(&desk, "work"), Some("1 / 1".to_owned()));
+    assert_eq!(
+        session_position(&desk, "work"),
+        Some("session 1 of 1".to_owned())
+    );
     assert_eq!(session_position(&desk, "quick"), None);
 }
 

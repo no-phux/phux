@@ -202,6 +202,26 @@ fn news_puts_the_release_on_top_of_the_bell() {
     assert_eq!(feed[2]["title"], "Old");
 }
 
+/// Changes about building and testing Rune stay out of the bell.
+#[test]
+fn news_leaves_internal_changes_out_of_the_bell() -> Result<()> {
+    let changes = [
+        "Skip file watchers in the isolated OpenCode simulator fixture",
+        "Retain bounded native launch failure observations",
+        "Require sustained simulator responsiveness before pairing (#3600)",
+        "Clear the lint failures holding main red",
+        "Make strict library rustdoc clean and gate it in rune-check",
+        "Restore #3301, pin web-page origins",
+        "Switch OpenCode conversations faster (#3500)",
+    ]
+    .map(str::to_owned);
+    let feed = news("[]", "0.1.99", "2026-12-18", &changes)?;
+    let feed: Vec<Value> = serde_json::from_str(&feed)?;
+    let titles: Vec<_> = feed.iter().map(|item| item["title"].clone()).collect();
+    assert_eq!(titles, [json!("Switch OpenCode conversations faster")]);
+    Ok(())
+}
+
 #[test]
 fn bump_rewrites_the_package_and_its_lock_entry_only() {
     let manifest =
