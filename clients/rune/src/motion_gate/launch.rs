@@ -127,28 +127,40 @@ fn launched(client: &Arc<Client>) -> Stage {
     Stage { run, film, meter }
 }
 
+fn snapshot() -> SessionSnapshot {
+    let (session, window) = (SessionId::new(1), WindowId::new(1));
+    let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
+    SessionSnapshot::new(session, window, terminal())
+        .with_sessions(vec![SessionInfo::new(session, "work")])
+        .with_windows(vec![shell])
+        .with_resources(vec![ResourceInfo::new(terminal(), window, 120, 40)])
+}
+
 /// The server answers: server `server`'s hello, then an inventory of one
 /// session holding the one terminal.
 fn greet(client: &Client, server: u8) {
     let _ = client.take_outbound();
     client.feed(hello(server, false)).expect("hello");
     let inventory = request(&outbound(client), |c| matches!(c, Command::GetState { .. }));
-    let (session, window) = (SessionId::new(1), WindowId::new(1));
-    let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
-    let snapshot = SessionSnapshot::new(session, window, terminal())
-        .with_sessions(vec![SessionInfo::new(session, "work")])
-        .with_windows(vec![shell])
-        .with_resources(vec![ResourceInfo::new(terminal(), window, 120, 40)]);
     answer(
         client,
         inventory.expect("an inventory"),
-        CommandValue::State(snapshot),
+        CommandValue::State(snapshot()),
     );
 }
 
 /// The server streams the terminal the window subscribed to, `says` on it.
 fn stream(client: &Client, round: u64, says: &str) {
-    let subscribed = outbound(client).into_iter().find_map(|frame| match frame {
+    let frames = outbound(client);
+    if let Some(attach_id) = crate::wire_fixture::attach_id(&frames) {
+        crate::wire_fixture::attached(client, attach_id, snapshot());
+        bootstrap(client, &terminal(), [round; 2], [120, 40], says.as_bytes());
+        client
+            .feed(FrameKind::AttachReady { attach_id })
+            .expect("attach ready");
+        return;
+    }
+    let subscribed = frames.into_iter().find_map(|frame| match frame {
         FrameKind::Command {
             request_id,
             command: Command::AttachResource { terminal_id, .. },

@@ -7,12 +7,12 @@ use std::sync::Arc;
 use phux_client_runtime::control::{ControlOptions, ControlPlane, SessionRecovery};
 use phux_client_runtime::{Client, Runtime};
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
+use phux_protocol::wire::frame::{AttachTarget, Command, CommandResult, CommandValue, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
 use crate::desk::Desk;
 use crate::test_support::drive::poll_at;
-use crate::wire_fixture::{answer, bootstrap, outbound as sent};
+use crate::wire_fixture::{answer, attached, bootstrap, outbound as sent};
 
 fn id(n: u32) -> ResourceId {
     ResourceId::local(n)
@@ -42,6 +42,52 @@ fn inventory(sessions: &[(u32, &str, &[u32])]) -> SessionSnapshot {
 /// `round`.
 fn serve(client: &Client, round: u64, listed: &SessionSnapshot) {
     for frame in sent(client) {
+        if let FrameKind::Attach {
+            attach_id, target, ..
+        } = frame
+        {
+            let target_session = match target {
+                AttachTarget::ById(session) => session,
+                AttachTarget::ByName(name) => listed
+                    .sessions
+                    .iter()
+                    .find(|s| s.name == name)
+                    .map_or(listed.focused_session, |s| s.id),
+                _ => listed.focused_session,
+            };
+            let mut snapshot = listed.clone();
+            snapshot.focused_session = target_session;
+            if let Some(window) = snapshot
+                .windows
+                .iter()
+                .find(|w| w.session_id == target_session)
+            {
+                snapshot.focused_window = window.id;
+                if let Some(active) = window.active_resource.clone() {
+                    snapshot.focused_resource = active;
+                }
+            }
+            let session_terminals: Vec<_> = snapshot
+                .resources
+                .iter()
+                .filter(|r| r.session == Some(target_session))
+                .map(|r| r.id.clone())
+                .collect();
+            attached(client, attach_id, snapshot);
+            let says = format!("round {round}");
+            for terminal_id in session_terminals {
+                let n = u64::from(terminal_id.local_id().unwrap());
+                bootstrap(
+                    client,
+                    &terminal_id,
+                    [round * 10 + n, 1],
+                    [80, 24],
+                    says.as_bytes(),
+                );
+            }
+            client.feed(FrameKind::AttachReady { attach_id }).unwrap();
+            continue;
+        }
         let FrameKind::Command {
             request_id,
             command,

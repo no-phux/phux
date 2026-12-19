@@ -22,7 +22,18 @@ fn terminal() -> ResourceId {
     ResourceId::local(1)
 }
 
-use crate::wire_fixture::{answer, bootstrap, outbound as sent};
+use crate::wire_fixture::{answer, attached, bootstrap, outbound as sent};
+
+fn snapshot() -> SessionSnapshot {
+    let (session, window) = (SessionId::new(1), WindowId::new(1));
+    let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
+    SessionSnapshot::new(session, window, terminal())
+        .with_sessions(vec![SessionInfo::new(session, "work")])
+        .with_windows(vec![shell])
+        .with_resources(vec![
+            ResourceInfo::new(terminal(), window, 80, 24).with_session(Some(session)),
+        ])
+}
 
 /// The server answers a new connection: the same incarnation, and an
 /// inventory of one session holding one terminal.
@@ -47,19 +58,20 @@ fn greet_as(client: &Client, server: u8) {
         .iter()
         .find_map(read)
         .expect("an inventory");
-    let (session, window) = (SessionId::new(1), WindowId::new(1));
-    let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(terminal()));
-    let snapshot = SessionSnapshot::new(session, window, terminal())
-        .with_sessions(vec![SessionInfo::new(session, "work")])
-        .with_windows(vec![shell])
-        .with_resources(vec![
-            ResourceInfo::new(terminal(), window, 80, 24).with_session(Some(session)),
-        ]);
-    answer(client, request_id, CommandValue::State(snapshot));
+    answer(client, request_id, CommandValue::State(snapshot()));
 }
 
 /// The server streams the terminal the window subscribed to, showing `says`.
 fn stream(client: &Client, round: u64, says: &str) {
+    let frames = sent_without_typing(client);
+    if let Some(attach_id) = crate::wire_fixture::attach_id(&frames) {
+        attached(client, attach_id, snapshot());
+        bootstrap(client, &terminal(), [round; 2], [80, 24], says.as_bytes());
+        client
+            .feed(FrameKind::AttachReady { attach_id })
+            .expect("attach ready");
+        return;
+    }
     let subscribe = |frame: &FrameKind| match frame {
         FrameKind::Command {
             request_id,
@@ -67,7 +79,7 @@ fn stream(client: &Client, round: u64, says: &str) {
         } if *terminal_id == terminal() => Some(*request_id),
         _ => None,
     };
-    let request_id = sent_without_typing(client)
+    let request_id = frames
         .iter()
         .find_map(subscribe)
         .expect("the window subscribes to its terminal");

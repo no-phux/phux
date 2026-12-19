@@ -13,6 +13,7 @@
 #[path = "../support/embedded.rs"]
 mod embedded;
 
+mod browsing_attach_live;
 mod control_plane;
 mod e2e_uds;
 mod forward_live;

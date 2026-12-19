@@ -357,6 +357,11 @@ impl ControlPlane {
         // terminals, so input only stops until it subscribes to another.
         if reason == Some(DetachReason::SessionKilled) {
             self.attach_ended = false;
+            self.active_attach_id = None;
+            self.attached_session = None;
+            self.pending_attach = None;
+            self.selected_session = None;
+            self.warm_sessions.clear();
             self.subscriptions.clear(Origin::SessionAttach);
             self.subscriptions.clear(Origin::AttachResource);
         }

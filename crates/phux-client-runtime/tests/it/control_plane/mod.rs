@@ -30,6 +30,7 @@ use phux_wire_fixtures::{bootstrap_frames, command_err};
 mod agent_sessions;
 mod approvals;
 mod batching;
+mod browsing_attach;
 mod checkout;
 #[cfg(feature = "engine")]
 mod clipboard_read;

@@ -13,7 +13,7 @@ use phux_client_runtime::Client;
 use phux_client_runtime::Runtime as PhuxRuntime;
 use phux_client_runtime::control::{ControlOptions, ControlPlane, SessionRecovery, Status};
 use phux_protocol::ids::{ResourceId, ResourceKind, SessionId, WindowId};
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
+use phux_protocol::wire::frame::{Command, CommandValue, FrameKind};
 use phux_protocol::wire::info::{
     AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo,
 };
@@ -72,18 +72,12 @@ fn connect_incarnation_one(client: &Arc<Client>, mut desk: Desk) -> Runtime<Desk
         crate::test_support::runtime(desk, crate::ui::view, SIZE, rune::Env::new(true, SCALE));
     rt.on_key = Some(Desk::key);
     settle(&mut rt);
-    let attach = request(
-        &outbound(client),
-        |c| matches!(c, Command::AttachResource { terminal_id, .. } if terminal_id == &terminal),
-    )
-    .expect("attach terminal 1");
-    client
-        .feed(FrameKind::CommandResult {
-            request_id: attach,
-            result: CommandResult::Ok,
-        })
-        .expect("attach ok 1");
+    let attach_id = crate::wire_fixture::attach_id(&outbound(client)).expect("attach session 1");
+    crate::wire_fixture::attached(client, attach_id, incarnation_snapshot(&terminal, true));
     bootstrap(client, &terminal, [1, 1], [120, 40], b"incarnation 1\r\n");
+    client
+        .feed(FrameKind::AttachReady { attach_id })
+        .expect("attach ready 1");
     settle(&mut rt);
     rt
 }
@@ -142,17 +136,9 @@ fn land_incarnation_two(
         CommandValue::State(incarnation_snapshot(terminal, false)),
     );
     settle(rt);
-    let attach = request(
-        &outbound(client),
-        |c| matches!(c, Command::AttachResource { terminal_id, .. } if terminal_id == terminal),
-    )
-    .expect("attach terminal 2 on incarnation 2");
-    client
-        .feed(FrameKind::CommandResult {
-            request_id: attach,
-            result: CommandResult::Ok,
-        })
-        .expect("attach ok 2");
+    let attach_id =
+        crate::wire_fixture::attach_id(&outbound(client)).expect("attach session on incarnation 2");
+    crate::wire_fixture::attached(client, attach_id, incarnation_snapshot(terminal, false));
     bootstrap(
         client,
         terminal,
@@ -160,6 +146,9 @@ fn land_incarnation_two(
         [120, 40],
         b"incarnation 2 shell\r\n",
     );
+    client
+        .feed(FrameKind::AttachReady { attach_id })
+        .expect("attach ready 2");
     settle(rt);
 }
 

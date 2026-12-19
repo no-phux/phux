@@ -180,14 +180,25 @@ impl ControlPlane {
         let closed = self.listings.relist(View::Attach, snapshot);
         self.close_proven(closed)?;
         let (terminals, seen) = attached_terminals(snapshot)?;
+        for id in &seen {
+            self.prefetched.remove(id);
+            self.subscriptions.remove(id, Origin::AttachResource);
+        }
         self.subscriptions
             .replace(Origin::SessionAttach, ResourceKind::Terminal, seen);
+        self.pending_attach = None;
         self.attached_session = Some(snapshot.focused_session.get());
-        self.selected_session = self.attached_session;
+        self.warm_sessions
+            .retain(|id| Some(*id) != self.attached_session);
+        if self.selected_session.is_none() {
+            self.selected_session = self.attached_session;
+        }
         // Names are lookup hints, not identities: a rename may free the old
         // name for another session before this socket reconnects. Numeric IDs
         // are stable within an incarnation and requalified on a server change.
-        self.attach_target = Some(AttachTarget::ById(snapshot.focused_session));
+        if self.selected_session == self.attached_session {
+            self.attach_target = Some(AttachTarget::ById(snapshot.focused_session));
+        }
         let mut topology = self.project_topology(snapshot);
         topology.keep_foregrounds(self.topology.as_ref());
         // Retire the previous attachment's questions before installing fresh titles.
@@ -287,6 +298,22 @@ impl ControlPlane {
         self.status == Status::Negotiated && self.active_attach_id.is_some() && request_id.is_none()
     }
 
+    /// A browsing connection promoted with `ATTACH` keeps its socket open if
+    /// that target disappeared before the server answered; clear the pending
+    /// attach so a later selection can anchor cleanly.
+    fn clear_browsing_attach_refusal(&mut self, request_id: Option<u32>) {
+        if request_id.is_none()
+            && self.active_attach_id.is_some()
+            && self.attached_session.is_none()
+        {
+            let refused = self.pending_attach.take().map(|(session, _)| session);
+            if self.selected_session == refused {
+                self.selected_session = None;
+            }
+            self.active_attach_id = None;
+        }
+    }
+
     pub(super) fn server_error(
         &mut self,
         request_id: Option<u32>,
@@ -310,6 +337,7 @@ impl ControlPlane {
         // even when its request_id numerically equals the active attach_id.
         // End this attempt instead of waiting forever for ATTACH_READY.
         if self.is_attach_refusal(request_id) {
+            self.pending_attach = None;
             self.error = Some(rendered.clone());
             self.push_event(Event::ServerError {
                 code,
@@ -318,6 +346,7 @@ impl ControlPlane {
             });
             return Err(ControlError::Refused(rendered));
         }
+        self.clear_browsing_attach_refusal(request_id);
         if request_id.is_some_and(|id| self.project_tag_pending == Some(id)) {
             self.project_tag_pending = None;
             return Ok(());

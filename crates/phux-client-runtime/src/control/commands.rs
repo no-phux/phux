@@ -135,10 +135,20 @@ impl ControlPlane {
             return false;
         };
         // Once resolved, follow this identity even when the lookup name changes.
-        self.attach_target = Some(AttachTarget::ById(phux_protocol::ids::SessionId::new(
-            session_id,
-        )));
+        let target = AttachTarget::ById(phux_protocol::ids::SessionId::new(session_id));
+        self.attach_target = Some(target.clone());
         if self.selected_session == Some(session_id) {
+            return false;
+        }
+        // A browsing connection has no server-side session attach yet; anchor
+        // it with `ATTACH` on the live socket so the server counts this client
+        // and tracks its view state, instead of falling back to per-terminal
+        // subscriptions alone.
+        if self.attached_session.is_none() && self.active_attach_id.is_none() {
+            let terminals = self.session_terminals(session_id);
+            self.selected_session = Some(session_id);
+            self.pending_attach = Some((session_id, terminals));
+            self.queue_session_attach(target);
             return false;
         }
         self.switch_live_session(session_id);
@@ -235,10 +245,19 @@ impl ControlPlane {
     pub fn attach_terminal(&mut self, terminal_id: &ResourceId) -> u32 {
         if self.subscriptions.has_any(terminal_id, STREAMED)
             || self.attach_request_for_terminal(terminal_id).is_some()
+            || self.pending_attach_includes(terminal_id)
         {
             return 0;
         }
         self.queue_terminal_attach(terminal_id)
+    }
+
+    fn pending_attach_includes(&self, terminal_id: &ResourceId) -> bool {
+        terminal_id.is_local()
+            && self
+                .pending_attach
+                .as_ref()
+                .is_some_and(|(_, terminals)| terminals.contains(terminal_id))
     }
 
     fn queue_terminal_attach(&mut self, terminal_id: &ResourceId) -> u32 {

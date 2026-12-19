@@ -241,6 +241,10 @@ pub struct ControlPlane {
     subscriptions: subscriptions::Subscriptions,
     /// The home session whose pumps the connection-level `ATTACH` opened.
     attached_session: Option<u32>,
+    /// A session and its snapshotted terminals whose connection-level `ATTACH`
+    /// was queued from a browsing connection and has not yet answered with
+    /// `ATTACHED`.
+    pending_attach: Option<(u32, HashSet<ResourceId>)>,
     /// The session the consumer is currently viewing. This may differ from
     /// `attached_session` after a live, per-terminal session switch.
     selected_session: Option<u32>,

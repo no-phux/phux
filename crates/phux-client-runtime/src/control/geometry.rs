@@ -51,6 +51,7 @@ impl ControlPlane {
         if !self.viewport.pending
             || !self.handshake_ready
             || self.status.is_terminal()
+            || self.pending_attach.is_some()
             || (self.active_attach_id.is_some() && self.status != Status::Attached)
         {
             return;

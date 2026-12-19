@@ -45,6 +45,7 @@ impl ControlPlane {
             active_attach_id: None,
             subscriptions: super::subscriptions::Subscriptions::default(),
             attached_session: None,
+            pending_attach: None,
             selected_session: None,
             warm_sessions: Vec::new(),
             prefetched: HashSet::new(),
@@ -393,6 +394,7 @@ impl ControlPlane {
         self.active_attach_id = None;
         self.subscriptions.clear(Origin::SessionAttach);
         self.attached_session = None;
+        self.pending_attach = None;
         self.selected_session = None;
         self.warm_sessions.clear();
         self.forget_prefetches();
@@ -465,6 +467,7 @@ impl ControlPlane {
         self.active_attach_id = None;
         self.subscriptions.clear(Origin::SessionAttach);
         self.attached_session = None;
+        self.pending_attach = None;
         self.selected_session = None;
         self.warm_sessions.clear();
         self.subscriptions.clear(Origin::AttachResource);
