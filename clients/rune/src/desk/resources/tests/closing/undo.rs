@@ -256,3 +256,26 @@ fn undo_is_offered_for_the_whole_time_limit() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Closing a phone session's last tab leaves nothing on screen: the held
+/// panes still run on the server, for Undo, but are never shown again by
+/// themselves while they wait (phux-kw8z8.32).
+#[test]
+fn a_phone_shows_no_held_pane_once_the_last_tab_closes() -> Result<(), String> {
+    let (client, mut rt) = two_tabs_held_on(true);
+    close_second_tab(&client, &mut rt);
+    rt.update(|d, _| d.select_tab(0));
+    step(&mut rt);
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
+    for _ in 0..3 {
+        step(&mut rt);
+    }
+    if !rt.state.recently_closed(&id(1)) {
+        return Err("the last tab was not held".to_owned());
+    }
+    if let Some(shown) = focus(&rt) {
+        return Err(format!("{shown} is still on screen"));
+    }
+    reopen_toast(&rt).ok_or("no Undo")?;
+    Ok(())
+}

@@ -448,8 +448,14 @@ impl Desk {
 }
 
 /// The pane to show in `session`: the server's focus when it's there.
-pub(super) fn default_pane(topology: &Topology, session: u32) -> Option<ResourceId> {
-    let panes = || topology.panes.iter().filter(|p| p.session_id == session);
+/// Never one `held` for Undo: it still runs, but it is closed.
+pub(super) fn default_pane(
+    topology: &Topology,
+    session: u32,
+    held: impl Fn(&ResourceId) -> bool,
+) -> Option<ResourceId> {
+    let panes =
+        || (topology.panes.iter()).filter(|p| p.session_id == session && !held(&p.terminal_id));
     let focused = &topology.focused_pane;
     panes()
         .find(|p| &p.terminal_id == focused)

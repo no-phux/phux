@@ -239,6 +239,7 @@ impl Desk {
         let pane = sessions::default_pane(
             self.connection.topology.as_ref()?,
             client.selected_session()?,
+            |id| self.recently_closed(id),
         )
         .or_else(|| self.default_document(client.selected_session()?))?;
         // Chosen from this server's own inventory. A restarted server may
@@ -302,7 +303,7 @@ impl Desk {
         if client.selected_session() != Some(session.id) {
             return None;
         }
-        let target = sessions::default_pane(topology, session.id)
+        let target = sessions::default_pane(topology, session.id, |id| self.recently_closed(id))
             .or_else(|| self.default_document(session.id));
         self.connection.pending_session = None;
         self.connection.pending_session_origin = None;
