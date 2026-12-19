@@ -103,11 +103,10 @@ pub struct PredictionState {
     /// Display lock after a contradiction run. Predicting
     /// continues so a confirm can lift it.
     tentative: bool,
-    /// On the alternate screen: display is confirmation-gated and Enter
-    /// suspends.
+    /// On the alternate screen Enter suspends.
     alt_screen: bool,
-    /// A non-blank insert confirmed since the last screen switch,
-    /// contradiction or resync; unlocks alt-screen display.
+    /// A non-blank insert confirmed since the last screen switch, main-screen
+    /// Enter, contradiction or resync; unlocks display.
     echo_confirmed: bool,
     /// Smoothed queue-to-confirm time for non-blank insert predictions, in
     /// milliseconds. This is a link property, so screen switches, clears,
@@ -280,7 +279,7 @@ impl PredictionState {
     }
 
     /// Whether the overlay should be presented: not while
-    /// tentative, not on the alternate screen without echo evidence, and
+    /// tentative, not without echo evidence since the last line, and
     /// not once the front guess outlives `Self::display_ttl_ms`.
     #[must_use]
     pub fn should_display(&self, now_ms: u64) -> bool {
@@ -290,7 +289,9 @@ impl PredictionState {
         if self.tentative {
             return false;
         }
-        if self.alt_screen && !self.echo_confirmed {
+        // Both screens wait for proof the program echoes: a password prompt
+        // never does, so its keys are never drawn.
+        if !self.echo_confirmed {
             return false;
         }
         now_ms.saturating_sub(front.queued_at_ms) <= self.display_ttl_ms()
@@ -312,8 +313,14 @@ impl PredictionState {
         self.echo_confirmed
     }
 
+    /// A submitted line starts a new input context, which may be a password
+    /// prompt: guesses wait for fresh echo evidence. Pending guesses stay.
+    pub const fn forget_echo(&mut self) {
+        self.echo_confirmed = false;
+    }
+
     /// Record echo evidence: a non-blank insert was confirmed.
-    pub(crate) const fn confirm_echo(&mut self) {
+    pub const fn confirm_echo(&mut self) {
         self.echo_confirmed = true;
     }
 

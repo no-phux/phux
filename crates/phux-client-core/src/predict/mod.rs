@@ -13,10 +13,11 @@
 //! - [`reconcile_terminal_output_per_cell_at`] confirms, keeps, or drops the
 //!   queue (a contradiction drops the whole suffix).
 //!
-//! On the alternate screen display is confirmation-gated:
-//! nothing shows until a non-blank insert is confirmed, so apps that never
-//! echo (htop, less, vim normal mode) never show a ghost. Mode-changing
-//! input kills that evidence; Enter suspends the burst. Repeated
+//! Display is confirmation-gated: nothing shows until a non-blank insert is
+//! confirmed, so apps that never echo (htop, less, vim normal mode, a
+//! password prompt) never show a ghost. Mode-changing input on the alternate
+//! screen and Enter on the main one kill that evidence; Enter on the
+//! alternate screen suspends the burst. Repeated
 //! contradictions or an overdue front guess hide the overlay on either
 //! screen. The feature is off by default ([`PredictiveConfig`]).
 

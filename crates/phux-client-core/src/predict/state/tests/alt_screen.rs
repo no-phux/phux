@@ -96,6 +96,7 @@ fn key_esc() -> KeyEvent {
 #[test]
 fn an_overdue_front_hides_the_overlay_until_authority_catches_up() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
+    s.confirm_echo();
     s.predict_key_at(&key_text("a"), 1_000);
     assert!(s.should_display(1_000 + DISPLAY_TTL_MS));
     assert!(
@@ -111,11 +112,32 @@ fn ttl_follows_the_front_of_the_queue() {
     // Staleness is measured at the front: dropping the old front
     // re-arms the overlay for the still-fresh suffix.
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
+    s.confirm_echo();
     s.predict_key_at(&key_text("a"), 0);
     s.predict_key_at(&key_text("b"), 900);
     assert!(!s.should_display(1_050), "front (t=0) is overdue");
     let _ = s.pop_front();
     assert!(s.should_display(1_050), "front is now the t=900 guess");
+}
+
+#[test]
+fn a_main_screen_line_shows_nothing_until_the_program_echoes() {
+    // `sudo` turns echo off after Enter: a password must never be drawn.
+    let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
+    s.set_cursor(0, 2);
+    s.predict_key(&key_text("l"));
+    assert!(!s.should_display(0), "no echo seen yet");
+    s.confirm_echo();
+    assert!(
+        s.should_display(0),
+        "the shell echoes: later keys draw at once"
+    );
+    s.predict_key(&key_named(PhysicalKey::Enter, ModSet::empty()));
+    assert!(
+        !s.echo_confirmed(),
+        "the next line may be a password prompt"
+    );
+    assert!(!s.should_display(0));
 }
 
 #[test]

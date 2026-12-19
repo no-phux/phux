@@ -97,40 +97,34 @@ impl Owner {
             return Ok(());
         };
         self.ensure_projector(id, token, geometry)?;
-        let (cursor, alternate) = {
+        let guess = {
             let terminal = self
                 .replica(id)
                 .and_then(GhosttyReplica::terminal)
                 .ok_or_else(|| engine_error("terminal has no renderable replica"))?;
-            // Scrolled into history the live cursor is off this viewport,
-            // so there is no cell to guess into.
-            if terminal
+            // Scrolled into history the live cursor is off this viewport, so
+            // there is no cell to guess into. A hidden cursor is not where the
+            // program types: it draws its own (Ink agents park the real one
+            // below their box), and a guess there lingers until its deadline.
+            let scrolled = terminal
                 .scrollbar()
-                .is_ok_and(|bar| bar.offset.saturating_add(bar.len) < bar.total)
-            {
-                return Ok(());
-            }
-            // A hidden cursor is not where the program types: it draws its
-            // own (Ink agents park the real one below their box), and a guess
-            // there lingers until its deadline.
-            if !terminal.is_cursor_visible().unwrap_or(true) {
-                return Ok(());
-            }
-            let cursor = (
-                terminal.cursor_x().unwrap_or(0),
-                terminal.cursor_y().unwrap_or(0),
-            );
-            let alternate = matches!(
-                terminal.active_screen(),
-                Ok(libghostty_vt::screen::Screen::Alternate)
-            );
-            (cursor, alternate)
+                .is_ok_and(|bar| bar.offset.saturating_add(bar.len) < bar.total);
+            let hidden = !terminal.is_cursor_visible().unwrap_or(true);
+            (!scrolled && !hidden).then(|| guess_anchor(terminal))
         };
         let Some(slot) = self.presentations.get_mut(id) else {
             return Ok(());
         };
-        slot.predictor
-            .predict_text(text, cursor, alternate, monotonic_ms());
+        match guess {
+            Some((cursor, alternate)) => {
+                slot.predictor
+                    .predict_text(text, cursor, alternate, monotonic_ms());
+            }
+            // Nothing is guessed, but a line break still ends the echo
+            // evidence: the next line may be a password prompt.
+            None if text.contains(['\r', '\n']) => slot.predictor.forget_echo(),
+            None => {}
+        }
         Ok(())
     }
 
@@ -223,4 +217,18 @@ impl Owner {
             .mode(mode)
             .map_err(|error| engine_error(error.to_string()))
     }
+}
+
+/// Where a guess anchors: the live cursor `(col, row)` and whether the
+/// alternate screen is up.
+fn guess_anchor(terminal: &libghostty_vt::Terminal<'_, '_>) -> ((u16, u16), bool) {
+    let cursor = (
+        terminal.cursor_x().unwrap_or(0),
+        terminal.cursor_y().unwrap_or(0),
+    );
+    let alternate = matches!(
+        terminal.active_screen(),
+        Ok(libghostty_vt::screen::Screen::Alternate)
+    );
+    (cursor, alternate)
 }
