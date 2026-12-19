@@ -16,6 +16,7 @@ use crate::test_support::drive::poll_at;
 use crate::test_support::{assert_no_typing, sent_without_typing};
 
 mod motion;
+mod shutdown;
 
 fn terminal() -> ResourceId {
     ResourceId::local(1)
@@ -51,7 +52,9 @@ fn greet_as(client: &Client, server: u8) {
     let snapshot = SessionSnapshot::new(session, window, terminal())
         .with_sessions(vec![SessionInfo::new(session, "work")])
         .with_windows(vec![shell])
-        .with_resources(vec![ResourceInfo::new(terminal(), window, 80, 24)]);
+        .with_resources(vec![
+            ResourceInfo::new(terminal(), window, 80, 24).with_session(Some(session)),
+        ]);
     answer(client, request_id, CommandValue::State(snapshot));
 }
 

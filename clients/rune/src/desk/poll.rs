@@ -90,8 +90,9 @@ impl Desk {
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);
         self.reveal_active_tab(tx);
-        // The replica's news may never come, and a split only waits so long.
-        if unfocused || self.splits_waiting() {
+        // The replica's news may never come, and a split only waits so long,
+        // as does a phone that waits to see whether its session ended.
+        if unfocused || self.splits_waiting() || self.phone_session_ending() {
             tx.wake_after(Duration::from_millis(250));
         }
         changed |= self.finish_uploads(&client);

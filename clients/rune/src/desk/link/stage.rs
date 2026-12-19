@@ -228,10 +228,12 @@ impl Desk {
         }
         if self.phone.is_some() {
             // A document (a timeline included) is drawn without a terminal
-            // view, so it is a picture as soon as it is shown.
-            return self.connection.shown.as_ref().is_none_or(|shown| {
-                !self.is_document(&shown.resource) && !self.framed(&shown.resource)
-            });
+            // view, so it is a picture as soon as it is shown. Parked on
+            // Sessions, the phone waits on no picture.
+            return !self.phone_parked()
+                && self.connection.shown.as_ref().is_none_or(|shown| {
+                    !self.is_document(&shown.resource) && !self.framed(&shown.resource)
+                });
         }
         !self
             .stage_leaves()

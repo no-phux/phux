@@ -78,9 +78,18 @@ fn the_phone_lands_on_sessions_when_its_session_is_killed() -> Result<(), String
     if !said.iter().any(|text| text.contains("budget")) {
         return Err(format!("a note names the session: {said:?}"));
     }
+    // Nothing claims to be opening under the sheet, however long it stays.
+    for at in 6..20 {
+        poll_at(&mut rt, f64::from(at));
+    }
+    for under in ["placeholder-refresh", "stage-wait", "pane-opening"] {
+        if rt.find(under).is_some() {
+            return Err(format!("{under} under Sessions: {:?}", rt.state.standing()));
+        }
+    }
     // Picked from Sessions, a pane opens as ever.
     rt.update(|d, _| d.show(&id(2), "s2"));
-    for at in 6..9 {
+    for at in 20..23 {
         poll_at(&mut rt, f64::from(at));
     }
     if rt.state.shown_resource() != Some(&id(2)) {
