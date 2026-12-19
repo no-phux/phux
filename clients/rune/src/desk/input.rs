@@ -270,8 +270,8 @@ impl Desk {
     /// on a terminal whose echo crosses a network (`[experimental]
     /// predictive-echo`), and the server's echo confirms or replaces it.
     ///
-    /// The terminal when it only waits for its next generation (a resize's
-    /// replacement): nothing was sent or refused, and the caller may hold it.
+    /// The terminal when it only waits (a resize's replacement, a redial):
+    /// nothing was sent or refused, and the caller may hold it.
     #[must_use]
     pub(super) fn send_input(
         &mut self,
@@ -303,7 +303,7 @@ impl Desk {
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());
         let delivered = client.with_control(|control| {
             if !control.input_ready(&terminal) {
-                if control.input_waits(&terminal) {
+                if control.input_waits(&terminal) || waiting::redialing(control) {
                     return None;
                 }
                 client.trace_input(false);
