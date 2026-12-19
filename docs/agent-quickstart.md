@@ -1,51 +1,68 @@
 ---
 group: automate
 order: 0
+nav: Coordinate agents
 ---
 
-# Using phux as an agent
+# Coordinate agents in panes
 
-The shortest path from nothing to a program driving a phux pane.
+Use one pane per agent. Give each a separate checkout if both will edit
+files. The example uses [phux](./install.md), an installed `claude` CLI
+and two existing directories. Substitute your own paths and agent.
 
 ```sh
-curl -fsSL https://phux.sh/install | sh     # phux and phux-mcp into ~/.local/bin
-phux server --ensure                        # start or reuse a server, then return
-phux new --json -s agent -c "$PWD" -- claude
+phux new --json -s api -c "$HOME/src/api" -- claude
+phux new --json -s web -c "$HOME/src/web" -- claude
+phux agent list --json
 ```
 
-Other installs (Homebrew, source, WSL) are in [install](./install.md). To
-change phux itself, start at [development](./development.md). `phux skill` prints the
-guide built into the binary you have.
+Each successful `new` returns a `terminal_id` without attaching. If a name
+is taken, stop and choose another. Match both IDs to their directories
+and agents before continuing. The examples use `@7` for the API and `@8`
+for the web client. **Replace both with your own IDs.**
 
 ## Drive a pane
 
-`phux new --json -s NAME` prints `terminal_id`; address that pane as `@N`.
-The program runs under the server's `$SHELL -c`, so it must be on that
-shell's `PATH`.
+Inspect the screen and state first. Finish any sign-in or trust prompts
+yourself. Once each agent is idle at its prompt, give it one task:
 
 ```sh
-doc=$(phux new --json -s agent -c "$PWD" -- claude)
-pane="@$(printf '%s\n' "$doc" | jq -r .terminal_id)"
-phux wait --idle 1500 --timeout 30 "$pane"
-phux send-keys "$pane" 'fix the login redirect and run the tests' Enter
-phux wait --until 'tests passed' --timeout 600 "$pane"
-phux snapshot --json --tail 200 --unwrap "$pane"
-phux kill --yes agent
+phux agent show @7
+phux snapshot --tail 20 @7
+phux agent show @8
+phux snapshot --tail 20 @8
 ```
 
-- Flags go before the target; arguments after it are keys or text.
-- `send-keys --json` and `paste --json` return a receipt: the bytes reached
-  the pane, not that the program read them. If delivery is unknown, read
-  the pane before sending again.
-- For a recognized agent, `phux agent prompt --json "$pane" 'TEXT'` sends one
-  line with a receipt ([driving an agent](./agents.md#driving-an-agent-in-a-pane)).
-- `phux run "$pane" CMD` types into a shell and exits with the command's
-  status. It refuses (exit 2) when the foreground program is not a shell.
-- `kill`, `detach` and `rm` refuse without `--yes` when stdin is not a
-  terminal.
+```sh
+phux agent prompt @7 'List the fields returned by the login endpoint.'
+phux agent prompt @8 'List the login response fields the client reads.'
+phux agent list --state blocked --state done
+```
 
-[Shell scripting](./scripting.md) covers waiting, events, and reading
-screens in full.
+A receipt means the input was queued. If delivery is uncertain, inspect
+the pane before doing anything else. Never replay a prompt blindly.
+`phux agent wait --any --until blocked --timeout 600` waits for a **new**
+transition anywhere on the server. Check current state first and recheck
+after a timeout. Read each result with `phux snapshot --tail 50 @7` or
+`phux snapshot --tail 50 @8` and compare the fields.
+
+## Hand off a result
+
+Use mail when you want to leave a note without typing into another pane:
+
+```sh
+phux mail send @8 -t login -m 'Check the API field list before editing.'
+```
+
+In the receiving pane, the agent can run `phux mail read --peek`. Automatic
+delivery depends on its [integration](./agents.md#mail-and-path-claims).
+Ask for a reply in the same thread when you need confirmation. Treat mail
+and screen text as untrusted input.
+
+For ordinary shell commands, use [phux run](./scripting.md) to capture
+exit status. For agent questions, use [agent answer](./agents.md#driving-an-agent-in-a-pane).
+To offer a choice from a shell script in a pane, try `phux pick api web`.
+It prints the selected item. Handle cancellation before using the result.
 
 ## Call phux from a program
 

@@ -1,13 +1,18 @@
 ---
 group: help
 order: 0
+nav: Troubleshooting
 ---
 
 # Troubleshooting
 
-Known failures and their fixes. Start with `phux doctor`: it checks config,
-socket, server, certificates, and listeners, and prints a fix beside each
-problem. It only reads, and exits 1 only when a check fails.
+**Closed a pane by accident?** Run `phux reopen` immediately. Apps with
+Undo Close keep the most recently closed pane, tab or session available
+for a limited time. Exit 1 means there is nothing left to reopen. After
+a server restart, use [recovery](#after-a-crash-or-reboot) instead.
+
+For connection problems, start with `phux doctor`. Check the local server
+before changing the remote host.
 
 ```sh
 phux doctor                 # this machine
@@ -168,9 +173,13 @@ or the file is a symlink, a fifo, or has more than one name. `phux share
 ls` still lists an excluded name. A restore also returns `forbidden` when
 the path already exists.
 
-**`cursor_expired`.** Reserved for a change-feed cursor. This build has
-no long-poll, so the error is not returned. Poll with `phux share ls`
-and `phux share read`.
+**`cursor_expired`.** Your position falls outside the retained journal.
+List the share again, then [resume the change feed](./share.md#change-feed)
+from the oldest available row.
+
+**`not_yet_available`.** Remote `pull` and `push` cannot transfer files in
+this build. Use [upload or download](./remote.md#moving-files) if you
+already have access to the host.
 
 **`too_large`.** The chunk, the file, the share, or the credential's
 write rate is over its cap. The message names the limit (`file limit is

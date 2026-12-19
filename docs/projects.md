@@ -1,17 +1,18 @@
 ---
 group: customize
 order: 7
+nav: Open a project
 ---
 
 # Projects
 
-How to give a repository a reproducible phux session. A `.phux/project.toml`
-recipe describes the tabs, panes, and commands; `phux project open` builds
-the session from it, or attaches if it is running. Every subcommand is in the
-[CLI reference](./reference/cli.md#phux-project).
+Use `.phux/project.toml` to open an editor, test runner and shell together.
+Start in a checkout without a recipe. If the repository already has one,
+[review its commands](#trust) before opening it.
 
 ```sh
 phux project init     # write a starter recipe (and trust it)
+phux project status   # check trust after any edits
 phux project open     # build the session, or attach to it
 ```
 

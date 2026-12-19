@@ -1,14 +1,14 @@
 ---
 group: customize
 order: 1
+nav: Bind keys
 ---
 
 # Key bindings
 
-How to bind, rebind, and unbind keys under `[keybindings]` in your
-[config file](./config.md). The shipped keys are in
-[Default key bindings](./reference/keys.md); every action and its arguments
-are in [Actions](./reference/actions.md).
+Run `phux config keys` to check which keys are taken. In your
+[config file](./config.md), bind `C-a v` to split and `C-a r` to reload.
+Merge these entries into existing tables if you already have them.
 
 ```toml
 [keybindings.prefix-table]
@@ -19,7 +19,8 @@ are in [Actions](./reference/actions.md).
 "M-Enter" = "toggle-zoom"
 ```
 
-Bindings apply on `phux config reload`.
+Run `phux config check && phux config reload`, then try `C-a v`.
+See [defaults](./reference/keys.md) and [actions](./reference/actions.md).
 
 ## Tables
 

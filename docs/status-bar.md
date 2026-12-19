@@ -1,13 +1,15 @@
 ---
 group: customize
 order: 3
+nav: Status bar and sidebar
 ---
 
 # Status bar and sidebar
 
-How the status bar and sidebar are composed and configured. Every option and
-default is in the [config reference](./reference/config.md#the-annotated-default-config);
-every widget option is in [Status bar widgets](./reference/widgets.md).
+Put information you check often in the status bar. Use the
+[sidebar](#the-sidebar) to switch sessions and inspect agents. `C-a b`
+toggles it in the terminal UI. See [defaults](./reference/config.md#the-annotated-default-config)
+and [widget options](./reference/widgets.md).
 
 ## The status bar
 

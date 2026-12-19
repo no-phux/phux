@@ -1,24 +1,31 @@
 ---
 group: connect
 order: 3
+nav: Control access
 ---
 
 # Security
 
-Control who reaches a phux server and what they may do: scoped keys,
-read-only keys, share grants, agent provider endpoints, held actions, the
-audit log, 1Password credentials, organization-managed credentials, and
-the machine policy an administrator sets.
+**Any program running as the server's user can control the local socket.**
+Use separate OS accounts for programs that must be isolated from each other.
 
-Every connection phux opens on its own, and how to turn each off, is in
-[Privacy](./privacy.md).
+See [Privacy](./privacy.md) for the connections phux opens on its own
+and how to turn each one off.
 
-Two rules hold everywhere. **The local socket gives full access to any
-program running as the server's user**; phux cannot tell those programs
-apart, and nothing here is a sandbox against them. **A remote connection
-needs an enrolled client certificate and a token** from pairing
-([who can connect](./remote.md#who-can-connect)); organization-managed
-credentials skip the token.
+- For your own device, [pair it](./remote.md#pairing-with-a-link). Treat
+  its credential as full access. For automation, start with a
+  [read-only key](#read-only-keys) and grant only the required actions.
+- For a file handoff, use a [share grant](#share-grants). For messages,
+  use [chat](./chat.md).
+- For managed devices, check `phux policy --json` on a pilot machine.
+  Follow the [MDM and EDR deployment steps](./enterprise-security.md)
+  and test [network plugins](./network-plugins.md) independently. A TCP
+  provider for WebSockets cannot enforce a QUIC policy.
+
+To keep another client from typing while you handle a prompt, press
+`C-a W` in the terminal UI, then `C-a g` when done. `phux take @7`
+holds input only until that command exits. `phux give @7` cannot release
+a different connection's lease.
 
 ## Scopes
 
@@ -293,8 +300,8 @@ credential rows, the same chain as any other registry change, and the row
 names the share grant. Revocation is the registry write: a later connection
 presenting that key is refused, and no terminal path ever accepted it.
 
-The grant does not open a share listener. Serving the folder is a later
-change and stays off until that is configured.
+Creating a grant does not open a listener. Check the
+[share channel limits](./share.md#remote-access) before issuing credentials.
 
 ## Agent provider endpoints
 

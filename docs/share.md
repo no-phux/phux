@@ -1,39 +1,47 @@
 ---
 group: connect
 order: 2.5
+nav: Share files
 ---
 
 # Shares
 
-A share is a folder the hub serves on `phux-share/1`. Share keys and
-full-join satellites both dial that ALPN. The hub reads the live registry
-on every request. The owner socket also edits, moves, and searches that
-folder.
+A share gives a folder a name that scripts and agents can use. To copy a
+file between machines now, use [upload or download](./remote.md#moving-files).
+The local store and the [remote channel](#remote-access) support different
+operations.
+
+## Owner-socket store
+
+On the host that owns the files, create an empty directory:
 
 ```sh
-phux host ticket --share-only notes/docs --access rw
-phux host join --share-only -
-phux share pull notes/docs ./docs
-phux share push ./docs notes/docs
+phux share create notes --path ~/phux-shares/notes
 ```
 
-`pull` and `push` dial the share uplink's certificate on `phux-share/1`.
-They do not open the owner socket and they do not send `Command::Share`.
+Copy the printed entry into `config.toml`. Before saving, set
+`joined = "none"` in that entry if fully joined machines should have no
+implicit access. Otherwise they get read-write access by default.
+Check the config, then write and read back a new file:
 
-A grant on `a` covers `a` itself and `a/...`. It does not cover `A`, `ab`,
-or `ab/x`. An empty prefix covers the whole folder. That is
-`SharePath::covers`: the prefix itself is inside the grant.
+```sh
+phux config check && phux config reload
+phux share ls notes
+printf 'ready\n' | phux share write notes status.txt --if-absent
+phux share read notes status.txt
+```
 
-`pull` checks every name the hub returns before joining it onto the
-destination. `../x` and an absolute name are refused on the client. A push
-that finds a newer revision writes `name (conflict <time> <host>).ext`
-beside the file instead of replacing it.
+The last command should print `ready`. If the write says the file exists,
+choose a new name. A share root cannot be your home directory, an ancestor
+of it, a system directory or a directory inside `.git`.
 
-`read`, `write`, `edit`, `grep`, and `changes` over the share channel check
-the grant first. The folder store, edit/grep, and the changes feed are not
-in this build: an authorized call returns `not_yet_available` (S04, S05, and
-S06). It does not report success. A path outside the grant, or a write on a
-read-only grant, is `forbidden`.
+## Remote access
+
+The hub checks [share grants](./security.md#share-grants) on each request.
+Remote `read`, `write`, `edit`, `grep` and `changes` can return
+`not_yet_available` even with a valid grant. Broadening the grant won't
+help. `forbidden` means the path or operation is outside the grant.
+Remote `pull` and `push` cannot transfer files in this build.
 
 A `[share]` table lists the folders. `enabled` defaults to on;
 `enabled = false` refuses the share channel and lists nothing. `excludes`
@@ -44,20 +52,10 @@ for every machine whose satellite entry says `link = "full"`, unless
 `joined` or `exclude` says otherwise. That is not owner access. A share
 key implies nothing else.
 
-`[[share.entries]]` is the table of folders. `[[share]]` is deprecated in favour of `[share]` plus `[[share.entries]]`
-with a required `path`. A v0.174.0 file still loads: each old entry keeps
-`joined` and `exclude`, gets an empty `path`, and `phux config check`
-warns. Rune 0.1.71 through 0.1.74 refuse settings edits once a config has
-a `[share]` table, so update Rune after this release.
-
-## Owner-socket store
-
-Local `phux share create`, `ls`, `read`, `write`, `rm`, and `changes` use
-an owner-socket store. `phux share create notes --path ~/phux-shares/notes`
-creates the directory and prints the entry to add; it does not edit
-`config.toml`. A root cannot be the home directory or one of its parents,
-a system directory, or inside `.git`. Empty legacy paths do not open a store.
-These commands are distinct from `pull` and `push` on the share channel.
+To migrate `[[share]]` entries from v0.174.0, use `[[share.entries]]`
+and supply a `path` for each folder. `phux config check` warns about
+empty paths. Upgrade Rune 0.1.71–0.1.74 before editing settings with a
+`[share]` table.
 
 ## Paths
 
@@ -246,22 +244,15 @@ within a file or directory named by `path`. Each match includes the
 share-relative path, one-based line number, and matching text. Check
 `truncated` before treating the results as complete.
 
-A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
-value. That process exposes the share tools only. An empty, blank, or
-non-UTF-8 value refuses to start and does not fall open to the owner
-catalog. `PHUX_SHARE_KEY` today only limits which tools are exposed. It
-does not scope access until S07. Share-key mode currently sends
-`Command::Share` over the owner Unix socket, with no credential check, and
-it rejects a caller-supplied `socket`. The hand-off with mail and claims
-is in [agents](./agents.md#hand-off-through-a-share).
+**`PHUX_SHARE_KEY` limits the tools an agent sees. It does not restrict
+which files the agent can access through those tools.** Requests still use
+the owner's local socket without checking a share credential. The process
+rejects a caller-supplied `socket` and refuses to start if the variable is
+empty, blank or invalid UTF-8. See [hand off through a share](./agents.md#hand-off-through-a-share).
 
 ## Older builds
 
-`Config`, `UplinkConfigEntry`, and the workload registry's `RegistryRecord`
-refuse unknown fields. An older phux that reads a `config.toml` containing
-`[share]`, or an uplink entry or registry record with a field it does not
-know, rejects the whole file. It does not load the uplink client key or
-any registry credential from that file. Share state stays in its own table
-and its own database so a share write does not add a field to those
-records. Adding `[share]` to a config file still means an older binary
-will not start from that file until the lines are removed.
+Before downgrading, check that the older version understands `[share]`
+and any new uplink or registry fields. An unknown field causes it to
+reject the entire file. That can prevent startup or make every credential
+in a registry unavailable.

@@ -1,12 +1,13 @@
 ---
 group: connect
 order: 4
+nav: Invite a collaborator
 ---
 
 # Conversations
 
-Talk to a friend or an agent using native phux mail. No Multiplayer account,
-friend request, party, or additional daemon is needed.
+Use `phux chat` to exchange messages with a person or an agent without
+giving them terminal access. To exchange files, see [shares](./share.md).
 
 ## Invite, join, talk
 
@@ -54,10 +55,12 @@ server.
 
 ## What ten seconds means
 
-The target is **invite to a received welcome and confirmed response**, with
-phux installed and a compatible hub already reachable. Installation,
-hosting a server, firewall changes, Tailscale sign-in, and exchanging the
-invitation by hand are not hidden inside that timing.
+To time a conversation, start with both clients installed and the hub
+reachable. Send an invite and check that the inviter receives a reply.
+Ten seconds is a target for that exchange. Allow extra time to set up
+the hub and exchange the private invitation.
+
+## Set up a dedicated hub
 
 The current messaging route needs UDP QUIC to the hub. An ordinary HTTP
 tunnel is not enough. phux's blind terminal relay does not yet carry this

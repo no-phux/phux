@@ -1,11 +1,13 @@
 ---
 group: start
 order: 3
+nav: Core concepts
 ---
 
 # Concepts
 
-The terms the rest of the docs assume.
+The server runs your programs. A client displays them and sends input.
+Detach the client and the same programs keep running on the host.
 
 ```text
 server ── session "api" ── tab 0 ── pane @1  (your shell)
@@ -18,22 +20,22 @@ clients: terminal UI, desktop app, phone, every `phux` command
 
 ## Server
 
-The background process that owns every terminal: its program and its
-screen. Each user on a machine has one. `phux` and `phux new` start it;
+For local work you need no account or network connection. By default,
+clients running as your user share a background server on a
+[Unix socket](./reference/files.md#socket). `phux` and `phux new` start it;
 read-only commands such as `phux ls` report that none is running instead.
 `phux status` shows its pid, uptime, and clients.
 
-It listens only on a socket in your runtime directory
-([path](./reference/files.md#socket)). Nothing else can reach it until you
-set up [remote access](./remote.md).
+Any process running as you can control that socket. To connect from another
+device, configure [remote access](./remote.md).
 
 ## Sessions, tabs, and panes
 
 - A **pane** is one terminal: a program and its screen. It closes when its
   program exits, unless `[defaults] retain-on-exit = true`.
-- A **tab** holds panes, split side by side or stacked. Selectors spell
-  it `group:ID`; config actions say tab (`new-tab`) and still accept
-  tmux's names (`new-window`).
+- A **tab** holds panes, split side by side or stacked. `api:0` selects
+  tab 0 in `api`. The action `new-tab` also accepts the tmux spelling
+  `new-window`.
 - A **session** is a named set of tabs, usually one per project. A session
   you create stays, empty, until you end it (`phux kill`). The session bare
   `phux` starts, and one from `phux new --ephemeral`, ends with its last
@@ -42,33 +44,32 @@ set up [remote access](./remote.md).
 `phux lock NAME:G` stops every client from closing a tab until
 `phux unlock`.
 
-`phux new NAME` is exact creation: an existing name is refused, including
-with `--ephemeral`. `phux attach NAME` only selects an existing session; it
-never creates one. With `defaults.attach-session`, a no-name attach asks the
-host to ensure that session atomically, then selects exactly the session
-the host reports. Ensuring an existing session does not start another pane. Older
-servers that cannot ensure refuse without creating; when the answer is
-uncertain, check `phux ls` rather than creating again.
+`phux new NAME` refuses an existing name, even with `--ephemeral`.
+`phux attach NAME` requires an existing session. With `defaults.attach-session`
+set, an unnamed attach reuses the configured session or creates it once.
+An older server that can't do this safely refuses the request.
 
-`phux worktree open` uses the same atomic ensure: it preserves an existing
-session and its panes, or creates the worktree's persistent session with its
-project identity. `--attach` selects exactly the session it reports; a missing
-live pane in headless output is a committed intent to reconcile, not permission
-to create again.
+`phux worktree open` likewise reuses the worktree's session or creates a
+persistent one. A pane may still be starting when the command returns.
+If the result is uncertain, check `phux ls` before trying again.
 
 ## Resources
 
-Everything the server hosts is a **resource** with a **kind**: a terminal,
-an agent session, or a document a producer publishes (an accessibility tree,
-a pixel surface, a typed document). `phux ls --json` lists them with their
-parents. [Resource kinds](./resource-kinds.md) has the rest.
+`phux ls --json` lists resources and their parents. A pane can also have
+documents attached to it. For example, a browser **page** can publish both
+an accessibility tree for reading controls and a pixel surface for seeing
+the page. `observe@window` lets a client see individual app surfaces.
+A mirrored **display** can expose every visible app on that screen.
+
+Choose the narrowest view that covers the task. Permission to observe a
+terminal does not grant access to a display. See [resource kinds](./resource-kinds.md)
+and [mirror permissions](./security.md#pages-windows-and-displays).
 
 ## Clients
 
-Anything that connects to the server: the terminal UI, the
-[desktop app](./clients.md#desktop), phone apps, the [MCP server](./agents.md#mcp),
-and every one-shot command such as `phux snapshot`. All see the same state.
-Closing a client changes nothing on the server.
+The terminal UI, [desktop app](./clients.md#desktop), phone,
+[MCP server](./agents.md#mcp) and commands such as `phux snapshot` are
+clients. Each sees the part of the server its credentials permit.
 
 When several clients show one session, the smallest view sets each pane's
 size by default; `[defaults] window-size = "active"` sizes it for the client

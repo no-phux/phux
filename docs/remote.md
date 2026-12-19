@@ -1,19 +1,29 @@
 ---
 group: connect
 order: 0
+nav: Remote access
 ---
 
 # Remote machines
 
-Reach another machine's phux server: add it once over SSH, then attach to
-its sessions directly. There are no accounts and no hosted service.
+Choose a route from the client to the computer running your programs:
 
-For messaging with another person rather than controlling your own
-machines, use [conversations](./chat.md): one native messaging invite,
-explicit private routing, and no terminal sharing.
+- **One SSH visit:** `phux attach --ssh me@mini` needs no pairing.
+- **Regular access:** [add the machine](#adding-a-machine) over SSH once,
+  then connect directly over QUIC (UDP 8788 by default).
+- **Private network:** [discover hosts on Tailscale](#machines-on-your-tailnet).
+  Check that the tailnet policy permits the connection.
+- **Phone:** [pair Rune](./clients.md#phones). Direct enrollment needs
+  reachable QUIC. An enrolled client can also use secure WebSockets
+  (WSS over TCP) when the server advertises a WSS listener.
+- **No inbound route:** use a [relay](#relays) or [iroh](#direct-device-connections).
+
+For messages alone, [invite a collaborator](./chat.md) without granting
+terminal access. For a computer you control, replace `me@mini` with its SSH login:
 
 ```sh
 phux host add me@mini --install
+phux doctor --remote mini
 phux attach mini
 ```
 
@@ -51,11 +61,10 @@ alone. `phux attach mini-9788` and `--remote mini:9788` reach it; pass
 ```sh
 phux host discover            # Mac and Linux machines on your tailnet
 phux host discover --login    # sign in to or reconnect Tailscale first
-phux host add mini.tail1234.ts.net --name mini --install --accept-new-host-key
+phux host add mini.tail1234.ts.net --name mini --install
 ```
 
-`--accept-new-host-key` is safe here because the tailnet vouches for the
-address. Your own devices can skip pairing
+Check the SSH host key on first use. Your own devices can skip pairing
 ([tailnet owner devices](./config.md#tailnet-owner-devices)). The desktop
 app's **Add a host** does the same.
 
@@ -75,6 +84,20 @@ over SSH or [link the machines](#linking-machines). Several clients can
 attach to one remote session at once.
 
 ## Moving files
+
+To send a file to the `scratch` session on `mini`, run this on your laptop:
+
+```sh
+phux upload --remote mini scratch ./notes.md
+```
+
+The command prints the destination path and leaves the pane's input alone.
+To copy it back, substitute that absolute path below. Choose a fresh local
+filename; the default protects existing files.
+
+```sh
+phux download --remote mini /absolute/path/to/notes.md ./returned.md
+```
 
 `phux cp [HOST:]SRC HOST:` copies one file from a host the hub can read to
 another host. `SRC` is an absolute path on the hub, or `HOST:/absolute/path`
@@ -106,10 +129,8 @@ never gets anyone in. Certificates from `phux host add` last 90 days;
 `phux doctor` warns two weeks before expiry and `phux host renew mini`
 replaces one.
 
-Network connections, including both hops through a relay, prefer the hybrid
-post-quantum key exchange X25519MLKEM768, so a recorded session stays private even against a future
-quantum computer. A peer that does not offer it, such as an older phux,
-falls back to X25519.
+Network connections, including both relay hops, prefer X25519MLKEM768.
+Peers without that support fall back to X25519.
 
 ## Who can do what
 
@@ -126,28 +147,16 @@ windows, and displays are in [Security](./security.md#scopes).
 
 ## Pairing with a link
 
-When you can't SSH to the server, run `phux pair` there. It prints the
-link first, with what to do with it, then one block of facts:
+On the server, run `phux doctor` to check remote reachability. If policy
+is unset and you intend to allow remote devices, `phux pair --enable`
+sets paired mode, restarts the server with panes kept and attempts to
+pair. It leaves an explicit local-only policy in place.
 
-```text
-Connect link (a secret: it carries the pairing token):
-  https://phux.sh/connect?url=wss://...#enroll=...&token=...
-
-  Phone      open the link on the phone, or scan the QR below (phux app 0.4.83 or newer)
-  Computer   phux host add mini --code 'https://phux.sh/connect?...' && phux attach mini
-
-  Expires    2026-11-25T08:06:26Z (10 minutes) unless a device pairs first; SINGLE USE
-  Revoke     phux pair revoke 2889fff155c8684dd596e2e222ad6af8 (a paired device works until then)
-  Ticket     t-6d3466f3 in the link; the device enrolls its own key with it
-  Server pin SHA-256 D5:AF:...
-  Server CA  sha256:7ea8... (pinned; survives leaf renewal)
-```
-
-On another computer, paste the `Computer` line: `phux host add` registers
-the machine from the link (pasting the link as the endpoint,
-`phux host add mini 'https://phux.sh/connect?...'`, does the same) and
-refuses a spent or expired link without registering anything.
-`phux attach --remote mini --code LINK` registers and attaches in one step.
+On a server already accepting remote connections, run `phux pair` in a
+private terminal. Scan the code on a phone or follow the **Computer**
+instructions on your other computer. Keep the link out of shell history,
+logs and screenshots. If it expires or has already been used, generate a
+fresh link on the server.
 
 **The link is a secret.** It works once and expires unused after ten
 minutes; the device that pairs keeps working until revoked. The token and
@@ -405,11 +414,11 @@ whether the advertised address is reachable.
 - **`could not install phux`**: release builds exist for Apple silicon macOS
   and glibc Linux (x86_64, arm64). Run the install script on the host to see
   its output.
-- **`Host key verification failed`**: connect once with `ssh` to save the
-  key, or pass `--accept-new-host-key` when something else vouches for the
-  address.
-- **`no answer within 5s; is UDP filtered?`**: UDP 8788 is blocked, so an
-  `ssh://` route was registered. Open the port or use a relay.
+- **`Host key verification failed`**: verify the fingerprint before
+  [accepting a changed key](./ssh.md#when-the-host-key-changes).
+- **`no answer within 5s; is UDP filtered?`**: check `phux host ls` for an
+  SSH route. Verify the server address, listener and UDP policy (default
+  port 8788). If direct connections are blocked, use SSH or a relay.
 - **Token revoked or certificate authority changed**: run
   `phux host add NAME` again.
 - **`incompatible protocol`**: the releases are too far apart. Follow

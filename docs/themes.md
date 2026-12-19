@@ -1,17 +1,18 @@
 ---
 group: customize
 order: 2
+nav: Change themes
 ---
 
 # Themes
 
-How to install, select, write, and override colour themes for phux's own
-chrome: the status bar, sidebar, pane borders, pickers, and popups. Programs
-in your panes keep your terminal's colours.
+Themes change the status bar, sidebar, borders, pickers and popups.
+Programs in your panes keep your terminal's colours. To try a palette,
+save the [example](#write-a-theme) as `colors.toml`, then run:
 
 ```sh
-phux theme install https://github.com/someone/omarchy-nord-theme
-phux theme set nord
+phux theme set --file "$PWD/colors.toml"
+phux theme show
 ```
 
 ## Install and select
@@ -21,7 +22,7 @@ at its root, so any Omarchy theme works unchanged. `phux theme install`
 takes a git URL, a directory, or a theme file it converts: a Ghostty theme, or
 an OpenCode theme (`.json`, the terminal or the desktop kind). An OpenCode
 theme that draws both modes installs as `NAME` and `NAME-light`.
-Nothing in a theme runs. Enabled plugins can ship themes too; an installed
+Nothing in a theme runs. [Plugins](./plugins.md) can ship themes too; an installed
 theme wins over a plugin theme of the same name.
 
 `[theme]` selects a palette with exactly one of two keys:

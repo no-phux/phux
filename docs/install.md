@@ -2,19 +2,22 @@
 group: start
 order: 1
 slug: installation
+nav: Install
 ---
 
 # Install
 
-How to install, update, and remove the phux CLI, server, and desktop app.
+On [supported systems](#requirements), choose **one** method. For
+Homebrew, run `brew install no-phux/tap/phux`. For the installer, run:
 
 ```sh
 curl -fsSL https://phux.sh/install | sh
-phux doctor
 ```
 
-This installs `phux` and `phux-mcp`. `phux doctor` says what to fix, then
-[start your first session](./getting-started.md).
+Open a new terminal so it picks up any `PATH` changes. Run `phux --version`
+to check which build your shell finds, then `phux doctor` to check the
+setup. [Start your first session](./getting-started.md#in-a-terminal)
+or [install the desktop app](#desktop-app).
 
 ## Requirements
 
@@ -44,7 +47,9 @@ the release signature too when `minisign` is on `PATH`;
 - Elsewhere: `phux` and `phux-mcp` go in `~/.local/bin`, added to your
   shell profile unless `--no-modify-path`.
 - Linux: it offers `phux service install --adopt` (a systemd user unit plus
-  linger) so sessions survive logout and reboot. `--no-service` skips it.
+  linger) to run after logout and start again at boot. A reboot ends live
+  processes; check [recovery](./concepts.md#before-a-reboot) first.
+  `--no-service` skips the offer.
 - macOS: a stable release also installs [phux Server](#macos-permissions).
 
 ## Linux package repositories

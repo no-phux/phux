@@ -1,42 +1,44 @@
 ---
 group: customize
 order: 0
+nav: Configure phux
 ---
 
 # Configuration file
 
-How `config.toml` is found, layered, checked, and applied. Every section and
-setting, with its default, is in the [config reference](./reference/config.md).
-
-The file is a sparse overlay: a key you set replaces the shipped value, and
-everything else keeps the default. You don't need one to start.
+Run `phux config path` to find `config.toml`. Set only the keys you want
+to change. Check the result with `phux config check` before running
+`phux config reload`. See [when changes apply](#when-a-change-takes-effect)
+and the [defaults](./reference/config.md).
 
 ## Coming from another multiplexer
 
-`phux migrate --source tmux` reads your tmux config and translates every key
-binding it can into phux config lines. It then starts your coding agent, which
-writes those lines into your config, runs `phux config check` and `phux config
-reload`, and reports what it could not translate. Migrate asks when your tmux
-prefix differs; `--prefix C-b` picks tmux's default up front.
+Preview the translation for your source. `--print` shows the prompt and
+starts no agent. Check for conflicts with keys your editor uses.
 
 ```sh
-phux migrate --source tmux
+phux migrate --source tmux --prefix C-b --print
+phux migrate --source zellij --print
 ```
 
-[`phux config import-tmux`](./reference/cli.md#phux-config-import-tmux)
-reads a running tmux and writes a layer without an agent.
-[`phux migrate`](./reference/cli.md#phux-migrate) also reads zellij, Ghostty,
-herdr, and Rex configs. Neither command reloads a running server itself; the
-agent `phux migrate` starts runs `phux config reload`.
+To apply a translation, run the chosen command without `--print`.
+[`phux migrate`](./reference/cli.md#phux-migrate) asks your coding agent
+to edit the file, check it, reload it and report skipped bindings. Review
+the diff and run `phux config keys`. For Zellij layouts, recreate the
+splits in a [project recipe](./projects.md). For Rex scripts, see
+[Lua setup](./lua.md). Ghostty, Herdr and Rex are also migration sources.
 
-`import-tmux --apply` writes `tmux-import.toml` beside your config and
-prepends it to `extends`, so your own settings still win. It refuses to
-overwrite an earlier import. To undo, remove it from `extends` and delete
-the file. Preview first:
+Without an agent, [`phux config import-tmux`](./reference/cli.md#phux-config-import-tmux)
+reads a running tmux. Preview and validate the output:
 
 ```sh
 phux config import-tmux > tmux-preview.toml && phux config check tmux-preview.toml
 ```
+
+`phux config import-tmux --apply` writes `tmux-import.toml` beside your config and
+prepends it to `extends`, so your own settings still win. It refuses to
+overwrite an earlier import. Check and reload the config. To undo the
+import, remove it from `extends`, then check and reload again.
 
 [Getting started](./getting-started.md#coming-from-tmux) lists what differs
 from tmux.

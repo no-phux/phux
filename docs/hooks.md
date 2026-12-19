@@ -1,13 +1,15 @@
 ---
 group: customize
 order: 4
+nav: Run event hooks
 ---
 
 # Hooks
 
-How to run a command when something happens: a pane exits, a client
-attaches, an agent changes state. Every event, its context keys, and the
-environment a hook gets are in the [hooks reference](./reference/hooks.md).
+Add a hook to `config.toml` to react to a pane exit, a client attaching
+or an agent changing state. Check the [event fields](./reference/hooks.md)
+before writing a filter. Run `phux config check && phux config reload`
+after editing.
 
 ```toml
 # A clean exit: do nothing.

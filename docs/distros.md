@@ -1,13 +1,14 @@
 ---
 group: customize
 order: 6
+nav: Switch distributions
 ---
 
 # Distributions
 
-How to pick, switch, and write a distro: a portable config layer of
-defaults, plugins, and optionally agent instructions that sits under your
-own `config.toml`, so switching never overwrites your settings.
+A distro sets defaults, plugins and optional agent instructions. Your
+`config.toml` overrides those defaults. If switching distros has no visible
+effect, run `phux config show --layers` to see which file set each key.
 
 ## Choose and switch
 

@@ -1,17 +1,16 @@
 ---
 group: connect
 order: 2
+nav: Desktop and mobile
 ---
 
 # Clients
 
-The programs that show sessions from a phux server. All speak the same
-[protocol](./protocol.md), so several can show one session at once.
+Open the same session on your desktop and phone. Both clients use the
+same [server](./concepts.md#clients), so input from either can reach the
+running program.
 
 ## Which client
-
-Pick by where you work. Every client shows the same server, so you can
-switch, or use several at once.
 
 | Client | How you get it | Best for | Docs |
 | --- | --- | --- | --- |
@@ -136,12 +135,23 @@ client certificate to reach a paired server.**
 
 ## Phones
 
-The iPhone app is a public beta on
-[TestFlight](https://phux.sh/download/ios); Android is in closed testing and
-not yet on Google Play. Scan `phux pair --qr`
-([pairing with a link](./remote.md#pairing-with-a-link)). Off your network,
-pair through a [relay](./remote.md#relays) with
-`phux pair --relay-route home`.
+1. Install the [iPhone beta](https://phux.sh/download/ios) or an Android
+   test build. Connect the phone to a network that can reach the host.
+2. In Phux Rune on the computer, open the palette and choose **Pair a
+   Phone**. If prompted, review **Allow phones to connect** before enabling
+   remote access. On a host already configured for pairing, you can instead
+   run `phux pair --qr` in a private terminal.
+3. Scan the QR code on the phone. Treat it like a password. If it expires,
+   generate a fresh one. If the server can't advertise a reachable address,
+   check [Tailscale](./remote.md#machines-on-your-tailnet) or set up a
+   [relay](./remote.md#relays).
+4. Open an existing session and check the host and pane before typing.
+   In [Rune on a phone](../clients/rune/MOBILE.md), swipe between splits.
+   In the iPhone composer, Return inserts a line break. Tap the up arrow
+   to send. If delivery is uncertain, inspect the pane before retrying.
+
+To retire a phone, find its ID with `phux pair ls` on the computer and run
+`phux pair revoke ID` to block new connections.
 
 ## Host colours
 

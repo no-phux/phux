@@ -1,12 +1,15 @@
 ---
 group: connect
 order: 1
+nav: Connect over SSH
 ---
 
 # SSH
 
-How phux uses your own `ssh` (config, jump hosts, keys) to add a machine,
-attach without pairing, and forward ports and your ssh-agent.
+For a single visit, try `phux attach --ssh me@box`. For regular access,
+[add the host](./remote.md#adding-a-machine) over SSH and attach directly
+afterward. Both use your local `ssh` config, jump hosts and keys.
+Only enable [agent forwarding](#ssh-agent) on hosts you trust.
 
 ## Signing in once
 
