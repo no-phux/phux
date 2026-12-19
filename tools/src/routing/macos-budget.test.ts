@@ -60,6 +60,16 @@ test("the budget counts each Apple matrix row regardless of how the runner is se
   expect(legs("ubuntu-24.04")).toEqual([]);
 });
 
+test("the budget follows the runner axis even when os describes the target", () => {
+  const include = [
+    { os: "ubuntu-24.04", runner: "macos-26" },
+    { os: "macos-26", runner: "ubuntu-24.04" },
+    { os: "linux", runner: "xcode-27" },
+  ];
+  const lane = { "runs-on": "${{matrix.runner}}", strategy: { matrix: { include } } };
+  expect(appleLegs("build", lane).map((leg) => leg.runsOn)).toEqual(["macos-26", "xcode-27"]);
+});
+
 test("the budget counts shards on fixed and matrix-selected Apple runners", () => {
   const legs = (runner: string, matrix: Table) =>
     appleLegs("test", { "runs-on": runner, strategy: { matrix } }).map((leg) => leg.runsOn);
@@ -306,12 +316,15 @@ function budgetRows(matrix: Table): Table[] {
 function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const labels = runnerLabels(lane["runs-on"]);
   const matrix = table(table(lane["strategy"])["matrix"]);
-  const fromMatrix = labels.some((label) => label.includes("matrix."));
+  const axes = labels.flatMap((label) => {
+    const key = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/.exec(label)?.[1];
+    return key ? [key] : [];
+  });
   const fixed = labels.find(isAppleRunner);
-  if (!fromMatrix && fixed === undefined) return [];
+  if (fixed === undefined && axes.length === 0) return [];
   return budgetRows(matrix).flatMap((row) => {
-    const runner = fromMatrix ? str(row["os"]) : fixed;
-    if (runner === undefined || !isAppleRunner(runner)) return [];
+    const runner = fixed ?? axes.flatMap((key) => runnerLabels(row[key])).find(isAppleRunner);
+    if (runner === undefined) return [];
     const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
     return [namedLeg(jobId, lane, runner, leg)];
   });
