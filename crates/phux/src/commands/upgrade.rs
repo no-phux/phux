@@ -424,7 +424,10 @@ pub(crate) fn run_upgrade(
             "socket": socket_path.display().to_string(),
         })),
         Ok(UpgradeAck::Upgrading) => {
-            ok!("server upgrading in place; sessions preserved");
+            // Says what happened: this verb fetches nothing, so the version
+            // changes only if a newer binary was already installed.
+            ok!("server restarting on the binary installed on disk; sessions preserved");
+            hint!("nothing was downloaded; `phux update` installs a newer release");
             ExitCode::SUCCESS
         }
         Ok(UpgradeAck::Refused(message)) => {
