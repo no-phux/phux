@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-19",
+    "title": "Cover phone session creation and fast-attach seed pane",
+    "body": "In Rune 0.1.98."
+  },
+  {
+    "date": "2026-12-19",
     "title": "Hold keys typed while a dropped link dials back",
     "body": "In Rune 0.1.97."
   },
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-19",
     "title": "Change every setting from the keyboard",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Build the window's dither plate once, not every frame",
     "body": "In Rune 0.1.97."
   }
 ]
