@@ -2,8 +2,9 @@
 // Split from workflows.test.ts so that file stays under the token ratchet.
 import { expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
-import { isTable, list, str, strings, table, type Table } from "../lib/value.ts";
+import { list, str, strings, table, type Table } from "../lib/value.ts";
 import { job, jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
+import { runnerAxes, runnerLabels } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
@@ -57,6 +58,7 @@ test("the budget counts each Apple matrix row regardless of how the runner is se
     appleLegs("test", { "runs-on": runner, strategy: { matrix: { include } } });
   expect(legs("macos-26").map((leg) => leg.leg)).toEqual(["first", "second"]);
   expect(legs("${{ matrix.os }}").map((leg) => leg.leg)).toEqual(["first"]);
+  expect(legs("${{ matrix['os'] }}").map((leg) => leg.leg)).toEqual(["first"]);
   expect(legs("ubuntu-24.04")).toEqual([]);
 });
 
@@ -69,6 +71,7 @@ test("grouped runners count matrix legs by label, ignoring the group name", () =
     }).map((leg) => leg.runsOn);
   expect(legs("xcode-27")).toEqual(["xcode-27", "xcode-27"]);
   expect(legs("${{ matrix.os }}")).toEqual(["macos-26"]);
+  expect(legs("${{matrix[ 'os' ]}}")).toEqual(["macos-26"]);
   expect(legs("ubuntu-24.04")).toEqual([]);
 });
 
@@ -328,10 +331,7 @@ function budgetRows(matrix: Table): Table[] {
 function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const labels = runnerLabels(lane["runs-on"]);
   const matrix = table(table(lane["strategy"])["matrix"]);
-  const axes = labels.flatMap((label) => {
-    const key = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/.exec(label)?.[1];
-    return key ? [key] : [];
-  });
+  const axes = runnerAxes(labels);
   const fixed = labels.find(isAppleRunner);
   if (fixed === undefined && axes.length === 0) return [];
   return budgetRows(matrix).flatMap((row) => {
@@ -354,13 +354,6 @@ function namedLeg(jobId: string, lane: Table, runsOn: string, leg?: string): App
 
 function isAppleRunner(label: string): boolean {
   return APPLE_RUNNER.test(label);
-}
-
-function runnerLabels(value: unknown): string[] {
-  if (typeof value === "string") return [value.trim()];
-  if (Array.isArray(value)) return value.flatMap(runnerLabels);
-  if (isTable(value)) return runnerLabels(value["labels"]);
-  return [];
 }
 
 function calledWorkflow(ref: string): string | undefined {
