@@ -36,6 +36,12 @@ and docs, not a quiet rewrite. Retired records are
 
 ## Wire
 
+- A [network plugin](./network-plugins.md) owns DNS and TCP establishment.
+  A private Unix datagram carries a connected descriptor in one message,
+  so cancellation cannot split a frame and no public callback port or
+  long-lived copy task is needed. phux retains TLS, pairing and admissions.
+  A configured route never falls back to a direct socket.
+
 - Each kind declares its stream contract and spawn rule in its `KindSpec`
   catalog row. A connection that negotiates no Terminal profile is still
   admitted; binding a Terminal stream is refused with `CODEC_UNAVAILABLE`.

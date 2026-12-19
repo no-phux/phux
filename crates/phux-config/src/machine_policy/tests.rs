@@ -22,6 +22,24 @@ fn read(text: &str) -> MachinePolicy {
     MachinePolicy::read_from(&path, owner)
 }
 
+#[test]
+fn managed_routes_cannot_override_a_lock_or_disagree() -> std::io::Result<()> {
+    let mut policy = read("[ws-dial-plugin]\npath='/opt/dial'\nargs=['corporate']");
+    assert!(
+        policy
+            .ws_plugin(false)?
+            .is_some_and(|route| route.args == ["corporate"])
+    );
+    assert!(policy.ws_plugin(true)?.is_none());
+    policy.profile = Some(read("[ws-dial-plugin]\npath='/opt/other'").file);
+    assert!(policy.ws_plugin(false).is_err());
+    policy.profile = Some(read("allow-remote=false").file);
+    assert!(policy.ws_plugin(false).is_err());
+    assert!(read("[ws-listen-plugin]\npath='relative'").untrusted());
+    assert!(read("[ws-dial-plugin]\npath='/opt/path'\nsha256='short'").untrusted());
+    Ok(())
+}
+
 fn chmod(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
 }

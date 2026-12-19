@@ -187,6 +187,34 @@ async fn dial_inner(
     // URI authorities retain IPv6 brackets, but tuple-based DNS/TCP lookup
     // expects a bare address (the port is already a separate argument).
     let host = target.host.trim_matches(['[', ']']);
+    let tcp = connect(&target, host, observe).await?;
+    // Nagle off: avoid holding a keystroke for the peer's delayed ACK.
+    let _ = tcp.set_nodelay(true);
+    let stream: ClientStream = if target.secure {
+        Box::new(tls_connect(tcp, &target, d, identity, observe).await?)
+    } else {
+        Box::new(tcp)
+    };
+    upgrade(d, stream, observe).await
+}
+
+async fn connect(
+    target: &WsTarget,
+    host: &str,
+    observe: &(impl Fn(WsPhase) + Sync),
+) -> Result<TcpStream, DialError> {
+    #[cfg(unix)]
+    if let Some(plugin) = phux_config::machine_policy::MachinePolicy::read()
+        .ws_plugin(false)
+        .map_err(|e| DialError::Connect(e.to_string()))?
+    {
+        observe(WsPhase::TcpConnect);
+        return crate::network_plugin::dial(plugin, host, target.port)
+            .await
+            .map_err(|e| {
+                DialError::Connect(format!("network plugin {}: {e}", plugin.path.display()))
+            });
+    }
     // Resolve first so a name that does not resolve (MagicDNS down) is
     // classified as unreachable; the connect re-resolves from cache.
     observe(WsPhase::Resolve);
@@ -197,7 +225,7 @@ async fn dial_inner(
         )));
     }
     observe(WsPhase::TcpConnect);
-    let tcp = TcpStream::connect((host, target.port))
+    TcpStream::connect((host, target.port))
         .await
         .map_err(|err| {
             let msg = format!("dial {}: {err}", target.addr_label());
@@ -206,16 +234,14 @@ async fn dial_inner(
             } else {
                 DialError::Connect(msg)
             }
-        })?;
-    // Nagle off: a keystroke is one small frame that Nagle would hold for the
-    // peer's delayed ACK. A failure costs latency, not correctness.
-    let _ = tcp.set_nodelay(true);
-    let stream: ClientStream = if target.secure {
-        Box::new(tls_connect(tcp, &target, d, identity, observe).await?)
-    } else {
-        Box::new(tcp)
-    };
+        })
+}
 
+async fn upgrade(
+    d: &WsDial,
+    stream: ClientStream,
+    observe: &(impl Fn(WsPhase) + Sync),
+) -> Result<Ws, DialError> {
     observe(WsPhase::Upgrade);
     let mut req = d
         .url

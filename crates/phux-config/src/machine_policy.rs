@@ -17,6 +17,9 @@ use crate::plugin::version::parse_version;
 /// Where the machine policy lives. Fixed: a user cannot point phux elsewhere.
 pub const PATH: &str = "/etc/phux/policy.toml";
 
+mod network;
+pub use network::NetworkPlugin;
+
 /// Where macOS keeps the settings a configuration profile for the
 /// `sh.phux.policy` domain forces on the whole machine. Only the
 /// machine-wide file counts: per-user preferences are the user's to change.
@@ -105,6 +108,10 @@ pub struct PolicyFile {
     /// The only browser origins a WebSocket listener admits, replacing
     /// loopback pages and `PHUX_WS_ALLOWED_ORIGINS`; `[]` admits no web page.
     pub websocket_origins: Option<Vec<String>>,
+    /// Managed TCP routes for WebSocket clients and authenticated servers.
+    pub ws_dial_plugin: Option<NetworkPlugin>,
+    /// See `ws-dial-plugin`.
+    pub ws_listen_plugin: Option<NetworkPlugin>,
     /// Keys this version does not know: warned about, never fatal, so a
     /// policy written for a newer phux still applies what it can.
     #[serde(flatten)]
@@ -121,6 +128,8 @@ impl Default for PolicyFile {
             managed_by: None,
             min_version: None,
             websocket_origins: None,
+            ws_dial_plugin: None,
+            ws_listen_plugin: None,
             unknown: BTreeMap::new(),
         }
     }
@@ -472,6 +481,9 @@ fn parse_plist(path: &Path, bytes: &[u8]) -> Store {
 
 #[cfg(unix)]
 fn checked(path: &Path, file: PolicyFile) -> Store {
+    if let Err(reason) = file.validate_routes() {
+        return untrusted(format!("{}: {reason}", path.display()), None);
+    }
     if let Some(min) = &file.min_version
         && parse_version(min).is_none()
     {

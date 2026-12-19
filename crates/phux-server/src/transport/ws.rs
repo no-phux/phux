@@ -27,11 +27,25 @@ pub(super) type ServerStream =
 
 pub(super) type Ws = WebSocketStream<ServerStream>;
 
+enum Listener {
+    Direct(TcpListener),
+    Managed(phux_dial::network_plugin::Listener),
+}
+
+impl Listener {
+    async fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
+        match self {
+            Self::Direct(tcp) => tcp.accept().await,
+            Self::Managed(plugin) => plugin.accept().await,
+        }
+    }
+}
+
 /// WebSocket listener: TCP + RFC 6455 upgrade, one binary message per frame.
 /// With `tls`, each connection is TLS-wrapped first; with `tokens`, the
 /// upgrade must carry a valid pairing token or is refused with HTTP 401.
 pub(crate) struct WsListener {
-    tcp: TcpListener,
+    tcp: Listener,
     tls: Option<tokio_rustls::TlsAcceptor>,
     tokens: Option<std::sync::Arc<crate::auth::ReloadingTokenStore>>,
     /// Present only with a workload CA; every admission maps the client
@@ -51,7 +65,7 @@ pub(super) type WsAccepted = (WsReader, WsWriter, crate::auth::ConnectionIdentit
 
 impl WsListener {
     fn from_parts(
-        tcp: TcpListener,
+        tcp: Listener,
         tls: Option<tokio_rustls::TlsAcceptor>,
         tokens: Option<std::sync::Arc<crate::auth::ReloadingTokenStore>>,
         workload: Option<std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>>,
@@ -89,13 +103,23 @@ impl WsListener {
         tokens: std::sync::Arc<crate::auth::ReloadingTokenStore>,
     ) -> io::Result<Self> {
         let tcp = TcpListener::bind("127.0.0.1:0").await?;
-        Ok(Self::from_parts(tcp, None, Some(tokens), None))
+        Ok(Self::from_parts(
+            Listener::Direct(tcp),
+            None,
+            Some(tokens),
+            None,
+        ))
     }
 
     /// Bind a plaintext, unauthenticated listener (loopback browser client)
     /// that admits browser pages only from `origins`.
     pub(crate) async fn bind(addr: SocketAddr, origins: AllowedOrigins) -> io::Result<Self> {
-        let mut listener = Self::from_parts(TcpListener::bind(addr).await?, None, None, None);
+        let mut listener = Self::from_parts(
+            Listener::Direct(TcpListener::bind(addr).await?),
+            None,
+            None,
+            None,
+        );
         listener.origins = std::sync::Arc::new(origins);
         listener.connection_cap = Some(ANONYMOUS_MAX_CONNECTIONS);
         Ok(listener)
@@ -112,18 +136,23 @@ impl WsListener {
         workload: Option<std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>>,
         origins: AllowedOrigins,
     ) -> io::Result<Self> {
-        let mut listener = Self::from_parts(
-            TcpListener::bind(addr).await?,
-            Some(tls),
-            Some(tokens),
-            workload,
-        );
+        let policy = phux_config::machine_policy::MachinePolicy::read();
+        let tcp = match policy.ws_plugin(true)? {
+            Some(plugin) => {
+                Listener::Managed(phux_dial::network_plugin::Listener::bind(plugin, addr).await?)
+            }
+            None => Listener::Direct(TcpListener::bind(addr).await?),
+        };
+        let mut listener = Self::from_parts(tcp, Some(tls), Some(tokens), workload);
         listener.origins = std::sync::Arc::new(origins);
         Ok(listener)
     }
 
     pub(crate) fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.tcp.local_addr()
+        match &self.tcp {
+            Listener::Direct(tcp) => tcp.local_addr(),
+            Listener::Managed(plugin) => Ok(plugin.local_addr()),
+        }
     }
 }
 
