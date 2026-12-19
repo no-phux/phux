@@ -340,7 +340,7 @@ fn run_config_reload(socket: Option<PathBuf>) -> ExitCode {
     };
     match rt.block_on(ring_config_reload(&socket_path)) {
         Ok(()) => {
-            outln!("config OK; reload signalled to attached clients and a running hub");
+            outln!("config OK; reload signalled to the server and attached clients");
             ExitCode::SUCCESS
         }
         Err(ReloadRingError::NoServer(err)) => {

@@ -70,5 +70,5 @@ hooks.pane-exit[0].when.exitcode: unknown name: unknown when key `exitcode`: thi
 
 `phux plugin log` shows recent hook runs as `hooks.<event>[<index>]` with
 exit status and duration; `--failed` adds the end of their output. A hook
-missing from the log means the server hasn't restarted since the edit, or an
+missing from the log means the server hasn't reloaded since the edit, or an
 earlier entry matched first.

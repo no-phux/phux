@@ -2741,8 +2741,8 @@ Commands:
                      phux reads
   path               Print the resolved config path
   plugins            List plugin manifests declared by `[[plugins]]`
-  reload             Re-read the layered config and apply it to running clients
-                     in place
+  reload             Re-read the layered config and apply it to the server and
+                     running clients in place
   run                Execute one locally configured plugin action on this
                      machine
   shell-integration  Print the snippet that makes a shell mark prompts and
@@ -3129,14 +3129,16 @@ Global flags:
 ## `phux config reload`
 
 ```text
-Re-read the layered config and apply it to running clients in place
+Re-read the layered config and apply it to the server and running clients in
+place
 
 Validates the config locally first (a broken file fails here, with the parse
 error, and nothing is signalled), then rings the `phux.config.reload/v1`
-doorbell on the server so every attached client re-reads its own config file and
-rebuilds keybindings, theme, and status bar without restarting. Clients whose
-re-read fails keep their previous config. Deliberately explicit — the config
-file is never watched.
+doorbell on the server. The server re-reads hooks, plugins and the machines it
+links to, and every attached client re-reads its own config file and rebuilds
+keybindings, theme, and status bar, without restarting. Clients whose re-read
+fails keep their previous config. Deliberately explicit — the config file is
+never watched.
 
 Usage: phux config reload [--json]
 
