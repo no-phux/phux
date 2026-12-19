@@ -456,6 +456,17 @@ pub unsafe extern "C" fn phux_rune_ios_dictate(
     });
 }
 
+/// A task heard by the Action Button's Start Agent.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_start_agent(pointer: *mut c_void, task: *const c_char) {
+    attempt(|| {
+        let host = unsafe { host(pointer)? };
+        let task = unsafe { text(task)? };
+        mobile::start_agent(host.layer.runtime_mut(), task);
+        Ok(())
+    });
+}
+
 /// The phone's Live Activity gateway and grant, for every computer it attaches to.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_set_live(

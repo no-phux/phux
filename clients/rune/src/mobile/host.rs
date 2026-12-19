@@ -197,6 +197,14 @@ pub fn dictate(rt: &mut rune::Runtime<State>, session: &str, text: &str) {
     });
 }
 
+/// A task heard by Start Agent: Claude Code starts on it in a new session.
+pub fn start_agent(rt: &mut rune::Runtime<State>, task: &str) {
+    rt.update(|state, tx| {
+        state.start_agent_on(task);
+        tx.instant();
+    });
+}
+
 /// Where the phone's Live Activity gateway takes agent counts for it, and
 /// its grant there; written to every computer it attaches to.
 pub fn set_live(rt: &mut rune::Runtime<State>, device: &str, gateway: &str, grant: &str) {

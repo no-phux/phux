@@ -324,16 +324,21 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         showNotice()
     }
 
-    /// The Action Button: listen for `session`, or send if already listening.
-    private func dictate(to session: String) {
+    /// The Action Button: listen for `target`, or send if already listening.
+    private func dictate(to target: DictationTarget) {
         // Over whatever is in front (an alert, the attachment picker), not instead of it.
         var top: UIViewController = self
         while let next = top.presentedViewController { top = next }
-        let sheet = DictationSheet(session: session)
-        sheet.send = { [weak self] words in self?.surface?.dictate(words, to: session) }
+        let sheet = DictationSheet(target: target)
+        sheet.send = { [weak self] words in
+            switch target {
+            case .session(let session): self?.surface?.dictate(words, to: session)
+            case .newAgent: self?.surface?.startAgent(words)
+            }
+        }
         if let open = top as? DictationSheet, let under = open.presentingViewController {
-            if open.session == session { open.pressedAgain(); return }
-            // One microphone: another session's sheet replaces this one.
+            if open.target == target { open.pressedAgain(); return }
+            // One microphone: another target's sheet replaces this one.
             open.cancel { under.present(sheet, animated: true) }
             return
         }
