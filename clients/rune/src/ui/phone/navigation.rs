@@ -116,17 +116,16 @@ fn header(desk: &Desk, title: &'static str, grabber: bool, p: &Look) -> El {
     let close = super::close_button(desk, "phone-navigation-close", "Close", p)
         .focusable(true)
         .on_press(Desk::close_phone_navigation);
-    page_header(
-        None,
-        crate::ui::Header::new(crate::ui::HeaderSize::Page, title)
-            .build(p)
-            .wrap_anywhere()
-            .key("phone-navigation-heading"),
-        close,
-        grabber,
-        p,
-    )
-    .max_w(column_max())
+    let title = crate::ui::Header::new(crate::ui::HeaderSize::Page, title)
+        .build(p)
+        .wrap_anywhere()
+        .key("phone-navigation-heading");
+    let title = if grabber {
+        crate::ui::phone::sheet::below_grabber(title, p)
+    } else {
+        title
+    };
+    page_header(None, title, close, p).max_w(column_max())
 }
 
 /// The widest a phone column grows (an iPad's is centred).

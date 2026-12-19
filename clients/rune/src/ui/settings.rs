@@ -359,7 +359,7 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     ))
     .transition(super::motion::swap(t.motion.select, t))
     .truncate();
-    super::phone::navigation::page_header(back, title, close, false, t)
+    super::phone::navigation::page_header(back, title, close, t)
 }
 
 /// A quieter top edge below the heading, and a stronger cue toward more

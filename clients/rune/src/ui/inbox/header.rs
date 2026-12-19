@@ -4,6 +4,7 @@
 use rune::{El, row, text};
 
 use crate::desk::{Desk, NoticeKind};
+use crate::ui::phone::{navigation::page_header, sheet::below_grabber};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Level, heading};
 
@@ -66,5 +67,5 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
         .children(receipt);
     // Clear of the sheet's grabber even while a typed reply hides it, so
     // the title stays put as it comes and goes.
-    crate::ui::phone::navigation::page_header(None, leading, close, true, t).key("inbox-header")
+    page_header(None, below_grabber(leading, t), close, t).key("inbox-header")
 }
