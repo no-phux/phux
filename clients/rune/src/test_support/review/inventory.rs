@@ -241,9 +241,14 @@ pub(crate) fn settings() -> Inventory {
         }
     }
     for (form, w, h, s) in FORMS {
+        let size_controls: &[&str] = if form.starts_with("desktop") {
+            &["text-bigger", "interface-bigger"]
+        } else {
+            &["text-bigger"]
+        };
         for theme in THEMES {
             for text in TEXT {
-                for control in ["text-bigger", "interface-bigger"] {
+                for control in size_controls {
                     let name = format!("settings/size-{form}-{theme}-{text}-{control}-{s}x.png");
                     cases.insert(name, g(w, h, s));
                 }

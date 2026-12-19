@@ -61,15 +61,20 @@ pub(super) fn scene(
 fn settings_size_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (phone, size, scale, tag) in FORMS {
+        let controls: &[(Category, &str)] = if phone {
+            &[(Category::Terminal, "text-bigger")]
+        } else {
+            &[
+                (Category::Terminal, "text-bigger"),
+                (Category::Appearance, "interface-bigger"),
+            ]
+        };
         for (dark, large) in LOOKS {
             let mut rt = scene(Category::Terminal, phone, size, scale, large, dark);
             let pixels = (size.0 * scale, size.1 * scale);
             let name = format!("size-{tag}-{}", look(dark, large));
             let mut camera = Camera::new(gpu, pixels, name);
-            for (category, control) in [
-                (Category::Terminal, "text-bigger"),
-                (Category::Appearance, "interface-bigger"),
-            ] {
+            for &(category, control) in controls {
                 rt.update(|d, tx| {
                     d.settings_category(category);
                     tx.instant();
@@ -91,60 +96,39 @@ fn phone_size_controls_keep_their_full_targets_inside_the_card_at_ax5() {
     for size in [(393, 852), (320, 568), (393, 480), (320, 340)] {
         for dark in [true, false] {
             let mut rt = scene(Category::Terminal, true, size, 2, true, dark);
-            for (font, interface) in [(8.0, 80), (32.0, 200)] {
-                rt.update(|d, _| {
-                    d.settings.font_size = font;
-                    d.settings.interface_size = interface;
-                });
-                for (category, stem, title, value) in [
-                    (
-                        Category::Terminal,
-                        "text",
-                        "Text size",
-                        format!("{font:.0} pt"),
-                    ),
-                    (
-                        Category::Appearance,
-                        "interface",
-                        "Interface size",
-                        format!("{interface}%"),
-                    ),
-                ] {
-                    rt.update(|d, tx| {
-                        d.settings_category(category);
-                        tx.instant();
-                    });
-                    rt.frame(1.0);
-                    for suffix in ["smaller", "bigger"] {
-                        let key = format!("{stem}-{suffix}");
-                        reveal(&mut rt, &key);
-                        let control = crate::ui::element(&rt, &key);
-                        assert_inside_card(control.rect, size.0, &key);
-                        assert!(control.rect[2] >= 44.0 && control.rect[3] >= 44.0);
-                        for axis in [2, 3] {
-                            assert!(
-                                (control.visible[axis] - control.rect[axis]).abs() <= 0.5,
-                                "{size:?} {key} must be entirely visible: {:?} vs {:?}",
-                                control.visible,
-                                control.rect,
-                            );
-                        }
-                        let elements = rt.elements();
-                        let label = elements
-                            .iter()
-                            .find(|el| el.text.as_deref() == Some(title))
-                            .unwrap();
-                        let readout = elements
-                            .iter()
-                            .find(|el| el.text.as_deref() == Some(value.as_str()))
-                            .unwrap();
-                        assert_inside_card(label.rect, size.0, title);
-                        assert_inside_card(readout.rect, size.0, &value);
+            for font in [8.0, 32.0] {
+                rt.update(|d, _| d.settings.font_size = font);
+                rt.frame(1.0);
+                let value = format!("{font:.0} pt");
+                for suffix in ["smaller", "bigger"] {
+                    let key = format!("text-{suffix}");
+                    reveal(&mut rt, &key);
+                    let control = crate::ui::element(&rt, &key);
+                    assert_inside_card(control.rect, size.0, &key);
+                    assert!(control.rect[2] >= 44.0 && control.rect[3] >= 44.0);
+                    for axis in [2, 3] {
                         assert!(
-                            label.rect[1] + label.rect[3] <= control.rect[1] + 0.5,
-                            "{title} must be above, never overlap, the enlarged controls",
+                            (control.visible[axis] - control.rect[axis]).abs() <= 0.5,
+                            "{size:?} {key} must be entirely visible: {:?} vs {:?}",
+                            control.visible,
+                            control.rect,
                         );
                     }
+                    let elements = rt.elements();
+                    let label = elements
+                        .iter()
+                        .find(|el| el.text.as_deref() == Some("Text size"))
+                        .unwrap();
+                    let readout = elements
+                        .iter()
+                        .find(|el| el.text.as_deref() == Some(value.as_str()))
+                        .unwrap();
+                    assert_inside_card(label.rect, size.0, "Text size");
+                    assert_inside_card(readout.rect, size.0, &value);
+                    assert!(
+                        label.rect[1] + label.rect[3] <= control.rect[1] + 0.5,
+                        "Text size must be above, never overlap, the enlarged controls",
+                    );
                 }
             }
         }
@@ -169,7 +153,7 @@ fn assert_inside_card(rect: [f32; 4], width: u32, name: &str) {
 }
 
 #[test]
-fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
+fn phone_text_size_controls_step_and_keep_adjustable_semantics() {
     for size in [(393, 480), (320, 340)] {
         let mut rt = scene(Category::Terminal, true, size, 2, true, true);
         let original = rt.state.settings.font_size;
@@ -182,35 +166,7 @@ fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
         assert!(rt.accessibility_action("text-size", Action::Decrement, None));
         rt.frame(1.0);
         assert_eq!(rt.state.settings.font_size, original);
-        rt.update(|d, tx| {
-            d.settings_category(Category::Appearance);
-            tx.instant();
-        });
-        rt.frame(1.0);
-        reveal(&mut rt, "interface-bigger");
-        assert!(rt.accessibility_action("interface-bigger", Action::Click, None));
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings.interface_size, 110);
-        assert!(rt.accessibility_action("interface-size", Action::Decrement, None));
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings.interface_size, 100);
         assert!(!rt.state.settings_search_focused());
-        for (value, key) in [(80, "interface-smaller"), (200, "interface-bigger")] {
-            rt.update(|d, _| d.set_interface_size(Some(value)));
-            rt.frame(1.0);
-            reveal(&mut rt, key);
-            assert!(rt.accessibility_action(key, Action::Click, None));
-            rt.frame(1.0);
-            assert_eq!(
-                rt.state.settings.interface_size, value,
-                "the limit remains clamped"
-            );
-        }
-        rt.update(|d, tx| {
-            d.settings_category(Category::Terminal);
-            tx.instant();
-        });
-        rt.frame(1.0);
         for (value, key) in [(8.0, "text-smaller"), (32.0, "text-bigger")] {
             rt.update(|d, _| d.zoom(Some(value)));
             rt.frame(1.0);
@@ -226,35 +182,98 @@ fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
 }
 
 #[test]
+fn phone_hides_noop_interface_size_while_desktop_keeps_it() {
+    for size in [(393, 480), (320, 340)] {
+        let mut rt = scene(Category::Appearance, true, size, 2, true, true);
+        for key in ["interface-size", "interface-smaller", "interface-bigger"] {
+            assert!(rt.find(key).is_none(), "{size:?}: {key} is desktop only");
+        }
+        assert!(
+            rt.elements()
+                .iter()
+                .all(|el| el.text.as_deref() != Some("Interface size")),
+            "{size:?}: Interface size heading must not show on phone",
+        );
+        rt.update(|d, _| d.set_interface_size(Some(200)));
+        rt.frame(1.0);
+        assert!(
+            (rt.state.ui_zoom() - 1.0).abs() <= f32::EPSILON,
+            "phone chrome zoom follows OS Dynamic Type, not desktop interface_size",
+        );
+        assert!(
+            crate::ui::setting_items(&rt.state, "interface")
+                .iter()
+                .all(|item| item.title != "Interface size"),
+            "phone palette must not offer no-op Interface size",
+        );
+        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+        rt.key(crate::keys::plain(Key::Text("interface".into())));
+        rt.frame(1.0);
+        for key in ["interface-size", "interface-smaller", "interface-bigger"] {
+            assert!(
+                rt.find(key).is_none(),
+                "{size:?}: searching interface must not reveal {key} on phone",
+            );
+        }
+    }
+    for size in [(1100, 720), (640, 360)] {
+        let mut rt = scene(Category::Appearance, false, size, 1, false, true);
+        rt.update(|d, _| d.set_interface_size(None));
+        rt.frame(1.0);
+        assert!(
+            crate::ui::setting_items(&rt.state, "interface")
+                .iter()
+                .any(|item| item.title == "Interface size"),
+            "desktop palette keeps Interface size",
+        );
+        reveal(&mut rt, "interface-bigger");
+        assert!(rt.accessibility_action("interface-bigger", Action::Click, None));
+        rt.frame(1.0);
+        assert_eq!(rt.state.settings.interface_size, 110);
+        assert!((rt.state.ui_zoom() - 1.1).abs() <= 0.001);
+        assert!(rt.accessibility_action("interface-size", Action::Decrement, None));
+        rt.frame(1.0);
+        assert_eq!(rt.state.settings.interface_size, 100);
+        assert!((rt.state.ui_zoom() - 1.0).abs() <= 0.001);
+        for (value, key) in [(80, "interface-smaller"), (200, "interface-bigger")] {
+            rt.update(|d, _| d.set_interface_size(Some(value)));
+            rt.frame(1.0);
+            reveal(&mut rt, key);
+            assert!(rt.accessibility_action(key, Action::Click, None));
+            rt.frame(1.0);
+            assert_eq!(
+                rt.state.settings.interface_size, value,
+                "the desktop limit remains clamped"
+            );
+        }
+    }
+}
+
+#[test]
 fn tab_reveals_phone_size_buttons_without_a_manual_scroll_request() {
     for size in [(393, 480), (320, 340)] {
         let mut rt = scene(Category::Terminal, true, size, 2, true, true);
-        rt.update(|d, tx| {
-            d.settings_category(Category::Appearance);
-            tx.instant();
-        });
+        // Search leads the page: Tab forward moves straight into the first
+        // interactive Terminal setting (Text size) and its buttons, revealing
+        // them below the preview without a manual scroll request.
+        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(1.0);
-        // Search leads the page: reverse Tab from its first control wraps
-        // to the last setting.
-        assert!(rt.accessibility_action("settings-back", Action::Focus, None));
-        rt.frame(1.0);
-        for key in ["interface-bigger", "interface-smaller"] {
+        for key in ["text-size", "text-smaller", "text-bigger"] {
             rt.key(KeyEvent {
                 key: Key::Tab,
-                mods: Mods {
-                    shift: true,
-                    ..Mods::default()
-                },
+                mods: Mods::default(),
             });
             rt.frame(1.0);
             rt.frame(1.0);
             let button = crate::ui::element(&rt, key);
-            assert!(button.focused, "{key} is reached by Shift-Tab");
-            for axis in [2, 3] {
-                assert!(
-                    (button.visible[axis] - button.rect[axis]).abs() <= 0.5,
-                    "{size:?} {key} is fully revealed by keyboard navigation",
-                );
+            assert!(button.focused, "{key} is reached by Tab");
+            if key != "text-size" {
+                for axis in [2, 3] {
+                    assert!(
+                        (button.visible[axis] - button.rect[axis]).abs() <= 0.5,
+                        "{size:?} {key} is fully revealed by keyboard navigation",
+                    );
+                }
             }
         }
     }

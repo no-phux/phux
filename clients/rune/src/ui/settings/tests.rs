@@ -35,6 +35,9 @@ fn square_corners_apply_live_in_phone_appearance() {
         "settings-notice-corner",
         "set-hover-peek",
         "set-tab-previews",
+        "interface-size",
+        "interface-smaller",
+        "interface-bigger",
     ] {
         assert!(rt.find(key).is_none(), "{key} is desktop only");
     }

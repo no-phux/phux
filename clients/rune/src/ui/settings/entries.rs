@@ -135,7 +135,7 @@ const INTERFACE_SIZE: Spec = Spec {
          its own size."
     },
     aliases: "ui scale zoom bigger larger sidebar accessibility",
-    shown: always,
+    shown: desktop_only,
     managed: never,
     row: Row::Own {
         value: |d| format!("{}%", d.settings.interface_size),
