@@ -178,13 +178,19 @@ a Lua thread of its own:
 phux lua do pick_file                 # an action from the file
 phux lua do tidy.lua --all            # a script; --for 10 keeps it 10 seconds
 phux lua do -e 'return assert(rex.call("session.list"))'
+phux lua do -e 'return rex.args.id' --args '{"id":3}' id=7  # prints 7 offline
 ```
 
-Local scripts work offline: `phux lua do -e 'return 6 * 7'` prints `42`.
+`KEY=VALUE` pairs override the JSON object in `--args`. The last pair wins.
+The script sees `id=7` as a number in `rex.args`. With `--action`, the
+action reads the same input using its declared types. For example,
+`args = { id = "string", count = "number?" }` makes `id` required,
+passes `"7"` to the action, and lets you omit `count`.
+Use `--args -` to read JSON from stdin. If the script comes from stdin
+(`phux lua do -`), pass JSON inline or use `--args @FILE`.
+
 Server calls and event subscriptions need a running server. `rex.call`
 returns `nil, error` on failure; `assert` makes the CLI report it and exit 1.
-With `--action`, the script and its action share the same `--args` input.
-If the script comes from stdin, pass the JSON inline or use `--args @FILE`.
 `phux lua do` supports `rex.on`, `rex.wait`,
 timers, and events. `terminal.process_changed` follows server updates to
 the pane's foreground process. A script run inside a pane starts in that
