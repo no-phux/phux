@@ -11,11 +11,13 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::events::Capture;
+use super::failure::Expired;
 use super::model::QUESTION_CALL;
 use super::{
     PROMPT, PTY_CONTROL, QUESTION_OPTION, QUESTION_PROMPT, QUESTION_REPLY, STOP_PROMPT,
     service_password,
 };
+use crate::ios::qualify::diagnostics::topology_applied;
 use crate::ios::qualify::lane::{Lane, text};
 use crate::ios::qualify::reports::OPENCODE_MARKER;
 
@@ -51,62 +53,62 @@ impl Lane {
         Ok((receipt, events))
     }
 
+    /// Wait for the app's receipt. The journey budget starts when the app's
+    /// connection trace first shows an applied topology, so a slow host's
+    /// redials do not eat it; an overall cap still fails an app that never
+    /// connects.
     pub(in crate::ios::qualify) fn wait_for_opencode_receipt(&mut self, pid: u32) -> Result<Value> {
         let documents = self
             .documents
             .clone()
             .context("app container not resolved")?;
         let source = documents.join("rune-opencode.json");
+        let trace = documents.join("rune-connection-diagnostics.jsonl");
         let started = self.host.clock.now();
         let started_unix_ms = self.host.clock.wall_unix_ms();
-        let deadline = started + Duration::from_millis(super::failure::BUDGET_MS).as_secs_f64();
+        let mut connected: Option<(f64, i64)> = None;
         while !source.is_file() {
+            if connected.is_none() && fs::read(&trace).is_ok_and(|data| topology_applied(&data)) {
+                connected = Some((self.host.clock.now(), self.host.clock.wall_unix_ms()));
+            }
+            let wait = (started, started_unix_ms, connected.map(|(_, wall)| wall));
             if let Err(error) = self.require_alive(pid) {
                 let outcome = super::failure::Outcome::LivenessCheckFailed;
-                self.finish_opencode_wait(started, started_unix_ms, outcome);
+                self.finish_opencode_wait(wait, outcome);
                 return Err(error);
             }
-            if self.host.clock.now() >= deadline {
+            let now = self.host.clock.now();
+            if let Some(expired) = Expired::at(started, connected.map(|(at, _)| at), now) {
                 let stage = self.retain_opencode_stage(&documents);
-                self.finish_opencode_wait(
-                    started,
-                    started_unix_ms,
-                    super::failure::Outcome::Timeout,
-                );
-                bail!("native OpenCode journey wrote no receipt{stage}");
+                self.finish_opencode_wait(wait, super::failure::Outcome::Timeout);
+                let reason = expired.reason();
+                bail!("native OpenCode journey wrote no receipt: {reason}{stage}");
             }
             self.host.clock.sleep(0.5);
         }
-        self.finish_opencode_wait(
-            started,
-            started_unix_ms,
-            super::failure::Outcome::ReceiptReceived,
-        );
+        let wait = (started, started_unix_ms, connected.map(|(_, wall)| wall));
+        self.finish_opencode_wait(wait, super::failure::Outcome::ReceiptReceived);
         let receipt: Value = serde_json::from_slice(&fs::read(&source)?)?;
         fs::copy(&source, self.out.join("rune-opencode.json"))?;
         if let Some(message) = receipt["error"].as_str() {
             let stage = self.retain_opencode_stage(&documents);
-            self.finish_opencode_wait(started, started_unix_ms, super::failure::Outcome::AppError);
+            self.finish_opencode_wait(wait, super::failure::Outcome::AppError);
             bail!("native OpenCode journey failed: {message}{stage}");
         }
         Ok(receipt)
     }
 
-    /// Keep the monotonic elapsed time and the outcome of the one receipt wait.
+    /// Keep the monotonic elapsed time and the outcome of the one receipt
+    /// wait: its monotonic and wall starts, and when the app connected.
     fn finish_opencode_wait(
         &mut self,
-        started: f64,
-        started_unix_ms: i64,
+        (started, started_unix_ms, connected): (f64, i64, Option<i64>),
         outcome: super::failure::Outcome,
     ) {
         let elapsed = self.host.clock.now() - started;
         let ended_unix_ms = self.host.clock.wall_unix_ms();
-        self.opencode_receipt_wait = Some(super::failure::Wait::new(
-            started_unix_ms,
-            ended_unix_ms,
-            elapsed,
-            outcome,
-        ));
+        let wait = super::failure::Wait::new(started_unix_ms, ended_unix_ms, elapsed, outcome);
+        self.opencode_receipt_wait = Some(wait.connected(connected));
     }
 
     /// A sanitized last stage the app wrote, for a timeout's diagnosis only.

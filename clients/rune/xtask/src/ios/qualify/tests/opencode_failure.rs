@@ -11,13 +11,22 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 
 use super::super::lane::{Lane, Stalled};
-use super::super::opencode::failure::{FILE, Outcome, Wait};
+use super::super::opencode::failure::{Expired, FILE, Outcome, Wait};
 use super::super::opencode::{Call, Fixture as OpenCode};
 use super::super::supervise;
 use super::{Fixture, Reply, WALL_UNIX_MS, alive, error, ok, read, trace, write};
 
 fn wait_at(started: i64) -> Wait {
     Wait::new(started, started + 90_000, 90.0, Outcome::Timeout)
+}
+
+/// The app's live connection trace, with its topology applied.
+fn connect(documents: &Path) {
+    fs::write(
+        documents.join("rune-connection-diagnostics.jsonl"),
+        trace(false),
+    )
+    .unwrap();
 }
 
 fn answer(argv: &[String]) -> Reply {
@@ -45,6 +54,7 @@ fn with_stage(stage: &Value, wait: Wait) -> Fixture {
 #[test]
 fn the_receipt_budget_times_out_at_ninety_monotonic_seconds() {
     let mut fixture = Fixture::launched(answer);
+    connect(&fixture.documents());
     let message = error(fixture.lane.wait_for_opencode_receipt(42));
     assert!(
         message.starts_with("native OpenCode journey wrote no receipt"),
@@ -57,6 +67,55 @@ fn the_receipt_budget_times_out_at_ninety_monotonic_seconds() {
     assert_eq!(wait["elapsed_monotonic_ms"], json!(90_000));
     assert_eq!(wait["outcome"], json!("timeout"));
     assert_eq!(wait["wall_clock_stepped_back"], json!(false));
+}
+
+#[test]
+fn the_journey_budget_starts_when_the_app_connects_under_an_overall_cap() {
+    let at = |connected, now| Expired::at(10.0, connected, now);
+    assert_eq!(at(None, 219.5), None);
+    assert_eq!(at(None, 220.0), Some(Expired::NeverConnected));
+    assert_eq!(at(Some(80.0), 169.5), None);
+    assert_eq!(at(Some(80.0), 170.0), Some(Expired::Journey));
+    assert_eq!(at(Some(150.0), 220.0), Some(Expired::Cap));
+}
+
+#[test]
+fn a_slow_connection_does_not_spend_the_journey_budget() {
+    let mut fixture = Fixture::new(|documents| {
+        let mut polls = 0;
+        move |argv: &[String]| {
+            if let Some(reply) = alive(argv) {
+                polls += 1;
+                // A trace row still being written is not a connection.
+                if polls == 100 {
+                    let partial = trace(false);
+                    let partial = partial.trim_end_matches('\n');
+                    fs::write(documents.join("rune-connection-diagnostics.jsonl"), partial)
+                        .unwrap();
+                }
+                if polls == 120 {
+                    connect(&documents);
+                }
+                return reply;
+            }
+            ok()
+        }
+    })
+    .launch();
+    let message = error(fixture.lane.wait_for_opencode_receipt(42));
+    assert!(
+        message.contains("journey budget ran out after the app connected"),
+        "{message}"
+    );
+    // Seen on the poll after the 120th liveness check, at 60 s.
+    assert_eq!(fixture.now.get(), 150.0);
+    let wait = &before(&mut fixture)["receipt_wait"];
+    assert_eq!(wait["connected_unix_ms"], json!(WALL_UNIX_MS));
+    let never = error(Fixture::launched(answer).lane.wait_for_opencode_receipt(42));
+    assert!(
+        never.contains("never connected within the 210 s overall cap"),
+        "{never}"
+    );
 }
 
 #[test]
@@ -172,6 +231,7 @@ fn stepped(step: i64) -> Fixture {
         &wall,
     )
     .launch();
+    connect(&fixture.documents());
     let _ = fixture.lane.wait_for_opencode_receipt(42);
     fixture
 }
