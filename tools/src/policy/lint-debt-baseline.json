@@ -22,7 +22,7 @@
   "phux-client-core": {
     "allow": 28,
     "unwrap": 385,
-    "expect": 230
+    "expect": 228
   },
   "phux-client-ffi": {
     "allow": 15,
