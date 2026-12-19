@@ -2,7 +2,7 @@
 // Split from workflows.test.ts so that file stays under the token ratchet.
 import { expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
-import { list, str, strings, table, type Table } from "../lib/value.ts";
+import { isTable, list, str, strings, table, type Table } from "../lib/value.ts";
 import { job, jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
@@ -57,6 +57,18 @@ test("the budget counts each Apple matrix row regardless of how the runner is se
     appleLegs("test", { "runs-on": runner, strategy: { matrix: { include } } });
   expect(legs("macos-26").map((leg) => leg.leg)).toEqual(["first", "second"]);
   expect(legs("${{ matrix.os }}").map((leg) => leg.leg)).toEqual(["first"]);
+  expect(legs("ubuntu-24.04")).toEqual([]);
+});
+
+test("grouped runners count matrix legs by label, ignoring the group name", () => {
+  const matrix = { os: ["macos-26", "ubuntu-24.04"] };
+  const legs = (labels: string) =>
+    appleLegs("build", {
+      "runs-on": { group: "macos-builders", labels },
+      strategy: { matrix },
+    }).map((leg) => leg.runsOn);
+  expect(legs("xcode-27")).toEqual(["xcode-27", "xcode-27"]);
+  expect(legs("${{ matrix.os }}")).toEqual(["macos-26"]);
   expect(legs("ubuntu-24.04")).toEqual([]);
 });
 
@@ -347,6 +359,7 @@ function isAppleRunner(label: string): boolean {
 function runnerLabels(value: unknown): string[] {
   if (typeof value === "string") return [value.trim()];
   if (Array.isArray(value)) return value.flatMap(runnerLabels);
+  if (isTable(value)) return runnerLabels(value["labels"]);
   return [];
 }
 
