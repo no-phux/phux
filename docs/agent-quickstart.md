@@ -66,9 +66,9 @@ It prints the selected item. Handle cancellation before using the result.
 
 ## Call phux from a program
 
-Pass `--json` on any command whose `--help` lists it. Success is a document
-with `schema_version` on stdout. Failure leaves stdout empty and writes one
-JSON object to stderr; branch on `error.code`
+Use `phux agent list --json` to read agent state. On success, read
+`agents` and `schema_version` from stdout. On failure, read the JSON
+object on stderr and branch on `error.code`
 ([JSON output and errors](./scripting.md#json-output-and-errors)).
 `phux status`, `phux ls --all` and `phux doctor` print their document even
 when no server runs.

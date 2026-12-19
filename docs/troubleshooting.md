@@ -175,7 +175,7 @@ the path already exists.
 
 **`cursor_expired`.** Your position falls outside the retained journal.
 List the share again, then [resume the change feed](./share.md#change-feed)
-from the oldest available row.
+with `--after` set to the error's `oldest` value.
 
 **`not_yet_available`.** Remote `pull` and `push` cannot transfer files in
 this build. Use [upload or download](./remote.md#moving-files) if you

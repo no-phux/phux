@@ -179,9 +179,10 @@ descriptor of its parent and does not follow a symlink.
 `phux share changes notes --after 0 --wait 60` returns journal rows whose
 sequence is greater than `--after`. It answers as soon as one exists, or
 with an empty list when `--wait` elapses. `--wait` is at most 60 seconds.
-`--limit` is at most 1000 rows; the default is 100. `--json` prints the
-answer. The next call passes the answer's `cursor` as `--after`. That
-cursor moves past rows the feed withheld.
+`--limit` is at most 1000 rows; the default is 100. With `--json`, check
+`op` on stdout: `changes` includes the next `cursor`, `cursor_expired`
+includes `oldest` and exits 1. Pass `cursor` as `--after` even on an
+empty page. It moves past rows the feed withheld.
 
 A row is `seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`,
 and `ts`. `ts` is Unix time in milliseconds. `op` is `create` (the path
@@ -195,14 +196,12 @@ grant and a read-write grant both see those rows. A grant on another
 folder, or on a prefix that does not cover the path, sees nothing, and
 another caller's credential id is blank.
 
-The server keeps a row for 7 days or among the newest 100,000 rows,
-whichever set is smaller. A cursor older than that is
-`cursor_expired`, with `oldest` set to the smallest sequence still held
-(or the share's current sequence when the journal is empty). A cursor
-ahead of the share's sequence is the same answer. List the share again,
-then resume with `--after` set to `oldest - 1` so the oldest row is
-included. The JSON field `cursor` is the sequence to pass as `--after`
-next, including rows the feed withheld.
+The journal keeps up to 100,000 rows for up to 7 days. If you missed
+rows or your cursor is ahead of the share, you get `cursor_expired`.
+List the share again to refresh your view, then pass the error's `oldest`
+as `--after`. This skips the first retained row, already covered by the
+refresh. To replay that row too, use `oldest - 1` only when rows remain.
+In an empty journal, `oldest` is the current sequence, possibly zero.
 
 When at least one share is configured, the server walks it every 30
 seconds and compares each file with the table. No shares means that timer
