@@ -27,7 +27,7 @@ use fixtures::{agent_cut, agent_stub, parked_tree, wait_for_capture};
 
 struct Reader(mpsc::Receiver<BytesMut>);
 impl FrameReader for Reader {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
+    async fn read_frame_capped(&mut self, _max_len: u32) -> io::Result<Option<BytesMut>> {
         Ok(self.0.recv().await)
     }
 }

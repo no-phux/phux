@@ -60,6 +60,43 @@ async fn an_oversized_message_is_a_framing_violation() {
     );
 }
 
+/// Before HELLO completes, a WebSocket binary message larger than
+/// `MAX_PRE_HELLO_FRAME_LEN` fails with `ExceedsCap`.
+#[tokio::test]
+async fn a_pre_hello_websocket_message_past_cap_is_rejected() {
+    use phux_protocol::wire::frame::MAX_PRE_HELLO_FRAME_LEN;
+
+    let (listener, addr, token_hex, _tokens) = token_listener().await;
+    let over = MAX_PRE_HELLO_FRAME_LEN + 1;
+    let mut payload = vec![0_u8; LENGTH_PREFIX + over as usize];
+    payload[..LENGTH_PREFIX].copy_from_slice(&over.to_be_bytes());
+    let server = async {
+        let (mut reader, _writer, _peer) = listener.accept().await.unwrap();
+        reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN).await
+    };
+    let client = async {
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        let (mut ws, _) = tokio_tungstenite::client_async(bearer_request(addr, &token_hex), tcp)
+            .await
+            .expect("upgrade");
+        let _ = ws.send(Message::Binary(payload.into())).await;
+    };
+    let (read, ()) = tokio::join!(server, client);
+    let err = read.expect_err("over the pre-HELLO cap");
+    let violation = err
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<framing::FramingError>())
+        .copied()
+        .expect("a typed framing violation");
+    assert_eq!(
+        violation,
+        framing::FramingError::ExceedsCap {
+            length: over,
+            max: MAX_PRE_HELLO_FRAME_LEN,
+        }
+    );
+}
+
 /// A peer that connects and never speaks holds one admission slot, not
 /// the listener: a healthy peer behind it upgrades at once instead of
 /// after the silent one's deadline.

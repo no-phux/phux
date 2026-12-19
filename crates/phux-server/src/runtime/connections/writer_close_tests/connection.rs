@@ -117,7 +117,7 @@ struct PingBeforeHelloReader {
 }
 
 impl FrameReader for PingBeforeHelloReader {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
+    async fn read_frame_capped(&mut self, _max_len: u32) -> io::Result<Option<BytesMut>> {
         if self.remaining == 0 {
             return std::future::pending().await;
         }

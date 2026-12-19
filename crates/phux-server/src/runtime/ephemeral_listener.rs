@@ -419,8 +419,8 @@ struct TrackedReader<R> {
 }
 
 impl<R: FrameReader> FrameReader for TrackedReader<R> {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
-        self.inner.read_frame().await
+    async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
+        self.inner.read_frame_capped(max_len).await
     }
 
     fn frame_origin(&self) -> FrameOrigin {

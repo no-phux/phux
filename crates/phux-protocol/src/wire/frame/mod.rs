@@ -21,6 +21,12 @@
 /// Maximum permitted value of the wire-frame `length` field, per `docs/protocol.md#framing`
 /// ("at most `16_777_216` (16 MiB)").
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
+/// Maximum permitted value of the wire-frame `length` field before `HELLO`
+/// completes (`docs/protocol.md#framing`).
+///
+/// Only `HELLO` and `PING` are admitted pre-handshake; capping their framing
+/// bounds what an unauthenticated peer can declare or buffer.
+pub const MAX_PRE_HELLO_FRAME_LEN: u32 = 16 * 1024;
 /// Maximum bytes in one opaque engine-owned history cursor.
 pub const MAX_HISTORY_CURSOR_BYTES: usize = 4 * 1024;
 /// Hard upper bound for rows requested or reported in one native history page.

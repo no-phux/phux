@@ -31,8 +31,8 @@ pub(crate) struct FrameAssembler {
 }
 
 impl FrameAssembler {
-    /// The next complete frame (prefix included), or `None` at a clean end of
-    /// stream on a frame boundary. Cancel-safe.
+    /// The next complete frame (prefix included) within `max_len`, or `None`
+    /// at a clean end of stream on a frame boundary. Cancel-safe.
     ///
     /// A frame already buffered by an earlier call is returned only after
     /// yielding to the scheduler. One read can carry hundreds of frames (a
@@ -42,21 +42,27 @@ impl FrameAssembler {
     /// (ADR-0144) keep such a burst lossless; this keeps it fair, as the
     /// per-frame socket reads it replaced were under tokio's cooperative
     /// budget.
-    pub(crate) async fn read_frame<R>(&mut self, reader: &mut R) -> io::Result<Option<BytesMut>>
+    pub(crate) async fn read_frame_capped<R>(
+        &mut self,
+        reader: &mut R,
+        max_len: u32,
+    ) -> io::Result<Option<BytesMut>>
     where
         R: tokio::io::AsyncRead + Unpin,
     {
+        let read_chunk = READ_CHUNK
+            .min(LENGTH_PREFIX.saturating_add(usize::try_from(max_len).unwrap_or(usize::MAX)));
         let mut read_this_call = false;
         loop {
-            if frame_complete(&self.buf)? {
+            if frame_complete(&self.buf, max_len)? {
                 if !read_this_call {
                     // Before the split, so a cancelled yield loses nothing.
                     tokio::task::yield_now().await;
                 }
-                return Ok(framing::split_frame(&mut self.buf)?);
+                return Ok(framing::split_frame_bounded(&mut self.buf, max_len)?);
             }
             read_this_call = true;
-            self.buf.reserve(READ_CHUNK);
+            self.buf.reserve(read_chunk);
             if reader.read_buf(&mut self.buf).await? == 0 {
                 if self.buf.is_empty() {
                     return Ok(None);
@@ -70,13 +76,13 @@ impl FrameAssembler {
     }
 }
 
-/// Whether `buf` starts with one whole frame; a bad length header is the
-/// same framing error [`framing::split_frame`] reports.
-fn frame_complete(buf: &[u8]) -> Result<bool, framing::FramingError> {
+/// Whether `buf` starts with one whole frame within `max_len`; a bad length
+/// header is the same framing error [`framing::split_frame_bounded`] reports.
+fn frame_complete(buf: &[u8], max_len: u32) -> Result<bool, framing::FramingError> {
     let Some(header) = buf.first_chunk::<LENGTH_PREFIX>() else {
         return Ok(false);
     };
-    Ok(buf.len() >= LENGTH_PREFIX + framing::decode_length(*header)?)
+    Ok(buf.len() >= LENGTH_PREFIX + framing::decode_length_bounded(*header, max_len)?)
 }
 
 /// UDS read half: reassembles length-prefixed frames off the byte stream.
@@ -86,8 +92,10 @@ pub(crate) struct UdsReader {
 }
 
 impl FrameReader for UdsReader {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
-        self.frames.read_frame(&mut self.reader).await
+    async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
+        self.frames
+            .read_frame_capped(&mut self.reader, max_len)
+            .await
     }
 }
 

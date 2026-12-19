@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::LENGTH_PREFIX_LEN;
-use phux_protocol::wire::frame::TYPE_PING;
-use phux_protocol::wire::framing::decode_length;
+use phux_protocol::wire::frame::{MAX_PRE_HELLO_FRAME_LEN, TYPE_PING};
+use phux_protocol::wire::framing::decode_length_bounded;
 use phux_protocol::wire::ssh_origin::{SshOrigin, restamp_hello};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -226,7 +226,7 @@ where
     if !read_fully(input, &mut header).await? {
         return Ok(Opening::Closed);
     }
-    let Ok(body_len) = decode_length(header) else {
+    let Ok(body_len) = decode_length_bounded(header, MAX_PRE_HELLO_FRAME_LEN) else {
         return Ok(Opening::Unframed(header.to_vec()));
     };
     let mut frame = vec![0u8; LENGTH_PREFIX_LEN + body_len];
@@ -260,7 +260,7 @@ mod tests {
     use bytes::BytesMut;
     use phux_protocol::caps::ClientCapabilities;
     use phux_protocol::wire::decode::Decoder;
-    use phux_protocol::wire::frame::FrameKind;
+    use phux_protocol::wire::frame::{FrameKind, MAX_PRE_HELLO_FRAME_LEN};
     use phux_protocol::wire::ssh_origin::SshOrigin;
 
     use super::{forward_hello, ssh_origin_from_env};
@@ -436,16 +436,16 @@ mod tests {
         assert_eq!(hello_origin(&sent[1]), Some(want));
     }
 
-    /// Security regression: a HELLO padded to the 16 MiB cap, so that the
+    /// Security regression: a HELLO padded to the pre-HELLO cap, so that the
     /// bridge's own stamp no longer fits, must still leave without the remote
     /// client's forged origin. The bridge never forwards the original frame.
     #[tokio::test]
     async fn an_oversized_hello_loses_its_forged_origin() {
-        let cap = usize::try_from(phux_protocol::wire::frame::MAX_FRAME_LEN).expect("fits");
+        let cap = usize::try_from(MAX_PRE_HELLO_FRAME_LEN).expect("fits");
         let mut frame = hello(ClientCapabilities::new().with_ssh_origin(origin("1.2.3.4:1", None)));
         // Pad the body to exactly the cap with an unknown field: id 42 (1
-        // byte), wire type (1 byte), and a 4-byte varint length.
-        let pad = cap - (frame.len() - 4) - 6;
+        // byte), wire type (1 byte), and a 2-byte varint length.
+        let pad = cap - (frame.len() - 4) - 4;
         let mut extra = BytesMut::new();
         phux_protocol::wire::encode::Encoder::new(&mut extra).write_field(42, &vec![0; pad]);
         frame.extend_from_slice(&extra);
@@ -466,6 +466,19 @@ mod tests {
             None,
             "the forged origin is gone and the stamp did not fit"
         );
+    }
+
+    #[tokio::test]
+    async fn opening_frame_past_pre_hello_cap_passes_header_without_buffering_body() {
+        let over = (MAX_PRE_HELLO_FRAME_LEN + 1).to_be_bytes();
+        let bytes = [over[0], over[1], over[2], over[3], 0x01, 0xff];
+        let mut input = &bytes[..];
+        let mut output = Vec::new();
+        forward_hello(&mut input, &mut output, Some(origin("203.0.113.5:1", None)))
+            .await
+            .expect("forwards header for the server to refuse");
+        assert_eq!(output, over);
+        assert_eq!(input, [0x01, 0xff]);
     }
 
     /// Without an ssh environment the bridge still strips a client's own claim.

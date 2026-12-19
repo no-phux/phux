@@ -9,7 +9,9 @@ use crate::transport::quic::QuicStreamEvent;
 use crate::transport::{FrameReader, FrameWriter};
 use bytes::BytesMut;
 use phux_protocol::policy::TransportType;
-use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{
+    DetachReason, ErrorCode, FrameKind, MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN,
+};
 use std::collections::HashSet;
 use std::io;
 use tokio::task::JoinSet;
@@ -67,6 +69,7 @@ where
     tokio::pin!(hello_deadline);
 
     let ending = 'conn: loop {
+        let max_frame_len = active_frame_cap(negotiated.is_some());
         // Cancellation preempts a slow read. The frame arm precedes the
         // stream-event arm: a stream pump queues every complete frame before
         // its `Ended`, so this preserves input-before-FIN causality.
@@ -79,7 +82,7 @@ where
             () = wait_initial_hello(hello_deadline.as_mut(), negotiated.is_none()) => {
                 break 'conn hello_deadline_elapsed(client_id);
             }
-            res = reader.read_frame() => match admit_read(res, client_id) {
+            res = reader.read_frame_capped(max_frame_len) => match admit_read(res, client_id) {
                 Ok(framed) => (framed, reader.frame_origin()),
                 Err(ending) => break 'conn ending,
             },
@@ -149,6 +152,16 @@ where
     command_tasks.shutdown().await;
     plumbing.end(ending, &state, client_id, &root_token).await;
     Ok(())
+}
+
+/// Wire frame length cap for the connection's current phase: before `HELLO`
+/// completes, an unauthenticated peer may not declare or buffer a 16 MiB frame.
+const fn active_frame_cap(negotiated: bool) -> u32 {
+    if negotiated {
+        MAX_FRAME_LEN
+    } else {
+        MAX_PRE_HELLO_FRAME_LEN
+    }
 }
 
 /// The next QUIC Terminal-stream event; pending forever when the

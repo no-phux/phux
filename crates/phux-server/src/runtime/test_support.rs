@@ -84,7 +84,7 @@ impl Feed {
 }
 
 impl FrameReader for Feed {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
+    async fn read_frame_capped(&mut self, _max_len: u32) -> io::Result<Option<BytesMut>> {
         match self.rx.recv().await {
             Some(frame) => Ok(Some(frame)),
             None if self.eof_on_close => Ok(None),

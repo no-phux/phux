@@ -27,6 +27,17 @@ pub enum FramingError {
         length: u32,
     },
 
+    /// The declared `length` exceeded a stricter connection cap, such as
+    /// [`MAX_PRE_HELLO_FRAME_LEN`](super::frame::MAX_PRE_HELLO_FRAME_LEN)
+    /// before `HELLO` completes.
+    #[error("frame length {length} exceeds the permitted cap 1..={max}")]
+    ExceedsCap {
+        /// The declared `length` field, verbatim.
+        length: u32,
+        /// The active maximum permitted frame length.
+        max: u32,
+    },
+
     /// A one-frame buffer was truncated or had trailing bytes.
     #[error("frame declares {expected} bytes on the wire but the buffer holds {actual}")]
     LengthMismatch {
@@ -74,9 +85,23 @@ pub fn frame_too_large_error(violation: FramingError) -> FrameKind {
 /// plus payload).
 #[inline]
 pub fn decode_length(header: [u8; LENGTH_PREFIX_LEN]) -> Result<usize, FramingError> {
+    decode_length_bounded(header, MAX_FRAME_LEN)
+}
+
+/// Validate a frame header's `length` against `max_len` (clamped at
+/// [`MAX_FRAME_LEN`]) and return the body length (type byte plus payload).
+#[inline]
+pub fn decode_length_bounded(
+    header: [u8; LENGTH_PREFIX_LEN],
+    max_len: u32,
+) -> Result<usize, FramingError> {
     let length = u32::from_be_bytes(header);
     if !(1..=MAX_FRAME_LEN).contains(&length) {
         return Err(FramingError::LengthOutOfRange { length });
+    }
+    let cap = max_len.min(MAX_FRAME_LEN);
+    if length > cap {
+        return Err(FramingError::ExceedsCap { length, max: cap });
     }
     Ok(length as usize) // <= 16 MiB fits usize everywhere, wasm32 included
 }
@@ -95,12 +120,20 @@ pub fn frame_buffer(header: [u8; LENGTH_PREFIX_LEN]) -> Result<BytesMut, Framing
 /// Peel one complete frame (prefix included) off the front of `buf`, or
 /// `Ok(None)` with `buf` untouched until one has fully arrived.
 pub fn split_frame(buf: &mut BytesMut) -> Result<Option<BytesMut>, FramingError> {
+    split_frame_bounded(buf, MAX_FRAME_LEN)
+}
+
+/// [`split_frame`] with a stricter `max_len` cap (clamped at [`MAX_FRAME_LEN`]).
+pub fn split_frame_bounded(
+    buf: &mut BytesMut,
+    max_len: u32,
+) -> Result<Option<BytesMut>, FramingError> {
     if buf.len() < LENGTH_PREFIX_LEN {
         return Ok(None);
     }
     let mut header = [0_u8; LENGTH_PREFIX_LEN];
     header.copy_from_slice(&buf[..LENGTH_PREFIX_LEN]);
-    let total = LENGTH_PREFIX_LEN + decode_length(header)?;
+    let total = LENGTH_PREFIX_LEN + decode_length_bounded(header, max_len)?;
     if buf.len() < total {
         return Ok(None);
     }
@@ -110,12 +143,17 @@ pub fn split_frame(buf: &mut BytesMut) -> Result<Option<BytesMut>, FramingError>
 /// Validate that `bytes` is exactly one whole frame and return its body
 /// length; trailing bytes are malformed, not a batch.
 pub fn check_frame(bytes: &[u8]) -> Result<usize, FramingError> {
+    check_frame_bounded(bytes, MAX_FRAME_LEN)
+}
+
+/// [`check_frame`] with a stricter `max_len` cap (clamped at [`MAX_FRAME_LEN`]).
+pub fn check_frame_bounded(bytes: &[u8], max_len: u32) -> Result<usize, FramingError> {
     let Some(header) = bytes.first_chunk::<LENGTH_PREFIX_LEN>() else {
         return Err(FramingError::HeaderTruncated {
             actual: bytes.len(),
         });
     };
-    let body_len = decode_length(*header)?;
+    let body_len = decode_length_bounded(*header, max_len)?;
     let expected = LENGTH_PREFIX_LEN + body_len;
     if bytes.len() == expected {
         Ok(body_len)
@@ -226,5 +264,68 @@ mod tests {
         for (bytes, want) in cases {
             assert_eq!(check_frame(bytes), Err(want));
         }
+    }
+
+    #[test]
+    fn bounded_helpers_enforce_the_stricter_cap_and_preserve_spec_bounds() {
+        use super::super::frame::MAX_PRE_HELLO_FRAME_LEN;
+
+        assert_eq!(
+            decode_length_bounded(
+                MAX_PRE_HELLO_FRAME_LEN.to_be_bytes(),
+                MAX_PRE_HELLO_FRAME_LEN
+            ),
+            Ok(MAX_PRE_HELLO_FRAME_LEN as usize),
+        );
+        let over = MAX_PRE_HELLO_FRAME_LEN + 1;
+        let violation = decode_length_bounded(over.to_be_bytes(), MAX_PRE_HELLO_FRAME_LEN)
+            .expect_err("over the pre-HELLO cap");
+        assert_eq!(
+            violation,
+            FramingError::ExceedsCap {
+                length: over,
+                max: MAX_PRE_HELLO_FRAME_LEN,
+            }
+        );
+        assert!(violation.wire_message().contains(&over.to_string()));
+        assert!(
+            violation
+                .wire_message()
+                .contains(&MAX_PRE_HELLO_FRAME_LEN.to_string())
+        );
+
+        // Spec-illegal lengths still report LengthOutOfRange even under a cap.
+        for length in [0, MAX_FRAME_LEN + 1, u32::MAX] {
+            assert_eq!(
+                decode_length_bounded(length.to_be_bytes(), MAX_PRE_HELLO_FRAME_LEN),
+                Err(FramingError::LengthOutOfRange { length }),
+            );
+        }
+
+        // A cap above MAX_FRAME_LEN clamps to MAX_FRAME_LEN.
+        assert_eq!(
+            decode_length_bounded(MAX_FRAME_LEN.to_be_bytes(), u32::MAX),
+            Ok(MAX_FRAME_LEN as usize),
+        );
+
+        let mut buf = BytesMut::from(&over.to_be_bytes()[..]);
+        assert_eq!(
+            split_frame_bounded(&mut buf, MAX_PRE_HELLO_FRAME_LEN),
+            Err(FramingError::ExceedsCap {
+                length: over,
+                max: MAX_PRE_HELLO_FRAME_LEN,
+            }),
+        );
+
+        let mut datagram = Vec::with_capacity(LENGTH_PREFIX_LEN + over as usize);
+        datagram.extend_from_slice(&over.to_be_bytes());
+        datagram.resize(LENGTH_PREFIX_LEN + over as usize, 0);
+        assert_eq!(
+            check_frame_bounded(&datagram, MAX_PRE_HELLO_FRAME_LEN),
+            Err(FramingError::ExceedsCap {
+                length: over,
+                max: MAX_PRE_HELLO_FRAME_LEN,
+            }),
+        );
     }
 }

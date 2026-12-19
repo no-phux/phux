@@ -24,7 +24,7 @@ decode, and no server since sends them.
 ## Framing
 
 ```
-length: u32 big-endian   (1 ..= 16 MiB)
+length: u32 big-endian   (1 ..= 16 MiB; 1 ..= 16 KiB before HELLO completes)
 type:   u8
 body:   length - 1 bytes
 ```

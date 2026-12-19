@@ -133,12 +133,12 @@ pub(crate) struct WsReader {
 }
 
 impl FrameReader for WsReader {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
+    async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
         loop {
             match self.rx.next().await {
                 None | Some(Ok(Message::Close(_))) => return Ok(None),
                 Some(Ok(Message::Binary(data))) => {
-                    framing::check_frame(&data)?;
+                    framing::check_frame_bounded(&data, max_len)?;
                     return Ok(Some(BytesMut::from(&data[..])));
                 }
                 // Over the size cap: the same framing violation as an oversized

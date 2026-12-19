@@ -115,8 +115,10 @@ pub(crate) struct BridgedReader {
 pub(crate) struct BridgedWriter(tokio::io::WriteHalf<Box<dyn InnerIo>>);
 
 impl crate::transport::FrameReader for BridgedReader {
-    async fn read_frame(&mut self) -> io::Result<Option<bytes::BytesMut>> {
-        self.frames.read_frame(&mut self.stream).await
+    async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<bytes::BytesMut>> {
+        self.frames
+            .read_frame_capped(&mut self.stream, max_len)
+            .await
     }
 }
 

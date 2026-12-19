@@ -148,7 +148,7 @@ impl QuicMuxReader {
 }
 
 impl FrameReader for QuicMuxReader {
-    async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
+    async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
         let Some(rx) = self.frames_rx.as_mut() else {
             // Pre-upgrade: the upgrade takes `control` with it, so it is
             // present exactly here.
@@ -159,7 +159,7 @@ impl FrameReader for QuicMuxReader {
                 ));
             };
             self.last_origin = crate::transport::FrameOrigin::Control;
-            return reader.read_frame().await;
+            return reader.read_frame_capped(max_len).await;
         };
         loop {
             if !self.control_open {

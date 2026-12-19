@@ -18,7 +18,7 @@ use bytes::BytesMut;
 use super::decode::Decoder;
 use super::encode::Encoder;
 use super::field;
-use super::frame::{MAX_FRAME_LEN, TYPE_HELLO};
+use super::frame::{MAX_PRE_HELLO_FRAME_LEN, TYPE_HELLO};
 use super::framing::LENGTH_PREFIX_LEN;
 
 /// The two ends of the ssh connection a bridged client arrived over, as sshd
@@ -114,7 +114,7 @@ fn append_origin_if_it_fits(fields: &mut Vec<u8>, origin: SshOrigin) {
     });
     // The body is the type byte plus every field.
     let body_len = 1 + fields.len() + encoded.len();
-    if u32::try_from(body_len).is_ok_and(|len| len <= MAX_FRAME_LEN) {
+    if u32::try_from(body_len).is_ok_and(|len| len <= MAX_PRE_HELLO_FRAME_LEN) {
         fields.extend_from_slice(&encoded);
     }
 }
@@ -245,12 +245,13 @@ mod tests {
         assert_eq!(decoded_origin(&frame), None);
     }
 
-    /// `base` with one unknown field padding its body to exactly the frame
-    /// cap. The pad field's header is its id (1 byte), wire type (1 byte),
-    /// and a 4-byte varint length, which covers any length near the cap.
+    /// `base` with one unknown field padding its body to exactly the
+    /// pre-HELLO frame cap. The pad field's header is its id (1 byte), wire
+    /// type (1 byte), and a 2-byte varint length, which covers lengths near
+    /// [`MAX_PRE_HELLO_FRAME_LEN`].
     fn padded_to_cap(base: &[u8]) -> Vec<u8> {
-        let cap = usize::try_from(crate::wire::frame::MAX_FRAME_LEN).expect("fits");
-        let pad = cap - (base.len() - 4) - 6;
+        let cap = usize::try_from(crate::wire::frame::MAX_PRE_HELLO_FRAME_LEN).expect("fits");
+        let pad = cap - (base.len() - 4) - 4;
         let frame = with_raw_field(base, 42, &vec![0; pad]);
         assert_eq!(frame.len() - 4, cap, "padded to exactly the cap");
         frame
