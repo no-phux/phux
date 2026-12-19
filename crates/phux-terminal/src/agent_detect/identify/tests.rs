@@ -16,18 +16,44 @@ binaries = ["claude", "claude-code"]
 
 #[test]
 fn pane_shell_requires_the_child_pgid_and_a_known_shell() {
-    let login = pane_occupant(42, Some(42), &["-zsh".to_owned()]);
+    let login = pane_occupant(42, Some(42), &["-zsh".to_owned()], None);
     assert_eq!(login.foreground, "zsh");
     assert!(login.is_pane_shell);
 
-    assert!(!pane_occupant(43, Some(42), &["zsh".to_owned()]).is_pane_shell);
-    assert!(!pane_occupant(42, Some(42), &["vim".to_owned()]).is_pane_shell);
+    assert!(!pane_occupant(43, Some(42), &["zsh".to_owned()], None).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &["vim".to_owned()], None).is_pane_shell);
 
     // A shell started as a program, not to read commands, is that program.
-    assert!(pane_occupant(42, Some(42), &argv(&["zsh", "-l", "--login"])).is_pane_shell);
-    assert!(!pane_occupant(42, Some(42), &argv(&["/bin/sh", "/tmp/ask.sh"])).is_pane_shell);
-    assert!(!pane_occupant(42, Some(42), &argv(&["bash", "-lc", "read a"])).is_pane_shell);
-    assert!(!pane_occupant(42, Some(42), &argv(&["fish", "--command=read"])).is_pane_shell);
+    assert!(pane_occupant(42, Some(42), &argv(&["zsh", "-l", "--login"]), None).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &argv(&["/bin/sh", "/tmp/ask.sh"]), None).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &argv(&["bash", "-lc", "read a"]), None).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &argv(&["fish", "--command=read"]), None).is_pane_shell);
+}
+
+/// `phux launch claude` runs the agent under its `sh` wrapper, which leads
+/// the foreground group: the pane is the agent's, so lists name it
+/// `claude · repo`, not `sh · repo`. A program that names itself keeps
+/// its own name.
+#[test]
+fn a_wrapped_agent_is_the_foreground_not_its_wrapper() {
+    let foreground = |parts: &[&str]| {
+        pane_occupant(42, Some(42), &argv(parts), kind(parts).as_deref()).foreground
+    };
+    let launched = [
+        "sh",
+        "/plugins/agent-tools/scripts/phux-agent-wrap.sh",
+        "--name",
+        "claude",
+        "--kind",
+        "claude",
+        "--",
+        "claude",
+    ];
+    assert_eq!(foreground(&launched), "claude");
+    assert_eq!(foreground(&["node", "/opt/claude-code/cli.js"]), "claude");
+    assert_eq!(foreground(&["claude-code"]), "claude-code");
+    assert_eq!(foreground(&["node", "/opt/other/server.js"]), "node");
+    assert_eq!(foreground(&["-zsh"]), "zsh");
 }
 
 fn argv(parts: &[&str]) -> Vec<String> {
