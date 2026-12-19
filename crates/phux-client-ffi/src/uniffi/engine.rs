@@ -508,16 +508,16 @@ mod tests {
     #[test]
     fn predictive_echo_updates_the_pod_arena() {
         let engine = TerminalEngine::new(20, 4, 0).expect("engine");
+        let grid = || engine.render_grid().expect("grid");
         engine.write(b"$ ".to_vec());
-        let _ = engine.render_grid().expect("settle");
+        let _ = grid();
         // A guess draws only once the program has echoed one.
         engine.predict_text("l".to_owned());
-        let grid = engine.render_grid().expect("first key");
-        assert_eq!(text(&grid, 2), "");
+        assert_eq!(text(&grid(), 2), "");
         engine.write(b"l".to_vec());
-        let _ = engine.render_grid().expect("echoed");
+        let _ = grid();
         engine.predict_text("s".to_owned());
-        let grid = engine.render_grid().expect("predicted");
+        let grid = grid();
         assert_eq!(text(&grid, 2), "l");
         assert_eq!(text(&grid, 3), "s");
     }

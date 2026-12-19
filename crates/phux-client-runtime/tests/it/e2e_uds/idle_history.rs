@@ -148,6 +148,20 @@ fn a_guess_nobody_echoes_is_erased_by_an_idle_driver() {
             )
             .unwrap();
         let shown = |view| client.acquire_view(view).unwrap().text();
+        // Guesses draw only once the program has echoed one: type and echo
+        // an `x` on both first.
+        client.predict_text(&terminal, "x".to_owned()).unwrap();
+        client.with_control(|control| control.predict_view_text(view, "x").unwrap());
+        send_frame(&mut socket, &phux_wire_fixtures::output(&terminal, 1, b"x")).await;
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            wait_until("echo", || {
+                client.acquire(&terminal).unwrap().text().ends_with("fivex")
+                    && shown(view).ends_with("fivex")
+            }),
+        )
+        .await
+        .expect("the echo arrives");
         let before = (client.acquire(&terminal).unwrap().text(), shown(view));
 
         // A phone predicts on the terminal, the desktop on a view while it
