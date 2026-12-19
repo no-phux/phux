@@ -45,7 +45,6 @@ pub(super) fn close_views(
     if closed {
         ctx.workspace.prune_empty_groups();
         effects.set_focus = ctx.workspace.active_group().and_then(|ls| ls.focus.clone());
-        effects.clear_predict = true;
         effects.layout_mutated = true;
         effects.set_metadata = true;
     }

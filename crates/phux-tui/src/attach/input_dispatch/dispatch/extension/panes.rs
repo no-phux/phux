@@ -48,7 +48,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         self.ctx
             .focus_history
             .transition(self.focused_resource, Some(target.clone()));
-        crate::attach::pane_state::reanchor_predict_to_pane(self.predict, self.panes, target);
         success(EffectValue::Focused)
     }
 
@@ -328,7 +327,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         self.ctx
             .focus_history
             .transition(self.focused_resource, Some(id.clone()));
-        self.predict.clear();
         *self.ctx.arrangement_write_owed = true;
         Ok(())
     }
@@ -412,7 +410,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 .workspace
                 .active_group()
                 .and_then(|state| state.focus.clone());
-            self.predict.clear();
         }
     }
 }

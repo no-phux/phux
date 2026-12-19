@@ -12,7 +12,6 @@
 //!   sent upstream without a local echo.
 //! - [`reconcile_terminal_output_per_cell_at`] confirms, keeps, or drops the
 //!   queue (a contradiction drops the whole suffix).
-//! - [`render_overlay`] writes the displayable guesses as VT.
 //!
 //! On the alternate screen display is confirmation-gated:
 //! nothing shows until a non-blank insert is confirmed, so apps that never
@@ -22,11 +21,9 @@
 //! screen. The feature is off by default ([`PredictiveConfig`]).
 
 mod deadline;
-mod overlay;
 mod reconcile;
 mod state;
 
-pub use overlay::render_overlay;
 pub use reconcile::{ReconcileStats, reconcile_terminal_output_per_cell_at};
 pub use state::{Prediction, PredictionKind, PredictionOutcome, PredictionState, PredictiveConfig};
 

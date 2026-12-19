@@ -22,12 +22,8 @@ use crate::attach::input::make_named_key;
 use crate::attach::input_replay::{InputReplayJournal, mint_input_operation_id};
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::{SidebarReservation, content_rect};
-use crate::attach::pane_state::{
-    PaneSlot, clear_attention_on_input, published_replica, published_terminal,
-    reanchor_predict_to_pane,
-};
+use crate::attach::pane_state::{PaneSlot, clear_attention_on_input, published_terminal};
 use crate::layout::ArrangementDoc;
-use crate::predict::{PredictionState, render_overlay};
 use crate::render::chrome::sidebar::{SidebarHit, hit_test};
 use crate::render::overlay::{
     ContextMenu, CopySearchRequest, CopySearchResult, OverlayOutcome, OverlayState,
@@ -129,8 +125,6 @@ impl StageOutcome {
 struct EventChange {
     /// The event mutated state the caller must repaint.
     layout_changed: bool,
-    /// The event queued a prediction, so the overlay wants a paint.
-    predicted: bool,
 }
 
 /// The arguments of [`dispatch_input_events`], bundled once per batch so each
@@ -139,7 +133,6 @@ struct EventEnv<'a, 'c, W: crate::attach::RenderSink> {
     out: &'a mut W,
     conn: &'a mut Connection,
     focused_resource: &'a mut Option<ResourceId>,
-    predict: &'a mut PredictionState,
     panes: &'a mut HashMap<ResourceId, PaneSlot>,
     ctx: &'a mut DispatchCtx<'c>,
 }
@@ -151,7 +144,6 @@ pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSin
     conn: &mut Connection,
     events: &mut Vec<InputEvent>,
     focused_resource: &mut Option<ResourceId>,
-    predict: &mut PredictionState,
     panes: &mut HashMap<ResourceId, PaneSlot>,
     ctx: &mut DispatchCtx<'_>,
 ) -> Result<bool, AttachError> {
@@ -160,25 +152,16 @@ pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSin
             out,
             conn,
             focused_resource,
-            predict,
             panes,
             ctx,
         };
-        let mut predicted_any = false;
         let mut layout_changed = env.poll_extensions().await?;
         // Drained rather than consumed: the driver owns `events` for the life of
         // the attach and reuses its allocation for every batch.
         for ev in events.drain(..) {
             let change = env.dispatch_event(ev).await?;
             layout_changed |= change.layout_changed;
-            predicted_any |= change.predicted;
             layout_changed |= env.poll_extensions().await?;
-        }
-        // Paint the prediction overlay once per dispatch batch so a burst of
-        // keystrokes produces a single positioned write run, not one per
-        // event. The overlay is a no-op on an empty queue.
-        if predicted_any {
-            env.paint_predictions();
         }
         layout_changed
     };
@@ -195,7 +178,6 @@ pub(in crate::attach) async fn dispatch_resolved_actions<W: crate::attach::Rende
     conn: &mut Connection,
     actions: &[phux_config::keybind::ResolvedAction],
     focused_resource: &mut Option<ResourceId>,
-    predict: &mut PredictionState,
     panes: &mut HashMap<ResourceId, PaneSlot>,
     ctx: &mut DispatchCtx<'_>,
 ) -> Result<bool, AttachError> {
@@ -203,7 +185,6 @@ pub(in crate::attach) async fn dispatch_resolved_actions<W: crate::attach::Rende
         out,
         conn,
         focused_resource,
-        predict,
         panes,
         ctx,
     };
@@ -290,7 +271,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             change.layout_changed = true;
             return Ok(change);
         }
-        change.predicted = self.feed_predict(&ev);
         change.layout_changed |= self.forward_to_focused_pane(ev).await?;
         Ok(change)
     }
@@ -337,18 +317,7 @@ pub(super) fn terminal_wants_mouse_tracking(terminal: &libghostty_vt::Terminal<'
         .is_ok_and(|options| options.tracking_mode != libghostty_vt::mouse::TrackingMode::None)
 }
 
-/// Monotonic milliseconds for prediction stamps. Here, not in
-/// `phux-client-core`, because `Instant` is unavailable on wasm.
-pub(in crate::attach) fn predict_now_ms() -> u64 {
-    use std::sync::OnceLock;
-    use std::time::Instant;
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    let epoch = *EPOCH.get_or_init(Instant::now);
-    u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Whether the pane is on the alternate screen (`?1049h`, `?1047h`, `?47h`),
-/// the signal for predictive echo's confirmation-gated display.
+/// Whether the pane is on the alternate screen (`?1049h`, `?1047h`, `?47h`).
 pub(in crate::attach) fn terminal_in_alt_screen(
     terminal: &libghostty_vt::Terminal<'_, '_>,
 ) -> bool {

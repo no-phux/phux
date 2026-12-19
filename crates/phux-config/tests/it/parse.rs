@@ -90,8 +90,7 @@ fn empty_input_is_full_defaults() {
     assert_eq!(cfg.experimental.predictive_echo, None);
     assert!(!cfg.developer.mode);
     assert!(cfg.labs.flags.is_empty());
-    assert!(!cfg.labs.predictive_echo_for(&cfg.experimental, false));
-    assert!(cfg.labs.predictive_echo_for(&cfg.experimental, true));
+    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), None);
     assert!(cfg.sidebar.enabled);
     assert_eq!(cfg.sidebar.width, 20);
     assert_eq!(cfg.sidebar.position, SidebarPosition::Left);
@@ -219,21 +218,20 @@ fn spanless_schema_error_renders_no_fabricated_position() {
     );
 }
 
-/// Explicit predictive echo beats the per-transport default in both
-/// directions.
+/// Rune's predictive-echo choice round-trips in both directions; the legacy
+/// key is still read, and `[labs]` wins over it.
 #[test]
-fn explicit_predictive_echo_beats_the_transport_default() {
+fn explicit_predictive_echo_round_trips() {
     let cfg = parse_and_round_trip("[labs]\npredictive-echo = true\n");
-    assert!(cfg.labs.predictive_echo_for(&cfg.experimental, false));
+    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(true));
     let cfg = parse_and_round_trip("[labs]\npredictive-echo = false\n");
-    assert!(!cfg.labs.predictive_echo_for(&cfg.experimental, true));
-    // The legacy key is still read, and `[labs]` wins over it.
+    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(false));
     let cfg = parse_and_round_trip("[experimental]\npredictive-echo = true\n");
-    assert!(cfg.labs.predictive_echo_for(&cfg.experimental, false));
+    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(true));
     let cfg = parse_and_round_trip(
         "[experimental]\npredictive-echo = true\n[labs]\npredictive-echo = false\n",
     );
-    assert!(!cfg.labs.predictive_echo_for(&cfg.experimental, true));
+    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(false));
 }
 
 /// A lab no longer registered still loads (so an old file keeps working)

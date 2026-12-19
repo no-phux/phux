@@ -1,5 +1,5 @@
 //! Event-routing tests: overlay key interception, sidebar and bar
-//! clicks, mouse forwarding, set-pane, and predictive echo gating.
+//! clicks, mouse forwarding, set-pane, and alt-screen detection.
 
 use std::collections::HashSet;
 
@@ -15,7 +15,6 @@ use crate::attach::input_replay::{InputReplayJournal, ReplayDisposition};
 use crate::attach::paint::{SidebarEdge, SidebarReservation, content_rect};
 use crate::attach::render::ReplicaWalk;
 use crate::layout::Rect;
-use crate::predict::{PredictionState, PredictiveConfig};
 use crate::render::Theme;
 use crate::render::chrome::sidebar::SidebarTarget;
 use crate::render::chrome::status_bar::{BarInset, Position, StatusBarPainter, make_context};
@@ -33,7 +32,7 @@ include!("tests_events/sidebar.rs");
 include!("tests_events/status_bar.rs");
 include!("tests_events/pane_mouse.rs");
 include!("tests_events/held_typing.rs");
-include!("tests_events/input_delivery_prediction.rs");
+include!("tests_events/input_delivery.rs");
 include!("tests_events/floating.rs");
 include!("tests_events/layout_read.rs");
 include!("tests_events/key_modes.rs");

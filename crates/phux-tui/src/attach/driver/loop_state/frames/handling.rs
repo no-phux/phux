@@ -157,14 +157,6 @@ impl super::super::SessionLoop {
         if changed {
             self.focus_history
                 .transition(&mut self.mirror.focused_resource, next_focus);
-            self.mirror.predict.suspend();
-            if let Some(focused) = self.mirror.focused_resource.as_ref() {
-                super::super::reanchor_predict_to_pane(
-                    &mut self.mirror.predict,
-                    &self.mirror.panes,
-                    focused,
-                );
-            }
         }
         changed
     }

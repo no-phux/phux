@@ -492,7 +492,6 @@ pub(in crate::attach) fn last_pane(
     ctx.workspace.active = window;
     ctx.workspace.groups[window].state.focus = Some(target.clone());
     effects.layout_mutated = true;
-    effects.clear_predict = true;
     effects.set_focus = Some(target);
 }
 

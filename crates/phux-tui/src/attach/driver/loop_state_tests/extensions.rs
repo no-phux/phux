@@ -265,7 +265,6 @@ async fn open_target(socket: &std::path::Path, name: &str) -> (SessionLoop, Conn
     let mut state = SessionLoop::new(
         negotiated,
         crate::settings::TuiSettings::load_tolerant(),
-        PredictiveConfig::disabled(),
         None,
         EntryPick::default(),
         None,

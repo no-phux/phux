@@ -360,7 +360,6 @@ pub(in crate::attach::driver::loop_state) async fn run_ops<W: crate::attach::Ren
     out: &mut W,
     conn: &mut Connection,
     focused_resource: &mut Option<phux_protocol::ResourceId>,
-    predict: &mut crate::predict::PredictionState,
     panes: &mut std::collections::HashMap<
         phux_protocol::ResourceId,
         crate::attach::pane_state::PaneSlot,
@@ -416,16 +415,9 @@ pub(in crate::attach::driver::loop_state) async fn run_ops<W: crate::attach::Ren
                 continue;
             }
         };
-        let ran = super::dispatch_resolved_actions(
-            out,
-            conn,
-            &actions,
-            focused_resource,
-            predict,
-            panes,
-            ctx,
-        )
-        .await;
+        let ran =
+            super::dispatch_resolved_actions(out, conn, &actions, focused_resource, panes, ctx)
+                .await;
         placement::answer_actions(&ran, opening, op.reply, ctx, float);
         layout_changed |= ran?;
     }

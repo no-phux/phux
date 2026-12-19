@@ -341,13 +341,13 @@ fn window_navigation_switches_active_without_broadcasting() {
     workspace.select(0);
     let effects = run(&bare_action("next-tab"), &mut workspace);
     assert_eq!(workspace.active, 1);
-    assert!(effects.layout_mutated && effects.clear_predict);
+    assert!(effects.layout_mutated);
     assert!(!effects.set_metadata, "window switch is per-client");
     assert_eq!(effects.set_focus, Some(tid(2)));
 
     let mut single = ArrangementDoc::single(tid(1));
     let effects = run(&bare_action("next-tab"), &mut single);
-    assert!(!effects.layout_mutated && !effects.clear_predict);
+    assert!(!effects.layout_mutated);
 
     let mut workspace = three_windows();
     let effects = run(&act("select-tab", &[("index", 0.into())]), &mut workspace);
@@ -381,10 +381,7 @@ fn last_pane_jumps_across_windows_and_toggles() {
         f.workspace.active_group().and_then(|w| w.focus.clone()),
         Some(tid(2))
     );
-    assert!(
-        effects.clear_predict && !effects.set_metadata,
-        "focus MRU is client-local"
-    );
+    assert!(!effects.set_metadata, "focus MRU is client-local");
     let mut focused = Some(tid(1));
     let mut history = FocusHistory::with_previous(tid(2));
     history.transition(&mut focused, effects.set_focus);

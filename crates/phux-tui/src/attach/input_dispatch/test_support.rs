@@ -19,7 +19,6 @@ use crate::attach::paint::SidebarReservation;
 use crate::attach::pane_state::{AttachKernel, AttentionNavigation, PaneSlot, VcsIndex};
 use crate::attach::plugin_panes::PluginPaneEntry;
 use crate::layout::{ArrangementDoc, SplitDir};
-use crate::predict::{PredictionState, PredictiveConfig};
 use crate::render::chrome::sidebar::SidebarTargets;
 use crate::render::chrome::status_bar::{Position, StatusBarPainter};
 use crate::render::overlay::OverlayState;

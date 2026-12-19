@@ -25,7 +25,6 @@ use crate::attach::pane_state::{AttachKernel, PaneSlot};
 use crate::attach::render::ReplicaWalk;
 use crate::attach::session_mirror::SessionMirror;
 use crate::layout::{ArrangementDoc, Group, LayoutState};
-use crate::predict::{PredictionState, PredictiveConfig};
 use crate::render::chrome::status_bar::NoticeSeverity;
 
 mod closes;
@@ -203,10 +202,7 @@ impl H {
     /// An empty client: no panes, no workspace, a fresh kernel.
     fn new() -> Self {
         Self {
-            mirror: SessionMirror::new(
-                kernel(),
-                PredictionState::new(PredictiveConfig::disabled(), 80, 24),
-            ),
+            mirror: SessionMirror::new(kernel()),
             out: Vec::new(),
             viewport: (80, 24),
             defer_paint: false,
@@ -253,8 +249,6 @@ impl H {
 
     fn with_viewport(mut self, viewport: (u16, u16)) -> Self {
         self.viewport = viewport;
-        self.mirror.predict =
-            PredictionState::new(PredictiveConfig::disabled(), viewport.0, viewport.1);
         self
     }
 
@@ -1006,7 +1000,6 @@ fn a_settle_paints_every_withheld_pane_in_one_frame() {
             sidebar: None,
             viewport_dims: (80, 24),
             session_name: "",
-            predict: &mut h.mirror.predict,
         },
         &[left, right],
     );

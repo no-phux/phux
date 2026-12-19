@@ -305,7 +305,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             self.conn,
             self.ctx,
             self.focused_resource,
-            self.predict,
             self.panes,
         )
         .await

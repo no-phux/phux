@@ -34,8 +34,6 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) set_metadata: bool,
     /// `true` ⇒ emit a terminal bell (BEL `\x07`).
     pub(in crate::attach) bell: bool,
-    /// The active window changed: drop the prediction queue.
-    pub(in crate::attach) clear_predict: bool,
     /// `true` ⇒ emit `DETACH` and wait for `DETACHED`.
     pub(in crate::attach) detach: bool,
     /// A parked `split-pane` spawn: send, then park in `pending_splits`.

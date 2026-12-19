@@ -71,7 +71,7 @@ whose own re-read fails keeps its previous settings and shows a toast.
 | Key bindings, which-key, theme, status bar, `[chrome]`, `[notifications]`, clipboard policy, `[[sessions]]` colours, plugin actions, panes and sidebar sections | On `phux config reload` |
 | `[builtin-plugins]` | On `phux plugin enable` or `disable`; [reload after manual edits](./builtin-plugins.md) |
 | `[[hooks]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On `phux config reload`, by the server |
-| `[sidebar]`, `mouse`, `[labs] predictive-echo` | On the next attach |
+| `[sidebar]`, `mouse` | On the next attach |
 | The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
 
 `phux upgrade` restarts the server in place without closing panes, which is
@@ -338,13 +338,13 @@ start. A lab that is removed from phux still loads from an old file;
 
 ## Predictive echo
 
-`[labs] predictive-echo` draws your typing before the server echoes
-it, in `phux attach` and in Rune. It replaces `[experimental]
+`[labs] predictive-echo` draws your typing in Rune before the server echoes
+it; the terminal UI (`phux attach`) ignores it. It replaces `[experimental]
 predictive-echo`, which is still read when `[labs]` leaves it unset. Unset, it is on for another machine's
 terminals and off for this computer's; Rune on the phone leaves it off. It cannot see when a program turns
 echo off, so a typed password can flash on your screen for up to about five
 seconds; nothing extra is sent. Set it to `false` before typing secrets on a
-shared screen, then reattach or reopen Rune.
+shared screen, then reopen Rune.
 
 ## Tailnet owner devices
 

@@ -1,6 +1,6 @@
 //! The client-side mirror of the attached session that server frames fold
 //! into: [`SessionMirror`] owns the kernel, pane slots, layout, focus, zoom,
-//! predictor, and request-correlated bookkeeping. The live loop, the
+//! and request-correlated bookkeeping. The live loop, the
 //! headless composite, and the dispatcher's test rigs each own one.
 
 use std::collections::{HashMap, HashSet};
@@ -15,7 +15,6 @@ use super::pane_state::{AttachKernel, PaneSlot};
 use super::server_frame::{AgentMetaIndex, FrameOutcome, adopt_layout};
 use super::surface_leaf::{LeafBook, SurfaceLeaves};
 use crate::layout::ArrangementDoc;
-use crate::predict::PredictionState;
 
 /// The attached session as this client mirrors it.
 pub(in crate::attach) struct SessionMirror {
@@ -44,8 +43,6 @@ pub(in crate::attach) struct SessionMirror {
     pub(in crate::attach) session_key: Option<SessionKey>,
     /// Terminal-kind members of the attached session, arranged or not.
     pub(in crate::attach) members: HashSet<ResourceId>,
-    /// Local-echo predictions for the focused pane.
-    pub(in crate::attach) predict: PredictionState,
     /// Parked split actions awaiting their `RESOURCE_SPAWNED` reply.
     pub(in crate::attach) pending_splits: HashMap<u32, PendingSplit>,
     /// Parked `new-tab` actions awaiting their `RESOURCE_SPAWNED` reply.
@@ -128,7 +125,7 @@ impl SessionMirror {
 
     /// An empty mirror around `engine_kernel`: no panes, an empty layout,
     /// nothing focused or in flight.
-    pub(in crate::attach) fn new(engine_kernel: AttachKernel, predict: PredictionState) -> Self {
+    pub(in crate::attach) fn new(engine_kernel: AttachKernel) -> Self {
         Self {
             engine_kernel,
             kernel_effects: KernelEffectBuffer::new(),
@@ -141,7 +138,6 @@ impl SessionMirror {
             lifetime: SessionLifetime::Ephemeral,
             session_key: None,
             members: HashSet::new(),
-            predict,
             pending_splits: HashMap::new(),
             pending_windows: HashMap::new(),
             pending_floating: HashMap::new(),

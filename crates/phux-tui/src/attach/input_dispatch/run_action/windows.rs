@@ -69,7 +69,6 @@ pub(in crate::attach) fn close_view(
         *ctx.zoomed = None;
     }
     effects.set_focus = ctx.workspace.active_group().and_then(|ls| ls.focus.clone());
-    effects.clear_predict = true;
     effects.layout_mutated = true;
     effects.set_metadata = true;
 }
@@ -100,7 +99,6 @@ pub(in crate::attach) fn reopen_views(
     }
     let _ = ctx.workspace.select(first);
     effects.set_focus = ctx.workspace.active_group().and_then(|ls| ls.focus.clone());
-    effects.clear_predict = true;
     effects.layout_mutated = true;
     effects.set_metadata = true;
 }

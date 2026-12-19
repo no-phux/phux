@@ -10,7 +10,7 @@ use phux_protocol::wire::frame::AttachTarget;
 use super::home::LocalTarget;
 use super::{
     attach_with_reconnect, finalize_recording, interactive_tty_preflight, nested_attach_guard,
-    prediction, report_attach_end,
+    report_attach_end,
 };
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote as host_registry;
@@ -74,7 +74,6 @@ fn attach_local(
     config: super::AttachConfig,
 ) -> ExitCode {
     let dial = Dial::uds(socket_path);
-    let predict_cfg = prediction(&dial, &config);
     let intent = LocalTarget::resolve(session, config.ok().map(|cfg| cfg.defaults));
     let started = if let LocalTarget::Last { name, command, .. } = &intent {
         ensure_server(socket_path, name, command.as_deref(), false)
@@ -108,14 +107,7 @@ fn attach_local(
             }
         },
     };
-    let result = rt.block_on(attach_with_reconnect(
-        &dial,
-        first,
-        target,
-        predict_cfg,
-        default,
-        rec,
-    ));
+    let result = rt.block_on(attach_with_reconnect(&dial, first, target, default, rec));
     finalize_recording(rec);
     let exit = report_local_result(result, &rt, socket_path, &session_name, explicit);
     // An idle blocking stdin read cannot be cancelled after transport loss.

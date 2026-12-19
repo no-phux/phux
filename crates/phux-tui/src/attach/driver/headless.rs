@@ -18,7 +18,6 @@ use crate::attach::paint::{SidebarReservation, sidebar_reservation};
 use crate::attach::pane_state::VcsIndex;
 use crate::attach::server_frame::{FrameEnv, FrameOutcome, handle_server_frame};
 use crate::attach::session_mirror::SessionMirror;
-use crate::predict::{PredictionState, PredictiveConfig};
 use crate::render::chrome::sidebar::SidebarPainter;
 use crate::render::chrome::status_bar::StatusBarPainter;
 use phux_client::agent_meta::RESOURCE_AGENT_KEY;
@@ -85,8 +84,8 @@ fn headless_chrome(viewport_dims: (u16, u16)) -> HeadlessChrome {
 /// The session-scoped state the headless composite ingests frames into (the
 /// live loop keeps the same [`SessionMirror`] on `SessionLoop`).
 struct HeadlessSession {
-    /// The mirror the frames fold into. Prediction is disabled and no kill
-    /// is ever dispatched, so its predictor and close set stay empty.
+    /// The mirror the frames fold into. No kill is ever dispatched, so its
+    /// close set stays empty.
     mirror: SessionMirror,
     /// Throwaway sink: `defer_paint = true` emits no VT, but
     /// `handle_server_frame` still needs a `Write`.
@@ -115,13 +114,8 @@ impl HeadlessSession {
         chrome: HeadlessChrome,
         viewport_dims: (u16, u16),
     ) -> Self {
-        let predict = PredictionState::new(
-            PredictiveConfig::disabled(),
-            viewport_dims.0,
-            viewport_dims.1,
-        );
         Self {
-            mirror: SessionMirror::new(engine_kernel, predict),
+            mirror: SessionMirror::new(engine_kernel),
             sink: Vec::new(),
             status_bar: chrome.status_bar,
             sidebar: chrome.sidebar,

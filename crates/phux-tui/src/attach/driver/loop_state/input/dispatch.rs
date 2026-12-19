@@ -103,7 +103,6 @@ impl super::super::SessionLoop {
                 conn,
                 events,
                 &mut self.mirror.focused_resource,
-                &mut self.mirror.predict,
                 &mut self.mirror.panes,
                 &mut ctx,
             )
@@ -114,7 +113,6 @@ impl super::super::SessionLoop {
             out,
             conn,
             &mut self.mirror.focused_resource,
-            &mut self.mirror.predict,
             &mut self.mirror.panes,
             &mut ctx,
             &mut self.lua.float,

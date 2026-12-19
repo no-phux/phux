@@ -59,7 +59,7 @@ pub struct Lab {
     pub default: Option<bool>,
 }
 
-/// `[labs] predictive-echo`: Mosh-class predictive local echo.
+/// `[labs] predictive-echo`: Rune's predictive local echo.
 pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 
 /// `[labs] opencode-timeline`: Rune draws an `OpenCode` session's own timeline.
@@ -80,7 +80,8 @@ pub const LABS: &[Lab] = &[
         id: PREDICTIVE_ECHO,
         title: "Predictive echo",
         detail: "Shows your typing before the computer confirms it, so a slow \
-                 connection feels quick. On by default for remote computers.",
+                 connection feels quick. On by default for remote computers. The \
+                 terminal UI ignores it.",
         scope: LabScope::Client,
         default: None,
     },
@@ -172,15 +173,6 @@ impl LabsCfg {
     pub fn predictive_echo(&self, legacy: &ExperimentalCfg) -> Option<bool> {
         self.get(PREDICTIVE_ECHO).or(legacy.predictive_echo)
     }
-
-    /// Resolve predictive echo for one attach: an explicit choice wins, else
-    /// on only when the dial crosses a network. Local echo is fast enough that
-    /// prediction could only cost its two undetectable flicker cases (vi mode
-    /// at a readline prompt, no-echo password prompts).
-    #[must_use]
-    pub fn predictive_echo_for(&self, legacy: &ExperimentalCfg, remote_dial: bool) -> bool {
-        self.predictive_echo(legacy).unwrap_or(remote_dial)
-    }
 }
 
 #[cfg(test)]
@@ -204,16 +196,15 @@ mod tests {
     }
 
     #[test]
-    fn labs_wins_over_the_legacy_key_and_the_dial_decides_unset() {
+    fn labs_wins_over_the_legacy_key() {
         let legacy = ExperimentalCfg {
             predictive_echo: Some(true),
         };
         let mut labs = LabsCfg::default();
-        assert!(labs.predictive_echo_for(&legacy, false));
-        assert!(!labs.predictive_echo_for(&ExperimentalCfg::default(), false));
-        assert!(labs.predictive_echo_for(&ExperimentalCfg::default(), true));
+        assert_eq!(labs.predictive_echo(&legacy), Some(true));
+        assert_eq!(labs.predictive_echo(&ExperimentalCfg::default()), None);
         labs.flags.insert(PREDICTIVE_ECHO.to_owned(), false);
-        assert!(!labs.predictive_echo_for(&legacy, true));
+        assert_eq!(labs.predictive_echo(&legacy), Some(false));
     }
 
     #[test]

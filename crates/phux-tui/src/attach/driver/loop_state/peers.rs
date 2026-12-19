@@ -2,7 +2,7 @@
 
 use super::{
     AttachError, Connection, FrameOutcome, HashMap, RepaintAccumulator, ResourceId,
-    SidebarReservation, emit_view_reflow, reanchor_predict_to_pane, session_terminals,
+    SidebarReservation, emit_view_reflow, session_terminals,
 };
 
 impl super::SessionLoop {
@@ -209,9 +209,6 @@ impl super::SessionLoop {
         if let Some(ord) = self.pick.pane.take() {
             self.focus_picked_leaf(idx, ord);
         }
-        if let Some(fid) = self.mirror.focused_resource.as_ref() {
-            reanchor_predict_to_pane(&mut self.mirror.predict, &self.mirror.panes, fid);
-        }
     }
 
     /// Focus `id` in the current workspace, adopting a server-graph window
@@ -251,7 +248,6 @@ impl super::SessionLoop {
         }
         self.focus_history
             .transition(&mut self.mirror.focused_resource, Some(id.clone()));
-        reanchor_predict_to_pane(&mut self.mirror.predict, &self.mirror.panes, id);
         true
     }
 

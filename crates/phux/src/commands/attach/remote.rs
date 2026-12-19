@@ -8,13 +8,11 @@ use super::home::remote_target;
 use super::native::{
     DialPlan, RelayHop, RemoteCredentials, plan_quic_dial, plan_ws_dial, reachability_hint,
 };
-use super::{
-    AttachConfig, attach_with_reconnect, finalize_recording, prediction, report_attach_end,
-};
+use super::{AttachConfig, attach_with_reconnect, finalize_recording, report_attach_end};
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote::{self as host_registry, Endpoint, RemoteEntry};
 
-/// Resolve prediction and the lookup-only fallback from one snapshot per attach.
+/// Resolve the target and the lookup-only fallback from one snapshot per attach.
 pub(super) fn attach_remote(
     rt: &tokio::runtime::Runtime,
     dial: &Dial,
@@ -24,12 +22,9 @@ pub(super) fn attach_remote(
     config: Option<AttachConfig>,
 ) -> Result<AttachEnd, AttachError> {
     let config = config.unwrap_or_else(phux_config::loader::load);
-    let predict = prediction(dial, &config);
     let (target, default) = remote_target(session, config);
     let fallback = default.as_deref();
-    let result = rt.block_on(attach_with_reconnect(
-        dial, first, target, predict, fallback, rec,
-    ));
+    let result = rt.block_on(attach_with_reconnect(dial, first, target, fallback, rec));
     finalize_recording(rec);
     result
 }

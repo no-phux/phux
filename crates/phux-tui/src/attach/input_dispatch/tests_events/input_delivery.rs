@@ -311,10 +311,10 @@ fn set_pane_mouse_updates_the_opt_out() {
     assert!(f.mouse_optout.is_empty());
 }
 
-// ---- predictive echo alt-screen gate --------------------------------------------------
+// ---- alt-screen detection ----------------------------------------------------------
 
-/// The gate reads DEC private modes: main screen predicts; `?1049h` and the
-/// legacy `?1047h` are app mode; `?1049l` returns to the main screen.
+/// Alt-screen detection reads DEC private modes: `?1049h` and the legacy
+/// `?1047h` are app mode; `?1049l` returns to the main screen.
 #[test]
 fn alt_screen_gate_tracks_dec_private_modes() {
     let terminal = |vt: &[u8]| {
@@ -332,23 +332,5 @@ fn alt_screen_gate_tracks_dec_private_modes() {
         (b"\x1b[?1047h", true),
     ] {
         assert_eq!(terminal_in_alt_screen(&terminal(vt)), alt, "{vt:?}");
-    }
-}
-
-/// Through the real dispatch path a printable key queues one prediction in
-/// both screens; on the primary screen it displays at once, in an alt-screen
-/// app it stays hidden until an echo confirms.
-#[tokio::test]
-async fn dispatch_predicts_but_gates_display_in_alt_screen_apps() {
-    for alt_screen in [false, true] {
-        let vt: &[u8] = if alt_screen { b"\x1b[?1049h" } else { b"" };
-        let mut env = Env::new(CtxFixture::default()).published(&[(&tid(1), 80, 24, vt)]);
-        env.predict = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
-        env.dispatch(vec![press(PhysicalKey::A, Some("a"))]).await;
-        assert_eq!(env.predict.pending_len(), 1);
-        assert_eq!(env.predict.should_display(predict_now_ms()), !alt_screen);
-        if alt_screen {
-            assert!(!env.predict.echo_confirmed());
-        }
     }
 }

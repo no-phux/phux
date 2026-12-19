@@ -59,7 +59,6 @@ async fn try_default(dial: &Dial) {
     let attempt = AttachAttempt {
         dial,
         target: &target,
-        predict_cfg: PredictiveConfig::disabled(),
         default_name: fallback.as_deref(),
         recorder: None,
         input_replay: None,

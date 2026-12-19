@@ -117,7 +117,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             self.conn,
             self.ctx,
             self.focused_resource,
-            self.predict,
             self.panes,
         )
         .await?;
@@ -186,9 +185,8 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         }
         false
     }
-    /// Resolver intercept. Runs BEFORE the predict layer
-    /// so a chord that resolves to e.g. `focus-direction` doesn't
-    /// leave a stale ghost overlay on the previous focused pane.
+    /// Resolver intercept: a chord that resolves runs its action and is
+    /// not forwarded to the pane.
     pub(super) async fn intercept_chord(
         &mut self,
         ev: &InputEvent,

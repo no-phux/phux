@@ -12,7 +12,7 @@ use crate::attach::actions::{
 };
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::content_rect;
-use crate::attach::pane_state::{PaneSlot, reanchor_predict_to_pane};
+use crate::attach::pane_state::PaneSlot;
 use crate::layout;
 use crate::layout::ArrangementDoc;
 use crate::render::chrome::status_bar::Notice;
@@ -309,10 +309,6 @@ fn focus_landed_split<W: crate::attach::RenderSink>(
     // (apply_split already sets focus inside the returned state).
     ctx.focused_resource
         .clone_from(&ctx.workspace.active_group().and_then(|ls| ls.focus.clone()));
-    // Re-anchor predictive echo to the new pane.
-    if let Some(fid) = ctx.focused_resource.as_ref() {
-        reanchor_predict_to_pane(ctx.predict, ctx.panes, fid);
-    }
 }
 
 /// A split that cannot land. A pane this client spawned is killed; an

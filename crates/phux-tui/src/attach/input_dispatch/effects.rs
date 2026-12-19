@@ -10,9 +10,8 @@ use crate::attach::actions;
 use crate::attach::connection::Connection;
 use crate::attach::focus::FocusHistory;
 use crate::attach::outcome::AttachError;
-use crate::attach::pane_state::{PaneSlot, reanchor_predict_to_pane};
+use crate::attach::pane_state::PaneSlot;
 use crate::layout::ArrangementDoc;
-use crate::predict::PredictionState;
 
 use super::ctx::DispatchCtx;
 
@@ -83,7 +82,6 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
     conn: &mut Connection,
     ctx: &mut DispatchCtx<'_>,
     focused_resource: &mut Option<ResourceId>,
-    predict: &mut PredictionState,
     panes: &HashMap<ResourceId, PaneSlot>,
 ) -> Result<bool, AttachError> {
     let mut layout_changed = effects.layout_mutated;
@@ -92,14 +90,7 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
     }
     apply_zoom_toggle(effects.toggle_zoom, ctx.zoomed, focused_resource.as_ref());
     apply_sidebar_toggle(effects.toggle_sidebar, ctx.sidebar_enabled);
-    apply_focus_effect(
-        effects.set_focus,
-        effects.clear_predict,
-        &mut ctx.focus_history,
-        focused_resource,
-        predict,
-        panes,
-    );
+    apply_focus_effect(effects.set_focus, &mut ctx.focus_history, focused_resource);
     if effects.set_metadata {
         broadcast_layout(ctx);
     }
@@ -137,7 +128,6 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
         effects.move_pane,
         ctx,
         focused_resource,
-        predict,
         panes,
     ))
     .await;
@@ -271,7 +261,6 @@ async fn apply_pane_move(
     intent: Option<PaneMoveIntent>,
     ctx: &mut DispatchCtx<'_>,
     focused_resource: &mut Option<ResourceId>,
-    predict: &mut PredictionState,
     panes: &HashMap<ResourceId, PaneSlot>,
 ) -> bool {
     let Some(intent) = intent else {
@@ -323,11 +312,8 @@ async fn apply_pane_move(
             *ctx.zoomed = None;
             apply_focus_effect(
                 Some(intent.source),
-                true,
                 &mut ctx.focus_history,
                 focused_resource,
-                predict,
-                panes,
             );
             true
         }
@@ -388,25 +374,14 @@ const fn apply_sidebar_toggle(toggle: bool, sidebar_enabled: &mut bool) {
     }
 }
 
-/// Move the driver's focus (re-anchoring predict to the new pane), or just
-/// drop the prediction queue when only that was asked.
+/// Move the driver's focus when the action asked for it.
 fn apply_focus_effect(
     set_focus: Option<ResourceId>,
-    clear_predict: bool,
     focus_history: &mut FocusHistory,
     focused_resource: &mut Option<ResourceId>,
-    predict: &mut PredictionState,
-    panes: &HashMap<ResourceId, PaneSlot>,
 ) {
-    let Some(target) = set_focus else {
-        if clear_predict {
-            predict.clear();
-        }
-        return;
-    };
-    focus_history.transition(focused_resource, Some(target));
-    if let Some(fid) = focused_resource.as_ref() {
-        reanchor_predict_to_pane(predict, panes, fid);
+    if let Some(target) = set_focus {
+        focus_history.transition(focused_resource, Some(target));
     }
 }
 

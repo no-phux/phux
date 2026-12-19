@@ -91,7 +91,6 @@ async fn open_loop(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8
     let mut state = SessionLoop::new(
         negotiated,
         crate::settings::TuiSettings::load_tolerant(),
-        PredictiveConfig::disabled(),
         None,
         EntryPick::default(),
         None,

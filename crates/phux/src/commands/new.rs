@@ -188,12 +188,8 @@ fn run_new_attached(
         Err(code) => return code,
     };
 
-    // The shared resolver picks the per-dial default: prediction off over
-    // the local socket unless the config asks for it, on for a remote dial
-    // that crosses a network.
     let dial = target.dial();
-    let predict_cfg = super::attach::predictive_config_for(&dial);
-    match rt.block_on(run_attach_once(&dial, session_target, predict_cfg)) {
+    match rt.block_on(run_attach_once(&dial, session_target)) {
         Ok(attach_end) => {
             // phux-i0e8.2.2: same one-line ending explanation as `phux
             // attach` — a last-pane death is named, a detach stays quiet.

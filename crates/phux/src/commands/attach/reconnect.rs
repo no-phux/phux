@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachEnd, AttachError, Dial, InputReplayJournal};
-use phux_client::predict::PredictiveConfig;
 use phux_client_runtime::reconnect::Ladder;
 use phux_protocol::wire::frame::AttachTarget;
 use phux_record::cast::CastVersion;
@@ -238,7 +237,6 @@ pub(crate) async fn attach_with_reconnect(
     dial: &Dial,
     first: Option<Box<Connection>>,
     target: AttachTarget,
-    predict_cfg: PredictiveConfig,
     default_name: Option<&str>,
     rec: Option<&RecordSpec>,
 ) -> Result<AttachEnd, AttachError> {
@@ -278,7 +276,6 @@ pub(crate) async fn attach_with_reconnect(
     let attempt = AttachAttempt {
         dial,
         target: &target,
-        predict_cfg,
         default_name,
         recorder: recorder.as_ref(),
         input_replay: input_replay.as_ref(),
