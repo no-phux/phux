@@ -82,10 +82,9 @@ each setting's timing.
 
 ## Checking a file
 
-`phux config check [PATH]` reports every problem in one pass with its key
-path, and names the layer file when the problem comes from one. It exits 0
-clean, 1 with findings, 2 when it cannot run; `--json` makes it a CI gate for
-dotfiles. A missing default file is clean.
+`phux config check [PATH]` reports the key path and source layer for each
+finding. A missing default file is clean. An explicit path must exist.
+For CI, see the [JSON report, exit codes and integer limits](./scripting.md#configuration-inputs-and-provenance).
 
 ```text
 $ phux config check
