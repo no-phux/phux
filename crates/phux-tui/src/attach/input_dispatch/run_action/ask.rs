@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use phux_client_core::ask::AskMarker;
 
-use super::ActionCall;
+use super::{ActionCall, DispatchCtx, ResourceId};
 use crate::attach::input_dispatch::args::str_arg;
 use crate::attach::input_dispatch::effects::AskReply;
 use crate::render::Theme;
@@ -62,9 +62,9 @@ pub(in crate::attach) fn answer_ask(
             Some("The program that asked has finished, so your answer was not typed".to_owned());
         text = None;
     }
-    if let Some(reason) = text
-        .as_deref()
-        .and_then(phux_client_core::ask::answer_text_refusal)
+    if let Some(text) = text.as_deref()
+        && let Some(reason) =
+            phux_client_core::ask::answer_text_refusal(text).or_else(|| pending_input(ctx, pane))
     {
         *ctx.rename_notice = Some(format!("Answer not typed: {reason}"));
         return;
@@ -74,4 +74,16 @@ pub(in crate::attach) fn answer_ask(
         id,
         text,
     });
+}
+
+// Replies use raw input. They cannot overtake a paste or wait behind it:
+// the prompt can change before the paste settles.
+fn pending_input(ctx: &DispatchCtx<'_>, pane: &ResourceId) -> Option<String> {
+    let journal = ctx.input_replay?.borrow();
+    if journal.delivery_fenced(pane) {
+        return Some("check the pane before answering".into());
+    }
+    journal
+        .must_order_after(pane)
+        .then(|| "wait for earlier pane input before answering".into())
 }
