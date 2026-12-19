@@ -10,7 +10,7 @@ use phux_client_runtime::Client;
 
 /// Retire the shown terminal's generation as a resize does; returns its
 /// stream, next bootstrap and size, for the replacement.
-fn resize(client: &Client, terminal: &ResourceId) -> ([u64; 2], [u16; 2]) {
+pub(in crate::desk) fn resize(client: &Client, terminal: &ResourceId) -> ([u64; 2], [u16; 2]) {
     let published = client.acquire(terminal).expect("a published frame");
     client
         .feed(FrameKind::BootstrapTombstone {
@@ -27,7 +27,12 @@ fn resize(client: &Client, terminal: &ResourceId) -> ([u64; 2], [u16; 2]) {
     )
 }
 
-fn replace(client: &Client, terminal: &ResourceId, ids: [u64; 2], size: [u16; 2]) {
+pub(in crate::desk) fn replace(
+    client: &Client,
+    terminal: &ResourceId,
+    ids: [u64; 2],
+    size: [u16; 2],
+) {
     let frames = crate::wire_fixture::bootstrap_frames(
         terminal,
         ids,
@@ -93,6 +98,80 @@ fn keys_typed_while_a_resize_swaps_the_terminal_wait_and_go_in_order() {
     assert!(!paused(&rt.state));
 }
 
+fn focus_round_trip(key: Option<&str>) {
+    let replica = crate::test_support::terminal::Replica::new(120, 40, 2);
+    let client = &replica.client;
+    let mut desk = replica.window();
+    replica.show(&mut desk);
+    let a = &replica.terminal;
+    let b = ResourceId::local(2);
+    desk.connection
+        .others
+        .insert(b.clone(), Some(replica.views[1]));
+    let _ = client.take_outbound();
+    let (ids, size) = resize(client, a);
+    type_text(&mut desk, "a");
+    assert!(desk.connection.opening.waiting.is_some());
+    desk.focus_pane(&b);
+    assert_eq!(desk.shown_resource(), Some(&b));
+    if let Some(key) = key {
+        type_text(&mut desk, key);
+    }
+    desk.focus_pane(a);
+    assert_eq!(desk.shown_resource(), Some(a));
+    replace(client, a, ids, size);
+    let mut rt = crate::test_support::app(desk, crate::test_support::SIZE, 1.0);
+    poll(&mut rt, 0.5);
+    poll(&mut rt, 0.6);
+    assert!(rt.state.connection.opening.waiting.is_none());
+    let keys: Vec<_> = sent(client)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::InputKey { terminal_id, event } => Some((terminal_id, event.text)),
+            _ => None,
+        })
+        .collect();
+    let expected = key.map(|text| (b, Some(text.to_owned())));
+    assert_eq!(keys.as_slice(), expected.as_slice());
+    assert_eq!(rt.state.input_refusals, 1);
+}
+
+#[test]
+fn a_new_servers_first_key_does_not_join_the_old_servers_queue() {
+    let replica = crate::test_support::terminal::Replica::durable(80, 24, 1);
+    let client = &replica.client;
+    let mut desk = replica.window();
+    replica.show(&mut desk);
+    let _ = resize(client, &replica.terminal);
+    type_text(&mut desk, "a");
+    assert!(desk.connection.opening.waiting.is_some());
+
+    replica.replace_server(2);
+    let mut rt = crate::test_support::app(desk, crate::test_support::SIZE, 1.0);
+    rt.update(|desk, tx| {
+        desk.observe(client, client.take_activity(), tx);
+        desk.show(&replica.terminal, "budget");
+        assert!(client.input_ready(&replica.terminal));
+        assert!(desk.connection.opening.waiting.is_some());
+        type_text(desk, "b");
+    });
+    assert_eq!(typed(client), "b");
+    poll(&mut rt, 0.5);
+    assert!(typed(client).is_empty());
+    assert_eq!(rt.state.input_refusals, 1);
+    assert!(rt.state.connection.opening.waiting.is_none());
+}
+
+#[test]
+fn same_frame_departure_retires_the_old_key_even_without_new_typing() {
+    focus_round_trip(None);
+}
+
+#[test]
+fn same_frame_departure_keeps_the_second_panes_key_on_that_pane() {
+    focus_round_trip(Some("b"));
+}
+
 #[test]
 fn a_replacement_that_never_comes_refuses_the_waiting_keys_out_loud() {
     let (client, mut rt) = input_fixture();
@@ -123,4 +202,78 @@ fn a_paste_during_a_resize_replacement_is_taken_not_called_offline() {
     let mut pasted = Err("not run");
     rt.update(|desk, _| pasted = desk.deliver_paste(&terminal, "pasted"));
     assert_eq!(pasted, Ok(()));
+}
+
+#[test]
+fn an_empty_commit_clears_preedit_without_starting_a_wait() {
+    let (client, mut rt) = input_fixture();
+    rt.frame(0.0);
+    let terminal = rt.state.shown_resource().cloned().unwrap();
+    let _ = resize(&client, &terminal);
+    rt.update(|desk, _| {
+        desk.connection.preedit = Some("a".into());
+        assert!(desk.ime(&rune::Ime::Commit(String::new())));
+        assert!(desk.connection.preedit.is_none());
+        assert!(desk.connection.opening.waiting.is_none());
+        type_text(desk, "");
+        assert!(desk.connection.opening.waiting.is_none());
+        assert_eq!(desk.input_refusals, 0);
+    });
+}
+
+fn check_buffered_commit(first: String, extra: &str, accepted: bool) {
+    let (client, mut rt) = input_fixture();
+    rt.frame(0.0);
+    let terminal = rt.state.shown_resource().cloned().unwrap();
+    let _ = client.take_outbound();
+    let (ids, size) = resize(&client, &terminal);
+    assert!(client.input_waits(&terminal));
+    rt.update(|desk, _| {
+        assert!(desk.ime(&rune::Ime::Commit(first.clone())));
+        if !extra.is_empty() {
+            assert!(desk.connection.opening.waiting.is_some());
+            assert!(desk.ime(&rune::Ime::Commit(extra.to_owned())));
+        }
+    });
+    assert!(typed(&client).is_empty());
+    assert_eq!(rt.state.connection.opening.waiting.is_some(), accepted);
+    assert_eq!(rt.state.input_refusals, u64::from(!accepted));
+    assert_eq!(paused(&rt.state), !accepted);
+    replace(&client, &terminal, ids, size);
+    poll(&mut rt, 0.5);
+    let expected = if accepted {
+        first + extra
+    } else {
+        String::new()
+    };
+    assert_eq!(typed(&client), expected);
+    poll(&mut rt, 0.6);
+    assert!(typed(&client).is_empty(), "duplicate delivery");
+    assert!(rt.state.connection.opening.waiting.is_none());
+    assert_eq!(rt.state.input_refusals, u64::from(!accepted));
+}
+
+#[test]
+fn buffered_first_ime_4095_bytes() {
+    check_buffered_commit("é".repeat(2047) + "a", "", true);
+}
+
+#[test]
+fn buffered_first_ime_4096_bytes() {
+    check_buffered_commit("é".repeat(2048), "", true);
+}
+
+#[test]
+fn buffered_first_ime_4097_bytes() {
+    check_buffered_commit("é".repeat(2048) + "a", "", false);
+}
+
+#[test]
+fn buffered_split_ime_4096_bytes() {
+    check_buffered_commit("é".repeat(2047), "é", true);
+}
+
+#[test]
+fn buffered_split_ime_4097_bytes() {
+    check_buffered_commit("é".repeat(2048), "a", false);
 }

@@ -22,7 +22,7 @@ fn type_text(rt: &mut rune::Runtime<Desk>, text: &str) {
 /// A phone showing the pane, whose link drops, takes "e" while it dials
 /// back to server incarnation `server`, then "cho" once the pane streams
 /// again. What the server got, and how often input was refused.
-fn echo_across_a_redial(server: u8) -> (String, u64) {
+fn echo_across_a_redial(server: u8, poll_during_dial: bool) -> (String, u64) {
     let client = Arc::new(Runtime::embedded(ControlOptions {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
@@ -41,7 +41,9 @@ fn echo_across_a_redial(server: u8) -> (String, u64) {
     client.with_control(|control| control.connection_lost(None));
     poll_at(&mut rt, 2.0);
     type_text(&mut rt, "e");
-    poll_at(&mut rt, 2.1);
+    if poll_during_dial {
+        poll_at(&mut rt, 2.1);
+    }
     client.with_control(ControlPlane::connection_opened);
     // Nothing went on the dead link, or before the server said hello.
     greet_as(&client, server);
@@ -55,8 +57,8 @@ fn echo_across_a_redial(server: u8) -> (String, u64) {
     (got, rt.state.input_refusals)
 }
 
-fn expect(server: u8, want: (&str, u64)) -> Result<(), String> {
-    let (got, refused) = echo_across_a_redial(server);
+fn expect(server: u8, poll_during_dial: bool, want: (&str, u64)) -> Result<(), String> {
+    let (got, refused) = echo_across_a_redial(server, poll_during_dial);
     if (got.as_str(), refused) == want {
         return Ok(());
     }
@@ -67,10 +69,20 @@ fn expect(server: u8, want: (&str, u64)) -> Result<(), String> {
 
 #[test]
 fn the_first_key_typed_while_the_link_dials_back_is_not_lost() -> Result<(), String> {
-    expect(1, ("echo", 0))
+    expect(1, true, ("echo", 0))
 }
 
 #[test]
 fn a_key_held_for_a_server_that_restarted_is_refused_not_sent() -> Result<(), String> {
-    expect(2, ("cho", 1))
+    expect(2, true, ("cho", 1))
+}
+
+#[test]
+fn a_redial_between_frames_keeps_the_first_key() -> Result<(), String> {
+    expect(1, false, ("echo", 0))
+}
+
+#[test]
+fn a_restart_between_frames_refuses_the_first_key() -> Result<(), String> {
+    expect(2, false, ("cho", 1))
 }

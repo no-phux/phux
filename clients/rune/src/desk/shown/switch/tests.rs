@@ -395,3 +395,69 @@ fn a_new_title_in_the_same_session_is_new_text_in_place() {
         assert_eq!(caption(&world), ["budget", title]);
     }
 }
+
+mod buffered_probe {
+    use super::{LATE, Typed, World, id};
+    use crate::desk::input::{replace, resize};
+
+    fn waiting_a() -> (World, [u64; 2], [u16; 2]) {
+        let mut world = World::new(LATE);
+        let client = world.replica.client.clone();
+        let (ids, size) = resize(&client, &id(1));
+        assert!(client.input_waits(&id(1)));
+        world.rt.update(|desk, _| {
+            desk.send_typed(&Typed::Text("a".to_owned()));
+            assert!(desk.connection.opening.waiting.is_some());
+        });
+        (world, ids, size)
+    }
+
+    #[test]
+    fn buffered_before_switch_never_retargets_to_the_next_session() {
+        let (mut world, ids, size) = waiting_a();
+        let client = world.replica.client.clone();
+        replace(&client, &id(1), ids, size);
+        assert!(client.input_ready(&id(1)));
+        world.show(2, "s2");
+        assert_eq!(world.shown(), Some(id(1)));
+        assert_eq!(world.rt.state.pending_switch(), Some((2, id(2))));
+        assert!(world.rt.state.connection.opening.waiting.is_some());
+        world.frame();
+        assert!(world.rt.state.switching_session());
+        world.rt.update(|desk, _| {
+            desk.send_typed(&Typed::Text(String::new()));
+            assert!(desk.connection.opening.switch.held.is_none());
+            assert!(desk.ime(&rune::Ime::Commit("b".to_owned())));
+        });
+        world.until_shown(2, LATE + 4, |_| {});
+        world.frames(2);
+        assert_only_b(&world);
+    }
+
+    fn assert_only_b(world: &World) {
+        assert!(world.pasted.is_empty());
+        assert!(world.rt.state.connection.opening.waiting.is_none());
+        assert_eq!(world.rt.state.input_refusals, 1, "only A was refused");
+        assert_eq!(world.typed, vec![(id(2), "b".to_owned())]);
+    }
+
+    #[test]
+    fn buffered_unready_a_must_not_swallow_b_when_b_lands() {
+        let (mut world, _, _) = waiting_a();
+        let client = world.replica.client.clone();
+        world.show(2, "s2");
+        assert_eq!(world.rt.state.pending_switch(), Some((2, id(2))));
+        assert!(world.rt.state.switching_session());
+        world.rt.update(|desk, _| {
+            assert!(desk.ime(&rune::Ime::Commit("b".to_owned())));
+        });
+        world.until_shown(2, LATE + 4, |w| {
+            assert_eq!(w.shown(), Some(id(1)));
+            assert!(!client.input_ready(&id(1)));
+            assert!(w.typed.is_empty());
+        });
+        assert!(!client.input_ready(&id(1)));
+        world.frames(3);
+        assert_only_b(&world);
+    }
+}

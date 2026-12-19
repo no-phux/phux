@@ -24,6 +24,8 @@ mod window_keys;
 pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
 pub(super) use waiting::Waiting;
+#[cfg(test)]
+pub(super) use waiting::tests::{replace, resize};
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
@@ -247,37 +249,32 @@ impl Desk {
         true
     }
 
-    /// Send what a keyboard typed, drawn ahead of a remote server's echo.
-    pub(super) fn send_typed(&mut self, typed: &Typed) {
-        if self.hold_typed(typed) || self.wait_behind(typed) {
-            return;
-        }
-        let waits = self.send_input(echo::guess(typed), |control, terminal| match typed {
-            Typed::Text(text) => control.send_text(terminal, text),
-            Typed::Key(atom) => control.send_key(terminal, atom.clone()),
-        });
-        if let Some(terminal) = waits {
-            self.start_waiting(terminal, typed);
+    const fn local_echo(&self, terminal: &ResourceId) -> bool {
+        self.machines.current.is_none() && self.native.is_none() && terminal.host().is_none()
+    }
+
+    fn send_synced(
+        control: &mut ControlPlane,
+        others: &[ResourceId],
+        send: impl Fn(&mut ControlPlane, &ResourceId) -> bool,
+    ) {
+        for other in others {
+            if control.input_ready(other) {
+                send(control, other);
+            }
         }
     }
 
-    /// Send typed input to the focused terminal, whole or not at all: it
-    /// returns to the live tail first and clears a stale highlight, as
-    /// Ghostty does. Input the connection can't take now is said, not dropped
-    /// quietly. With `sync-panes` on, the tab's other terminals get it too.
-    ///
-    /// `guess` is what the keys should put on screen. It is drawn at once
-    /// on a terminal whose echo crosses a network (`[experimental]
-    /// predictive-echo`), and the server's echo confirms or replaces it.
-    ///
-    /// The terminal when it only waits (a resize's replacement, a redial):
-    /// nothing was sent or refused, and the caller may hold it.
+    /// Send to the focused pane and its synced peers, or report a refusal.
+    /// Only a resize or redial can return a queue. The server's echo
+    /// confirms or replaces the predictive text in `guess`.
     #[must_use]
     pub(super) fn send_input(
         &mut self,
+        origin: Option<&Waiting>,
         guess: Option<&str>,
         send: impl Fn(&mut ControlPlane, &ResourceId) -> bool,
-    ) -> Option<ResourceId> {
+    ) -> Option<Waiting> {
         self.stop_coast();
         self.leave_copy_mode(false);
         if self.switch_covers() {
@@ -292,8 +289,7 @@ impl Desk {
         let terminal = terminal.clone();
         // Only this computer's server echoes inside a frame; anything else
         // is a round trip away. The phone waits for the echo unless asked.
-        let local =
-            self.machines.current.is_none() && self.native.is_none() && terminal.host().is_none();
+        let local = self.local_echo(&terminal);
         let guess = guess.filter(|_| {
             self.predictive_echo
                 .unwrap_or_else(|| !local && self.native.is_none())
@@ -302,12 +298,16 @@ impl Desk {
         let frame = client.acquire_view(view);
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());
         let delivered = client.with_control(|control| {
+            if !self.input_matches(control, &terminal, origin) {
+                client.trace_input(false);
+                return Ok(false);
+            }
             if !control.input_ready(&terminal) {
-                if control.input_waits(&terminal) || waiting::redialing(control) {
-                    return None;
+                if let Some(wait) = Waiting::admit(control, &terminal, self.clock) {
+                    return Err(wait);
                 }
                 client.trace_input(false);
-                return Some(false);
+                return Ok(false);
             }
             if behind {
                 let _ = control.scroll_view(view, Scroll::Bottom);
@@ -317,36 +317,38 @@ impl Desk {
             if let Some(text) = guess.filter(|_| delivered) {
                 let _ = control.predict_view_text(view, text);
             }
-            for other in &others {
-                if control.input_ready(other) {
-                    send(control, other);
-                }
-            }
-            Some(delivered)
+            Self::send_synced(control, &others, send);
+            Ok(delivered)
         });
-        let Some(delivered) = delivered else {
-            return Some(terminal);
-        };
-        if !delivered {
-            self.input_refusals += 1;
-            self.say(NoticeKind::Error, INPUT_PAUSED);
-            return None;
+        match delivered {
+            Err(wait) => return Some(wait),
+            Ok(false) => self.refuse_waiting(),
+            Ok(true) => self.input_sent(&client, view, frame.as_ref(), local),
         }
+        None
+    }
+
+    fn input_sent(
+        &mut self,
+        client: &phux_client_runtime::Client,
+        view: ViewId,
+        frame: Option<&std::sync::Arc<GridFrame>>,
+        local: bool,
+    ) {
         phux_perf::echo_hop::record("send");
         crate::perf::launch::key_sent();
         // A remote server would stall every key for nothing.
-        if let Some(before) = frame.as_ref().filter(|_| local) {
-            echo::await_echo(&client, view, before);
+        if let Some(before) = frame.filter(|_| local) {
+            echo::await_echo(client, view, before);
         }
-        self.nudge_typing(&client);
+        self.nudge_typing(client);
         self.reclaim_fits();
         self.dismiss_notices(|n| n.text == INPUT_PAUSED);
-        if frame.is_some_and(|f| has_selection(&f))
+        if frame.is_some_and(|f| has_selection(f))
             && let Some(engine) = client.engine()
         {
             let _ = engine.clear_view_selection(view);
         }
-        None
     }
 
     /// Rune falls back to the app for IME when the focused control is not a

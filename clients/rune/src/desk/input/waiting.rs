@@ -18,7 +18,7 @@ use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
 use super::super::{Desk, NoticeKind};
-use super::INPUT_PAUSED;
+use super::{INPUT_PAUSED, echo};
 use crate::keys::Typed;
 
 /// The most typed input that waits; past it the wait is refused out loud.
@@ -42,7 +42,7 @@ pub(in crate::desk) struct Waiting {
 }
 
 /// Whether a link that was attached is dialing back: input waits for it.
-pub(super) const fn redialing(control: &ControlPlane) -> bool {
+const fn redialing(control: &ControlPlane) -> bool {
     control.attached_once() && matches!(control.status(), Status::Connecting | Status::Negotiated)
 }
 
@@ -53,33 +53,112 @@ const fn weight(typed: &Typed) -> usize {
     }
 }
 
-impl Desk {
-    /// Queue `typed` behind input already waiting: nothing passes it. True
-    /// when it was taken (queued, or refused with the rest past the limit).
-    pub(super) fn wait_behind(&mut self, typed: &Typed) -> bool {
-        let Some(waiting) = self.connection.opening.waiting.as_mut() else {
-            return false;
-        };
-        if waiting.bytes + weight(typed) > WAIT_BYTES {
-            self.connection.opening.waiting = None;
-            self.refuse_waiting();
-            return true;
+impl Waiting {
+    /// Capture the incarnation and the reason for waiting under the send
+    /// lock. A whole redial can finish before the next window poll.
+    pub(super) fn admit(control: &ControlPlane, terminal: &ResourceId, since: f64) -> Option<Self> {
+        let redial = redialing(control);
+        if !redial && !control.input_waits(terminal) {
+            return None;
         }
-        waiting.bytes += weight(typed);
-        waiting.keys.push(typed.clone());
-        true
+        Some(Self {
+            terminal: terminal.clone(),
+            keys: Vec::new(),
+            bytes: 0,
+            since,
+            server: control.server().map(|info| info.id.clone()),
+            redial,
+        })
     }
 
-    /// Hold `typed` until `terminal`'s next generation takes it.
-    pub(super) fn start_waiting(&mut self, terminal: ResourceId, typed: &Typed) {
-        self.connection.opening.waiting = Some(Waiting {
-            terminal,
-            keys: vec![typed.clone()],
-            bytes: weight(typed),
-            since: self.clock,
-            server: self.live_server_identity(),
-            redial: false,
-        });
+    fn matches(&self, control: &ControlPlane, terminal: &ResourceId) -> bool {
+        terminal == &self.terminal && self.server.as_ref() == control.server().map(|info| &info.id)
+    }
+
+    fn live(&mut self, control: &ControlPlane) -> bool {
+        let dialing = redialing(control);
+        self.redial |= dialing;
+        // A redial can be attached a poll before its subscription returns.
+        dialing
+            || (self.redial && control.status() == Status::Attached)
+            || control.input_waits(&self.terminal)
+    }
+}
+
+impl Desk {
+    /// The server can change between a poll and a key, reusing terminal ids.
+    /// Check both the view and any queued origin under the send lock.
+    pub(super) fn input_matches(
+        &self,
+        control: &ControlPlane,
+        terminal: &ResourceId,
+        origin: Option<&Waiting>,
+    ) -> bool {
+        let server = control.server().map(|info| &info.id);
+        self.connection
+            .view_server
+            .as_ref()
+            .is_none_or(|id| Some(id) == server)
+            && origin.is_none_or(|wait| wait.matches(control, terminal))
+    }
+
+    /// A round trip through another pane can happen entirely between polls.
+    pub(in crate::desk) fn cancel_waiting_on(&mut self, old: &ResourceId) {
+        let queue = &mut self.connection.opening.waiting;
+        if queue.take_if(|wait| &wait.terminal == old).is_some() {
+            self.refuse_waiting();
+        }
+    }
+
+    pub(in crate::desk) fn send_typed(&mut self, typed: &Typed) {
+        // Empty text would take an uncounted slot in either queue.
+        if weight(typed) == 0 {
+            return;
+        }
+        if self.hold_typed(typed) {
+            return;
+        }
+        if let Some(wait) = self.connection.opening.waiting.as_ref()
+            && !self.still_targeted(wait)
+        {
+            self.connection.opening.waiting = None;
+            self.refuse_waiting();
+        }
+        self.send_or_wait(typed, None);
+    }
+
+    fn still_targeted(&self, wait: &Waiting) -> bool {
+        let Some((terminal, _)) = self.keyboard() else {
+            return false;
+        };
+        self.connection
+            .client
+            .as_ref()
+            .is_some_and(|client| client.with_control(|control| wait.matches(control, terminal)))
+    }
+
+    fn send_or_wait(&mut self, typed: &Typed, origin: Option<&Waiting>) {
+        if self.connection.opening.waiting.is_none() {
+            self.connection.opening.waiting = self.send_input(
+                origin,
+                echo::guess(typed),
+                |control, terminal| match typed {
+                    Typed::Text(text) => control.send_text(terminal, text),
+                    Typed::Key(atom) => control.send_key(terminal, atom.clone()),
+                },
+            );
+        }
+        let Some(waiting) = self.connection.opening.waiting.as_mut() else {
+            return;
+        };
+        let bytes = weight(typed);
+        if bytes > WAIT_BYTES - waiting.bytes {
+            self.connection.opening.waiting = None;
+            self.refuse_waiting();
+            return;
+        }
+        waiting.bytes += bytes;
+        waiting.keys.push(typed.clone());
     }
 
     /// Send waiting input, in order, once its terminal takes it. It is
@@ -90,23 +169,23 @@ impl Desk {
         let Some(mut waiting) = self.connection.opening.waiting.take() else {
             return false;
         };
-        let client = self.connection.client.clone();
-        let terminal = &waiting.terminal;
-        let ready = client.as_ref().is_some_and(|c| c.input_ready(terminal));
-        let status = client.as_ref().map(|c| c.status());
-        let dialing = client
-            .as_ref()
-            .is_some_and(|c| c.with_control(|c| redialing(c)));
-        waiting.redial |= dialing;
-        // Back from a redial, the window subscribes its terminal again on
-        // its next look: the keys wait for that too.
-        let live = ready
-            || dialing
-            || (waiting.redial && status == Some(Status::Attached))
-            || client.as_ref().is_some_and(|c| c.input_waits(terminal));
-        let same = self.keyboard().is_some_and(|(shown, _)| shown == terminal)
-            && (!ready || waiting.server == self.live_server_identity());
-        if !same || !live || self.clock - waiting.since >= WAIT_FOR {
+        let same = self
+            .keyboard()
+            .is_some_and(|(shown, _)| shown == &waiting.terminal);
+        if !same || self.switching_session() || self.clock - waiting.since >= WAIT_FOR {
+            self.refuse_waiting();
+            return true;
+        }
+        let Some(client) = &self.connection.client else {
+            self.refuse_waiting();
+            return true;
+        };
+        let (ready, live) = client.with_control(|control| {
+            let ready = control.input_ready(&waiting.terminal);
+            let same_server = waiting.matches(control, &waiting.terminal);
+            (ready, same_server && (ready || waiting.live(control)))
+        });
+        if !live {
             self.refuse_waiting();
             return true;
         }
@@ -118,7 +197,7 @@ impl Desk {
         // A key may find the terminal waiting again: it and every key after
         // it wait once more, on the first key's clock.
         for typed in &waiting.keys {
-            self.send_typed(typed);
+            self.send_or_wait(typed, Some(&waiting));
         }
         if let Some(again) = self.connection.opening.waiting.as_mut() {
             again.since = waiting.since;
@@ -126,11 +205,11 @@ impl Desk {
         true
     }
 
-    fn refuse_waiting(&mut self) {
+    pub(super) fn refuse_waiting(&mut self) {
         self.input_refusals += 1;
         self.say(NoticeKind::Error, INPUT_PAUSED);
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
