@@ -26,6 +26,26 @@ pub(crate) enum QuicLink {
 }
 
 impl QuicLink {
+    pub(super) fn check_rebind(&self) -> std::io::Result<()> {
+        let policy = phux_dial::network::MachinePolicy::read();
+        match self {
+            Self::Quinn {
+                connection,
+                terminal_streams,
+                ..
+            } => {
+                let addr = connection.remote_address();
+                if !terminal_streams {
+                    policy.relay(addr)?;
+                }
+                policy.transport("quic", None)?;
+                policy.address(false, Some(addr.ip()))
+            }
+            #[cfg(feature = "iroh")]
+            Self::Iroh(_) => policy.opaque("iroh", false),
+        }
+    }
+
     pub(super) fn close(&self) {
         match self {
             Self::Quinn { connection, .. } => {

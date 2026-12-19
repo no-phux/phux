@@ -30,7 +30,7 @@ enum Reply {
 #[derive(Debug)]
 struct Channel {
     socket: UnixDatagram,
-    child: Mutex<Child>,
+    child: Mutex<Option<Child>>,
 }
 
 impl Channel {
@@ -63,7 +63,7 @@ impl Channel {
         socket.send(request.to_string().as_bytes()).await?;
         Ok(Self {
             socket,
-            child: Mutex::new(child),
+            child: Mutex::new(Some(child)),
         })
     }
 
@@ -71,12 +71,28 @@ impl Channel {
         tokio::select! {
             biased;
             result = self.socket.async_io(Interest::READABLE, || self.packet()) => result,
-            status = async { self.child.lock().await.wait().await } => {
-                // A one-shot dialer may have already handed off and exited.
-                let status = status?;
-                self.packet().map_err(|_| io::Error::other(format!("network plugin exited: {status}")))
-            }
+            result = self.on_exit() => result,
         }
+    }
+
+    // Report a dead provider once. The server keeps polling its listeners
+    // after an accept error; a completed Child::wait would spin that loop.
+    // Keep the datagram branch live to drain already queued descriptors.
+    async fn on_exit(&self) -> io::Result<(Reply, Option<OwnedFd>)> {
+        let mut slot = self.child.lock().await;
+        let Some(child) = slot.as_mut() else {
+            drop(slot);
+            return std::future::pending().await;
+        };
+        let status = child.wait().await?;
+        // A one-shot dialer can hand off before readiness is delivered.
+        let packet = self.packet();
+        if !matches!(&packet,Err(err) if err.kind()==io::ErrorKind::WouldBlock) {
+            return packet;
+        }
+        slot.take();
+        drop(slot);
+        Err(io::Error::other(format!("network plugin exited: {status}")))
     }
 
     fn packet(&self) -> io::Result<(Reply, Option<OwnedFd>)> {

@@ -271,6 +271,21 @@ fn plan_listeners(plan: &ServicePlan) -> impl Iterator<Item = (RemoteListenerTra
         .filter_map(|(transport, addr)| Some((transport, addr.as_deref()?)))
 }
 
+pub(super) fn check_listeners(
+    plan: &ServicePlan,
+    policy: &phux_config::machine_policy::MachinePolicy,
+) -> Result<(), String> {
+    for (transport, addr) in plan_listeners(plan) {
+        let addr = addr
+            .parse()
+            .map_err(|e| format!("invalid listener {addr}: {e}"))?;
+        policy
+            .listener(transport, addr)
+            .map_err(|err| format!("{err}; {}", phux_config::machine_policy::REMEDY))?;
+    }
+    Ok(())
+}
+
 /// The plan's listener whose port another program holds, in words. Checked
 /// before anything is written, because the supervised server could only wait
 /// for it. The running server's own port is not another program's.
@@ -280,6 +295,7 @@ pub(super) fn taken_port(plan: &ServicePlan, incumbent_live: bool) -> Option<Str
     } else {
         Vec::new()
     };
+    let policy = phux_config::machine_policy::MachinePolicy::read();
     plan_listeners(plan).find_map(|(transport, addr)| {
         let addr: SocketAddr = addr.parse().ok()?;
         let held_here = |slot: &RemoteListenerSlot| {
@@ -291,16 +307,20 @@ pub(super) fn taken_port(plan: &ServicePlan, incumbent_live: bool) -> Option<Str
                     .and_then(|bound| bound.parse::<SocketAddr>().ok())
                     .is_none_or(|bound| bound.port() == addr.port())
         };
-        if slots.iter().any(held_here) {
+        if slots.iter().any(held_here) || !matches!(policy.listener(transport, addr), Ok(None)) {
             return None;
         }
-        let (kind, bound) = match transport {
-            Wss => ("TCP", std::net::TcpListener::bind(addr).map(drop)),
-            _ => ("UDP", std::net::UdpSocket::bind(addr).map(drop)),
-        };
-        (bound.err()?.kind() == std::io::ErrorKind::AddrInUse)
-            .then(|| format!("{PORT_TAKEN} {kind} port {}", addr.port()))
+        probe_port(transport, addr)
     })
+}
+
+fn probe_port(transport: RemoteListenerTransport, addr: SocketAddr) -> Option<String> {
+    let (kind, bound) = match transport {
+        Wss => ("TCP", std::net::TcpListener::bind(addr).map(drop)),
+        _ => ("UDP", std::net::UdpSocket::bind(addr).map(drop)),
+    };
+    (bound.err()?.kind() == std::io::ErrorKind::AddrInUse)
+        .then(|| format!("{PORT_TAKEN} {kind} port {}", addr.port()))
 }
 
 /// The `--listen` / `--quic` a resuming server binds: the flags it was
@@ -380,6 +400,26 @@ fn main_pid(manager: Manager) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_checks_policy_before_probing_or_writing() -> std::io::Result<()> {
+        let mut plan = super::super::unit::tests::plan();
+        let policy = crate::commands::policy::policy_from(
+            "managed-by='Ops'\n[network]\nrequire-plugin=true\n[ws-listen-plugin]\npath='/opt/provider'",
+        )?;
+        assert!(
+            check_listeners(&plan, &policy)
+                .is_err_and(|reason| reason.contains("require-plugin") && reason.contains("Ops"))
+        );
+        plan.quic = None;
+        assert!(check_listeners(&plan, &policy).is_ok());
+        assert!(
+            policy
+                .listener(Wss, SocketAddr::from(([0; 4], 8787)))?
+                .is_some()
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_resume_takes_the_listener_its_unit_names_unless_handed_one() {

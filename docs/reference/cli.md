@@ -6693,7 +6693,7 @@ Examples:
 
     $ phux policy --json
 
-    $ phux policy show --explain --transport ws --host build.corp.example --peer 192.0.2.8:443
+    $ phux policy show --explain --transport ws --host build.corp.example
 ```
 
 ## `phux process`

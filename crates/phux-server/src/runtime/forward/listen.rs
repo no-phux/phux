@@ -142,6 +142,7 @@ async fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
     }
     // Loopback refuses at once; the deadline only bounds a stall. Awaited,
     // so the connection's other commands go on meanwhile.
+    phux_config::machine_policy::MachinePolicy::read().address(false, Some(addr.ip()))?;
     let probe = TcpStream::connect(addr);
     let served = matches!(tokio::time::timeout(PROBE_DEADLINE, probe).await, Ok(Ok(_)));
     if served {

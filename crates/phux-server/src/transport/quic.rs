@@ -192,8 +192,7 @@ pub(super) fn server_endpoint(
     replies: Arc<ReplyFailures>,
 ) -> Result<quinn::Endpoint, QuicBindError> {
     let policy = phux_config::machine_policy::MachinePolicy::read();
-    policy.transport("quic", None)?;
-    policy.overlay_address(addr.ip())?;
+    policy.listener(phux_protocol::wire::RemoteListenerTransport::Quic, addr)?;
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
     let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
     let mut transport = quinn::TransportConfig::default();

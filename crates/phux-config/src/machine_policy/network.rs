@@ -37,6 +37,24 @@ impl PolicyFile {
 }
 
 impl MachinePolicy {
+    /// Select the actual listener and prevent a service or retry probe
+    /// from binding a managed or denied address directly.
+    ///
+    /// # Errors
+    /// Returns the machine restriction or a conflicting provider selection.
+    pub fn listener(
+        &self,
+        transport: phux_protocol::wire::RemoteListenerTransport,
+        addr: std::net::SocketAddr,
+    ) -> io::Result<Option<&NetworkPlugin>> {
+        self.overlay_address(addr.ip())?;
+        if transport == phux_protocol::wire::RemoteListenerTransport::Wss {
+            return self.ws_plugin(true);
+        }
+        self.transport("quic", None)?;
+        Ok(None)
+    }
+
     /// Select a managed WebSocket route.
     ///
     /// # Errors

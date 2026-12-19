@@ -77,7 +77,12 @@ fn bind_same(port: u16) -> io::Result<Vec<TcpListener>> {
 /// Whether a program here answers on `port` at either loopback address.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn served_here(port: u16) -> bool {
+    let policy = phux_dial::network::MachinePolicy::read();
     let answers = |addr: SocketAddr| {
+        // A forbidden probe cannot establish that the port is free.
+        if policy.address(false, Some(addr.ip())).is_err() {
+            return true;
+        }
         // Loopback refuses at once; the deadline only bounds a stall.
         StdTcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
     };

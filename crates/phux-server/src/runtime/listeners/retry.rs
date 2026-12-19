@@ -26,13 +26,12 @@ pub(super) fn is_transient(err: &io::Error) -> bool {
 /// Bind and drop a throwaway socket of the kind `transport` listens on.
 pub(super) fn probe_bind(transport: RemoteListenerTransport, addr: SocketAddr) -> io::Result<()> {
     let policy = phux_config::machine_policy::MachinePolicy::read();
+    if policy.listener(transport, addr)?.is_some() {
+        return Ok(());
+    }
     match transport {
-        RemoteListenerTransport::Wss if policy.ws_plugin(true)?.is_some() => Ok(()),
         RemoteListenerTransport::Wss => std::net::TcpListener::bind(addr).map(drop),
-        _ => {
-            policy.transport("quic", None)?;
-            std::net::UdpSocket::bind(addr).map(drop)
-        }
+        _ => std::net::UdpSocket::bind(addr).map(drop),
     }
 }
 

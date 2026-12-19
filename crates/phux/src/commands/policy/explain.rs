@@ -83,7 +83,8 @@ pub(super) fn print(report: &Value) {
             let name = row["transport"].as_str().unwrap_or_default();
             let reason = row["reason"].as_str().unwrap_or("allowed");
             let path = row["plugin"]["path"].as_str().unwrap_or_default();
-            outln!("{name:<15}{reason} {path}");
+            let line = format!("{name:<15}{reason} {path}");
+            outln!("{}", line.trim_end());
         }
     }
     outln!("sources: {:#}", report["sources"]);

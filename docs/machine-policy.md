@@ -84,7 +84,7 @@ the program, including its name. Two different providers for the same
 direction are a conflict. Keep arguments free of credentials.
 
 Transport names: `unix`, `ws` (including WSS), `quic`, `relay` (also
-requires QUIC for dials), `iroh`, `ssh`, `forward`, `push`, `probe`
+requires QUIC), `iroh`, `ssh`, `forward`, `push`, `probe`
 (local agent endpoint checks), `overlay`.
 `overlay` controls detection, use of the host Tailscale CLI and known peers
 in `100.64.0.0/10` and `fd7a:115c:a1e0::/48`. This also affects other
@@ -102,7 +102,9 @@ trust. `allow-relays` and `deny-relays` match exact relay IP and port,
 for example `["192.0.2.9:443", "[2001:db8::9]:443"]`.
 Unknown addresses fail closed under address rules. In particular a
 plugin resolving its own DNS cannot prove the destination IP before it
-connects: enforce CIDRs at the proxy for those routes. SSH aliases and
+connects: enforce CIDRs at the proxy for those routes. The handed-off
+TCP peer (the proxy for CONNECT) is checked before sending any data.
+SSH aliases and
 iroh paths cannot prove a DNS destination. A relay listener cannot check
 individual source addresses and refuses to start under ingress rules.
 

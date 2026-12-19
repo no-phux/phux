@@ -138,8 +138,7 @@ impl WsListener {
         origins: AllowedOrigins,
     ) -> io::Result<Self> {
         let policy = phux_config::machine_policy::MachinePolicy::read();
-        policy.overlay_address(addr.ip())?;
-        let tcp = match policy.ws_plugin(true)? {
+        let tcp = match policy.listener(phux_protocol::wire::RemoteListenerTransport::Wss, addr)? {
             Some(plugin) => Listener::Managed(Box::new(
                 phux_dial::network_plugin::Listener::bind(plugin, addr).await?,
             )),

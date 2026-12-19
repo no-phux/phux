@@ -72,13 +72,9 @@ pub(super) fn ensure_paired_policy(
     config: &Path,
     inherited_env: bool,
 ) -> Result<bool, String> {
-    use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY};
+    use phux_config::machine_policy::{Feature, MachinePolicy};
     let machine = MachinePolicy::read();
-    if (plan.quic.is_some() || plan.listen.is_some())
-        && let Some(refusal) = machine.refusal(Feature::Remote)
-    {
-        return Err(format!("{refusal}; {REMEDY}"));
-    }
+    super::live_unit::check_listeners(plan, &machine)?;
     let loaded = phux_config::loader::load_from(config)
         .map_err(|err| format!("{}: {err}; run `phux config check`", config.display()));
     let direct = plan.quic.is_some() || plan.listen.is_some() || inherited_env;

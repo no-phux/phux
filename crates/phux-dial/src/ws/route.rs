@@ -16,11 +16,18 @@ pub(super) async fn connect(
             .address(false, host.parse().ok())
             .map_err(DialError::Io)?;
         observe(WsPhase::TcpConnect);
-        return crate::network_plugin::dial(plugin, host, target.port)
+        let stream = crate::network_plugin::dial(plugin, host, target.port)
             .await
             .map_err(|e| {
                 DialError::Connect(format!("network plugin {}: {e}", plugin.path.display()))
-            });
+            })?;
+        // For CONNECT this is the proxy. Check before TLS or credentials
+        // cross the handed-off descriptor, even with plugin-owned DNS.
+        let peer = stream.peer_addr().map_err(DialError::Io)?;
+        policy
+            .address(false, Some(peer.ip()))
+            .map_err(DialError::Io)?;
+        return Ok(stream);
     }
     observe(WsPhase::Resolve);
     let addresses: Vec<_> = tokio::net::lookup_host((host, target.port))

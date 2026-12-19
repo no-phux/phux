@@ -14,6 +14,29 @@ fn python(args: &[&str]) -> NetworkPlugin {
 }
 
 #[tokio::test]
+async fn dead_listener_reports_once_then_parks() -> io::Result<()> {
+    let route = python(&[
+        "-c",
+        r#"import socket
+s=socket.socket(fileno=0)
+s.setblocking(True)
+s.recv(4096)
+s.send(b'{"status":"bound","local":"127.0.0.1:8123"}')
+s.recv(1)"#,
+    ]);
+    let listener = Listener::bind(&route, SocketAddr::from(([127, 0, 0, 1], 8123))).await?;
+    listener.0.socket.send(b"x").await?;
+    let result = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await?;
+    assert!(result.is_err_and(|err| err.to_string().contains("exited")));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), listener.accept())
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn descriptor_round_trip() -> io::Result<()> {
     let route = python(&["../../examples/network/direct.py"]);
     let listener = Listener::bind(&route, SocketAddr::from(([127, 0, 0, 1], 0))).await?;

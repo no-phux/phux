@@ -75,7 +75,7 @@ pub(crate) struct DownloadArgs {
 #[usage(
     example = "phux policy",
     example = "phux policy --json",
-    example = "phux policy show --explain --transport ws --host build.corp.example --peer 192.0.2.8:443"
+    example = "phux policy show --explain --transport ws --host build.corp.example"
 )]
 pub(crate) struct PolicyArgs {
     /// Show the effective policy (default).

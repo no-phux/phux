@@ -202,6 +202,9 @@ impl MachinePolicy {
         if let Some(reason) = self.refusal(feature) {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
         }
+        if name == "relay" {
+            self.enforce(|r| r.route("quic", None))?;
+        }
         self.enforce(|r| r.route(name, plugin))
     }
 

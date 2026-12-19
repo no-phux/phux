@@ -392,6 +392,7 @@ impl Io {
         else {
             return Ok(false);
         };
+        link.check_rebind().map_err(|err| err.to_string())?;
         let endpoint = match link {
             QuicLink::Quinn { endpoint, .. } => endpoint,
             // iroh migrates its own paths; tell it the network moved.

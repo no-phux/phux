@@ -86,6 +86,8 @@ fn require_plugin_cannot_be_satisfied_by_an_unapproved_route() {
 
 #[test]
 fn share_relay_and_transport_denials_are_independent() {
+    let no_quic = read("[network]\ndeny-transports=['quic']");
+    assert!(no_quic.transport("relay", None).is_err());
     let policy = read(
         "allow-share=false\n[network]\nallow-relays=['127.0.0.1:4000']\ndeny-transports=['ws','overlay']\nfuture-control=true",
     );
