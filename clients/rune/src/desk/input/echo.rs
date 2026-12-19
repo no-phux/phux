@@ -22,16 +22,45 @@ mod defaults;
 mod review;
 
 /// What `typed` should put on screen, for drawing ahead of a remote echo:
-/// the text itself, or a bare Backspace. Enter, arrows and chords wait for
-/// the server, since only the program knows what they do.
+/// the text itself, or a bare Backspace. A bare Enter draws nothing but tells
+/// the guesser a new line starts (it may be a password prompt). Arrows and
+/// chords wait for the server, since only the program knows what they do.
 pub(super) fn guess(typed: &Typed) -> Option<&str> {
     match typed {
         Typed::Text(text) => Some(text),
-        Typed::Key(key) if key.key == PhysicalKey::Backspace && key.mods.is_empty() => {
+        Typed::Key(key) if key.mods.is_empty() && key.key == PhysicalKey::Backspace => {
             Some("\u{7f}")
         }
+        Typed::Key(key) if key.mods.is_empty() && key.key == PhysicalKey::Enter => Some("\r"),
         Typed::Key(_) => None,
     }
+}
+
+/// From this round trip up, the phone draws keys ahead of their echo when
+/// Labs has no explicit choice. Below it the echo lands within a frame or two
+/// and a guess only reads as shifting text.
+const SLOW_LINK: Duration = Duration::from_millis(150);
+
+/// Whether keys are drawn ahead of their echo when Labs has no explicit
+/// choice: never for this computer's server (its echo is a frame away),
+/// always for another computer on the desktop, and on the phone once the
+/// link is slow.
+pub(super) fn predicts_by_default(local: bool, phone: bool, round_trip: Option<Duration>) -> bool {
+    !local && (!phone || round_trip.is_some_and(|rtt| rtt >= SLOW_LINK))
+}
+
+/// What reaches the guesser: every guess while predicting (Labs' `choice`,
+/// else [`predicts_by_default`]), and a line break always, so its echo
+/// evidence never outlives the line.
+pub(super) fn passed(
+    guess: Option<&str>,
+    choice: Option<bool>,
+    local: bool,
+    phone: bool,
+    round_trip: impl FnOnce() -> Option<Duration>,
+) -> Option<&str> {
+    let predicts = choice.unwrap_or_else(|| predicts_by_default(local, phone, round_trip()));
+    guess.filter(|text| predicts || matches!(*text, "\r" | "\n"))
 }
 
 /// The longest a key's frame waits for a local echo, below the 8 ms Rune
@@ -115,28 +144,72 @@ mod tests {
             let frame = client.acquire_view(view).unwrap();
             frame.row_text(frame.cursor.row)
         };
+        let echo = |seq, text: &str| {
+            client
+                .feed(phux_wire_fixtures::output(
+                    &phux_protocol::ids::ResourceId::local(1),
+                    seq,
+                    text.as_bytes(),
+                ))
+                .unwrap();
+        };
         type_text(&mut rt, "l");
         assert_eq!(row(), "$", "this computer's echo is a frame away: no guess");
+        echo(2, "l");
 
         rt.state.machines.current = Some("mini".to_owned());
-        type_text(&mut rt, "l");
         type_text(&mut rt, "s");
-        assert_eq!(row(), "$ ls");
+        assert_eq!(row(), "$ l", "no guess until the program has echoed one");
+        echo(3, "s");
+        type_text(&mut rt, "x");
+        assert_eq!(row(), "$ lsx");
         press(&mut rt, rune::Key::Backspace);
-        assert_eq!(row(), "$ l");
+        assert_eq!(row(), "$ ls");
 
         rt.state.predictive_echo = Some(false);
-        type_text(&mut rt, "x");
-        assert_eq!(row(), "$ l", "predictive-echo = false waits for the server");
+        type_text(&mut rt, "y");
+        assert_eq!(
+            row(),
+            "$ ls",
+            "predictive-echo = false waits for the server"
+        );
 
         rt.state.predictive_echo = None;
         rt.state.native = Some(crate::mobile::Platform::test());
-        type_text(&mut rt, "y");
-        assert_eq!(row(), "$ l", "unset, the phone waits for the server");
+        type_text(&mut rt, "z");
+        assert_eq!(
+            row(),
+            "$ ls",
+            "unset, the phone on a quick link waits for the server"
+        );
     }
 
     #[test]
-    fn only_text_and_a_bare_backspace_are_guessed() {
+    fn the_phone_draws_ahead_only_on_a_slow_link() {
+        use super::predicts_by_default;
+        let ms = |ms| Some(Duration::from_millis(ms));
+        assert!(!predicts_by_default(true, false, ms(500)), "this computer");
+        assert!(predicts_by_default(false, false, None), "desktop, remote");
+        assert!(
+            !predicts_by_default(false, true, None),
+            "phone, not measured"
+        );
+        assert!(
+            !predicts_by_default(false, true, ms(40)),
+            "phone, quick link"
+        );
+        assert!(
+            predicts_by_default(false, true, ms(150)),
+            "phone, slow link"
+        );
+        assert!(
+            predicts_by_default(false, true, ms(600)),
+            "phone, bad service"
+        );
+    }
+
+    #[test]
+    fn only_text_a_bare_backspace_and_a_bare_enter_are_guessed() {
         use crate::keys::Typed;
         use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet};
         let key = |key, mods| {
@@ -161,6 +234,11 @@ mod tests {
         );
         assert_eq!(
             super::guess(&key(PhysicalKey::Enter, ModSet::empty())),
+            Some("\r")
+        );
+        assert_eq!(super::guess(&key(PhysicalKey::Enter, ModSet::SHIFT)), None);
+        assert_eq!(
+            super::guess(&key(PhysicalKey::ArrowUp, ModSet::empty())),
             None
         );
     }

@@ -288,13 +288,15 @@ impl Desk {
             return None;
         };
         let terminal = terminal.clone();
-        // Only this computer's server echoes inside a frame; anything else
-        // is a round trip away. The phone waits for the echo unless asked.
+        // This computer's server echoes inside a frame (see `echo::passed`).
         let local = self.local_echo(&terminal);
-        let guess = guess.filter(|_| {
-            self.predictive_echo
-                .unwrap_or_else(|| !local && self.native.is_none())
-        });
+        let guess = echo::passed(
+            guess,
+            self.predictive_echo,
+            local,
+            self.native.is_some(),
+            || client.with_control(|control| control.round_trip()),
+        );
         let others = self.sync_others(&terminal);
         let frame = client.acquire_view(view);
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());

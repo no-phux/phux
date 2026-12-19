@@ -190,6 +190,20 @@ fn native_screen_reads_original_committed_publication_not_predictive_or_later_fo
     invoke(&mut rt);
     until(&mut rt, super::prompt);
     let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
+    // A guess draws only once the program has echoed one.
+    let _ = client.engine().unwrap().predict_view_text(view, "e".into());
+    let _ = client.acquire_view(view);
+    let epoch = client.connection_epoch();
+    client
+        .feed(FrameKind::ResourceOutput {
+            terminal_id: id(1),
+            stream_id: phux_protocol::ids::StreamId::new(1 + epoch * 100).unwrap(),
+            bootstrap_id: phux_protocol::ids::BootstrapId::new(epoch).unwrap(),
+            seq: 1,
+            bytes: b"e".to_vec().into(),
+        })
+        .unwrap();
+    let _ = client.acquire_view(view);
     assert!(
         client
             .engine()

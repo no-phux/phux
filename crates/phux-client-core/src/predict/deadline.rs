@@ -21,6 +21,7 @@ mod tests {
     #[test]
     fn the_deadline_is_the_front_guess_plus_its_display_lifetime() {
         let mut state = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
+        state.confirm_echo();
         assert_eq!(state.display_deadline_ms(), None);
         for (text, at) in [("a", 500), ("b", 900)] {
             let key = KeyEvent {
