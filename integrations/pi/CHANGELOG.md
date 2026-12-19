@@ -17,6 +17,13 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.12.1](https://github.com/no-phux/phux/compare/pi-extension-v0.12.0...pi-extension-v0.12.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **pi:** reconcile a failed session open against the verified host once ([bffa3d3](https://github.com/no-phux/phux/commit/bffa3d3515cd6faf4ae4408303194e61ea65c2fd))
+
 ## [0.12.0](https://github.com/no-phux/phux/compare/pi-extension-v0.11.4...pi-extension-v0.12.0) (2026-12-13)
 
 
