@@ -280,6 +280,7 @@ impl Desk {
             self.connection.pending_session = None;
             self.connection.pending_session_origin = None;
             self.link.created = None;
+            self.link.created_target = None;
             return None;
         }
         let topology = self.connection.topology.as_ref()?;
@@ -306,6 +307,7 @@ impl Desk {
         self.connection.pending_session = None;
         self.connection.pending_session_origin = None;
         self.link.created = None;
+        self.link.created_target = None;
         if target.is_none() {
             // An existing persistent session can be empty. Completing its
             // attach must stop showing the previous session's terminal.
@@ -450,6 +452,7 @@ impl Desk {
             }
         }
         self.connection.wanted = None;
+        self.settle_created_shown(client);
         self.note_shown();
         // What was typed on the way here lands in the frame it does.
         self.tend_held();
@@ -473,57 +476,7 @@ mod unstreamed;
 mod resubscribed;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::test_support::window as desk;
-
-    #[test]
-    fn a_view_the_engine_forgot_is_asked_for_again() {
-        let mut desk = desk();
-        let client = std::sync::Arc::new(phux_client_runtime::Runtime::embedded(
-            phux_client_runtime::control::ControlOptions::default(),
-        ));
-        desk.connection.client = Some(client.clone());
-        let view = |raw| phux_client_runtime::ViewId::from_raw(raw).expect("nonzero");
-        // Nothing is published for either view: both died with the replica.
-        desk.connection.shown = Some(Shown {
-            resource: ResourceId::local(1),
-            view: Some(view(1)),
-        });
-        desk.connection
-            .others
-            .insert(ResourceId::local(2), Some(view(2)));
-        assert!(desk.drop_dead_views(&client));
-        assert!(desk.connection.shown.is_none());
-        assert!(desk.connection.others.is_empty());
-        assert_eq!(
-            desk.connection.wanted.as_ref().map(|(t, _)| t),
-            Some(&ResourceId::local(1))
-        );
-        assert!(!desk.drop_dead_views(&client), "nothing left to drop");
-    }
-
-    #[test]
-    fn a_terminal_opening_leaves_a_warning_up() {
-        let mut desk = desk();
-        let warning = "Paste may not have landed; look before pasting again.";
-        desk.say(NoticeKind::Error, warning);
-        desk.clear_passing_notice();
-        assert_eq!(desk.notice.as_ref().map(|n| n.text.as_str()), Some(warning));
-    }
-
-    #[test]
-    fn a_terminal_opening_clears_what_was_in_passing() {
-        let mut desk = desk();
-        desk.say(NoticeKind::Info, "Diagnostics copied.");
-        desk.clear_passing_notice();
-        assert_eq!(desk.notice, None);
-        desk.say(NoticeKind::Error, input::INPUT_PAUSED);
-        desk.clear_passing_notice();
-        assert_eq!(desk.notice, None);
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod source_admission;

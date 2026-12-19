@@ -6,12 +6,12 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::Desk;
 use super::haptics::Feedback;
-use super::swipe::PICK_HOLD;
 use crate::desk::Pending;
 use crate::desk::native_input::Field;
 
 mod admission;
 pub(crate) mod native;
+mod pick;
 mod returns;
 mod reveal;
 
@@ -270,110 +270,6 @@ impl Desk {
         let outcome = Field::PhoneSessions.edit_key(self, event, tx);
         if outcome.submit || outcome.blur {
             self.blur_phone_search(tx);
-        }
-    }
-
-    pub fn phone_session(&mut self, name: &str) {
-        self.show_session(name);
-        self.hold_page_for_switch();
-    }
-
-    /// A Sessions row was picked: its pane is asked for at once, and the
-    /// page stays up over the old terminal until that pane can show
-    /// (`Desk::settle_pick`), so Sessions never clears onto the old
-    /// terminal under the new name.
-    pub fn phone_pick_pane(&mut self, id: &ResourceId, session: &str) {
-        self.show(id, session);
-        self.hold_page_for_switch();
-    }
-
-    /// A terminal was just asked for from a page (a Sessions row, the
-    /// switcher's Open): its size goes out behind it, and the page stays
-    /// up a moment for it, then goes onto it or onto its stand-in.
-    pub(super) fn hold_page_for_switch(&mut self) {
-        // Its size goes out right behind its subscription.
-        if let Some(client) = self.connection.client.clone() {
-            self.fit_wanted_pane(&client);
-        }
-        if !self.switch_pending() {
-            self.close_picked_page();
-            return;
-        }
-        let clock = self.clock;
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.picked = Some(clock);
-        }
-    }
-
-    /// The page a pick was made on goes: Sessions done with its search,
-    /// any other as it would.
-    fn close_picked_page(&mut self) {
-        if self.phone_page() == Some(Page::Sessions) {
-            self.close_phone_sessions_picked();
-        } else {
-            self.close_phone_navigation();
-        }
-    }
-
-    /// The pane a picked Sessions row asked for and is waiting on, while
-    /// the page stays up: its row stays pressed.
-    pub fn phone_picking(&self) -> Option<&ResourceId> {
-        let phone = self.phone.as_ref()?;
-        phone.swipe.switch.picked?;
-        self.connection.wanted.as_ref().map(|(id, _)| id)
-    }
-
-    /// Once a poll: a page held over a pick goes when its pane shows, or
-    /// after [`PICK_HOLD`] onto where that pane is on its way to, never
-    /// onto the old terminal. True when the page went.
-    pub(super) fn settle_pick(&mut self, pending: bool, tx: &mut Tx) -> bool {
-        let clock = self.clock;
-        let Some(since) = self.phone.as_ref().and_then(|p| p.swipe.switch.picked) else {
-            return false;
-        };
-        if pending && clock - since < PICK_HOLD {
-            tx.wake_after(std::time::Duration::from_secs_f64(
-                PICK_HOLD - (clock - since),
-            ));
-            return false;
-        }
-        // A pane already there is shown as it is, held on its ground
-        // until its size comes back: no stand-in flashes before it.
-        let covered = if pending { self.covering(clock) } else { None };
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.picked = None;
-            phone.swipe.switch.covered = covered;
-        }
-        if self.phone_page().is_some() {
-            self.close_picked_page();
-        }
-        tx.animated();
-        true
-    }
-
-    /// Let a held pick's moment pass now, as the poll would once it had.
-    #[cfg(test)]
-    pub(crate) fn pass_pick_hold(&mut self, tx: &mut Tx) {
-        if let Some(since) = self
-            .phone
-            .as_mut()
-            .and_then(|p| p.swipe.switch.picked.as_mut())
-        {
-            *since -= PICK_HOLD;
-        }
-        let pending = self.switch_pending();
-        self.settle_pick(pending, tx);
-    }
-
-    pub fn phone_create_session(&mut self) {
-        let name = self
-            .phone
-            .as_ref()
-            .map(|phone| phone.query.text.trim().to_owned());
-        self.close_phone_sessions_picked();
-        match name.filter(|name| !name.is_empty()) {
-            Some(name) => self.create_session(name),
-            None => self.new_session(),
         }
     }
 }

@@ -40,6 +40,7 @@ impl Desk {
         self.phone_unpark();
         self.link.creating = None;
         self.link.created = None;
+        self.link.created_target = None;
         self.link.uncertain_session = None;
         let Some(client) = self.connection.client.clone() else {
             return;

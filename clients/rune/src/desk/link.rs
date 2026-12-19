@@ -100,6 +100,9 @@ pub struct Link {
     pub creating: Option<phux_protocol::ids::OperationId>,
     /// A committed create awaiting the inventory's live id for this exact key.
     pub created: Option<SessionKey>,
+    /// Live seed terminal returned in the creation receipt and subscribed ahead
+    /// of the topology reread.
+    pub(super) created_target: Option<phux_protocol::ids::ResourceId>,
     pub(super) uncertain_session: Option<SessionUncertainty>,
     /// Why this window isn't on the machine it remembered, for after its
     /// first terminal opens.

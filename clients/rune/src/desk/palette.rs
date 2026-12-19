@@ -403,6 +403,7 @@ impl Desk {
         // not the already journaled creation or its durable execution.
         self.link.creating = None;
         self.link.created = None;
+        self.link.created_target = None;
         self.link.uncertain_session = None;
         let id = self
             .session_pane(session.id)

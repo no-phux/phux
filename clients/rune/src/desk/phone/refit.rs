@@ -122,10 +122,7 @@ impl Desk {
         }
         // A hold let go after the switch's clockwork ran this poll: the
         // stand-in over it goes in the next.
-        if phone.swipe.switch.covered.is_some()
-            && !self.switch_pending()
-            && !self.phone_fitting_shown()
-        {
+        if phone.swipe.switch.covered.is_some() && !self.switch_unsettled() {
             tx.wake_after(Duration::ZERO);
         }
     }
@@ -188,7 +185,8 @@ impl Desk {
         // subscription on one ordered connection, the server has it first.
         let sent = client.with_control(|control| {
             if control.status() != phux_client_runtime::control::Status::Attached
-                || !control.terminal_is_admitted(&terminal)
+                || !(control.terminal_is_admitted(&terminal)
+                    || control.terminal_attach_pending(&terminal))
             {
                 return false;
             }

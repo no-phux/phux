@@ -56,6 +56,24 @@ impl Desk {
             .is_some_and(|(wanted, _)| self.shown_resource() != Some(wanted))
     }
 
+    /// A newly created session is still awaiting its receipt or seed pane.
+    pub(in crate::desk::phone) fn session_creation_pending(&self) -> bool {
+        self.connection.pending_session.is_some()
+            && (self.link.creating.is_some()
+                || (self.link.created.is_some()
+                    && self
+                        .link
+                        .created_target
+                        .as_ref()
+                        .is_none_or(|target| self.shown_resource() != Some(target))))
+    }
+
+    /// Whether a switch or session creation still waits on its destination
+    /// frame at the phone's size.
+    pub(in crate::desk::phone) fn switch_unsettled(&self) -> bool {
+        self.switch_pending() || self.session_creation_pending() || self.phone_fitting_shown()
+    }
+
     /// Something stands on the stage in place of the terminal: what the
     /// terminal there takes no input while.
     pub fn switch_covers(&self) -> bool {
@@ -84,16 +102,21 @@ impl Desk {
         }
         self.shown_resource()
             .and_then(|id| self.session_of_terminal(id))
+            .or_else(|| self.connection.pending_session.clone())
             .or_else(|| self.selected_session_name())
     }
 
     /// What stands on the stage for the switch now on its way: the name of
     /// the session it goes to. `None` when nothing is on its way.
     pub(in crate::desk::phone) fn covering(&self, clock: f64) -> Option<Covered> {
-        let terminal = (self.connection.wanted.as_ref().map(|(id, _)| id))
-            .or_else(|| self.shown_resource())?;
         let name = self
-            .session_of_terminal(terminal)
+            .connection
+            .wanted
+            .as_ref()
+            .map(|(id, _)| id)
+            .or_else(|| self.shown_resource())
+            .and_then(|terminal| self.session_of_terminal(terminal))
+            .or_else(|| self.connection.pending_session.clone())
             .or_else(|| self.selected_session_name())?;
         Some(Covered {
             name,

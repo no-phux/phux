@@ -391,7 +391,7 @@ impl Desk {
         let clock = self.clock;
         let selected = Some(self.page_key());
         let pending = self.switch_pending();
-        let unsettled = pending || self.phone_fitting_shown();
+        let unsettled = self.switch_unsettled();
         let picked = self.settle_pick(pending, tx);
         let switched = self.settle_switch(unsettled, tx) | picked;
         let Some(phone) = self.phone.as_mut() else {
@@ -479,8 +479,8 @@ pub(super) const fn tick(past: &mut bool, now: bool) -> bool {
 
 mod switch;
 #[cfg(test)]
-pub(crate) use switch::{CUE, Covered, GIVE_UP};
-pub(crate) use switch::{PICK_HOLD, Switch};
+pub(crate) use switch::{CUE, GIVE_UP};
+pub(crate) use switch::{Covered, PICK_HOLD, Switch};
 
 #[cfg(test)]
 mod tests;

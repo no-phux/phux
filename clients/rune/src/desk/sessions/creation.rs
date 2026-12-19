@@ -159,6 +159,7 @@ impl Desk {
             phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } => {
                 self.link.creating = Some(operation);
                 self.link.created = None;
+                self.link.created_target = None;
                 self.link.uncertain_session = None;
             }
             phux_client_runtime::control::WorkflowSubmission::NotQueued { reason } => {
@@ -190,6 +191,7 @@ impl Desk {
         }
         self.link.creating = None;
         self.link.created = None;
+        self.link.created_target = None;
         self.link.uncertain_session = self
             .quick
             .as_ref()
@@ -226,6 +228,7 @@ impl Desk {
         match outcome {
             phux_client_core::org_ops::OrgOutcome::Committed(receipt) => {
                 self.link.created = receipt.session;
+                self.link.created_target = None;
                 self.connection.pending_session_origin = self.connection.callback_fence();
                 if let Some(bare) = &mut self.bare
                     && self.connection.pending_session.as_ref() == Some(&bare.session)
@@ -240,6 +243,11 @@ impl Desk {
                 }
                 let _ = client
                     .with_control(phux_client_runtime::control::ControlPlane::refresh_topology);
+                if self.link.created.is_some()
+                    && let Some(live) = receipt.target.as_ref()
+                {
+                    self.attach_created_target(client, live);
+                }
             }
             other => {
                 if matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. }) {
@@ -248,6 +256,7 @@ impl Desk {
                     self.link.uncertain_session = Some(SessionUncertainty::InterruptedQuick);
                 }
                 self.link.created = None;
+                self.link.created_target = None;
                 self.drop_creation_selection();
                 self.connection.error = Some(format!(
                     "The new session didn't finish: {}.",
@@ -256,5 +265,63 @@ impl Desk {
             }
         }
         true
+    }
+
+    /// Subscribe to the new session's live seed pane directly from the
+    /// creation receipt so its first frame and size ride the same round trip
+    /// as the topology reread.
+    fn attach_created_target(
+        &mut self,
+        client: &Client,
+        live: &phux_protocol::wire::frame::LiveTarget,
+    ) {
+        if !live.resource.is_local() || !self.connection.owns_client(client) {
+            return;
+        }
+        let server = self.connection.view_server.as_deref();
+        if server != Some(live.instance.as_bytes().as_slice()) {
+            return;
+        }
+        let attached = client.with_control(|control| {
+            control.status() == phux_client_runtime::control::Status::Attached
+                && control.connection_epoch() == self.connection.view_epoch
+                && control.server().map(|info| info.id.as_slice()) == server
+        });
+        if !attached {
+            return;
+        }
+        let terminal = live.resource.clone();
+        self.link.created_target = Some(terminal.clone());
+        self.want(terminal.clone());
+        if let Some(intent) = self.connection.view_intents.get_mut(&terminal) {
+            intent.subscribe(client, &terminal);
+        }
+        self.fit_wanted_pane(client);
+    }
+
+    /// Clear pending session creation markers once the fast-attached seed pane
+    /// is shown and the topology has already selected its session.
+    pub(in crate::desk) fn settle_created_shown(&mut self, client: &Client) {
+        let Some(key) = self.link.created else {
+            return;
+        };
+        let Some(target) = self.link.created_target.as_ref() else {
+            return;
+        };
+        if self.shown_resource() != Some(target) {
+            return;
+        }
+        let selected = self
+            .connection
+            .topology
+            .as_ref()
+            .and_then(|topology| topology.session_keyed(&key))
+            .is_some_and(|session| client.selected_session() == Some(session.id));
+        if selected {
+            self.connection.pending_session = None;
+            self.connection.pending_session_origin = None;
+            self.link.created = None;
+            self.link.created_target = None;
+        }
     }
 }

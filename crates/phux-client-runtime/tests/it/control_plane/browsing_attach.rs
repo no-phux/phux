@@ -54,6 +54,11 @@ fn first_selection_on_a_browsing_connection_sends_session_attach_without_redial(
     assert!(!plane.attach_session(AttachTarget::ByName("main".to_owned())));
     assert_eq!(plane.selected_session(), Some(1));
     assert_eq!(plane.attached_session(), None);
+    assert!(
+        plane.terminal_attach_pending(&terminal()),
+        "in-flight session ATTACH covers its session's terminals for ahead-of-frame resize"
+    );
+    assert!(!plane.terminal_attach_pending(&ResourceId::local(8)));
 
     let (attach_id, target) = take_attach(&mut plane);
     assert_eq!(target, AttachTarget::ById(SessionId::new(1)));
@@ -72,6 +77,8 @@ fn first_selection_on_a_browsing_connection_sends_session_attach_without_redial(
 
     assert_eq!(plane.attached_session(), Some(1));
     assert_eq!(plane.selected_session(), Some(1));
+    assert!(!plane.terminal_attach_pending(&terminal()));
+    assert!(plane.terminal_is_admitted(&terminal()));
     assert!(plane.input_ready(&terminal()));
 }
 

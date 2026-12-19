@@ -252,6 +252,12 @@ impl ControlPlane {
         self.queue_terminal_attach(terminal_id)
     }
 
+    /// Whether a session `ATTACH` currently in flight already admits `terminal_id`.
+    #[must_use]
+    pub fn terminal_attach_pending(&self, terminal_id: &ResourceId) -> bool {
+        self.pending_attach_includes(terminal_id)
+    }
+
     fn pending_attach_includes(&self, terminal_id: &ResourceId) -> bool {
         terminal_id.is_local()
             && self
