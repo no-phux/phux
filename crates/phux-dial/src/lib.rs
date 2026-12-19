@@ -30,9 +30,9 @@ pub use quictun::secret_file;
 pub mod testing;
 pub mod tls;
 pub use quictun::window;
-pub mod ws;
 #[cfg(unix)]
 pub mod network_plugin;
+pub mod ws;
 
 pub use quic::QuicDial;
 pub use tls::{AuthorityChange, CertTrust, HeldIdentity, TlsClientIdentity};

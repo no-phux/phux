@@ -109,9 +109,9 @@ pub struct PolicyFile {
     /// loopback pages and `PHUX_WS_ALLOWED_ORIGINS`; `[]` admits no web page.
     pub websocket_origins: Option<Vec<String>>,
     /// Managed TCP routes for WebSocket clients and authenticated servers.
-    pub ws_dial_plugin: Option<NetworkPlugin>,
+    pub ws_dial_plugin: Option<Box<NetworkPlugin>>,
     /// See `ws-dial-plugin`.
-    pub ws_listen_plugin: Option<NetworkPlugin>,
+    pub ws_listen_plugin: Option<Box<NetworkPlugin>>,
     /// Keys this version does not know: warned about, never fatal, so a
     /// policy written for a newer phux still applies what it can.
     #[serde(flatten)]

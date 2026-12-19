@@ -187,7 +187,7 @@ async fn dial_inner(
     // URI authorities retain IPv6 brackets, but tuple-based DNS/TCP lookup
     // expects a bare address (the port is already a separate argument).
     let host = target.host.trim_matches(['[', ']']);
-    let tcp = connect(&target, host, observe).await?;
+    let tcp = route::connect(&target, host, observe).await?;
     // Nagle off: avoid holding a keystroke for the peer's delayed ACK.
     let _ = tcp.set_nodelay(true);
     let stream: ClientStream = if target.secure {
@@ -198,44 +198,7 @@ async fn dial_inner(
     upgrade(d, stream, observe).await
 }
 
-async fn connect(
-    target: &WsTarget,
-    host: &str,
-    observe: &(impl Fn(WsPhase) + Sync),
-) -> Result<TcpStream, DialError> {
-    #[cfg(unix)]
-    if let Some(plugin) = phux_config::machine_policy::MachinePolicy::read()
-        .ws_plugin(false)
-        .map_err(|e| DialError::Connect(e.to_string()))?
-    {
-        observe(WsPhase::TcpConnect);
-        return crate::network_plugin::dial(plugin, host, target.port)
-            .await
-            .map_err(|e| {
-                DialError::Connect(format!("network plugin {}: {e}", plugin.path.display()))
-            });
-    }
-    // Resolve first so a name that does not resolve (MagicDNS down) is
-    // classified as unreachable; the connect re-resolves from cache.
-    observe(WsPhase::Resolve);
-    if let Err(err) = tokio::net::lookup_host((host, target.port)).await {
-        return Err(DialError::Unreachable(format!(
-            "dial {}: name resolution failed: {err}",
-            target.addr_label()
-        )));
-    }
-    observe(WsPhase::TcpConnect);
-    TcpStream::connect((host, target.port))
-        .await
-        .map_err(|err| {
-            let msg = format!("dial {}: {err}", target.addr_label());
-            if crate::is_reachability_io(&err) {
-                DialError::Unreachable(msg)
-            } else {
-                DialError::Connect(msg)
-            }
-        })
-}
+mod route;
 
 async fn upgrade(
     d: &WsDial,

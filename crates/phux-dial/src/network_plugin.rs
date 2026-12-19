@@ -68,11 +68,10 @@ impl Channel {
     }
 
     async fn receive(&self) -> io::Result<(Reply, Option<OwnedFd>)> {
-        let mut child = self.child.lock().await;
         tokio::select! {
             biased;
             result = self.socket.async_io(Interest::READABLE, || self.packet()) => result,
-            status = child.wait() => {
+            status = async { self.child.lock().await.wait().await } => {
                 // A one-shot dialer may have already handed off and exited.
                 let status = status?;
                 self.packet().map_err(|_| io::Error::other(format!("network plugin exited: {status}")))
@@ -93,6 +92,18 @@ impl Channel {
         if msg.bytes > 4096 || !msg.flags.is_empty() {
             return Err(io::Error::other("invalid network plugin datagram"));
         }
+        let fd = Self::descriptor(&mut control)?;
+        let reply = serde_json::from_slice(&bytes[..msg.bytes])?;
+        if let Reply::Refused { reason } = reply {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("network plugin refused: {reason:?}"),
+            ));
+        }
+        Ok((reply, fd))
+    }
+
+    fn descriptor(control: &mut RecvAncillaryBuffer<'_>) -> io::Result<Option<OwnedFd>> {
         let mut fd = None;
         for ancillary in control.drain() {
             if let RecvAncillaryMessage::ScmRights(rights) = ancillary {
@@ -104,14 +115,7 @@ impl Channel {
                 }
             }
         }
-        let reply = serde_json::from_slice(&bytes[..msg.bytes])?;
-        if let Reply::Refused { reason } = reply {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("network plugin refused: {reason:?}"),
-            ));
-        }
-        Ok((reply, fd))
+        Ok(fd)
     }
 
     async fn connection(&self) -> io::Result<(TcpStream, SocketAddr)> {

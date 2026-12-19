@@ -29,7 +29,7 @@ pub(super) type Ws = WebSocketStream<ServerStream>;
 
 enum Listener {
     Direct(TcpListener),
-    Managed(phux_dial::network_plugin::Listener),
+    Managed(Box<phux_dial::network_plugin::Listener>),
 }
 
 impl Listener {
@@ -138,9 +138,9 @@ impl WsListener {
     ) -> io::Result<Self> {
         let policy = phux_config::machine_policy::MachinePolicy::read();
         let tcp = match policy.ws_plugin(true)? {
-            Some(plugin) => {
-                Listener::Managed(phux_dial::network_plugin::Listener::bind(plugin, addr).await?)
-            }
+            Some(plugin) => Listener::Managed(Box::new(
+                phux_dial::network_plugin::Listener::bind(plugin, addr).await?,
+            )),
             None => Listener::Direct(TcpListener::bind(addr).await?),
         };
         let mut listener = Self::from_parts(tcp, Some(tls), Some(tokens), workload);

@@ -2,7 +2,7 @@ use super::{Feature, MachinePolicy, PolicyFile, Store};
 use std::{io, path::PathBuf};
 
 /// Executable selected exclusively by a trusted machine-policy source.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkPlugin {
     /// Administrator-controlled absolute path.
@@ -49,9 +49,9 @@ impl MachinePolicy {
                 return None;
             };
             if listen {
-                file.ws_listen_plugin.as_ref()
+                file.ws_listen_plugin.as_deref()
             } else {
-                file.ws_dial_plugin.as_ref()
+                file.ws_dial_plugin.as_deref()
             }
         });
         let first = routes.next();
