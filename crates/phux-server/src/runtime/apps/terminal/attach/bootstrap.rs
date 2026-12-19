@@ -325,8 +325,13 @@ pub(crate) async fn activate_native_publication(
             publication_phase("native_activation", "activated");
             Ok(NativePublication::Activated(publication))
         }
+        // `InvalidHandle`: the cut's binding expired or was evicted while its
+        // frames queued to a slow consumer (phux-lvj4t). Like a resize, the
+        // queued generation is void and the pump recaptures; the connection
+        // is fine.
         Err(NativeRequestFailure::Refused(
-            phux_terminal_api::native_state::NativeStateError::Resize,
+            phux_terminal_api::native_state::NativeStateError::Resize
+            | phux_terminal_api::native_state::NativeStateError::InvalidHandle,
         )) => {
             publication_phase("native_activation", "superseded");
             Ok(NativePublication::Superseded)
