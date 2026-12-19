@@ -6,11 +6,6 @@
   },
   {
     "date": "2026-12-19",
-    "title": "Send session ATTACH when promoting a browsing connection",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
     "title": "Start an agent from the ios action button by voice",
     "body": "In Rune 0.1.97."
   },
@@ -41,22 +36,7 @@
   },
   {
     "date": "2026-12-19",
-    "title": "Own the Xvfb authority directory during Linux qualification",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
     "title": "Keep Sessions presses bound to the same conversation across layout changes",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Package the desktop executable reported by Cargo",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Make strict library rustdoc clean and gate it in rune-check",
     "body": "In Rune 0.1.97."
   },
   {
@@ -67,11 +47,6 @@
   {
     "date": "2026-12-19",
     "title": "Keep OpenCode choices visible in narrow desktop panes",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Build prompt sheet helpers only on Linux and macOS",
     "body": "In Rune 0.1.97."
   },
   {
@@ -141,17 +116,7 @@
   },
   {
     "date": "2026-12-19",
-    "title": "Clear the lint failures holding main red",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
     "title": "Replace the dither plate with a selectable window ground",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Distinguish installed builds, updater channels and mobile source pins",
     "body": "In Rune 0.1.97."
   },
   {
@@ -186,11 +151,6 @@
   },
   {
     "date": "2026-12-19",
-    "title": "Reuse mounted fields when native input retirement leaves the tree intact",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
     "title": "Zoom the whole desktop window and add Classic tabs",
     "body": "In Rune 0.1.97."
   },
@@ -212,11 +172,6 @@
   {
     "date": "2026-12-19",
     "title": "Resolve Finder file reference URLs and refuse remote file paths",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Borrow native input snapshots through iOS frame and edit delivery",
     "body": "In Rune 0.1.97."
   },
   {
@@ -252,11 +207,6 @@
   {
     "date": "2026-12-19",
     "title": "Read the macOS machine UUID without spawning sysctl",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Make palette visibility and unranked constructors const",
     "body": "In Rune 0.1.97."
   },
   {
@@ -306,11 +256,6 @@
   },
   {
     "date": "2026-12-19",
-    "title": "Parse configured shortcuts once and derive coverage from the enum",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
     "title": "Return from a shared terminal to the conversation just left",
     "body": "In Rune 0.1.97."
   },
@@ -352,11 +297,6 @@
   {
     "date": "2026-12-19",
     "title": "Bind OpenCode attachments to their session and recheck before send",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Fence file upload replay to its origin server incarnation",
     "body": "In Rune 0.1.97."
   },
   {
