@@ -316,10 +316,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
             }
         };
         match exit {
-            LoopExit::Detached {
-                end,
-                locally_requested,
-            } => {
+            LoopExit::Detached { end, detached_from } => {
                 // Lifecycle transition (info): the attach loop is exiting.
                 tracing::info!(?end, "attach loop: DETACHED; exiting");
                 // Exit rather than return: runtime drop can wait on an
@@ -333,7 +330,8 @@ async fn attach_session<W: crate::attach::RenderSink>(
                 );
                 exit_after_detach(
                     end,
-                    locally_requested,
+                    detached_from.as_deref(),
+                    matches!(dial, crate::attach::Dial::Uds(_)),
                     &onboarding_path,
                     opts.recorder.as_ref(),
                 );

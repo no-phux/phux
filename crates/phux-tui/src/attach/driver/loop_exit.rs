@@ -21,7 +21,9 @@ pub(super) enum LoopExit {
     /// The session ended; `end` says why, for the cooked-terminal message.
     Detached {
         end: AttachEnd,
-        locally_requested: bool,
+        /// The session a detach this client asked for left; `None` for
+        /// every other ending.
+        detached_from: Option<String>,
     },
     /// Re-attach on the same connection — to an existing session or a
     /// newly-created one.
@@ -49,11 +51,23 @@ pub(super) const fn is_local_detach(end: AttachEnd, local_intent: bool) -> bool 
     local_intent && matches!(end, AttachEnd::Detached { .. })
 }
 
-pub(super) const fn detached_loop_exit(end: AttachEnd, local_intent: bool) -> LoopExit {
+pub(super) fn detached_loop_exit(end: AttachEnd, local_intent: bool, session: &str) -> LoopExit {
     LoopExit::Detached {
         end,
-        locally_requested: is_local_detach(end, local_intent),
+        detached_from: is_local_detach(end, local_intent).then(|| session.to_owned()),
     }
+}
+
+/// The cooked-terminal line after a detach the person asked for: what was
+/// left and how to come back. Only a local socket knows its way back as
+/// `phux attach`; a remote dial took flags this client cannot echo.
+pub(super) fn detach_line(session: &str, local: bool) -> String {
+    let back = if local {
+        format!("come back with `phux attach {session}`")
+    } else {
+        "rerun the same phux command to come back".to_owned()
+    };
+    format!("phux: detached from {session}, still running; {back}")
 }
 
 /// A one-step cross-session pick (`switch-session` naming a window, pane, or

@@ -443,7 +443,9 @@ pub(super) fn hand_off_to_host(host: &str, session: &str, visits: Option<&str>) 
 /// `tokio::io::stdin()` parks an uncancellable blocking `read()`, so runtime
 /// teardown would hang forever, leaving a zombie client that steals the next
 /// line the user types. Since this never returns, the last-pane explanation
-/// (`AttachEnd::explanation`) is printed here, after the reset. Exit is `0`.
+/// (`AttachEnd::explanation`), or for a detach the person asked for where
+/// they left and how to come back, is printed here, after the reset. Exit is
+/// `0`.
 #[allow(
     clippy::exit,
     reason = "detach must exit now; runtime drop hangs on the stdin read thread"
@@ -454,7 +456,8 @@ pub(super) fn hand_off_to_host(host: &str, session: &str, visits: Option<&str>) 
 )]
 pub(super) fn exit_after_detach(
     end: AttachEnd,
-    locally_requested: bool,
+    detached_from: Option<&str>,
+    local: bool,
     onboarding_path: &std::path::Path,
     recorder: Option<&Rc<RefCell<SessionRecorder>>>,
 ) -> ! {
@@ -464,10 +467,9 @@ pub(super) fn exit_after_detach(
     drop(stdout);
     if let Some(line) = end.explanation() {
         eprintln!("{line}");
-    } else if locally_requested
-        && let Some(line) = crate::attach::onboarding::after_detach(onboarding_path)
-    {
-        eprintln!("{line}");
+    } else if let Some(session) = detached_from {
+        crate::attach::onboarding::after_detach(onboarding_path);
+        eprintln!("{}", super::loop_exit::detach_line(session, local));
     }
     std::process::exit(0);
 }

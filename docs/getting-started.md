@@ -120,7 +120,11 @@ copy mode, with vi keys:
 | <kbd>Esc</kbd>, <kbd>q</kbd>                   | drop the selection; leave                             |
 
 Copies reach your system clipboard through OSC 52, so they work over SSH
-when your terminal allows it. <kbd>C-a</kbd> <kbd>U</kbd> picks a link from
+when your terminal allows it. Scrollback is bounded: past
+`history-bytes` under `[defaults]` a pane drops its oldest lines without
+saying so. Raise it for deeper history in panes started after; the
+[annotated defaults](./reference/config.md#the-annotated-default-config)
+show what each size keeps. <kbd>C-a</kbd> <kbd>U</kbd> picks a link from
 the pane without selecting it. [Key bindings](./keys.md#copy-mode-keys)
 rebinds copy-mode keys.
 

@@ -14,8 +14,6 @@ const LOCK_FILE: &str = "onboarding.lock";
 
 pub(super) const ONBOARDING_TITLE: &str = "Your session is live";
 pub(super) const RETURN_NOTICE: &str = "Welcome back - this is the session you left running";
-pub(super) const DETACH_NOTICE: &str =
-    "phux: session still running; rerun the same phux command to come back";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AttachMoment {
@@ -95,16 +93,14 @@ pub(super) fn begin_attach(path: &Path) -> Option<AttachClaim> {
     })
 }
 
-/// Advance the first intentional-detach moment and return its cooked-terminal
-/// reassurance. Other exits and state failures remain quiet.
-pub(super) fn after_detach(path: &Path) -> Option<&'static str> {
-    let _lock = lock_state(path).ok()?;
-    if read_stage(path) != ReadState::Known(Stage::IntroShown) {
-        return None;
-    }
-    write_stage(path, Stage::DetachedOnce)
-        .ok()
-        .map(|()| DETACH_NOTICE)
+/// Advance the first intentional-detach moment, so the next attach welcomes
+/// the person back; true when it advanced. State failures stay quiet.
+pub(super) fn after_detach(path: &Path) -> bool {
+    let Ok(_lock) = lock_state(path) else {
+        return false;
+    };
+    read_stage(path) == ReadState::Known(Stage::IntroShown)
+        && write_stage(path, Stage::DetachedOnce).is_ok()
 }
 
 fn lock_state(path: &Path) -> std::io::Result<File> {
@@ -214,8 +210,8 @@ mod tests {
         assert_eq!(intro.moment(), AttachMoment::Intro);
         assert!(intro.commit());
         assert!(begin_attach(&path).is_none());
-        assert_eq!(after_detach(&path), Some(DETACH_NOTICE));
-        assert_eq!(after_detach(&path), None);
+        assert!(after_detach(&path));
+        assert!(!after_detach(&path));
         let returning = begin_attach(&path).expect("claim return");
         assert_eq!(returning.moment(), AttachMoment::Return);
         assert!(returning.commit());
@@ -234,7 +230,7 @@ mod tests {
         assert_eq!(retry.moment(), AttachMoment::Intro);
         assert!(retry.commit());
 
-        assert_eq!(after_detach(&path), Some(DETACH_NOTICE));
+        assert!(after_detach(&path));
         let returning = begin_attach(&path).expect("claim return");
         assert_eq!(returning.moment(), AttachMoment::Return);
         drop(returning);
@@ -251,7 +247,7 @@ mod tests {
         let dev = state_path_in(&tmp.path().join("phux-dev"));
 
         assert!(begin_attach(&installed).expect("installed intro").commit());
-        assert_eq!(after_detach(&installed), Some(DETACH_NOTICE));
+        assert!(after_detach(&installed));
         let dev_intro = begin_attach(&dev).expect("dev intro");
         assert_eq!(dev_intro.moment(), AttachMoment::Intro);
         assert!(dev_intro.commit());
@@ -267,7 +263,7 @@ mod tests {
         let path = state_path_in(tmp.path());
         std::fs::write(&path, b"not json").expect("write corrupt state");
         assert!(begin_attach(&path).is_none());
-        assert_eq!(after_detach(&path), None);
+        assert!(!after_detach(&path));
 
         std::fs::write(&path, br#"{"version":2,"stage":"intro-shown"}"#)
             .expect("write future state");
@@ -281,7 +277,7 @@ mod tests {
         std::fs::write(&parent_file, b"x").expect("parent sentinel");
         let path = parent_file.join(STATE_FILE);
         assert!(begin_attach(&path).is_none());
-        assert_eq!(after_detach(&path), None);
+        assert!(!after_detach(&path));
     }
 
     #[test]

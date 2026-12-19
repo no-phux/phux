@@ -32,6 +32,7 @@ impl super::super::SessionLoop {
                 Ok(Step::Exit(detached_loop_exit(
                     AttachEnd::Detached { reason: None },
                     true,
+                    &self.mirror.session_name,
                 )))
             }
             Err(err) => Err(err),

@@ -148,7 +148,7 @@ fn copy_to_host_clipboard_emits_osc52() {
     t.vt_write(b"hi");
     let mut out: Vec<u8> = Vec::new();
     let req = rect_req(0, 0, 0, 1);
-    copy_to_host_clipboard(&mut out, &t, req).expect("write");
+    assert_eq!(copy_to_host_clipboard(&mut out, &t, req).ok(), Some(1));
     // "hi" -> base64 "aGk=" wrapped in OSC 52.
     assert_eq!(out, b"\x1b]52;c;aGk=\x07");
 }
@@ -158,7 +158,7 @@ fn copy_to_host_clipboard_blank_span_writes_nothing() {
     let t = fresh(20, 3); // no output: viewport is all blanks
     let mut out: Vec<u8> = Vec::new();
     let req = rect_req(1, 0, 1, 5);
-    copy_to_host_clipboard(&mut out, &t, req).expect("write");
+    assert_eq!(copy_to_host_clipboard(&mut out, &t, req).ok(), Some(0));
     assert!(
         out.is_empty(),
         "blank selection should emit nothing, got {out:?}"
