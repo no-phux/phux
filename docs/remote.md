@@ -277,26 +277,9 @@ another path does not conflict with the hub.
 
 ### Minimal boxes
 
-[Minimal](https://minimal.dev) runs agents in isolated boxes. One command
-makes every box join this machine's phux:
-
-```sh
-phux host minimal setup
-min session activate     # the box appears as min-NAME
-```
-
-![phux host minimal setup, then a plain min session activate joins the box](assets/minimal-demo.gif)
-
-`setup` writes a Minimal loadout that copies a Linux phux into each box,
-makes it a default loadout, and installs a service running
-`phux host minimal watch`. The watcher joins each new box with a single-use
-ticket; the box dials `host.min.internal`, so this server needs
-`mode = "paired"` and a QUIC listener on loopback or all addresses. Each box
-gets a session `min-NAME` whose pane is a shell in the box. Destroying the
-box ends the session and revokes its credential. Boxes with
-`--no-loadouts`, `--network none`, or egress that blocks
-`host.min.internal` never join. `sync`, `watch`, and `remove` are in the
-[CLI reference](./reference/cli.md#phux-host-minimal).
+[Minimal](https://minimal.dev) boxes join a hub as satellites through
+[`integrations/minimal`](../integrations/minimal/README.md), a script over
+`phux host ticket` and `phux host join`.
 
 ## Signed fleet reports
 

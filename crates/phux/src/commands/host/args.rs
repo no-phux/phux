@@ -379,14 +379,11 @@ pub(crate) enum HostAction {
         json: JsonOpt,
     },
 
-    /// Make Minimal boxes join this hub as linked machines
-    ///
-    /// A Minimal (minimal.dev) box cannot be dialed, but it reaches this
-    /// machine's loopback as `host.min.internal`. `setup` once, then every
-    /// box `min session activate` creates shows up here as `min-NAME`, its
-    /// panes as `min-NAME/@N`, and leaves when it is destroyed.
+    /// Moved to an integration script; prints where it lives.
+    // ponytail: a stub for one release; delete it in 0.184.0.
+    #[usage(hide)]
     Minimal {
-        #[usage(subcommand)]
-        action: super::minimal::MinimalAction,
+        #[usage(trailing_var_arg, value_name = "ARGS")]
+        args: Vec<String>,
     },
 }

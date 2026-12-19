@@ -76,7 +76,7 @@ binding-uniffi-test:
 integration-check PACKAGE: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
-    case "{{PACKAGE}}" in runtime|opencode-v2|opencode-rune|omp|pi|claude|grok|muse) ;; *) echo 'choose runtime, opencode-v2, opencode-rune, omp, pi, claude, grok, or muse' >&2; exit 2 ;; esac
+    case "{{PACKAGE}}" in runtime|opencode-v2|opencode-rune|omp|pi|claude|grok|muse|minimal) ;; *) echo 'choose runtime, opencode-v2, opencode-rune, omp, pi, claude, grok, muse, or minimal' >&2; exit 2 ;; esac
     bun tools/main.ts doctor integrations
     # Incidental install audits are off; the explicit audit inside each
     # package's gates script still runs.
@@ -86,6 +86,7 @@ integration-check PACKAGE: worktree-claim
         opencode-v2) cd integrations/opencode-v2; bun install --frozen-lockfile; bun run gates ;;
         grok) node --test integrations/grok/test/package.test.mjs ;;
         muse) npm --prefix integrations/muse run gates ;;
+        minimal) cd integrations/minimal; bun test ;;
         opencode-rune) npm --prefix integrations/opencode-rune run gates ;;
         pi)
             npm --prefix integrations/runtime ci
@@ -100,7 +101,7 @@ integration-check PACKAGE: worktree-claim
 # The `integrations` lane: every package, the shared runtime, and the voice bridge.
 [group('gates')]
 [doc('Every agent integration, including the shared runtime and the Hex iOS bridge.')]
-agent-integrations-check: (integration-check "runtime") (integration-check "opencode-v2") (integration-check "omp") (integration-check "pi") (integration-check "claude") (integration-check "grok") (integration-check "muse") (integration-check "opencode-rune")
+agent-integrations-check: (integration-check "runtime") (integration-check "opencode-v2") (integration-check "omp") (integration-check "pi") (integration-check "claude") (integration-check "grok") (integration-check "muse") (integration-check "opencode-rune") (integration-check "minimal")
     cd tools && bun test src/integrations/hex-ios.test.ts
 
 

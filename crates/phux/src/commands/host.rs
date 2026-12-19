@@ -38,7 +38,6 @@ mod enrollment;
 mod hub;
 mod list;
 mod manage;
-mod minimal;
 mod renew;
 /// Run `phux host` as parsed.
 pub(crate) fn run(args: crate::commands::HostArgs) -> ExitCode {
@@ -157,6 +156,30 @@ pub(crate) fn run_host(action: &HostAction) -> ExitCode {
             share_only,
             json,
         } => inbound::run_join(code, *mail_only, *share_only, json.json),
-        HostAction::Minimal { action } => minimal::run(action),
+        HostAction::Minimal { args } => moved_minimal(args),
     }
+}
+
+/// `phux host minimal ...`, now an integration script, which takes the same
+/// verbs and flags but `--json`.
+fn moved_minimal(args: &[String]) -> ExitCode {
+    let json = args.iter().any(|arg| arg == "--json");
+    let rest: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let err = super::json_err::CliError::new(
+        super::json_err::codes::USAGE_ERROR,
+        "`phux host minimal` moved to integrations/minimal",
+        format!(
+            "run `bun integrations/minimal/phux-minimal.ts {}` from a phux checkout",
+            if rest.is_empty() {
+                "setup".to_owned()
+            } else {
+                rest.join(" ")
+            }
+        ),
+    );
+    super::json_err::emit(json, &err, 2)
 }
