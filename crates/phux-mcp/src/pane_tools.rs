@@ -9,10 +9,8 @@ use phux_client::layout::SplitDir;
 use phux_client::selector::format_terminal_id;
 use phux_client::spatial::{Direction, SpatialError, SpatialOp};
 use phux_client::spawn::{PlacedSpawn, PlacedSpawnError};
-use phux_protocol::ids::{GroupId, IdempotencyKey, SatelliteHost};
-use phux_protocol::wire::frame::{
-    FrameKind, SpawnError, SpawnResource, SpawnResult, decode_pane_parent,
-};
+use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId, SatelliteHost};
+use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResource, SpawnResult};
 use serde_json::{Value, json};
 
 use crate::cli_adapter::{bounded_string, bounded_strings, enum_string, ratio};
@@ -90,7 +88,7 @@ impl SpawnRequest {
     }
 
     /// The `SPAWN_RESOURCE` frame `phux spawn` builds for the same flags.
-    fn frame(&self) -> FrameKind {
+    fn frame(&self, owner_terminal: Option<ResourceId>) -> FrameKind {
         let durable = self.retain_secs.is_some() || self.idempotency_key.is_some();
         FrameKind::SpawnResource {
             request_id: 1,
@@ -101,7 +99,7 @@ impl SpawnRequest {
             env: None,
             term: None,
             satellite: self.satellite.clone().map(SatelliteHost::new),
-            owner_terminal: None,
+            owner_terminal,
             agent_session: None,
             // A headless spawn has no viewport; the pane takes the server
             // default and is sized by whichever client attaches.
@@ -170,7 +168,22 @@ pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
     )?;
     let request = SpawnRequest::parse(args)?;
     let socket = socket_arg(args)?;
-    let frame = request.frame();
+    // A satellite's panes are not this server's, and a pane id from another
+    // server's PHUX_SOCKET is meaningless here.
+    let own = request
+        .satellite
+        .is_none()
+        .then(|| phux_client::spawn::own_terminal_id_on(&socket))
+        .flatten();
+    // An unplaced spawn joins the pane it was started from (when still live).
+    let owner_terminal = match own {
+        Some(parent) if request.target.is_none() => phux_client::spawn::owner_pane(&socket, parent)
+            .await
+            .ok()
+            .flatten(),
+        _ => None,
+    };
+    let frame = request.frame(owner_terminal);
     let result = match request.target.as_deref() {
         Some(target) => spawn_placed(&socket, frame, target, &request).await?,
         None => {
@@ -181,9 +194,7 @@ pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
         }
     };
     // An agent's panes fold under the pane it runs in (`phux.parent/v1`).
-    let own = std::env::var("PHUX_TERMINAL_ID").ok();
-    let own = own.and_then(|id| decode_pane_parent(id.trim_start_matches('@').as_bytes()));
-    if let (SpawnResult::Ok(child), None, Some(parent)) = (&result, &request.satellite, own) {
+    if let (SpawnResult::Ok(child), Some(parent)) = (&result, own) {
         let _ = phux_client::spawn::record_parent(&socket, child, parent).await;
     }
     spawn_document(result)

@@ -38,6 +38,10 @@ struct Mcp {
 }
 impl Mcp {
     async fn start(socket: &std::path::Path) -> Self {
+        Self::start_with_env(socket, &[]).await
+    }
+
+    async fn start_with_env(socket: &std::path::Path, extra_env: &[(&str, &str)]) -> Self {
         let program = ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
             .into_iter()
             .find_map(std::env::var_os)
@@ -48,12 +52,18 @@ impl Mcp {
             "PHUX_WS_TLS_CERT",
             "PHUX_WS_TLS_KEY",
             "PHUX_SERVICE_MANAGED",
+            "PHUX_TERMINAL_ID",
+            "PHUX_SOCKET",
         ] {
             command.env_remove(key);
         }
-        let mut child = command
+        command
             .env("PHUX_SOCKET", socket)
-            .env("PHUX_PROFILE", "mcp-ergonomics-test")
+            .env("PHUX_PROFILE", "mcp-ergonomics-test");
+        for (key, value) in extra_env {
+            command.env(key, value);
+        }
+        let mut child = command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -192,5 +202,174 @@ fn stdio_mutation_returns_without_human_wait_and_only_authorized_approval_releas
             drop(shutdown);
             server.await.unwrap().unwrap();
         }).await.expect("bounded MCP approval scenario");
+    });
+}
+
+async fn create_named_session(
+    conn: &mut phux_client::attach::connection::Connection,
+    name: &str,
+    cwd: &str,
+) -> u64 {
+    let command = vec!["sleep".to_owned(), "600".to_owned()];
+    let env = std::collections::BTreeMap::new();
+    let request = phux_client::session::CreateSessionRequest {
+        name,
+        command: Some(&command),
+        cwd: Some(cwd),
+        env: &env,
+        agent_session: None,
+        idempotency_key: None,
+        lifetime: phux_protocol::wire::frame::SessionLifetime::Persistent,
+        attrs: &[],
+    };
+    let mut notices = Vec::new();
+    match phux_client::session::create_session(conn, &request, &mut notices)
+        .await
+        .unwrap()
+    {
+        phux_client::session::CreateOutcome::Created(id) => id,
+        other => panic!("unexpected create_session outcome for {name}: {other:?}"),
+    }
+}
+
+async fn parent_of(mcp: &mut Mcp, resource_id: &str, socket: Option<&str>) -> Value {
+    let args = socket.map_or_else(|| json!({}), |path| json!({"socket": path}));
+    let listed = mcp.call("phux_ls", args).await;
+    assert_eq!(listed["isError"], false, "{listed}");
+    listed["structuredContent"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == resource_id)
+        .unwrap_or_else(|| panic!("{resource_id} missing from ls: {listed}"))["parent"]
+        .clone()
+}
+
+async fn spawn_and_show(mcp: &mut Mcp, spawn_args: Value, socket: Option<&str>) -> (String, Value) {
+    let spawned = mcp.call("phux_spawn", spawn_args).await;
+    assert_eq!(spawned["isError"], false, "{spawned}");
+    let resource_id = spawned["structuredContent"]["resource_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut show_args = json!({"resource_id": resource_id});
+    if let Some(path) = socket {
+        show_args["socket"] = json!(path);
+    }
+    let shown = mcp.call("phux_resource_show", show_args).await;
+    assert_eq!(shown["isError"], false, "{shown}");
+    (resource_id, shown["structuredContent"].clone())
+}
+
+async fn touch_session(socket: &std::path::Path, name: &str) {
+    let (mut viewer, _) = phux_server_testkit::connect_as(
+        socket,
+        "viewer",
+        phux_protocol::caps::ClientCapabilities::default(),
+    )
+    .await;
+    phux_server_testkit::send_frame(&mut viewer, &phux_server_testkit::attach_by_name(name)).await;
+    phux_server_testkit::recv_until(&mut viewer, |_, frame| {
+        matches!(
+            frame,
+            phux_protocol::wire::frame::FrameKind::Attached { .. }
+        )
+        .then_some(())
+    })
+    .await;
+}
+
+#[test]
+fn phux_spawn_follows_its_caller_session_and_directory() {
+    phux_server_testkit::run_local(async {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            let temp = tempfile::tempdir().unwrap();
+            let socket = temp.path().join("mcp-spawn.sock");
+            let other_socket = temp.path().join("other.sock");
+            let alpha_dir = temp.path().join("alpha");
+            let beta_dir = temp.path().join("beta");
+            std::fs::create_dir(&alpha_dir).unwrap();
+            std::fs::create_dir(&beta_dir).unwrap();
+            let alpha_cwd = alpha_dir.canonicalize().unwrap();
+            let beta_cwd = beta_dir.canonicalize().unwrap();
+            let alpha_cwd = alpha_cwd.to_str().unwrap();
+            let beta_cwd = beta_cwd.to_str().unwrap();
+
+            let (shutdown, server) =
+                phux_server_testkit::spawn_server_seed_pty_no_cmd(socket.clone(), Some("seed"));
+            drop(phux_server_testkit::wait_for_socket(&socket, DEADLINE).await);
+
+            let mut owner = phux_client::attach::connection::Connection::connect(&socket)
+                .await
+                .unwrap();
+            let alpha_pane = create_named_session(&mut owner, "alpha", alpha_cwd).await;
+            let beta_pane = create_named_session(&mut owner, "beta", beta_cwd).await;
+            let alpha_id = alpha_pane.to_string();
+            let alpha_selector = format!("@{alpha_pane}");
+            let beta_selector = format!("@{beta_pane}");
+
+            // Touch beta so unowned spawns fall back to beta while callers in alpha join alpha.
+            touch_session(&socket, "beta").await;
+
+            // Caller inside alpha spawns without target/cwd: joins alpha, inherits cwd, records parent.
+            let mut in_alpha =
+                Mcp::start_with_env(&socket, &[("PHUX_TERMINAL_ID", &alpha_id)]).await;
+            let (child_id, shown) =
+                spawn_and_show(&mut in_alpha, json!({"command": ["sleep", "600"]}), None).await;
+            assert_eq!(shown["session"], "alpha", "{shown}");
+            assert_eq!(shown["cwd"], alpha_cwd, "{shown}");
+            assert_eq!(
+                parent_of(&mut in_alpha, &child_id, None).await,
+                alpha_selector
+            );
+
+            // Explicit target places beside beta while still folding under the caller as parent.
+            let (placed_id, shown_placed) = spawn_and_show(
+                &mut in_alpha,
+                json!({"target": beta_selector, "command": ["sleep", "600"]}),
+                None,
+            )
+            .await;
+            assert_eq!(shown_placed["session"], "beta", "{shown_placed}");
+            assert_eq!(
+                parent_of(&mut in_alpha, &placed_id, None).await,
+                alpha_selector
+            );
+
+            // A caller whose pane already exited is not refused; spawn falls back cleanly.
+            let mut outlived = Mcp::start_with_env(&socket, &[("PHUX_TERMINAL_ID", "9999")]).await;
+            let (_, shown_orphan) =
+                spawn_and_show(&mut outlived, json!({"command": ["sleep", "600"]}), None).await;
+            assert_eq!(shown_orphan["session"], "beta", "{shown_orphan}");
+
+            // A pane id from a different PHUX_SOCKET must never cross onto an explicit socket.
+            let socket_str = socket.to_str().unwrap();
+            let other_str = other_socket.to_str().unwrap();
+            let mut cross_server = Mcp::start_with_env(
+                &socket,
+                &[("PHUX_SOCKET", other_str), ("PHUX_TERMINAL_ID", &alpha_id)],
+            )
+            .await;
+            let (cross_id, shown_cross) = spawn_and_show(
+                &mut cross_server,
+                json!({"command": ["sleep", "600"], "socket": socket_str}),
+                Some(socket_str),
+            )
+            .await;
+            assert_eq!(shown_cross["session"], "beta", "{shown_cross}");
+            assert_eq!(
+                parent_of(&mut cross_server, &cross_id, Some(socket_str)).await,
+                Value::Null
+            );
+
+            cross_server.child.kill().await.unwrap();
+            outlived.child.kill().await.unwrap();
+            in_alpha.child.kill().await.unwrap();
+            owner.shutdown().await;
+            drop(shutdown);
+            server.await.unwrap().unwrap();
+        })
+        .await
+        .expect("bounded MCP spawn ownership scenario");
     });
 }

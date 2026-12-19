@@ -52,6 +52,53 @@ pub async fn spawn_on(
     Ok(outcome)
 }
 
+/// The environment variable the server injects into every pane: that pane's
+/// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
+/// themselves.
+pub const TERMINAL_ID_ENV: &str = "PHUX_TERMINAL_ID";
+
+/// Parse a `PHUX_TERMINAL_ID` value: bare digits (`5`) or the `@5` spelling
+/// older guardians wrote, never the reserved id `0`.
+#[must_use]
+pub fn parse_terminal_id(raw: &str) -> Option<u32> {
+    let digits = raw.strip_prefix('@').unwrap_or(raw);
+    digits.parse::<u32>().ok().filter(|id| *id != 0)
+}
+
+/// The pane this process runs in, from [`TERMINAL_ID_ENV`]; `None` outside a
+/// pane.
+#[must_use]
+pub fn own_terminal_id() -> Option<u32> {
+    parse_terminal_id(&std::env::var(TERMINAL_ID_ENV).ok()?)
+}
+
+/// [`own_terminal_id`], when that pane is on the server at `socket`: a pane
+/// id means nothing on another server, so one that `PHUX_SOCKET` says this
+/// process does not run on is `None`.
+#[must_use]
+pub fn own_terminal_id_on(socket: &Path) -> Option<u32> {
+    let raw = std::env::var(TERMINAL_ID_ENV).ok();
+    let env_socket = std::env::var_os("PHUX_SOCKET");
+    own_terminal_id_for(raw.as_deref(), env_socket.as_deref().map(Path::new), socket)
+}
+
+fn own_terminal_id_for(
+    raw_terminal_id: Option<&str>,
+    env_socket: Option<&Path>,
+    socket: &Path,
+) -> Option<u32> {
+    let id = parse_terminal_id(raw_terminal_id?)?;
+    let same = env_socket
+        .filter(|own| !own.as_os_str().is_empty())
+        .is_none_or(|own| same_socket(own, socket));
+    same.then_some(id)
+}
+
+/// Whether two socket paths name one socket (`/tmp` is a link on macOS).
+fn same_socket(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Local pane `id` as a spawn's `owner_terminal`, or `None` when it is gone.
 ///
 /// The new pane joins the owner's session and starts in its directory. A
@@ -251,5 +298,35 @@ mod tests {
             );
             server.await.expect("scripted server");
         }
+    }
+
+    #[test]
+    fn own_terminal_id_for_scopes_pane_ids_to_the_same_server_socket() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let a = dir.path().join("a.sock");
+        let b = dir.path().join("b.sock");
+        std::fs::write(&a, b"").expect("socket placeholder");
+        let link = dir.path().join("a-link.sock");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&a, &link).expect("symlink");
+
+        assert_eq!(own_terminal_id_for(Some("5"), Some(&a), &a), Some(5));
+        assert_eq!(own_terminal_id_for(Some("@5"), Some(&a), &a), Some(5));
+        #[cfg(unix)]
+        assert_eq!(own_terminal_id_for(Some("5"), Some(&link), &a), Some(5));
+        assert_eq!(own_terminal_id_for(Some("5"), None, &a), Some(5));
+        assert_eq!(
+            own_terminal_id_for(Some("5"), Some(Path::new("")), &a),
+            Some(5)
+        );
+        assert_eq!(
+            own_terminal_id_for(Some("5"), Some(&a), &b),
+            None,
+            "pane id from another server's PHUX_SOCKET must not cross servers"
+        );
+        for bad in ["", "@", "0", "@0", "x", "@@5", "5x", "host/@5"] {
+            assert_eq!(own_terminal_id_for(Some(bad), Some(&a), &a), None, "{bad}");
+        }
+        assert_eq!(own_terminal_id_for(None, Some(&a), &a), None);
     }
 }
