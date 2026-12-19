@@ -38,6 +38,11 @@ pub(in crate::ui) trait Names {
     fn running(&self, _pane: &ResourceId) -> Option<String> {
         None
     }
+    /// How long the server keeps `panes` running after a close so Undo can
+    /// bring them back, in seconds; `None` when closing ends them.
+    fn undo_secs(&self, _panes: &[ResourceId]) -> Option<u32> {
+        None
+    }
 }
 
 impl<F: Fn(&ResourceId) -> String> Names for F {
@@ -70,6 +75,37 @@ impl Names for On<'_> {
         let topology = self.0.connection.topology.as_ref()?;
         topology.pane(pane)?.foreground.clone()
     }
+
+    fn undo_secs(&self, panes: &[ResourceId]) -> Option<u32> {
+        self.0.undo_secs(panes)
+    }
+}
+
+/// What a close that Undo can take back says instead of "ends": its
+/// programs keep running for the time limit.
+fn kept(who: &str, secs: u32) -> String {
+    let span = match secs {
+        60 => "a minute".to_owned(),
+        s if s % 60 == 0 => format!("{} minutes", s / 60),
+        s => format!("{s} seconds"),
+    };
+    format!("{who} for {span}, so you can undo this.")
+}
+
+/// A close's body: what ends, unless Undo can bring `panes` back. `many`
+/// says it of them all.
+fn ends(panes: &[ResourceId], names: &dyn Names, many: bool) -> String {
+    let (ends, keeps) = if many {
+        (
+            "Anything running in them ends.",
+            "Their programs keep running",
+        )
+    } else {
+        ("Anything running in it ends.", "Its program keeps running")
+    };
+    names
+        .undo_secs(panes)
+        .map_or_else(|| ends.to_owned(), |secs| kept(keeps, secs))
 }
 
 /// What a held action would do, and the word for doing it. The key that
@@ -107,23 +143,23 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
         ),
         Pending::Close(terminal) => Question::new(
             format!("Close {}?", names.pane(terminal)),
-            Some("Anything running in it ends.".to_owned()),
+            Some(ends(std::slice::from_ref(terminal), names, false)),
             "Close",
         ),
         Pending::CloseTab(panes) => close_tab(panes, names),
         Pending::CloseTabs(tabs) => Question::new(
             format!("Close {} tabs?", tabs.len()),
-            Some("Anything running in them ends.".to_owned()),
+            Some(ends(&tabs.concat(), names, true)),
             "Close",
         ),
         Pending::ClosePanes(panes) if panes.len() == 1 => Question::new(
             "Close the other pane?".to_owned(),
-            Some("Anything running in it ends.".to_owned()),
+            Some(ends(panes, names, false)),
             "Close",
         ),
         Pending::ClosePanes(panes) => Question::new(
             format!("Close the other {} panes?", panes.len()),
-            Some("Anything running in them ends.".to_owned()),
+            Some(ends(panes, names, true)),
             "Close",
         ),
         Pending::ClipboardRead(terminal, _) => ask(
@@ -177,10 +213,16 @@ fn close_tab(panes: &[ResourceId], names: &dyn Names) -> Question {
             running.push(program);
         }
     }
+    // What becomes of the programs named: they end, or wait for Undo.
+    let then = |one: bool| match (names.undo_secs(panes), one) {
+        (None, true) => "It ends when the tab closes.".to_owned(),
+        (None, false) => "They end when the tab closes.".to_owned(),
+        (Some(secs), true) => kept("It keeps running", secs),
+        (Some(secs), false) => kept("They keep running", secs),
+    };
     let body = match running.len() {
-        0 if panes.len() == 1 => "Anything running in it ends.".to_owned(),
-        0 => "Anything running in them ends.".to_owned(),
-        1 => format!("Running: {}. It ends when the tab closes.", running[0]),
+        0 => ends(panes, names, panes.len() != 1),
+        1 => format!("Running: {}. {}", running[0], then(true)),
         n => {
             let shown = running[..n.min(NAMED)].join(", ");
             let more = n.saturating_sub(NAMED);
@@ -189,7 +231,7 @@ fn close_tab(panes: &[ResourceId], names: &dyn Names) -> Question {
             } else {
                 String::new()
             };
-            format!("Running: {shown}{more}. They end when the tab closes.")
+            format!("Running: {shown}{more}. {}", then(false))
         }
     };
     Question::new(title, Some(body), "Close")

@@ -50,6 +50,13 @@ impl Desk {
             .then(|| Duration::from_secs(u64::from(secs)))
     }
 
+    /// How long a close of `ids` could be undone, in seconds; `None` when
+    /// it would end them at once.
+    pub(crate) fn undo_secs(&self, ids: &[ResourceId]) -> Option<u32> {
+        let local = !ids.is_empty() && ids.iter().all(ResourceId::is_local);
+        (local && self.undo_grace().is_some()).then(|| self.undo_close_secs())
+    }
+
     /// Hold each of `closes` (a tab's terminals, or panes of one) on the
     /// server, each reopened on its own. Closing every tab closes the
     /// session instead unless empty sessions are kept. False, with nothing
