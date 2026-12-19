@@ -510,7 +510,13 @@ mod tests {
         let engine = TerminalEngine::new(20, 4, 0).expect("engine");
         engine.write(b"$ ".to_vec());
         let _ = engine.render_grid().expect("settle");
-        engine.predict_text("ls".to_owned());
+        // A guess draws only once the program has echoed one.
+        engine.predict_text("l".to_owned());
+        let grid = engine.render_grid().expect("first key");
+        assert_eq!(text(&grid, 2), "");
+        engine.write(b"l".to_vec());
+        let _ = engine.render_grid().expect("echoed");
+        engine.predict_text("s".to_owned());
         let grid = engine.render_grid().expect("predicted");
         assert_eq!(text(&grid, 2), "l");
         assert_eq!(text(&grid, 3), "s");
