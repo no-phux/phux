@@ -21,6 +21,98 @@ fn apply_input_events(frame: &FrameKind) -> (u32, &[InputEvent]) {
     }
 }
 
+async fn question_with_pending_input(
+    journal: &std::cell::RefCell<InputReplayJournal>,
+    busy: u32,
+) -> Result<Env<'_>, &'static str> {
+    use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+
+    let mut env = two_pane_env(&[(tid(1), b""), (tid(2), b"")], (8, 16));
+    env.journal = Some(journal);
+    env.fx.workspace.groups[0].state.focus = Some(tid(busy));
+    let sent = env
+        .dispatch(vec![InputEvent::Paste(PasteEvent {
+            trust: PasteTrust::Trusted,
+            data: b"prior".to_vec(),
+        })])
+        .await;
+    assert!(matches!(sent.frames.as_slice(), [FrameKind::Command {
+        command: Command::ApplyInput { terminal_id, .. }, ..
+    }] if *terminal_id == tid(busy)));
+    env.fx.workspace.groups[0].state.focus = Some(tid(1));
+    let slot = env.panes.get_mut(&tid(1)).ok_or("missing pane")?;
+    slot.attention = true;
+    slot.ask = Some(phux_client_core::ask::AskMarker {
+        id: "q1".into(),
+        question: "Deploy?".into(),
+        suggestions: vec!["Yes".into()],
+    });
+    Ok(env)
+}
+
+async fn commit_question_row(env: &mut Env<'_>, dismiss: bool) -> Sent {
+    env.fx.run_in(&bare_action("next-attention"), &env.panes);
+    let mut keys = Vec::new();
+    if dismiss {
+        keys.push(press(PhysicalKey::ArrowDown, None));
+    }
+    keys.push(press(PhysicalKey::Enter, None));
+    env.dispatch(keys).await
+}
+
+fn assert_withdrawn(sent: &Sent) {
+    assert!(matches!(sent.frames.last(), Some(FrameKind::Command {
+        command: Command::ReportAsked { terminal_id, id, question, .. }, ..
+    }) if *terminal_id == tid(1) && id == "q1" && question.is_empty()));
+}
+
+async fn assert_answer_blocked(env: &mut Env<'_>, reason: &str) {
+    let sent = commit_question_row(env, false).await;
+    assert!(
+        sent.frames.is_empty(),
+        "unexpected reply: {:?}",
+        sent.frames
+    );
+    assert!(env.panes[&tid(1)].ask.is_some());
+    let notice = env.fx.rename_notice.take().unwrap_or_default();
+    assert!(notice.contains(reason), "{notice}");
+}
+
+#[tokio::test]
+async fn answer_rows_respect_pending_and_unknown_input_on_their_pane() -> Result<(), &'static str> {
+    let journal = journal();
+    let mut env = question_with_pending_input(&journal, 1).await?;
+    assert_answer_blocked(&mut env, "wait for earlier pane input").await;
+    let reports = journal
+        .borrow_mut()
+        .begin_connection(Some(&[0xCD; 16]), true);
+    assert_eq!(reports[0].disposition, ReplayDisposition::Unknown);
+    assert_answer_blocked(&mut env, "check the pane").await;
+    assert!(journal.borrow_mut().clear_delivery_fence(&tid(1)));
+    let sent = commit_question_row(&mut env, false).await;
+    assert_eq!(typed(&sent), ["Yes", "Enter"]);
+    assert_withdrawn(&sent);
+    assert!(env.panes[&tid(1)].ask.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_input_allows_dismissal_and_answers_elsewhere() -> Result<(), &'static str> {
+    for (busy, dismiss) in [(1, true), (2, false)] {
+        let journal = journal();
+        let mut env = question_with_pending_input(&journal, busy).await?;
+        let sent = commit_question_row(&mut env, dismiss).await;
+        if dismiss {
+            assert_eq!(sent.frames.len(), 1);
+        } else {
+            assert_eq!(typed(&sent), ["Yes", "Enter"]);
+        }
+        assert_withdrawn(&sent);
+        assert!(journal.borrow().must_order_after(&tid(busy)));
+    }
+    Ok(())
+}
+
 /// Pastes and the Enter after them go out one `APPLY_INPUT` at a time in
 /// terminal order; an oversized paste is refused visibly.
 #[tokio::test]
