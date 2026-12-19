@@ -3564,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "phux"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "anstyle",
  "base64 0.23.1",
@@ -3625,7 +3625,7 @@ dependencies = [
 
 [[package]]
 name = "phux-agent-host"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "agent-client-protocol",
  "parking_lot 0.13.0",
@@ -3641,7 +3641,7 @@ dependencies = [
 
 [[package]]
 name = "phux-agent-rules"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "regex",
  "serde",
@@ -3652,7 +3652,7 @@ dependencies = [
 
 [[package]]
 name = "phux-agent-session"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "phux-agent-rules",
@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "phux-beneath"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "libc",
  "phux-protocol",
@@ -3678,7 +3678,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-core"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "insta",
  "libghostty-vt",
@@ -3735,7 +3735,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-ffi"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "libghostty-vt",
  "phux-client-core",
@@ -3758,7 +3758,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-runtime"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3796,7 +3796,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "insta",
  "jiff",
@@ -3818,7 +3818,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config-core"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "nix 0.31.3",
  "schemars 1.2.3",
@@ -3832,7 +3832,7 @@ dependencies = [
 
 [[package]]
 name = "phux-coordinator"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "getrandom 0.4.3",
  "rusqlite",
@@ -3846,7 +3846,7 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "phux-frozen",
  "proptest",
@@ -3859,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "phux-crash"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "libc",
  "tokio",
@@ -3867,7 +3867,7 @@ dependencies = [
 
 [[package]]
 name = "phux-design"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "serde_json",
  "sha2",
@@ -3875,7 +3875,7 @@ dependencies = [
 
 [[package]]
 name = "phux-dial"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "futures-util",
  "hex",
@@ -3900,7 +3900,7 @@ dependencies = [
 
 [[package]]
 name = "phux-frozen"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3909,7 +3909,7 @@ dependencies = [
 
 [[package]]
 name = "phux-git"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "libc",
  "memchr",
@@ -3921,7 +3921,7 @@ dependencies = [
 
 [[package]]
 name = "phux-lua"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "base64 0.23.1",
  "mlua",
@@ -3940,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "phux-mcp"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
@@ -3962,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "phux-perf"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "libc",
  "nix 0.31.3",
@@ -3972,7 +3972,7 @@ dependencies = [
 
 [[package]]
 name = "phux-plugin"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "nix 0.31.3",
  "phux-config",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "phux-producer"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "accessibility",
  "accessibility-sys",
@@ -4011,7 +4011,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -4029,7 +4029,7 @@ dependencies = [
 
 [[package]]
 name = "phux-record"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "gif",
  "libghostty-vt",
@@ -4042,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "phux-resource"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "libc",
@@ -4059,7 +4059,7 @@ dependencies = [
 
 [[package]]
 name = "phux-server"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4116,7 +4116,7 @@ dependencies = [
 
 [[package]]
 name = "phux-server-testkit"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "libghostty-vt",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "phux-terminal"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4169,7 +4169,7 @@ dependencies = [
 
 [[package]]
 name = "phux-terminal-api"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -4190,7 +4190,7 @@ dependencies = [
 
 [[package]]
 name = "phux-tui"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -4230,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "phux-usage"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "base64 0.23.1",
  "hex",
@@ -4243,7 +4243,7 @@ dependencies = [
 
 [[package]]
 name = "phux-vt"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "flate2",
@@ -4256,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "phux-wire-fixtures"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "bytes",
  "phux-protocol",
@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "phux-work"
-version = "0.183.0"
+version = "0.183.1"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",
