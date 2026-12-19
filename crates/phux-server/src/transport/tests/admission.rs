@@ -63,7 +63,8 @@ async fn an_oversized_message_is_a_framing_violation() {
 /// Before HELLO completes, a WebSocket binary message larger than
 /// `MAX_PRE_HELLO_FRAME_LEN` fails with `ExceedsCap`.
 #[tokio::test]
-async fn a_pre_hello_websocket_message_past_cap_is_rejected() {
+async fn a_pre_hello_websocket_message_past_cap_is_rejected()
+-> Result<(), Box<dyn std::error::Error>> {
     use phux_protocol::wire::frame::MAX_PRE_HELLO_FRAME_LEN;
 
     let (listener, addr, token_hex, _tokens) = token_listener().await;
@@ -71,23 +72,24 @@ async fn a_pre_hello_websocket_message_past_cap_is_rejected() {
     let mut payload = vec![0_u8; LENGTH_PREFIX + over as usize];
     payload[..LENGTH_PREFIX].copy_from_slice(&over.to_be_bytes());
     let server = async {
-        let (mut reader, _writer, _peer) = listener.accept().await.unwrap();
+        let (mut reader, _writer, _peer) = listener.accept().await?;
         reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN).await
     };
     let client = async {
-        let tcp = TcpStream::connect(addr).await.unwrap();
-        let (mut ws, _) = tokio_tungstenite::client_async(bearer_request(addr, &token_hex), tcp)
-            .await
-            .expect("upgrade");
+        let tcp = TcpStream::connect(addr).await?;
+        let (mut ws, _) =
+            tokio_tungstenite::client_async(bearer_request(addr, &token_hex), tcp).await?;
         let _ = ws.send(Message::Binary(payload.into())).await;
+        Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (read, ()) = tokio::join!(server, client);
+    let (read, sent) = tokio::join!(server, client);
+    sent?;
     let err = read.expect_err("over the pre-HELLO cap");
     let violation = err
         .get_ref()
         .and_then(|source| source.downcast_ref::<framing::FramingError>())
         .copied()
-        .expect("a typed framing violation");
+        .ok_or("a typed framing violation")?;
     assert_eq!(
         violation,
         framing::FramingError::ExceedsCap {
@@ -95,6 +97,7 @@ async fn a_pre_hello_websocket_message_past_cap_is_rejected() {
             max: MAX_PRE_HELLO_FRAME_LEN,
         }
     );
+    Ok(())
 }
 
 /// A peer that connects and never speaks holds one admission slot, not

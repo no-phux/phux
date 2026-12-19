@@ -52,17 +52,18 @@ async fn a_bare_header_does_not_reserve_the_whole_frame() {
 /// A capped read rejects an oversized header immediately without reserving
 /// past the cap, and preserves any pipelined frame once the cap is raised.
 #[tokio::test]
-async fn a_capped_read_rejects_oversized_headers_and_allows_pipelined_upgrade() {
+async fn a_capped_read_rejects_oversized_headers_and_allows_pipelined_upgrade()
+-> Result<(), Box<dyn std::error::Error>> {
     use phux_protocol::wire::frame::{MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
 
-    let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+    let (mut client, server) = tokio::net::UnixStream::pair()?;
     let (server_read, _server_write) = server.into_split();
     let mut reader = UdsReader {
         reader: server_read,
         frames: FrameAssembler::default(),
     };
     let over = MAX_PRE_HELLO_FRAME_LEN + 1;
-    client.write_all(&over.to_be_bytes()).await.unwrap();
+    client.write_all(&over.to_be_bytes()).await?;
     let err = reader
         .read_frame_capped(MAX_PRE_HELLO_FRAME_LEN)
         .await
@@ -71,7 +72,7 @@ async fn a_capped_read_rejects_oversized_headers_and_allows_pipelined_upgrade() 
         .get_ref()
         .and_then(|source| source.downcast_ref::<framing::FramingError>())
         .copied()
-        .expect("typed framing violation");
+        .ok_or("typed framing violation")?;
     assert_eq!(
         violation,
         framing::FramingError::ExceedsCap {
@@ -87,7 +88,7 @@ async fn a_capped_read_rejects_oversized_headers_and_allows_pipelined_upgrade() 
     );
 
     // Pipelining: small frame then a post-HELLO frame larger than the pre-HELLO cap.
-    let (mut client, server) = tokio::net::UnixStream::pair().unwrap();
+    let (mut client, server) = tokio::net::UnixStream::pair()?;
     let (server_read, _server_write) = server.into_split();
     let mut reader = UdsReader {
         reader: server_read,
@@ -101,23 +102,20 @@ async fn a_capped_read_rejects_oversized_headers_and_allows_pipelined_upgrade() 
     let mut wire = Vec::with_capacity(small.len() + big.len());
     wire.extend_from_slice(&small);
     wire.extend_from_slice(&big);
-    let writer = tokio::spawn(async move {
-        client.write_all(&wire).await.unwrap();
-    });
+    let writer = tokio::spawn(async move { client.write_all(&wire).await });
 
     let first = reader
         .read_frame_capped(MAX_PRE_HELLO_FRAME_LEN)
-        .await
-        .unwrap()
-        .expect("small frame");
+        .await?
+        .ok_or("small frame")?;
     assert_eq!(&first[..], &small[..]);
     let second = reader
         .read_frame_capped(MAX_FRAME_LEN)
-        .await
-        .unwrap()
-        .expect("pipelined post-HELLO frame");
+        .await?
+        .ok_or("pipelined post-HELLO frame")?;
     assert_eq!(&second[..], &big[..]);
-    writer.await.unwrap();
+    writer.await??;
+    Ok(())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

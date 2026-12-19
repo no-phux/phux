@@ -469,16 +469,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn opening_frame_past_pre_hello_cap_passes_header_without_buffering_body() {
+    async fn opening_frame_past_pre_hello_cap_passes_header_without_buffering_body()
+    -> std::io::Result<()> {
         let over = (MAX_PRE_HELLO_FRAME_LEN + 1).to_be_bytes();
         let bytes = [over[0], over[1], over[2], over[3], 0x01, 0xff];
         let mut input = &bytes[..];
         let mut output = Vec::new();
-        forward_hello(&mut input, &mut output, Some(origin("203.0.113.5:1", None)))
-            .await
-            .expect("forwards header for the server to refuse");
+        forward_hello(&mut input, &mut output, Some(origin("203.0.113.5:1", None))).await?;
         assert_eq!(output, over);
         assert_eq!(input, [0x01, 0xff]);
+        Ok(())
     }
 
     /// Without an ssh environment the bridge still strips a client's own claim.
