@@ -1,6 +1,7 @@
 ---
 group: connect
 order: 3.2
+slug: network-privacy
 ---
 
 # Privacy and network connections

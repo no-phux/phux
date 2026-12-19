@@ -4,6 +4,14 @@
 > https://docs.phux.sh/llms.txt, is a different file maintained in
 > no-phux/website; https://docs.phux.sh/llms-full.txt is every hosted page.
 
+## Find a task or setting
+
+- [All docs](./README.md), [first session](./getting-started.md), [troubleshooting](./troubleshooting.md).
+- [Generated reference](./reference/README.md): [settings](./reference/config.md), [keys](./reference/keys.md), [hooks](./reference/hooks.md), [environment](./reference/environment.md), [exit codes](./reference/exit-codes.md).
+- [Remote access](./remote.md), [clients](./clients.md), [shares](./share.md).
+- [Managed deployments](./enterprise-security.md), [device policy and MDM](./machine-policy.md), [network plugins](./network-plugins.md).
+- [MCP parameters](./agents.md#mcp-parameters), [Lua signatures](./lua.md#lua-api-signatures), [manifest fields](./plugins.md#manifest-fields), [snapshot JSON](./scripting.md#snapshot-json).
+
 ## Entry points
 
 - [Build on phux](./building.md): the hub, version rules, and building a client.
