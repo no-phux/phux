@@ -1,3 +1,3 @@
-**Phux Rune 0.1.98**: 1 change since 0.1.97.
+**Phux Rune 0.1.99**: 1 change since 0.1.98.
 
-- Cover phone session creation and fast-attach seed pane
+- Keep buffered keys with their pane and server

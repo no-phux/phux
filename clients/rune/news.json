@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-19",
+    "title": "Keep buffered keys with their pane and server",
+    "body": "In Rune 0.1.99."
+  },
+  {
+    "date": "2026-12-19",
     "title": "Cover phone session creation and fast-attach seed pane",
     "body": "In Rune 0.1.98."
   },
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-19",
     "title": "Adding a host keeps the window on its own sessions",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Change every setting from the keyboard",
     "body": "In Rune 0.1.97."
   }
 ]
