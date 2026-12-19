@@ -310,11 +310,22 @@ stdout empty and writes one error object on stderr:
 {"error":{"code":"no_such_target","message":"no such target: @99"},"exit_code":1,"remedy":"run `phux ls` to see live sessions and panes","schema_version":1}
 ```
 
-Branch on `error.code`, never `message`; `phux --capabilities --json` lists
-every code under `error_codes`. A timed-out wait reports `timed_out`.
+For this envelope, branch on `error.code`, never `message`. See
+`error_codes` in `phux --capabilities --json` for the code list.
 `cli_error` is a failure with no more specific code yet; its `exit_code`
 is still the process's status. Warnings printed on the way to a failure
 are in the document's `warnings` array, not on a line of their own.
+
+Keep stdout and stderr separate. Some commands return data on failure:
+
+- When `phux agent wait --json` times out (124), stdout reports
+  `satisfied: false` and `edge: null`; stderr reports `timed_out`.
+- `phux share changes --json NAME` returns an unversioned object on
+  stdout. For `op: "changes"`, pass `cursor` to `--after` even if
+  `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the
+  share again and resume from `oldest`. For `op: "error"` (exit 1),
+  read the top-level `code` and optional `detail`, `current_rev` and
+  `current_sha`.
 
 Setup verbs whose answer is a few sentences (`service install`,
 `config init`, `theme set`, `project trust`) print one document on
