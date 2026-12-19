@@ -83,6 +83,8 @@ fn an_installed_ghostty_theme_paints_the_chrome() {
         let shown = String::from_utf8_lossy(&shown.stdout);
         assert!(shown.contains("#5e9cff"), "{shown}");
         command.env("XDG_DATA_HOME", &data);
+        // The caller's NO_COLOR takes precedence over the PTY's truecolor capability.
+        command.env_remove("NO_COLOR");
         command.env("COLORTERM", "truecolor");
     });
     client.await_painted(&["+ session", "$ "], WAIT);
