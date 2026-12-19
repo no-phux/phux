@@ -100,8 +100,16 @@ fn child_and_scrollback_survive_graceful_upgrade() {
         "the pane's child (pid {child_pid}) must be alive before the upgrade"
     );
 
-    // Trigger the graceful upgrade.
-    assert_eq!(server.status(&["upgrade"]), 0, "`phux upgrade` should ack");
+    // Trigger the graceful upgrade. It downloads nothing, so it must not
+    // read as an update.
+    let (code, _, stderr) = server.run(&["upgrade"]);
+    assert_eq!(code, 0, "`phux upgrade` should ack: {stderr}");
+    assert!(
+        stderr.contains("restarting on the binary installed on disk")
+            && stderr.contains("nothing was downloaded")
+            && !stderr.contains("upgrading"),
+        "{stderr}"
+    );
 
     // The decisive check: the server re-execed IN PLACE, so its PID survives.
     // A kill+restart would not preserve it.
