@@ -31,6 +31,9 @@ pub struct Pointer {
     tap: Option<(ResourceId, String, f32, f32)>,
     /// ⌘ as the last pointer or modifier event left it.
     cmd: bool,
+    /// The left and right Option keys, as their own presses and releases
+    /// left them: which one an Option chord was typed with.
+    option: [bool; 2],
     /// Why the last opener gave up, from the thread waiting on it.
     pub(super) failed: Arc<Mutex<Option<String>>>,
     /// A selection drag autoscrolling past the grid.
@@ -206,6 +209,22 @@ impl Desk {
     }
 
     /// ⌘ went down or up without the pointer moving.
+    /// Note an Option key going down or up.
+    pub(super) const fn option_key(&mut self, modifier: rune::Modifier, pressed: bool) {
+        match modifier {
+            rune::Modifier::AltLeft => self.pointer.option[0] = pressed,
+            rune::Modifier::AltRight => self.pointer.option[1] = pressed,
+            _ => {}
+        }
+    }
+
+    /// Whether an Option chord typed now is Meta: Settings' choice, and
+    /// for Left only or Right only, which Option key is down.
+    pub(super) const fn option_sends_meta(&self) -> bool {
+        let [left, right] = self.pointer.option;
+        self.settings.option_as_meta.sends_meta(left, right)
+    }
+
     pub fn modifiers_changed(&mut self, cmd: bool) {
         self.set_cmd(cmd);
         let link = match (&self.pointer.last, cmd) {

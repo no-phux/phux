@@ -190,16 +190,15 @@ const CONFIRM_CLOSE: Spec = Spec {
 const OPTION_META: Spec = Spec {
     category: Category::Terminal,
     title: "Option as Meta",
-    detail: |_| "Option sends Esc-prefixed keys instead of typing å and ∑.",
-    aliases: "alt keyboard escape",
+    detail: |_| {
+        "The Option keys chosen send Esc-prefixed keys; the others type å and ∑. \
+         Left only keeps the right Option for your layout's characters."
+    },
+    aliases: "alt keyboard escape left right",
     // Only a Mac has an Option key to give.
     shown: |_| cfg!(target_os = "macos"),
     managed: |d| d.file.option_as_meta.is_some(),
-    row: Row::Switch {
-        key: "set-option-meta",
-        on: |d| d.settings.option_as_meta,
-        press: Desk::toggle_option_as_meta,
-    },
+    row: Row::Choice(choice::OPTION_META_CHOICE),
 };
 
 const QUICK_ALIASES: &str = "global hotkey shortcut drop down dropdown panel quake visor";

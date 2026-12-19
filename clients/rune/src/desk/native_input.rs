@@ -1,5 +1,6 @@
 //! Target-bound synchronous native input. `UIKit` can ask about its document
 //! during a callback: never queue an unaddressed edit for a later Rune frame.
+use phux_config_core::rune::OptionAsMeta;
 use rune::{Key, KeyEvent, Mods, Runtime};
 use serde::{Deserialize, Serialize};
 
@@ -236,7 +237,8 @@ impl Bridge {
             anchor,
             focus,
             multiline: field.is_some_and(target::Field::multiline),
-            option_as_meta: rt.state.settings.option_as_meta,
+            // iOS can't tell the Option keys apart: either side asks for Meta.
+            option_as_meta: rt.state.settings.option_as_meta != OptionAsMeta::Off,
             wanted,
             caret: if kind == "terminal" {
                 terminal_caret(&rt.state)

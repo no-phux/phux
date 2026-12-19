@@ -428,3 +428,76 @@ fn keypad_enter_reaches_the_terminal_as_keypad_enter() {
         assert_eq!(sent, [(key, ModSet::SHIFT)], "{code:?}");
     }
 }
+
+/// Option as Meta, Left only: the left Option key sends Esc-prefixed keys
+/// and the right one still types the layout's characters, as the Mac host
+/// delivers them (the right Option composes before the key reaches Rune).
+#[cfg(target_os = "macos")]
+#[test]
+fn left_only_option_is_meta_and_the_right_one_composes() -> Result<(), Box<dyn std::error::Error>> {
+    use phux_config_core::rune::OptionAsMeta;
+    use phux_protocol::input::key::{ModSet, PhysicalKey};
+    use phux_protocol::wire::frame::FrameKind;
+    use rune::{PhysicalInput, PhysicalKeyCode};
+
+    let (client, mut rt) = crate::test_support::input_fixture();
+    // As the app builds its window (`lib.rs`).
+    rt.set_modifier_keys(true);
+    rt.state.settings.option_as_meta = OptionAsMeta::Left;
+    rt.frame(0.0);
+    let _ = client.take_outbound();
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    let physical = |key, mods, pressed, text: Option<&str>| PhysicalInput::Key {
+        key,
+        mods,
+        pressed,
+        repeat: false,
+        text: text.map(str::to_owned),
+        consumed_mods: Mods::default(),
+    };
+    let mut option_b = |side, typed: &str| -> Vec<FrameKind> {
+        rt.physical_input(physical(side, alt, true, None));
+        rt.frame(0.0);
+        rt.physical_key_input(
+            physical(PhysicalKeyCode::KeyB, alt, true, Some(typed)),
+            KeyEvent {
+                key: Key::Text(typed.to_owned()),
+                mods: alt,
+            },
+            Some('b'),
+        );
+        rt.frame(0.0);
+        rt.physical_input(physical(side, Mods::default(), false, None));
+        rt.frame(0.0);
+        crate::test_support::sent(&client)
+    };
+    let keys = |frames: Vec<FrameKind>| -> Vec<_> {
+        (frames.into_iter())
+            .filter_map(|frame| match frame {
+                FrameKind::InputKey { event, .. } => Some(event),
+                _ => None,
+            })
+            .collect()
+    };
+
+    let left = keys(option_b(PhysicalKeyCode::AltLeft, "b"));
+    let [meta] = left.as_slice() else {
+        return Err(format!("left Option+b sent {left:?}").into());
+    };
+    assert_eq!(
+        (meta.key, meta.mods),
+        (PhysicalKey::B, ModSet::ALT),
+        "ESC b"
+    );
+
+    let right = keys(option_b(PhysicalKeyCode::AltRight, "∫"));
+    let [composed] = right.as_slice() else {
+        return Err(format!("right Option+b sent {right:?}").into());
+    };
+    assert_eq!(composed.text.as_deref(), Some("∫"), "{composed:?}");
+    assert!(!composed.mods.contains(ModSet::ALT), "{composed:?}");
+    Ok(())
+}

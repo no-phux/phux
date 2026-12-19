@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use phux_client_runtime::draw::{BackgroundRun, BlockCell, Decoration, DrawList, TextRun};
 use phux_client_runtime::publication::GridFrame;
+use phux_config_core::rune::OptionAsMeta;
 use rune::{Color, El, el, memo, text};
 
 use crate::perf;
@@ -299,7 +300,7 @@ pub(crate) fn ime_layer(
     preedit: Option<&str>,
     metrics: &Metrics,
     ink: (Color, Color),
-    option_as_meta: bool,
+    option_as_meta: OptionAsMeta,
 ) -> El {
     let (fg, bg) = ink;
     let x = f32::from(frame.cursor.col) * metrics.cell_w;
@@ -317,7 +318,12 @@ pub(crate) fn ime_layer(
         // typing does; it is never drawn.
         .motion_intent(rune::MotionIntent::TYPING)
         .ime_cursor()
-        .ime_option_as_alt(option_as_meta);
+        .ime_option_as_alt_mode(match option_as_meta {
+            OptionAsMeta::Off => rune::OptionAsAlt::None,
+            OptionAsMeta::Both => rune::OptionAsAlt::Both,
+            OptionAsMeta::Left => rune::OptionAsAlt::Left,
+            OptionAsMeta::Right => rune::OptionAsAlt::Right,
+        });
     let Some(composed) = preedit.filter(|t| !t.is_empty()) else {
         return anchor;
     };

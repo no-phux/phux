@@ -2,7 +2,7 @@
 //! changing it reaches the runtime.
 
 use phux_config_core::RuneCfg;
-use phux_config_core::rune::{MotionStyle, TabBar, TitleBar};
+use phux_config_core::rune::{MotionStyle, OptionAsMeta, TabBar, TitleBar};
 use phux_config_core::views::Density;
 use rune::Tx;
 use rune::prefs::Prefs;
@@ -127,7 +127,8 @@ pub struct Settings {
     /// (`layout::sidebar_width`).
     pub sidebar_width: Option<f32>,
     pub notifications: bool,
-    pub option_as_meta: bool,
+    /// Which Option keys send Meta instead of composing characters.
+    pub option_as_meta: OptionAsMeta,
     pub copy_on_select: bool,
     /// The wheel over a full-screen program sends arrows (DEC 1007 permitting).
     pub wheel_arrows: bool,
@@ -193,7 +194,10 @@ impl Settings {
             sidebar_width: prefs.get(sidebar_edge::PREF),
             mac: mac::MacSettings::load(prefs),
             notifications: prefs.get("notifications").unwrap_or(true),
-            option_as_meta: prefs.get("option_as_meta").unwrap_or(false),
+            // A choice since it was a switch: a saved `true` is Both.
+            option_as_meta: (prefs.get("option_as_meta"))
+                .or_else(|| prefs.get::<bool>("option_as_meta").map(OptionAsMeta::from))
+                .unwrap_or_default(),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
             wheel_arrows: prefs.get("wheel_arrows").unwrap_or(true),
             smooth_scroll: prefs.get("smooth_scroll").unwrap_or(true),

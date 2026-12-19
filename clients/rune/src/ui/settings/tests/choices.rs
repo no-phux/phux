@@ -206,3 +206,27 @@ fn colour_scheme_picks_auto_light_or_dark() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Option as Meta is a choice: Off, Both, Left only or Right only.
+#[cfg(target_os = "macos")]
+#[test]
+fn option_as_meta_picks_a_side() -> Result<(), Box<dyn std::error::Error>> {
+    use phux_config_core::rune::OptionAsMeta;
+
+    let mut rt = desktop(Category::Terminal);
+    rt.update(|_, tx| tx.scroll_into_view("set-option-meta"));
+    settle_frames(&mut rt, 3, 1.0);
+    assert_eq!(rt.state.settings.option_as_meta, OptionAsMeta::Off);
+    press(&mut rt, "set-option-meta");
+    if rune::popup_menu_supported() {
+        let menu = rt.popup_menu().ok_or("the Option menu")?;
+        assert_eq!(menu.selected_id(), Some("Off"));
+        rt.resolve_popup(Some("Left only"))
+            .map_err(|e| format!("{e:?}"))?;
+        rt.frame(1.0);
+    } else {
+        pick_kit(&mut rt, "set-option-meta-menu", 4, "Left only");
+    }
+    assert_eq!(rt.state.settings.option_as_meta, OptionAsMeta::Left);
+    Ok(())
+}

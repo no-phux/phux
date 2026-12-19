@@ -128,12 +128,26 @@ fn theme_palette_returns_to_settings_on_accept_and_cancel() {
     );
 }
 
+/// Option as Meta was a switch: a saved `true` is Both, `false` Off.
+#[test]
+fn a_saved_option_as_meta_switch_reads_as_the_choice() -> Result<(), Box<dyn std::error::Error>> {
+    use phux_config_core::rune::OptionAsMeta;
+    let mut prefs = Prefs::memory();
+    for (saved, keys) in [(true, OptionAsMeta::Both), (false, OptionAsMeta::Off)] {
+        prefs.set("option_as_meta", &saved)?;
+        assert_eq!(Settings::load(&prefs).option_as_meta, keys);
+    }
+    prefs.set("option_as_meta", &OptionAsMeta::Right)?;
+    assert_eq!(Settings::load(&prefs).option_as_meta, OptionAsMeta::Right);
+    Ok(())
+}
+
 #[test]
 fn preferences_persist_immediately_and_font_limits_remain() {
     let mut desk = settings_desk();
     assert!(!desk.settings.confirm_close);
     desk.toggle_notifications();
-    desk.toggle_option_as_meta();
+    desk.set_option_as_meta(phux_config_core::rune::OptionAsMeta::Left);
     desk.toggle_copy_on_select();
     desk.toggle_confirm_close();
     assert_eq!(Settings::load(&desk.prefs), desk.settings);
