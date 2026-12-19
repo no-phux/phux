@@ -187,16 +187,17 @@ pub(crate) enum ConfigAction {
         json: bool,
     },
 
-    /// Re-read the layered config and apply it to running clients in
-    /// place
+    /// Re-read the layered config and apply it to the server and running
+    /// clients in place
     ///
     /// Validates the config locally first (a broken file fails here, with
     /// the parse error, and nothing is signalled), then rings the
-    /// `phux.config.reload/v1` doorbell on the server so every attached
-    /// client re-reads its own config file and rebuilds keybindings,
-    /// theme, and status bar without restarting. Clients whose re-read
-    /// fails keep their previous config. Deliberately explicit — the
-    /// config file is never watched.
+    /// `phux.config.reload/v1` doorbell on the server. The server re-reads
+    /// hooks, plugins and the machines it links to, and every attached
+    /// client re-reads its own config file and rebuilds keybindings, theme,
+    /// and status bar, without restarting. Clients whose re-read fails keep
+    /// their previous config. Deliberately explicit — the config file is
+    /// never watched.
     Reload {
         #[usage(flatten)]
         json: super::JsonOpt,

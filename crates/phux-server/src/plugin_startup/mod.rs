@@ -204,3 +204,29 @@ pub(crate) fn request_reload(state: &SharedState) {
         handle.request_reload();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// `phux config reload` re-reads `[[hooks.*]]` through the same source as
+    /// plugins, so an edited hook applies without a server restart.
+    #[test]
+    fn reload_rereads_config_hooks() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let config = dir.path().join("config.toml");
+        let hook = |word: &str| {
+            format!(
+                "[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"echo {word}\" }}\n"
+            )
+        };
+        let commands = |catalog: &super::StartupCatalog| {
+            format!("{:?}", catalog.hooks.as_ref().map(|h| &h.config_hooks))
+        };
+        std::fs::write(&config, hook("old"))?;
+        let startup = super::config_from(&config, &[], dir.path());
+        assert!(commands(&startup.catalog).contains("echo old"));
+        std::fs::write(&config, hook("new"))?;
+        let reloaded = startup.reload.ok_or("no reload source")?.read()?;
+        assert!(commands(&reloaded).contains("echo new"));
+        Ok(())
+    }
+}
