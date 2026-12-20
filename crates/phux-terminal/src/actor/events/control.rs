@@ -64,8 +64,12 @@ impl TerminalActor {
     pub(in crate::actor) fn handle_agent_parent_request(&mut self, req: AgentParentRequest) {
         match req {
             AgentParentRequest::RecordInvalidated => {
-                if let Some(detector) = self.agent_detect.as_mut() {
+                if let Some(mut detector) = self.agent_detect.take() {
                     detector.invalidate_published();
+                    // The server names a hosted pane after this record.
+                    detector.occupant.resend();
+                    self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
+                    self.agent_detect = Some(detector);
                 }
                 self.publish_program_status();
             }
