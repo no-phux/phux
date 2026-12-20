@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          # The stale-revert check needs the release branch and main's blame history.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -79,7 +81,16 @@ jobs:
               if (.files | length) >= 300 then "more than 300 files"
               else [.files[].filename | select(test("(^|/)Cargo\\.(lock|toml)$"))] | join(" ") end'
           }
-          if [ "$(jq -r .isDraft <<<"$pr_json")" = true ]; then
+          draft=$(jq -er '.isDraft | booleans | tostring' <<<"$pr_json")
+          require_same_pr() {
+            current=$(gh pr view "$pr" --json state,isDraft,headRefOid)
+            if ! jq -e --arg head "$head" --argjson draft "$draft" \
+              '.state == "OPEN" and .isDraft == $draft and .headRefOid == $head' <<<"$current" >/dev/null; then
+              echo "release PR #$pr changed after the guard; leaving it alone"
+              exit 0
+            fi
+          }
+          if [ "$draft" = true ]; then
             # A draft's own skipped ci never arms it.
             if [ "$EVENT" = workflow_run ] && { [ "$RUN_BRANCH" != main ] \
               || [ "$RUN_EVENT" != push ] || [ "$RUN_CONCLUSION" != success ]; }; then
@@ -104,6 +115,10 @@ jobs:
               echo "release PR #$pr predates main's change to $moved; waiting for Release Please to rebuild it"
               exit 0
             fi
+            # Release Please can read a stale lockfile before committing on
+            # a newer base (#3508). No later change on main reveals that.
+            bun tools/main.ts stale-revert-check --base origin/main --head "$head"
+            require_same_pr
             gh pr ready "$pr"
             echo "release PR #$pr is armed; waiting for genuine post-ready ci"
             exit 0
@@ -119,11 +134,6 @@ jobs:
             echo "release PR #$pr: guard did not authorize auto-merge; inspect pending or failed checks"
             exit 0
           fi
-          current=$(gh pr view "$pr" --json state,isDraft,headRefOid)
-          if ! jq -e --arg head "$head" \
-            '.state == "OPEN" and (.isDraft | not) and .headRefOid == $head' <<<"$current" >/dev/null; then
-            echo "release PR #$pr changed after the guard; leaving it alone"
-            exit 0
-          fi
+          require_same_pr
           gh pr merge "$pr" --auto --squash --match-head-commit "$head"
           echo "release PR #$pr: exact-head post-ready ci passed; auto-merge enabled"
