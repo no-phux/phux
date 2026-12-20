@@ -13,9 +13,10 @@ use crate::state::Degradation;
 
 use super::refusal::internal_error;
 use super::{
-    CrossMovePlan, JSON_SCHEMA_VERSION, Plan, PlanKind, SpatialOp, SpatialOutcome, SpatialRefusal,
-    codes,
+    CrossMovePlan, InsertPaneDocument, MovePaneDocument, Plan, PlanKind, SpatialOp, SpatialOutcome,
+    SpatialRefusal, SwapPaneDocument, codes,
 };
+use crate::agent::document::V1;
 
 /// The cross-session plan, when `operation` is a move whose two panes
 /// resolve to different sessions; `None` keeps the local same-session path.
@@ -45,16 +46,16 @@ fn cross_move_plan(
         dir: direction.wire(),
         ratio,
         outcome: SpatialOutcome {
-            document: json!({
-                "schema_version": JSON_SCHEMA_VERSION,
-                "operation": "move-pane",
-                "session_id": dest_session.get(),
-                "source_session_id": source_session.get(),
-                "source_terminal_id": local_id(source),
-                "target_terminal_id": local_id(target),
-                "direction": direction.as_str(),
-                "ratio": ratio,
-                "cross_session": true,
+            document: json!(MovePaneDocument {
+                schema_version: V1,
+                operation: "move-pane",
+                session_id: dest_session.get(),
+                source_session_id: Some(source_session.get()),
+                source_terminal_id: local_id(source),
+                target_terminal_id: local_id(target),
+                direction: direction.as_str(),
+                ratio,
+                cross_session: true,
             }),
             summary: format!(
                 "moved @{} beside @{} across sessions ({}, ratio {ratio})",
@@ -181,14 +182,14 @@ pub(super) async fn build_plan(
                 dir: direction.wire(),
                 ratio,
             },
-            json!({
-                "schema_version": JSON_SCHEMA_VERSION,
-                "operation": "insert-pane",
-                "session_id": session.get(),
-                "target_terminal_id": local_id(first),
-                "new_terminal_id": local_id(second),
-                "direction": direction.as_str(),
-                "ratio": ratio,
+            json!(InsertPaneDocument {
+                schema_version: V1,
+                operation: "insert-pane",
+                session_id: session.get(),
+                target_terminal_id: local_id(first),
+                new_terminal_id: local_id(second),
+                direction: direction.as_str(),
+                ratio,
             }),
             format!(
                 "inserted @{} beside @{} ({}, ratio {ratio})",
@@ -206,14 +207,16 @@ pub(super) async fn build_plan(
                 dir: direction.wire(),
                 ratio,
             },
-            json!({
-                "schema_version": JSON_SCHEMA_VERSION,
-                "operation": "move-pane",
-                "session_id": session.get(),
-                "source_terminal_id": local_id(first),
-                "target_terminal_id": local_id(second),
-                "direction": direction.as_str(),
-                "ratio": ratio,
+            json!(MovePaneDocument {
+                schema_version: V1,
+                operation: "move-pane",
+                session_id: session.get(),
+                source_session_id: None,
+                source_terminal_id: local_id(first),
+                target_terminal_id: local_id(second),
+                direction: direction.as_str(),
+                ratio,
+                cross_session: false,
             }),
             format!(
                 "moved @{} beside @{} ({}, ratio {ratio})",
@@ -227,12 +230,12 @@ pub(super) async fn build_plan(
                 first: first.clone(),
                 second: second.clone(),
             },
-            json!({
-                "schema_version": JSON_SCHEMA_VERSION,
-                "operation": "swap-pane",
-                "session_id": session.get(),
-                "first_terminal_id": local_id(first),
-                "second_terminal_id": local_id(second),
+            json!(SwapPaneDocument {
+                schema_version: V1,
+                operation: "swap-pane",
+                session_id: session.get(),
+                first_terminal_id: local_id(first),
+                second_terminal_id: local_id(second),
             }),
             format!("swapped @{} and @{}", local_id(first), local_id(second)),
         ),

@@ -176,6 +176,7 @@ pub(crate) fn output_schemas() -> Value {
     document_schemas(&mut schemas, &fragments["resource_id"]);
     host_schemas(&mut schemas, &fragments["resource_id"]);
     workspace_outputs::workspace_schemas(&mut schemas, &fragments["resource_id"]);
+    workspace_outputs::pane_schemas(&mut schemas, &fragments["resource_id"]);
     for name in ["phux_terminal_operation", "phux_terminal_create"] {
         let schema = phux_protocol::api::terminal_created_schema();
         schemas.insert(name.into(), schema);

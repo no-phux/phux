@@ -1,9 +1,11 @@
 //! `phux_signal`: one `SIGNAL_TERMINAL` through the path `phux signal` takes.
 
+use phux_client::agent::document::V1;
 use phux_client::pane_requests::SignalRequest;
 use phux_client::signal::{LeaseOutcome, signal_named};
 use serde_json::{Value, json};
 
+use super::document::SignalDocument;
 use super::idempotency_key;
 use crate::cli_tools::typed_args;
 use crate::tools::{ToolError, incomplete_view_miss, parse_selector, socket_arg};
@@ -35,11 +37,11 @@ pub(crate) async fn signal(args: &Value) -> Result<Value, ToolError> {
         };
     crate::tools::warn_partial_view("signal", &notices);
     match delivered.outcome {
-        LeaseOutcome::Ok => Ok(json!({
-            "schema_version": 1,
-            "signaled": true,
-            "target": target,
-            "signal": signal,
+        LeaseOutcome::Ok => Ok(json!(SignalDocument {
+            schema_version: V1,
+            signaled: true,
+            target,
+            signal,
         })),
         LeaseOutcome::Refused(message) => Err(ToolError::new(format!(
             "signal refused for {target}: {message}"

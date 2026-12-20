@@ -25,6 +25,7 @@ pub mod agent_session_record;
 pub mod agent_wait;
 pub mod app;
 pub mod approvals;
+pub mod archive;
 pub mod ask;
 pub mod attach;
 pub mod checklist;

@@ -1,138 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+pub(crate) use phux_client::archive::{
+    FailedRestore, RestoreSummary, RestoreWarning, WorkspaceAgentSession, WorkspaceArchive,
+    WorkspaceLayoutNode, WorkspacePane, WorkspaceSession, WorkspaceSplitDir, WorkspaceWindow,
+};
 
 pub(crate) const ARCHIVE_SCHEMA_VERSION: u8 = 3;
 const LEGACY_ARCHIVE_SCHEMA_VERSION: u8 = 1;
 const AGENT_SESSION_ARCHIVE_SCHEMA_VERSION: u8 = 2;
 pub(crate) const RESTORE_SUMMARY_SCHEMA_VERSION: u8 = 2;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct WorkspaceArchive {
-    pub(crate) schema_version: u8,
-    pub(crate) sessions: Vec<WorkspaceSession>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct WorkspaceSession {
-    pub(crate) name: String,
-    #[serde(default)]
-    pub(crate) active: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) cwd: Option<String>,
-    /// Host this session was saved from. Absent means the attached server.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) host: Option<String>,
-    /// Project tag (`phux.session.project/v1`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) project: Option<String>,
-    /// The project a person linked the session into (`phux project link`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) project_link: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) command: Option<Vec<String>>,
-    #[serde(default)]
-    pub(crate) windows: Vec<WorkspaceWindow>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct WorkspaceWindow {
-    pub(crate) name: String,
-    #[serde(default)]
-    pub(crate) active: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) layout: Option<WorkspaceLayoutNode>,
-    #[serde(default)]
-    pub(crate) panes: Vec<WorkspacePane>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct WorkspacePane {
-    #[serde(default)]
-    pub(crate) active: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) cwd: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) command: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) agent_session: Option<WorkspaceAgentSession>,
-    /// Explicit SDK owner recipe; never inferred from a terminal command.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) native_launch: Option<phux_protocol::native_agent::SpawnNativeAgent>,
-    /// Extra environment for this pane's process. Written by a project
-    /// recipe; `archive export` never captures a live pane's env.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) env: BTreeMap<String, String>,
-    #[serde(default)]
-    pub(crate) cols: u16,
-    #[serde(default)]
-    pub(crate) rows: u16,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "the archive mirrors the versioned L3 provenance schema"
-)]
-pub(crate) struct WorkspaceAgentSession {
-    pub(crate) plugin_id: String,
-    pub(crate) integration_id: String,
-    pub(crate) native_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum WorkspaceLayoutNode {
-    Pane {
-        pane: usize,
-    },
-    Split {
-        dir: WorkspaceSplitDir,
-        ratio: f32,
-        left: Box<Self>,
-        right: Box<Self>,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum WorkspaceSplitDir {
-    Horizontal,
-    Vertical,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct RestoreSummary {
-    pub(crate) schema_version: u8,
-    pub(crate) restored: Vec<String>,
-    pub(crate) skipped_existing: Vec<String>,
-    /// Sessions whose restore failed partway through. Each one was rolled
-    /// back (every pane created for it so far, killed) before moving on to
-    /// the next session (PHA-406 L18 review item 5): a failure never leaves
-    /// a half-restored session behind, and never aborts the rest of the
-    /// archive.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) failed: Vec<FailedRestore>,
-    /// Non-fatal notices against an otherwise-restored session — today,
-    /// only "an archived native agent session could not be resumed; this
-    /// pane got a plain shell instead" (PHA-406 L18 review item 6).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) warnings: Vec<RestoreWarning>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct FailedRestore {
-    pub(crate) name: String,
-    pub(crate) reason: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct RestoreWarning {
-    pub(crate) session: String,
-    pub(crate) message: String,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RestorePlan {
