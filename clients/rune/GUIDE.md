@@ -94,10 +94,10 @@ session (or `--session NAME`). It never creates a session on its own.
   hold a dragged tab at either edge to scroll, or click the chevron beside
   **+** to find a tab in this session by name or number. Rest the pointer
   on a tab for a moment to preview it: its state, what runs in it and where.
-  Prefer a plain terminal? Press ⌘K and choose **Classic tabs**. The sidebar
-  folds and the first tab and **+** stay at the top. Clicking the active tab
-  stays put in Classic tabs; otherwise it goes back. Choose Classic tabs again to
-  restore the previous layout. Without Classic tabs the strip starts at two tabs.
+  Prefer a plain terminal? Fold the sidebar (⌘B): the tabs move to the top
+  from the first one, with **+**, and the session's name heads them as a menu
+  of every session to switch to. With the sidebar docked, the strip starts at
+  two tabs. Clicking the active tab goes back to the last one.
 - **Zoom.** ⌘+ (or ⌘=) and ⌘− change the terminal's text size and ⌘0
   restores the default. The sidebar, tabs and OpenCode keep the interface
   size, which ⌥⌘=, ⌥⌘− and ⌥⌘0 change on their own.
@@ -106,7 +106,8 @@ session (or `--session NAME`). It never creates a session on its own.
   drag separately.
   ⌘J jumps to what needs you; ⌘B folds the sidebar; folded, it comes
   out over the panes while the pointer rests on the window's left edge and
-  goes when the pointer leaves it.
+  goes when the pointer leaves it, and the tabs take the top with a session
+  menu at their head, its dot lit while any session needs you.
   [Sidebar navigation](./SIDEBAR.md) covers states, child panes, session actions
   and moving work between sessions.
 - **Command palette.** ⌘K (or ⌘P) reaches every pane, session and

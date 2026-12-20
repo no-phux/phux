@@ -70,12 +70,13 @@ fn a_folder_dropped_on_the_tab_strip_opens_a_tab_there() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A new window has one tab and so no strip: the title bar's lane, which
-/// names the session there, still takes the folder as a tab.
+/// A new window with the sidebar docked has one tab and so no strip: the
+/// title bar's lane, which names the session there, still takes the
+/// folder as a tab.
 #[test]
 fn a_folder_dropped_on_a_one_tab_title_bar_opens_a_tab_there() {
     let dir = scratch("one-tab");
-    let mut rt = shown(false, 1, TabBar::Auto);
+    let mut rt = shown(true, 1, TabBar::Auto);
     assert!(rt.presented(Desk::TAB_STRIP).is_none(), "no strip yet");
     let at = centre(&rt, "titlebar-lane");
     rt.drag_files(vec![dir.clone()], Some(at));

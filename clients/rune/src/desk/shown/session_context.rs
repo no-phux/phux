@@ -106,12 +106,12 @@ fn ordinary_new_terminal_after_a_ready_header_spawn_targets_that_session() {
 }
 
 #[test]
-fn classic_tabs_plus_targets_the_current_session_without_an_arrangement() {
+fn folded_sidebar_plus_targets_the_current_session_without_an_arrangement() {
     let replica = two_sessions();
     let mut desk = window(&replica);
     let request = header_spawn(&mut desk, &replica.client);
     let mut rt = complete(&replica, desk, request);
-    rt.update(|d, _| d.toggle_classic_tabs());
+    rt.update(|d, _| d.set_sidebar_open(false));
     test_support::drive::settle(&mut rt);
     assert!(rt.state.connection.tabs.list.is_empty());
     outbound(&replica.client);

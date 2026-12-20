@@ -59,7 +59,7 @@ mod tests {
         drop(crate::test_support::ui_cycle::hold_plugin_catalog(
             &mut desk,
         ));
-        desk.toggle_classic_tabs();
+        desk.set_sidebar_open(false);
         for n in 1..=12_u8 {
             let mut item = tab(n, n == 1);
             item.resources.push(ResourceId::local(u32::from(n)));

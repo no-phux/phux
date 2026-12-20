@@ -18,14 +18,14 @@ fn reopening_a_session_keeps_the_open_conversation_and_unsent_draft() {
 }
 
 #[test]
-fn classic_tabs_and_interface_size_leave_the_conversation_and_its_terminal_reachable() {
+fn a_folded_sidebar_and_interface_size_leave_the_conversation_and_its_terminal_reachable() {
     use crate::keys::Shortcut;
     use crate::test_support::live;
     use session_view::composer::ComposerHost as _;
     let (replica, mut rt, lanes) = writes::writing(true);
     rt.update(|d, _| {
         d.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
-        d.toggle_classic_tabs();
+        d.set_sidebar_open(false);
     });
     settle(&mut rt);
     writes::press(&mut rt, "prompt");
@@ -49,25 +49,25 @@ fn classic_tabs_and_interface_size_leave_the_conversation_and_its_terminal_reach
 }
 
 #[test]
-fn classic_tabs_keeps_the_switch_in_a_bare_conversation() {
+fn a_folded_sidebar_keeps_the_switch_in_a_bare_conversation() {
     let (_, mut rt) = timeline(true);
     rt.update(|d, _| {
-        d.toggle_classic_tabs();
+        d.set_sidebar_open(false);
         d.bare = Some(crate::desk::bare::Bare::test("tui", "work"));
     });
     crate::test_support::drive::settle(&mut rt);
-    assert!(!rt.state.classic_tabs());
+    assert!(!rt.state.tabs_folded());
     assert!(rt.find("sidebar-toggle").is_none());
     assert!(rt.find("opencode-open-terminal").is_some());
 }
 
 #[test]
-fn classic_tabs_and_opencode_fit_at_maximum_interface_size() {
+fn a_folded_sidebar_and_opencode_fit_at_maximum_interface_size() {
     let (_, mut rt) = timeline(true);
     rt.set_viewport((520.0, 360.0), 2.0);
     rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
     rt.update(|d, _| {
-        d.toggle_classic_tabs();
+        d.set_sidebar_open(false);
         d.set_interface_size(Some(200));
         d.connection.tabs.list = vec![crate::test_support::tab(1, true)];
     });

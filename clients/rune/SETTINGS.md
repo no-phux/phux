@@ -45,10 +45,10 @@ more to choose.
   platform ships; `font_family` in Rune's prefs can name any installed family,
   which the menu then lists too, and one that isn't installed shows the
   system's.
-- **Classic tabs** (Appearance) keeps the tab bar at the top from the first
-  tab and hides the sidebar. It remembers your choice across launches. Turn
-  it off to restore the previous layout. In a wide window, showing the
-  sidebar also leaves Classic tabs. In a narrow one, the sidebar peeks over it.
+- **Classic tabs** is now the folded sidebar (⌘B): with the sidebar folded
+  the tab bar stays at the top from the first tab, headed by a menu that
+  switches sessions; showing the sidebar restores the sidebar layout. A saved
+  Classic tabs choice folds the sidebar once.
 - **Bigger Text**, **Smaller Text** and **Default Text Size** (⌘+, ⌘−, ⌘0)
   change only the terminal's text size and remember it. The interface size
   stays put. On Linux use Ctrl+Shift with =, − or 0.

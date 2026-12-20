@@ -387,6 +387,7 @@ impl Desk {
         };
         desk.inbox.alerts.policy =
             crate::alerts::Policy::new(&desk.file.activity, tui_notifications);
+        desk.forget_classic_tabs();
         if let Some(error) = file_error {
             desk.say(NoticeKind::Error, error);
         }

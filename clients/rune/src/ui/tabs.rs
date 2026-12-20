@@ -1,4 +1,5 @@
-//! The tab strip, shown from the first tab in Classic tabs, and the
+//! The tab strip, shown from the first tab while the sidebar is folded,
+//! headed then by the session menu ([`session_menu`]), and the
 //! rename dialog. Roomy tabs lead with the tile their sidebar row has.
 //!
 //! Tabs are phux's own (OWN), on tokens: phux keeps `tab-N`, `Grab::Tab`,
@@ -397,11 +398,14 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let resources = desk.addressable();
     let all = resources.iter().map(|r| (&r.id, r)).collect();
     let finder = finder::button(desk, t, room, tabs.len());
-    let budget = if finder.is_some() {
-        room - FIT.after
-    } else {
-        room
-    };
+    let sessions = session_menu::view(desk, t);
+    let mut budget = room;
+    if finder.is_some() {
+        budget -= FIT.after;
+    }
+    if let Some((_, wide)) = &sessions {
+        budget -= wide + t.space.s1;
+    }
     let width = FIT.share(budget, tabs.len());
     // A tab held follows the pointer along the strip and the ones it
     // passes step aside, as the sidebar's rows do (`desk::Lift`).
@@ -449,6 +453,7 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
             .min_w(0.0)
             .gap(t.space.s1)
             .items_center()
+            .children(sessions.map(|(menu, _)| menu))
             .child(line)
             .child(new_tab_button(desk, t))
             .children(finder),
@@ -464,11 +469,14 @@ mod finder;
 pub(crate) use finder::tab_hits;
 mod preview;
 mod rename;
+mod session_menu;
 pub(super) use rename::rename_sheet;
 
 #[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
 mod preview_tests;
+#[cfg(test)]
+mod session_menu_tests;
 #[cfg(test)]
 mod tests;

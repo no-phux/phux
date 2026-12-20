@@ -138,12 +138,12 @@ impl Desk {
         }
     }
 
-    /// Only an explicit pointer click in workspace mode toggles history.
-    /// Roving keyboard focus and Classic tabs select the tab they name.
+    /// Only an explicit pointer click on the active tab toggles history.
+    /// Roving keyboard focus selects the tab it names.
     pub fn click_tab(&mut self, index: usize, pointer: bool) {
         match self.connection.tabs.list.get(index) {
             Some(tab) if !tab.active => self.select_tab(index),
-            Some(_) if pointer && !self.classic_tabs() => self.last_tab(),
+            Some(_) if pointer => self.last_tab(),
             _ => {}
         }
     }

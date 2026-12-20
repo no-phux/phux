@@ -17,25 +17,28 @@ impl Desk {
         self.window_w > 0.0 && self.window_w < MIN_STAGE
     }
 
-    /// Classic tabs is a presentation choice, not a change to the server's
-    /// arrangement or the user's ordinary sidebar and toolbar preferences.
-    pub(crate) const fn classic_tabs(&self) -> bool {
-        self.has_desktop_toolbar() && self.views.classic_tabs
+    /// With the sidebar folded, on a desktop window, the tabs carry the
+    /// layout: the strip stays at the top from the first tab, with the new
+    /// tab button and, at its head, the menu that switches sessions. A peek
+    /// over the panes leaves them so.
+    pub(crate) fn tabs_folded(&self) -> bool {
+        self.has_desktop_toolbar() && !self.sidebar_docked()
     }
 
-    pub(crate) fn toggle_classic_tabs(&mut self) {
-        self.views.classic_tabs = !self.views.classic_tabs;
-        self.sidebar_peek = false;
-        self.views.moved = self.clock;
-        let _ = self.prefs.set("classic_tabs", &self.views.classic_tabs);
+    /// Classic tabs was a switch of its own; it is the folded sidebar now.
+    /// A saved one folds the sidebar once, and is forgotten.
+    pub(in crate::desk) fn forget_classic_tabs(&mut self) {
+        if !self.prefs.contains("classic_tabs") {
+            return;
+        }
+        if self.prefs.get("classic_tabs") == Some(true) {
+            self.set_sidebar_open(false);
+        }
+        let _ = self.prefs.remove("classic_tabs");
     }
 
     pub(crate) const fn title_bar(&self) -> TitleBar {
-        if self.classic_tabs() {
-            TitleBar::Shown
-        } else {
-            self.settings.title_bar
-        }
+        self.settings.title_bar
     }
 
     pub fn toggle_sidebar(&mut self) {
@@ -50,14 +53,13 @@ impl Desk {
 
     /// The saved preference, which a wide enough window shows.
     pub fn set_sidebar_open(&mut self, open: bool) {
-        if open && self.classic_tabs() {
-            self.toggle_classic_tabs();
-        }
         if open != self.sidebar_open {
             self.views.moved = self.clock;
         }
-        // A docked sidebar is no peek, and folding one leaves none behind.
+        // A docked sidebar is no peek, and folding one leaves none behind;
+        // the folded strip's session menu goes with the fold.
         self.sidebar_peek = false;
+        self.pointer.session_menu = false;
         self.sidebar_open = open;
         let _ = self.prefs.set("sidebar_open", &self.sidebar_open);
     }
@@ -80,9 +82,6 @@ impl Desk {
     /// is, since its rows are the tabs then. A peeking sidebar covers the
     /// panes for a moment and moves nothing.
     pub fn tab_bar(&self) -> TabBar {
-        if self.classic_tabs() {
-            return TabBar::Top;
-        }
         match self.settings.tab_bar {
             TabBar::Auto if self.sidebar_docked() => TabBar::Hidden,
             TabBar::Auto => TabBar::Top,
@@ -91,7 +90,7 @@ impl Desk {
     }
 
     pub(crate) const fn sidebar_preferred(&self) -> bool {
-        self.sidebar_open && !self.classic_tabs()
+        self.sidebar_open
     }
 
     /// The wide rail consumes layout space; a narrow peek floats over it.
@@ -190,5 +189,18 @@ mod tests {
             !desk.sidebar_moving(),
             "asking for what is so moves nothing"
         );
+    }
+
+    #[test]
+    fn a_saved_classic_tabs_folds_the_sidebar_once_and_is_forgotten() {
+        let mut saved = rune::prefs::Prefs::memory();
+        assert!(saved.set("classic_tabs", &true).is_ok());
+        assert!(saved.set("sidebar_open", &true).is_ok());
+        let resolved = crate::launch::Resolved::offline("test window");
+        let desk = crate::desk::Desk::with_preferences(&resolved, None, saved);
+        assert!(!desk.sidebar_open);
+        assert!(desk.tabs_folded());
+        assert_eq!(desk.prefs.get::<bool>("sidebar_open"), Some(false));
+        assert!(!desk.prefs.contains("classic_tabs"));
     }
 }

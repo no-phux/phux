@@ -28,8 +28,8 @@ use choice::{Choice, DENSITY, FONT, FONT_FEATURES, SCHEME};
 use closing::{LAST_TAB, UNDO_CLOSE};
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
-    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, CLASSIC_TABS, GLASS, MOTION, PIN_ARROWS,
-    SESSION_ACTIONS, SESSION_INDICATORS, SQUARE_CORNERS,
+    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
+    SESSION_INDICATORS, SQUARE_CORNERS,
 };
 use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE, SECURE_INPUT};
 pub(crate) use palette::{palette_aliases, palette_items, palette_run};
@@ -390,7 +390,6 @@ static GROUPS: &[(Option<&str>, &[&Spec])] = &[
     (
         Some("Window and tabs"),
         &[
-            &CLASSIC_TABS,
             &HOVER_TOOLBAR,
             &DENSITY,
             &MOTION,

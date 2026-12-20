@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn classic_tabs_visual_review_frames() {
+fn folded_tabs_visual_review_frames() {
     if crate::test_support::snap::dir("navigation").is_none() {
         return;
     }
@@ -20,14 +20,14 @@ fn classic_tabs_visual_review_frames() {
         rt.update(|d, _| {
             d.pending = None;
             d.connection.layout = Some(LayoutNode::Leaf(ResourceId::local(1)));
-            d.toggle_classic_tabs();
+            d.set_sidebar_open(false);
         });
         let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
         let mut renderer = rune::render::Renderer::new(&gpu.device, format);
         renderer.set_srgb_blend(true);
         for (count, tag) in [(3, "several"), (1, "one")] {
             rt.update(|d, _| d.connection.tabs.list.truncate(count));
-            let name = format!("classic-tabs-{theme}-{tag}-1100x720-2x");
+            let name = format!("folded-tabs-{theme}-{tag}-1100x720-2x");
             sidebar_focus::capture(gpu, &mut renderer, &mut rt, (1100, 720), &name);
             assert!(rt.find("tab-0").is_some() && rt.find("tab-new").is_some());
             assert!(!rt.state.sidebar_shown());

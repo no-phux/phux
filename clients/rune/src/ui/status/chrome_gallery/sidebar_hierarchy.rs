@@ -3,6 +3,7 @@ use super::*;
 use phux_client_runtime::project_identity::SessionProject;
 
 mod current_member;
+mod folded_menu;
 mod owner_setup;
 mod readability;
 mod row_alignment;

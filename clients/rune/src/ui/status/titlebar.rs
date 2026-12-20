@@ -94,9 +94,7 @@ fn swapped(desk: &Desk, session: &str, caption: El) -> El {
 
 /// At high zoom the strip gets the full width below the window controls.
 fn stacked_tabs(desk: &Desk) -> bool {
-    desk.compact_toolbar()
-        && desk.tab_bar() == TabBar::Top
-        && (desk.classic_tabs() || desk.has_tab_strip())
+    desk.compact_toolbar() && desk.tab_bar() == TabBar::Top && desk.has_tab_strip()
 }
 
 fn band_height(desk: &Desk, t: &Tokens, chrome: ChromeInsets) -> f32 {
@@ -218,7 +216,7 @@ pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar, heights: [f32; 2]) ->
 /// A folder dropped on `e`, where the tabs are or would be, opens a new
 /// tab at it. The title bar's lane, the strip that stands for a hidden
 /// title bar and the tab row are there with one tab as well as many; the
-/// strip arrives with a second tab, or the first in Classic tabs.
+/// strip arrives with a second tab, or the first with the sidebar folded.
 fn folder_drop(e: El, desk: &Desk, t: &Tokens) -> El {
     crate::features::tab_strip_drop(e.radius(t.radius.xs), desk, t)
 }
@@ -240,7 +238,7 @@ fn tab_lane(desk: &Desk, t: &Tokens) -> El {
     // Everything between the sidebar's button and the window's own words:
     // its width is the room the tabs are cut from.
     let lane_gap = t.space.icon_gap;
-    let caption_add = desk.classic_tabs()
+    let caption_add = desk.tabs_folded()
         && !desk.has_tab_strip()
         && desk.connection.client.is_some()
         && desk.can_create();

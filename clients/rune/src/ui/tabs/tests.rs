@@ -141,17 +141,22 @@ fn the_active_tab_fits_beside_native_controls_at_maximum_zoom() {
 }
 
 #[test]
-fn classic_tabs_keeps_the_first_tab_focusable_and_the_sidebar_reachable() {
+fn a_folded_sidebar_keeps_the_first_tab_focusable_and_the_sidebar_reachable() {
     use crate::test_support::drive::settle;
     use phux_config_core::rune::{TabBar, TitleBar};
     let mut rt = laid_out(1, 0, (1100.0, 720.0));
-    assert!(rt.find("tab-0").is_none());
+    assert!(rt.find("tab-0").is_some(), "folded, the one tab is on top");
     rt.update(|d, _| {
-        d.settings.tab_bar = TabBar::Hidden;
-        d.settings.title_bar = TitleBar::Hidden;
+        d.settings.tab_bar = TabBar::Auto;
+        d.settings.title_bar = TitleBar::Shown;
         d.set_sidebar_open(true);
-        d.toggle_classic_tabs();
     });
+    settle(&mut rt);
+    assert!(
+        rt.find("tab-0").is_none(),
+        "docked, one tab is the sidebar's row"
+    );
+    rt.update(|d, _| d.set_sidebar_open(false));
     settle(&mut rt);
     assert!(!rt.state.sidebar_shown());
     assert!(rt.find("tab-0").unwrap().1 < 50.0);
@@ -164,7 +169,7 @@ fn classic_tabs_keeps_the_first_tab_focusable_and_the_sidebar_reachable() {
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert!(rt.state.sidebar_shown());
-    assert!(!rt.state.classic_tabs());
+    assert!(!rt.state.tabs_folded());
     assert!(rt.find("tab-0").is_none());
     assert_eq!(rt.state.connection.tabs.list.len(), 1);
 }

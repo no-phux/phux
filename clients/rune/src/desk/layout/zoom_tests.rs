@@ -95,7 +95,7 @@ fn edge_scroll_drop_writes_the_tab_that_came_into_view() {
         .collect();
     let mut rt = window_with(7, groups);
     rt.set_viewport((640.0, 400.0), crate::test_support::SCALE);
-    rt.update(|d, _| d.toggle_classic_tabs());
+    rt.update(|d, _| d.set_sidebar_open(false));
     settle_springs(&mut rt);
     let [x, _, width, _] = rt.presented(Desk::TAB_STRIP).unwrap().0;
     let (start, y) = rt.find("tab-0").unwrap();

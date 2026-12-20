@@ -55,14 +55,25 @@ impl Desk {
         self.connection.tabs.strip.revealed = now;
     }
 
-    /// Classic keeps the first tab and its new-tab button in place.
-    pub(crate) const fn has_tab_strip(&self) -> bool {
+    /// A folded sidebar keeps the first tab and its new-tab button in place.
+    pub(crate) fn has_tab_strip(&self) -> bool {
         let count = self.connection.tabs.list.len();
-        count > 1 || (count == 1 && self.classic_tabs())
+        count > 1 || (count == 1 && self.tabs_folded())
+    }
+
+    /// Open or close the session menu at the head of a folded strip.
+    pub(crate) const fn toggle_session_menu(&mut self) {
+        self.pointer.session_menu = !self.pointer.session_menu;
+    }
+
+    /// The session menu's pick: close it and go to the session `name`.
+    pub(crate) fn pick_session_menu(&mut self, name: &str) {
+        self.pointer.session_menu = false;
+        self.show_session(name);
     }
 
     /// Note when the strip comes or goes as the list changes.
-    pub(crate) const fn note_tab_strip(&mut self, shown: bool) {
+    pub(crate) fn note_tab_strip(&mut self, shown: bool) {
         if shown != self.has_tab_strip() {
             self.connection.tabs.strip.moved = Some(self.clock);
         }

@@ -120,11 +120,12 @@ fn under_reduce_motion_the_strip_lands_at_once() {
     assert_eq!(rt.presented(&slot(3)).expect("the new tab").1, 1.0);
 }
 
-/// A window whose tabs sit on their own row under the panes, with one tab.
+/// A window whose tabs sit on their own row under the panes, with one tab
+/// and the sidebar docked, so the strip waits for a second.
 fn bottom_bar(still: bool) -> Runtime<Desk> {
     let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
-    desk.sidebar_open = false;
+    desk.sidebar_open = true;
     desk.settings.tab_bar = TabBar::Bottom;
     desk.connection.tabs.list = vec![tab(0, true)];
     let mut rt = crate::test_support::runtime(
@@ -283,7 +284,7 @@ fn only_the_active_close_offers_the_keyboard_shortcut() {
 }
 
 #[test]
-fn classic_tabs_and_keyboard_activation_stay_on_the_selected_tab() {
+fn keyboard_activation_stays_on_the_selected_tab_and_a_click_goes_back() {
     use crate::test_support::terminal::Replica;
     let replica = Replica::new(80, 24, 2);
     let mut desk = replica.window();
@@ -301,18 +302,10 @@ fn classic_tabs_and_keyboard_activation_stay_on_the_selected_tab() {
     rt.key(keys::plain(rune::Key::Home));
     run_frames(&mut rt, 3);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
-    rt.update(|d, _| d.toggle_classic_tabs());
-    run_frames(&mut rt, 5);
-    let (px, py) = rt.find("tab-0").unwrap();
-    rt.pointer_down(px, py);
-    rt.pointer_up(px, py);
-    run_frames(&mut rt, 3);
-    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
     rt.update(|d, tx| d.shortcut(Shortcut::LastTab, tx));
     run_frames(&mut rt, 3);
     assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(2)));
     rt.update(|d, _| {
-        d.toggle_classic_tabs();
         d.connection.tabs.list[0].active = false;
         d.connection.tabs.list[1].active = true;
     });

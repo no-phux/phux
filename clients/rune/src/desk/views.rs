@@ -34,8 +34,6 @@ pub struct Views {
     /// The view drawn, and its name.
     pub name: String,
     pub spec: ViewSpec,
-    /// Desktop layout override, separate from the chosen outline and folds.
-    pub(super) classic_tabs: bool,
     /// Folds the person chose, by `view|path`.
     folds: HashMap<String, bool>,
     pins: Pins,
@@ -60,7 +58,6 @@ impl Views {
             name,
             spec,
             peek: super::settings::HoverPeek::default(),
-            classic_tabs: prefs.get("classic_tabs").unwrap_or(false),
             folds: prefs.get(FOLDS).unwrap_or_default(),
             pins: prefs.get(PINS).unwrap_or_default(),
             stamp: stamp(),

@@ -69,7 +69,7 @@ pub(super) const HOVER_TOOLBAR: Spec = Spec {
          the window."
     },
     aliases: "titlebar tab bar hide reveal edge to edge full window chrome",
-    shown: |d| desktop_only(d) && !d.classic_tabs(),
+    shown: desktop_only,
     managed: |d| d.file.title_bar.is_some(),
     row: Row::Switch {
         key: "set-hover-toolbar",

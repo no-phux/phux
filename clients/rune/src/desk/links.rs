@@ -40,6 +40,8 @@ pub struct Pointer {
     pub(super) held: Option<Held>,
     /// The context menu, while open, at its window point.
     pub menu: Option<PointerPress>,
+    /// The folded strip's session menu is open.
+    pub session_menu: bool,
     /// Whose the open menu is: the pane's, a tab's or a session's.
     pub menu_for: super::MenuFor,
     /// The open menu's submenu (a tab's Move to Session) is open.
