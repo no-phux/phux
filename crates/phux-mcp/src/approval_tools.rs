@@ -115,15 +115,20 @@ mod tests {
     /// Both replies, built from the shared types, match their schemas.
     #[test]
     fn replies_match_their_published_schemas() {
-        let approval: phux_client::approvals::Approval = serde_json::from_value(json!({
-            "id": "0123456789abcdef0123456789abcdef",
-            "requester": { "client": 4 },
-            "method": "KILL_RESOURCE",
-            "subjects": ["@7"],
-            "requested_at_ms": 1,
-            "expires_at_ms": 2,
-        }))
-        .unwrap_or_else(|err| panic!("{err}"));
+        let approval = phux_client::approvals::Approval {
+            id: "0123456789abcdef0123456789abcdef".to_owned(),
+            requester: phux_client::approvals::Requester {
+                client: 4,
+                credential_id: None,
+                client_name: None,
+            },
+            method: "KILL_RESOURCE".to_owned(),
+            signal: None,
+            subjects: vec!["@7".to_owned()],
+            credential: None,
+            requested_at_ms: 1,
+            expires_at_ms: 2,
+        };
         let listed = json!(ApprovalsDocument {
             schema_version: V1,
             approvals: &[approval],
