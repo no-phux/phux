@@ -325,6 +325,39 @@ async fn an_answered_probe_publishes_its_round_trip() {
     assert_eq!(lock(&fixture.shared).round_trip(), None);
 }
 
+#[tokio::test(start_paused = true)]
+async fn websocket_control_activity_cannot_confirm_typed_frames() {
+    check_unrelated_reply(Bytes::new()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delayed_first_pong_cannot_confirm_the_next_probe() {
+    check_unrelated_reply(encode(&FrameKind::Pong { nonce: 1 }).into()).await;
+}
+
+async fn check_unrelated_reply(unrelated: Bytes) {
+    let mut fixture = WriteFixture::new(64 * 1024);
+    let wake: Wake = Arc::new(|| {});
+    let mut pump = Pump::new(
+        "probe",
+        &mut fixture.io,
+        ConnectOptions::default(),
+        &fixture.shared,
+        &mut fixture.signals,
+        &wake,
+    );
+    assert!(pump.start_probe().await.is_ok());
+    // A second nudge can produce two replies to the first probe.
+    assert!(pump.start_probe().await.is_ok());
+    pump.settle_probe(&[encode(&FrameKind::Pong { nonce: 1 }).into()]);
+    assert!(pump.probe_deadline.is_none());
+    assert!(pump.start_probe().await.is_ok());
+    pump.settle_probe(&[unrelated]);
+    assert!(pump.probe_deadline.is_some());
+    pump.settle_probe(&[encode(&FrameKind::Pong { nonce: 2 }).into()]);
+    assert!(pump.probe_deadline.is_none());
+}
+
 /// A backlog of stale traffic can keep a probe pending, even past its
 /// original deadline, but only the matching PONG proves stream liveness.
 #[tokio::test(start_paused = true)]
