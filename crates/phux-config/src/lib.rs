@@ -57,7 +57,7 @@ pub use producer::ProducerConfigEntry;
 pub use project::ProjectConfigEntry;
 pub use satellite::SatelliteConfigEntry;
 pub use schema::{
-    Action, ChromeCfg, ClipboardRead, ClipboardWrite, Config, CwdInheritance,
+    Action, AuditCfg, AuditReads, ChromeCfg, ClipboardRead, ClipboardWrite, Config, CwdInheritance,
     DEFAULT_AGENT_LOG_BYTES, DEFAULT_APPROVAL_MAX_PENDING, DEFAULT_APPROVAL_MAX_PENDING_TOTAL,
     DEFAULT_APPROVAL_TTL_SECS, DEFAULT_EVENT_JOURNAL_BYTES, DEFAULT_EVENT_JOURNAL_ENTRIES,
     DEFAULT_HISTORY_BYTES, DEFAULT_METADATA_VALUE_BYTES, DEFAULT_RETAIN_ON_EXIT_MAX,

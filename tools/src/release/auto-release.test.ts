@@ -93,7 +93,11 @@ function execute(
         RUN_BRANCH: "",
         CADENCE_SECONDS: "7200",
         GITHUB_OUTPUT: output,
-        FIXTURE: JSON.stringify({ pr: READY, current: CURRENT, ...fixture }),
+        FIXTURE: JSON.stringify({
+          pr: READY,
+          current: { ...CURRENT, isDraft: fixture.pr?.isDraft ?? false },
+          ...fixture,
+        }),
         TRACE: trace,
         ...environment,
       },
@@ -127,8 +131,22 @@ test("a draft is armed once, never granted auto-merge in the arming run", () => 
   const result = execute({ pr: { ...READY, isDraft: true } });
   expect(result.code).toBe(0);
   expect(mutations(result.calls)).toEqual([["gh", "pr", "ready", "42"]]);
-  expect(result.calls.some(([command]) => command === "bun")).toBe(false);
+  expect(result.calls.slice(2)).toEqual([
+    ["bun", "tools/main.ts", "stale-revert-check", "--base", "origin/main", "--head", HEAD],
+    ["gh", "pr", "view", "42", "--json", "state,isDraft,headRefOid"],
+    ["gh", "pr", "ready", "42"],
+  ]);
   expect(result.stdout).toContain("waiting for genuine post-ready ci");
+});
+
+test("a draft that reverts its own base or changes during inspection stays unarmed", () => {
+  const pr = { ...READY, isDraft: true };
+  const stale = execute({ pr, guard: 1 });
+  expect(stale.code).not.toBe(0);
+  expect(mutations(stale.calls)).toEqual([]);
+  const changed = execute({ pr, current: { ...CURRENT, isDraft: true, headRefOid: OTHER } });
+  expect(changed.code).toBe(0);
+  expect(mutations(changed.calls)).toEqual([]);
 });
 
 test("a draft built before main's lockfile change waits for Release Please to rebuild it", () => {
@@ -283,6 +301,7 @@ test("both trains use pinned Bun from a main checkout, without blind reruns or d
     const checkout = all.find((step) => uses(step).startsWith("actions/checkout@"));
     expect(checkout).toBeDefined();
     expect(withInput(checkout ?? {}, "ref")).toBe("main");
+    if (id === "press") expect(withInput(checkout ?? {}, "fetch-depth")).toBe(0);
     const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-bun");
     expect(setup).toBeGreaterThanOrEqual(0);
     const train = all.findIndex((step) => /pr-ready-ci|"\$RUNE_XTASK" release/.test(run(step)));
