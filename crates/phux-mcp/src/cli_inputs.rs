@@ -260,29 +260,27 @@ pub(crate) fn strict(args: &Value, schema: &Value) -> Result<(), ToolError> {
 /// count, and numeric bounds the tools declare. Lengths are bytes, as
 /// [`crate::cli_adapter::bounded_string`] counts them.
 fn admits(property: &Value, value: &Value) -> bool {
-    let within = |n: f64, min: &str, max: &str| {
-        property[min].as_f64().is_none_or(|bound| n >= bound)
-            && property[max].as_f64().is_none_or(|bound| n <= bound)
+    let count = |n: usize, min: &str, max: &str| {
+        let n = u64::try_from(n).unwrap_or(u64::MAX);
+        property[min].as_u64().is_none_or(|bound| n >= bound)
+            && property[max].as_u64().is_none_or(|bound| n <= bound)
     };
-    #[allow(clippy::cast_precision_loss, reason = "lengths are far below 2^52")]
+    let bounded = |key: &str, holds: fn(f64, f64) -> bool, n: f64| {
+        property[key].as_f64().is_none_or(|bound| holds(n, bound))
+    };
     let fits = match (property["type"].as_str(), value) {
-        (Some("string"), Value::String(text)) => {
-            within(text.len() as f64, "minLength", "maxLength")
-        }
+        (Some("string"), Value::String(text)) => count(text.len(), "minLength", "maxLength"),
         (Some("array"), Value::Array(items)) => {
-            within(items.len() as f64, "minItems", "maxItems")
+            count(items.len(), "minItems", "maxItems")
                 && items.iter().all(|item| admits(&property["items"], item))
         }
         (Some("integer" | "number"), Value::Number(number)) => {
             let n = number.as_f64().unwrap_or(f64::NAN);
             (property["type"] == "number" || number.is_i64() || number.is_u64())
-                && within(n, "minimum", "maximum")
-                && property["exclusiveMinimum"]
-                    .as_f64()
-                    .is_none_or(|bound| n > bound)
-                && property["exclusiveMaximum"]
-                    .as_f64()
-                    .is_none_or(|bound| n < bound)
+                && bounded("minimum", |n, bound| n >= bound, n)
+                && bounded("maximum", |n, bound| n <= bound, n)
+                && bounded("exclusiveMinimum", |n, bound| n > bound, n)
+                && bounded("exclusiveMaximum", |n, bound| n < bound, n)
         }
         (Some("boolean"), Value::Bool(_)) | (Some("object"), Value::Object(_)) | (None, _) => true,
         _ => false,
