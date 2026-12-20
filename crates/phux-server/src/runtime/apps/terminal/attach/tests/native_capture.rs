@@ -274,6 +274,7 @@ async fn accept_raw_registration(
         .send(Ok(phux_terminal::actor::ConsumerAttachOutcome {
             tick_managed: false,
             state_sync_bootstrap: None,
+            replaced_last_seq: None,
         }));
     assert!(reply.is_ok(), "registration reply");
 }
