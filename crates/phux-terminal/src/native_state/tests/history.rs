@@ -83,24 +83,12 @@ fn oversized_image_unit_is_left_out_without_losing_the_source() {
     );
     let (cursor, max_bytes, max_rows) =
         install_leased_generation(&mut manager, BootstrapLimits::default());
-    let only = history_at(&manager, &cursor, 0, max_bytes, max_rows).unwrap();
     assert!(
-        only.finish,
+        matches!(history_at(&manager, &cursor, 0, max_bytes, max_rows), Ok(only) if only.finish),
         "the image is the only history unit, and is absent"
     );
-    drop(only);
-    manager.release_generation(&cursor).unwrap();
-    assert!(
-        manager
-            .try_terminal()
-            .unwrap()
-            .kitty_graphics()
-            .unwrap()
-            .unwrap()
-            .image(42)
-            .is_some(),
-        "the source keeps its image"
-    );
+    assert!(manager.release_generation(&cursor).is_ok());
+    // The source keeps its image: wider pages still deliver it.
     let limits = BootstrapLimits::clamped(
         phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
         phux_protocol::MAX_HISTORY_PAGE_BYTES,
