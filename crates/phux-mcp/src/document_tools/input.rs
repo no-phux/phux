@@ -6,88 +6,63 @@
 use phux_client::attach::connection::Connection;
 use phux_client::selector::format_terminal_id;
 use phux_client::tree::replies::DocumentSentDocument;
+use phux_client::tree::requests::{
+    ClickRequest, KeyRequest, NavigateRequest, ScrollRequest, TypeRequest,
+};
 use phux_client::tree::{self, DocumentInput, DocumentKey, TreeError};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{ControlClass, MAX_DOCUMENT_INPUT_TEXT};
+use phux_protocol::wire::frame::ControlClass;
+use schemars::JsonSchema;
 use serde_json::{Value, json};
 
 use super::SCHEMA_VERSION;
-use crate::cli_tools::{schema, string_schema};
-use crate::tools::{ToolError, required_str, strict_object};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::ToolError;
 
 const LOOP: &str = "Loop: phux_documents to find the surface and its `control`, phux_surface_snapshot to see it, act, then snapshot again to confirm.";
 const AUTHORITY: &str = "Needs a document whose `control` (from phux_documents) is page, window or display, and the owner socket or an `input@<control>` grant. Not read-only, and destructive: input can do anything the page or desktop allows.";
 
-/// One input tool's entry: `props` plus the `target` and `socket` every
-/// intent takes, and the shared loop and authority guidance.
-fn entry(name: &str, what: &str, mut props: Value, required: &[&str]) -> Value {
-    props["target"] = json!({ "type": "string", "minLength": 1, "maxLength": 4096, "description": "The document resource (its surface or tree), by the `@N` id phux_documents lists." });
-    props["socket"] = string_schema();
-    let mut all = vec!["target"];
-    all.extend(required);
-    schema(
+/// One input tool's entry: the request `T`'s arguments and the shared
+/// loop and authority guidance.
+fn entry<T: JsonSchema>(name: &str, what: &str) -> Value {
+    typed_schema::<T>(
         name,
         &format!("{what} {LOOP} {AUTHORITY} Returns `sent` with the document id."),
-        props,
-        &all,
     )
 }
 
-fn text(what: &str) -> Value {
-    json!({ "type": "string", "minLength": 1, "maxLength": MAX_DOCUMENT_INPUT_TEXT, "description": what })
-}
-
-fn pixel(what: &str) -> Value {
-    json!({ "type": "integer", "minimum": 0, "maximum": u32::MAX, "description": what })
-}
-
-fn delta(what: &str) -> Value {
-    json!({ "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX, "description": what })
-}
-
 pub(super) fn navigate_schema() -> Value {
-    entry(
+    entry::<NavigateRequest>(
         "phux_document_navigate",
         "Load a URL in a mirrored browser page (`control` page), as `phux agent page navigate`.",
-        json!({ "url": text("The URL to load.") }),
-        &["url"],
     )
 }
 
 pub(super) fn click_schema() -> Value {
-    entry(
+    entry::<ClickRequest>(
         "phux_document_click",
         "Click a document at a point of its surface image, in that image's pixels: read `x` and `y` off the PNG phux_surface_snapshot returns. As `phux agent page click`.",
-        json!({ "x": pixel("Pixels from the image's left edge."), "y": pixel("Pixels from the image's top edge.") }),
-        &["x", "y"],
     )
 }
 
 pub(super) fn type_schema() -> Value {
-    entry(
+    entry::<TypeRequest>(
         "phux_document_type",
         "Insert text at the document's focus (click a field first), as `phux agent page type`.",
-        json!({ "text": text("The text to insert.") }),
-        &["text"],
     )
 }
 
 pub(super) fn key_schema() -> Value {
-    let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
-    entry(
+    entry::<KeyRequest>(
         "phux_document_key",
         "Press and release one named key in the document, as `phux agent page key`.",
-        json!({ "key": { "type": "string", "enum": keys } }),
-        &["key"],
     )
 }
 
 pub(super) fn scroll_schema() -> Value {
-    entry(
+    entry::<ScrollRequest>(
         "phux_document_scroll",
         "Scroll the document by a delta in surface image pixels, as `phux agent page scroll`.",
-        json!({ "dx": delta("Horizontal pixels; positive scrolls right."), "dy": delta("Vertical pixels; positive scrolls down.") }),
-        &["dx", "dy"],
     )
 }
 
@@ -104,66 +79,31 @@ pub(super) async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
 
 /// The intent `name`'s arguments describe, checked before any connection.
 fn intent(name: &str, args: &Value) -> Result<DocumentInput, ToolError> {
-    let fields: &[&str] = match name {
-        "phux_document_navigate" => &["url"],
-        "phux_document_click" => &["x", "y"],
-        "phux_document_type" => &["text"],
-        "phux_document_key" => &["key"],
-        "phux_document_scroll" => &["dx", "dy"],
-        other => return Err(ToolError::new(format!("unknown document tool: {other}"))),
-    };
-    let mut allowed = vec!["target", "socket"];
-    allowed.extend(fields);
-    let mut required = vec!["target"];
-    required.extend(fields);
-    strict_object(args, &allowed, &required)?;
-    let int = |key: &str| {
-        args.get(key)
-            .and_then(Value::as_i64)
-            .ok_or_else(|| ToolError::new(format!("`{key}` must be an integer")))
-    };
-    let pixel = |key: &str| {
-        u32::try_from(int(key)?)
-            .map_err(|_| ToolError::new(format!("`{key}` must be a pixel in 0..={}", u32::MAX)))
-    };
-    let delta = |key: &str| {
-        i32::try_from(int(key)?)
-            .map_err(|_| ToolError::new(format!("`{key}` must fit a 32-bit signed integer")))
-    };
-    let text = |key: &str| -> Result<String, ToolError> {
-        let text = required_str(args, key)?;
-        if text.is_empty() || text.len() > MAX_DOCUMENT_INPUT_TEXT {
-            return Err(ToolError::new(format!(
-                "`{key}` must be 1..={MAX_DOCUMENT_INPUT_TEXT} bytes"
-            )));
-        }
-        Ok(text.to_owned())
-    };
     Ok(match name {
-        "phux_document_navigate" => DocumentInput::Navigate { url: text("url")? },
-        "phux_document_click" => DocumentInput::Click {
-            x: pixel("x")?,
-            y: pixel("y")?,
-        },
-        "phux_document_type" => DocumentInput::Type {
-            text: text("text")?,
-        },
-        "phux_document_key" => {
-            let key = required_str(args, "key")?;
-            let parsed = DocumentKey::parse(key).ok_or_else(|| {
-                let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
-                ToolError::new(format!(
-                    "unknown key {}: name one of {}",
-                    phux_protocol::text::quoted(key),
-                    keys.join(", ")
-                ))
-            })?;
-            DocumentInput::Key { key: parsed }
+        "phux_document_navigate" => {
+            let NavigateRequest { url, .. } = typed_args(args)?;
+            DocumentInput::Navigate { url }
         }
-        _ => DocumentInput::Scroll {
-            dx: delta("dx")?,
-            dy: delta("dy")?,
-        },
+        "phux_document_click" => {
+            let ClickRequest { x, y, .. } = typed_args(args)?;
+            DocumentInput::Click { x, y }
+        }
+        "phux_document_type" => {
+            let TypeRequest { text, .. } = typed_args(args)?;
+            DocumentInput::Type { text }
+        }
+        "phux_document_key" => {
+            let KeyRequest { key, .. } = typed_args(args)?;
+            // The schema's `enum` already refused any other name.
+            let key = DocumentKey::parse(&key)
+                .ok_or_else(|| ToolError::new(format!("unknown key `{key}`")))?;
+            DocumentInput::Key { key }
+        }
+        "phux_document_scroll" => {
+            let ScrollRequest { dx, dy, .. } = typed_args(args)?;
+            DocumentInput::Scroll { dx, dy }
+        }
+        other => return Err(ToolError::new(format!("unknown document tool: {other}"))),
     })
 }
 

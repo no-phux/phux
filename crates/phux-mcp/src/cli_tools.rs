@@ -288,16 +288,6 @@ async fn project_inspect(args: &Value, adapter: &CliAdapter) -> Result<Value, To
         .await
 }
 
-pub(crate) fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, ToolError> {
-    args.get(key)
-        .map(|value| {
-            value
-                .as_bool()
-                .ok_or_else(|| ToolError::new(format!("`{key}` must be a boolean")))
-        })
-        .transpose()
-}
-
 fn reject_present(args: &Value, keys: &[&str]) -> Result<(), ToolError> {
     keys.iter()
         .find(|key| args.get(**key).is_some())

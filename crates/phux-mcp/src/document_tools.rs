@@ -18,12 +18,13 @@ use phux_client::agent::document::V1;
 use phux_client::app::{DocumentListDocument, ListedDocument};
 use phux_client::attach::connection::Connection;
 use phux_client::tree::replies::{SurfaceSnapshotDocument, TreeSnapshotDocument, TreeWaitDocument};
+use phux_client::tree::requests::{DocumentReadRequest, DocumentsRequest, TreeWaitRequest};
 use phux_client::tree::{self, Document, FollowEnd, TreeError, image_size};
 use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
 
-use crate::cli_tools::{schema, string_schema};
-use crate::tools::{ToolError, ToolFuture, ToolSpec, socket_arg, strict_object};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::{ToolError, ToolFuture, ToolSpec, socket_arg};
 
 /// The key a tool result carries an MCP content block under; `tool_content`
 /// moves it into `content` and out of `structuredContent`.
@@ -66,54 +67,36 @@ fn boxed_input<'a>(name: &'static str, args: &'a Value) -> ToolFuture<'a> {
     Box::pin(input::call(name, args))
 }
 
-/// The `target` property every read takes.
-fn document_target() -> Value {
-    json!({ "type": "string", "minLength": 1, "maxLength": 4096, "description": "The document resource, by the `@N` id phux_documents lists." })
-}
-
 fn documents_schema() -> Value {
-    schema(
+    typed_schema::<DocumentsRequest>(
         "phux_documents",
         "List the live document resources: accessibility trees (JSON) and pixel surfaces (PNG), each with its id, kind, parent pane, name, and `producer` (`connected`, or `gone` once the process feeding it disconnected; the last frame stays readable). Read them with phux_tree_snapshot, phux_tree_wait, or phux_surface_snapshot. Read-only.",
-        json!({ "socket": string_schema() }),
-        &[],
     )
 }
 
 fn tree_snapshot_schema() -> Value {
-    schema(
+    typed_schema::<DocumentReadRequest>(
         "phux_tree_snapshot",
         "Read an accessibility tree's newest JSON document and its `seq`; `seq` 0 with a null document means nothing is published yet. Reads through an attach, which the kind table counts as a binding, so it is not annotated read-only; the document `phux agent tree snapshot --json` prints.",
-        json!({ "target": document_target(), "socket": string_schema() }),
-        &["target"],
     )
 }
 
 fn tree_wait_schema() -> Value {
-    schema(
+    typed_schema::<TreeWaitRequest>(
         "phux_tree_wait",
         "Wait until an accessibility tree's document contains `until` (plain substring of the JSON text), as `phux agent tree follow --until`. Returns `outcome` matched with that document, closed when the tree ended first, or timed_out; a timeout is a result, not a tool error. Bounded: `timeout_secs` defaults to 60, at most 3600. Reads through an attach, which the kind table counts as a binding, so it is not annotated read-only.",
-        json!({
-            "target": document_target(),
-            "until": { "type": "string", "minLength": 1, "maxLength": 4096 },
-            "timeout_secs": { "type": "integer", "minimum": 1, "maximum": crate::tools::MAX_TIMEOUT_SECS },
-            "socket": string_schema(),
-        }),
-        &["target", "until"],
     )
 }
 
 fn surface_snapshot_schema() -> Value {
-    schema(
+    typed_schema::<DocumentReadRequest>(
         "phux_surface_snapshot",
         "Read a pixel surface's newest image. The PNG is returned as MCP image content; the structured result carries `seq`, byte count, `width`, and `height` (null before the first publish). Reads through an attach, which the kind table counts as a binding, so it is not annotated read-only; the facts `phux agent surface snapshot --json` prints.",
-        json!({ "target": document_target(), "socket": string_schema() }),
-        &["target"],
     )
 }
 
 async fn tree_snapshot(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "socket"], &["target"])?;
+    typed_args::<DocumentReadRequest>(args)?;
     let (mut conn, id) = connect(args).await?;
     let document = tree::snapshot(&mut conn, &id)
         .await
@@ -122,7 +105,7 @@ async fn tree_snapshot(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn surface_snapshot(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "socket"], &["target"])?;
+    typed_args::<DocumentReadRequest>(args)?;
     let (mut conn, id) = connect(args).await?;
     let document = tree::snapshot(&mut conn, &id)
         .await
@@ -131,7 +114,7 @@ async fn surface_snapshot(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn documents(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["socket"], &[])?;
+    typed_args::<DocumentsRequest>(args)?;
     let (snapshot, degradation) = phux_client::state::get_state(&socket_arg(args)?)
         .await?
         .into_parts();
@@ -148,16 +131,12 @@ async fn documents(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn tree_wait(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "until", "timeout_secs", "socket"],
-        &["target", "until"],
-    )?;
-    let until = crate::tools::required_str(args, "until")?.to_owned();
-    if until.is_empty() {
-        return Err(ToolError::new("`until` must not be empty"));
-    }
-    let secs = crate::tools::bounded_timeout_secs(args, Some(WAIT_DEFAULT_SECS))?;
+    let TreeWaitRequest {
+        until,
+        timeout_secs,
+        ..
+    } = typed_args(args)?;
+    let secs = timeout_secs.unwrap_or(WAIT_DEFAULT_SECS);
     let (mut conn, id) = connect(args).await?;
     let mut matched = None;
     let follow = tree::follow(&mut conn, &id, |document: Document| {
@@ -256,6 +235,59 @@ mod tests {
             result[IMAGE_CONTENT_KEY] = image;
         }
         result
+    }
+
+    /// Arguments outside a request struct's schema are refused before
+    /// dialing, by a message that names the argument.
+    #[tokio::test]
+    async fn typed_arguments_are_refused_naming_the_argument() {
+        for (tool, mut args, named) in [
+            ("phux_documents", json!({ "x": 1 }), "`x`"),
+            ("phux_surface_snapshot", json!({}), "`target`"),
+            (
+                "phux_tree_wait",
+                json!({ "target": "@1", "until": "" }),
+                "`until` must be a string of 1 to 4096 bytes",
+            ),
+            (
+                "phux_tree_wait",
+                json!({ "target": "@1", "until": "x", "timeout_secs": 0 }),
+                "`timeout_secs` must be an integer from 1 to 3600",
+            ),
+            (
+                "phux_document_click",
+                json!({ "target": "@1", "x": -1, "y": 0 }),
+                "`x`",
+            ),
+            (
+                "phux_document_key",
+                json!({ "target": "@1", "key": "F13" }),
+                "`key` must be one of: Enter, Tab",
+            ),
+            (
+                "phux_document_scroll",
+                json!({ "target": "@1", "dx": 0, "dy": 2_147_483_648_i64 }),
+                "`dy`",
+            ),
+            (
+                "phux_click_element",
+                json!({ "target": "@1", "name": "Save", "role": 1 }),
+                "`role`",
+            ),
+            (
+                "phux_app_open",
+                json!({ "name": "x", "extra": 1 }),
+                "`extra`",
+            ),
+            ("phux_app_close", json!({ "pane": "@1" }), "`confirm`"),
+        ] {
+            args["socket"] = json!("/nonexistent/phux-mcp-document-tools.sock");
+            let result = crate::tools::call_registered(tool, &args).await;
+            assert!(
+                matches!(&result, Err(err) if err.0.contains(named) && !err.0.contains("no server")),
+                "{tool} {args}: {result:?}"
+            );
+        }
     }
 
     /// The replies the live tests below do not reach still match their
