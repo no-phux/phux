@@ -49,7 +49,9 @@ mod tests {
             carry(&old, 8).is_none(),
             "a pane without a record carries none"
         );
-        let carried = carry(&old, 7).expect("carried");
+        let Some(carried) = carry(&old, 7) else {
+            panic!("the pane's record is carried");
+        };
         assert_eq!(carried.value, record);
         assert!(carried.marks.declared && carried.marks.explicit_kind);
 

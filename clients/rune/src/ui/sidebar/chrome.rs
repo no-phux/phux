@@ -265,9 +265,7 @@ pub(in crate::ui) fn folded_head(desk: &Desk, t: &Tokens) -> Option<Vec<El>> {
         }
     }
     let waiting = desk.inbox.approvals.len() + counts.waiting();
-    let host = super::super::machines::switch_at("titlebar-machine-switch", desk, t)
-        .shrink()
-        .max_w(t.space.s8 * 5.0);
+    let host = super::super::machines::switch_at("titlebar-machine-switch", desk, t).shrink();
     let tools = [host, search_at("titlebar-search", desk, t)]
         .into_iter()
         .chain(awake_at("titlebar-keep-awake", desk, t))
