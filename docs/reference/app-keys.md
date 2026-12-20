@@ -33,6 +33,7 @@ The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+Shift+K</kbd> on Linux) finds
 | Keyboard shortcuts | `keyboard-shortcuts` | — | — |
 | Keyboard shortcuts: essentials | `essential-shortcuts` | — | — |
 | Get started | `get-started` | — | — |
+| Manage permissions | `manage-permissions` | — | — |
 | Check for updates | `check-for-updates` | — | — |
 | Update now | `install-update` | — | — |
 | Switch or add host | `machines` | — | — |
