@@ -198,6 +198,14 @@ const SECTIONS: &[Section] = &[
                   ceilings enforced at dispatch).",
     },
     Section {
+        key: "audit",
+        header: "[audit]",
+        summary: "How the server writes its signed audit log: `reads` is \
+                  `summary` (default, folds local owner reads into one \
+                  `command.summary` record per minute) or `full` (one record \
+                  per read).",
+    },
+    Section {
         key: "voice",
         header: "[voice]",
         summary: "The server-side transcriber behind `TRANSCRIBE`: an argv \

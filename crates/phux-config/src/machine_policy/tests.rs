@@ -336,3 +336,58 @@ fn an_untrusted_or_too_new_policy_admits_no_web_page() {
     let newer = read("min-version = \"9999.0.0\"\nwebsocket-origins = [\"https://a.example\"]\n");
     assert_eq!(newer.websocket_origins(), Some(Vec::new()));
 }
+
+#[test]
+fn audit_reads_policy_requires_full_when_set_or_untrusted() {
+    use crate::AuditReads;
+
+    let empty = read("");
+    assert_eq!(empty.audit_reads(), None);
+    assert_eq!(
+        empty.effective_audit_reads(AuditReads::Summary),
+        AuditReads::Summary
+    );
+    assert_eq!(
+        empty.effective_audit_reads(AuditReads::Full),
+        AuditReads::Full
+    );
+
+    let full = read("audit-reads = \"full\"\n");
+    assert_eq!(full.audit_reads(), Some(AuditReads::Full));
+    assert_eq!(
+        full.effective_audit_reads(AuditReads::Summary),
+        AuditReads::Full
+    );
+
+    let summary = read("audit-reads = \"summary\"\n");
+    assert_eq!(summary.audit_reads(), Some(AuditReads::Summary));
+    assert_eq!(
+        summary.effective_audit_reads(AuditReads::Summary),
+        AuditReads::Summary
+    );
+    assert_eq!(
+        summary.effective_audit_reads(AuditReads::Full),
+        AuditReads::Full
+    );
+
+    // Stricter wins across file and profile.
+    let (_dir_a, file_path, owner) = policy_dir("audit-reads = \"summary\"\n");
+    let (_dir_b, second_path, _) = policy_dir("audit-reads = \"full\"\n");
+    let combined = MachinePolicy {
+        file: super::Source::read_file(&file_path, owner),
+        profile: Some(super::Source::read_file(&second_path, owner)),
+    };
+    assert_eq!(combined.audit_reads(), Some(AuditReads::Full));
+    assert_eq!(
+        combined.effective_audit_reads(AuditReads::Summary),
+        AuditReads::Full
+    );
+
+    // Untrusted policy fails closed to full audit logging.
+    let (_dir, path, owner) = policy_dir("");
+    chmod(&path, 0o666);
+    assert_eq!(
+        MachinePolicy::read_from(&path, owner).audit_reads(),
+        Some(AuditReads::Full)
+    );
+}

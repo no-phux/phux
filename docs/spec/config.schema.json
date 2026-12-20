@@ -122,6 +122,37 @@
       ],
       "description": "`sound`: off, the system's alert sound, or a named or file sound."
     },
+    "AuditCfg": {
+      "additionalProperties": false,
+      "description": "`[audit]`: how the server writes its signed audit log\n(`docs/security.md#audit-log`).",
+      "properties": {
+        "reads": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AuditReads"
+            }
+          ],
+          "default": "summary",
+          "description": "How local owner reads and connections are recorded: `summary` (default)\nfolds them into one `command.summary` record per minute; `full` writes\nevery read and connection individually."
+        }
+      },
+      "type": "object"
+    },
+    "AuditReads": {
+      "description": "How the audit log records local owner reads (`[audit] reads`).",
+      "oneOf": [
+        {
+          "const": "summary",
+          "description": "Fold local owner reads and connections into one `command.summary`\nrecord per minute (default).",
+          "type": "string"
+        },
+        {
+          "const": "full",
+          "description": "Write every local owner read and connection as its own record.",
+          "type": "string"
+        }
+      ]
+    },
     "BlinkSpeed": {
       "description": "A named cursor blink speed.",
       "oneOf": [
@@ -3099,6 +3130,17 @@
   },
   "description": "Top-level config (`docs/config.md`).",
   "properties": {
+    "audit": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/AuditCfg"
+        }
+      ],
+      "default": {
+        "reads": "summary"
+      },
+      "description": "`[audit]`: the server's signed audit log (`docs/security.md#audit-log`)."
+    },
     "builtin-plugins": {
       "additionalProperties": {
         "type": "boolean"

@@ -18,18 +18,23 @@ use sha2::{Digest, Sha256};
 
 use crate::auth::ConnectionIdentity;
 
+mod fold;
 pub(crate) mod network;
 mod reader;
 mod sink;
 mod writer;
 
+pub use phux_config::AuditReads;
 pub use reader::{Unreadable, VerifyFailure, VerifyReport, tail, verify_dir};
 #[cfg(test)]
 pub(crate) use reader::{log_files, read_records};
-pub(crate) use sink::registry_loaded;
-pub use sink::{Recording, default_dir, emit, enabled, init, record, refused, shutdown};
+pub use sink::{
+    Recording, default_dir, emit, enabled, flush_due, init, init_with_reads, record, refused,
+    run_summary_flush_task, shutdown,
+};
 #[cfg(test)]
-pub(crate) use sink::{capture_for_test, release_test_capture};
+pub(crate) use sink::{capture_for_test, capture_for_test_with_reads, release_test_capture};
+pub(crate) use sink::{emit_for_client, registry_loaded};
 pub(crate) use writer::AuditLog;
 pub use writer::Entry;
 
@@ -66,6 +71,9 @@ pub enum Kind {
     /// A command or frame was denied.
     #[serde(rename = "command.refused")]
     CommandRefused,
+    /// One-minute folded summary of repeated local owner reads or connections.
+    #[serde(rename = "command.summary")]
+    CommandSummary,
     /// A command was held for approval.
     #[serde(rename = "approval.held")]
     ApprovalHeld,
@@ -116,6 +124,83 @@ pub enum Kind {
     /// link's host, never the rest of it.
     #[serde(rename = "open_url")]
     OpenUrl,
+}
+
+/// High-level class of an audit record (`docs/security.md#audit-log`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RecordClass {
+    /// Refusals, approvals, and credential changes.
+    Security,
+    /// State-changing commands, transfers, forwards, and remote activity.
+    Change,
+    /// Read-only queries and local owner connection open/close.
+    Read,
+}
+
+/// Whether `actor` is the local owner (local transport with no workload
+/// credential or delegation).
+#[must_use]
+pub const fn is_local_owner(actor: &AuditActor) -> bool {
+    matches!(actor.transport, Transport::Local)
+        && actor.credential.is_none()
+        && actor.principal.is_none()
+        && actor.subject.is_none()
+        && actor.on_behalf_of.is_none()
+}
+
+/// Whether `action` is a read-only command action name.
+#[must_use]
+pub fn is_read_action(action: &str) -> bool {
+    action.starts_with("GET_")
+        || matches!(
+            action,
+            "ARRANGEMENT_GET"
+                | "MIRROR_PROVIDE"
+                | "DESCRIBE_API"
+                | "PRIVACY_STATUS"
+                | "HOST_CHECKLIST"
+                | "FORWARD_LIST"
+        )
+}
+
+/// Classify an audit record by kind, action, and actor.
+#[must_use]
+pub fn record_class(kind: Kind, action: &str, actor: &AuditActor) -> RecordClass {
+    match kind {
+        Kind::ConnectionRefused
+        | Kind::CommandRefused
+        | Kind::ApprovalHeld
+        | Kind::ApprovalDecided
+        | Kind::CredentialAdded
+        | Kind::CredentialRemoved => RecordClass::Security,
+        Kind::CommandSummary => RecordClass::Read,
+        Kind::ConnectionOpen | Kind::ConnectionClose => {
+            if is_local_owner(actor) {
+                RecordClass::Read
+            } else {
+                RecordClass::Change
+            }
+        }
+        Kind::Command => {
+            if is_read_action(action) {
+                RecordClass::Read
+            } else {
+                RecordClass::Change
+            }
+        }
+        Kind::FileGet
+        | Kind::FilePut
+        | Kind::InputLease
+        | Kind::ForwardOpen
+        | Kind::ForwardClose
+        | Kind::ForwardListen
+        | Kind::ForwardStop
+        | Kind::ForwardAgentOffer
+        | Kind::ForwardAgentSign
+        | Kind::ClipboardRead
+        | Kind::OpenUrl => RecordClass::Change,
+    }
 }
 
 /// How the decision came out.
@@ -252,6 +337,12 @@ pub struct AuditRecord {
 }
 
 impl AuditRecord {
+    /// This record's class (`security`, `change`, or `read`).
+    #[must_use]
+    pub fn class(&self) -> RecordClass {
+        record_class(self.kind, &self.action, &self.actor)
+    }
+
     /// The bytes `hash` covers: the record without `hash` and `sig` as
     /// compact JSON, object keys sorted at every level, strings escaped as
     /// `serde_json` writes them.
@@ -346,5 +437,7 @@ pub(crate) fn command_target(command: &phux_protocol::wire::frame::Command) -> O
     (!named.is_empty()).then(|| named.join(","))
 }
 
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod tests;

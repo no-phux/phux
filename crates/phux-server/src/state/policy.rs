@@ -53,7 +53,8 @@ impl ServerState {
             return;
         }
         let peer = self.clients().peer_identity(client_id);
-        crate::audit::emit(
+        let client_name = self.client_name(client_id).map(str::to_owned);
+        crate::audit::emit_for_client(
             kind,
             self.audit_actor(client_id),
             if kind == crate::audit::Kind::ConnectionOpen {
@@ -69,6 +70,8 @@ impl ServerState {
                 "pid": peer.and_then(|peer| peer.pid),
                 "source": peer.and_then(|peer| peer.source_addr).map(|addr| addr.to_string()),
             }),
+            client_name,
+            true,
         );
     }
 

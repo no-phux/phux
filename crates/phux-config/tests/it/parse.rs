@@ -248,6 +248,20 @@ fn a_retired_lab_loads_and_check_names_it() {
     );
 }
 
+#[test]
+fn audit_reads_defaults_to_summary_and_round_trips() {
+    let default = parse_str("", &path()).expect("empty parses");
+    assert_eq!(default.audit.reads, phux_config::AuditReads::Summary);
+
+    let full = parse_and_round_trip("[audit]\nreads = \"full\"\n");
+    assert_eq!(full.audit.reads, phux_config::AuditReads::Full);
+
+    let summary = parse_and_round_trip("[audit]\nreads = \"summary\"\n");
+    assert_eq!(summary.audit.reads, phux_config::AuditReads::Summary);
+
+    assert!(parse_str("[audit]\nreads = \"off\"\n", &path()).is_err());
+}
+
 /// Replace the `:COL:` in `path:LINE:COL: message` with `:<col>:` so
 /// the snapshot is stable across `toml` crate minor versions.
 fn normalize_col(s: &str) -> String {

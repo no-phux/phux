@@ -339,7 +339,8 @@ pub(crate) fn run_server(
     };
 
     log_startup(&socket_path);
-    let _audit = phux_server::audit::Recording::start();
+    let audit_reads = policy.effective_audit_reads(config.audit.reads);
+    let _audit = phux_server::audit::Recording::start_with_reads(audit_reads);
 
     // Printed once the sockets are bound, so a failed start never claims
     // to be listening.
@@ -383,8 +384,10 @@ pub(crate) fn run_server(
         Some(fd) => server.resume(fd),
         None => server.discard_inherited_upgrade(),
     };
-    // Live rotation of the server log for as long as this process runs.
+    // Live rotation of the server log and per-minute flush of folded audit
+    // read summaries for as long as this process runs.
     rt.spawn(phux_server::telemetry::run_log_rotation_task());
+    rt.spawn(phux_server::audit::run_summary_flush_task());
 
     // Marks the whole server's keystroke path interactive.
     phux_server::perf::mark_started();

@@ -39,6 +39,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
+| `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`). |
 | `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
@@ -55,6 +56,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 
 | Key | Default |
 |---|---|
+| `audit.reads` | `"summary"` |
 | `chrome.compact-cols` | `64` |
 | `chrome.compact-rows` | `18` |
 | `chrome.dim-unfocused` | `false` |
@@ -1005,4 +1007,16 @@ right = [
 #
 # [policy]
 # mode = "paired"
+
+# Signed audit log (`docs/security.md#audit-log`). Read at server start.
+#
+# `summary` (default) folds local owner reads (`GET_*`, `ARRANGEMENT_GET`,
+# `MIRROR_PROVIDE`, local `connection.open`/`close`) into one `command.summary`
+# record per minute per (client, action, target). Remote reads and all
+# `change` and `security` records always write one record each.
+# `full` writes every local read and connection individually. A machine policy
+# with `audit-reads = "full"` overrides `summary`.
+#
+# [audit]
+# reads = "summary"
 ```

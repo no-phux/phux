@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{AuditActor, AuditLog, Entry, Kind, Outcome, Transport};
+use phux_config::AuditReads;
 use serde_json::Value;
+
+use super::{AuditActor, AuditLog, Entry, Kind, Outcome, Transport};
 
 static LOG: Mutex<Option<AuditLog>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -23,10 +25,17 @@ pub fn default_dir() -> PathBuf {
     crate::telemetry::state_dir().join("audit")
 }
 
-/// Start recording for this process (the server, once at startup). A
-/// failure is logged and counted; the server runs without an audit log.
+/// Start recording for this process (the server, once at startup) using the
+/// default [`AuditReads::Summary`] local-read folding mode. A failure is
+/// logged and counted; the server runs without an audit log.
 pub fn init(dir: &Path) {
-    match AuditLog::open(dir) {
+    init_with_reads(dir, AuditReads::Summary);
+}
+
+/// Start recording for this process with `reads` controlling whether local
+/// owner reads fold into `command.summary` records.
+pub fn init_with_reads(dir: &Path, reads: AuditReads) {
+    match AuditLog::open_with_reads(dir, reads) {
         Ok(log) => {
             *LOG.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(log);
@@ -43,10 +52,17 @@ pub fn init(dir: &Path) {
 pub struct Recording(());
 
 impl Recording {
-    /// Start recording to [`default_dir`].
+    /// Start recording to [`default_dir`] with the default local-read mode.
     #[must_use]
     pub fn start() -> Self {
-        init(&default_dir());
+        Self::start_with_reads(AuditReads::Summary)
+    }
+
+    /// Start recording to [`default_dir`] with `reads` controlling whether
+    /// local owner reads fold into `command.summary` records.
+    #[must_use]
+    pub fn start_with_reads(reads: AuditReads) -> Self {
+        init_with_reads(&default_dir(), reads);
         Self(())
     }
 }
@@ -57,15 +73,48 @@ impl Drop for Recording {
     }
 }
 
-/// Sync and close the log (server shutdown).
+/// Flush pending read summaries, sync, and close the log (server shutdown).
 pub fn shutdown() {
     ENABLED.store(false, Ordering::Relaxed);
-    let log = LOG
+    let mut log = LOG
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
-    if let Some(Err(error)) = log.as_ref().map(AuditLog::sync) {
+    if let Some(log) = log.as_mut() {
+        if let Err(error) = log.flush_summaries() {
+            failed(&error);
+        }
+        if let Err(error) = log.sync() {
+            failed(&error);
+        }
+    }
+}
+
+/// Flush any folded local-read summaries whose minute window has closed.
+pub fn flush_due() {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut log = LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(Err(error)) = log
+        .as_mut()
+        .map(|log| log.flush_due_at(jiff::Timestamp::now()))
+    {
+        drop(log);
         failed(&error);
+    }
+}
+
+/// Periodically flush folded local-read summaries at each minute boundary
+/// while the server runs; spawn once on the server runtime.
+pub async fn run_summary_flush_task() {
+    loop {
+        let now = jiff::Timestamp::now();
+        let wait_secs = u64::try_from(60 - now.as_second().rem_euclid(60)).unwrap_or(60);
+        tokio::time::sleep(std::time::Duration::from_secs(wait_secs.max(1))).await;
+        let _ = tokio::task::spawn_blocking(flush_due).await;
     }
 }
 
@@ -81,15 +130,19 @@ pub fn enabled() -> bool {
 
 /// Append `entry`, or count why not. Never fails the caller.
 pub fn record(entry: Entry) {
+    record_with_client(entry, None, true);
+}
+
+fn record_with_client(entry: Entry, client: Option<String>, foldable: bool) {
     #[cfg(test)]
-    let Some(entry) = TEST_LOG.with(|slot| match slot.borrow_mut().as_mut() {
+    let Some((entry, client)) = TEST_LOG.with(|slot| match slot.borrow_mut().as_mut() {
         Some(log) => {
-            if let Err(error) = log.append(entry) {
+            if let Err(error) = log.append_with_client(entry, client, foldable) {
                 failed(&error);
             }
             None
         }
-        None => Some(entry),
+        None => Some((entry, client)),
     }) else {
         return;
     };
@@ -99,7 +152,10 @@ pub fn record(entry: Entry) {
     let mut log = LOG
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(Err(error)) = log.as_mut().map(|log| log.append(entry)) {
+    if let Some(Err(error)) = log
+        .as_mut()
+        .map(|log| log.append_with_client(entry, client, foldable))
+    {
         drop(log);
         failed(&error);
     }
@@ -199,15 +255,38 @@ pub fn emit(
     outcome: Outcome,
     detail: Value,
 ) {
+    emit_for_client(kind, actor, action, target, outcome, detail, None, true);
+}
+
+/// Shorthand for recording with a local folding client label and explicit
+/// foldability flag (mutating `GET_*` commands pass `foldable = false`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal audit sink mirroring Entry fields plus client folding key"
+)]
+pub(crate) fn emit_for_client(
+    kind: Kind,
+    actor: AuditActor,
+    action: impl Into<String>,
+    target: Option<String>,
+    outcome: Outcome,
+    detail: Value,
+    client: Option<String>,
+    foldable: bool,
+) {
     if enabled() {
-        record(Entry {
-            kind,
-            actor,
-            action: action.into(),
-            target,
-            outcome,
-            detail,
-        });
+        record_with_client(
+            Entry {
+                kind,
+                actor,
+                action: action.into(),
+                target,
+                outcome,
+                detail,
+            },
+            client,
+            foldable,
+        );
     }
 }
 
@@ -224,13 +303,23 @@ fn failed(error: &io::Error) {
 /// Route this thread's records to a log in `dir` (tests only).
 #[cfg(test)]
 pub(crate) fn capture_for_test(dir: &Path, rotate_at: u64) {
-    let mut log = AuditLog::open(dir).expect("open test audit log");
+    capture_for_test_with_reads(dir, rotate_at, AuditReads::Summary);
+}
+
+/// Route this thread's records to a log in `dir` with `reads` (tests only).
+#[cfg(test)]
+pub(crate) fn capture_for_test_with_reads(dir: &Path, rotate_at: u64, reads: AuditReads) {
+    let mut log = AuditLog::open_with_reads(dir, reads).expect("open test audit log");
     log.rotate_at = rotate_at;
     TEST_LOG.with(|slot| *slot.borrow_mut() = Some(log));
 }
 
-/// Stop routing this thread's records (tests only).
+/// Flush pending summaries and stop routing this thread's records (tests only).
 #[cfg(test)]
 pub(crate) fn release_test_capture() {
-    TEST_LOG.with(|slot| slot.borrow_mut().take());
+    TEST_LOG.with(|slot| {
+        if let Some(mut log) = slot.borrow_mut().take() {
+            let _ = log.flush_summaries();
+        }
+    });
 }

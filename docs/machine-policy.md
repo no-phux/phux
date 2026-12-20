@@ -61,6 +61,7 @@ hyphens in key names. Omitted switches below default to `true`.
 | `managed-by` | String | Optional administrator label. The file wins if both supply one. |
 | `min-version` | Version string | One to three dot-separated unsigned decimal integers; omitted components are zero. Both sources' minimums must be met, even if the summary displays only the first. |
 | `websocket-origins` | String array | Optional. Intersect the lists; `[]` blocks all browser origins. |
+| `audit-reads` | String (`"summary"` or `"full"`) | Optional. `"full"` requires per-record local read logging and overrides `[audit] reads = "summary"`. |
 | `network` | Table | Optional [transport and address rules](#network-controls). |
 | `ws-dial-plugin`, `ws-listen-plugin` | Table | Optional [providers](./network-plugins.md). Required absolute `path` string, literal `args` string array (default `[]`), optional `sha256` string of 64 hex digits. |
 
