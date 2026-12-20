@@ -139,6 +139,7 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
         AgentAction::Doc { action } => tree::run_doc(action, socket),
         AgentAction::Page { action } => tree::run_page(action, socket),
         AgentAction::App { action } => tree::run_app(action, socket),
+        AgentAction::Display { action } => tree::run_display(action, socket),
         AgentAction::Wait { target, flags } => {
             wait::run_agent_wait(target.as_deref(), flags, socket)
         }

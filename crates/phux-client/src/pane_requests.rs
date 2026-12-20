@@ -42,6 +42,10 @@ pub struct SpawnRequest {
     pub idempotency_key: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
+    /// Linux: give the pane a private display. GUI apps its command starts open on a headless sway
+    /// mirrored from the pane (a surface with control `display`), not on the person's screen; it
+    /// starts only when an app connects and ends with the pane.
+    pub display: Option<bool>,
 }
 
 /// `phux_signal`: one signal to one target's process group.

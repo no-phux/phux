@@ -157,6 +157,16 @@ fn typed(text: &str) -> Vec<Op> {
 
 /// A keymap where key code `i + 1` (xkb keycode `i + 9`) types `syms[i]`.
 fn keys(syms: &[String], codes: Vec<u32>) -> Op {
+    Op::Keys {
+        keymap: keymap_text(syms),
+        codes,
+        mods: 0,
+        held: Vec::new(),
+    }
+}
+
+/// The xkb text of [`keys`]' keymap.
+pub(super) fn keymap_text(syms: &[String]) -> String {
     let mut keymap = format!(
         "xkb_keymap {{\nxkb_keycodes \"phux\" {{\nminimum = 8;\nmaximum = {};\n",
         syms.len() + 9
@@ -172,12 +182,7 @@ fn keys(syms: &[String], codes: Vec<u32>) -> Op {
         let _ = writeln!(keymap, "key <K{}> {{[{sym}]}};", i + 1);
     }
     keymap.push_str("};\n};\n");
-    Op::Keys {
-        keymap,
-        codes,
-        mods: 0,
-        held: Vec::new(),
-    }
+    keymap
 }
 
 /// One argument of a request.
@@ -391,6 +396,14 @@ mod wire {
             self.put(&message(manager, 0, &[Arg::U(seat), Arg::U(pointer)]))?;
             self.pointer = Some(pointer);
             Ok(pointer)
+        }
+
+        /// Put a pointer and a keyboard (with `keymap`) on the seat.
+        pub(in super::super) fn hold(mut self, keymap: &str) -> Result<Self, String> {
+            self.pointer()?;
+            let keyboard = self.keyboard()?;
+            self.keymap(keyboard, keymap)?;
+            Ok(self)
         }
 
         fn keyboard(&mut self) -> Result<u32, String> {

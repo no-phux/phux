@@ -108,6 +108,7 @@ The [reference tables](./reference/README.md) come from the CLI and the desktop 
 - [Compatibility](./compatibility.md): what an older or newer peer sees.
 - [File transfer](./protocol-files.md): moving files and reaching the host.
 - [Resource kinds](./resource-kinds.md): trees, surfaces, documents, mirrors, and applications.
+- [Private displays](./private-displays.md): GUI apps a pane starts open on a headless sway, not your screen.
 - [Embed phux](./embedding.md): a phux terminal in your own app.
 
 ## Help

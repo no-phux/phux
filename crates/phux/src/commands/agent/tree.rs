@@ -33,7 +33,7 @@ mod print;
 mod surface;
 mod surface_standing;
 
-pub(crate) use app_run::{AppAction, run_app};
+pub(crate) use app_run::{AppAction, DisplayAction, run_app, run_display};
 pub(crate) use doc::{DocAction, run_doc};
 pub(crate) use page::{PageAction, run_page};
 pub(crate) use phux_producer::report;

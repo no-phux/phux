@@ -80,7 +80,14 @@ impl Spawn {
             split: request.split.unwrap_or(Direction::Horizontal).wire(),
             ratio: cli_ratio(request.ratio)?,
             cwd: request.cwd,
-            command: request.command,
+            command: if request.display == Some(true) {
+                phux_client::app::display_argv(
+                    &crate::cli_adapter::phux_program().to_string_lossy(),
+                    &request.command,
+                )
+            } else {
+                request.command
+            },
             retain_secs: request.retain_secs,
             idempotency_key,
         })

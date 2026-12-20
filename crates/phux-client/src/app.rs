@@ -83,6 +83,18 @@ pub fn helper_argv(program: &str, spec: AppSpec<'_>) -> Vec<String> {
     argv
 }
 
+/// The argv of a pane that runs `command` (the pane's shell when empty)
+/// with a private display, through the `phux` binary `program`
+/// (`phux agent display run`).
+#[must_use]
+pub fn display_argv(program: &str, command: &[String]) -> Vec<String> {
+    [program, "agent", "display", "run", "--"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(command.iter().cloned())
+        .collect()
+}
+
 /// Why a pane cannot run `spec` usefully, with the remedy.
 ///
 /// On macOS a pane's processes belong to the server's launchd job, which holds no Screen
@@ -213,6 +225,18 @@ pub async fn documents_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_display_pane_wraps_the_command() {
+        assert_eq!(
+            display_argv("/bin/phux", &["claude".into(), "-p".into()]),
+            ["/bin/phux", "agent", "display", "run", "--", "claude", "-p"]
+        );
+        assert_eq!(
+            display_argv("phux", &[]),
+            ["phux", "agent", "display", "run", "--"]
+        );
+    }
 
     #[test]
     fn only_a_macos_app_is_refused_a_pane() {
