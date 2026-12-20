@@ -110,6 +110,7 @@ The [reference tables](./reference/README.md) come from the CLI and the desktop 
 - [File transfer](./protocol-files.md): moving files and reaching the host.
 - [Resource kinds](./resource-kinds.md): trees, surfaces, documents, mirrors, and applications.
 - [Private displays](./private-displays.md): GUI apps a pane starts open on a headless sway, not your screen.
+- [macOS leases](./macos-leases.md): a throwaway macOS VM, joined as a satellite, to test GUI builds in.
 - [Embed phux](./embedding.md): a phux terminal in your own app.
 
 ## Help
