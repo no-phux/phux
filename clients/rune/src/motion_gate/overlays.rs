@@ -42,6 +42,14 @@ pub(super) fn allow() -> Vec<AllowRow> {
              leaving; the toast's last faint frame meets the card's chips",
         )
         .max(1),
+        AllowRow::new(
+            "ink-overlap",
+            "titlebar-machine-switch/",
+            "inbox/answered",
+            "with the sidebar folded the inbox drops from the title bar's \
+             inbox button, over the host beside it, for its first frames",
+        )
+        .max(4),
     ]
 }
 

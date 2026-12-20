@@ -306,6 +306,7 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
     chrome.leading = caption_leading(desk, chrome.leading);
     chrome.height = s.titlebar_h.max(chrome.height);
     let stacked = stacked_tabs(desk);
+    let head = crate::ui::sidebar::folded_head(desk, t);
     let mut bar = WindowTitlebar::from_insets(chrome)
         .height(chrome.height)
         .leading_padding((left + PAD - chrome.leading).max(s.s2))
@@ -323,6 +324,9 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         } else {
             tab_lane(desk, t)
         });
+    for item in head.into_iter().flatten() {
+        bar = bar.trailing(item);
+    }
     for item in crate::features::titlebar(desk, p) {
         bar = bar.trailing(item);
     }

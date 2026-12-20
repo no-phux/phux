@@ -26,9 +26,15 @@ use offer::offer;
 mod tests;
 
 pub(super) fn switch(desk: &Desk, p: &Tokens) -> El {
+    switch_at("machine-switch", desk, p)
+}
+
+/// The host switch under `key`: the folded title bar draws one while the
+/// sidebar's, slid away, keeps its own.
+pub(super) fn switch_at(key: &'static str, desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
-    pressable("machine-switch", t)
+    pressable(key, t)
         .min_h(s.pointer_min)
         .px(s.s1)
         .gap(s.s2)

@@ -130,6 +130,37 @@ fn a_folded_sidebar_keeps_a_hover_toolbar_and_its_tabs_shown() {
 }
 
 #[test]
+fn a_folded_sidebar_lends_the_title_bar_its_host_palette_and_inbox() {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = true;
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
+    crate::test_support::drive::settle(&mut rt);
+    let head = [
+        "titlebar-machine-switch",
+        "titlebar-search",
+        "titlebar-inbox",
+    ];
+    for key in head {
+        assert!(
+            rt.find(key).is_none(),
+            "the docked sidebar has its own {key}"
+        );
+    }
+    rt.update(|d, _| d.set_sidebar_open(false));
+    crate::test_support::drive::settle(&mut rt);
+    assert!(!rt.state.sidebar_shown());
+    for key in head {
+        let at = rt.presented(key).map(|(rect, ..)| rect);
+        assert!(
+            at.is_some_and(|[x, y, ..]| x >= 0.0 && y < 60.0),
+            "{key} on screen in the folded title bar: {at:?}"
+        );
+    }
+}
+
+#[test]
 fn compact_hover_toolbar_keeps_both_rows_under_the_pointer() {
     use crate::test_support::{drive::run_frames, tab};
     let mut desk = crate::test_support::settings_window();

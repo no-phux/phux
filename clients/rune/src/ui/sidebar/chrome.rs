@@ -153,11 +153,15 @@ fn action(
 /// the tooltip, so the list starts right under the window's top edge. It
 /// says the command's own name, as the palette and the menu bar do.
 pub(super) fn search(desk: &Desk, t: &Tokens) -> El {
+    search_at("sidebar-search", desk, t)
+}
+
+fn search_at(key: &'static str, desk: &Desk, t: &Tokens) -> El {
     let words = crate::keys::command(Shortcut::Palette).map_or_default(crate::keys::Command::label);
     let button = action(
         &icons::SEARCH,
         "Command palette",
-        "sidebar-search",
+        key,
         t,
         Desk::toggle_palette,
     )
@@ -168,39 +172,35 @@ pub(super) fn search(desk: &Desk, t: &Tokens) -> El {
 /// Shown only while the server keeps the machine awake, saying why; a
 /// click opens the palette on the keep-awake modes.
 pub(super) fn awake_button(desk: &Desk, t: &Tokens) -> Option<El> {
+    awake_at("keep-awake", desk, t)
+}
+
+fn awake_at(key: &'static str, desk: &Desk, t: &Tokens) -> Option<El> {
     let awake = desk
         .connection
         .keep_awake
         .as_ref()
         .filter(|a| a.holding())?;
     let words = awake.words();
-    let button = action(
-        &icons::AWAKE,
-        "Keep awake",
-        "keep-awake",
-        t,
-        |d: &mut Desk| {
-            d.toggle_palette();
-            d.palette_query.replace_text("Keep awake");
-        },
-    );
+    let button = action(&icons::AWAKE, "Keep awake", key, t, |d: &mut Desk| {
+        d.toggle_palette();
+        d.palette_query.replace_text("Keep awake");
+    });
     Some(button.label(words.clone()).help(words))
 }
 
 /// The way into the inbox, with a dot in the needs-you tone when work
 /// waits; its tooltip carries the count and the chord.
 pub(super) fn inbox_button(desk: &Desk, waiting: usize, t: &Tokens) -> El {
+    inbox_at("inbox-button", desk, waiting, t)
+}
+
+fn inbox_at(key: &'static str, desk: &Desk, waiting: usize, t: &Tokens) -> El {
     let needs = t.status.tone(Tone::NeedsYou);
     let words = phux_design::plural("count.needs_you", u64::try_from(waiting).unwrap_or(0))
         .unwrap_or_else(|| waiting.to_string());
-    let button = action(
-        &icons::INBOX,
-        "Inbox",
-        "inbox-button",
-        t,
-        Desk::toggle_inbox,
-    )
-    .label(format!("Inbox, {waiting} waiting"));
+    let button = action(&icons::INBOX, "Inbox", key, t, Desk::toggle_inbox)
+        .label(format!("Inbox, {waiting} waiting"));
     let words = format!("Inbox, {words}");
     tip(&desk.features.keys, button, words, Shortcut::Inbox).children((waiting > 0).then(|| {
         let size = super::super::state_marks::dot_size(t);
@@ -249,4 +249,34 @@ fn plus(title: &'static str, key: &'static str, up: bool, press: fn(&mut Desk), 
         .min_w(0.0)
         .disabled(!up)
         .focusable(up)
+}
+
+/// The sidebar head's host, palette, keep-awake and inbox, for the title
+/// bar while the sidebar is folded away: folding moves the tabs to the top
+/// and should lose nothing else. `None` while the sidebar shows them itself.
+pub(in crate::ui) fn folded_head(desk: &Desk, t: &Tokens) -> Option<Vec<El>> {
+    if !desk.tabs_folded() || desk.sidebar_shown() || desk.compact_toolbar() {
+        return None;
+    }
+    let mut counts = super::super::state_marks::Counts::default();
+    if let Some(topology) = desk.connection.topology.as_ref() {
+        for pane in &topology.panes {
+            counts.add(desk.activities.mark(&pane.terminal_id));
+        }
+    }
+    let waiting = desk.inbox.approvals.len() + counts.waiting();
+    let host = super::super::machines::switch_at("titlebar-machine-switch", desk, t)
+        .shrink()
+        .max_w(t.space.s8 * 5.0);
+    let tools = [host, search_at("titlebar-search", desk, t)]
+        .into_iter()
+        .chain(awake_at("titlebar-keep-awake", desk, t))
+        .chain(std::iter::once(inbox_at(
+            "titlebar-inbox",
+            desk,
+            waiting,
+            t,
+        )))
+        .collect();
+    Some(tools)
 }

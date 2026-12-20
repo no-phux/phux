@@ -40,6 +40,7 @@ mod row;
 use row::Owner;
 pub(in crate::ui) use row::doing;
 mod chrome;
+pub(in crate::ui) use chrome::folded_head;
 use chrome::{awake_button, inbox_button, rule, search};
 mod drag;
 pub(super) mod edge;
