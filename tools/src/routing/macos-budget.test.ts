@@ -101,6 +101,21 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
   ).toEqual(["xcode-27", "xcode-27"]);
 });
 
+test("dynamic matrices cannot silently reduce the Apple budget", () => {
+  const expression = "${{ fromJSON(needs.plan.outputs.shards) }}";
+  for (const matrix of [
+    expression,
+    { include: expression },
+    { shard: [1, 2], exclude: expression },
+  ]) {
+    const legs = (runner: string) =>
+      appleLegs("build", { "runs-on": runner, strategy: { matrix } });
+    expect(() => legs("macos-26")).toThrow("dynamic matrix");
+    expect(() => legs("${{ matrix.os }}")).toThrow("dynamic matrix");
+    expect(legs("ubuntu-24.04")).toEqual([]);
+  }
+});
+
 test("selecting iOS adds six required Apple legs including four qualification shards", () => {
   const build = workflow("rune-build.yml");
   // Every Apple runner the five-slot pool sees for a macOS iOS call.
@@ -312,8 +327,10 @@ function directApple(
 
 // Actions schedules the product of the axes, minus partial row exclusions.
 // Include-only matrices instead schedule one job per explicit row.
-function budgetRows(matrix: Table): Table[] {
-  const { include, exclude, ...axes } = matrix;
+function budgetRows(matrix: unknown): Table[] {
+  const { include, exclude, ...axes } = table(matrix);
+  if ([matrix, include, exclude].some((value) => typeof value === "string"))
+    throw new Error("Review Apple budget for dynamic matrix");
   if (include !== undefined) {
     if (Object.keys(axes).length > 0)
       throw new Error("Review Apple budget for mixed include and axes");
@@ -330,7 +347,7 @@ function budgetRows(matrix: Table): Table[] {
 
 function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const labels = runnerLabels(lane["runs-on"]);
-  const matrix = table(table(lane["strategy"])["matrix"]);
+  const matrix = table(lane["strategy"])["matrix"];
   const axes = runnerAxes(labels);
   const fixed = labels.find(isAppleRunner);
   if (fixed === undefined && axes.length === 0) return [];
