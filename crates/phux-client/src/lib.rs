@@ -43,6 +43,7 @@ pub mod glance;
 pub mod global_metadata;
 pub mod hub_mail;
 pub mod kill;
+pub mod launch;
 pub mod layout_ops;
 pub mod mirror;
 /// Dedicated SDK-owned agent controller and publication transport.

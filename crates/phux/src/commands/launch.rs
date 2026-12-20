@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::agent::document::V1;
+use phux_client::launch::{LaunchListDocument, LaunchableDocument, LaunchedDocument};
 use phux_config::integration::LaunchWorkingDirectory;
 use phux_config::loader as config_loader;
 use phux_config::socket::default_socket_path;
@@ -195,28 +197,32 @@ fn run_list(config_path: &std::path::Path, mode: LaunchMode, json: bool) -> Exit
         Err(err) => return report_launch_error(json, &err),
     };
     if json {
-        let items: Vec<_> = integrations
+        let integrations = integrations
             .iter()
             .map(|item| {
                 let native_detail = native::availability(item);
-                serde_json::json!({
-                    "integration": item.integration_id,
-                    "plugin": item.plugin_id,
-                    "display_name": item.display_name,
-                    "kind": item.kind,
+                LaunchableDocument {
+                    integration: item.integration_id.clone(),
+                    plugin: item.plugin_id.clone(),
+                    display_name: item.display_name.clone(),
+                    kind: item.kind.clone(),
                     // The detection slug from `[agent_identity]` — the value
                     // `phux agent start --kind` resolves against — as
                     // distinct from the category `kind` above. Additive.
-                    "agent_kind": item.agent_identity.as_ref()
+                    agent_kind: item
+                        .agent_identity
+                        .as_ref()
                         .and_then(|identity| identity.kind.clone()),
-                    "native": item.native.is_some(),
-                    "native_available": item.native.is_some() && native_detail.is_none(),
-                    "native_detail": native_detail,
-                })
+                    native: item.native.is_some(),
+                    native_available: item.native.is_some() && native_detail.is_none(),
+                    native_detail,
+                }
             })
             .collect();
-        let payload = serde_json::json!({ "schema_version": 1, "integrations": items });
-        return crate::output::json(&payload);
+        return crate::output::json(&LaunchListDocument {
+            schema_version: V1,
+            integrations,
+        });
     }
     if integrations.is_empty() {
         outln!("No agent integrations available. {GET_INTEGRATIONS}");
@@ -264,14 +270,13 @@ fn print_launched(
         | phux_protocol::ids::ResourceId::Satellite { id, .. } => *id,
     };
     if json {
-        let payload = serde_json::json!({
-            "schema_version": 1,
-            "terminal_id": id,
-            "integration": resolved.integration_id,
-            "plugin": resolved.plugin_id,
-            "argv": argv,
+        return crate::output::json(&LaunchedDocument {
+            schema_version: V1,
+            terminal_id: id,
+            integration: &resolved.integration_id,
+            plugin: &resolved.plugin_id,
+            argv,
         });
-        return crate::output::json(&payload);
     }
     created!(
         selector,

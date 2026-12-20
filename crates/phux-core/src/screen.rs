@@ -29,7 +29,9 @@ pub const TRUNCATED_ROW_WINDOW: &str = "row_window";
 
 /// A cell color: unset (terminal default), a palette index, or 24-bit RGB.
 /// Tagged so JSON distinguishes "default" from "explicitly black".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema, Deserialize,
+)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum CellColor {
     /// The terminal default (no explicit color set on the cell).
@@ -54,7 +56,7 @@ pub enum CellColor {
 
 /// OSC-133 semantic content of a cell. The server collapses `Output` (the
 /// default for every cell) to `None`, so only `Input` / `Prompt` are emitted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SemanticContent {
     /// Command output (never emitted; see the type-level note).
@@ -67,7 +69,9 @@ pub enum SemanticContent {
 
 /// Per-cell SGR attributes plus resolved colors. Underline style variants
 /// collapse to one bool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema, Deserialize,
+)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "SGR attributes are an inherent bitset of independent flags, \
@@ -103,7 +107,7 @@ pub struct CellStyle {
 /// One cell's semantic + style projection. The [`ScreenState::cells`] vec is
 /// sparse (only styled or marked cells), row-major, and skips wide-glyph
 /// tails.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct CellInfo {
     /// Zero-based column, viewport-relative.
     pub col: u16,
@@ -123,7 +127,7 @@ pub struct CellInfo {
 /// joining stays consumer-side ([`ScreenState::unwrapped_rows`]). Indices are
 /// ascending into their own array; a wrapped last scrollback row continues
 /// into `lines[0]`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct SoftWrap {
     /// Indices into [`ScreenState::lines`] whose row continues onto the
     /// next viewport row.
@@ -146,7 +150,7 @@ pub const RENDERED_FORMAT_VT: &str = "vt";
 /// `phux snapshot --format html|vt`. `data` is UTF-8 for HTML and standard base64 for VT
 /// (which is not guaranteed UTF-8). `format` is an open string; consumers
 /// MUST tolerate unknown values.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct RenderedScreen {
     /// Which rendering this is: [`RENDERED_FORMAT_HTML`] or
     /// [`RENDERED_FORMAT_VT`]. Consumers MUST tolerate an unknown value.
@@ -165,7 +169,7 @@ const fn is_not_truncated(truncated: &bool) -> bool {
 }
 
 /// Cursor position + visibility, viewport-relative, zero-based.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct CursorState {
     /// Column, zero-based, viewport-relative.
     pub x: u16,
@@ -180,7 +184,7 @@ pub struct CursorState {
 /// Every field after `lines` is additive: `#[serde(default)]` keeps older
 /// payloads readable and `skip_serializing_if` keeps the default shape
 /// byte-identical to the pre-addition contract.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct ScreenState {
     /// Contract version; see [`SCHEMA_VERSION`].
     pub schema_version: u32,

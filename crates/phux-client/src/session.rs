@@ -20,5 +20,17 @@ pub use empty::{
 };
 pub use rename::{RenameError, rename_checked};
 
+/// The `phux new --json` document for a session started with a seed pane,
+/// and `phux_new`'s output. `phux ls --json` reports the lifetime.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct NewSessionDocument<'a> {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// The created session's name.
+    pub session: &'a str,
+    /// The seed pane's wire-local id.
+    pub terminal_id: u64,
+}
+
 #[cfg(test)]
 mod tests;

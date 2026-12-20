@@ -29,8 +29,8 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
             .map(QuietSend::Sent),
     };
     quiet_sent(&target, "phux_send_keys", Verb::SendKeys, &socket, sent).await?;
-    let pane = target.id;
-    Ok(json!({ "sent": true, "pane": pane_value(&pane) }))
+    let pane = selector::format_terminal_id(&target.id);
+    Ok(json!(document::SentDocument { sent: true, pane }))
 }
 
 /// `phux_paste` — one paste event into the pane named by the selector;
@@ -68,8 +68,8 @@ async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
             .map_err(|error| SendFailure { delivered: 0, error }),
     };
     quiet_sent(&target, "phux_paste", Verb::Paste, &socket, sent).await?;
-    let pane = target.id;
-    Ok(json!({ "sent": true, "pane": pane_value(&pane), "untrusted": untrusted }))
+    let pane = selector::format_terminal_id(&target.id);
+    Ok(json!(document::PastedDocument { sent: true, pane, untrusted }))
 }
 
 /// `when_quiet` and `timeout` in seconds, as `--when-quiet` and

@@ -8,9 +8,9 @@
 
 use phux_client_runtime::activation::{core_exec_state, core_lifetime};
 use phux_core::activation::ExecState as CoreExecState;
+pub use phux_core::session_list::SessionListJson;
 use phux_core::session_list::{
     ExecCounts, HostJson, HostSessionJson, ResourceExitJson, ResourceJson, SessionJson,
-    SessionListJson,
 };
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{

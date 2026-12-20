@@ -250,14 +250,13 @@ pub(crate) fn run_new_json(
     }
 }
 
-/// The `phux new --json` result document: the created session's name and its
-/// seed pane's wire-local id. Pure, so the shape (including `schema_version`)
-/// is unit-testable without a server. `phux ls --json` reports the lifetime.
+/// The `phux new --json` result document. Pure, so the shape (including
+/// `schema_version`) is unit-testable without a server.
 fn new_session_json(session: &str, terminal_id: u64) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": 1,
-        "session": session,
-        "terminal_id": terminal_id,
+    serde_json::json!(phux_client::session::NewSessionDocument {
+        schema_version: phux_client::agent::document::V1,
+        session,
+        terminal_id,
     })
 }
 

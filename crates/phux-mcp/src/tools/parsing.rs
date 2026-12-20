@@ -118,11 +118,6 @@ pub(crate) fn socket_field(socket: Option<&str>) -> Result<PathBuf, ToolError> {
     Ok(socket_path(socket))
 }
 
-/// A JSON rendering of a `ResourceId` using the canonical direct selector.
-fn pane_value(id: &ResourceId) -> Value {
-    json!(selector::format_terminal_id(id))
-}
-
 /// Read an optional string argument from a tool's params object.
 pub(crate) fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)

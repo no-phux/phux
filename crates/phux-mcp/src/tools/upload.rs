@@ -70,9 +70,11 @@ fn upload_timeout_secs(args: &Value) -> Result<u64, ToolError> {
 
 fn upload_document(receipt: &phux_client::upload::UploadReceipt) -> Result<Value, ToolError> {
     let completed = receipt.outcome == phux_client::upload::UploadOutcome::Completed;
-    let document = json!({ "schema_version": 1, "receipt": receipt });
     if completed {
-        Ok(document)
+        Ok(json!(phux_client::upload::UploadDocument {
+            schema_version: phux_client::agent::document::V1,
+            receipt,
+        }))
     } else {
         Err(ToolError::new(
             json!({ "schema_version": 1, "receipt": receipt,

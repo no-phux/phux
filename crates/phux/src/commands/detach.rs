@@ -53,11 +53,11 @@ async fn detach(ctx: &Ctx, session: Option<String>) -> Result<ExitCode, Refusal>
     warn_interleaved_degradation(&degradation);
     let n = detached_count(session.as_deref(), outcome)?;
     if ctx.json {
-        return Ok(crate::output::json(&serde_json::json!({
-            "schema_version": 1,
-            "session": session,
-            "detached": n,
-        })));
+        return Ok(crate::output::json(&phux_client::detach::DetachDocument {
+            schema_version: phux_client::agent::document::V1,
+            session,
+            detached: n,
+        }));
     }
     match session.as_deref() {
         Some(name) => outln!(

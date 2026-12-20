@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use phux_core::screen::{ROW_WINDOW_ALL, ScreenState};
 use phux_protocol::ResourceId;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::agent_meta::{ShellAvailability, pane_shell_reading};
@@ -38,7 +39,7 @@ use crate::wait::DEFAULT_POLL_INTERVAL;
 
 /// A completed command's result — the agent-facing contract for `run`
 /// (ADR-0022 §3). `exit_code == n` for a child that did `_exit(n)`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct RunResult {
     /// The command line as submitted (without the sentinels).
     pub command: String,
@@ -53,6 +54,17 @@ pub struct RunResult {
     /// `true` when the `BEGIN` marker was not in the captured span (even
     /// with retained scrollback), so `output` is best-effort trailing context.
     pub truncated: bool,
+}
+
+/// The `run --json` document and `phux_run`'s output: the result, then its
+/// `schema_version`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RunDocument<'a> {
+    /// The completed command's result.
+    #[serde(flatten)]
+    pub result: &'a RunResult,
+    /// Document version; additive fields do not bump it.
+    pub schema_version: crate::agent::document::V1,
 }
 
 /// Why [`run_in_with_deadline`] returned.

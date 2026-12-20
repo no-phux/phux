@@ -8,6 +8,17 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::state::Degradation;
 
+/// The `phux detach --json` document and `phux_detach`'s output.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct DetachDocument {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// The session detached from; `null` for every client on the server.
+    pub session: Option<String>,
+    /// How many clients the server disconnected; `0` is success.
+    pub detached: u64,
+}
+
 /// What a `DETACH_CLIENTS` request answered.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DetachOutcome {

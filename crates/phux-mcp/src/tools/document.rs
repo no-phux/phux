@@ -1,0 +1,173 @@
+//! The documents the core pane tools build here. Each type's JSON Schema is
+//! that tool's published output schema. The CLI verbs print differently
+//! shaped `--json` documents, so these stay here.
+
+use phux_client::agent::document::{V1, objects};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::Serialize;
+use serde_json::Value;
+
+/// `phux_send_keys`: input the pane accepted.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct SentDocument {
+    /// Always `true`: a refusal is a tool error.
+    pub sent: bool,
+    /// The pane's canonical selector.
+    pub pane: String,
+}
+
+/// `phux_paste`: a paste the pane accepted.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct PastedDocument {
+    /// Always `true`: a refusal is a tool error.
+    pub sent: bool,
+    /// The pane's canonical selector.
+    pub pane: String,
+    /// Whether the payload was marked untrusted.
+    pub untrusted: bool,
+}
+
+/// `phux_wait`: how the poll ended.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct WaitDocument {
+    /// `met` or `timed_out`.
+    #[schemars(schema_with = "wait_outcome")]
+    pub outcome: &'static str,
+    /// How many screen reads it took.
+    pub polls: u32,
+}
+
+fn wait_outcome(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["met", "timed_out"] })
+}
+
+/// `phux_kill` (and `phux_app_close`): a close the server accepted.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct KillDocument {
+    /// Document version.
+    pub schema_version: V1,
+    /// Always `true`: the frozen 1.x close-ack field, not exit evidence.
+    pub killed: bool,
+    /// The target as given.
+    pub target: String,
+    /// Always `true`: the server accepted the close.
+    pub accepted: bool,
+    /// Always `false`: the reply does not wait for the processes to end.
+    pub end_observed: bool,
+    /// How many members a session kill ended, when the server said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "u32")]
+    pub members: Option<u32>,
+}
+
+/// `phux_watch`: a bounded batch of watch items, in push order.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct WatchDocument {
+    /// `2`: `events[].event` gained `agent_state`. `3`: it gained
+    /// `ports_changed` (with `controller_changed` before it).
+    #[schemars(extend("const" = 3))]
+    pub schema_version: u8,
+    /// The items, each a `phux watch --json` line.
+    #[schemars(schema_with = "objects")]
+    pub events: Vec<Value>,
+    /// `events.len()`.
+    pub count: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_client::agent::document::V1;
+    use phux_client::launch::{LaunchListDocument, LaunchableDocument, LaunchedDocument};
+    use phux_client::run::{RunDocument, RunResult};
+    use phux_client::upload::{UploadDocument, UploadOutcome, UploadReceipt};
+    use phux_protocol::ids::ResourceId;
+    use serde_json::json;
+
+    use super::*;
+    use crate::contract_tests::validate_output;
+    use crate::contracts::result_document;
+
+    /// The documents the core tools return, as `tools/call` carries them,
+    /// match their published schemas.
+    #[test]
+    fn the_core_documents_match_their_published_schemas() {
+        let pane = || "@7".to_owned();
+        let sent = json!(SentDocument {
+            sent: true,
+            pane: pane()
+        });
+        validate_output("phux_send_keys", &result_document(sent));
+        let pasted = json!(PastedDocument {
+            sent: true,
+            pane: pane(),
+            untrusted: false
+        });
+        validate_output("phux_paste", &result_document(pasted));
+        let waited = json!(WaitDocument {
+            outcome: "timed_out",
+            polls: 3
+        });
+        validate_output("phux_wait", &result_document(waited));
+        let event = json!({ "event": "bell", "terminal": "@7" });
+        let watched = json!(WatchDocument {
+            schema_version: 3,
+            events: vec![event],
+            count: 1
+        });
+        validate_output("phux_watch", &result_document(watched));
+        let receipt = UploadReceipt {
+            terminal_id: ResourceId::satellite("box", 7),
+            transfer_id: 1,
+            outcome: UploadOutcome::Completed,
+            path: Some("/tmp/a.png".to_owned()),
+            code: None,
+            message: String::new(),
+        };
+        let uploaded = json!(UploadDocument {
+            schema_version: V1,
+            receipt: &receipt
+        });
+        validate_output("phux_upload", &result_document(uploaded));
+        let result = RunResult {
+            command: "false".to_owned(),
+            exit_code: 1,
+            output: String::new(),
+            duration_ms: 5,
+            truncated: false,
+        };
+        let ran = json!(RunDocument {
+            result: &result,
+            schema_version: V1
+        });
+        validate_output("phux_run", &result_document(ran));
+        let created = json!(phux_client::session::NewSessionDocument {
+            schema_version: V1,
+            session: "work",
+            terminal_id: 7,
+        });
+        validate_output("phux_new", &result_document(created));
+        let argv = ["claude".to_owned()];
+        let launched = json!(LaunchedDocument {
+            schema_version: V1,
+            terminal_id: 7,
+            integration: "claude",
+            plugin: "anthropic",
+            argv: &argv,
+        });
+        validate_output("phux_launch", &result_document(launched));
+        let listed = json!(LaunchListDocument {
+            schema_version: V1,
+            integrations: vec![LaunchableDocument {
+                integration: "claude".to_owned(),
+                plugin: "anthropic".to_owned(),
+                display_name: None,
+                kind: Some("terminal-agent".to_owned()),
+                agent_kind: None,
+                native: false,
+                native_available: false,
+                native_detail: None,
+            }],
+        });
+        validate_output("phux_launch", &result_document(listed));
+    }
+}

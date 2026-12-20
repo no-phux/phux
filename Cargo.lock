@@ -3855,6 +3855,7 @@ version = "0.183.0"
 dependencies = [
  "phux-frozen",
  "proptest",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "sha2",
