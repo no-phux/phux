@@ -49,7 +49,12 @@ fn unseen_deletes(client: &Client) -> Vec<ResourceId> {
 #[test]
 fn a_cleared_question_stays_away_until_the_agent_asks_another() {
     let (_client, mut rt) = crate::test_support::input_fixture();
-    rt.state.connection.topology = rt.state.connection.client.as_ref().and_then(|c| c.topology());
+    rt.state.connection.topology = rt
+        .state
+        .connection
+        .client
+        .as_ref()
+        .and_then(|c| c.topology());
     let desk = &mut rt.state;
     ask(desk, "first");
     let items = desk.inbox_items();
@@ -74,7 +79,11 @@ fn clearing_a_finish_sees_it_here_and_on_its_server() {
     assert_eq!(desk.activities.mark(&terminal), Mark::Done);
     assert!(desk.dismiss_all());
     assert!(desk.inbox_items().is_empty());
-    assert_eq!(desk.activities.mark(&terminal), Mark::Idle, "seen, not hidden");
+    assert_eq!(
+        desk.activities.mark(&terminal),
+        Mark::Idle,
+        "seen, not hidden"
+    );
     assert!(!desk.item_dismissed(&ItemKey::Terminal(terminal.clone(), None)));
     assert_eq!(unseen_deletes(&client), [terminal]);
     assert!(!desk.can_dismiss_any());
@@ -83,7 +92,12 @@ fn clearing_a_finish_sees_it_here_and_on_its_server() {
 #[test]
 fn the_deny_chord_clears_a_picked_question() {
     let (_client, mut rt) = crate::test_support::input_fixture();
-    rt.state.connection.topology = rt.state.connection.client.as_ref().and_then(|c| c.topology());
+    rt.state.connection.topology = rt
+        .state
+        .connection
+        .client
+        .as_ref()
+        .and_then(|c| c.topology());
     rt.update(|d, _| {
         ask(d, "first");
         d.toggle_inbox();

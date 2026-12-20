@@ -103,7 +103,7 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
 fn dismiss(id: &ResourceId, ask: &Ask, phone: bool, t: &Tokens) -> El {
     let place = if phone { CloseAt::Touch } else { CloseAt::Card };
     let key = inbox::Key::Terminal(id.clone(), Some(ask.id.clone()));
-    close_button(
+    let close = close_button(
         format!("ask-dismiss-{id}"),
         "Dismiss",
         place,
@@ -111,7 +111,10 @@ fn dismiss(id: &ResourceId, ask: &Ask, phone: bool, t: &Tokens) -> El {
         move |d: &mut Desk| {
             d.dismiss_item(&key);
         },
-    )
+    );
+    // A phone's keyboard stays with the terminal while a chip's answer is
+    // on its way: the ✕ must not catch the focus the busy chips let go.
+    if phone { close.focusable(false) } else { close }
 }
 
 /// What answers it: an ACP ask's controls, or a typed ask's suggestions.

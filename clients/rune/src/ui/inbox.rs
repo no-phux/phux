@@ -12,11 +12,11 @@ use rune_kit::ButtonVariant;
 
 use super::overlay::{EXTENTS, notice_words, shortcut_text};
 use super::tokens::{Paint, Tokens};
-use super::{CloseAt, close_button};
 use super::{
     Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, form_type, icons,
     lifted,
 };
+use super::{CloseAt, close_button};
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};

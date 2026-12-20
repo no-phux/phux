@@ -164,7 +164,9 @@ impl Desk {
         text: impl Into<String>,
         target: Option<Target>,
     ) {
-        let offer = target.is_some().then_some(("Show", Self::show_noticed as fn(&mut Self)));
+        let offer = target
+            .is_some()
+            .then_some(("Show", Self::show_noticed as fn(&mut Self)));
         let secs = kind.lasts();
         self.post_target(secs, kind, text.into(), offer, None, target);
     }

@@ -190,12 +190,19 @@ fn a_note_from_a_pane_out_of_sight_offers_to_show_it() {
     desk.focused = true;
     desk.note_posted(&terminal, &note);
     let in_view = desk.notice.clone();
-    assert_eq!(in_view.and_then(|n| n.target), None, "in view: nothing to show");
+    assert_eq!(
+        in_view.and_then(|n| n.target),
+        None,
+        "in view: nothing to show"
+    );
     desk.clear_notices();
     desk.focused = false;
     desk.note_posted(&terminal, &note);
     let notice = desk.notice.clone();
-    assert_eq!(notice.as_ref().and_then(|n| n.action).map(|(l, _)| l), Some("Show"));
+    assert_eq!(
+        notice.as_ref().and_then(|n| n.action).map(|(l, _)| l),
+        Some("Show")
+    );
     assert!(matches!(
         notice.and_then(|n| n.target),
         Some(Target::Terminal { id, .. }) if id == terminal
@@ -205,5 +212,8 @@ fn a_note_from_a_pane_out_of_sight_offers_to_show_it() {
     };
     desk.take_offer_of(id);
     assert!(desk.toasts().is_empty(), "Show takes the toast with it");
-    assert_eq!(desk.toasts.taken, None, "nothing left over for the next offer");
+    assert_eq!(
+        desk.toasts.taken, None,
+        "nothing left over for the next offer"
+    );
 }
