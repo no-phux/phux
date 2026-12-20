@@ -412,15 +412,16 @@ fn start_login(
     cli: &std::path::Path,
     log: &std::path::Path,
 ) -> std::io::Result<std::process::Child> {
-    use std::os::unix::process::CommandExt as _;
     let output = std::fs::File::create(log)?;
-    std::process::Command::new(cli)
+    let mut command = std::process::Command::new(cli);
+    command
         .args(["login", "--timeout", LOGIN_TIMEOUT])
         .stdin(std::process::Stdio::null())
         .stdout(output.try_clone()?)
-        .stderr(output)
-        .process_group(0)
-        .spawn()
+        .stderr(output);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command.spawn()
 }
 
 /// Open the macOS Tailscale app when it is installed: it hosts the client.

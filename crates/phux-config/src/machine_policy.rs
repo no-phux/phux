@@ -461,6 +461,11 @@ fn load(_path: &Path, _owner: u32, _parse: fn(&Path, &[u8]) -> Store) -> Store {
     Store::Absent
 }
 
+#[cfg(not(unix))]
+fn parse_toml(_path: &Path, _bytes: &[u8]) -> Store {
+    Store::Absent
+}
+
 #[cfg(unix)]
 fn parse_toml(path: &Path, bytes: &[u8]) -> Store {
     let parsed = std::str::from_utf8(bytes)
