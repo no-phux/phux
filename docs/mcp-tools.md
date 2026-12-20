@@ -22,8 +22,8 @@ See [MCP pane results](./compatibility.md#mcp-pane-results) for foreground outpu
   Where both appear as optional fields, supply at most one.
   `resource_id` matches `^(.+/)?@[0-9]+$` (2–4096 characters).
   Within `selector`, `target` takes 1–4096 characters except where
-  the schema leaves its length open: `phux_send_keys`, `phux_upload`,
-  `phux_paste`, `phux_kill` and `phux_ask`.
+  the schema leaves its length open: `phux_upload`, `phux_paste` and
+  `phux_kill`.
 - `phux_agent_answer` requires exactly one of `choice` or `text`.
   With no suggestions, use `text` alone. With suggestions, only an
   unlisted reply needs `allow_unlisted: true`, which requires `text`.
@@ -56,7 +56,7 @@ See [MCP pane results](./compatibility.md#mcp-pane-results) for foreground outpu
 | `phux_approvals` | — | `socket` |
 | `phux_approve` | `id: string 32 lowercase hex digits`, `decision: string (approve, deny)` | `+`, `confirm: boolean`, `socket` |
 | `phux_archive` | `action: string (export, import)` | `+`, `archive: string 1–4096 chars`, `socket` |
-| `phux_ask` | `selector`, `id: string`, `question: string` | `+`, `suggestions: string[]`, `elapsed_seconds: number`, `socket: string` |
+| `phux_ask` | `selector`, `id: string ≤128 chars`, `question: string ≤4096 chars` | `+`, `suggestions: string[] ≤16 items`, `elapsed_seconds: integer ≥0`, `socket` |
 | `phux_claim_list` | — | `path: string 2–4096 chars`, `holder: string 1–128 chars` |
 | `phux_claim_release` | `fence: integer 1–9223372036854775807` | `+`, `as: string 1–128 chars` |
 | `phux_claim_renew` | `fence: integer 1–9223372036854775807` | `+`, `ttl_secs: integer 1–86400`, `as: string 1–128 chars` |
@@ -96,7 +96,7 @@ See [MCP pane results](./compatibility.md#mcp-pane-results) for foreground outpu
 | `phux_resource_wait` | `selector`, `timeout_secs: integer 1–3600` | `after: string 3–4096 chars`, `socket` |
 | `phux_rm` | `selector`, `confirm: true` | `+`, `socket` |
 | `phux_run` | `selector`, `command: string 1–4096 chars` | `+`, `timeout_secs: integer 1–3600`, `force: boolean`, `socket` |
-| `phux_send_keys` | `selector`, `keys: string[]` | `+`, `when_quiet: number (0, 3600]`, `timeout: number (0, 3600]`, `socket: string` |
+| `phux_send_keys` | `selector`, `keys: string[] 1–4096 items` | `+`, `when_quiet: number (0, 3600]`, `timeout: number (0, 3600]`, `socket` |
 | `phux_share_changes` | `name: string 1–64 chars` | `since_seq: integer ≥0`, `socket` |
 | `phux_share_edit` | `name: string 1–64 chars`, `path: string 1–4096 chars`, `base_rev: integer ≥0`, `old: string 1–8388608 chars`, `new: string ≤8388608 chars` | `+`, `socket` |
 | `phux_share_grep` | `name: string 1–64 chars`, `pattern: string 1–4096 chars` | `path: string 1–4096 chars`, `socket` |
@@ -105,7 +105,7 @@ See [MCP pane results](./compatibility.md#mcp-pane-results) for foreground outpu
 | `phux_share_rm` | `name: string 1–64 chars`, `path: string 1–4096 chars` | `+`, `socket` |
 | `phux_share_write` | `name: string 1–64 chars`, `path: string 1–4096 chars`, `text: string ≤8388608 chars` | `+`, `base_rev: integer ≥0`, `if_absent: boolean`, `socket` |
 | `phux_signal` | `selector`, `signal: string (interrupt, freeze, resume, terminate, kill)` | `+`, `confirm: boolean`, `socket` |
-| `phux_snapshot` | — | `target: string`, `scrollback: number`, `cells: boolean`, `format: string (html, vt)`, `tail: number`, `unwrap: boolean`, `socket: string`, `resource_id: string 2–4096 chars` |
+| `phux_snapshot` | — | `target: string 1–4096 chars`, `scrollback: integer ≥0`, `cells: boolean`, `format: string (html, vt)`, `tail: integer ≥0`, `unwrap: boolean`, `socket`, `resource_id: string 2–4096 chars` |
 | `phux_spawn` | — | `+`, `target: string 1–4096 chars`, `satellite: string 1–4096 chars`, `split: string (horizontal, vertical)`, `ratio: number (0, 1)`, `cwd: string 1–4096 chars`, `command: string[] ≤64 items`, `retain_secs: integer 0–86400`, `socket`, `resource_id: string 2–4096 chars` |
 | `phux_status` | — | `socket` |
 | `phux_surface_snapshot` | `selector` | `+`, `socket` |
@@ -116,15 +116,11 @@ See [MCP pane results](./compatibility.md#mcp-pane-results) for foreground outpu
 | `phux_tree_snapshot` | `selector` | `+`, `socket` |
 | `phux_tree_wait` | `selector`, `until: string 1–4096 chars` | `+`, `timeout_secs: integer 1–3600`, `socket` |
 | `phux_upload` | `selector`, `path: string ≥1 char` | `+`, `extension: string`, `timeout_secs: integer 1–3600`, `socket: string` |
-| `phux_wait` | — | `target: string`, `until: string`, `idle_ms: number`, `timeout_secs: number`, `socket: string`, `resource_id: string 2–4096 chars` |
-| `phux_watch` | — | `target: string`, `max_events: number`, `timeout_secs: number`, `socket: string`, `resource_id: string 2–4096 chars` |
+| `phux_wait` | — | `target: string 1–4096 chars`, `until: string 1–4096 chars`, `idle_ms: integer ≥0`, `timeout_secs: integer ≥0`, `socket`, `resource_id: string 2–4096 chars` |
+| `phux_watch` | — | `target: string 1–4096 chars`, `max_events: integer ≥0`, `timeout_secs: integer ≥0`, `socket`, `resource_id: string 2–4096 chars` |
 | `phux_whoami` | — | `socket` |
 
 ## Runtime limits
-
-For the four tools below, use unsigned integer literals for `number`
-fields. The adapter ignores negative and fractional values. For example,
-`timeout_secs: 0.5` can leave a wait or watch running indefinitely.
 
 - `phux_ask`: `elapsed_seconds` counts whole seconds already spent waiting.
   Omit `suggestions` for an empty list.
@@ -133,18 +129,16 @@ fields. The adapter ignores negative and fractional values. For example,
 - `phux_watch`: set `timeout_secs` to bound a quiet stream. A timeout
   returns the events collected so far. The adapter checks `max_events`
   after each event, so even `0` can return one event.
-- `phux_snapshot`: `scrollback` and `tail` accept 0–4294967295; larger
-  values count as absent. Omit both for the viewport. `cells: true`
+- `phux_snapshot`: `scrollback` and `tail` accept 0–4294967295. Omit
+  both for the viewport. `cells: true`
   rules out `unwrap: true` and `format`.
 
 `phux_send_keys` needs at least one key. For it and `phux_paste`,
 `timeout` requires `when_quiet` and defaults to 60 seconds when waiting
 for quiet. Both accept fractional seconds.
 
-Only `phux_ls`, `phux_snapshot`, `phux_send_keys`, `phux_paste`, `phux_wait`,
-`phux_watch` and `phux_ask` leave extra top-level properties open in the
-input schema. Stick to the listed fields: `phux_ls` and `phux_paste`
-reject unknown arguments at runtime.
+Only `phux_ls` and `phux_paste` leave extra top-level properties open
+in the input schema. Both still reject unknown arguments at runtime.
 
 ## Array items and patterns
 
@@ -153,6 +147,8 @@ reject unknown arguments at runtime.
   accept the same states except `unknown`.
 - Each string in `phux_launch.extra`, `phux_new.command`, `phux_spawn.command`, `phux_tag.tags`,
   `phux_agent_send_keys.keys` and `phux_agent_start.args` takes 1–4096 characters.
+- Each `phux_send_keys.keys` string takes at most 1048576 characters, and
+  each `phux_ask.suggestions` item at most 512.
 - Each `phux_mail_send.to` address takes 1–128 characters. Thread names
   use ASCII letters, digits, `.`, `_` and `-`. `operation_id` takes a
   nonzero 32-digit hex string.

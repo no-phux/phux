@@ -54,40 +54,17 @@ fn ls_schema() -> Value {
 }
 
 fn snapshot_schema() -> Value {
-    json!({
-        "name": "phux_snapshot",
-        "description": "Capture a pane as structured screen data (side-effect-free; does not attach or resize). Reads a terminal only: a document resource is refused with `wrong_resource_kind` naming the tool that reads it (phux_tree_snapshot for an accessibility tree, phux_surface_snapshot for a pixel surface).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": { "type": "string", "description": TARGET_DESC },
-                "scrollback": { "type": "number", "description": "Include scrollback history. 0 = all retained history; N = the most-recent N rows. Omit for the viewport only." },
-                "cells": { "type": "boolean", "description": "When true, include per-cell OSC-133 marks and styles. Default false." },
-                "format": { "type": "string", "enum": ["html", "vt"], "description": "Render through the server's libghostty-vt Formatter instead of the lines/cells projection: 'html' for inline-styled markup, 'vt' for re-playable VT escape sequences (base64 in the `rendered.data` field). Populates the reply's `rendered` field. Cannot be combined with `cells`." },
-                "tail": { "type": "number", "description": "Return only the last N rendered rows (history, then viewport). 0 = all, capped at 10000. The viewport is a floor — a grid is never returned in part — so a client narrower than the viewport returns more rows than asked, never fewer, and `truncated` reports what was dropped. With `format`, this instead bounds how far back the rendered capture reaches (same request as `scrollback`)." },
-                "unwrap": { "type": "boolean", "description": "Join soft-wrapped rows into logical lines (rows as written, not as painted), so a match straddling a wrap is findable. Cannot be combined with `cells`: cell coordinates are grid coordinates and do not survive the join. With `format`, this instead asks the server's Formatter to join soft-wrapped rows in the rendered capture." },
-                "socket": { "type": "string" }
-            }
-        }
-    })
+    crate::cli_tools::typed_schema::<document::SnapshotRequest>(
+        "phux_snapshot",
+        "Capture a pane as structured screen data (side-effect-free; does not attach or resize). Reads a terminal only: a document resource is refused with `wrong_resource_kind` naming the tool that reads it (phux_tree_snapshot for an accessibility tree, phux_surface_snapshot for a pixel surface).",
+    )
 }
 
 fn send_keys_schema() -> Value {
-    json!({
-        "name": "phux_send_keys",
-        "description": "Send input to a pane. Each key is a named key (Enter, Tab, C-c, ...) or a literal string, tmux-style. Keys reach a terminal only: a document resource is refused with `wrong_resource_kind`, because a page's or an app window's tree and surface take typed intents (phux_document_type, phux_document_key) and a typed document takes no input.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": { "type": "string", "description": TARGET_DESC },
-                "keys": { "type": "array", "items": { "type": "string" } },
-                "when_quiet": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane." },
-                "timeout": { "type": "number", "exclusiveMinimum": 0, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60." },
-                "socket": { "type": "string" }
-            },
-            "required": ["target", "keys"]
-        }
-    })
+    crate::cli_tools::typed_schema::<document::SendKeysRequest>(
+        "phux_send_keys",
+        "Send input to a pane. Each key is a named key (Enter, Tab, C-c, ...) or a literal string, tmux-style. Keys reach a terminal only: a document resource is refused with `wrong_resource_kind`, because a page's or an app window's tree and surface take typed intents (phux_document_type, phux_document_key) and a typed document takes no input.",
+    )
 }
 
 fn upload_schema() -> Value {
@@ -144,20 +121,10 @@ pub(crate) fn run_schema() -> Value {
 }
 
 fn wait_schema() -> Value {
-    json!({
-        "name": "phux_wait",
-        "description": "Poll a pane until it contains text (`until`) or settles (`idle_ms`). Returns whether the condition was met. Waits on a terminal only: a document resource is refused with `wrong_resource_kind`; wait on an accessibility tree with phux_tree_wait, and on a typed document with `phux wait @N --until TEXT` on the CLI.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": { "type": "string", "description": TARGET_DESC },
-                "until": { "type": "string", "description": "Succeed once any visible line contains this substring." },
-                "idle_ms": { "type": "number", "description": "Succeed once the screen holds still this long. Default when `until` is absent." },
-                "timeout_secs": { "type": "number", "description": "Give up after this many seconds. Default: wait forever." },
-                "socket": { "type": "string" }
-            }
-        }
-    })
+    crate::cli_tools::typed_schema::<document::WaitRequest>(
+        "phux_wait",
+        "Poll a pane until it contains text (`until`) or settles (`idle_ms`). Returns whether the condition was met. Waits on a terminal only: a document resource is refused with `wrong_resource_kind`; wait on an accessibility tree with phux_tree_wait, and on a typed document with `phux wait @N --until TEXT` on the CLI.",
+    )
 }
 
 pub(crate) fn new_schema() -> Value {
@@ -210,17 +177,8 @@ fn detach_schema() -> Value {
 }
 
 fn watch_schema() -> Value {
-    json!({
-        "name": "phux_watch",
-        "description": "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, the session and resource changes session_created/renamed/deleted, resource_created/removed/renamed, membership_changed and the rest named in docs/reference/kinds.md, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local pane in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per pane (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": { "type": "string", "description": "Pane selector to watch. Omit to watch server-wide events and every local pane's agent_state changes." },
-                "max_events": { "type": "number", "description": "Return after collecting this many items, agent_state included. Omit for no count cap." },
-                "timeout_secs": { "type": "number", "description": "Return after this many seconds regardless of count. Strongly recommended — without it the call blocks until the server exits." },
-                "socket": { "type": "string" }
-            }
-        }
-    })
+    crate::cli_tools::typed_schema::<document::WatchRequest>(
+        "phux_watch",
+        "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, the session and resource changes session_created/renamed/deleted, resource_created/removed/renamed, membership_changed and the rest named in docs/reference/kinds.md, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local pane in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per pane (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.",
+    )
 }

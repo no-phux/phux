@@ -161,26 +161,54 @@ mod tests {
         );
     }
 
-    #[test]
-    fn snapshot_format_arg_validates_the_closed_vocabulary() {
-        assert_eq!(snapshot_format_arg(&json!({})).unwrap(), None);
-        assert_eq!(
-            snapshot_format_arg(&json!({ "format": "html" })).unwrap(),
-            Some("html"),
-        );
-        assert_eq!(
-            snapshot_format_arg(&json!({ "format": "vt" })).unwrap(),
-            Some("vt"),
-        );
-        let err = snapshot_format_arg(&json!({ "format": "png" })).unwrap_err();
-        assert!(err.0.contains("png"), "{}", err.0);
+    /// The five most-called tools refuse what their schema does not declare,
+    /// by name, before any dial: an unknown key, `null`, a wrongly typed
+    /// value. The socket is a path nothing listens on, so a call that got
+    /// past its arguments fails to connect instead.
+    #[tokio::test]
+    async fn the_core_tools_refuse_undeclared_arguments_by_name() {
+        for (tool, mut args, expected) in [
+            ("phux_snapshot", json!({ "target": "@1", "bogus": 1 }), "unknown argument `bogus`"),
+            ("phux_snapshot", json!({ "format": "png" }), "`format` must be one of: html, vt"),
+            ("phux_snapshot", json!({ "scrollback": 1.5 }), "`scrollback` must be an integer at least 0"),
+            (
+                "phux_send_keys",
+                json!({ "target": "@1", "keys": ["x"], "literal": true }),
+                "unknown argument `literal`",
+            ),
+            (
+                "phux_send_keys",
+                json!({ "target": "@1", "keys": [] }),
+                "`keys` must be a list of 1 to 4096 items, each a string of at most 1048576 bytes",
+            ),
+            ("phux_wait", json!({ "target": "@1", "until_text": "x" }), "unknown argument `until_text`"),
+            ("phux_wait", json!({ "timeout_secs": 2.5 }), "`timeout_secs` must be an integer at least 0"),
+            ("phux_wait", json!({ "target": null }), "`target` must be a string of 1 to 4096 bytes"),
+            ("phux_watch", json!({ "timeout": 5 }), "unknown argument `timeout`"),
+            (
+                "phux_ask",
+                json!({ "target": "@1", "id": "q", "question": "ok?", "choices": ["yes"] }),
+                "unknown argument `choices`",
+            ),
+            (
+                "phux_ask",
+                json!({ "target": "@1", "id": "q", "question": "ok?", "suggestions": vec!["x"; 17] }),
+                "`suggestions` must be a list of at most 16 items, each a string of at most 512 bytes",
+            ),
+        ] {
+            args["socket"] = json!("/nonexistent/phux-mcp-test.sock");
+            let error = dispatch(tool, &args)
+                .await
+                .expect_err(&format!("{tool} {args} must be refused"));
+            assert_eq!(error.0, expected, "{tool} {args}");
+        }
     }
 
     /// Absent ⇒ `Current`; headless `=` ⇒ error.
     #[test]
     fn parse_target_defaults_and_accepts_grammar() {
-        assert_eq!(parse_target(&json!({})).unwrap(), Selector::Current);
-        let err = parse_target(&json!({ "target": "=" })).unwrap_err();
+        assert_eq!(parse_target(None).unwrap(), Selector::Current);
+        let err = parse_target(Some("=")).unwrap_err();
         assert!(err.0.contains("attached-TUI focus history"), "{err:?}");
     }
 

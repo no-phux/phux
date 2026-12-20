@@ -26,9 +26,9 @@ pub(crate) fn parse_selector(raw: &str) -> Result<Selector, ToolError> {
     selector::parse(raw).map_err(|err| ToolError::new(format!("invalid target '{raw}': {err}")))
 }
 
-/// The optional `target` as a [`Selector`], the focused session when absent.
-fn parse_target(args: &Value) -> Result<Selector, ToolError> {
-    str_arg(args, "target").map_or(Ok(Selector::Current), parse_selector)
+/// An optional `target` as a [`Selector`], the focused session when absent.
+fn parse_target(target: Option<&str>) -> Result<Selector, ToolError> {
+    target.map_or(Ok(Selector::Current), parse_selector)
 }
 
 /// The required `target` as a [`Selector`].
@@ -128,16 +128,6 @@ pub(crate) fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, To
     str_arg(args, key).ok_or_else(|| ToolError::new(format!("missing required string `{key}`")))
 }
 
-/// Read an optional non-negative integer; anything else is absent.
-pub(crate) fn num_arg(args: &Value, key: &str) -> Option<u64> {
-    args.get(key).and_then(Value::as_u64)
-}
-
-/// Read an optional `u32`; anything else (including overflow) is absent.
-fn u32_arg(args: &Value, key: &str) -> Option<u32> {
-    num_arg(args, key).and_then(|n| u32::try_from(n).ok())
-}
-
 /// Read an optional boolean; a non-boolean is absent.
 fn bool_arg(args: &Value, key: &str) -> Option<bool> {
     args.get(key).and_then(Value::as_bool)
@@ -151,31 +141,4 @@ pub(crate) fn strict_bool_arg(args: &Value, key: &str) -> Result<bool, ToolError
         Some(Value::Bool(value)) => Ok(*value),
         Some(_) => Err(ToolError::new(format!("`{key}` must be a boolean"))),
     }
-}
-
-/// Read a required array-of-strings argument.
-fn string_array(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
-    optional_string_array(args, key)?
-        .ok_or_else(|| ToolError::new(format!("missing required array `{key}`")))
-}
-
-/// Read an optional array-of-strings argument.
-pub(crate) fn optional_string_array(
-    args: &Value,
-    key: &str,
-) -> Result<Option<Vec<String>>, ToolError> {
-    let Some(value) = args.get(key) else {
-        return Ok(None);
-    };
-    let arr = value
-        .as_array()
-        .ok_or_else(|| ToolError::new(format!("`{key}` must be an array of strings")))?;
-    arr.iter()
-        .map(|v| {
-            v.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| ToolError::new(format!("`{key}` must contain only strings")))
-        })
-        .collect::<Result<Vec<String>, _>>()
-        .map(Some)
 }

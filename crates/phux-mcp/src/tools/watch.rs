@@ -1,17 +1,18 @@
 /// `phux_wait` — poll the pane named by the selector until a condition
 /// holds; a document target is refused for its per-kind tool.
 async fn phux_wait(args: &Value) -> Result<Value, ToolError> {
-    let socket = socket_or_default(args);
-    let selector = parse_target(args)?;
+    let request: document::WaitRequest = crate::cli_tools::typed_args(args)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let selector = parse_target(request.target.as_deref())?;
     // `until` wins; otherwise settle on idle, as `phux wait`.
-    let condition = str_arg(args, "until").map_or_else(
+    let condition = request.until.map_or_else(
         || {
-            let dwell = num_arg(args, "idle_ms").map_or(DEFAULT_IDLE_DWELL, Duration::from_millis);
+            let dwell = request.idle_ms.map_or(DEFAULT_IDLE_DWELL, Duration::from_millis);
             Condition::Idle(dwell)
         },
-        |needle| Condition::Contains(needle.to_owned()),
+        Condition::Contains,
     );
-    let timeout = num_arg(args, "timeout_secs").map(Duration::from_secs);
+    let timeout = request.timeout_secs.map(Duration::from_secs);
 
     let target = resolve_kinded(&socket, &selector, false).await?;
     target.require_terminal("phux_wait", Verb::Wait)?;
@@ -37,8 +38,9 @@ async fn phux_wait(args: &Value) -> Result<Value, ToolError> {
 /// `controller_changed` and `ports_changed` changes, in push order): stops at `max_events`, `timeout_secs`, or server
 /// close. Without `target` it follows the whole local fleet.
 async fn phux_watch(args: &Value) -> Result<Value, ToolError> {
-    let socket = socket_or_default(args);
-    let terminal = match str_arg(args, "target") {
+    let request: document::WatchRequest = crate::cli_tools::typed_args(args)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let terminal = match request.target.as_deref() {
         None => None,
         Some(raw) => {
             let selector = parse_selector(raw)?;
@@ -46,10 +48,9 @@ async fn phux_watch(args: &Value) -> Result<Value, ToolError> {
             Some(resolve_one(&socket, &selector, &view).await?)
         }
     };
-    let max_items = num_arg(args, "max_events").and_then(|n| usize::try_from(n).ok());
-    let timeout = num_arg(args, "timeout_secs").map(Duration::from_secs);
+    let timeout = request.timeout_secs.map(Duration::from_secs);
 
-    let items = collect_watch_items(&socket, terminal, max_items, timeout).await?;
+    let items = collect_watch_items(&socket, terminal, request.max_events, timeout).await?;
     let events: Vec<Value> = items.iter().map(watch_item_json).collect();
     Ok(json!(document::WatchDocument { schema_version: 3, count: events.len(), events }))
 }

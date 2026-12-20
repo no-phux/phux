@@ -24,9 +24,10 @@ async fn phux_ls(args: &Value) -> Result<Value, ToolError> {
 /// A document target is refused for its per-kind tool ([`Target`]).
 async fn phux_snapshot(args: &Value) -> Result<Value, ToolError> {
     const TOOL: &str = "phux_snapshot";
-    let socket = socket_or_default(args);
-    let selector = parse_target(args)?;
-    let read = SnapshotRead::parse(args)?;
+    let read: document::SnapshotRequest = crate::cli_tools::typed_args(args)?;
+    read.check()?;
+    let socket = socket_field(read.socket.as_deref())?;
+    let selector = parse_target(read.target.as_deref())?;
     let target = resolve_kinded(&socket, &selector, false).await?;
     target.require_terminal(TOOL, Verb::Snapshot)?;
     let read_screen = phux_client::snapshot::get_screen_scrollback_format(
@@ -43,37 +44,22 @@ async fn phux_snapshot(args: &Value) -> Result<Value, ToolError> {
     read.document(screen)
 }
 
-/// One validated `phux_snapshot` request.
-struct SnapshotRead<'a> {
-    scrollback: Option<u32>,
-    cells: bool,
-    tail: Option<u32>,
-    unwrap: bool,
-    format: Option<&'a str>,
-}
-
-impl<'a> SnapshotRead<'a> {
-    fn parse(args: &'a Value) -> Result<Self, ToolError> {
-        let read = Self {
-            scrollback: u32_arg(args, "scrollback"),
-            cells: bool_arg(args, "cells").unwrap_or(false),
-            tail: u32_arg(args, "tail"),
-            unwrap: bool_arg(args, "unwrap").unwrap_or(false),
-            format: snapshot_format_arg(args)?,
-        };
-        if read.unwrap && read.cells {
+impl document::SnapshotRequest {
+    /// Refuse the combinations the schema cannot express.
+    fn check(&self) -> Result<(), ToolError> {
+        if self.unwrap && self.cells {
             return Err(ToolError::new(
                 "`unwrap` cannot be combined with `cells`: cell coordinates are grid \
                  coordinates and do not survive the join",
             ));
         }
-        if read.format.is_some() && read.cells {
+        if self.format.is_some() && self.cells {
             return Err(ToolError::new(
                 "`format` cannot be combined with `cells`: a rendered capture carries \
                  no per-cell projection",
             ));
         }
-        Ok(read)
+        Ok(())
     }
 
     /// The history window to request: `tail` asks for history too.
@@ -89,8 +75,13 @@ impl<'a> SnapshotRead<'a> {
         } else {
             0
         };
-        self.format
-            .map_or(0, |format| format_wire_byte(format) | unwrap)
+        self.format.map_or(0, |format| {
+            unwrap
+                | match format {
+                    document::SnapshotFormat::Html => phux_client::snapshot::SCREEN_FORMAT_HTML,
+                    document::SnapshotFormat::Vt => phux_client::snapshot::SCREEN_FORMAT_VT,
+                }
+        })
     }
 
     /// The document, projected by the modifiers and bounded when one ran.
@@ -102,26 +93,5 @@ impl<'a> SnapshotRead<'a> {
         }
         phux_client::snapshot::bounded_document(&screen, PROJECTED_DOCUMENT_MAX_BYTES)
             .map_err(|err| ToolError::new(err.to_string()))
-    }
-}
-
-/// The optional `format` argument: `"html"` or `"vt"`.
-fn snapshot_format_arg(args: &Value) -> Result<Option<&str>, ToolError> {
-    match str_arg(args, "format") {
-        None => Ok(None),
-        Some(value @ ("html" | "vt")) => Ok(Some(value)),
-        Some(other) => Err(ToolError::new(format!(
-            "unknown `format`: {} (expected 'html' or 'vt')",
-            phux_protocol::text::quoted(other)
-        ))),
-    }
-}
-
-/// `GET_SCREEN`'s wire byte for a validated `format` string.
-fn format_wire_byte(format: &str) -> u8 {
-    if format == "html" {
-        phux_client::snapshot::SCREEN_FORMAT_HTML
-    } else {
-        phux_client::snapshot::SCREEN_FORMAT_VT
     }
 }

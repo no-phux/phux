@@ -1,13 +1,9 @@
 /// `phux_send_keys` — send input to the pane named by the selector.
 async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
-    let socket = socket_or_default(args);
-    let selector = required_target(args)?;
-    let keys = string_array(args, "keys")?;
-    if keys.is_empty() {
-        return Err(ToolError::new(
-            "`keys` must be a non-empty array of strings",
-        ));
-    }
+    let request: document::SendKeysRequest = crate::cli_tools::typed_args(args)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let selector = parse_selector(&request.target)?;
+    let keys = request.keys;
     if let Err(err) = phux_client::send_keys::check_keys(&keys) {
         return Err(ToolError::new(format!(
             "key {} ('{}') is not a key: {}; nothing was sent",
@@ -16,7 +12,7 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
             err.reason
         )));
     }
-    let quiet = quiet_args(args)?;
+    let quiet = quiet_window(request.when_quiet, request.timeout)?;
     let target = resolve_kinded(&socket, &selector, true).await?;
     target.require_terminal("phux_send_keys", Verb::SendKeys)?;
     let sent = match quiet {
@@ -77,23 +73,29 @@ async fn phux_paste(args: &Value) -> Result<Value, ToolError> {
 fn quiet_args(args: &Value) -> Result<Option<(Duration, Duration)>, ToolError> {
     let secs = |key: &str| {
         args.get(key)
-            .map(|value| {
-                value
-                    .as_f64()
-                    .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
-                    .filter(|secs| {
-                        !secs.is_zero() && *secs <= Duration::from_secs(crate::tools::MAX_TIMEOUT_SECS)
-                    })
-                    .ok_or_else(|| {
-                        ToolError::new(format!(
-                            "`{key}` must be a number of seconds above 0, at most {}",
-                            crate::tools::MAX_TIMEOUT_SECS
-                        ))
-                    })
-            })
+            .map(|value| value.as_f64().ok_or_else(|| quiet_range_error(key)))
             .transpose()
     };
-    match (secs("when_quiet")?, secs("timeout")?) {
+    quiet_window(secs("when_quiet")?, secs("timeout")?)
+}
+
+/// [`quiet_args`] once its values are numbers.
+fn quiet_window(
+    when_quiet: Option<f64>,
+    timeout: Option<f64>,
+) -> Result<Option<(Duration, Duration)>, ToolError> {
+    let secs = |key: &str, secs: Option<f64>| {
+        secs.map(|secs| {
+            Duration::try_from_secs_f64(secs)
+                .ok()
+                .filter(|secs| {
+                    !secs.is_zero() && *secs <= Duration::from_secs(crate::tools::MAX_TIMEOUT_SECS)
+                })
+                .ok_or_else(|| quiet_range_error(key))
+        })
+        .transpose()
+    };
+    match (secs("when_quiet", when_quiet)?, secs("timeout", timeout)?) {
         (Some(quiet), timeout) => Ok(Some((
             quiet,
             timeout.unwrap_or(phux_client::send_keys::DEFAULT_QUIET_TIMEOUT),
@@ -101,6 +103,13 @@ fn quiet_args(args: &Value) -> Result<Option<(Duration, Duration)>, ToolError> {
         (None, Some(_)) => Err(ToolError::new("`timeout` needs `when_quiet`")),
         (None, None) => Ok(None),
     }
+}
+
+fn quiet_range_error(key: &str) -> ToolError {
+    ToolError::new(format!(
+        "`{key}` must be a number of seconds above 0, at most {}",
+        crate::tools::MAX_TIMEOUT_SECS
+    ))
 }
 
 /// A send's outcome as a tool reports it: written, a transport or pane
