@@ -70,6 +70,7 @@ test.each<[string[], Surface[]]>([
   [["crates/phux-config/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-plugin/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-tui/src/lib.rs"], ["phux", "web"]],
+  [["crates/phux-mcp/tests/golden/catalog.json"], ["phux", "integrations"]],
   [["crates/phux-client/src/lib.rs"], ["phux", "web"]],
   [["crates/phux-protocol/Cargo.toml"], ["phux", "web", "native", "rune"]],
   [["crates/phux-protocol/src/lib.rs"], ["phux", "web", "rune"]],
