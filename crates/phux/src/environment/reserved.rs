@@ -214,6 +214,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_DECODE_FUZZ_SEED",
             "PHUX_DEMO_REPO",
             "PHUX_DESKTOP_DEV_SOCKET",
+            "PHUX_DEV_CODESIGN_IDENTITY",
             "PHUX_E2E",
             "PHUX_ENV",
             "PHUX_FFI_IOS_DEPLOYMENT_TARGET",
