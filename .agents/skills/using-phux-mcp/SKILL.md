@@ -15,10 +15,10 @@ compatibility copy. Do not copy argument schemas or
 infer fields from examples. `phux mcp` is the installed stdio entry point;
 registration does not start a phux server.
 
-Native OMP, OpenCode, and Pi integrations also register `phux_*` tools, but
-their names and argument fields are not the MCP contract. Use
-`using-phux-tools` for those integrations; do not mix `phux_list` with
-MCP's `phux_ls`, or native `retain_seconds` with MCP's `retain_secs`.
+Native OMP, OpenCode, and Pi integrations also register `phux_*` tools, a
+narrower set that is not the MCP contract. Use `using-phux-tools` for those
+integrations. OMP and OpenCode use MCP's names; Pi's `phux_list` and
+`retain_seconds` are MCP's `phux_ls` and `retain_secs`.
 
 ## Workflow
 

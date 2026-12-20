@@ -4,6 +4,11 @@
 
 ### Features
 
+* Use the phux MCP server's tool and argument names: `phux_ls`, `phux_agent_list`,
+  `phux_new`, `timeout_secs` and `retain_secs`. The old names `phux_list`,
+  `phux_panes`, `phux_create`, `timeout_seconds` and `retain_seconds` still work,
+  marked deprecated, until 0.10.0 removes them.
+
 * Stream bounded native conversations from terminal-started OMP, including replies,
   visible thinking and tool progress, through the existing AgentSession transport.
 * Replay the selected branch on startup and replace the stream on idle tree

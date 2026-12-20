@@ -16,7 +16,7 @@ export interface PhuxOpenCodeV2Options {
   readonly executable?: string;
   readonly socket?: string;
   readonly lifecycleTimeoutMs?: number;
-  /** Keep a fleet inventory in each session's context. Off by default: phux_panes answers on demand. */
+  /** Keep a fleet inventory in each session's context. Off by default: phux_agent_list answers on demand. */
   readonly contextAwareness?: boolean;
   readonly contextTimeoutMs?: number;
   /** Live terminals one OpenCode session may own through phux_spawn. */
@@ -190,10 +190,12 @@ export default { ...plugin, server };
 
 /**
  * The shared catalog minus what OpenCode already does better or what invites
- * misuse: phux_create made a named session per task, and phux_list and
- * phux_runtime_info duplicate phux_panes, phux_documents and phux_status.
+ * misuse: phux_new made a named session per task, and phux_ls and
+ * phux_runtime_info duplicate phux_agent_list, phux_documents and phux_status.
  */
 const SHARED_TOOLS = [
+  "phux_agent_list",
+  // Deprecated name of phux_agent_list (runtime DEPRECATED_TOOLS), removed in 0.17.0.
   "phux_panes",
   "phux_run",
   "phux_send_keys",
@@ -238,7 +240,7 @@ function ownedSpawn(
       "Open a terminal pane for an interactive program (REPL, TUI, debugger) or a long-running process the user should watch. " +
       "Not for ordinary commands: use the shell tool. command is argv, not shell text. " +
       "The pane becomes this session's default phux target, counts against a per-session cap, and is closed by phux_kill or when the session is deleted. " +
-      "Set retain_seconds to keep output and exit status for phux_resource_wait after exit; target places it beside an exact pane.",
+      "Set retain_secs to keep output and exit status for phux_resource_wait after exit; target places it beside an exact pane.",
     async execute(input, context: ToolContext) {
       await terminals.admit(context.sessionID, context.signal);
       const result = await spawn.execute(input, context);

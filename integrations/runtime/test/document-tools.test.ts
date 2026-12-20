@@ -48,10 +48,10 @@ test("document tools register with strict schemas that require an exact document
   assert.deepEqual((tools.phux_tree_wait!.input as { required: string[] }).required, ["target", "until"]);
 });
 
-test("phux_list and phux_documents read every kind from one ls call", async () => {
+test("phux_ls and phux_documents read every kind from one ls call", async () => {
   const fixture = JSON.parse(readFileSync(new URL("../../test/fixtures/session-list-v4.json", import.meta.url), "utf8"));
   const { requests, tools } = harness(() => completed(fixture));
-  const listed = await tools.phux_list!.execute({}, CONTEXT);
+  const listed = await tools.phux_ls!.execute({}, CONTEXT);
   const result = listed.metadata.result as { terminals: string[]; resources: { kind: string }[] };
   assert.deepEqual(result.terminals, ["@1"]);
   assert.deepEqual(result.resources.map((row) => row.kind), ["terminal", "accessibility_tree", "pixel_surface", "document"]);
@@ -61,7 +61,7 @@ test("phux_list and phux_documents read every kind from one ls call", async () =
   assert.deepEqual(requests.map((request) => request.args), [["ls", "--json", "--socket", "/tmp/private.sock"], ["ls", "--json", "--socket", "/tmp/private.sock"]]);
 });
 
-test("phux_list keeps the header, sessions and first resources of a large inventory", async () => {
+test("phux_ls keeps the header, sessions and first resources of a large inventory", async () => {
   const resource = (index: number) => ({
     id: `@${index}`, kind: index % 3 === 0 ? "accessibility_tree" : "terminal", name: `pane ${index} ${"x".repeat(40)}`,
     parent: index % 3 === 0 ? `@${index - 1}` : null, lifecycle: "running", exit: null, key: "0123456789abcdefghijklmnop",
@@ -74,7 +74,7 @@ test("phux_list keeps the header, sessions and first resources of a large invent
     resources: Array.from({ length: resources }, (_, index) => resource(index + 1)),
   });
   const real = harness(() => completed(inventory(32)));
-  const listed = await real.tools.phux_list!.execute({}, CONTEXT);
+  const listed = await real.tools.phux_ls!.execute({}, CONTEXT);
   const lines = listed.content.split("\n");
   assert.equal(lines[0], "list schema_version=4 sessions=15 terminals=32 resources=32");
   assert.equal(lines[1], '{"session":"session-0","windows":2,"attached":true}');
@@ -85,7 +85,7 @@ test("phux_list keeps the header, sessions and first resources of a large invent
   assert.equal((listed.metadata.result as { resources: unknown[] }).resources.length, 32);
 
   const huge = harness(() => completed(inventory(400)));
-  const cut = await huge.tools.phux_list!.execute({}, CONTEXT);
+  const cut = await huge.tools.phux_ls!.execute({}, CONTEXT);
   assert.ok(Buffer.byteLength(cut.content, "utf8") <= MAX_MODEL_BYTES);
   assert.ok(cut.content.startsWith("list schema_version=4 sessions=15 terminals=400 resources=400\n{\"session\":\"session-0\""));
   assert.match(cut.content, /\{"id":"@1","kind":"terminal"/);
@@ -131,12 +131,12 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
     workload("the tree ended (Disconnected) before a document matched"),
   ];
   const { requests, tools } = harness(() => responses.shift()!);
-  const matched = await tools.phux_tree_wait!.execute({ target: "@2", until: "-hello", timeout_seconds: 5 }, CONTEXT);
+  const matched = await tools.phux_tree_wait!.execute({ target: "@2", until: "-hello", timeout_secs: 5 }, CONTEXT);
   assert.deepEqual(requests[0]?.args, ["agent", "tree", "follow", "--json", "--until=-hello", "--timeout", "5", "--socket", "/tmp/private.sock", "--", "@2"]);
   assert.equal(requests[0]?.timeoutMs, 10_000);
   assert.equal(matched.metadata.outcome, "matched");
   assert.match(matched.content, /outcome=matched\n.*"hello"/);
-  const timedOut = await tools.phux_tree_wait!.execute({ target: "@2", until: "x", timeout_seconds: 5 }, CONTEXT);
+  const timedOut = await tools.phux_tree_wait!.execute({ target: "@2", until: "x", timeout_secs: 5 }, CONTEXT);
   assert.deepEqual(timedOut.metadata.result, { schema_version: 1, outcome: "timed_out" });
   assert.match(timedOut.content, /^tree_wait target=@2 outcome=timed_out\n/);
   const closed = await tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT);
@@ -148,7 +148,7 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
   assert.equal(legacyClosed.metadata.outcome, "closed", "older CLI replies remain supported");
   await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT), /disconnected/);
   await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT), /Disconnected/);
-  await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x", timeout_seconds: 3601 }, CONTEXT), /3600/);
+  await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x", timeout_secs: 3601 }, CONTEXT), /3600/);
   assert.equal(requests.length, 6);
 });
 

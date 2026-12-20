@@ -74,7 +74,7 @@ test("phux_wait refuses each non-Terminal kind, including a document wait the CL
     ["agent session", { until: "x" }, failed("wrong_resource_kind", "`wait` does not apply to @2, an agent session", 2), "agent_session", /`phux agent log`/],
   ];
   for (const [name, input, result, kind, message] of cases) {
-    const error = await refusal("phux_wait", { target: "@2", timeout_seconds: 1, ...input }, result);
+    const error = await refusal("phux_wait", { target: "@2", timeout_secs: 1, ...input }, result);
     assert.match(error.message, /^phux_wait waits on a terminal's screen, and /, name);
     assert.match(error.message, message, name);
     assert.equal(error.resourceKind, kind, name);
@@ -101,7 +101,7 @@ test("Terminal reads, waits and keys are unchanged", async () => {
     return request.args[0] === "send-keys" ? ok(undefined) : ok(SCREEN);
   });
   assert.match((await tools.phux_snapshot!.execute({ target: "@1" }, CONTEXT)).content, /^snapshot target=@1 80x1\nready$/);
-  const waited = await tools.phux_wait!.execute({ target: "@1", until: "never", timeout_seconds: 1 }, CONTEXT);
+  const waited = await tools.phux_wait!.execute({ target: "@1", until: "never", timeout_secs: 1 }, CONTEXT);
   assert.equal(waited.metadata.outcome, "timed_out");
   await tools.phux_send_keys!.execute({ target: "@1", keys: ["Enter"] }, CONTEXT);
   assert.deepEqual(requests.map((request) => request.args[0]), ["snapshot", "wait", "send-keys"]);

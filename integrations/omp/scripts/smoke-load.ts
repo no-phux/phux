@@ -83,10 +83,12 @@ if (process.argv[2] !== "--isolated") {
   assert.equal(loaded.extensions.length, 1);
   const extension = loaded.extensions[0]!;
   const names = [
-    "phux_list", "phux_create", "phux_snapshot", "phux_send_keys", "phux_run", "phux_wait",
-    "phux_panes", "phux_paste", "phux_spawn", "phux_agent_prompt", "phux_agent_wait",
+    "phux_ls", "phux_new", "phux_snapshot", "phux_send_keys", "phux_run", "phux_wait",
+    "phux_agent_list", "phux_paste", "phux_spawn", "phux_agent_prompt", "phux_agent_wait",
     "phux_resource_wait", "phux_status", "phux_runtime_info",
     "phux_documents", "phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot",
+    // Deprecated names, removed in 0.10.0.
+    "phux_list", "phux_panes", "phux_create",
   ];
   assert.deepEqual([...extension.tools.keys()].sort(), names.sort());
   assert.deepEqual([...extension.commands.keys()].sort(), ["phux-attach", "phux-status"]);
@@ -94,8 +96,10 @@ if (process.argv[2] !== "--isolated") {
   const args = { target: "@17", command: "echo unsafe" };
   assert.deepEqual(validateToolArguments(run, { type: "toolCall", id: "valid", name: run.name, arguments: args }), args);
   assert.throws(() => validateToolArguments(run, {
-    type: "toolCall", id: "invalid", name: run.name, arguments: { command: "true", timeout_seconds: 0 },
+    type: "toolCall", id: "invalid", name: run.name, arguments: { command: "true", timeout_secs: 0 },
   }), "native host must validate JSON Schema, not merely register it");
+  const deprecated = { command: "true", timeout_seconds: 5 };
+  assert.deepEqual(validateToolArguments(run, { type: "toolCall", id: "deprecated", name: run.name, arguments: deprecated }), deprecated);
 
   let branch: Array<{ type: "custom"; customType: string; data: unknown }> = [];
   const session = "smoke-session";
@@ -135,7 +139,7 @@ if (process.argv[2] !== "--isolated") {
   assert.notEqual(surface.isError, true, JSON.stringify(surface));
   assert.deepEqual(surface.content[1], { type: "image", data: SMOKE_PNG, mimeType: "image/png" }, "a surface frame must reach OMP as image content");
 
-  const create = extension.tools.get("phux_create")!.definition;
+  const create = extension.tools.get("phux_new")!.definition;
   const created = await create.execute("create", { name: "smoke" }, undefined, undefined, ctx);
   assert.notEqual(created.isError, true);
   const selection = branch.at(-1)!.data;
@@ -162,5 +166,5 @@ if (process.argv[2] !== "--isolated") {
   for (const type of ["session_start", "agent_start", "agent_end", "session_shutdown"] as const) {
     for (const handler of extension.handlers.get(type) ?? []) await handler({ type, messages: [] } as never, ctx);
   }
-  console.log("Native OMP load smoke passed: isolated bundled package, 18 tools, JSON Schema validation, self-pane guard, cancellation, surface image content, branch selection and navigation race.");
+  console.log("Native OMP load smoke passed: isolated bundled package, 21 tools, JSON Schema validation, self-pane guard, cancellation, surface image content, branch selection and navigation race.");
 }

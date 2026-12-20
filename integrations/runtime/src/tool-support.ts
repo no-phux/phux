@@ -1,4 +1,5 @@
 import type { AgentPromptOptions, ExecutionOptions, PhuxCli, RunOptions, SnapshotOptions, WaitOptions } from "./adapter.js";
+import { MCP_INPUTS } from "./mcp-inputs.generated.js";
 
 /** The host-independent tool contract and the helpers every tool module shares. */
 export type JsonSchema = Readonly<Record<string, unknown>>;
@@ -43,15 +44,58 @@ export interface PhuxToolRuntime {
 export const MAX_MODEL_BYTES = 12 * 1024;
 export const MAX_MODEL_LINES = 200;
 export const DEFAULT_SHORT_TIMEOUT_MS = 10_000;
-export const TARGET = { type: "string", minLength: 2, maxLength: 512, pattern: "^(?:[^/\\s]+/)?@[0-9]+$", description: "Exact @N or host/@N from phux_panes; otherwise the session-selected target. Never human focus." };
+export const TARGET = { type: "string", minLength: 2, maxLength: 512, pattern: "^(?:[^/\\s]+/)?@[0-9]+$", description: "Exact @N or host/@N from phux_agent_list; otherwise the session-selected target. Never human focus." };
 export const STRING = { type: "string", minLength: 1, maxLength: 65_536 };
+/** TS-only: MCP has no local subprocess deadline. */
 export const LOCAL_TIMEOUT = { type: "integer", minimum: 1, maximum: 86_405_000, description: "Local deadline in milliseconds. Cancellation stops observation, not the terminal process or already-sent input." };
 export const TIMEOUT = { type: "integer", minimum: 1, maximum: 86_400, description: "Finite observation deadline in seconds; default 30. Timeout is not completion." };
 
 export interface Input {
   readonly target?: string;
   readonly local_timeout_ms?: number;
+  readonly timeout_secs?: number;
+  /** @deprecated Use timeout_secs; see DEPRECATED_ARGUMENTS. */
   readonly timeout_seconds?: number;
+}
+
+/**
+ * Argument names from before the tools took MCP's, by their MCP name. Still
+ * advertised (marked deprecated) and accepted; removed in the release after
+ * the one that renamed them (omp 0.10.0, opencode 0.17.0). Pi's phux_tree_wait
+ * still passes timeout_seconds: move Pi to MCP's names before removing them.
+ */
+export const DEPRECATED_ARGUMENTS: Readonly<Record<string, string>> = { timeout_secs: "timeout_seconds", retain_secs: "retain_seconds" };
+
+/** An argument under its MCP name or its deprecated one, refusing both at once. */
+export function argument<T>(input: object, name: string): T | undefined {
+  const values = input as Record<string, T | undefined>;
+  const old = DEPRECATED_ARGUMENTS[name];
+  if (old === undefined || values[old] === undefined) return values[name];
+  if (values[name] !== undefined) throw new Error(`Pass ${name} only; ${old} is its deprecated name`);
+  return values[old];
+}
+
+type McpTool = keyof typeof MCP_INPUTS;
+
+/**
+ * The input schema of the MCP tool this one mirrors, narrowed to the arguments
+ * it exposes. `pick` names MCP arguments: `true` keeps the catalog's schema, an
+ * object narrows it for this surface. `extra` holds TS-only arguments.
+ */
+export function mcpSchema<T extends McpTool>(
+  tool: T,
+  pick: { readonly [name in keyof (typeof MCP_INPUTS)[T]]?: true | JsonSchema },
+  required: string[] = [],
+  extra: Record<string, JsonSchema> = { local_timeout_ms: LOCAL_TIMEOUT },
+): JsonSchema {
+  const catalog: Readonly<Record<string, JsonSchema>> = MCP_INPUTS[tool];
+  const properties: Record<string, JsonSchema> = {};
+  for (const [name, narrow] of Object.entries(pick) as [string, true | JsonSchema][]) {
+    properties[name] = narrow === true ? catalog[name]! : { ...catalog[name], ...narrow };
+    const old = DEPRECATED_ARGUMENTS[name];
+    if (old !== undefined) properties[old] = { ...properties[name], description: `Deprecated name of ${name}; removed in the next release.` };
+  }
+  return schema({ ...properties, ...extra }, required);
 }
 
 export type ScreenInput = Pick<SnapshotOptions, "tail" | "unwrap" | "cells"> & { readonly scrollback?: number };
@@ -97,12 +141,12 @@ export function agentPromptOptions({ wait, until, expect_agent, expect_kind }: A
 
 export function resolveTarget(explicit: string | undefined, runtime: Pick<PhuxToolRuntime, "getSelectedTarget" | "environmentTarget">, context?: ToolContext): string {
   const target = explicit ?? runtime.getSelectedTarget(context) ?? runtime.environmentTarget;
-  if (target === undefined) throw new Error("No phux target. Use phux_panes and pass an exact target, or spawn a terminal when a pane is needed.");
+  if (target === undefined) throw new Error("No phux target. Use phux_agent_list and pass an exact target, or spawn a terminal when a pane is needed.");
   return exactTarget(target);
 }
 
 export function exactTarget(target: string): string {
-  if (!/^(?:[^/\s]+\/)?@\d+$/.test(target)) throw new Error("Use an exact @N or host/@N from phux_panes; session, tag and focus selectors are not safe control targets.");
+  if (!/^(?:[^/\s]+\/)?@\d+$/.test(target)) throw new Error("Use an exact @N or host/@N id; session, tag and focus selectors are not safe control targets.");
   return target;
 }
 
@@ -138,9 +182,9 @@ export function timedExecution(
   input: Input,
   signal: AbortSignal | undefined,
   prepare = shortExecution,
-  errorMessage = "timeout_seconds must be between 1 and 86400",
+  errorMessage = "timeout_secs must be between 1 and 86400",
 ): RunOptions {
-  const seconds = input.timeout_seconds ?? 30;
+  const seconds = argument<number>(input, "timeout_secs") ?? 30;
   if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86_400) throw new RangeError(errorMessage);
   return { ...prepare(input, signal, seconds * 1000 + 5000), phuxTimeoutSeconds: seconds };
 }
