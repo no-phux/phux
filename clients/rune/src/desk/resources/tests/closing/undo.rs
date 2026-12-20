@@ -279,3 +279,69 @@ fn a_phone_shows_no_held_pane_once_the_last_tab_closes() -> Result<(), String> {
     reopen_toast(&rt).ok_or("no Undo")?;
     Ok(())
 }
+
+/// The rendered Close Session confirmation agrees with `Desk::hold_session`
+/// on both desktop and phone: it mentions Undo when the session will be held,
+/// respects the configured time limit, and warns that everything ends when
+/// Undo is turned off (phux-h92ch).
+#[test]
+fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
+    let texts = |rt: &Runtime<Desk>| -> Vec<String> {
+        rt.elements()
+            .iter()
+            .filter_map(|e| e.text.clone())
+            .collect()
+    };
+    for phone in [false, true] {
+        let (client, mut rt) = two_tabs_held_on(phone);
+        rt.update(|d, _| d.close_session());
+        step(&mut rt);
+        let default_texts = texts(&rt);
+        let minute = "Its programs keep running for a minute, so you can undo this.";
+        if !default_texts.iter().any(|t| t == minute) {
+            return Err(format!(
+                "phone {phone}: missing undo copy: {default_texts:?}"
+            ));
+        }
+
+        rt.update(|d, _| d.set_undo_close_secs(0));
+        step(&mut rt);
+        let off_texts = texts(&rt);
+        if !off_texts
+            .iter()
+            .any(|t| t == "Everything running in it ends.")
+        {
+            return Err(format!(
+                "phone {phone}: expected ends copy when Undo is off: {off_texts:?}"
+            ));
+        }
+
+        rt.update(|d, _| d.set_undo_close_secs(120));
+        step(&mut rt);
+        let two_min = "Its programs keep running for 2 minutes, so you can undo this.";
+        if !texts(&rt).iter().any(|t| t == two_min) {
+            return Err(format!("phone {phone}: expected 2-minute undo copy"));
+        }
+
+        outbound(&client);
+        rt.update(|d, _| d.confirm_pending());
+        step(&mut rt);
+        let held = sent_commands(&client).iter().any(|c| {
+            matches!(
+                c,
+                Command::HoldClose {
+                    grace_ms: 120_000,
+                    end_session: true,
+                    ..
+                }
+            )
+        });
+        if !held {
+            return Err(format!(
+                "phone {phone}: confirming did not hold the session"
+            ));
+        }
+        reopen_toast(&rt).ok_or_else(|| format!("phone {phone}: missing Undo toast"))?;
+    }
+    Ok(())
+}
