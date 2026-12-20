@@ -361,22 +361,6 @@ pub(crate) fn enum_string(
     Ok(value.to_owned())
 }
 
-pub(crate) fn ratio(args: &Value) -> Result<Option<f64>, ToolError> {
-    let Some(value) = args.get("ratio") else {
-        return Ok(None);
-    };
-    let ratio = value
-        .as_f64()
-        .ok_or_else(|| ToolError::new("`ratio` must be a number"))?;
-    if ratio.is_finite() && ratio > 0.0 && ratio < 1.0 {
-        Ok(Some(ratio))
-    } else {
-        Err(ToolError::new(
-            "`ratio` must be finite and strictly between 0 and 1",
-        ))
-    }
-}
-
 /// Test-only record of every CLI spawn this thread attempted. Thread-local:
 /// a `#[tokio::test]` runs on its own thread, so parallel tests stay apart.
 #[cfg(test)]
@@ -545,6 +529,5 @@ mod tests {
         assert!(strict_object(&json!({ "extra": 1 }), &[], &[]).is_err());
         assert!(bounded_string(&json!({}), "x", true).is_err());
         assert!(bounded_strings(&json!({ "x": [1] }), "x", true).is_err());
-        assert!(ratio(&json!({ "ratio": 0.0 })).is_err());
     }
 }

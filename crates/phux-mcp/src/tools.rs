@@ -39,8 +39,6 @@ include!("tools/watch.rs");
 include!("tools/lifecycle.rs");
 include!("tools/parsing.rs");
 include!("tools/kinds.rs");
-#[path = "tools/signals.rs"]
-pub(crate) mod signals;
 include!("tools/tests.rs");
 include!("tools/error_tests.rs");
 include!("tools/upload_tests.rs");

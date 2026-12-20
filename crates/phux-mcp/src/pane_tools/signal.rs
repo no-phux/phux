@@ -1,36 +1,30 @@
 //! `phux_signal`: one `SIGNAL_TERMINAL` through the path `phux signal` takes.
 
-use phux_client::signal::LeaseOutcome;
+use phux_client::pane_requests::SignalRequest;
+use phux_client::signal::{LeaseOutcome, signal_named};
 use serde_json::{Value, json};
 
 use super::idempotency_key;
-use crate::cli_adapter::{bounded_string, enum_string};
-use crate::cli_tools::optional_bool;
-use crate::tools::signals::{signal_named, signal_names};
-use crate::tools::{ToolError, incomplete_view_miss, parse_selector, socket_arg, strict_object};
+use crate::cli_tools::typed_args;
+use crate::tools::{ToolError, incomplete_view_miss, parse_selector, socket_arg};
 
 /// `phux_signal` — one `SIGNAL_TERMINAL` to the resolved pane's process
 /// group (ADR-0033), through [`phux_client::signal::deliver`].
 pub(crate) async fn signal(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "signal", "confirm", "idempotency_key", "socket"],
-        &["target", "signal"],
-    )?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let signal = enum_string(args, "signal", &signal_names(), None)?;
+    // `confirm` was checked by the shared table (ADR-0128) before dispatch.
+    let SignalRequest {
+        target,
+        signal,
+        idempotency_key: key,
+        ..
+    } = typed_args(args)?;
     let Some(wire) = signal_named(&signal) else {
         return Err(ToolError::new(format!(
             "unknown signal {}",
             phux_protocol::text::quoted(&signal)
         )));
     };
-    // `confirm` was checked by the shared table (ADR-0128) before dispatch.
-    let _ = optional_bool(args, "confirm")?;
-    let key = bounded_string(args, "idempotency_key", false)?
-        .as_deref()
-        .map(idempotency_key)
-        .transpose()?;
+    let key = key.as_deref().map(idempotency_key).transpose()?;
     let socket = socket_arg(args)?;
     let selector = parse_selector(&target)?;
     let mut notices = Vec::new();

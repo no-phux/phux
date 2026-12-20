@@ -209,7 +209,7 @@ fn words(value: &Value) -> Vec<String> {
 
 /// The bounds `bounded_string` and `bounded_strings` enforce, on a free
 /// string or a list.
-fn bound(property: &mut Value) {
+pub(crate) fn bound(property: &mut Value) {
     match property["type"].as_str() {
         Some("string") if property.get("enum").is_none() => {
             if property.get("maxLength").is_none() {

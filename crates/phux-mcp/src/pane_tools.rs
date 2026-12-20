@@ -13,10 +13,15 @@ use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResource, SpawnResult};
 use serde_json::{Value, json};
 
-use crate::cli_adapter::{bounded_string, bounded_strings, enum_string, ratio};
+use phux_client::pane_requests::{
+    InsertPaneRequest, MovePaneRequest, RenameRequest, SpawnRequest, SwapPaneRequest, TagAction,
+    TagRequest,
+};
+
+use crate::cli_tools::typed_args;
 use crate::tools::{
     ToolError, contract_error, incomplete_view_miss, parse_selector, refusal_error, socket_arg,
-    strict_object, transport_error, warn_partial_view,
+    transport_error, warn_partial_view,
 };
 
 mod signal;
@@ -27,8 +32,8 @@ const DEFAULT_RATIO: f32 = 0.5;
 
 /// `ratio` as the CLI parsed it: the argument's decimal text read as `f32`,
 /// so an in-process call carries the exact value `--ratio N` used to.
-fn cli_ratio(args: &Value) -> Result<f32, ToolError> {
-    ratio(args)?.map_or(Ok(DEFAULT_RATIO), |value| {
+fn cli_ratio(ratio: Option<f64>) -> Result<f32, ToolError> {
+    ratio.map_or(Ok(DEFAULT_RATIO), |value| {
         value
             .to_string()
             .parse::<f32>()
@@ -41,7 +46,7 @@ fn cli_ratio(args: &Value) -> Result<f32, ToolError> {
 // -----------------------------------------------------------------------------
 
 /// One validated `phux_spawn` request.
-struct SpawnRequest {
+struct Spawn {
     target: Option<String>,
     satellite: Option<String>,
     split: SplitDir,
@@ -52,37 +57,29 @@ struct SpawnRequest {
     idempotency_key: Option<IdempotencyKey>,
 }
 
-impl SpawnRequest {
+impl Spawn {
     fn parse(args: &Value) -> Result<Self, ToolError> {
-        let target = bounded_string(args, "target", false)?;
-        let satellite = bounded_string(args, "satellite", false)?;
-        let retain_secs = retain_secs(args)?;
-        let idempotency_key = bounded_string(args, "idempotency_key", false)?
+        let request: SpawnRequest = typed_args(args)?;
+        let idempotency_key = request
+            .idempotency_key
             .as_deref()
             .map(idempotency_key)
             .transpose()?;
-        if target.is_some() && satellite.is_some() {
+        if request.target.is_some() && request.satellite.is_some() {
             return Err(ToolError::new("`target` conflicts with `satellite`"));
         }
-        let split = enum_string(
-            args,
-            "split",
-            &["horizontal", "vertical"],
-            Some("horizontal"),
-        )?;
-        let ratio = cli_ratio(args)?;
-        let placed = args.get("split").is_some() || args.get("ratio").is_some();
-        if target.is_none() && placed {
+        let placed = request.split.is_some() || request.ratio.is_some();
+        if request.target.is_none() && placed {
             return Err(ToolError::new("`split` and `ratio` require `target`"));
         }
         Ok(Self {
-            target,
-            satellite,
-            split: split_dir(&split),
-            ratio,
-            cwd: bounded_string(args, "cwd", false)?,
-            command: bounded_strings(args, "command", false)?,
-            retain_secs,
+            target: request.target,
+            satellite: request.satellite,
+            split: request.split.unwrap_or(Direction::Horizontal).wire(),
+            ratio: cli_ratio(request.ratio)?,
+            cwd: request.cwd,
+            command: request.command,
+            retain_secs: request.retain_secs,
             idempotency_key,
         })
     }
@@ -115,27 +112,6 @@ impl SpawnRequest {
     }
 }
 
-/// `--split` names the divider, the same word `phux spawn` uses.
-fn split_dir(split: &str) -> SplitDir {
-    match split {
-        "vertical" => Direction::Vertical,
-        _ => Direction::Horizontal,
-    }
-    .wire()
-}
-
-/// The optional `retain_secs` argument, bounded to `0..=86400`.
-fn retain_secs(args: &Value) -> Result<Option<u32>, ToolError> {
-    args.get("retain_secs").map_or(Ok(None), |value| {
-        value
-            .as_u64()
-            .filter(|secs| *secs <= 86_400)
-            .and_then(|secs| u32::try_from(secs).ok())
-            .map(Some)
-            .ok_or_else(|| ToolError::new("`retain_secs` must be an integer in 0..=86400"))
-    })
-}
-
 /// Parse an `idempotency_key` argument (spawn, signal, kill).
 pub(crate) fn idempotency_key(raw: &str) -> Result<IdempotencyKey, ToolError> {
     phux_client::spawn::parse_idempotency_key(raw).map_err(|err| {
@@ -151,22 +127,7 @@ pub(crate) fn idempotency_key(raw: &str) -> Result<IdempotencyKey, ToolError> {
 
 /// `phux_spawn` — unplaced spawn or atomic organization create beside a target.
 pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &[
-            "target",
-            "satellite",
-            "split",
-            "ratio",
-            "cwd",
-            "command",
-            "retain_secs",
-            "idempotency_key",
-            "socket",
-        ],
-        &[],
-    )?;
-    let request = SpawnRequest::parse(args)?;
+    let request = Spawn::parse(args)?;
     let socket = socket_arg(args)?;
     // A satellite's panes are not this server's, and a pane id from another
     // server's PHUX_SOCKET is meaningless here.
@@ -204,7 +165,7 @@ async fn spawn_placed(
     socket: &Path,
     frame: FrameKind,
     target: &str,
-    request: &SpawnRequest,
+    request: &Spawn,
 ) -> Result<SpawnResult, ToolError> {
     let report = |err: PlacedSpawnError| {
         if let PlacedSpawnError::Attach(err) = &err {
@@ -251,26 +212,24 @@ fn spawn_document(result: SpawnResult) -> Result<Value, ToolError> {
 /// `phux_tag` — read or edit Terminal tags through [`phux_client::tags::apply`],
 /// the home `phux tag` calls. Edits are read back from the server, never echoed.
 pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["action", "target", "tags", "socket"],
-        &["action", "target"],
-    )?;
-    let action = enum_string(args, "action", &["ls", "add", "rm"], None)?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let tags = bounded_strings(args, "tags", false)?;
-    if action == "ls" && !tags.is_empty() {
+    let TagRequest {
+        action,
+        target,
+        tags,
+        ..
+    } = typed_args(args)?;
+    if action == TagAction::Ls && !tags.is_empty() {
         return Err(ToolError::new("`tags` is not accepted for action `ls`"));
     }
-    if action != "ls" && tags.is_empty() {
+    if action != TagAction::Ls && tags.is_empty() {
         return Err(ToolError::new("`tags` is required for add/rm"));
     }
     let socket = socket_arg(args)?;
     let selector = parse_selector(&target)?;
-    let op = match action.as_str() {
-        "ls" => phux_client::tags::TagOp::List,
-        "add" => phux_client::tags::TagOp::Add(&tags),
-        _ => phux_client::tags::TagOp::Remove(&tags),
+    let (op, action) = match action {
+        TagAction::Ls => (phux_client::tags::TagOp::List, "ls"),
+        TagAction::Add => (phux_client::tags::TagOp::Add(&tags), "add"),
+        TagAction::Rm => (phux_client::tags::TagOp::Remove(&tags), "rm"),
     };
     let outcome = match phux_client::tags::apply(&socket, &selector, op).await {
         Ok(outcome) => outcome,
@@ -308,13 +267,9 @@ pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
 /// snapshot refusal check, write, and `GET_STATE` ordering barrier
 /// `phux rename` uses.
 pub(crate) async fn rename(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["session", "new_name", "socket"],
-        &["session", "new_name"],
-    )?;
-    let session = bounded_string(args, "session", true)?.unwrap_or_default();
-    let new_name = bounded_string(args, "new_name", true)?.unwrap_or_default();
+    let RenameRequest {
+        session, new_name, ..
+    } = typed_args(args)?;
     let socket = socket_arg(args)?;
     let mut conn = Connection::connect(&socket).await?;
     let mut notices = Vec::new();
@@ -357,16 +312,36 @@ pub(crate) enum Spatial {
 }
 
 impl Spatial {
-    const fn roles(self) -> [&'static str; 2] {
-        match self {
-            Self::Insert => ["target", "new_pane"],
-            Self::Move => ["source", "target"],
-            Self::Swap => ["first", "second"],
-        }
-    }
-
-    const fn geometry(self) -> bool {
-        !matches!(self, Self::Swap)
+    /// The operation `args` describe, as the CLI verb builds it.
+    fn operation(self, args: &Value) -> Result<SpatialOp, ToolError> {
+        let direction = |direction: Option<Direction>| direction.unwrap_or(Direction::Horizontal);
+        Ok(match self {
+            Self::Insert => {
+                let request: InsertPaneRequest = typed_args(args)?;
+                SpatialOp::Insert {
+                    target: request.target,
+                    new_pane: request.new_pane,
+                    direction: direction(request.direction),
+                    ratio: cli_ratio(request.ratio)?,
+                }
+            }
+            Self::Move => {
+                let request: MovePaneRequest = typed_args(args)?;
+                SpatialOp::Move {
+                    source: request.source,
+                    target: request.target,
+                    direction: direction(request.direction),
+                    ratio: cli_ratio(request.ratio)?,
+                }
+            }
+            Self::Swap => {
+                let request: SwapPaneRequest = typed_args(args)?;
+                SpatialOp::Swap {
+                    first: request.first,
+                    second: request.second,
+                }
+            }
+        })
     }
 }
 
@@ -374,45 +349,8 @@ impl Spatial {
 /// [`phux_client::spatial::run`], the implementation the CLI verbs call.
 /// A refusal carries the same stable code the CLI's `--json` error line does.
 pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolError> {
-    let roles = edit.roles();
-    let mut allowed = roles.to_vec();
-    allowed.push("socket");
-    if edit.geometry() {
-        allowed.extend(["direction", "ratio"]);
-    }
-    strict_object(args, &allowed, &roles)?;
-    let [first, second] = [
-        bounded_string(args, roles[0], true)?.unwrap_or_default(),
-        bounded_string(args, roles[1], true)?.unwrap_or_default(),
-    ];
-    let direction = match enum_string(
-        args,
-        "direction",
-        &["horizontal", "vertical"],
-        Some("horizontal"),
-    )?
-    .as_str()
-    {
-        "vertical" => Direction::Vertical,
-        _ => Direction::Horizontal,
-    };
-    let ratio = cli_ratio(args)?;
+    let operation = edit.operation(args)?;
     let socket = socket_arg(args)?;
-    let operation = match edit {
-        Spatial::Insert => SpatialOp::Insert {
-            target: first,
-            new_pane: second,
-            direction,
-            ratio,
-        },
-        Spatial::Move => SpatialOp::Move {
-            source: first,
-            target: second,
-            direction,
-            ratio,
-        },
-        Spatial::Swap => SpatialOp::Swap { first, second },
-    };
     let mut notices = Vec::new();
     match phux_client::spatial::run(&socket, operation, &mut notices).await {
         Ok(outcome) => Ok(outcome.document),
@@ -432,10 +370,20 @@ mod tests {
 
     #[test]
     fn spawn_split_names_the_divider() {
-        assert_eq!(split_dir("horizontal"), Direction::Horizontal.wire());
-        assert_eq!(split_dir("horizontal"), SplitDir::Vertical);
-        assert_eq!(split_dir("vertical"), Direction::Vertical.wire());
-        assert_eq!(split_dir("vertical"), SplitDir::Horizontal);
+        for (args, wire) in [
+            (json!({ "target": "@1" }), SplitDir::Vertical),
+            (
+                json!({ "target": "@1", "split": "horizontal" }),
+                SplitDir::Vertical,
+            ),
+            (
+                json!({ "target": "@1", "split": "vertical" }),
+                SplitDir::Horizontal,
+            ),
+        ] {
+            let split = Spawn::parse(&args).map(|spawn| spawn.split).ok();
+            assert_eq!(split, Some(wire), "{args}");
+        }
     }
 
     /// Validation refuses before dialing (the socket cannot exist).
@@ -477,7 +425,49 @@ mod tests {
         }
     }
 
-    /// A malformed idempotency key is the `--json` usage refusal, before any
+    /// Arguments outside a request struct's schema are refused before
+    /// dialing, by a message that names the argument.
+    #[tokio::test]
+    async fn typed_arguments_are_refused_naming_the_argument() {
+        for (tool, mut args, named) in [
+            (
+                "phux_spawn",
+                json!({ "retain_secs": 86_401 }),
+                "`retain_secs`",
+            ),
+            ("phux_spawn", json!({ "cwd": null }), "`cwd`"),
+            ("phux_spawn", json!({ "command": [""] }), "`command`"),
+            (
+                "phux_signal",
+                json!({ "target": "@1", "signal": "hup" }),
+                "`signal`",
+            ),
+            (
+                "phux_tag",
+                json!({ "action": "ls", "target": "@1", "x": 1 }),
+                "`x`",
+            ),
+            ("phux_rename", json!({ "session": "a" }), "`new_name`"),
+            (
+                "phux_move_pane",
+                json!({ "source": "@1", "target": "@2", "direction": "up" }),
+                "`direction`",
+            ),
+            (
+                "phux_swap_pane",
+                json!({ "first": "@1", "second": 2 }),
+                "`second`",
+            ),
+        ] {
+            args["socket"] = json!("/nonexistent/phux-mcp-pane-tools.sock");
+            let result = crate::tools::call_registered(tool, &args).await;
+            assert!(
+                matches!(&result, Err(err) if err.0.contains(named) && !err.0.contains("no server")),
+                "{tool} {args}: {result:?}"
+            );
+        }
+    }
+
     /// connection.
     #[tokio::test]
     async fn an_all_zero_idempotency_key_is_a_contract_refusal() {
@@ -504,11 +494,12 @@ mod tests {
 
     #[test]
     fn cli_ratio_reads_the_argument_as_the_cli_parsed_it() {
-        assert!((cli_ratio(&json!({})).unwrap() - 0.5).abs() < f32::EPSILON);
+        assert!((cli_ratio(None).unwrap() - 0.5).abs() < f32::EPSILON);
         assert_eq!(
-            cli_ratio(&json!({ "ratio": 0.3 })).unwrap().to_bits(),
+            cli_ratio(Some(0.3)).unwrap().to_bits(),
             "0.3".parse::<f32>().unwrap().to_bits()
         );
-        assert!(cli_ratio(&json!({ "ratio": 1.0 })).is_err());
+        let spawn = |ratio| Spawn::parse(&json!({ "target": "@1", "ratio": ratio }));
+        assert!(spawn(json!(1.0)).is_err());
     }
 }
