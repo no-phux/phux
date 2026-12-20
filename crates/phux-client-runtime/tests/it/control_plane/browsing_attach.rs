@@ -351,3 +351,61 @@ fn a_prefetch_never_carries_a_pending_size() {
     assert_eq!(attach_sizes(&mut plane), vec![(second.clone(), None)]);
     assert_eq!(plane.attach_sent_size(&second), None);
 }
+
+/// The first selection on a browsing connection anchors it with a session
+/// `ATTACH`, which carries no size per terminal: a hinted pane of that
+/// session has its size queued just ahead of it, on a server with
+/// `ATTACH_SIZE` only, and reported sent only while that `ATTACH` is in
+/// flight. A pane of another session, or a server without the bit, gets
+/// nothing ahead, and the caller resizes as before.
+#[test]
+fn a_hinted_size_goes_just_ahead_of_the_first_session_attach() {
+    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
+    for (supported, hinted) in [
+        (false, terminal()),
+        (true, ResourceId::local(8)),
+        (true, terminal()),
+    ] {
+        let ext2 = if supported {
+            ServerFeatureExt2Set::with(&[ServerFeatureExt2::AttachSize])
+        } else {
+            ServerFeatureExt2Set::new()
+        };
+        let mut plane = browsing_ready_with(server_hello().features_ext2(ext2).build());
+        plane.set_attach_size(&hinted, phone_size());
+        assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(1))));
+        let frames = outbound(&mut plane);
+        let resize = frames.iter().position(|frame| {
+            *frame
+                == FrameKind::ResizeTerminal {
+                    terminal_id: terminal(),
+                    cols: 44,
+                    rows: 30,
+                    cell_px: Some((18, 36)),
+                }
+        });
+        let (attach, attach_id) = frames
+            .iter()
+            .enumerate()
+            .find_map(|(at, frame)| match frame {
+                FrameKind::Attach { attach_id, .. } => Some((at, *attach_id)),
+                _ => None,
+            })
+            .expect("the session's ATTACH");
+        let ahead = supported && hinted == terminal();
+        assert_eq!(resize, ahead.then(|| attach - 1), "{frames:?}");
+        assert_eq!(
+            plane.attach_sent_size(&hinted),
+            ahead.then_some(phone_size())
+        );
+
+        // Re-hinting the size on its way keeps it reported as sent.
+        plane.set_attach_size(&hinted, phone_size());
+        assert_eq!(
+            plane.attach_sent_size(&hinted),
+            ahead.then_some(phone_size())
+        );
+        plane.attached(attach_id, two_session_snapshot(false));
+        assert_eq!(plane.attach_sent_size(&hinted), None, "no longer in flight");
+    }
+}

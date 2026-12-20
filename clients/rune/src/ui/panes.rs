@@ -56,7 +56,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let tree = (switching.map(|held| &held.layout)).or(layout);
     let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)) else {
         if desk.phone.is_some() {
-            return area.child(waiting()).children(wait());
+            return phone_wait(area).child(waiting()).children(wait());
         }
         return area.child(stage_ground(desk, t, waiting)).children(wait());
     };
@@ -93,7 +93,7 @@ fn phone_stage(
     let held = desk.link.stage.held.as_ref();
     let area = match held.filter(|_| !shown || desk.held_switch().is_some()) {
         Some(held) => area.child(pane(desk, &held.focus, false, t).inert()),
-        None if !shown => return area.child(waiting()),
+        None if !shown => return phone_wait(area).child(waiting()),
         None => super::spatial::view(desk, phone, t, area),
     };
     let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
@@ -110,6 +110,12 @@ fn stage_ground(desk: &Desk, t: &Tokens, waiting: impl FnOnce() -> El) -> El {
         .key("stage-ground")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     super::motion::faded(ground, fade, t.motion.press, t)
+}
+
+/// A phone's stage while no pane is shown measures the room its first one
+/// fills, so that pane's size can go out with the session's attach.
+fn phone_wait(area: El) -> El {
+    area.on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
 }
 
 /// The first picture after a wait, fading in over the ground.
