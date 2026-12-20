@@ -333,6 +333,20 @@ pub struct PaneBlob {
     /// The pane's OSC 7577 token. Debug output redacts it. Additive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_resume_token: Option<phux_terminal_api::handoff::RedactedToken>,
+    /// The pane's `phux.agent/v1` record and who owns it, so its agent keeps
+    /// its kind and name. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_record: Option<AgentRecordBlob>,
+}
+
+/// A pane's carried `phux.agent/v1` value and its arbiter marks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRecordBlob {
+    /// The stored record bytes.
+    pub value: Vec<u8>,
+    /// Who owns which of its fields.
+    #[serde(default)]
+    pub marks: phux_agent_session::state::Marks,
 }
 
 /// An `AgentSession` in the blob (ADR-0103): its identity, derived state,

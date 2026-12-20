@@ -193,6 +193,7 @@ fn pane_blob(
         asked: None,
         key: None,
         program_resume_token: None,
+        agent_record: None,
     }
 }
 

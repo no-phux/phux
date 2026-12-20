@@ -57,6 +57,7 @@ pub(super) fn no_pty_pane(wire_id: u32, window_wire_id: u32) -> PaneBlob {
         asked: None,
         key: None,
         program_resume_token: None,
+        agent_record: None,
     }
 }
 

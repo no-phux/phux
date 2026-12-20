@@ -71,26 +71,28 @@ pub struct AgentRecordArbiter {
     marks: HashMap<WireResourceId, Marks>,
 }
 
-/// What the arbiter knows about one Terminal's stored record.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What the arbiter knows about one Terminal's stored record. Public so a
+/// graceful upgrade carries it with the record it describes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "four independent marks on one record, each with its own writer"
 )]
-struct Marks {
+#[serde(default)]
+pub struct Marks {
     /// An explicit `SET_METADATA` wrote the record with a `state`; the
     /// detector stands down until `DELETE`.
-    declared: bool,
+    pub declared: bool,
     /// The detector wrote the current record (and may retract it).
-    detector_owned: bool,
+    pub detector_owned: bool,
     /// The stored record carries human-authored identity (`name` /
     /// `session` / `attention`). The detector may own the `state` of such a
     /// record but must never `DELETE` it.
-    explicit_identity: bool,
+    pub explicit_identity: bool,
     /// An explicit writer set the stored `kind`, which the detector must
     /// preserve. Separate from `explicit_identity`, since a bare kind
     /// does not protect a record from deletion.
-    explicit_kind: bool,
+    pub explicit_kind: bool,
 }
 
 /// Which identity fields of a stored record an explicit writer owns; every
@@ -147,6 +149,17 @@ impl AgentRecordArbiter {
             // ...but an explicitly supplied kind is still preserved.
             explicit_kind: record.is_some_and(|r| r.kind.as_ref().is_some_and(|k| !k.is_empty())),
         };
+        self.update(terminal, |stored| *stored = marks);
+    }
+
+    /// This Terminal's marks, to carry across an upgrade.
+    #[must_use]
+    pub fn carried(&self, terminal: &WireResourceId) -> Marks {
+        self.marks(terminal)
+    }
+
+    /// Put back marks carried across an upgrade with their record.
+    pub fn restore(&mut self, terminal: &WireResourceId, marks: Marks) {
         self.update(terminal, |stored| *stored = marks);
     }
 
