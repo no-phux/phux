@@ -18,7 +18,7 @@ fn letterboxed_window(
     let mut desk = crate::test_support::window();
     desk.sidebar_open = false;
     replica.show(&mut desk);
-    desk.connection.own_client = Some(ClientId::new(3));
+    desk.connection.view_size.own_client = Some(ClientId::new(3));
     let pane = replica.terminal.clone();
     let mut topology = crate::desk::topology(
         vec![crate::test_support::server::session(1, "work", 1)],
@@ -94,7 +94,7 @@ fn a_letterboxed_desktop_pane_names_the_phone_and_locks_view_size_on_press() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(&mut rt);
-    assert!(rt.state.connection.size_locked);
+    assert!(rt.state.connection.view_size.locked);
     assert!(
         rt.presented(&lock_key).is_none(),
         "once locked, the button no longer offers locking again"
@@ -250,7 +250,7 @@ fn a_wire_sized_by_update_reaches_the_window_and_filters_own_client() {
     let other = own.get().wrapping_add(5).max(1);
     let phone = format!(r#"{{"client":{other},"client_name":"phux-rune/0.2","platform":"ios"}}"#);
     deliver(&mut rt, Some(phone.into_bytes()));
-    assert_eq!(rt.state.connection.own_client, Some(own));
+    assert_eq!(rt.state.connection.view_size.own_client, Some(own));
     assert_eq!(
         crate::ui::element(&rt, &format!("sized-by-text-{pane}"))
             .text

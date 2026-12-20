@@ -255,7 +255,7 @@ impl Desk {
                 items.extend(super::keep_awake::items(
                     self.connection.keep_awake.as_ref(),
                 ));
-                items.push(super::size_lock::item(self.connection.size_locked));
+                items.push(super::size_lock::item(self.connection.view_size.locked));
                 items.extend(crate::ui::setting_items(self, query));
                 items.extend(super::views::items(&self.views));
                 items.extend(self.pin_command());

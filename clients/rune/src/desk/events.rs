@@ -98,8 +98,8 @@ impl Desk {
         let Some((scope, own_client)) = scope else {
             return Observed::default();
         };
-        let mut changed = self.connection.own_client != own_client;
-        self.connection.own_client = own_client;
+        let mut changed = self.connection.view_size.own_client != own_client;
+        self.connection.view_size.own_client = own_client;
         if observation.topology.is_some()
             && observation.status == phux_client_runtime::control::Status::Attached
         {
@@ -354,7 +354,7 @@ impl Desk {
             }
             Event::Attached { .. } => {
                 self.connection.in_view.clear();
-                if self.connection.size_locked {
+                if self.connection.view_size.locked {
                     self.claim_size_lock(true);
                 }
                 // ATTACHED lists hub-local panes only. Fetch the host

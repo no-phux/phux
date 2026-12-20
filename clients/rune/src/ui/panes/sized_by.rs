@@ -8,6 +8,7 @@ use rune::{El, col, el, row, text};
 use rune_kit::ButtonVariant;
 
 use crate::desk::Desk;
+use crate::ui::tokens::layout::{SIZING_NOTE_INLINE, SIZING_NOTE_STACKED};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Button, Room, Size, icons, keep_from_pane, pane_chip};
 
@@ -61,14 +62,11 @@ fn choose_band(
     margin_right: f32,
     t: &Tokens,
 ) -> Band {
-    let min_bottom = t.space.s8;
-    let min_right_row = t.space.s16 * 4.0;
-    let min_right_col = t.space.s16 * 2.0;
-    if under_rows && margin_bottom >= min_bottom {
+    if under_rows && margin_bottom >= t.space.s8 {
         Band::Bottom
-    } else if under_cols && margin_right >= min_right_col {
+    } else if under_cols && margin_right >= SIZING_NOTE_STACKED {
         Band::Right {
-            stacked: margin_right < min_right_row,
+            stacked: margin_right < SIZING_NOTE_INLINE,
         }
     } else {
         Band::Corner
@@ -91,7 +89,7 @@ fn bar(
         .truncate()
         .min_w(0.0)
         .shrink();
-    let action = (!desk.connection.size_locked).then(|| {
+    let action = (!desk.connection.view_size.locked).then(|| {
         Button::new(
             format!("sized-by-lock-{id}"),
             "Lock view size",
