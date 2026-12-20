@@ -359,10 +359,11 @@ start. A lab that is removed from phux still loads from an old file;
 `[labs] predictive-echo` draws your typing in the app before the server echoes
 it; the terminal UI (`phux attach`) ignores it. It replaces `[experimental]
 predictive-echo`, which is still read when `[labs]` leaves it unset. Unset, it is on for another machine's
-terminals and off for this computer's; the mobile app leaves it off. It cannot see when a program turns
-echo off, so a typed password can flash on your screen for up to about five
-seconds; nothing extra is sent. Set it to `false` before typing secrets on a
-shared screen, then reopen the app.
+terminals and off for this computer's; the mobile app turns it on once the
+round trip reaches 150 ms. After each Enter nothing is drawn until the program
+echoes a key, so a password prompt, which echoes nothing, never shows what you
+type. Only a program that turns echo off without an Enter first could still
+show a guess, for up to about five seconds; nothing extra is sent.
 
 ## Tailnet owner devices
 

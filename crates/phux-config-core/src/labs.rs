@@ -80,8 +80,9 @@ pub const LABS: &[Lab] = &[
         id: PREDICTIVE_ECHO,
         title: "Predictive echo",
         detail: "Shows your typing before the computer confirms it, so a slow \
-                 connection feels quick. On by default for remote computers. The \
-                 terminal UI ignores it.",
+                 connection feels quick. On by default for remote computers, and \
+                 on the phone once the connection is slow. The terminal UI \
+                 ignores it.",
         scope: LabScope::Client,
         default: None,
     },

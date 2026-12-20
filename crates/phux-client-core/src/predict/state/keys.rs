@@ -101,12 +101,14 @@ impl PredictionState {
     }
 
     /// On the alternate screen Enter submits rather than feeds a line, so
-    /// suspend instead; the echo latch survives.
+    /// suspend instead; the echo latch survives. On the main screen the next
+    /// line may be a password prompt, so the latch drops.
     fn predict_enter_unless_alt_screen(&mut self, now_ms: u64) -> PredictionOutcome {
         if self.alt_screen {
             self.suspend();
             return PredictionOutcome::Skipped;
         }
+        self.forget_echo();
         self.predict_enter(now_ms)
     }
 

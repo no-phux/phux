@@ -53,18 +53,32 @@ impl Predictor {
     }
 
     /// Queue a guess per grapheme of `text`, anchored at `cursor` (`(col, row)`)
-    /// when nothing is pending.
+    /// when nothing is pending. A line break isn't guessed: on the main
+    /// screen it drops the echo evidence, since the next line may be a
+    /// password prompt.
     pub fn predict_text(&mut self, text: &str, cursor: (u16, u16), alternate: bool, now_ms: u64) {
         self.state.set_alt_screen(alternate);
         if self.state.pending_len() == 0 {
             self.state.set_cursor(cursor.1, cursor.0);
         }
         for grapheme in text.graphemes(true) {
+            if matches!(grapheme, "\r" | "\n" | "\r\n") {
+                if !alternate {
+                    self.state.forget_echo();
+                }
+                continue;
+            }
             if let Some(event) = prediction_event(grapheme) {
                 let _ = self.state.predict_key_at(&event, now_ms);
             }
         }
         self.fresh = self.state.pending_len() > 0;
+    }
+
+    /// A line was submitted where nothing could be guessed: later guesses
+    /// wait for fresh echo evidence.
+    pub const fn forget_echo(&mut self) {
+        self.state.forget_echo();
     }
 
     /// Drop every pending guess.
@@ -239,6 +253,7 @@ mod tests {
     fn guesses_are_underlined_unless_a_client_asks_for_plain_text() {
         let guess = |underline: bool| {
             let mut predictor = Predictor::new(4, 2);
+            predictor.state.confirm_echo();
             predictor.set_underline(underline);
             predictor.predict_text("Z", (0, 0), false, 1);
             let mut cursor = Cursor::default();
@@ -258,6 +273,7 @@ mod tests {
     #[test]
     fn a_pending_insert_overlays_its_cell_without_a_grid_snapshot() {
         let mut predictor = Predictor::new(4, 2);
+        predictor.state.confirm_echo();
         predictor.predict_text("Z", (0, 0), false, 1);
         let mut cursor = Cursor {
             visible: true,

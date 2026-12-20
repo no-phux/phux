@@ -25,7 +25,7 @@ fn predictive_echo_defaults_and_explicit_choices_preserve_delivery() {
             let pending = replica.client.acquire_view(view).unwrap();
             assert_eq!(
                 pending.row_text(pending.cursor.row),
-                if predicts { "$ é" } else { "$" }
+                if predicts { "$ xé" } else { "$ x" }
             );
             assert_eq!(pending.cursor.col, before.cursor.col + u16::from(predicts));
             let sent = test_support::sent(&replica.client);
@@ -41,7 +41,7 @@ fn predictive_echo_defaults_and_explicit_choices_preserve_delivery() {
             );
             replica.feed("é");
             let echoed = replica.client.acquire_view(view).unwrap();
-            assert_eq!(echoed.row_text(echoed.cursor.row), "$ é");
+            assert_eq!(echoed.row_text(echoed.cursor.row), "$ xé");
             assert_eq!(echoed.cursor.col, before.cursor.col + 1);
         }
     }
@@ -68,13 +68,13 @@ fn native_backspace_does_not_erase_before_the_server_unless_opted_in() {
         let predicts = value.unwrap_or(false);
         assert_eq!(
             pending.row_text(pending.cursor.row),
-            if predicts { "$ ab" } else { "$ abc" }
+            if predicts { "$ xab" } else { "$ xabc" }
         );
-        assert_eq!(pending.cursor.col, if predicts { 4 } else { 5 });
+        assert_eq!(pending.cursor.col, if predicts { 5 } else { 6 });
         replica.feed("\u{8} \u{8}");
         let echoed = replica.client.acquire_view(replica.views[0]).unwrap();
-        assert_eq!(echoed.row_text(echoed.cursor.row), "$ ab");
-        assert_eq!(echoed.cursor.col, 4);
+        assert_eq!(echoed.row_text(echoed.cursor.row), "$ xab");
+        assert_eq!(echoed.cursor.col, 5);
     }
 }
 
@@ -102,6 +102,11 @@ fn fixture(
     );
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
+    // A guess draws only once the program has echoed one.
+    type_text(&mut rt, native, "x");
+    let _ = replica.client.acquire_view(replica.views[0]);
+    replica.feed("x");
+    let _ = replica.client.acquire_view(replica.views[0]);
     (replica, rt)
 }
 
