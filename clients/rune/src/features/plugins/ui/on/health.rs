@@ -48,7 +48,7 @@ fn permission(desk: &Desk, plugin: &str, active: &BTreeSet<String>) -> UiOverrid
     }
 }
 
-fn permission_state(
+pub(super) fn permission_state(
     desk: &Desk,
     plugin: &str,
     active: &BTreeSet<String>,
@@ -60,7 +60,7 @@ fn permission_state(
         return (
             Supported,
             Active,
-            "Rune UI permission owner: granted; this process has an admitted script instance."
+            "Phux UI permission owner: granted; this process has an admitted script instance."
                 .into(),
         );
     }
@@ -72,14 +72,14 @@ fn permission_state(
         return (
             Unsupported,
             Inactive,
-            "Rune UI permission owner: denied; no active script instance is claimed.".into(),
+            "Phux UI permission owner: denied; no active script instance is claimed.".into(),
         );
     }
     if ui.asking.iter().any(|ask| ask.found.id == plugin) {
         return (
             Partial,
             Inactive,
-            "Rune UI permission owner: explicit approval pending; not instantiated.".into(),
+            "Phux UI permission owner: explicit approval pending; not instantiated.".into(),
         );
     }
     if let Some(running) = ui.running.iter().find(|r| r.found.id == plugin)
@@ -92,15 +92,15 @@ fn permission_state(
             } else {
                 Failed
             },
-            format!("Rune UI owner: script stopped, not active: {reason}"),
+            format!("Phux UI owner: script stopped, not active: {reason}"),
         );
     }
     if let Some((_, reason)) = ui.failed.iter().find(|(found, _)| found.id == plugin) {
         return (
             Supported,
             Failed,
-            format!("Rune UI owner: script validation failed, not instantiated: {reason}"),
+            format!("Phux UI owner: script validation failed, not instantiated: {reason}"),
         );
     }
-    (Partial, Inactive, "Rune UI owner: no admitted instance; catalog/script/permission admission has not completed.".into())
+    (Partial, Inactive, "Phux UI owner: no admitted instance; catalog/script/permission admission has not completed.".into())
 }

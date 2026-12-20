@@ -204,7 +204,7 @@ final class NativeBridge {
         defer { phux_rune_ios_free(pointer) }
         let data = Data(String(cString: pointer).utf8)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw NativeFailure.message("Rune returned invalid native state.")
+            throw NativeFailure.message("Phux returned invalid native state.")
         }
         return object
     }

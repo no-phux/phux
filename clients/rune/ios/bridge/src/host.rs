@@ -98,7 +98,7 @@ pub(super) fn attempt<T: Default>(f: impl FnOnce() -> Result<T, String>) -> T {
         result => {
             let error = match result {
                 Ok(Err(error)) => error,
-                _ => "The native Rune operation failed.".into(),
+                _ => "The native Phux operation failed.".into(),
             };
             ERROR.with_borrow_mut(|slot| *slot = error);
             T::default()

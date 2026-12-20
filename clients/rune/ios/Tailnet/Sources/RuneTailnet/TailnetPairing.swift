@@ -30,7 +30,7 @@ public enum TailnetPairingError: Error, Sendable, Equatable, LocalizedError {
         case .destinationMismatch:
             "The pairing destination does not match the computer selected from your tailnet."
         case let .jumpHost(name, .keyOnly):
-            "The jump host \(name) accepts only SSH key sign-in, which Rune doesn't do."
+            "The jump host \(name) accepts only SSH key sign-in, which Phux doesn't do."
         case let .jumpHost(name, .authenticationFailed):
             "The jump host \(name) refused that sign-in. Check its account name, and its password if it doesn't use Tailscale SSH."
         case let .jumpHost(name, .hostKeyMismatch):

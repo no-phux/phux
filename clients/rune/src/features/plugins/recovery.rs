@@ -93,7 +93,7 @@ fn row(entry: phux_plugin::InvocationEntry) -> Option<Row> {
     };
     Some(Row {
         id: receipt.id().to_owned(),
-        summary: format!("Rune courier {} — {state}", receipt.id()),
+        summary: format!("Phux courier {} — {state}", receipt.id()),
         details: format!(
             "{}\nFile evidence is diagnostic, not authority to retry creation or terminate resources.\n{}",
             receipt.invocation_path().display(),
@@ -134,7 +134,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> El {
             .child(words(row.details.clone(), t).key("extension-courier-details"));
     }
     if rows.is_empty() {
-        body = body.child(words("No recoverable Rune receipts observed.", t));
+        body = body.child(words("No recoverable Phux receipts observed.", t));
     }
     for (index, row) in rows.iter().enumerate() {
         let selected = row.id.clone();

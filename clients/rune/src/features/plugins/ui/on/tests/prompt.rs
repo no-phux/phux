@@ -51,3 +51,23 @@ fn the_prompt_lists_what_it_asks_for_and_denies_by_default() {
     click(&mut rt, "plugin-ui-allow");
     assert_eq!(ui(&rt).running.len(), 1);
 }
+
+#[test]
+fn extension_health_names_the_app_as_the_permission_owner() {
+    let plugin = board(&[]);
+    let rt = window(&plugin, false, true);
+    let reason = |plugin: &str, active: &[&str]| {
+        let active = active.iter().map(|id| (*id).to_owned()).collect();
+        super::super::health::permission_state(&rt.state, plugin, &active).2
+    };
+    assert_eq!(
+        reason("test.board", &[]),
+        "Phux UI permission owner: explicit approval pending; not instantiated."
+    );
+    for line in [
+        reason("test.board", &["test.board"]),
+        reason("unknown", &[]),
+    ] {
+        assert!(line.starts_with("Phux UI "), "{line}");
+    }
+}

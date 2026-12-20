@@ -87,8 +87,11 @@ a directory named `Phux Rune.app` and installs over its own path, so:
 - The macOS release zip (`phux-rune-VERSION-macos-arm64.zip`) still holds the
   app as `Phux Rune.app`. That name is part of what installed apps fetch, like
   the asset's own name, and stays until those releases can no longer update;
-  `cargo xtask qualify` refuses a zip without it. The DMG holds `Phux.app`,
-  and the installer puts either name down as `Phux.app`.
+  `cargo xtask qualify` refuses a zip without it. A release signs the app in
+  a directory of that name (`cargo xtask package` leaves it so in `APP_DIR`),
+  and the signing script names the zip's member after that directory. The DMG
+  holds `Phux.app`: the script names it by the bundle's `CFBundleName`. The
+  install script accepts the zip under either name.
 - After that first update the Mac still shows one app, in the same place,
   named Phux Rune in Finder and the Dock and Phux in the menu bar.
 - The next update the app installs lands as `Phux.app` in the same folder and

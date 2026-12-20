@@ -55,7 +55,7 @@ pub(super) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
 
 fn report(desk: &Desk, capture: &Capture, t: &Tokens) -> El {
     let report = &capture.report;
-    let frontend = report.frontend.value.as_ref().map_or_else(|| report.frontend.reason.clone(), |f| format!("Rune native registration generation {}; matches supplied normalized source={}; rejected={:?}", f.generation, f.matches_configured_source, f.rejected));
+    let frontend = report.frontend.value.as_ref().map_or_else(|| report.frontend.reason.clone(), |f| format!("Phux native registration generation {}; matches supplied normalized source={}; rejected={:?}", f.generation, f.matches_configured_source, f.rejected));
     let mut body = col().w_full().gap(t.space.s2)
         .child(words(format!("{} · snapshot {} ms since epoch\n{frontend}\n{}\nRegistered does not mean a running command or pane process.\nPackage provenance: Unknown — no package-owner observation was supplied.\nServer activation: Unknown — this Client wrapper exposes no authenticated local peer PID; no cached/raw activation report was read.", desk.plugins.health.incarnation, report.projected_unix_ms, capture.source_note), t).key("extension-health-summary"));
     if let Some(index) = desk.plugins.health.selected {

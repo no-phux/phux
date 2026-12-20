@@ -96,6 +96,11 @@ final class PairingTests: XCTestCase {
         let keyOnly = TailnetPairingError.jumpHost("bastion", .keyOnly).localizedDescription
         XCTAssertTrue(keyOnly.contains("bastion") && keyOnly.contains("key sign-in"), keyOnly)
         XCTAssertFalse(keyOnly.contains("password"), keyOnly)
+        // The app is Phux to the person reading this, on either hop.
+        for words in [keyOnly, SSHFailure.keyOnly.localizedDescription,
+                      SSHFailure.authenticationFailed(passwordAccepted: false).localizedDescription] {
+            XCTAssertTrue(words.contains("Phux") && !words.contains("Rune"), words)
+        }
         let refused = TailnetPairingError.jumpHost("bastion", .authenticationFailed(passwordAccepted: true))
         XCTAssertTrue(refused.localizedDescription.contains("refused that sign-in"))
     }

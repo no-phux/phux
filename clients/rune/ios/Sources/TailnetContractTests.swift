@@ -71,6 +71,7 @@ extension PairingContractTests {
             try require(words.contains("key sign-in") && words.contains(pairCommand) && !words.contains("password")
                         && TailscaleSetupController.needsKeySignIn(keyOnly),
                         "a key-only machine points at \(pairCommand), not at a password")
+            try require(words.contains("Phux") && !words.contains("Rune"), "the alert calls the app Phux: \(words)")
         }
         try require(TailscaleSetupController.pairingFailure(TailnetPairingError.jumpHost("bastion", .keyOnly)).contains("jump host bastion"),
                     "a key-only jump host is named")

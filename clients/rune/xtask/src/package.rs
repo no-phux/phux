@@ -7,12 +7,13 @@
 //! macOS: `Phux.app`, ad-hoc signed, zipped as
 //! phux-rune-VERSION-macos-arm64.zip. Inside the zip the app is still named
 //! `Phux Rune.app` (`ARCHIVED_APP`): installed releases unpack that name.
-//! With `APP_DIR` `Phux.app` is also left
-//! there for packaging/sign-macos-desktop.sh, which releases replace the
-//! ad-hoc zip with (Developer ID, notarized, stapled) and add the download
-//! DMG beside. The app links its Shortcuts actions and carries their App
-//! Intents metadata (`intents`). Linux: phux-rune-VERSION-linux-ARCH.tar.gz with the binary,
-//! README, licenses, and the menu entry and icon the installer registers.
+//! With `APP_DIR` the app is also left there, under the zip's name, for
+//! packaging/sign-macos-desktop.sh: releases replace the ad-hoc zip with its
+//! output (Developer ID, notarized, stapled), a zip it names after the
+//! directory it is given, and add the download DMG beside, where the script
+//! names the app by its `CFBundleName`, `Phux.app`. The app links its
+//! Shortcuts actions and carries their App Intents metadata (`intents`).
+//! Linux: phux-rune-VERSION-linux-ARCH.tar.gz with the binary, README, licenses, and the menu entry and icon the installer registers.
 //! Each archive gets a `.sha256` beside it. `PHUX_RUNE_FEATURES` names
 //! extra Cargo features (`plugin-ui`); the shipping graph already links
 //! `opencode-view`, and the notices follow the same graph.
@@ -25,13 +26,22 @@ use crate::process::{Cmd, Runner as _, System};
 
 mod artifact;
 mod intents;
+#[cfg(test)]
+mod tests;
 
 /// The app's directory on a Mac.
 pub(crate) const APP: &str = "Phux.app";
 /// Its directory inside the macOS release zip. Updaters from before the
-/// rename unpack exactly this name and fail on any other, so the zip keeps it; whatever
-/// installs the zip puts it down as `APP` (clients/rune/UPDATES.md).
+/// rename unpack exactly this name and fail on any other, so the zip keeps
+/// it; the app's next update lands it as `APP` (clients/rune/UPDATES.md).
 pub(crate) const ARCHIVED_APP: &str = "Phux Rune.app";
+
+/// Where `APP_DIR` holds the app for the release's signing step. That step
+/// zips the directory it is given under its own name, and that zip is the one
+/// installed apps update from, so the directory carries `ARCHIVED_APP`.
+fn signing_input(keep: &Path) -> PathBuf {
+    keep.join(ARCHIVED_APP)
+}
 
 const USAGE: &str = "usage: cargo xtask package VERSION OUT_DIR [APP_DIR]";
 
@@ -211,14 +221,6 @@ impl Build {
             &path(&app),
         ])?;
         sh(&["codesign", "--verify", "--strict", &path(&app)])?;
-        if let Some(keep) = &self.keep {
-            std::fs::create_dir_all(keep)?;
-            let kept = keep.join(APP);
-            if kept.exists() {
-                std::fs::remove_dir_all(&kept)?;
-            }
-            sh(&["ditto", &path(&app), &path(&kept)])?;
-        }
         let archive = format!("phux-rune-{}-macos-arm64.zip", self.version);
         let zip = self.out.join(&archive);
         if zip.exists() {
@@ -235,6 +237,14 @@ impl Build {
             &path(&archived),
             &path(&zip),
         ])?;
+        if let Some(keep) = &self.keep {
+            std::fs::create_dir_all(keep)?;
+            let kept = signing_input(keep);
+            if kept.exists() {
+                std::fs::remove_dir_all(&kept)?;
+            }
+            sh(&["ditto", &path(&archived), &path(&kept)])?;
+        }
         Ok(archive)
     }
 
