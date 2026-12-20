@@ -148,6 +148,8 @@ pub struct Onboarding {
     pub bundle: Option<PathBuf>,
     /// The server moved or restarted: the next answer names that program.
     retarget: bool,
+    /// The server and installed app the move was last tried for.
+    moved: Option<crate::onboarding::Seat>,
     pub migrate: Migrate,
     migration_scope: Option<migration::Scope>,
     migration_choice: Option<u64>,
@@ -181,6 +183,7 @@ impl Default for Onboarding {
             busy: None,
             bundle: None,
             retarget: false,
+            moved: None,
             migrate: Migrate::Choosing,
             migration_scope: None,
             migration_choice: None,

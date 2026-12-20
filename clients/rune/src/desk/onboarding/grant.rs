@@ -17,6 +17,20 @@ use crate::system_settings;
 const POLL_EVERY: f64 = 1.0;
 const CARD_EVERY: f64 = 3.0;
 
+/// `phux server restart` under launchd can wait a minute for a job that
+/// started recently before the new server is up.
+pub(super) const RESTART: Duration = Duration::from_secs(180);
+
+/// A restart that outran its wait has still stopped the old server, so it
+/// never says the sessions were left alone.
+pub(super) fn restart_error(error: String) -> String {
+    if error.contains("did not finish") {
+        "The server is taking a long time to restart. Your panes reopen when it is back.".to_owned()
+    } else {
+        error
+    }
+}
+
 /// A command the pass is waiting on: nothing else starts meanwhile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Busy {
@@ -115,9 +129,14 @@ impl Desk {
         let (Some(pass), Some(perms)) = (ob.pass.as_mut(), ob.permissions.ready()) else {
             return false;
         };
+        // One move for a server and an installed app, however many passes:
+        // a server that couldn't move then can't now.
+        let seat = perms.seat();
+        pass.settled |= ob.moved.as_ref() == Some(&seat);
         match pass.next(perms, idle) {
             Do::Wait => false,
             Do::Move => {
+                ob.moved = Some(seat);
                 ob.busy = Some(Busy::Moving);
                 self.ask(&["upgrade", "--json"], SLOW, |out| {
                     Done::Moved(out.map(drop))
@@ -168,14 +187,18 @@ impl Desk {
     }
 
     /// A new server, so the panes get what was granted since this one
-    /// started. Its panes reopen; what ran in them is interrupted.
+    /// started. Its panes reopen; what ran in them is interrupted. Pressed
+    /// during a pass, it ends the pass.
     pub fn restart_server(&mut self) {
         if self.onboarding.busy.is_some() {
             return;
         }
+        if self.onboarding.pass.is_some() {
+            self.land();
+        }
         self.onboarding.busy = Some(Busy::Restarting);
-        self.ask(&["server", "restart", "--json"], SLOW, |out| {
-            Done::Restarted(out.map(drop))
+        self.ask(&["server", "restart", "--json"], RESTART, |out| {
+            Done::Restarted(out.map(drop).map_err(restart_error))
         });
     }
 

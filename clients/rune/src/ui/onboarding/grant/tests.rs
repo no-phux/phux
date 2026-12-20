@@ -21,6 +21,8 @@ pub(in crate::ui) enum Shown {
     Idle,
     /// Mid-pass: one granted, the next one's pane open.
     Pass,
+    /// Mid-pass, and the one granted isn't in the panes yet.
+    PassApply,
     /// The server runs from a bare file, which is what gets dragged.
     Bare,
     /// All granted since the server started: a restart applies it.
@@ -30,9 +32,10 @@ pub(in crate::ui) enum Shown {
 }
 
 impl Shown {
-    pub(in crate::ui) const ALL: [(Self, &str); 5] = [
+    pub(in crate::ui) const ALL: [(Self, &str); 6] = [
         (Self::Idle, "idle"),
         (Self::Pass, "pass"),
+        (Self::PassApply, "pass-apply"),
         (Self::Bare, "bare"),
         (Self::Apply, "apply"),
         (Self::Done, "done"),
@@ -42,11 +45,11 @@ impl Shown {
 /// Put the sheet up in `shown`, as the CLI's answers would leave it.
 pub(in crate::ui) fn show(d: &mut Desk, shown: Shown) {
     let granted = match shown {
-        Shown::Idle | Shown::Pass | Shown::Bare => 1,
+        Shown::Idle | Shown::Pass | Shown::PassApply | Shown::Bare => 1,
         Shown::Apply | Shown::Done => 3,
     };
     let target = if shown == Shown::Bare { BARE } else { APP };
-    let started = if shown == Shown::Apply {
+    let started = if matches!(shown, Shown::Apply | Shown::PassApply) {
         Grant::Denied
     } else {
         Grant::Granted
@@ -68,7 +71,7 @@ pub(in crate::ui) fn show(d: &mut Desk, shown: Shown) {
         at_start: Service::ALL.map(|s| (s, started)).to_vec(),
     });
     ob.bundle = Some(target.into());
-    ob.pass = (shown == Shown::Pass).then_some(Pass {
+    ob.pass = matches!(shown, Shown::Pass | Shown::PassApply).then_some(Pass {
         only: None,
         settled: true,
         open: Some(Service::ScreenRecording),
@@ -109,7 +112,10 @@ pub(in crate::ui::onboarding) fn frames() {
     assert!(!has(&rt, "grant-all"), "already under way");
     assert!(says(&rt, "turn on Screen Recording in System Settings"));
     assert!(says(&rt, "Open again"));
+    assert!(!has(&rt, "grant-apply"), "nothing waits on a restart");
     snap(&mut rt, "3c-grant-pass");
+
+    pass_apply_frames();
 
     let mut rt = sheet(Shown::Bare);
     assert!(says(&rt, "this exact file") && says(&rt, BARE));
@@ -133,11 +139,39 @@ pub(in crate::ui::onboarding) fn frames() {
         d.close_grant_sheet();
     });
     settle(&mut rt);
-    assert!(says(&rt, "Restart to apply") && has(&rt, "onboarding-grant"));
+    assert!(says(&rt, "All granted · restart to apply") && has(&rt, "onboarding-grant"));
     snap(&mut rt, "3g-agents-apply");
 
     let mut rt = over_panes();
     snap(&mut rt, "3h-permissions-over-panes");
+}
+
+/// A restart owed mid-pass: in the sheet, and on the card behind it.
+fn pass_apply_frames() {
+    let mut rt = sheet(Shown::PassApply);
+    assert!(has(&rt, "grant-restart"), "a pass never hides the restart");
+    assert!(says(&rt, "turn on Screen Recording") && says(&rt, "Restart to apply"));
+    assert!(rt.accessibility_action("grant-restart", Action::Click, None));
+    settle(&mut rt);
+    assert_eq!(rt.state.onboarding.pass, None, "which ends the pass");
+    assert_eq!(rt.state.onboarding.busy, Some(Busy::Restarting));
+    let mut rt = sheet(Shown::PassApply);
+    snap(&mut rt, "3c2-grant-pass-apply");
+
+    // One granted and not in the panes: the card says so, and its button
+    // opens the sheet with the restart in it, starting no pass.
+    let mut rt = window(Step::Agents);
+    rt.update(|d, _| {
+        show(d, Shown::PassApply);
+        d.close_grant_sheet();
+    });
+    settle(&mut rt);
+    assert!(says(&rt, "1 of 3 granted · restart to apply"));
+    snap(&mut rt, "3g2-agents-apply-partial");
+    assert!(rt.accessibility_action("onboarding-grant", Action::Click, None));
+    settle(&mut rt);
+    assert_eq!(rt.state.onboarding.pass, None, "no pane opens over it");
+    assert!(has(&rt, "grant-restart") && has(&rt, "grant-all"));
 }
 
 /// Manage Permissions, with onboarding long done.

@@ -200,3 +200,72 @@ fn a_restart_applies_what_was_granted_and_a_failed_poll_keeps_the_answer() {
         assert!(!needs(d), "the new server started with them");
     });
 }
+
+#[test]
+fn the_move_is_tried_once_for_a_server_however_many_passes() {
+    let outside = || Permissions {
+        bundle: Some(INSTALLED.to_owned()),
+        ..perms(0)
+    };
+    on_agents(outside(), |d, tx| {
+        d.open_grant_sheet();
+        d.grant(Service::FullDiskAccess);
+        assert_eq!(d.onboarding.busy, Some(Busy::Moving));
+        d.pump_onboarding(tx);
+        answer(d, tx, outside());
+        assert_eq!(open(d), Some(Service::FullDiskAccess));
+        // That pass ends; each later one goes straight to its pane.
+        answer(
+            d,
+            tx,
+            Permissions {
+                bundle: Some(INSTALLED.to_owned()),
+                ..perms(1)
+            },
+        );
+        assert_eq!(d.onboarding.pass, None);
+        d.grant(Service::ScreenRecording);
+        assert_eq!(d.onboarding.busy, None, "it couldn't move then either");
+        assert_eq!(open(d), Some(Service::ScreenRecording));
+        d.close_grant_sheet();
+        d.grant_all();
+        assert_eq!(d.onboarding.busy, None);
+        d.close_grant_sheet();
+        // Another server file: that one may be able to move.
+        let other = Permissions {
+            executable: Some("/usr/local/bin/phux".to_owned()),
+            ..outside()
+        };
+        answer(d, tx, other);
+        d.grant_all();
+        assert_eq!(d.onboarding.busy, Some(Busy::Moving));
+    });
+}
+
+#[test]
+fn restart_pressed_during_a_pass_ends_it() {
+    on_agents(perms(0), |d, tx| {
+        d.grant_all();
+        answer(d, tx, perms(1));
+        assert_eq!(open(d), Some(Service::ScreenRecording));
+        d.restart_server();
+        assert_eq!(d.onboarding.pass, None);
+        assert_eq!(d.onboarding.busy, Some(Busy::Restarting));
+        assert!(d.onboarding.grant_sheet, "the sheet stays to read");
+        // Back from the restart, nothing opens by itself.
+        d.pump_onboarding(tx);
+        answer(d, tx, perms(1));
+        assert_eq!(d.onboarding.pass, None);
+    });
+}
+
+#[test]
+fn a_restart_that_outran_its_wait_never_says_sessions_were_untouched() {
+    let late = super::super::grant::restart_error(
+        "`phux server restart --json` did not finish in 180 s; your sessions were not changed."
+            .to_owned(),
+    );
+    assert!(!late.contains("not changed") && late.contains("restart"));
+    assert_eq!(super::super::grant::restart_error("no".to_owned()), "no");
+    assert!(super::super::grant::RESTART > super::super::SLOW);
+}

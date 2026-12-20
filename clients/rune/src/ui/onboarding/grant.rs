@@ -210,12 +210,12 @@ fn target(desk: &Desk, t: &Tokens) -> Option<El> {
 }
 
 /// A grant made while the server ran isn't in its panes yet: one button
-/// restarts it. Out of the way during a pass, which restarts by itself when
-/// nothing is running.
+/// restarts it, during a pass too (which it ends), since a pass only
+/// restarts by itself at its end and with nothing running.
 fn apply(desk: &Desk, t: &Tokens) -> Option<El> {
     let ob = &desk.onboarding;
     let needed = ob.permissions.ready().is_some_and(Permissions::needs_apply);
-    if !needed || ob.pass.is_some() || ob.busy.is_some() {
+    if !needed || ob.busy.is_some() {
         return None;
     }
     Some(

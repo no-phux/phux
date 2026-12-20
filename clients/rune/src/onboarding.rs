@@ -15,7 +15,7 @@ use std::path::Path;
 use serde_json::Value;
 
 mod permissions;
-pub(crate) use permissions::{Do, Grant, Pass, Permissions, Service};
+pub(crate) use permissions::{Do, Grant, Pass, Permissions, Seat, Service};
 pub(crate) use permissions::{is_app, parse_opened, parse_permissions, target_name};
 
 /// The steps, in order.

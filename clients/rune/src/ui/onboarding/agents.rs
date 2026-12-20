@@ -125,10 +125,10 @@ fn permissions_card(desk: &Desk, t: &Tokens) -> El {
     let apply = (ob.permissions.ready()).is_some_and(crate::onboarding::Permissions::needs_apply);
     let card = match &ob.permissions {
         Probe::Asking => card.child(tone_badge(t, State::Working, Some("Checking…".to_owned()))),
-        Probe::Ready(perms) if apply && perms.missing().is_none() => card.child(tone_badge(
+        Probe::Ready(perms) if apply => card.child(tone_badge(
             t,
             State::NeedsYou,
-            Some("Restart to apply".to_owned()),
+            Some(format!("{} · restart to apply", perms.progress())),
         )),
         Probe::Ready(perms) => {
             let state = if perms.missing().is_none() {
@@ -150,7 +150,7 @@ fn permissions_card(desk: &Desk, t: &Tokens) -> El {
     match &ob.permissions {
         Probe::Unsupported => card.child(note(UPDATE, Align::Center, t)),
         Probe::Failed(why) => card.child(note(why.clone(), Align::Center, t)),
-        Probe::Ready(perms) if perms.missing().is_none() && apply => {
+        Probe::Ready(_) if apply => {
             card.child(quiet("onboarding-grant", "Apply…", t).on_press(Desk::open_grant_sheet))
         }
         Probe::Ready(perms) if perms.missing().is_none() => card.child(good("All granted", t)),

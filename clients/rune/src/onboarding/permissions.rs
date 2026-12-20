@@ -110,7 +110,16 @@ fn inside(path: &Path, bundle: &Path) -> bool {
     })
 }
 
+/// Where a server runs from and the app it could move into: `executable`
+/// and `bundle`.
+pub(crate) type Seat = (Option<String>, Option<String>);
+
 impl Permissions {
+    /// What a move into phux Server depends on: it is tried once for these.
+    pub fn seat(&self) -> Seat {
+        (self.executable.clone(), self.bundle.clone())
+    }
+
     pub fn grant(&self, service: Service) -> Grant {
         self.services
             .iter()
