@@ -145,9 +145,10 @@ fn session_browser(put: &mut impl FnMut(String, Geometry)) {
             }
         }
     }
-    for state in ["pane", "session", "folded"] {
-        for theme in THEMES {
-            for (w, h) in [(393, 852), (320, 568)] {
+    for (w, h) in [(393, 852), (320, 568)] {
+        put(format!("crowded-sessions-{w}"), g(w, h, 1));
+        for state in ["pane", "session", "folded"] {
+            for theme in THEMES {
                 put(format!("menu-{state}-{theme}-{w}"), g(w, h, 1));
             }
         }
@@ -511,6 +512,7 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         return "sidebar_hierarchy_visual_review_frames_with_long_single_rows";
     }
     let prefixes = [
+        ("crowded-sessions-", "crowded_sessions_visual_review_frames"),
         ("menu-", "phone_session_menu_visual_review_frames"),
         ("opencode-launch-", "opencode_launch_visual_review_frames"),
         ("titles-", "phone_resource_titles_visual_review_frames"),

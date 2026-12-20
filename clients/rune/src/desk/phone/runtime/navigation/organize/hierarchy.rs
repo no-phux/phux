@@ -191,7 +191,7 @@ fn crowded_sessions_search_by_background_tab_returns_only_its_panes() {
 }
 
 #[test]
-fn crowded_sessions_gpu() {
+fn crowded_sessions_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for size in SIZES {
         let (_, mut rt) = crowded(size);
