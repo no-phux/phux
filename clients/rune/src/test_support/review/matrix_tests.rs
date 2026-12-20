@@ -12,7 +12,7 @@ use super::tests::{FAMILY_COUNTS, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let all = inventory::required();
+    let mut all = inventory::required();
     let counts = FAMILIES.map(|family| {
         let prefix = format!("{family}/");
         all.keys().filter(|path| path.starts_with(&prefix)).count()
@@ -24,12 +24,14 @@ fn each_matrix_keeps_its_size_and_exporter() {
             assert!(value.is_finite() && value > 0.0, "{path}: {value}");
         }
     }
+    check_session_browser(&mut all);
+    check_sidebar_hierarchy(&all);
     let matrices: [(&str, usize, &str); 21] = [
         ("navigation/native-keyboard-", 64, "phone_native_keyboard"),
         ("navigation/titles-", 72, "phone_resource_titles"),
         ("navigation/actions-", 216, "phone_actions"),
         ("navigation/terminal-find-", 160, "terminal_find"),
-        ("navigation/sidebar-hierarchy-", 108, "sidebar_hierarchy"),
+        ("navigation/menu-", 12, "phone_session_menu"),
         ("navigation/composer-", 112, "phone_composer"),
         ("navigation/reconnect-", 224, "reconnect_feedback"),
         ("navigation/pane-picker-", 48, "phone_pane_picker"),
@@ -50,6 +52,47 @@ fn each_matrix_keeps_its_size_and_exporter() {
     for (prefix, count, exporter) in matrices {
         assert_matrix(&all, prefix, count, exporter);
     }
+}
+
+// Remove the browser frames after checking them: actions-dark and actions-light
+// share the phone actions prefix but belong to a different exporter.
+fn check_session_browser(all: &mut Inventory) {
+    for (w, h) in [(320, 568), (393, 852), (768, 1024)] {
+        for theme in ["dark", "light"] {
+            for state in [
+                "inventory",
+                "folded",
+                "scrolled",
+                "matching",
+                "search",
+                "actions",
+                "loading",
+            ] {
+                let path = format!("navigation/{state}-{theme}-{w}.png");
+                assert_eq!(all.remove(&path), Some(g(w, h, 1)), "{path}");
+                assert_eq!(case_exporter(&path), "session_browser_visual_review_frames");
+            }
+        }
+    }
+}
+
+fn check_sidebar_hierarchy(all: &Inventory) {
+    let mut regular = 0;
+    let mut long = 0;
+    for path in all
+        .keys()
+        .filter(|p| p.starts_with("navigation/sidebar-hierarchy-"))
+    {
+        let expected = if path.contains("-single-long-") {
+            long += 1;
+            "sidebar_hierarchy_visual_review_frames_with_long_single_rows"
+        } else {
+            regular += 1;
+            "sidebar_hierarchy_visual_review_frames"
+        };
+        assert_eq!(case_exporter(path), expected, "{path}");
+    }
+    assert_eq!((regular, long), (72, 36));
 }
 
 #[test]
@@ -179,6 +222,10 @@ fn stems_dispatch_to_their_exporters() {
         ("navigation/canvas-empty-dark-640", "phone_session_canvas"),
         ("navigation/actions-dark-320", "session_browser"),
         ("navigation/inventory-light-393", "session_browser"),
+        (
+            "navigation/sidebar-hierarchy-owner-setup-light-normal-1100x720-2x",
+            "sidebar_hierarchy_owner_setup",
+        ),
         ("resources/mixed", "native_resources"),
         ("terminal/underlines-nord-2x", "terminal_rendering"),
     ] {

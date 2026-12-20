@@ -104,7 +104,7 @@ fn fails(result: Result<Value, String>, expected: &str) {
     assert!(error.contains(expected), "{error}");
 }
 
-pub(super) const FAMILY_COUNTS: [usize; 6] = [426, 633, 2980, 120, 1, 78];
+pub(super) const FAMILY_COUNTS: [usize; 6] = [426, 633, 3010, 120, 1, 78];
 
 pub(super) fn stem(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap();
@@ -125,7 +125,7 @@ fn the_full_matrix_packages_every_family_with_hashes_and_honest_status() {
     .unwrap();
     let manifest = fixture.produce(&required).unwrap();
     let cases = manifest["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 4238);
+    assert_eq!(cases.len(), 4268);
     let per_family =
         FAMILIES.map(|family| cases.iter().filter(|case| case["family"] == family).count());
     assert_eq!(per_family, FAMILY_COUNTS);
@@ -194,7 +194,12 @@ fn one_case_per_family_is_not_complete_and_writes_nothing() {
         representatives.insert(path.clone(), *geometry);
     }
     fixture.populate(&representatives);
-    fails(fixture.produce(&required), "missing required cases: inbox/");
+    let error = fixture.produce(&required).unwrap_err();
+    assert!(error.contains("missing required cases: inbox/"), "{error}");
+    assert!(error.contains("navigation/folded-dark-320.png"));
+    assert!(error.contains("navigation/menu-folded-dark-320.png"));
+    assert!(error.contains("navigation/actions-light-393.png"));
+    assert!(error.contains("navigation/loading-dark-768.png"));
     assert!(!fixture.root().join("manifest.json").exists());
 }
 

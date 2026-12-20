@@ -41,13 +41,7 @@ pub(crate) fn inventory() -> Inventory {
     let mut put = |name: String, geometry: Geometry| {
         cases.insert(format!("navigation/{name}.png"), geometry);
     };
-    for state in ["inventory", "scrolled", "matching", "search"] {
-        for theme in THEMES {
-            for (w, h) in [(393, 852), (320, 568), (768, 1024)] {
-                put(format!("{state}-{theme}-{w}"), g(w, h, 1));
-            }
-        }
-    }
+    session_browser(&mut put);
     for (w, h, s, native) in [
         (320, 568, 2, false),
         (393, 852, 3, false),
@@ -133,6 +127,31 @@ pub(crate) fn inventory() -> Inventory {
         cases.extend(motion);
     }
     cases
+}
+
+fn session_browser(put: &mut impl FnMut(String, Geometry)) {
+    for state in [
+        "inventory",
+        "folded",
+        "scrolled",
+        "matching",
+        "search",
+        "actions",
+        "loading",
+    ] {
+        for theme in THEMES {
+            for (w, h) in [(393, 852), (320, 568), (768, 1024)] {
+                put(format!("{state}-{theme}-{w}"), g(w, h, 1));
+            }
+        }
+    }
+    for state in ["pane", "session", "folded"] {
+        for theme in THEMES {
+            for (w, h) in [(393, 852), (320, 568)] {
+                put(format!("menu-{state}-{theme}-{w}"), g(w, h, 1));
+            }
+        }
+    }
 }
 
 fn resource_titles(put: &mut impl FnMut(String, Geometry)) {
@@ -488,7 +507,11 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
     {
         return "phone_actions_visual_review_frames";
     }
+    if stem.starts_with("sidebar-hierarchy-") && stem.contains("-single-long-") {
+        return "sidebar_hierarchy_visual_review_frames_with_long_single_rows";
+    }
     let prefixes = [
+        ("menu-", "phone_session_menu_visual_review_frames"),
         ("opencode-launch-", "opencode_launch_visual_review_frames"),
         ("titles-", "phone_resource_titles_visual_review_frames"),
         ("terminal-case-", "terminal_case_visual_review_frames"),
@@ -510,6 +533,10 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         ("reconnect-", "reconnect_feedback_visual_review_frames"),
         ("attention-", "attention_contrast_visual_review_frames"),
         ("sidebar-focus-", "sidebar_focus_visual_review_frames"),
+        (
+            "sidebar-hierarchy-owner-setup-",
+            "sidebar_hierarchy_owner_setup_visual_review_frames",
+        ),
         (
             "sidebar-hierarchy-",
             "sidebar_hierarchy_visual_review_frames",
