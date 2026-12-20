@@ -16,6 +16,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.9.0](https://github.com/no-phux/phux/compare/omp-extension-v0.8.0...omp-extension-v0.9.0) (2026-12-20)
+
+
+### Features
+
+* **runtime:** use the MCP tool and argument names, with the old names as aliases ([#3735](https://github.com/no-phux/phux/issues/3735)) ([374aff2](https://github.com/no-phux/phux/commit/374aff27d0bf1db040bfa1e5d7b50bb1168ec36e))
+
 ## [0.8.0](https://github.com/no-phux/phux/compare/omp-extension-v0.7.2...omp-extension-v0.8.0) (2026-12-13)
 
 

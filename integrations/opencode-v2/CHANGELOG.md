@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.4...opencode-plugin-v0.16.0) (2026-12-20)
+
+
+### Features
+
+* **runtime:** use the MCP tool and argument names, with the old names as aliases ([#3735](https://github.com/no-phux/phux/issues/3735)) ([374aff2](https://github.com/no-phux/phux/commit/374aff27d0bf1db040bfa1e5d7b50bb1168ec36e))
+
 ## [0.15.4](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.3...opencode-plugin-v0.15.4) (2026-12-20)
 
 
