@@ -7,6 +7,8 @@
 
 use phux_protocol::caps::ServerFeature;
 use phux_protocol::wire::frame::{Scope, WHOAMI_KEY, WhoamiRecord};
+use schemars::JsonSchema;
+use serde::Deserialize;
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
@@ -14,6 +16,15 @@ use crate::contract::{Refusal, codes};
 
 /// The correlation id of the verb's one metadata read.
 const REQUEST_ID: u32 = 1;
+
+/// `phux_whoami`: who this connection is to one server.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WhoamiRequest {
+    /// Override the UDS path of the server to diagnose. Defaults to `PHUX_SOCKET` or the daemon
+    /// default.
+    pub socket: Option<String>,
+}
 
 /// Why there is no record to print.
 #[derive(Debug)]

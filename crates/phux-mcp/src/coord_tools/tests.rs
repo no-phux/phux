@@ -69,6 +69,45 @@ fn lease_mutations_require_the_exact_receipt_and_reject_unsafe_forms() {
     assert!(parse("phux_claim_release", &json!({"fence": 12, "ttl_secs": 60})).is_err());
 }
 
+/// What the schema refuses never reaches the store, and the message names
+/// the argument.
+#[test]
+fn arguments_outside_the_schema_are_refused_by_name() {
+    let long_note = "n".repeat(513);
+    for (tool, args, named) in [
+        (
+            "phux_claim_take",
+            json!({"paths": ["/a"], "ttl_secs": 0}),
+            "ttl_secs",
+        ),
+        (
+            "phux_claim_take",
+            json!({"paths": ["/a"], "ttl_secs": 86401}),
+            "ttl_secs",
+        ),
+        (
+            "phux_claim_take",
+            json!({"paths": ["/a"], "note": long_note}),
+            "note",
+        ),
+        (
+            "phux_claim_renew",
+            json!({"fence": 1, "ttl_secs": 0}),
+            "ttl_secs",
+        ),
+        (
+            "phux_mail_send",
+            json!({"to": [], "thread": "t", "message": "m"}),
+            "to",
+        ),
+        ("phux_mail_read", json!({"thread": null}), "thread"),
+        ("phux_mail_read", json!({"all": null}), "all"),
+    ] {
+        let err = parse(tool, &args).expect_err(tool).to_string();
+        assert!(err.contains(&format!("`{named}`")), "{tool} {args}: {err}");
+    }
+}
+
 #[test]
 fn store_failures_carry_the_cli_error_document() {
     let usage = failure(&phux_work::Error::InvalidText {

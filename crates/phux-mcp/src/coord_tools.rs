@@ -12,14 +12,17 @@ use phux_client::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
 use std::path::Path;
 
 use phux_work::{
-    AckMail, ClaimFilter, ClaimListDocument, ClaimReleaseDocument, ClaimRenewDocument,
-    ClaimTakeDocument, Client, CoordSchema, DEFAULT_CLAIM_SECS, Endpoint, Launcher,
-    MailAckDocument, MailReadDocument, MailSendDocument, OpaqueId, OperationId, ReadMail,
-    ReleaseClaim, RenewClaim, SendMail, TakeClaim, WorkStoreScope, caller_address, claim_path,
+    AckMail, ClaimFilter, ClaimListDocument, ClaimListRequest, ClaimReleaseDocument,
+    ClaimReleaseRequest, ClaimRenewDocument, ClaimRenewRequest, ClaimTakeDocument,
+    ClaimTakeRequest, Client, CoordSchema, DEFAULT_CLAIM_SECS, Endpoint, Launcher, MailAckDocument,
+    MailAckRequest, MailReadDocument, MailReadRequest, MailSendDocument, MailSendRequest, OpaqueId,
+    OperationId, ReadMail, ReleaseClaim, RenewClaim, SendMail, TakeClaim, WorkStoreScope,
+    caller_address, claim_path,
 };
 use serde_json::{Value, json};
 
-use crate::tools::{ToolError, ToolFuture, ToolSpec, strict_object};
+use crate::cli_tools::typed_args;
+use crate::tools::{ToolError, ToolFuture, ToolSpec};
 
 mod schemas;
 
@@ -58,7 +61,7 @@ async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
         operation,
         Operation::Send(_) | Operation::Read(_) | Operation::Ack(_)
     ) {
-        mail_store(args)?
+        mail_store(args["conversation_record"].as_str())?
     } else {
         store()?
     };
@@ -69,14 +72,16 @@ async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
 
 /// A shared MCP host must receive the conversation explicitly, not inherit
 /// whichever TUI's environment happened to start its background process.
-fn mail_record(args: &Value) -> Result<Option<phux_client::conversation::Conversation>, ToolError> {
-    string(args, "conversation_record")?
+fn mail_record(
+    record: Option<&str>,
+) -> Result<Option<phux_client::conversation::Conversation>, ToolError> {
+    record
         .map(|path| phux_client::conversation::load_path(Path::new(path)).map_err(ToolError::new))
         .transpose()
 }
 
-fn mail_store(args: &Value) -> Result<Client, ToolError> {
-    let Some(chat) = mail_record(args)? else {
+fn mail_store(record: Option<&str>) -> Result<Client, ToolError> {
+    let Some(chat) = mail_record(record)? else {
         return store();
     };
     let phux_client::conversation::ConversationRoute::Hub { entry, .. } = chat.route;
@@ -84,13 +89,15 @@ fn mail_store(args: &Value) -> Result<Client, ToolError> {
     Ok(Client::remote(std::sync::Arc::new(link)))
 }
 
-fn mail_me(args: &Value) -> Result<String, ToolError> {
-    if let Some(explicit) = string(args, "as")? {
+/// Who a mail call speaks as: `as`, else the conversation's inbox, else
+/// the adapter's pane.
+fn mail_me(r#as: Option<&str>, record: Option<&str>) -> Result<String, ToolError> {
+    if let Some(explicit) = r#as {
         return Ok(explicit.to_owned());
     }
-    match mail_record(args)? {
+    match mail_record(record)? {
         Some(chat) => Ok(chat.local_address),
-        None => me(args),
+        None => Ok(caller_address(None)),
     }
 }
 
@@ -291,157 +298,101 @@ fn failure(err: &phux_work::Error) -> ToolError {
     ToolError::with_document(message, document)
 }
 
-fn string<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, ToolError> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(text)),
-        Some(_) => Err(ToolError::new(format!("`{key}` must be a string"))),
-    }
-}
-
-fn strings(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
-    let invalid = || ToolError::new(format!("`{key}` must be an array of strings"));
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| item.as_str().map(str::to_owned).ok_or_else(invalid))
-            .collect(),
-        Some(_) => Err(invalid()),
-    }
-}
-
-fn flag(args: &Value, key: &str) -> Result<bool, ToolError> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(ToolError::new(format!("`{key}` must be a boolean"))),
-    }
-}
-
-/// Who this call speaks as: `as`, else the adapter's pane.
-fn me(args: &Value) -> Result<String, ToolError> {
-    Ok(caller_address(string(args, "as")?))
-}
-
-fn ttl(args: &Value) -> Result<u64, ToolError> {
-    args.get("ttl_secs").map_or(Ok(DEFAULT_CLAIM_SECS), |ttl| {
-        ttl.as_u64()
-            .ok_or_else(|| ToolError::new("`ttl_secs` must be a positive integer"))
-    })
-}
-
-fn fence(args: &Value) -> Result<u64, ToolError> {
-    args.get("fence")
-        .and_then(Value::as_u64)
-        .filter(|fence| *fence > 0 && i64::try_from(*fence).is_ok())
-        .ok_or_else(|| {
-            ToolError::new("`fence` must be a positive signed 64-bit integer from acquisition")
-        })
+/// A fence as the store keys it. The schema admits only 1..=`i64::MAX`.
+const fn fence(fence: i64) -> u64 {
+    fence.unsigned_abs()
 }
 
 fn mail_send(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(
-        args,
-        &[
-            "to",
-            "thread",
-            "message",
-            "as",
-            "operation_id",
-            "conversation_record",
-        ],
-        &["to", "thread", "message"],
-    )?;
-    let to = strings(args, "to")?;
-    if to.is_empty() {
-        return Err(ToolError::new("`to` names at least one recipient"));
-    }
-    let operation_id = string(args, "operation_id")?
+    let request = typed_args::<MailSendRequest>(args)?;
+    let operation_id = request
+        .operation_id
+        .as_deref()
         .map_or_else(OperationId::generate, OperationId::parse)
         .map_err(|err| failure(&err))?;
     Ok(Operation::Send(SendMail {
-        thread: string(args, "thread")?.unwrap_or_default().to_owned(),
-        from: mail_me(args)?,
-        to,
-        body: string(args, "message")?.unwrap_or_default().to_owned(),
+        from: mail_me(
+            request.r#as.as_deref(),
+            request.conversation_record.as_deref(),
+        )?,
+        thread: request.thread,
+        to: request.to,
+        body: request.message,
         operation_id,
     }))
 }
 
 fn mail_read(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(
-        args,
-        &["thread", "all", "peek", "as", "conversation_record"],
-        &[],
-    )?;
+    let request = typed_args::<MailReadRequest>(args)?;
     Ok(Operation::Read(ReadMail {
-        reader: mail_me(args)?,
-        thread: string(args, "thread")?.map(str::to_owned),
-        all: flag(args, "all")?,
-        mark_read: !flag(args, "peek")?,
+        reader: mail_me(
+            request.r#as.as_deref(),
+            request.conversation_record.as_deref(),
+        )?,
+        thread: request.thread,
+        all: request.all,
+        mark_read: !request.peek,
         limit: 0,
     }))
 }
 
 fn mail_ack(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(args, &["id", "as", "conversation_record"], &["id"])?;
-    let id = string(args, "id")?.unwrap_or_default();
-    let id: OpaqueId = serde_json::from_value(Value::from(id)).map_err(|_| {
+    let request = typed_args::<MailAckRequest>(args)?;
+    let id: OpaqueId = serde_json::from_value(Value::from(request.id.as_str())).map_err(|_| {
         ToolError::new(format!(
-            "not a message id: {id}; use the 32 hex digits phux_mail_read returns"
+            "not a message id: {}; use the 32 hex digits phux_mail_read returns",
+            request.id
         ))
     })?;
     Ok(Operation::Ack(AckMail {
-        reader: mail_me(args)?,
+        reader: mail_me(
+            request.r#as.as_deref(),
+            request.conversation_record.as_deref(),
+        )?,
         id,
     }))
 }
 
 fn claim_take(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(
-        args,
-        &["paths", "shared", "ttl_secs", "note", "as"],
-        &["paths"],
-    )?;
-    let paths = strings(args, "paths")?;
-    if paths.is_empty() {
+    let request = typed_args::<ClaimTakeRequest>(args)?;
+    if request.paths.is_empty() {
         return Err(ToolError::new("`paths` names at least one path"));
     }
     Ok(Operation::Take(TakeClaim {
-        holder: me(args)?,
-        paths: paths
+        holder: caller_address(request.r#as.as_deref()),
+        paths: request
+            .paths
             .iter()
             .map(|path| absolute(path))
             .collect::<Result<_, _>>()?,
-        exclusive: !flag(args, "shared")?,
-        ttl_secs: ttl(args)?,
-        note: string(args, "note")?.unwrap_or_default().to_owned(),
+        exclusive: !request.shared,
+        ttl_secs: request.ttl_secs.unwrap_or(DEFAULT_CLAIM_SECS),
+        note: request.note.unwrap_or_default(),
     }))
 }
 
 fn claim_renew(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(args, &["fence", "ttl_secs", "as"], &["fence"])?;
+    let request = typed_args::<ClaimRenewRequest>(args)?;
     Ok(Operation::Renew(RenewClaim {
-        holder: me(args)?,
-        fence: fence(args)?,
-        ttl_secs: ttl(args)?,
+        holder: caller_address(request.r#as.as_deref()),
+        fence: fence(request.fence),
+        ttl_secs: request.ttl_secs.unwrap_or(DEFAULT_CLAIM_SECS),
     }))
 }
 
 fn claim_release(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(args, &["fence", "as"], &["fence"])?;
+    let request = typed_args::<ClaimReleaseRequest>(args)?;
     Ok(Operation::Release(ReleaseClaim {
-        holder: me(args)?,
-        fence: fence(args)?,
+        holder: caller_address(request.r#as.as_deref()),
+        fence: fence(request.fence),
     }))
 }
 
 fn claim_list(args: &Value) -> Result<Operation, ToolError> {
-    strict_object(args, &["path", "holder"], &[])?;
+    let request = typed_args::<ClaimListRequest>(args)?;
     Ok(Operation::List(ClaimFilter {
-        path: string(args, "path")?.map(absolute).transpose()?,
-        holder: string(args, "holder")?.map(str::to_owned),
+        path: request.path.as_deref().map(absolute).transpose()?,
+        holder: request.holder,
     }))
 }
 
