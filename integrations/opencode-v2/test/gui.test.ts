@@ -7,11 +7,13 @@ const directory = "/work/project name";
 
 function desktop(options = {}) {
   const module = { exports: undefined as any };
-  runInNewContext(source, { module, require: () => ({ defineWindow: (setup: any) => setup }) });
+  const timers: Array<() => void> = [];
+  runInNewContext(source, { module, setTimeout: (fn: () => void) => timers.push(fn),
+    require: () => ({ defineWindow: (setup: any) => setup }) });
   const requests: any[] = [];
   const selections: any[] = [];
   const errors: string[] = [];
-  const host = { local: true, writable: true, id: "ses_one", command: null as any, ok: true };
+  const host = { local: true, writable: true, id: "ses_one", command: null as any, ok: true, listed: true };
   const services = {
     Toast: { Error: (_: string, detail: string) => errors.push(detail) },
     Sessions: { Routed: () => ({ id: host.id, directory, serverId: "local" }) },
@@ -22,7 +24,9 @@ function desktop(options = {}) {
         return { ok: host.ok, json: { data: { id: "pty_1" } } };
       },
     },
+    Layout: { OpenPanel: (...args: any[]) => selections.push(args) },
     Terminal: {
+      List: () => [{ id: "other" }, { id: "pty_1", hidden: !host.listed }],
       Available: () => host.writable,
       Select: (...args: any[]) => selections.push(args),
     },
@@ -31,7 +35,7 @@ function desktop(options = {}) {
     options, GetService: (name: keyof typeof services) => services[name],
     AddCommand(command: any) { host.command = command; },
   });
-  return { host, requests, selections, errors };
+  return { host, requests, selections, errors, timers };
 }
 
 test("opens one native terminal in the routed session without a custom panel", async () => {
@@ -42,7 +46,26 @@ test("opens one native terminal in the routed session without a custom panel", a
     command: "phux", args: ["native", "create", "-s", "opencode", "-c", directory],
     env: {}, cwd: directory, title: "Phux",
   }, { server: "local", directory }]]);
-  expect(selections).toEqual([["ses_one", "pty_1", true]]);
+  expect(selections).toEqual([
+    ["terminal:main", { sessionId: "ses_one", instance: "pty_1" }],
+    ["ses_one", "pty_1", true],
+  ]);
+});
+
+test("waits for the exact tab and never creates a fallback shell", async () => {
+  const { host, requests, selections, timers, errors } = desktop();
+  host.listed = false;
+  await host.command.run("@7");
+  expect(selections).toEqual([]);
+  host.listed = true;
+  timers.shift()!();
+  expect(selections[0]).toEqual(["terminal:main", { sessionId: "ses_one", instance: "pty_1" }]);
+  host.listed = false;
+  await host.command.run();
+  for (let i = 0; i < 41 && timers.length; i++) timers.shift()!();
+  expect(errors).toHaveLength(1);
+  expect(requests).toHaveLength(2);
+  expect(timers).toHaveLength(0);
 });
 
 test("exact attach respects socket and does not steal focus after navigation", async () => {

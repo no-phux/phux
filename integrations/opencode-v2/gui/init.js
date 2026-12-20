@@ -4,8 +4,22 @@ module.exports = plugin.defineWindow((ctx) => {
   const terminal = ctx.GetService("Terminal")
   const server = ctx.GetService("Server")
   const sessions = ctx.GetService("Sessions")
+  const layout = ctx.GetService("Layout")
   const available = () => server.IsLocal() && terminal.Available()
   const error = (detail) => ctx.GetService("Toast").Error("Could not open Phux", detail)
+
+  // The create reply can beat Desktop's persistent-pty.added event. Select alone
+  // cannot reveal a hidden dock, and OpenAsync can spawn a second shell.
+  function reveal(sessionId, id, remaining = 40) {
+    if (!available() || sessions.Routed()?.id !== sessionId) return
+    if (terminal.List(sessionId, []).some(tab => tab.id === id && !tab.hidden)) {
+      layout.OpenPanel("terminal:main", { sessionId, instance: id })
+      terminal.Select(sessionId, id, true)
+      return
+    }
+    if (remaining === 0) return error("OpenCode didn't list the new tab. Check /terminal before retrying.")
+    setTimeout(() => reveal(sessionId, id, remaining - 1), 50)
+  }
 
   ctx.AddCommand({
     id: "open",
@@ -37,8 +51,7 @@ module.exports = plugin.defineWindow((ctx) => {
         }, { server: "local", directory: session.directory })
         const id = response.json?.data?.id
         if (!response.ok || !id) return error("Check the workspace directory and Phux executable.")
-        // The host owns the PTY and its lifetime. Never create a second shell to show it.
-        if (available() && sessions.Routed()?.id === session.id) terminal.Select(session.id, id, true)
+        reveal(session.id, id)
       } catch {
         error("Check the local OpenCode terminal service.")
       }
