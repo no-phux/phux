@@ -71,9 +71,9 @@ pub(crate) fn links(snapshot: &CatalogSnapshot) -> Vec<ConfiguredLink> {
 pub(crate) fn diagnostics(snapshot: &CatalogSnapshot) -> Vec<String> {
     snapshot.entries.iter().filter_map(|entry| {
         let reason = match &entry.contribution {
-            Contribution::Theme(_) => "Rune does not yet adapt external plugin-theme directories; native built-in, Ghostty and Omarchy themes remain available.",
-            Contribution::Widget(widget) if !matches!(widget.kind.as_str(), "exec" | "text") => "Rune implements exec/text plugin widgets, not this terminal-status-specific widget kind.",
-            Contribution::Profile(profile) if !profile.agents.is_empty() || !profile.events.is_empty() => "Rune's native profile launcher composes panes only; agent/event activation belongs to the shared activation owner.",
+            Contribution::Theme(_) => "Phux does not yet adapt external plugin-theme directories; native built-in, Ghostty and Omarchy themes remain available.",
+            Contribution::Widget(widget) if !matches!(widget.kind.as_str(), "exec" | "text") => "Phux implements exec/text plugin widgets, not this terminal-status-specific widget kind.",
+            Contribution::Profile(profile) if !profile.agents.is_empty() || !profile.events.is_empty() => "The app's native profile launcher composes panes only; agent/event activation belongs to the shared activation owner.",
             _ => return None,
         };
         Some(format!("{:?}/{:?}: {reason}", entry.id.plugin, entry.id.local))

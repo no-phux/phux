@@ -266,7 +266,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         } else { form.receive(link) }
     }
     private func show(_ message:String) {
-        let alert = UIAlertController.alert(title: "Phux Rune couldn't start", message: message)
+        let alert = UIAlertController.alert(title: "Phux couldn't start", message: message)
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }

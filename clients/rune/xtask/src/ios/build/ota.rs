@@ -232,16 +232,16 @@ pub(crate) fn site_documents(base_url: &str, version: &str) -> Result<(Value, St
     let manifest = plist::to_value(&json!({"items": [{
         "assets": [{"kind": "software-package", "url": format!("{base}PhuxRune.ipa")}],
         "metadata": {"bundle-identifier": BUNDLE_ID, "bundle-version": version,
-                     "kind": "software", "title": "Phux Rune"},
+                     "kind": "software", "title": "Phux"},
     }]}))?;
     let install = escape(&install_link(&format!("{base}manifest.plist")));
     let version = escape(version);
     let page = format!(
         "<!doctype html><meta charset=utf-8>
-<meta name=viewport content='width=device-width,initial-scale=1'><title>Install Phux Rune</title>
+<meta name=viewport content='width=device-width,initial-scale=1'><title>Install Phux</title>
 <main style='font:20px system-ui;max-width:36em;margin:3em auto;padding:1em'>
-<h1>Phux Rune for iPhone</h1><p>Native preview. Open this page in Safari.</p>
-<p><a href='{install}'>Install Phux Rune {version}</a></p>
+<h1>Phux for iPhone</h1><p>Open this page in Safari.</p>
+<p><a href='{install}'>Install Phux {version}</a></p>
 <p>Apple allows installation only on devices registered in this build’s provisioning profile.
 This is not TestFlight. Installation and any Developer Mode prompts require your approval.</p>
 </main>

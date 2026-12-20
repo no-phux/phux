@@ -130,7 +130,8 @@ impl<'a, H: Host> Build<'a, H> {
         format!("arm64-apple-ios{MIN_IOS}{variant}")
     }
 
-    /// Build the app into `out`/Phux Rune.app.
+    /// Build the app into `out`/Phux Rune.app, the name CI and delivered
+    /// archives know the bundle by; the phone shows its display name.
     pub(crate) fn app(&mut self, identity: &Identity) -> Result<PathBuf> {
         let sources = swift_sources(&self.layout.ios, "Sources");
         if sources.is_empty() || !self.layout.ios.join("Bridge.h").is_file() {

@@ -1,4 +1,4 @@
-# What Phux Rune does
+# What the phux app does
 
 Everything the desktop app does, feature by feature. [README.md](./README.md)
 installs it; [Getting started](../../docs/getting-started.md#in-the-desktop-app)
@@ -139,7 +139,7 @@ session (or `--session NAME`). It never creates a session on its own.
   this window, and hides it again; so does clicking away. Recording a new
   chord applies at once, and a chord something else holds is refused with
   who holds it, when that's known. It holds the `quick` session on this
-  computer. Rune reserves that session name: an existing session named
+  computer. The app reserves that session name: an existing session named
   `quick` is reused, and sessions with that name are left out of the main
   window's sidebar and palette even when the quick terminal is off. Rename
   unrelated sessions to keep them listed. `quick-terminal-size`

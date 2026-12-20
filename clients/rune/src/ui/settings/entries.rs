@@ -358,7 +358,7 @@ const UPDATES: Spec = Spec {
     category: Category::About,
     title: "Updates",
     detail: |_| {
-        "Phux Rune version, Check now, Check automatically, Update phux with Phux Rune, phux \
+        "App version, Check now, Check automatically, Update phux with the app, phux \
          release channel: Follow installed, Stable or Next, local installation, package \
          manager, server and protocol compatibility."
     },

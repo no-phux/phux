@@ -61,7 +61,7 @@ palette's Undo Close ("undo" or "reopen") or the toast's Undo brings back the
 newest close: a pane into its split, a tab where it stood, a session in the
 sidebar. With nothing closed in this window, it brings back the server's
 newest close, from another window, a phone, or `phux reopen`. The server
-keeps the time limit, so quitting Rune doesn't end it early; past it the
+keeps the time limit, so quitting the app doesn't end it early; past it the
 program ends and its scrollback is gone. A server too old for Undo Close
 gets the older 30-second reopen of whole tabs only.
 

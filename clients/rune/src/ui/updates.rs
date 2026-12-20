@@ -53,9 +53,9 @@ fn headline(updater: &Updater, in_place: bool) -> String {
         // Never "up to date" over an error: the lines below say what failed.
         (_, None, _) if updater.message.is_some() => "Couldn't check for updates".to_owned(),
         (_, _, Some(version)) if updater.staged.is_some() => {
-            format!("Phux Rune {version} installs on restart")
+            format!("Phux app {version} installs on restart")
         }
-        (_, _, Some(version)) => format!("Phux Rune {version} is available"),
+        (_, _, Some(version)) => format!("Phux app {version} is available"),
         _ if updater.release.is_some() => "You're up to date".to_owned(),
         _ => "Not checked yet".to_owned(),
     }
@@ -185,15 +185,15 @@ pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
 }
 
 /// What a person reports: the distributed app's own name and version, when
-/// it has one, and the Rune client inside it.
+/// it has one, and the app core inside it.
 fn version(desk: &Desk) -> String {
     let app = desk
         .native
         .as_ref()
         .and_then(|native| native.app.as_deref());
     app.map_or_else(
-        || format!("Phux Rune {VERSION}"),
-        |app| format!("{app} (Rune {VERSION})"),
+        || format!("Phux app {VERSION}"),
+        |app| format!("{app} (app core {VERSION})"),
     )
 }
 
@@ -283,7 +283,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                         .wrap(),
                 )
                 .child(
-                    text(format!("Phux Rune {VERSION}{installed}"))
+                    text(format!("Phux app {VERSION}{installed}"))
                         .font(secondary(t))
                         .color(dim)
                         .wrap(),

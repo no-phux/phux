@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Phux Rune
+Name=Phux
 Comment=Your phux sessions and agents in one window
 Exec=phux-rune %u
 Icon=sh.phux.rune

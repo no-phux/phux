@@ -1,4 +1,4 @@
-# Phux Rune on a phone
+# phux on a phone
 
 The phone app shares this client's Desk, terminal runtime and Rune view.
 There are three hosts: the desktop-hosted `--phone` form, a native UIKit

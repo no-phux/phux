@@ -215,7 +215,7 @@ pub(super) const DISPLAY_P3: Spec = Spec {
     title: "Display P3 colors",
     detail: |_| {
         "Read theme and program colors as Display P3, like Ghostty's window-colorspace, for \
-         richer color on wide-gamut displays. Applies the next time Phux Rune opens."
+         richer color on wide-gamut displays. Applies the next time Phux opens."
     },
     aliases: "p3 wide gamut color space colorspace saturation display",
     shown: |_| cfg!(target_os = "macos"),

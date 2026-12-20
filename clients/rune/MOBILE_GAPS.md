@@ -1,4 +1,4 @@
-# Phux Rune on a phone: stand-ins and next steps
+# phux on a phone: stand-ins and next steps
 
 What the [phone build](./MOBILE.md) still stands in for, and what replaces it.
 

@@ -1,6 +1,6 @@
 # RuneTailnet
 
-Independent native tailnet directory and authenticated SSH pairing for Rune.
+Independent native tailnet directory and authenticated SSH pairing for the phux iOS app.
 The app imports `RuneTailnet`; no PhuxKit or SwiftUI dependency is included.
 
 ## App contract
@@ -30,7 +30,7 @@ Start a new stream to resume discovery after signing out. No key export is expos
 the computer account password; `false` means the server wants a step this
 client can't answer (keyboard-interactive, such as a one-time code, or a
 second factor after the password). `.keyOnly` means the server listed
-`publickey` and no `password`: key sign-in, which Rune doesn't do; the app
+`publickey` and no `password`: key sign-in, which the app doesn't do; the app
 points to `phux pair` instead of asking for a password. Authentication always
 tries `none` first.
 `onBanner` receives only a bounded `https://login.tailscale.com/a/...` check
@@ -38,7 +38,7 @@ URL for netmap-pinned Tailscale SSH, never arbitrary SSH output. Other failures
 implement `LocalizedError` and contain no remote output or pairing secrets.
 
 `through: TailnetJumpHost` reaches the computer through one jump host, as
-`ssh -J` does: Rune signs in to the jump host, opens a direct-tcpip channel to
+`ssh -J` does: the app signs in to the jump host, opens a direct-tcpip channel to
 the computer's netmap IP and runs the second SSH session over it. The jump
 host is a peer from the same netmap (`TailnetJumpHost.parse` takes
 `account@machine`), checked and host-key-pinned exactly as a chosen computer

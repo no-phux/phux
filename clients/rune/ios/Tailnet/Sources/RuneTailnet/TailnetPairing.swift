@@ -36,7 +36,7 @@ public enum TailnetPairingError: Error, Sendable, Equatable, LocalizedError {
         case let .jumpHost(name, .hostKeyMismatch):
             "The jump host \(name)'s SSH host key did not match your tailnet map."
         case let .jumpHost(name, _):
-            "Rune couldn't reach the jump host \(name). Check that it's online, on this tailnet, and has SSH on."
+            "Phux couldn't reach the jump host \(name). Check that it's online, on this tailnet, and has SSH on."
         case let .unreachableThroughJumpHost(name):
             "The jump host \(name) couldn't reach this computer's SSH."
         }

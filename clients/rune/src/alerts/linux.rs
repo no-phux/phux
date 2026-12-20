@@ -46,7 +46,7 @@ pub(super) fn post(id: &str, title: &str, body: &str, sound: &super::Sound) {
     let Ok(mut child) = Command::new("notify-send")
         .args(sound_hint(sound))
         .args([
-            "--app-name=Phux Rune",
+            "--app-name=Phux",
             // Names the app to the daemon: its icon, and who to raise.
             "--hint=string:desktop-entry:sh.phux.rune",
             "--print-id",

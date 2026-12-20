@@ -88,7 +88,7 @@ pub(crate) struct Args {
     pub release: bool,
     #[arg(long, value_parser = BUNDLE, default_value = BUNDLE_ID)]
     pub bundle_id: String,
-    #[arg(long, value_parser = NAME, default_value = "Phux Rune")]
+    #[arg(long, value_parser = NAME, default_value = "Phux")]
     pub display_name: String,
     /// A pairing link scheme; repeat for several.
     #[arg(long, value_parser = SCHEME, default_value = "phux-rune")]

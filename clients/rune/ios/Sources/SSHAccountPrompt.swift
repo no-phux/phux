@@ -36,7 +36,7 @@ enum SSHAccountPrompt {
     static func jumpEditor(peer: TailnetPeer, current: String?,
                            save: @escaping (String?) -> Void) -> UIAlertController {
         let alert = UIAlertController.alert(title: "Jump host for \(peer.name)",
-            message: "Rune signs in to this computer first and reaches \(peer.name) through it. Name a computer on your tailnet. Leave it empty to connect directly.")
+            message: "Phux signs in to this computer first and reaches \(peer.name) through it. Name a computer on your tailnet. Leave it empty to connect directly.")
         alert.addTextField { field in
             field.placeholder = "account@computer"
             field.text = current
@@ -62,8 +62,8 @@ enum SSHAccountPrompt {
                      confirm: @escaping (String, String?, String?) -> Void) -> UIAlertController {
         var guidance = peer.servesTailscaleSSH
             ? "Enter your account name on this computer. Tailscale handles the sign-in."
-            : "Use this computer's own login name and password, not your Tailscale or Apple ID sign-in. Rune uses them once to get a pairing code."
-        if let jump { guidance += " Rune reaches it through \(jump.name)." }
+            : "Use this computer's own login name and password, not your Tailscale or Apple ID sign-in. Phux uses them once to get a pairing code."
+        if let jump { guidance += " Phux reaches it through \(jump.name)." }
         let alert = UIAlertController.alert(title: "Sign in to \(peer.name)", message: guidance)
         let submit = UIAlertAction(title: "Get Pairing Code", style: .default) { [weak alert] _ in
             let fields = alert?.textFields ?? []

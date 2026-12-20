@@ -50,7 +50,7 @@ import {{ identityNotices, runeNoticeReader }} from {reader};
 const crates = shippedCrates(await Bun.file(process.argv[1]).text());
 if (!crates.some(c => c.name === 'phux-rune-ios')) throw new Error('missing bridge notices');
 const read = runeNoticeReader(crates, canonicalLicenses());
-process.stdout.write(renderNotices(crates, read, 'Phux Rune') + identityNotices());
+process.stdout.write(renderNotices(crates, read, 'Phux') + identityNotices());
 "
         );
         let notices = self.run(

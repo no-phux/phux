@@ -42,7 +42,7 @@ more to choose.
   pop-up menu (Linux, the phone) the same choices open in the app's own menu
   at the row.
 - **Font** offers the system monospace, the bundled JetBrains Mono and two the
-  platform ships; `font_family` in Rune's prefs can name any installed family,
+  platform ships; `font_family` in the app's prefs can name any installed family,
   which the menu then lists too, and one that isn't installed shows the
   system's.
 - **Classic tabs** is now the folded sidebar (⌘B): with the sidebar folded

@@ -144,7 +144,14 @@ impl Run<'_> {
         let name = path(&self.archive);
         if name.ends_with(".zip") {
             sh(&["ditto", "-x", "-k", &name, &path(&unpacked)])?;
-            let app = unpacked.join("Phux Rune.app");
+            // Installed releases unpack this name and no other.
+            let app = unpacked.join(crate::package::ARCHIVED_APP);
+            if !app.is_dir() {
+                return Err(fail(format!(
+                    "the zip must hold {}: installed apps cannot update from any other name",
+                    crate::package::ARCHIVED_APP
+                )));
+            }
             let info = path(&app.join("Contents/Info.plist"));
             let out = Command::new("plutil")
                 .args(["-extract", "LSMinimumSystemVersion", "raw", &info])
@@ -438,7 +445,7 @@ impl Run<'_> {
         if let Some(app) = binary
             .ancestors()
             .nth(3)
-            .filter(|a| a.ends_with("Phux Rune.app"))
+            .filter(|a| a.ends_with(crate::package::ARCHIVED_APP))
         {
             applescript::check(app, &socket, self.scratch, &self.clean)?;
         }

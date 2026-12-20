@@ -103,7 +103,7 @@ fn permissions_count_what_is_granted() {
 #[test]
 fn the_next_permission_and_who_asks_for_it() {
     let perms = parse_permissions(
-        br#"{"responsible_path":"/Applications/Phux Rune.app","permissions":[
+        br#"{"responsible_path":"/Applications/Phux.app","permissions":[
         {"service":"full_disk_access","status":"granted"},
         {"service":"screen_recording","status":"not_determined"},
         {"service":"accessibility","status":"denied"}]}"#,
@@ -116,7 +116,7 @@ fn the_next_permission_and_who_asks_for_it() {
     };
     assert_eq!(all.missing(), None);
 
-    let rune = Path::new("/Applications/Phux Rune.app/Contents/MacOS/phux-rune");
+    let rune = Path::new("/Applications/Phux.app/Contents/MacOS/phux-rune");
     assert!(perms.prompts_here(Service::ScreenRecording, rune));
     assert!(
         !perms.prompts_here(Service::Accessibility, rune),

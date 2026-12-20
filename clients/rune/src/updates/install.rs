@@ -19,7 +19,7 @@ use phux_client_runtime::release::API_ASSET_ACCEPT;
 use phux_client_runtime::release::signature::{RELEASE_KEYS, signed_digest};
 use sha2::{Digest, Sha256};
 
-use super::{APP, CURL, EXECUTABLE, Release, api_url, fetch};
+use super::{APP, CURL, EXECUTABLE, FORMER_APP, Release, api_url, fetch};
 use crate::diag;
 
 const STAGING: &str = ".phux-rune-update";
@@ -232,7 +232,15 @@ fn plist(app: &Path, key: &str) -> Result<String, String> {
     )
 }
 
-/// The app inside `archive`, verified, at `<staging>/Phux Rune.app`.
+fn unpacked_app(unpacked: &Path) -> Option<PathBuf> {
+    [APP, FORMER_APP]
+        .map(|name| unpacked.join(name))
+        .into_iter()
+        .find(|app| app.is_dir())
+}
+
+/// The app inside `archive`, verified, at `<staging>/Phux.app`. The archive
+/// names it either way; see `FORMER_APP`.
 fn stage_macos(archive: &Path, dir: &Path, release: &Release) -> Result<(), String> {
     let unpacked = dir.join("unpacked");
     run(
@@ -243,7 +251,7 @@ fn stage_macos(archive: &Path, dir: &Path, release: &Release) -> Result<(), Stri
             .arg(&unpacked),
         "Could not unpack the update",
     )?;
-    let app = unpacked.join(APP);
+    let app = unpacked_app(&unpacked).ok_or("The archive holds no app.")?;
     run(
         Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict"])
@@ -399,7 +407,7 @@ if [ -f "$staging/hold" ] && [ ! -f "$staging/relaunch" ]; then
 fi
 # An instance opened during the wait keeps its bundle.
 if running "$installed"; then
-  echo "Phux Rune is running again; the update downloads again next time"
+  echo "Phux is running again; the update downloads again next time"
   exit 1
 fi
 relaunch=0
@@ -407,23 +415,29 @@ if [ -f "$staging/relaunch" ]; then
   relaunch=1
   session=$(cat "$staging/relaunch")
 fi
+# A copy under the former name lands as Phux.app, unless one is there.
+target=$installed
+renamed="${installed%/*}/Phux.app"
+case "$installed" in
+  */"Phux Rune.app") [ -e "$renamed" ] || [ -L "$renamed" ] || target=$renamed ;;
+esac
 if [ -e "$installed" ] && ! mv "$installed" "$previous"; then
   echo "could not move the installed app aside; nothing changed"
   exit 1
 fi
-if ! mv "$staged" "$installed"; then
+if ! mv "$staged" "$target"; then
   [ ! -e "$previous" ] || mv "$previous" "$installed"
   echo "could not install the update; the previous app is restored"
   exit 1
 fi
 rm -rf "$staging"
-/usr/bin/xattr -d com.apple.quarantine "$installed" 2>/dev/null || true
-echo "installed the update at $installed"
+/usr/bin/xattr -d com.apple.quarantine "$target" 2>/dev/null || true
+echo "installed the update at $target"
 [ "$relaunch" = 1 ] || exit 0
 if [ -n "$session" ]; then
-  exec "$opener" "$installed" --args --session "$session"
+  exec "$opener" "$target" --args --session "$session"
 fi
-exec "$opener" "$installed""#;
+exec "$opener" "$target""#;
 
 fn log() -> Stdio {
     let Some(dir) = diag::dir() else {

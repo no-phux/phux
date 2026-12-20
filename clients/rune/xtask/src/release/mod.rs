@@ -124,7 +124,7 @@ fn notes(version: &str, previous: &str, changes: &[String]) -> String {
     let plural = if changes.len() == 1 { "" } else { "s" };
     let count = changes.len();
     format!(
-        "**Phux Rune {version}**: {count} change{plural} since {previous}.\n\n{}\n",
+        "**Phux app {version}**: {count} change{plural} since {previous}.\n\n{}\n",
         lines.join("\n")
     )
 }
@@ -144,7 +144,7 @@ fn news(feed: &str, version: &str, date: &str, changes: &[String]) -> Result<Str
         .iter()
         .map(|c| number.replace(c, ""))
         .filter(|title| !internal.is_match(title))
-        .map(|title| json!({"date": date, "title": title, "body": format!("In Rune {version}.")}))
+        .map(|title| json!({"date": date, "title": title, "body": format!("In {version}.")}))
         .collect();
     let old: Vec<Value> = serde_json::from_str(feed).context("news.json is not a list")?;
     items.extend(old);

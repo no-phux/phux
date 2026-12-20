@@ -166,7 +166,7 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
     assert!(holds(metadata, "--locked"));
     let script = &host.calls[1].command[2];
     assert!(script.contains("phux-rune-ios"));
-    assert!(script.contains("renderNotices(crates, read, 'Phux Rune') + identityNotices()"));
+    assert!(script.contains("renderNotices(crates, read, 'Phux') + identityNotices()"));
     assert_eq!(
         fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap(),
         "native notices\n"

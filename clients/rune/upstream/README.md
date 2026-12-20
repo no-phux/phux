@@ -1,6 +1,6 @@
 # Rune upstream follower
 
-The follower ships [native OpenCode sessions in Phux Rune](../OPENCODE_NATIVE.md)
+The follower ships [native OpenCode sessions in the phux app](../OPENCODE_NATIVE.md)
 on desktop and iOS. It keeps Rune and opencode-rune on the newest qualified
 compatible revisions as those sessions move from a desktop lab to a normal
 Phux resource. **Every tick ships one contained, evidence-based visual or UX
@@ -100,7 +100,7 @@ categories; the agent's step 6 is how a tick judges and reviews the result.
 A bump moves every Rune entry in `Cargo.toml` together;
 `tests/policy/pins.rs` fails otherwise.
 The release policy follows the current patch-release train in
-[Releasing](../../../docs/releasing.md#phux-rune), not the historic alpha sequence.
+[Releasing](../../../docs/releasing.md), not the historic alpha sequence.
 Visual review supplements all existing check, packaged/native qualification
 and device-delivery gates; it cannot replace them. A truly blocked tick
 reports the evidence and exact remedy rather than calling maintenance shipped.

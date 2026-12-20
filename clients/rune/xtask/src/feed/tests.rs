@@ -3,7 +3,7 @@
 use super::*;
 
 const CARGO: &str = "name = \"phux-rune\"\nversion = \"0.1.0-alpha.8\"\n";
-const NOTES: &str = "**Phux Rune 0.1.0-alpha.8**: words.\n";
+const NOTES: &str = "**Phux app 0.1.0-alpha.8**: words.\n";
 
 fn run_with(args: &[&str], stdin: &str) -> (Result<u8>, String) {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
@@ -79,27 +79,27 @@ fn a_matching_tag_passes() {
 
 #[test]
 fn the_manifest_must_match() {
-    let problems = preflight("rune-v0.1.0-alpha.9", CARGO, "**Phux Rune 0.1.0-alpha.9**");
+    let problems = preflight("rune-v0.1.0-alpha.9", CARGO, "**Phux app 0.1.0-alpha.9**");
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("Cargo.toml"));
 }
 
 #[test]
 fn the_notes_must_name_the_tag() {
-    let problems = preflight("rune-v0.1.0-alpha.8", CARGO, "**Phux Rune 0.1.0-alpha.7**");
+    let problems = preflight("rune-v0.1.0-alpha.8", CARGO, "**Phux app 0.1.0-alpha.7**");
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("RELEASE_NOTES"));
 }
 
 #[test]
 fn a_longer_version_does_not_satisfy_the_header() {
-    assert!(!preflight("rune-v0.1.0-alpha.8", CARGO, "**Phux Rune 0.1.0-alpha.80**").is_empty());
+    assert!(!preflight("rune-v0.1.0-alpha.8", CARGO, "**Phux app 0.1.0-alpha.80**").is_empty());
 }
 
 #[test]
 fn a_beta_tag_never_builds() {
     let manifest = "version = \"0.1.0-beta.1\"\n";
-    let problems = preflight("rune-v0.1.0-beta.1", manifest, "**Phux Rune 0.1.0-beta.1**");
+    let problems = preflight("rune-v0.1.0-beta.1", manifest, "**Phux app 0.1.0-beta.1**");
     assert!(problems[0].contains("clients refuse"));
 }
 
@@ -107,7 +107,7 @@ fn a_beta_tag_never_builds() {
 fn an_alpha_is_a_prerelease() {
     assert_eq!(
         release_flags("0.1.0-alpha.8").unwrap(),
-        ["--title", "Phux Rune 0.1.0-alpha.8 (alpha)", "--prerelease"]
+        ["--title", "Phux app 0.1.0-alpha.8 (alpha)", "--prerelease"]
     );
 }
 
@@ -115,7 +115,7 @@ fn an_alpha_is_a_prerelease() {
 fn a_release_is_not() {
     assert_eq!(
         release_flags("0.1.0").unwrap(),
-        ["--title", "Phux Rune 0.1.0"]
+        ["--title", "Phux app 0.1.0"]
     );
 }
 

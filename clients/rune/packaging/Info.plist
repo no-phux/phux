@@ -32,7 +32,7 @@
 		</dict>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Phux Rune</string>
+	<string>Phux</string>
 	<key>CFBundleExecutable</key>
 	<string>phux-rune</string>
 	<key>CFBundleIconFile</key>
@@ -42,7 +42,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Phux Rune</string>
+	<string>Phux</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

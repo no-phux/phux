@@ -98,7 +98,7 @@ fn storage_is_a_line_of_the_prompt() {
         words[3..],
         [
             "It also asks to:",
-            "Keep up to 64 KB of its own data in Rune's preferences"
+            "Keep up to 64 KB of its own data in the app's preferences"
         ]
     );
 }

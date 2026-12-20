@@ -5,7 +5,7 @@ fn updater() -> Updater {
         automatic: true,
         manage_phux: true,
         phux_channel: None,
-        install: Ok(PathBuf::from("/Applications/Phux Rune.app")),
+        install: Ok(PathBuf::from("/Applications/Phux.app")),
         target: Some(("/phux".into(), "/sock".into())),
         aimed: false,
         work: Work::Idle,

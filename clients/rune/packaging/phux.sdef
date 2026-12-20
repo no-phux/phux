@@ -8,7 +8,7 @@
 	its palette command or Finder's services make.
 
 	The Standard Suite here has count and exists, and no open on purpose: an
-	open command would take the open-documents event from Rune's own handler,
+	open command would take the open-documents event from the app's own handler,
 	and folders dropped on the Dock icon or opened with Finder's Open With
 	would open nothing. The system answers activate and quit without them,
 	and get is Cocoa scripting's own.

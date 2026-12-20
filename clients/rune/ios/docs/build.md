@@ -1,6 +1,6 @@
 # Build and qualify
 
-Back to [Native Rune on iOS](../README.md).
+Back to [The phux app on iOS](../README.md).
 
 Requires Xcode with iOS simulator SDK, Rust's `aarch64-apple-ios-sim` and
 `aarch64-apple-ios` targets, plus the repository's normal build dependencies.
@@ -41,7 +41,7 @@ Another app identity: [Distribution](../DISTRIBUTION.md).
 ## Direct installation without TestFlight
 
 `ios build --target device` still produces an unsigned bundle. To make an
-installable preview, obtain an **ad-hoc distribution** profile for the exact
+installable build, obtain an **ad-hoc distribution** profile for the exact
 `sh.phux.rune.ios` App ID, the existing Apple Distribution certificate and
 each intended phone's registered UDID. An old phone's profile does not
 authorize a newer phone merely because Xcode knows its name.

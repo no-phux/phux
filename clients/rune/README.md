@@ -1,13 +1,9 @@
-# phux on Rune
+# The phux app
 
-The phux desktop client, built on [Rune](https://github.com/anomalyco/rune), a
+The phux desktop app, built on [Rune](https://github.com/anomalyco/rune), a
 native GPU UI framework (wgpu, winit), over the same persistent server and
 shared client runtime as the terminal UI. The same app runs a phone form
 ([MOBILE.md](./MOBILE.md)).
-
-It replaced the GPUI desktop, which was retired after Desktop 0.62.0; its
-last source is the `desktop-v0.62.0` tag. It is young: expect rough edges,
-and keep the terminal UI at hand.
 
 ## Install
 
@@ -16,7 +12,7 @@ curl -fsSL https://phux.sh/install | sh -s -- --rune
 ```
 
 This checks the archive's SHA-256, installs the phux CLI if you have none, and
-puts **Phux Rune.app** in Applications, or on Linux the app in
+puts **Phux.app** in Applications, or on Linux the app in
 `~/.local/share/phux-rune` with a menu entry and a `phux-rune` command. The
 release signature is verified only with `minisign` on your `PATH`; without it
 the digest comes from the unsigned feed, and `PHUX_REQUIRE_SIGNATURE=1` refuses
@@ -28,9 +24,10 @@ Or download the newest `rune-v*` release from
 
 - **macOS (Apple silicon)**: `phux-rune-VERSION-macos-arm64.dmg` (from
   0.1.0; [phux.sh](https://phux.sh)'s **Download for Mac** links it). Open it
-  and drag **Phux Rune.app** to Applications. The
-  `phux-rune-VERSION-macos-arm64.zip` beside it is the updater's archive:
-  unzip it and move the app to Applications. From 0.1.0-alpha.3 the app is
+  and drag **Phux.app** to Applications. The
+  `phux-rune-VERSION-macos-arm64.zip` beside it is the updater's archive,
+  not a download: the app inside still carries its
+  [former name](./UPDATES.md#the-former-name). From 0.1.0-alpha.3 the app is
   Developer ID signed, Apple-notarized and stapled; earlier alphas were ad-hoc
   signed and Gatekeeper refuses them.
 - **Linux**: `phux-rune-VERSION-linux-x86_64.tar.gz`, or
@@ -61,7 +58,7 @@ in the command palette opens it again.
   keys for tabs, splits, the palette and what needs you.
 - [Desktop app shortcuts](../../docs/reference/app-keys.md): every command
   and its keys, and the names `[rune.keys]` rebinds them by.
-- [What Phux Rune does](./GUIDE.md#what-it-does): every feature, the logs
+- [What the app does](./GUIDE.md#what-it-does): every feature, the logs
   it keeps, and the mouse.
 - [On the Mac](./MAC.md): Open With, services, the Dock, the menu bar,
   notification replies, AppleScript, Shortcuts and privacy prompts.
@@ -72,7 +69,7 @@ in the command palette opens it again.
 - Plugin sections and widgets are desktop only: the phone form's sessions
   sheet and status draw neither. Plugin `[[panes]]` are not offered yet, and
   widget kinds other than `exec` and `text` (a clock, the tab list) stay the
-  terminal UI's, since Rune draws its own.
+  terminal UI's, since the app draws its own.
 - Custom themes come from Ghostty, iTerm and Omarchy files. A chosen cursor
   shape beats the program's. Find covers the history the app has loaded,
   not the server's whole scrollback.
@@ -85,7 +82,7 @@ in the command palette opens it again.
 - Screen readers get no selection or scrollback; phone VoiceOver:
   simulator only ([more](ACCESSIBILITY.md), [phone](MOBILE_GAPS.md)).
 - A GIF with no loop extension loops in a typed document instead of
-  playing once: `image` reads it as an infinite loop, and Rune trusts it.
+  playing once: `image` reads it as an infinite loop, and the app trusts it.
 - On Wayland there is no middle-click paste, and only sway is checked; see
   [Linux qualification](LINUX.md).
 - The update check draws off-screen, so a build that only fails when opening a

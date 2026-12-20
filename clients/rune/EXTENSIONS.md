@@ -1,6 +1,6 @@
-# Portable extensions in Rune
+# Portable extensions in the phux app
 
-Rune's desktop adapter consumes `phux_plugin::catalog::CatalogSnapshot` and
+The app's desktop adapter consumes `phux_plugin::catalog::CatalogSnapshot` and
 `phux_plugin::session::ActionSession`. A package needs no Rune-specific Rust
 branch. See [portable action dialogue](../../docs/plugin-dialogue.md)
 and the shared Rust wire types for the stdio-v1 dialogue's normative field names.
@@ -122,14 +122,14 @@ and command rows cannot adopt another client incarnation or catalog generation.
 
 Package provenance remains **Unknown** without an actual package-owner input.
 Server activation remains **Unknown** because this runtime Client wrapper does
-not expose authenticated local peer-PID evidence. Rune does not elevate readable
+not expose authenticated local peer-PID evidence. The app does not elevate readable
 paths, saved PIDs or cached reports into health, nor borrow another connection.
 A wholly unreadable replacement config is labeled as such; comparisons then use
 only the last installed normalized source, not invented intent.
 
 ## Explicit limits and qualification
 
-Declared pane packages are client-local. Rune refuses running that local package
+Declared pane packages are client-local. The app refuses running that local package
 path on a remote server or satellite; captured-route producer support is needed
 before advertising that capability there. Native profiles compose declared panes;
 profiles requiring agent/event activation name that shared-owner dependency

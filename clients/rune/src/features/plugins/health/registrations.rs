@@ -52,9 +52,9 @@ fn unsupported(desk: &Desk, entry: &CatalogEntry) -> Option<String> {
         );
     }
     match &entry.contribution {
-        Contribution::Theme(_) => Some("Rune does not adapt external plugin theme directories; built-in/Ghostty/Omarchy themes are separate.".into()),
-        Contribution::Agent(_) => Some("Rune observes ordinary agent facets but does not register manifest agent launchers; server activation has a separate owner.".into()),
-        Contribution::Widget(widget) if !matches!(widget.kind.as_str(), "exec" | "text") => Some(format!("Rune registers exec/text widgets, not terminal-status widget kind {:?}.", widget.kind)),
+        Contribution::Theme(_) => Some("Phux does not adapt external plugin theme directories; built-in/Ghostty/Omarchy themes are separate.".into()),
+        Contribution::Agent(_) => Some("Phux observes ordinary agent facets but does not register manifest agent launchers; server activation has a separate owner.".into()),
+        Contribution::Widget(widget) if !matches!(widget.kind.as_str(), "exec" | "text") => Some(format!("Phux registers exec/text widgets, not terminal-status widget kind {:?}.", widget.kind)),
         Contribution::Pane(_) | Contribution::Profile(_) => desk.extension_launch_issue(&entry.id),
         _ => None,
     }

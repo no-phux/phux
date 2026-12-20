@@ -16,7 +16,7 @@ bundle's `Info.plist`.
   window unless the quick terminal's chord is on.
   Settings changed in one window reach the others at the next launch.
 - **Open With and the Dock icon.** Finder's **Open With**, a folder dropped
-  on the Dock icon and `open -a "Phux Rune" DIR` open a new tab at that
+  on the Dock icon and `open -a Phux DIR` open a new tab at that
   folder; a file opens one at its folder.
 - **Dropped folders.** A folder dragged from Finder onto the title bar or
   the tab row opens a new tab at it, with one tab as with many, and onto the
@@ -74,7 +74,7 @@ bundle's `Info.plist`.
   sessions and actions, and four commands:
 
   ```applescript
-  tell application "Phux Rune"
+  tell application "Phux"
       set review to new session named "review" at POSIX file "/path/to/project"
       run command "make test" at POSIX file "/path/to/project"
       perform "Split Right"

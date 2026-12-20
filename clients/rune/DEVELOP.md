@@ -1,4 +1,4 @@
-# Developing phux on Rune
+# Developing the phux app
 
 `--phone` opens the phone form, where the phone app is growing ahead of
 Rune's phone support: [MOBILE.md](./MOBILE.md) lists what works and
@@ -122,7 +122,7 @@ ship only CI builds), and needs `bun` for its notices.
 run as the `rune` lane of `ci`, which also packages and launches the archive
 with `cargo xtask qualify ARCHIVE PHUX`. On a dev machine that
 check can fail on what a Nix shell linked; CI's rustup builds are the real
-answer. [Releasing](../../docs/releasing.md#phux-rune) covers tags and what to
+answer. [Releasing](../../docs/releasing.md) covers tags and what to
 do about a bad release.
 
 | Module | Owns |
@@ -240,9 +240,9 @@ reason:
   keyboard sit under `layer.scrim`. It is the modal scrim's role
   used at pane scope, the one second meaning the role has: a pane behind
   the focused one is set back the way a window behind a sheet is.
-- **BEL wash: n/a in Rune.** Rune draws no BEL wash; a bell
+- **BEL wash: n/a in the app.** The app draws no BEL wash; a bell
   off screen is the bell mark and word on the row (`activity::Mark::Bell`).
-- **Lost and ended.** Rune sees no pane exit (a closed terminal leaves the
+- **Lost and ended.** The app sees no pane exit (a closed terminal leaves the
   tree) and reports a lost link window-wide in the title bar, so rows reach
   `tone_of` (`Activity::tone_input`) without `exit`, `crashed` or `link`.
 

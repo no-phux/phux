@@ -31,7 +31,7 @@ pub(super) use inline::{ask_card, ask_editing, asking};
 
 /// Under a question Rune can't send an answer to (it has no id).
 const IN_ITS_PANE: &str =
-    "Rune can't send an answer to this question. Open its pane and answer there.";
+    "Phux can't send an answer to this question. Open its pane and answer there.";
 
 /// What an ask says: the label role on the desktop, the body role on a
 /// phone, where it is read at arm's length.

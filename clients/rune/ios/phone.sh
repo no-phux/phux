@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Put a main build of Phux Rune on the registered iPhone (ios/DELIVERY.md):
+# Put a main build of the phux app on the registered iPhone (ios/DELIVERY.md):
 # build it, sign it, publish it to the permanent /scheduled/ page and install
 # it in place over the phone's existing pairing. Bash 3.2: launchd runs it.
 #

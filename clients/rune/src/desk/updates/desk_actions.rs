@@ -27,7 +27,7 @@ impl Desk {
                             updater.staged = Some(release.version);
                             updater.sync_hold();
                         }
-                        Err(error) => updater.message = Some(format!("Phux Rune: {error}")),
+                        Err(error) => updater.message = Some(format!("Phux app: {error}")),
                     }
                 }
                 Done::CopiedShown => updater.copied = false,

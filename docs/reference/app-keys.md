@@ -1,9 +1,9 @@
 # Desktop app shortcuts
 
-Every command Phux Rune has, with the name `[rune.keys]` binds it by and its keys on macOS and on Linux.
+Every command the phux desktop app has, with the name `[rune.keys]` binds it by and its keys on macOS and on Linux.
 
 <!--
-GENERATED FILE - do not edit. A unit test in the Rune client
+GENERATED FILE - do not edit. A unit test in the desktop app
 (`app_keys_reference_is_current`) byte-compares this page against the
 app's command table and fails on any drift, so hand edits do not
 survive. Regenerate with `just docs-gen`.

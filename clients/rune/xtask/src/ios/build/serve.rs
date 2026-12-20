@@ -223,9 +223,9 @@ pub(crate) fn download_page(release: Option<&Release>) -> String {
     format!(
         "<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content='width=device-width,initial-scale=1'>
-<meta name=color-scheme content='light dark'><title>Phux Rune downloads</title>
+<meta name=color-scheme content='light dark'><title>Phux downloads</title>
 <style>{STYLE}</style></head><body><main>
-<div class=eyebrow>iPhone · Private downloads</div><h1>Phux Rune</h1>
+<div class=eyebrow>iPhone · Private downloads</div><h1>Phux</h1>
 <p>The newest published phone build, always at this link.</p>
 {content}
 <footer><p>Turn on Tailscale and open this page in Safari on your registered iPhone.

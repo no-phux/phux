@@ -28,7 +28,7 @@ fn profile_panes(
     profile: &phux_config::plugin::PluginManifestProfile,
 ) -> Result<PanePlan, String> {
     if !profile.agents.is_empty() || !profile.events.is_empty() {
-        return Err("This profile needs agent/event activation; Rune can launch pane-only profiles. The shared activation owner handles agent/event declarations.".into());
+        return Err("This profile needs agent/event activation; Phux can launch pane-only profiles. The shared activation owner handles agent/event declarations.".into());
     }
     profile
         .panes
@@ -78,7 +78,7 @@ impl Desk {
             > 1
         {
             return Some(
-                "Rune supports one overlay at a time; this profile requests several.".into(),
+                "Phux supports one overlay at a time; this profile requests several.".into(),
             );
         }
         None
@@ -121,7 +121,7 @@ impl Desk {
         {
             self.say(
                 NoticeKind::Error,
-                "Rune supports one overlay at a time; this profile requests several.",
+                "Phux supports one overlay at a time; this profile requests several.",
             );
             return;
         }

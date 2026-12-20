@@ -91,7 +91,7 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             format!("This app is newer than the server on {machine}. {words}"),
         ),
         Standing::Incompatible(words) => (
-            "Update Phux Rune",
+            "Update Phux",
             format!(
                 "The server on {machine} was upgraded past this app, so they can't talk. Your \
                  sessions are safe. {words}"

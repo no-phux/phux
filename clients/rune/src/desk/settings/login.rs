@@ -41,7 +41,7 @@ pub(crate) const fn detail(status: Option<LoginItemStatus>) -> &'static str {
         }
         Some(LoginItemStatus::NotFound) => "Needs the installed app.",
         Some(LoginItemStatus::Unsupported) => "This Mac can't open apps at login from here.",
-        _ => "Start Phux Rune when you log in, so the quick terminal and notifications are ready.",
+        _ => "Start Phux when you log in, so the quick terminal and notifications are ready.",
     }
 }
 
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn the_row_says_what_the_system_allows() {
-        assert!(detail(None).starts_with("Start Phux Rune"));
+        assert!(detail(None).starts_with("Start Phux when"));
         assert!(detail(Some(LoginItemStatus::RequiresApproval)).contains("Login Items"));
         assert_eq!(
             detail(Some(LoginItemStatus::NotFound)),

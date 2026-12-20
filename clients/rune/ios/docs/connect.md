@@ -1,6 +1,6 @@
 # Connect
 
-Back to [Native Rune on iOS](../README.md).
+Back to [The phux app on iOS](../README.md).
 
 The app is iPhone-only for now: a fixed portrait form, declared as such in
 the bundle (`UIDeviceFamily` 1) and its asset catalog. It opts out of the
@@ -40,7 +40,7 @@ The camera requires permission and supported hardware; denied/unavailable
 camera access leaves Paste available. The scanner always shows what to scan,
 says so in the same caption when a code is not a pairing code, keeps scanning,
 and offers the flashlight where the phone has one. Cold and warm `phux-rune://connect?…` links use the same confirmation
-path. Rune does not claim the other mobile app's `phux` scheme or HTTPS
+path. This app does not claim the other mobile app's `phux` scheme or HTTPS
 Universal Links. Current and legacy Phux pairing URLs can be scanned/pasted.
 Every import is bounded, rejects ambiguous credentials and stages a complete
 candidate without borrowing trust or secrets from an existing connection.
@@ -51,20 +51,20 @@ reported before leaving the Tailscale picker; obtaining a code is not success.
 
 ## Find with Tailscale
 
-Sign in inside Rune and choose an online Mac or Linux computer. Rune adds
+Sign in inside the app and choose an online Mac or Linux computer. The app adds
 its own discovery-only node to your tailnet; this is separate from the
 installed Tailscale app. Device approval, ACL visibility and device limits
 still apply. Discovery runs while its picker is open; local node state is
 excluded from backups and SDK log uploads are disabled before startup.
 **Sign out of discovery** leaves the Tailscale app signed in and this phone
-paired. Rune closes Tailscale's sign-in page itself once sign-in or approval
+paired. The app closes Tailscale's sign-in page itself once sign-in or approval
 lands. Rows that cannot be chosen say why and do not respond: an offline
 computer, one that is not a Mac or Linux machine, a connected VPN.
 
 The installed Tailscale app **must also be connected to the same tailnet**:
 SSH, enrollment and terminal sockets use that VPN, not the embedded directory.
 Enter the computer's local account name, not its owner's Tailscale email.
-Rune remembers only account names that completed SSH, never guessed email
+The app remembers only account names that completed SSH, never guessed email
 prefixes or passwords. Tailscale SSH can authenticate without a
 password and may ask for a browser check. Ordinary SSH can use a one-time
 computer login password, never persisted—not an Apple ID password or phone

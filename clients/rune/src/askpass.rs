@@ -74,7 +74,7 @@ fn dialog_script(prompt: &str) -> String {
     format!(
         "on run argv\n\
          activate\n\
-         display dialog (item 1 of argv) default answer \"\"{hidden} with title \"Rune\" with icon caution\n\
+         display dialog (item 1 of argv) default answer \"\"{hidden} with title \"Phux\" with icon caution\n\
          return text returned of result\n\
          end run"
     )

@@ -400,7 +400,7 @@ impl Desk {
         let _ = self.prefs.set("display_p3", &terminal.display_p3);
         self.say(
             crate::desk::NoticeKind::Info,
-            "Display P3 applies the next time Phux Rune opens.",
+            "Display P3 applies the next time Phux opens.",
         );
     }
 

@@ -9,7 +9,7 @@ use super::{COMMANDS, Chord, Shortcut, id};
 
 /// The banner every generated reference page carries, naming this test.
 const BANNER: &str = "<!--\n\
-    GENERATED FILE - do not edit. A unit test in the Rune client\n\
+    GENERATED FILE - do not edit. A unit test in the desktop app\n\
     (`app_keys_reference_is_current`) byte-compares this page against the\n\
     app's command table and fails on any drift, so hand edits do not\n\
     survive. Regenerate with `just docs-gen`.\n\
@@ -37,7 +37,7 @@ fn cell(chords: &[Chord], label: fn(Chord) -> String) -> String {
 fn render() -> String {
     let mut page = String::from(
         "# Desktop app shortcuts\n\n\
-         Every command Phux Rune has, with the name `[rune.keys]` binds it by \
+         Every command the phux desktop app has, with the name `[rune.keys]` binds it by \
          and its keys on macOS and on Linux.\n\n",
     );
     page.push_str(BANNER);

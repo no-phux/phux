@@ -22,7 +22,7 @@ default remains source. Remote documents render locally without fetching
 their links or assets.
 
 To start a source, choose **Start page/tree/surface mirror…** in the palette,
-name the existing source, then confirm. Rune starts a dedicated producer
+name the existing source, then confirm. The app starts a dedicated producer
 terminal using the selected local CLI and socket, never the focused shell.
 Page capture needs Chrome debugging on localhost:9222 with a separate profile.
 Tree and surface capture require macOS Accessibility or Screen Recording

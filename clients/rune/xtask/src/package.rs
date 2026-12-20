@@ -1,11 +1,13 @@
-//! Build and package the Rune client for this host.
+//! Build and package the phux app for this host.
 //!
 //! ```text
 //! cargo xtask package VERSION OUT_DIR [APP_DIR]
 //! ```
 //!
-//! macOS: `Phux Rune.app`, ad-hoc signed, zipped as
-//! phux-rune-VERSION-macos-arm64.zip. With `APP_DIR` the app is also left
+//! macOS: `Phux.app`, ad-hoc signed, zipped as
+//! phux-rune-VERSION-macos-arm64.zip. Inside the zip the app is still named
+//! `Phux Rune.app` (`ARCHIVED_APP`): installed releases unpack that name.
+//! With `APP_DIR` `Phux.app` is also left
 //! there for packaging/sign-macos-desktop.sh, which releases replace the
 //! ad-hoc zip with (Developer ID, notarized, stapled) and add the download
 //! DMG beside. The app links its Shortcuts actions and carries their App
@@ -23,6 +25,13 @@ use crate::process::{Cmd, Runner as _, System};
 
 mod artifact;
 mod intents;
+
+/// The app's directory on a Mac.
+pub(crate) const APP: &str = "Phux.app";
+/// Its directory inside the macOS release zip. Updaters from before the
+/// rename unpack exactly this name and fail on any other, so the zip keeps it; whatever
+/// installs the zip puts it down as `APP` (clients/rune/UPDATES.md).
+pub(crate) const ARCHIVED_APP: &str = "Phux Rune.app";
 
 const USAGE: &str = "usage: cargo xtask package VERSION OUT_DIR [APP_DIR]";
 
@@ -138,7 +147,7 @@ impl Build {
         if machine != "arm64" {
             return Err(anyhow!("macOS packages are Apple silicon only"));
         }
-        let app = self.stage.join("Phux Rune.app");
+        let app = self.stage.join(APP);
         let (macos, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
         std::fs::create_dir_all(&macos)?;
         std::fs::create_dir_all(&resources)?;
@@ -202,27 +211,30 @@ impl Build {
             &path(&app),
         ])?;
         sh(&["codesign", "--verify", "--strict", &path(&app)])?;
-        let archive = format!("phux-rune-{}-macos-arm64.zip", self.version);
-        let zip = self.out.join(&archive);
-        if zip.exists() {
-            std::fs::remove_file(&zip)?;
-        }
-        sh(&[
-            "ditto",
-            "-c",
-            "-k",
-            "--keepParent",
-            &path(&app),
-            &path(&zip),
-        ])?;
         if let Some(keep) = &self.keep {
             std::fs::create_dir_all(keep)?;
-            let kept = keep.join("Phux Rune.app");
+            let kept = keep.join(APP);
             if kept.exists() {
                 std::fs::remove_dir_all(&kept)?;
             }
             sh(&["ditto", &path(&app), &path(&kept)])?;
         }
+        let archive = format!("phux-rune-{}-macos-arm64.zip", self.version);
+        let zip = self.out.join(&archive);
+        if zip.exists() {
+            std::fs::remove_file(&zip)?;
+        }
+        // `--keepParent` names the zip's member after the directory.
+        let archived = self.stage.join(ARCHIVED_APP);
+        std::fs::rename(&app, &archived)?;
+        sh(&[
+            "ditto",
+            "-c",
+            "-k",
+            "--keepParent",
+            &path(&archived),
+            &path(&zip),
+        ])?;
         Ok(archive)
     }
 

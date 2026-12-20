@@ -72,7 +72,7 @@ pub(crate) struct Trust {
 }
 
 impl Trust {
-    /// The answers kept in Rune's preferences.
+    /// The answers kept in the app's preferences.
     pub(crate) fn open() -> Self {
         Self::with(Prefs::open(PREFS_ID), phux_config::plugin::installed_dir())
     }
@@ -135,7 +135,7 @@ pub(crate) fn capability_words(capability: &str) -> &'static str {
         "actions.run" => {
             "Run its own actions, which are programs, when you press something it drew"
         }
-        "storage" => "Keep up to 64 KB of its own data in Rune's preferences",
+        "storage" => "Keep up to 64 KB of its own data in the app's preferences",
         _ => "Something this version of phux doesn't know",
     }
 }

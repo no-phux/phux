@@ -17,7 +17,11 @@ use serde_json::Value;
 /// This build's version.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FEED: &str = "channels/rune.json";
-const APP: &str = "Phux Rune.app";
+const APP: &str = "Phux.app";
+/// The bundle's former name. Updaters from before the rename unpack exactly
+/// this directory and install over their own path, so the macOS archive still
+/// carries it and an install may still run from it (UPDATES.md).
+const FORMER_APP: &str = "Phux Rune.app";
 const EXECUTABLE: &str = "phux-rune";
 /// Beside a Linux binary: this is a packaged install, not a build tree.
 const LINUX_MARKER: &str = "phux-rune.release";
@@ -168,13 +172,15 @@ pub(crate) fn latest() -> Result<Release, String> {
 pub(crate) fn installation(executable: &Path) -> Result<PathBuf, &'static str> {
     const DEVELOPMENT: &str = "Development build: updates are off.";
     if cfg!(target_os = "macos") {
-        let layout = Path::new(APP).join("Contents/MacOS").join(EXECUTABLE);
-        if !executable.ends_with(&layout) {
+        let packaged = [APP, FORMER_APP].iter().any(|app| {
+            executable.ends_with(Path::new(app).join("Contents/MacOS").join(EXECUTABLE))
+        });
+        if !packaged {
             return Err(DEVELOPMENT);
         }
         // Gatekeeper runs an app opened from Downloads from a read-only copy.
         if executable.to_string_lossy().contains("/AppTranslocation/") {
-            return Err("Move Phux Rune to Applications to get updates.");
+            return Err("Move Phux to Applications to get updates.");
         }
         let bundle = executable.ancestors().nth(3).ok_or(DEVELOPMENT)?;
         return Ok(bundle.to_path_buf());
@@ -287,13 +293,19 @@ mod tests {
     #[test]
     #[cfg(target_os = "macos")]
     fn only_the_packaged_layout_updates() {
-        let app = "/Applications/Phux Rune.app/Contents/MacOS/phux-rune";
-        assert_eq!(
-            installation(Path::new(app)),
-            Ok(PathBuf::from("/Applications/Phux Rune.app"))
-        );
+        // The former name still updates: an older updater installed it there.
+        for bundle in ["/Applications/Phux.app", "/Applications/Phux Rune.app"] {
+            let app = format!("{bundle}/Contents/MacOS/phux-rune");
+            assert_eq!(installation(Path::new(&app)), Ok(PathBuf::from(bundle)));
+        }
         assert!(installation(Path::new("/w/target/release/phux-rune")).is_err());
-        let moved = "/private/var/x/AppTranslocation/y/d/Phux Rune.app/Contents/MacOS/phux-rune";
+        assert!(
+            installation(Path::new(
+                "/Applications/Other.app/Contents/MacOS/phux-rune"
+            ))
+            .is_err()
+        );
+        let moved = "/private/var/x/AppTranslocation/y/d/Phux.app/Contents/MacOS/phux-rune";
         assert!(
             installation(Path::new(moved))
                 .unwrap_err()

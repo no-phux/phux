@@ -92,7 +92,7 @@ pub(crate) fn preflight(tag: &str, manifest: &str, notes: &str) -> Vec<String> {
             declared.unwrap_or("None")
         ));
     }
-    let header = format!("**Phux Rune {version}**");
+    let header = format!("**Phux app {version}**");
     if !notes.starts_with(&header) {
         problems.push(format!("RELEASE_NOTES.md must open with {header}"));
     }
@@ -103,7 +103,7 @@ pub(crate) fn release_flags(version: &str) -> Result<Vec<String>> {
     if version_key(version).is_none() {
         bail!("clients refuse {version}");
     }
-    let mut flags = vec!["--title".to_owned(), format!("Phux Rune {version}")];
+    let mut flags = vec!["--title".to_owned(), format!("Phux app {version}")];
     if version.contains('-') {
         flags[1] += " (alpha)";
         flags.push("--prerelease".to_owned());

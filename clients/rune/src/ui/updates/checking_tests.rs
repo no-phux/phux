@@ -21,7 +21,7 @@ fn about() -> Runtime<Desk> {
     rt.frame(0.0);
     rt.update(|d, tx| {
         tx.instant();
-        d.updater.install = Ok("/Applications/Phux Rune.app".into());
+        d.updater.install = Ok("/Applications/Phux.app".into());
         d.settings_category(SettingsCategory::About);
     });
     play(&mut rt, 1.0);

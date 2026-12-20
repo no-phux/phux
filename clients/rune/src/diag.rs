@@ -137,7 +137,7 @@ fn tail(path: &Path) -> Option<String> {
 
 fn report_from(dir: Option<&Path>, facts: &[(&str, String)]) -> String {
     let mut report = format!(
-        "Phux Rune {VERSION} on {} {}\n",
+        "Phux app {VERSION} on {} {}\n",
         std::env::consts::OS,
         std::env::consts::ARCH
     );

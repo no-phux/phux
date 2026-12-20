@@ -65,7 +65,7 @@ extension PairingContractTests {
                     "diagnose the jump host separately from the computer")
         try require(TailscaleSetupController.pairingFailure(error).contains("local account"), "authentication errors name the correct credential")
         try require(TailscaleSetupController.pairingFailure(SSHFailure.authenticationFailed(passwordAccepted: false)).contains("Tailscale SSH"),
-                    "a sign-in step Rune can't answer points at what works")
+                    "a sign-in step Phux can't answer points at what works")
         for keyOnly in [SSHFailure.keyOnly, TailnetPairingError.jumpHost("bastion", .keyOnly)] as [Error] {
             let words = TailscaleSetupController.pairingFailure(keyOnly)
             try require(words.contains("key sign-in") && words.contains(pairCommand) && !words.contains("password")

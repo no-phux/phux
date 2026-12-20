@@ -2,7 +2,7 @@
 
 Tap a conversation by name in **Sessions** on phone or in the desktop
 sidebar. To [start one](#starting-and-resuming-from-phux), choose **OpenCode**
-beside **Session** on desktop or **Terminal** on phone. Rune lists
+beside **Session** on desktop or **Terminal** on phone. The app lists
 conversations reported by the connected phux server; it doesn't browse
 archived OpenCode sessions. If the pane changes while a launch is pending,
 the new conversation stays in the list instead of taking focus.
@@ -54,7 +54,7 @@ even if you renamed the conversation.
 ### Starting and resuming from Phux
 
 A current Phux server can start the configured OpenCode integration on its
-own host. An older server doesn't advertise that capability, so Rune shows
+own host. An older server doesn't advertise that capability, so the app shows
 no launch control rather than a button that cannot work.
 
 - **Desktop:** press ⌘K and choose **New OpenCode session**, or select an

@@ -1,6 +1,5 @@
-//! What a draft submits, in each question kind's normalized shape. Ported
-//! from the GPUI app's questions so both clients send the same thing, and
-//! refuse the same things: nothing is coerced, guessed or preselected.
+//! What a draft submits, in each question kind's normalized shape, and
+//! what it refuses: nothing is coerced, guessed or preselected.
 
 use std::collections::{BTreeMap, HashMap};
 

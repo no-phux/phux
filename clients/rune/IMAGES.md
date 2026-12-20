@@ -31,7 +31,7 @@ agent in that pane to read. Bind it as `screenshot` in `[rune.keys]`.
 - **macOS** uses the system picker; Space switches to picking a window. macOS
   asks for Screen Recording the first time.
 - **Linux** uses `slurp` and `grim` on Wayland, `maim` on X11, or
-  `gnome-screenshot` or `spectacle`. Rune says what to install when none is
+  `gnome-screenshot` or `spectacle`. The app says what to install when none is
   found.
 
 ### Where the shot goes

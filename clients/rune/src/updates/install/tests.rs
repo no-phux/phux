@@ -131,7 +131,18 @@ fn app(at: &Path, marker: &str) {
 
 #[cfg(target_os = "macos")]
 fn swap(apps: &Path, opener: &Path, relaunch: Option<&str>) -> std::process::Output {
-    let installed = apps.join(APP);
+    swap_from(apps, APP, opener, relaunch)
+}
+
+/// Swap a staged update into the copy installed as `name`.
+#[cfg(target_os = "macos")]
+fn swap_from(
+    apps: &Path,
+    name: &str,
+    opener: &Path,
+    relaunch: Option<&str>,
+) -> std::process::Output {
+    let installed = apps.join(name);
     let dir = apps.join(STAGING);
     fs::create_dir_all(&dir).unwrap();
     app(&installed, "old");
@@ -184,6 +195,52 @@ fn a_restart_reopens_the_session() {
     let args = fs::read_to_string(launched).unwrap();
     let expected = format!("{}\n--args\n--session\nmy work\n", apps.join(APP).display());
     assert_eq!(args, expected);
+}
+
+/// Which build the app at `at` is, if one is there.
+#[cfg(target_os = "macos")]
+fn marker(at: &Path) -> Option<String> {
+    fs::read_to_string(at.join("marker")).ok()
+}
+
+/// An install an older updater left as `Phux Rune.app` becomes `Phux.app`:
+/// one app, under the new name, and the restart opens that one.
+#[test]
+#[cfg(target_os = "macos")]
+fn an_update_renames_a_copy_under_the_former_name() {
+    let apps = temp("renamed");
+    let (opener, launched) = recorder(&apps);
+    let output = swap_from(&apps, FORMER_APP, &opener, Some("work"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(marker(&apps.join(APP)).as_deref(), Some("new"));
+    assert!(!apps.join(FORMER_APP).exists(), "the former copy is gone");
+    assert!(!apps.join(STAGING).exists());
+    let args = fs::read_to_string(launched).unwrap_or_default();
+    assert!(args.starts_with(&format!("{}\n", apps.join(APP).display())));
+}
+
+/// A `Phux.app` already beside it is someone else's: the update stays in place.
+#[test]
+#[cfg(target_os = "macos")]
+fn an_update_never_replaces_another_copy() {
+    let apps = temp("beside");
+    let (opener, _) = recorder(&apps);
+    app(&apps.join(APP), "theirs");
+    let output = swap_from(&apps, FORMER_APP, &opener, None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(marker(&apps.join(APP)).as_deref(), Some("theirs"));
+    assert_eq!(marker(&apps.join(FORMER_APP)).as_deref(), Some("new"));
+}
+
+/// The release archive names the app either way (UPDATES.md).
+#[test]
+fn the_archive_may_name_the_app_either_way() {
+    let dir = temp("unpacked");
+    assert_eq!(unpacked_app(&dir), None);
+    assert!(fs::create_dir(dir.join(FORMER_APP)).is_ok());
+    assert_eq!(unpacked_app(&dir), Some(dir.join(FORMER_APP)));
+    assert!(fs::create_dir(dir.join(APP)).is_ok());
+    assert_eq!(unpacked_app(&dir), Some(dir.join(APP)));
 }
 
 #[test]

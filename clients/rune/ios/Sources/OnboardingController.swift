@@ -170,7 +170,7 @@ final class OnboardingController: UITableViewController {
 
     private func status(_ index: Int) -> UITableViewCell {
         guard computers.indices.contains(index) else {
-            return row("Welcome to Phux Rune", detail: "Keep your terminals running on your computer. Open them here.",
+            return row("Welcome to phux", detail: "Keep your terminals running on your computer. Open them here.",
                        icon: "desktopcomputer", tappable: false)
         }
         let computer = computers[index]
@@ -326,7 +326,7 @@ final class OnboardingController: UITableViewController {
 
     private func cameraFailed(_ message: String) {
         let denied = PairingScanner.needsSettings
-        show(PairingFlow.Problem(title: denied ? "Phux Rune can't use the camera" : "The camera can't scan right now",
+        show(PairingFlow.Problem(title: denied ? "Phux can't use the camera" : "The camera can't scan right now",
                                  message: message), settings: denied)
     }
 

@@ -1,4 +1,4 @@
-//! phux on Rune: the desktop client.
+//! The phux app: the desktop app and its phone form.
 //!
 //! Windows over the shared client runtime, each a sidebar of every session
 //! and terminal the server lists, the selected terminal, and a status line.

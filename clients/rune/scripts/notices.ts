@@ -1,5 +1,5 @@
 /**
- * Print the third-party notice Phux Rune ships, over this workspace's Cargo
+ * Print the third-party notice the phux app ships, over this workspace's Cargo
  * graph.
  *
  * Usage: bun clients/rune/scripts/notices.ts TARGET [FEATURES] > THIRD-PARTY-NOTICES.txt
@@ -37,4 +37,4 @@ if (!metadata.success) throw new Error("cargo metadata failed");
 const canonical = canonicalLicenses();
 const crates = shippedCrates(metadata.stdout.toString());
 const read = runeNoticeReader(crates, canonical);
-process.stdout.write(renderNotices(crates, read, "Phux Rune") + identityNotices());
+process.stdout.write(renderNotices(crates, read, "Phux") + identityNotices());

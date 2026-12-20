@@ -1,6 +1,6 @@
-# Plugin UI in Phux Rune
+# Plugin UI in the phux app
 
-A plugin can draw inside Phux Rune's window: sidebar sections, title bar
+A plugin can draw inside the app's window: sidebar sections, title bar
 items, palette commands and a panel of its own, written in JavaScript the
 way an OpenCode plugin is (`define(ctx => ctx.Add…)` with `@rune/ui`
 elements). Each plugin runs in its own confined engine
@@ -60,7 +60,7 @@ module.exports = plugin.define((ctx) => {
 ```
 
 `phux plugin link examples/plugins/agent-board`, turn on
-`[labs] plugin-ui`, and Rune asks whether to turn it on. Save `ui.js` and
+`[labs] plugin-ui`, and the app asks whether to turn it on. Save `ui.js` and
 the section redraws within a quarter second.
 
 ## What a script can use
@@ -71,10 +71,10 @@ the section redraws within a quarter second.
 | `require("@phux/ui")` | Rune's `@rune/ui` elements: `col`, `row`, `text`, `box`, `hex`… |
 | `@opencode/plugin`, `@opencode/ui` | the same two modules, so OpenCode-shaped code loads |
 | `require("./file")` | another `.js` or `.json` file in the plugin folder |
-| `ctx.AddSidebarSection({ id, title, render })` | a section under a heading Rune draws with the plugin's name; at most 4 per plugin |
+| `ctx.AddSidebarSection({ id, title, render })` | a section under a heading the app draws with the plugin's name; at most 4 per plugin |
 | `ctx.AddStatusItem({ id, render })` | an item in the title bar, clipped to 22 points high; at most 2 |
 | `ctx.AddCommand({ id, title, run })` | a palette row; picking it is a press |
-| `ctx.AddPanel({ id, title, render })` | a panel in a sheet Rune draws, the plugin's name beside its title; at most 1 |
+| `ctx.AddPanel({ id, title, render })` | a panel in a sheet the app draws, the plugin's name beside its title; at most 1 |
 | `ctx.OpenPanel()`, `ctx.ClosePanel()` | open it, only from a press; close it, from anywhere |
 | `ctx.BindHotState(save, load)` | state carried across a reload |
 | `ctx.GetService("Panes")` | `List()` with `panes.read`, `Focus(id)` with `panes.focus` |
@@ -95,7 +95,7 @@ named, never hex, when they should follow the theme: `text`,
 ## Storage
 
 With `storage`, a plugin keeps a little data of its own across reloads
-and launches: string keys, JSON values (`Set` with `null` deletes). Rune
+and launches: string keys, JSON values (`Set` with `null` deletes). The app
 keeps it in its preferences area
 (`sh.phux.rune.plugin-ui.storage/prefs.json` in its config folder), one
 entry per plugin id; a script names keys, never a file, and reaches only
@@ -106,7 +106,7 @@ window closes. Turning a plugin off keeps what it stored.
 
 ## Turning a plugin on
 
-Nothing in a plugin runs until you allow it. Rune asks, in a sheet that
+Nothing in a plugin runs until you allow it. The app asks, in a sheet that
 is its own chrome:
 
 > **Turn on a plugin in the window?**
@@ -118,7 +118,7 @@ is its own chrome:
 > • See this session's pane titles, folders and agent states
 > • Show a pane when you press something it drew
 > • Run its own actions, which are programs, when you press something it drew
-> • Keep up to 64 KB of its own data in Rune's preferences
+> • Keep up to 64 KB of its own data in the app's preferences
 >
 > [Not now] [Turn on]
 
@@ -127,27 +127,27 @@ denies by default: Escape, the scrim and **Not now** decline, and only a
 press on **Turn on** or ⌘↩ (Ctrl+Return off the Mac) allows; a plain
 Return or Space on a focused button does nothing.
 
-Rune keeps the answer in its own preferences
+The app keeps the answer in its own preferences
 (`sh.phux.rune.plugin-ui/prefs.json` in its config folder, not
 config.toml, which a plugin's build steps could write), per plugin id: the
 folder, the capabilities and a SHA-256 of the `[ui]` table and every
 script. An installed plugin asks again when any of them changes. A linked
 plugin (`phux plugin link`, any folder outside phux's installed plugins)
 is trusted for its folder and capabilities, so a save reloads without
-asking; a new capability still asks. **Not now** holds until Rune quits.
+asking; a new capability still asks. **Not now** holds until the app quits.
 **Turn Off … in the Window** in the palette stops the plugin and forgets
 its answer.
 
 ## Panels
 
-A panel is a sheet over the window: Rune draws its frame, the panel's
+A panel is a sheet over the window: the app draws its frame, the panel's
 title with "from" and the plugin's name beside it, its close and its foot,
 and the plugin draws the body, clipped to 480 points. `ctx.OpenPanel()`
 works only inside a gesture (a press or key on something the plugin drew,
 or its palette command) and takes effect when that entry returns, so a
 panel never takes the keyboard on its own. Escape, the close, a press on
 the scrim and `ctx.ClosePanel()` close it; so does the plugin stopping.
-One panel shows at a time, and Rune's prompt and a log come before it.
+One panel shows at a time, and the app's prompt and a log come before it.
 
 ## Its log
 
@@ -198,12 +198,12 @@ it might fool. The tier adds no authority:
   manifest's today.
 - **Only its own store.** `Storage` reads and writes the entry kept under
   the plugin's id, which the window supplies; keys are strings, never paths,
-  and the caps bound what it can fill. The store is plain JSON in Rune's
+  and the caps bound what it can fill. The store is plain JSON in the app's
   preferences: any program you run, an action included, can read it, so it
   is no place for a secret.
-- **No spoofing.** Rune draws every section's heading with the plugin's
+- **No spoofing.** The app draws every section's heading with the plugin's
   name, clips its content, and never puts plugin content in the prompt. Its
-  log sheet shows the plugin's lines as plain mono text under a title Rune
+  log sheet shows the plugin's lines as plain mono text under a title the app
   writes, and a panel's sheet names the plugin beside its title.
 - **Runaway code is contained** by the limits above.
 

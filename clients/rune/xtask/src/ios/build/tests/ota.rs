@@ -286,7 +286,7 @@ fn manifest_uses_exact_bundle_and_private_https_assets() {
     );
     let expected = json!({"items": [{
         "assets": [{"kind": "software-package", "url": "https://host/private/PhuxRune.ipa"}],
-        "metadata": {"bundle-identifier": BUNDLE_ID, "bundle-version": "0.1.5", "kind": "software", "title": "Phux Rune"},
+        "metadata": {"bundle-identifier": BUNDLE_ID, "bundle-version": "0.1.5", "kind": "software", "title": "Phux"},
     }]});
     assert_eq!(manifest, plist::to_value(&expected).unwrap());
     assert!(page.contains("itms-services://?action=download-manifest&amp;url="));

@@ -17,7 +17,7 @@ pub(super) fn health_observation(desk: &crate::desk::Desk) -> super::health::UiO
     {
         let _ = desk;
         super::health::UiObservation::unsupported(
-            "This Rune build does not include the confined plugin-ui engine; enabling the lab cannot instantiate scripts.",
+            "This build does not include the confined plugin-ui engine; enabling the lab cannot instantiate scripts.",
         )
     }
 }

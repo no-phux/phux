@@ -52,7 +52,7 @@ impl Action {
             Self::Restart => "Restart now",
             Self::UpdateServer { retry: false } => "Update server",
             Self::UpdateServer { retry: true } => "Retry server handoff",
-            Self::DownloadForBoth => "Download Phux Rune",
+            Self::DownloadForBoth => "Download app update",
             Self::RestartAndUpdateServer => "Restart & update server",
             Self::Quit => "Quit to update",
         }
@@ -380,7 +380,7 @@ impl Updater {
         let mut failures = Vec::new();
         match release {
             Ok(release) => self.release = Some(release),
-            Err(error) => failures.push(format!("Phux Rune: {error}")),
+            Err(error) => failures.push(format!("Phux app: {error}")),
         }
         match cli {
             Some(Ok(cli)) => self.cli = Some(cli),

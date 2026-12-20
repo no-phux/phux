@@ -65,8 +65,8 @@ Standing orders for the rune-upstream agent. Edit this file, or tell a live
 run and it writes the order here. The agent reads it first on every run;
 newer lines win.
 
-- release: off  (`auto` lets a run cut the next Phux Rune alpha after it
-  merges a change users would notice; docs/releasing.md, Phux Rune)
+- release: off  (`auto` lets a run cut the next app release after it
+  merges a change users would notice; docs/releasing.md)
 EOF
 
 [[ -d "$home/rune.git" ]] || git clone -q --mirror --filter=blob:none https://github.com/anomalyco/rune "$home/rune.git"

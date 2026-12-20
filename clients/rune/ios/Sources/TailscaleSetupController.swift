@@ -79,9 +79,9 @@ final class TailscaleSetupController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
-        case 0: "Signing in adds a discovery-only Phux Rune device to your tailnet. Its state stays on this phone, outside backups. No logs are uploaded."
-        case 1: message ?? "Choose an online Mac or Linux computer. Rune signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
-        default: "Keep the Tailscale app connected to the same tailnet. Rune's discovery does not replace the phone's VPN. If SSH is unavailable, scan a pairing QR instead."
+        case 0: "Signing in adds a discovery-only Phux device to your tailnet. Its state stays on this phone, outside backups. No logs are uploaded."
+        case 1: message ?? "Choose an online Mac or Linux computer. Phux signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
+        default: "Keep the Tailscale app connected to the same tailnet. Phux's discovery does not replace the phone's VPN. If SSH is unavailable, scan a pairing QR instead."
         }
     }
 
@@ -264,7 +264,7 @@ final class TailscaleSetupController: UITableViewController {
 
     private func signOut() {
         let alert = UIAlertController.alert(title: "Sign out of Tailscale discovery?",
-            message: "Rune stops listing your computers. The Tailscale app stays signed in, and this phone stays paired.")
+            message: "Phux stops listing your computers. The Tailscale app stays signed in, and this phone stays paired.")
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Sign Out", style: .destructive) { [weak self] _ in
             guard let self else { return }
@@ -351,7 +351,7 @@ final class TailscaleSetupController: UITableViewController {
                 self.navigationController?.popViewController(animated: true)
             } else {
                 OnboardingStatus.record(.importFailed, peer: peer)
-                self.showPairingFailure(detail: "The computer sent a pairing code this version of Rune can't read. Nothing was changed. Update Rune, or scan the computer's QR code instead.",
+                self.showPairingFailure(detail: "The computer sent a pairing code this version of Phux can't read. Nothing was changed. Update Phux, or scan the computer's QR code instead.",
                     peer: peer, username: username)
             }
         }
@@ -396,7 +396,7 @@ final class TailscaleSetupController: UITableViewController {
         if let error = error as? TailnetPairingError { return error.localizedDescription }
         if let error = error as? SSHFailure {
             if case .authenticationFailed(passwordAccepted: false) = error {
-                return "This computer asks for a sign-in step Rune can't answer yet, such as a one-time code. Turn on Tailscale SSH for it, or allow SSH password sign-in, then try again. You can also scan or paste its pairing code."
+                return "This computer asks for a sign-in step Phux can't answer yet, such as a one-time code. Turn on Tailscale SSH for it, or allow SSH password sign-in, then try again. You can also scan or paste its pairing code."
             }
             if case .authenticationFailed = error {
                 return "The computer rejected that login. Use its local account name and computer login password—not your Tailscale or Apple ID login. You can retry or use QR / paste without SSH."

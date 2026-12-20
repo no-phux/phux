@@ -2,7 +2,7 @@
 
 The sidebar shows the work on every host: sessions and their
 screen-addressable resources (terminals, accessibility trees, pixel
-surfaces and supported documents). See [Phux Rune](./GUIDE.md#what-it-does)
+surfaces and supported documents). See [What the phux app does](./GUIDE.md#what-it-does)
 for the rest of the app.
 
 ## Views
@@ -39,7 +39,7 @@ window controls.
 Any group folds: press a host, project, state or kind heading. A session
 keeps its chevron on the left, open or closed. Click it or use Left and
 Right on the session name. A folded group keeps its counts. The current
-host and the group containing the selected pane start open. Rune remembers
+host and the group containing the selected pane start open. The app remembers
 which groups you fold or open in each view.
 
 ## States and attention

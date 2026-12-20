@@ -1,4 +1,4 @@
-# Native Rune on Android
+# The phux app on Android
 
 Rune's own Android host (`dev.rune.RuneActivity` and `RuneView`, shipped in
 the Rune checkout) owns the surface, the Choreographer, system text input,

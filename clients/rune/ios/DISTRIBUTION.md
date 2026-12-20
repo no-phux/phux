@@ -1,7 +1,7 @@
 # Building the iOS host under another identity
 
-The defaults are the preview's own identity (`sh.phux.rune.ios`, "Phux Rune",
-`phux-rune://`, the Rune crate version). A distributor ships this host as its
+The defaults are this host's own identity (`sh.phux.rune.ios`, "Phux",
+`phux-rune://`, the app crate's version). A distributor ships this host as its
 own app by passing its identity; phux-mobile builds its App Store app this way:
 
 ```sh

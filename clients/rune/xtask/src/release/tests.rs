@@ -184,7 +184,7 @@ fn only_user_visible_commits_ship() {
 #[test]
 fn notes_open_with_the_header_preflight_wants() {
     let text = notes("0.1.0-alpha.20", "alpha.19", &["One".to_owned()]);
-    assert!(text.starts_with("**Phux Rune 0.1.0-alpha.20**: 1 change since alpha.19."));
+    assert!(text.starts_with("**Phux app 0.1.0-alpha.20**: 1 change since alpha.19."));
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn news_puts_the_release_on_top_of_the_bell() {
     assert_eq!(feed.len(), NEWS_KEPT);
     assert_eq!(
         feed[0],
-        json!({ "date": "2026-11-26", "title": "Paint faster", "body": "In Rune 0.1.58." })
+        json!({ "date": "2026-11-26", "title": "Paint faster", "body": "In 0.1.58." })
     );
     assert_eq!(feed[1]["title"], "Two");
     assert_eq!(feed[2]["title"], "Old");
@@ -434,7 +434,7 @@ fn checkout() -> tempfile::TempDir {
         "[[package]]\nname = \"phux-rune\"\nversion = \"0.1.1\"\n",
     );
     write("news.json", "[]");
-    write("RELEASE_NOTES.md", "**Phux Rune 0.1.1**\n");
+    write("RELEASE_NOTES.md", "**Phux app 0.1.1**\n");
     dir
 }
 
@@ -465,7 +465,7 @@ fn new_bump_is_created_as_draft_then_armed_without_auto_merge() {
     let notes = std::fs::read_to_string(dir.path().join(NOTES)).unwrap();
     assert_eq!(
         notes,
-        "**Phux Rune 0.1.2**: 1 change since 0.1.1.\n\n- Paint\n"
+        "**Phux app 0.1.2**: 1 change since 0.1.1.\n\n- Paint\n"
     );
 }
 

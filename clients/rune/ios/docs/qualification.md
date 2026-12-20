@@ -1,6 +1,6 @@
 # Native qualification
 
-Back to [Native Rune on iOS](../README.md).
+Back to [The phux app on iOS](../README.md).
 
 `ios qualify` creates and deletes its own exact simulator UDID, selects a
 compatible available runtime/model pair, and owns a same-source server on a

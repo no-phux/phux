@@ -80,7 +80,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
     };
     let managed = Toggle {
         key: "set-update-phux",
-        title: "Update phux with Phux Rune",
+        title: "Update phux with the app",
         detail: "Uses this CLI's updater and hands the local server off; sessions keep running.",
         on: updater.manage_phux,
         press: Desk::toggle_update_phux,
@@ -98,7 +98,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
             .native_command
             .as_deref()
             .unwrap_or("your package manager");
-        return body.child(note(format!("This installation is externally managed. Update it with: {command}. Its release channel is managed outside Rune.")));
+        return body.child(note(format!("This installation is externally managed. Update it with: {command}. Its release channel is managed outside the app.")));
     }
     body = body
         .child(toggle(managed, t).px(0.0))

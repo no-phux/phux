@@ -1,6 +1,6 @@
 # Accessibility
 
-What the Rune window gives a screen reader, a keyboard alone and the
+What the app window gives a screen reader, a keyboard alone and the
 system's display settings, and what it does not yet.
 
 ## Screen readers
@@ -41,7 +41,7 @@ deepened just enough (`phux_design::contrast_more`). Reduce Motion and Reduce
 Transparency are followed too.
 
 On a Mac the sidebar, tabs, palette and Settings also follow System Settings ▸
-Accessibility ▸ Display ▸ Text size, up to 140%, when Rune next comes to the
+Accessibility ▸ Display ▸ Text size, up to 140%, when the app next comes to the
 front. A size under the default leaves them at 100%. The terminal keeps its
 own text size, and Interface size (Settings ▸ Appearance) scales on top.
 

@@ -438,7 +438,7 @@ fn only_the_main_window_starts_the_updater() {
 fn a_failed_search_keeps_what_the_updater_manages() {
     let mut desk = desk();
     let target = (PathBuf::from("/phux"), PathBuf::from("/sock"));
-    desk.updater.install = Ok(PathBuf::from("/Applications/Phux Rune.app"));
+    desk.updater.install = Ok(PathBuf::from("/Applications/Phux.app"));
     desk.updater.target = Some(target.clone());
     let mut failed = desk.launch.clone();
     failed.socket = Err("timed out".to_owned());

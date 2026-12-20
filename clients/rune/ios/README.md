@@ -1,4 +1,4 @@
-# Native Rune on iOS
+# The phux app on iOS
 
 UIKit owns the scene, safe-area/keyboard layout guides, display link,
 system text input and Keychain. Upstream Rune's `embed::LayerHost` owns the

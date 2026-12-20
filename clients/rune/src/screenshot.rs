@@ -50,7 +50,7 @@ pub(crate) fn refusal() -> Option<&'static str> {
         CGRequestScreenCaptureAccess();
     }
     Some(
-        "Screenshots need Screen Recording: allow Phux Rune in System Settings › \
+        "Screenshots need Screen Recording: allow Phux in System Settings › \
          Privacy & Security, then try again.",
     )
 }

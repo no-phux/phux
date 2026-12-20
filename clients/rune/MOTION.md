@@ -1,6 +1,6 @@
 # Motion
 
-How a Rune change shows it moves well: the gate reads every frame, the
+How a change to the app shows it moves well: the gate reads every frame, the
 film shows them to a person.
 
 ```sh

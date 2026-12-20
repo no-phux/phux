@@ -1,4 +1,4 @@
-//! `cargo xtask`: the Rune client's release, feed, packaging,
+//! `cargo xtask`: the phux app's release, feed, packaging,
 //! qualification and iOS drivers, as one typed tool that builds with the
 //! client (clients/rune/.cargo/config.toml names the alias).
 //!
