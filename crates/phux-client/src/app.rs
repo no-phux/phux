@@ -24,7 +24,8 @@ pub struct AppSpec<'a> {
     pub name: &'a str,
     /// `Some(url)` launches a browser with a debugging port and opens `url`.
     pub browser: Option<&'a str>,
-    /// Run the browser with no window.
+    /// Keep the app off screen: a browser with no window, or on Linux any
+    /// other app in a private headless display.
     pub headless: bool,
 }
 
@@ -75,9 +76,9 @@ pub fn helper_argv(program: &str, spec: AppSpec<'_>) -> Vec<String> {
     ];
     if let Some(url) = spec.browser {
         argv.push(format!("--browser={url}"));
-        if spec.headless {
-            argv.push("--headless".into());
-        }
+    }
+    if spec.headless {
+        argv.push("--headless".into());
     }
     argv
 }
@@ -236,15 +237,23 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_argv_names_the_app_and_only_browser_flags_with_a_browser() {
+    fn the_helper_argv_names_the_app_and_its_flags() {
         let app = AppSpec {
-            name: "TextEdit",
+            name: "gedit",
             browser: None,
-            headless: true,
+            headless: false,
         };
         assert_eq!(
             helper_argv("phux", app),
-            ["phux", "agent", "app", "run", "TextEdit"]
+            ["phux", "agent", "app", "run", "gedit"]
+        );
+        let off_screen = AppSpec {
+            headless: true,
+            ..app
+        };
+        assert_eq!(
+            helper_argv("phux", off_screen),
+            ["phux", "agent", "app", "run", "gedit", "--headless"]
         );
         let browser = AppSpec {
             name: "chrome",

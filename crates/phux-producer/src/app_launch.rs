@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+
+use super::app_display::end;
 use std::time::Duration;
 
 use rustix::io::Errno;
@@ -26,6 +28,8 @@ pub(super) enum Plan {
     /// A command run as the helper's child (Linux); it must stay in the
     /// foreground, since its exit is the app's.
     Command { argv: Vec<String> },
+    /// A command run in a private headless sway kept in `dir` (`--headless`).
+    Display { argv: Vec<String>, dir: PathBuf },
 }
 
 impl Plan {
@@ -38,7 +42,7 @@ impl Plan {
             Self::MacApp { open, .. } => std::iter::once("open".to_owned())
                 .chain(open.clone())
                 .collect(),
-            Self::Command { argv } => argv.clone(),
+            Self::Command { argv } | Self::Display { argv, .. } => argv.clone(),
         }
     }
 }
@@ -68,6 +72,9 @@ pub(super) fn plan(
             profile,
         });
     }
+    if headless && cfg!(target_os = "macos") {
+        return Err("only a browser runs headless on macOS".to_owned());
+    }
     if cfg!(target_os = "macos") {
         return Ok(Plan::MacApp {
             name: name.to_owned(),
@@ -83,7 +90,14 @@ pub(super) fn plan(
         vec![name.to_owned()]
     };
     command.extend(args.iter().cloned());
-    Ok(Plan::Command { argv: command })
+    Ok(if headless {
+        Plan::Display {
+            argv: command,
+            dir: profile,
+        }
+    } else {
+        Plan::Command { argv: command }
+    })
 }
 
 /// The browser's flags: no first-run prompts, a debugging port the browser
@@ -230,11 +244,15 @@ pub(super) fn class_of_pid(pid: u32, clients: &str) -> Option<String> {
 pub(super) struct Launched {
     pub(super) pid: u32,
     /// The process, when it is the helper's child.
-    child: Option<Child>,
+    pub(super) child: Option<Child>,
     /// The browser profile to remove once it is gone.
-    profile: Option<PathBuf>,
+    pub(super) profile: Option<PathBuf>,
     /// The macOS app name the pid must still carry before it is quit.
-    mac_name: Option<String>,
+    pub(super) mac_name: Option<String>,
+    /// The private sway the app runs in.
+    pub(super) display: Option<Child>,
+    /// Its environment, for the mirrors.
+    pub(super) display_env: Vec<(&'static str, String)>,
 }
 
 impl Launched {
@@ -267,6 +285,7 @@ impl Launched {
                     .map_err(|err| format!("could not start {program}: {err}"))?;
                 Ok(Self::child(child, None))
             }
+            Plan::Display { argv, dir } => super::app_display::start_in_display(argv, dir, timeout),
             Plan::MacApp { name, open } => {
                 let before = mac::pids(name)?;
                 let status = Command::new("/usr/bin/open")
@@ -284,6 +303,8 @@ impl Launched {
                             child: None,
                             profile: None,
                             mac_name: Some(name.clone()),
+                            display: None,
+                            display_env: Vec::new(),
                         });
                     }
                     if std::time::Instant::now() >= deadline {
@@ -301,6 +322,8 @@ impl Launched {
             child: Some(child),
             profile,
             mac_name: None,
+            display: None,
+            display_env: Vec::new(),
         }
     }
 
@@ -321,26 +344,19 @@ impl Launched {
             mac::quit(self.pid, name);
             return;
         }
-        if let Some(pid) = pid(self.pid) {
-            let _ = kill_process(pid, Signal::TERM);
-        }
         if let Some(child) = &mut self.child {
-            for _ in 0..20 {
-                if !matches!(child.try_wait(), Ok(None)) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            if self.profile.is_some() && matches!(child.try_wait(), Ok(None)) {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+            end(child, self.profile.is_some());
+        } else if let Some(pid) = pid(self.pid) {
+            let _ = kill_process(pid, Signal::TERM);
         }
         self.forget();
     }
 
     /// Remove what the application left that the helper made.
-    pub(super) fn forget(&self) {
+    pub(super) fn forget(mut self) {
+        if let Some(display) = &mut self.display {
+            end(display, true);
+        }
         if let Some(profile) = &self.profile {
             let _ = std::fs::remove_dir_all(profile);
         }
