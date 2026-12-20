@@ -56,7 +56,7 @@ test("native tools reject ambiguous and self targets before any input can be sen
   for (const target of [undefined, "@007", "work", ".", "#workers", "@7 --help"]) {
     await assert.rejects(tools.phux_paste!.execute({ target, text: "input" }, context));
   }
-  await assert.rejects(tools.phux_run!.execute({ target: "@8", command: "work", timeout_seconds: 0 }, context));
+  await assert.rejects(tools.phux_run!.execute({ target: "@8", command: "work", timeout_secs: 0 }, context));
   assert.equal(calls, 0);
 });
 

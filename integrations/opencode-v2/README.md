@@ -167,7 +167,7 @@ not disturb prompt caching.
 Tools register through OpenCode's native tool transform API as Code Mode tools,
 with a native permission action for each tool name:
 
-- Discovery: `phux_panes`.
+- Discovery: `phux_agent_list`.
 - Owned terminals: `phux_spawn`, `phux_kill`.
 - Terminal control: `phux_run`, `phux_send_keys`, `phux_paste`.
 - Observation: `phux_snapshot`, `phux_wait`.
@@ -180,9 +180,14 @@ with a native permission action for each tool name:
   `wrong_resource_kind`, naming the tool that reads it.
 - Diagnostics: `phux_status`.
 
-The shared runtime's `phux_create`, `phux_list`, and `phux_runtime_info` are not
+The shared runtime's `phux_new`, `phux_ls`, and `phux_runtime_info` are not
 registered here. Creating a named session per task left sessions behind, and the
-other two duplicate `phux_panes`, `phux_documents`, and `phux_status`.
+other two duplicate `phux_agent_list`, `phux_documents`, and `phux_status`.
+
+Tool and argument names match the phux MCP server's. The earlier names
+`phux_panes`, `timeout_seconds` and `retain_seconds` still work, marked
+deprecated, and are removed in 0.17.0; a `permission` rule for `phux_panes`
+covers only the old name.
 
 A pane from `phux_spawn` belongs to the OpenCode session that spawned it. It
 becomes that session's default target and carries the `opencode-owned` tag. Each
@@ -211,7 +216,7 @@ Only one OpenCode session at a time owns the hosting pane's lifecycle stream.
 The CLI companion keeps that owner in sync with the visible tab even when the
 service is shared or multiple terminal clients show different sessions.
 
-Fleet context is off by default; `phux_panes` answers on demand. Set
+Fleet context is off by default; `phux_agent_list` answers on demand. Set
 `PHUX_CONTEXT_AWARENESS=1` or `contextAwareness: true` to keep a bounded fleet
 inventory in the session's `phux-fleet` instruction entry. It costs one
 `phux agent list` per prompt. OpenCode keeps the first value in the session's

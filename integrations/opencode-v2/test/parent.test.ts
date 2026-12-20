@@ -20,8 +20,8 @@ describe("parent pane", () => {
 
   test("missing target guidance names tools this adapter actually registers", async () => {
     const tools = createPhuxTools(fakeRuntime([]));
-    await expect(tools.phux_snapshot!.execute({}, context)).rejects.toThrow("phux_panes");
-    await expect(tools.phux_snapshot!.execute({}, context)).rejects.not.toThrow("phux_create");
+    await expect(tools.phux_snapshot!.execute({}, context)).rejects.toThrow("phux_agent_list");
+    await expect(tools.phux_snapshot!.execute({}, context)).rejects.not.toThrow("phux_new");
   });
 
   test("allows sibling input and parent observation without confusing remote IDs", async () => {

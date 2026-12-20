@@ -19,6 +19,11 @@ agent session stream, puts mail sent to its pane into the conversation as a
 `phux.mail` follow-up through `phux mail wait --lease`, and
 refuses input or destructive actions against its own pane. See [coding agents](https://github.com/no-phux/phux/blob/main/docs/agents.md).
 
+Tool and argument names match the phux MCP server's (`phux_ls`,
+`phux_agent_list`, `phux_new`, `timeout_secs`, `retain_secs`). The earlier
+names `phux_list`, `phux_panes`, `phux_create`, `timeout_seconds` and
+`retain_seconds` still work, marked deprecated, and are removed in 0.10.0.
+
 With this integration installed, `phux chat run NAME -- omp` also receives
 mail outside a pane. The CLI validates `PHUX_CHAT_RECORD` and selects its
 inbox without changing the generic address or claim holder.
