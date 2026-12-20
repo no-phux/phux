@@ -127,8 +127,8 @@ where
             Err(close) => break 'conn ConnectionEnding::Violation(close),
         };
 
+        let established = negotiated.is_some();
         let dispatch = FrameDispatch {
-            reader: &mut reader,
             state: &state,
             client_id,
             token: &token,
@@ -138,7 +138,6 @@ where
             route_supports_quic_streams,
             plumbing: &mut plumbing,
             negotiated: &mut negotiated,
-            stream_events: &mut stream_events,
             used_attach_ids: &mut used_attach_ids,
             command_tasks: &mut command_tasks,
             input_receipts: &mut input_receipts,
@@ -147,7 +146,19 @@ where
             forwards: &forwards,
             typed: &typed,
         };
-        if let std::ops::ControlFlow::Break(ending) = dispatch.dispatch(frame).await {
+        let request = dispatch.dispatch(frame);
+        let flow = if established {
+            reader.during_dispatch(request).await
+        } else {
+            // No lookahead until HELLO has authenticated the peer. Only
+            // successful negotiation can enable QUIC terminal streams.
+            let flow = request.await;
+            if negotiated.is_some_and(NegotiatedConnection::quic_streams) {
+                stream_events = reader.take_stream_events();
+            }
+            flow
+        };
+        if let std::ops::ControlFlow::Break(ending) = flow {
             break 'conn ending;
         }
     };
@@ -249,8 +260,7 @@ pub(crate) enum ConnectionEnding {
 /// One decoded client frame's dispatch context: the connection's state,
 /// borrowed from [`handle_client`] for the length of one frame.
 /// `Break` ends the connection with that [`ConnectionEnding`].
-pub(in crate::runtime) struct FrameDispatch<'a, R> {
-    pub(super) reader: &'a mut R,
+pub(in crate::runtime) struct FrameDispatch<'a> {
     pub(in crate::runtime) state: &'a SharedState,
     pub(in crate::runtime) client_id: ClientId,
     pub(in crate::runtime) token: &'a CancellationToken,
@@ -262,7 +272,6 @@ pub(in crate::runtime) struct FrameDispatch<'a, R> {
     pub(super) route_supports_quic_streams: bool,
     pub(in crate::runtime) plumbing: &'a mut ClientPlumbing,
     pub(in crate::runtime) negotiated: &'a mut Option<NegotiatedConnection>,
-    pub(super) stream_events: &'a mut Option<tokio::sync::mpsc::Receiver<QuicStreamEvent>>,
     pub(super) used_attach_ids: &'a mut HashSet<u32>,
     pub(super) command_tasks: &'a mut crate::runtime::command_tasks::CommandTasks,
     pub(super) input_receipts: &'a mut JoinSet<()>,

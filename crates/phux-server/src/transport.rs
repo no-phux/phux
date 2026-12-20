@@ -114,10 +114,10 @@ pub(crate) trait FrameReader {
     /// `max_len` (clamped at `MAX_FRAME_LEN`).
     async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>>;
 
-    /// Let a transport buffer pipelined bytes while ATTACH publishes. Dispatch
+    /// Let a transport buffer pipelined bytes while a request runs. Dispatch
     /// stays ordered: only the outer frame loop may admit the next request.
-    async fn during_attach<T>(&mut self, attach: impl Future<Output = T>) -> T {
-        attach.await
+    async fn during_dispatch<T>(&mut self, request: impl Future<Output = T>) -> T {
+        request.await
     }
 
     /// Logical stream that supplied the most recently returned frame.

@@ -10,12 +10,11 @@ use super::plumbing::{
 use super::resource_frames::ResourceFrame;
 use crate::runtime::session_attach::handle_attach;
 use crate::runtime::spawn::{SpawnConnection, SpawnLaunch, SpawnRequest};
-use crate::transport::FrameReader;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{Command, DetachReason, ErrorCode, FrameKind};
 use tracing::debug;
 
-impl<R: FrameReader> FrameDispatch<'_, R> {
+impl FrameDispatch<'_> {
     /// Dispatch one admitted frame: one arm per client-to-server kind.
     pub(in crate::runtime) async fn dispatch(self, frame: FrameKind) -> FrameFlow {
         match frame {
@@ -88,11 +87,6 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
         }
         if let Some(selection) = self.negotiated.as_ref() {
             self.plumbing.set_compression(selection.compression);
-            // The client learns the bit from HELLO_OK, so no Terminal
-            // stream can have opened before this.
-            if selection.quic_streams() {
-                *self.stream_events = self.reader.take_stream_events();
-            }
         }
         FrameFlow::Continue(())
     }
@@ -138,7 +132,7 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
         let attach_started = std::time::Instant::now();
         // QUIC multi-stream: content streams start at STREAM_BIND.
         let defer_subscription = selection.quic_streams();
-        let attach = handle_attach(
+        let published = handle_attach(
             self.state,
             self.client_id,
             attach_id,
@@ -155,8 +149,8 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
             &mut self.plumbing.output_pumps,
             self.token,
             defer_subscription,
-        );
-        let published = self.reader.during_attach(attach).await;
+        )
+        .await;
         if published && defer_subscription {
             // A successful aggregate replacement fences its prior pumps. End
             // their exact bindings too, so a fresh STREAM_BIND cannot race an
