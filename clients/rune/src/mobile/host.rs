@@ -278,8 +278,17 @@ pub fn set_assistive(rt: &mut rune::Runtime<State>, on: bool) {
 }
 
 /// The host's pinch, `scale` since it began at (`x`, `y`): the terminal
-/// follows it live, and the text size steps once as it ends.
+/// follows it live, and the text size steps once as it ends; over the
+/// galaxy, its camera zooms instead.
 pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32, x: f32, y: f32) {
+    // Over the galaxy, a pinch zooms its sky, not the text underneath.
+    if rt.state.galaxy.open {
+        let [ox, oy] = rt
+            .presented("galaxy-sky")
+            .map_or([0.0; 2], |([sx, sy, _, _], _)| [sx, sy]);
+        rt.update_if(|state, _| state.galaxy_pinch(phase, scale, [x - ox, y - oy]));
+        return;
+    }
     // Scaled about the canvas's centre as it was when the fingers landed.
     let centre = rt
         .presented("phone-canvas")
@@ -387,89 +396,4 @@ fn srgb(color: rune::Color) -> [f32; 3] {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn runtime() -> rune::Runtime<State> {
-        let target = phux_client_runtime::Target::uds("/tmp/not-used");
-        crate::test_support::runtime(
-            super::super::with_target(target, None),
-            crate::ui::view,
-            (393.0, 852.0),
-            rune::Env::new(true, 2.0),
-        )
-    }
-
-    #[test]
-    fn edge_colour_is_the_settings_page_or_the_terminal_ground_as_srgb() {
-        crate::test_support::isolated_preferences(
-            "mobile::host::tests::edge_colour_is_the_settings_page_or_the_terminal_ground_as_srgb",
-            || {
-                let mut rt = runtime();
-                // No terminal yet: the theme's own ground, encoded for UIKit.
-                let ground = edge_srgb(&rt);
-                let linear = crate::ui::phone_edge_color(&rt.state);
-                assert!(ground.iter().all(|c| (0.0..=1.0).contains(c)), "{ground:?}");
-                let lifted = ground.iter().zip([linear.r, linear.g, linear.b]);
-                assert!(
-                    lifted.into_iter().all(|(srgb, linear)| *srgb >= linear),
-                    "sRGB encoding never darkens a linear value"
-                );
-                rt.update(|state, _| state.settings_open = true);
-                assert_ne!(edge_srgb(&rt), ground, "Settings paints its own page");
-            },
-        );
-    }
-
-    #[test]
-    fn a_tapped_card_opens_the_inbox_or_its_pane_and_nothing_else() {
-        let mut rt = runtime();
-        assert!(open_link(&mut rt, "phux://inbox"));
-        assert!(open_link(&mut rt, "phux://inbox/"), "open already");
-        assert!(rt.state.inbox.open);
-        assert!(open_link(&mut rt, "phux://pane/@3"));
-        assert!(!rt.state.inbox.open);
-        for other in [
-            "phux://connect?quic=quic://mini:8788",
-            "phux://folder/tmp",
-            "phux://session/work",
-            "phux://pane/3",
-        ] {
-            assert!(!open_link(&mut rt, other), "{other}");
-        }
-    }
-
-    #[test]
-    fn a_frames_requests_are_taken_once_and_copies_leave_as_plain_text() {
-        crate::test_support::isolated_preferences(
-            "mobile::host::tests::a_frames_requests_are_taken_once_and_copies_leave_as_plain_text",
-            || {
-                let mut rt = runtime();
-                let quiet = json!({"connection": false, "paste": false, "attach": null,
-            "attaching": null, "copied_text": null, "menu": null, "menu_request": null,
-            "open_urls": [], "open_in_app": [], "haptics": [], "presence": null,
-            "attached": false, "paste_menu": null});
-                assert_eq!(take_requests(&mut rt), quiet);
-                rt.update(|state, tx| {
-                    state.toggle_machines();
-                    tx.haptic(rune::Haptic::Impact(rune::ImpactStrength::Medium));
-                    tx.haptic(rune::Haptic::Selection);
-                    tx.copy("selected words".to_owned());
-                    let native = state.native.as_mut().unwrap();
-                    native.paste_requested = true;
-                    native.in_app_urls.push("http://localhost:5173/".to_owned());
-                });
-                assert_eq!(
-                    take_requests(&mut rt),
-                    json!({"connection": true, "paste": true, "attach": null,
-                "attaching": null, "copied_text": "selected words", "menu": null, "menu_request": null,
-                "open_urls": [], "open_in_app": ["http://localhost:5173/"],
-                "haptics": ["medium", "selection"],
-                "presence": null,
-                "attached": false, "paste_menu": null})
-                );
-                assert_eq!(take_requests(&mut rt), quiet, "each request is served once");
-            },
-        );
-    }
-}
+mod tests;

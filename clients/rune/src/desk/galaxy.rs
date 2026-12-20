@@ -28,6 +28,8 @@ pub struct Galaxy {
     pub viewport: [f32; 2],
     /// The camera's offset when the current drag began.
     grab: Option<[f32; 2]>,
+    /// The phone pinch's scale as last applied, while one is in flight.
+    pinch: Option<f32>,
     /// The waiting agent the readout flew to last; Return opens it.
     pub picked: Option<ResourceId>,
     /// App clock seconds when it opened: the orbits' zero.
@@ -137,6 +139,28 @@ impl Desk {
             }
             rune::Phase::Up => self.galaxy.grab = None,
         }
+    }
+
+    /// The phone's pinch: `scale` since the fingers landed at `at` (the
+    /// sky's own points). The camera zooms about them as they move. True
+    /// when it moved.
+    pub fn galaxy_pinch(&mut self, phase: rune::TouchPhase, scale: f32, at: [f32; 2]) -> bool {
+        let galaxy = &mut self.galaxy;
+        if phase == rune::TouchPhase::Started {
+            galaxy.pinch = Some(scale);
+            return false;
+        }
+        let Some(last) = galaxy.pinch.take() else {
+            return false;
+        };
+        if phase == rune::TouchPhase::Moved {
+            galaxy.pinch = Some(scale);
+        }
+        if phase == rune::TouchPhase::Cancelled || last <= 0.0 {
+            return false;
+        }
+        galaxy.camera.zoom(scale / last, at);
+        true
     }
 
     /// The waiting agent after the last one flown to, round again at the end.
