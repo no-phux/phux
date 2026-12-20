@@ -27,7 +27,7 @@ opencode plugin add @phux/opencode
 
 The package includes agent tools and a terminal companion. Desktop tabs
 require a writable local session and the experimental GUI contract 1.20
-(OpenCode Desktop 2.6.5). Use version 0.15.3 or newer of `@phux/opencode`
+(OpenCode Desktop 2.6.5). Use version 0.15.4 or newer of `@phux/opencode`
 for the tab opening fixes. The [Rune fleet panel](../integrations/opencode-rune/README.md)
 is a separate integration. OpenCode 1.x users can install the
 [server integration](../integrations/opencode-v2/README.md) with `opencode plugin @phux/opencode`.
@@ -91,7 +91,7 @@ opencode plugin remove @phux/opencode
 ```
 
 The removal command matches the exact configured package. For example,
-if you pinned `@phux/opencode@0.15.3`, run `opencode plugin remove @phux/opencode@0.15.3`.
+if you pinned `@phux/opencode@0.15.4`, run `opencode plugin remove @phux/opencode@0.15.4`.
 Remove the optional block from `~/.zshrc` separately if you added it.
 Reopen OpenCode and check `opencode plugin list`. If you installed from
 a local path, remove that path from the `plugins` list in your OpenCode

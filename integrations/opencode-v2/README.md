@@ -24,7 +24,9 @@ Allow a few seconds for OpenCode to reload, then use `opencode plugin list`
 to verify installation or removal. To update only phux,
 run `opencode plugin update @phux/opencode`. To remove it, run
 `opencode plugin remove @phux/opencode` and remove the optional zsh
-block below if you installed it. Running phux shells survive removal.
+block below if you installed it. For a pinned package, pass its full
+configured name, for example `opencode plugin remove @phux/opencode@0.15.4`.
+Running phux shells survive removal.
 See the [OpenCode guide](https://docs.phux.sh/opencode) for a reconnect test.
 
 ## OpenCode Desktop
