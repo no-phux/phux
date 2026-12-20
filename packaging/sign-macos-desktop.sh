@@ -131,10 +131,15 @@ ditto -c -k --norsrc --keepParent "$app" "$archive"
 
 # The download: the stapled app beside an Applications link, in a signed,
 # notarized and stapled read-only image.
+# The image names the app by its bundle name, not by the directory it was
+# signed in: the updater's zip keeps the app's former directory name
+# (clients/rune/UPDATES.md), and a download should not.
+name="$(plutil -extract CFBundleName raw "$app/Contents/Info.plist")"
+[[ -n "$name" && "$name" != */* && "$name" != .* ]]
 mkdir "$work/stage"
-ditto "$app" "$work/stage/$(basename "$app")"
+ditto "$app" "$work/stage/$name.app"
 ln -s /Applications "$work/stage/Applications"
-hdiutil create -volname "$(basename "$app" .app)" -srcfolder "$work/stage" \
+hdiutil create -volname "$name" -srcfolder "$work/stage" \
     -fs HFS+ -format UDZO -ov "$work/download.dmg"
 hdiutil verify "$work/download.dmg"
 codesign --keychain "$keychain" --sign "$identities" --timestamp "$work/download.dmg"

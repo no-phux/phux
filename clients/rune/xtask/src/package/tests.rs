@@ -35,3 +35,20 @@ fn the_signed_zip_holds_the_name_installed_apps_unpack() -> Result<()> {
     assert!(!action.contains(&format!("$RUNNER_TEMP/app/{APP}")));
     Ok(())
 }
+
+/// The download is not the updater's archive: it shows the app's own name.
+#[test]
+fn the_download_image_names_the_app_by_its_bundle_name() -> Result<()> {
+    let signing = read("packaging/sign-macos-desktop.sh")?;
+    assert!(signing.contains(r#"plutil -extract CFBundleName raw "$app/Contents/Info.plist""#));
+    assert!(signing.contains(r#"ditto "$app" "$work/stage/$name.app""#));
+    assert!(signing.contains(r#"hdiutil create -volname "$name""#));
+    let plist = read("clients/rune/packaging/Info.plist")?;
+    let name = plist
+        .split_once("<key>CFBundleName</key>")
+        .and_then(|(_, rest)| rest.split_once("<string>"))
+        .and_then(|(_, rest)| rest.split_once("</string>"))
+        .map(|(name, _)| name);
+    assert_eq!(name.map(|name| format!("{name}.app")).as_deref(), Some(APP));
+    Ok(())
+}
