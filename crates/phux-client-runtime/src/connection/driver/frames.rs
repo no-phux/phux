@@ -57,6 +57,23 @@ fn with_plane<R>(shared: &Shared, f: impl FnOnce(&mut ControlPlane) -> R) -> R {
     f(&mut stamped(lock(shared)))
 }
 
+/// A drain or new input can beat the driver's timer to an expired key.
+/// Publish that loss after unlocking, even if no more frames arrive.
+pub(crate) fn with_input<R>(
+    shared: &Shared,
+    wake: impl FnOnce(),
+    f: impl FnOnce(&mut ControlPlane) -> R,
+) -> R {
+    let (expired, result) = with_plane(shared, |plane| {
+        let expired = plane.expire_typed();
+        (expired, f(plane))
+    });
+    if expired {
+        wake();
+    }
+    result
+}
+
 fn stamped(mut plane: MutexGuard<'_, ControlPlane>) -> MutexGuard<'_, ControlPlane> {
     plane.observe_time(std::time::Instant::now());
     plane

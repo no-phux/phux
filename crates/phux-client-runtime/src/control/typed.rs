@@ -266,7 +266,7 @@ impl ControlPlane {
     }
 
     /// Report resent keys whose terminal never took input again.
-    pub(super) fn expire_typed(&mut self) -> bool {
+    pub(crate) fn expire_typed(&mut self) -> bool {
         let now = self.observed_time();
         if self.typed_deadline().is_none_or(|by| now < by) {
             return false;

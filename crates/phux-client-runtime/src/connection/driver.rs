@@ -391,9 +391,7 @@ impl<'a> Pump<'a> {
     }
 
     async fn open(&mut self) -> Result<(), ConnectionEnd> {
-        let opening = {
-            let mut control = lock(self.shared);
-            control.observe_time(std::time::Instant::now());
+        let opening = frames::with_input(self.shared, self.wake.as_ref(), |control| {
             control.connection_opened();
             *self
                 .signals
@@ -401,7 +399,7 @@ impl<'a> Pump<'a> {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = AttemptTrace::current();
             control.take_outbound()
-        };
+        });
         self.write_all(opening).await?;
         trace::phase("hello_sent");
         // Signals raised while opening are satisfied by this dial and the
@@ -465,7 +463,11 @@ impl<'a> Pump<'a> {
     }
 
     async fn flush_outbound(&mut self) -> Result<(), ConnectionEnd> {
-        let frames = lock(self.shared).take_outbound();
+        let frames = frames::with_input(
+            self.shared,
+            self.wake.as_ref(),
+            crate::control::ControlPlane::take_outbound,
+        );
         self.write_all(frames).await
     }
 
@@ -517,8 +519,7 @@ impl<'a> Pump<'a> {
         // replays a snapshot per terminal, and holding it through that
         // apply stalled every reader, a consumer's UI thread included.
         let fed = frames::feed_shared_unlocked(self.shared, frames);
-        let outbound = lock(self.shared).take_outbound();
-        self.write_all(outbound).await?;
+        self.flush_outbound().await?;
         // Edge-triggered: a frame flood costs one callback, not one per
         // frame, and the callback runs with no lock held.
         (self.wake)();

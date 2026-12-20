@@ -124,12 +124,18 @@ impl Inner {
     /// Run `f` on the control plane, then tell the driver about queued
     /// frames.
     pub(super) fn with<T>(&self, f: impl FnOnce(&mut ControlPlane) -> T) -> T {
-        let (result, queued) = {
-            let mut control = lock(&self.control);
-            control.observe_time(std::time::Instant::now());
-            let result = f(&mut control);
-            (result, control.has_outbound())
-        };
+        let (result, queued) = crate::connection::frames::with_input(
+            &self.control,
+            || {
+                // Expiring a blocked prefix can expose a ready terminal.
+                self.outbound.notify_one();
+                self.wake();
+            },
+            |control| {
+                let result = f(control);
+                (result, control.has_outbound())
+            },
+        );
         if queued {
             self.outbound.notify_one();
         }

@@ -14,8 +14,7 @@ impl Pump<'_> {
     pub(super) async fn start_probe(&mut self) -> Result<(), ConnectionEnd> {
         // Everything queued goes out ahead of the PING, so its PONG proves
         // the typed frames written before it arrived.
-        let mut frames = {
-            let mut control = lock(self.shared);
+        let mut frames = super::frames::with_input(self.shared, self.wake.as_ref(), |control| {
             let frames = control.take_outbound();
             if self.probe_deadline.is_none() {
                 // Nudges during this probe share its original input boundary.
@@ -23,7 +22,7 @@ impl Pump<'_> {
                 control.typed_probe_sent();
             }
             frames
-        };
+        });
         frames.push(encode(&FrameKind::Ping {
             nonce: self.probe_nonce,
         }));
