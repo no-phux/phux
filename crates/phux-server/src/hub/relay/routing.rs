@@ -80,10 +80,12 @@ pub(crate) fn link_attach_command(
     satellite: ServerFeatureSet,
     satellite_ext: ServerFeatureExtSet,
 ) -> Command {
+    // A size is for a local first screen; clients send none across a hub.
     let Command::AttachResource {
         terminal_id,
         role_policy,
         agent_after_seq,
+        ..
     } = command
     else {
         return command;
@@ -103,6 +105,7 @@ pub(crate) fn route_to_satellite(command: &Command) -> Option<(SatelliteHost, Co
         terminal_id,
         role_policy,
         agent_after_seq,
+        ..
     } = command
     {
         let (host, id) = satellite_route(terminal_id)?;

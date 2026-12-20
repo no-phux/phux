@@ -221,6 +221,18 @@ pub(super) fn decode_terminal_subscription_command(
                 crate::wire::frame::RolePolicy::from_wire(d.read_u8()?)
             })?,
             agent_after_seq: dec.read_option("Option<u64> tag", Decoder::read_u64_be)?,
+            // Trailing and optional: an older sender writes no byte.
+            size: if dec.at_body_end() {
+                None
+            } else {
+                let (cols, rows) = (dec.read_u16_be()?, dec.read_u16_be()?);
+                let cell_px = (dec.read_u16_be()?, dec.read_u16_be()?);
+                Some(crate::wire::frame::AttachSize {
+                    cols,
+                    rows,
+                    cell_px: (cell_px != (0, 0)).then_some(cell_px),
+                })
+            },
         },
         COMMAND_TAG_DETACH_RESOURCE => Command::DetachResource {
             terminal_id: decode_terminal_id(dec)?,

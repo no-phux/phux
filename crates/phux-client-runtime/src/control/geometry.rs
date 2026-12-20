@@ -1,7 +1,8 @@
 //! Resource geometry requests and non-resizing subscription intent.
 
 use super::subscriptions::Origin;
-use phux_protocol::wire::frame::TerminalRole;
+use phux_protocol::caps::ServerFeatureExt2;
+use phux_protocol::wire::frame::{AttachSize, TerminalRole};
 
 use super::{
     ControlPlane, EngineEvent, EngineOutcome, FrameKind, ResourceId, Status, ViewportInfo,
@@ -12,6 +13,57 @@ use super::{
 pub(super) struct ViewportIntent {
     pub(super) desired: ViewportInfo,
     pub(super) pending: bool,
+}
+
+/// A size for one terminal's next `ATTACH_RESOURCE`.
+#[derive(Debug, Clone)]
+pub(super) struct AttachSizeHint {
+    terminal: ResourceId,
+    size: AttachSize,
+    sent: bool,
+}
+
+impl ControlPlane {
+    /// The size `terminal_id` is about to be shown at, so its next
+    /// `ATTACH_RESOURCE` (this caller's, or a session switch's) carries it
+    /// when the server advertises `features_ext2.ATTACH_SIZE`: the first
+    /// screen comes at that size and no `RESIZE_TERMINAL`, nor a second
+    /// screen, follows. Replaces an earlier hint; one terminal at a time.
+    pub fn set_attach_size(&mut self, terminal_id: &ResourceId, size: AttachSize) {
+        self.attach_size = Some(AttachSizeHint {
+            terminal: terminal_id.clone(),
+            size,
+            sent: false,
+        });
+    }
+
+    /// The size `terminal_id`'s attach still in flight carried, if any. A
+    /// caller about to resize it to that size has nothing to send.
+    #[must_use]
+    pub fn attach_sent_size(&self, terminal_id: &ResourceId) -> Option<AttachSize> {
+        self.attach_size
+            .as_ref()
+            .filter(|hint| hint.sent && &hint.terminal == terminal_id)
+            .filter(|_| self.attach_request_for_terminal(terminal_id).is_some())
+            .map(|hint| hint.size)
+    }
+
+    /// The hinted size for an attach of `terminal_id` being queued now:
+    /// only a local Terminal on a server that takes it.
+    pub(super) fn take_attach_size(&mut self, terminal_id: &ResourceId) -> Option<AttachSize> {
+        let supported = terminal_id.is_local()
+            && self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Terminal
+            && self
+                .server
+                .as_ref()
+                .is_some_and(|server| server.features_ext2.contains(ServerFeatureExt2::AttachSize));
+        let hint = self
+            .attach_size
+            .as_mut()
+            .filter(|hint| supported && !hint.sent && &hint.terminal == terminal_id)?;
+        hint.sent = true;
+        Some(hint.size)
+    }
 }
 
 /// Local disposition of a targeted geometry request, never a server receipt.

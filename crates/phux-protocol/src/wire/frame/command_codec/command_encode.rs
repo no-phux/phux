@@ -31,6 +31,7 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             terminal_id,
             role_policy,
             agent_after_seq,
+            size,
         } => {
             enc.write_u8(COMMAND_TAG_ATTACH_RESOURCE);
             encode_terminal_id(terminal_id, enc);
@@ -39,6 +40,13 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
                 Encoder::write_u8,
             );
             enc.write_option(*agent_after_seq, Encoder::write_u64_be);
+            // Trailing, no presence byte: absent is the older build's bytes.
+            if let Some(size) = size {
+                let (cell_w, cell_h) = size.cell_px.unwrap_or((0, 0));
+                for value in [size.cols, size.rows, cell_w, cell_h] {
+                    enc.write_u16_be(value);
+                }
+            }
         }
         Command::DetachResource { terminal_id } => {
             enc.write_u8(COMMAND_TAG_DETACH_RESOURCE);

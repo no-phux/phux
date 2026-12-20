@@ -5,6 +5,10 @@
 use super::*;
 
 fn browsing_ready() -> ControlPlane {
+    browsing_ready_with(hello_ok(PROTOCOL_VERSION.patch))
+}
+
+fn browsing_ready_with(hello: FrameKind) -> ControlPlane {
     let mut plane = ControlPlane::new(
         std::time::Instant::now(),
         ControlOptions {
@@ -16,7 +20,7 @@ fn browsing_ready() -> ControlPlane {
             ..ControlOptions::default()
         },
     );
-    reopen(&mut plane, hello_ok(PROTOCOL_VERSION.patch));
+    reopen(&mut plane, hello);
     let request_id = outbound(&mut plane)
         .into_iter()
         .find_map(|frame| match frame {
@@ -199,4 +203,51 @@ fn killed_session_clears_attach_so_selecting_another_session_reanchors_on_the_sa
     let (next_attach_id, target) = take_attach(&mut plane);
     assert_ne!(next_attach_id, attach_id);
     assert_eq!(target, AttachTarget::ById(SessionId::new(2)));
+}
+
+/// `features_ext2.ATTACH_SIZE`: a size hinted for a pane a session switch
+/// attaches rides its `ATTACH_RESOURCE`. A server without the bit gets the
+/// attach it always got, and the caller resizes as before.
+#[test]
+fn a_hinted_size_rides_the_attach_only_to_a_server_that_takes_it() {
+    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
+    use phux_protocol::wire::frame::AttachSize;
+    let phone = AttachSize {
+        cols: 44,
+        rows: 30,
+        cell_px: Some((18, 36)),
+    };
+    for supported in [false, true] {
+        let ext2 = if supported {
+            ServerFeatureExt2Set::with(&[ServerFeatureExt2::AttachSize])
+        } else {
+            ServerFeatureExt2Set::new()
+        };
+        let mut plane = browsing_ready_with(server_hello().features_ext2(ext2).build());
+        assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(1))));
+        let (attach_id, _) = take_attach(&mut plane);
+        plane.attached(attach_id, two_session_snapshot(false));
+        let _ = plane.take_outbound();
+
+        // Session 2's pane is attached per terminal by the switch.
+        let second = ResourceId::local(8);
+        plane.set_attach_size(&second, phone);
+        assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(2))));
+        let sizes: Vec<_> = outbound(&mut plane)
+            .into_iter()
+            .filter_map(|frame| match frame {
+                FrameKind::Command {
+                    command:
+                        Command::AttachResource {
+                            terminal_id, size, ..
+                        },
+                    ..
+                } => Some((terminal_id, size)),
+                _ => None,
+            })
+            .collect();
+        let carried = supported.then_some(phone);
+        assert_eq!(sizes, vec![(second.clone(), carried)]);
+        assert_eq!(plane.attach_sent_size(&second), carried);
+    }
 }

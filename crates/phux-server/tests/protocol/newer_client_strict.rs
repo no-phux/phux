@@ -182,6 +182,7 @@ fn newer_commands() -> Vec<(&'static str, Vec<u8>)> {
                     terminal_id: ResourceId::local(1),
                     role_policy: Some(RolePolicy::PRIMARY),
                     agent_after_seq: None,
+                    size: None,
                 }),
                 7,
                 0x04,

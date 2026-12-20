@@ -52,6 +52,7 @@ impl ControlPlane {
             preserve_terminal_geometry: HashSet::new(),
             terminal_roles: HashMap::new(),
             geometry_bootstrapped: HashSet::new(),
+            attach_size: None,
             agent_catalog: Vec::new(),
             agent_delivery: agent_delivery::AgentDelivery::default(),
             own_client_id: None,

@@ -8,9 +8,10 @@
 //! ground rather than the old grid clipped to the phone, so the first text
 //! seen is already the phone's width, and that grid fades in. A switch
 //! keeps its stand-in up over the pane meanwhile. A terminal still on its
-//! way (a switch) has its size sent in the poll after its subscription,
-//! before any frame of it: its first frame comes back at the phone's width,
-//! one round trip, not two.
+//! way (a switch) has its size sent with its subscription where the server
+//! takes one (`ATTACH_SIZE`: one screen, at the phone's width), else in the
+//! poll after it, before any frame of it: its first frame comes back at the
+//! phone's width, one round trip, not two.
 
 use std::time::Duration;
 
@@ -165,21 +166,16 @@ impl Desk {
         let Some(phone) = self.phone.as_ref() else {
             return;
         };
-        let area = pane_area(phone.stage);
         let Some(terminal) = self.connection.wanted.as_ref().map(|(id, _)| id.clone()) else {
             return;
         };
         let ahead = phone.open.sent.as_ref() == Some(&terminal);
-        if ahead
-            || area[0] < 1.0
-            || area[1] < 1.0
-            || self.shown_resource() == Some(&terminal)
-            || self.is_document(&terminal)
-        {
+        if ahead || self.shown_resource() == Some(&terminal) {
             return;
         }
-        let metrics = self.metrics();
-        let (size, cell) = (metrics.fit(area), metrics.cell_px());
+        let Some((size, cell)) = self.stage_fit(&terminal) else {
+            return;
+        };
         if send_size_ahead(client, &terminal, size, cell) {
             self.connection
                 .fitted
@@ -188,6 +184,30 @@ impl Desk {
                 phone.open.sent = Some(terminal);
             }
         }
+    }
+
+    /// A terminal the phone is about to show: its next attach carries the
+    /// stage's size, so a server that takes one (`ATTACH_SIZE`) sends its
+    /// first screen at the phone's width rather than that screen and then
+    /// another after the resize ([`Self::fit_wanted_pane`] then sends none).
+    pub(in crate::desk) fn hint_phone_attach_size(&self, terminal: &ResourceId) {
+        let (Some(client), Some((size, cell))) =
+            (self.connection.client.as_ref(), self.stage_fit(terminal))
+        else {
+            return;
+        };
+        client.with_control(|control| control.set_attach_size(terminal, attach_size(size, cell)));
+    }
+
+    /// `terminal`'s size filling the phone's stage, and the cell size;
+    /// `None` off a phone, before the stage is laid out, or for a document.
+    fn stage_fit(&self, terminal: &ResourceId) -> Option<Fitted> {
+        let area = pane_area(self.phone.as_ref()?.stage);
+        if area[0] < 1.0 || area[1] < 1.0 || self.is_document(terminal) {
+            return None;
+        }
+        let metrics = self.metrics();
+        Some((metrics.fit(area), metrics.cell_px()))
     }
 
     /// A phone pane shown from the screen it already holds while that
@@ -341,6 +361,10 @@ fn send_size_ahead(
             return false;
         }
         control.set_local_cell_pixels(terminal, cell.0, cell.1);
+        // Its attach, still on its way, already carries this size.
+        if control.attach_sent_size(terminal) == Some(attach_size(size, cell)) {
+            return true;
+        }
         control.queue_frame(&phux_protocol::wire::frame::FrameKind::ResizeTerminal {
             terminal_id: terminal.clone(),
             cols: size.0,
@@ -349,6 +373,14 @@ fn send_size_ahead(
         });
         true
     })
+}
+
+const fn attach_size(size: (u16, u16), cell: (u16, u16)) -> phux_protocol::wire::frame::AttachSize {
+    phux_protocol::wire::frame::AttachSize {
+        cols: size.0,
+        rows: size.1,
+        cell_px: Some(cell),
+    }
 }
 
 /// A pane filling the phone's `stage`: the stage inside the grid's margins

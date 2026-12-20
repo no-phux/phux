@@ -26,6 +26,11 @@ use super::*;
 const SERVER: [u8; 16] = [0xAB; 16];
 
 fn org_phone() -> (Arc<Client>, rune::Runtime<Desk>) {
+    org_phone_with(&[])
+}
+
+/// [`org_phone`] on a server that also advertises `ext2`.
+fn org_phone_with(ext2: &[ServerFeatureExt2]) -> (Arc<Client>, rune::Runtime<Desk>) {
     let client = Arc::new(Runtime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("budget".into())),
         viewport: (0, 0),
@@ -37,9 +42,9 @@ fn org_phone() -> (Arc<Client>, rune::Runtime<Desk>) {
         .feed(
             HelloOk::new(SERVER, l3_caps())
                 .features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]))
-                .features_ext2(ServerFeatureExt2Set::with(&[
-                    ServerFeatureExt2::SessionEnsure,
-                ]))
+                .features_ext2(ServerFeatureExt2Set::with(
+                    &[&[ServerFeatureExt2::SessionEnsure], ext2].concat(),
+                ))
                 .build(),
         )
         .expect("HELLO_OK");
@@ -308,6 +313,53 @@ fn phone_create_session_covers_at_tap_and_lands_in_two_round_trips() {
             } if *terminal_id == seed
         )),
         "must not re-attach an already subscribed seed pane: {followup:?}"
+    );
+}
+
+/// `features_ext2.ATTACH_SIZE` (`phux-4hqmt.5`): the seed pane's attach
+/// carries the phone's size, so the server's one screen of it is already
+/// the phone's and no `RESIZE_TERMINAL` follows it.
+#[test]
+fn phone_create_session_sends_the_seed_size_with_its_attach() {
+    let (client, mut rt) = org_phone_with(&[ServerFeatureExt2::AttachSize]);
+    rt.update(|d, _| d.phone_create_session());
+    rt.frame(0.0);
+    let (create_req, operation) = take_session_create(&client, "rune-1");
+    poll_once(&mut rt);
+    let key = SessionKey::new([7; 16]).expect("session key");
+    let seed = ResourceId::local(4);
+    answer_created_receipt(&client, create_req, operation, key, &seed, SERVER);
+    poll_once(&mut rt);
+
+    let rtt2 = outbound_frames(&client);
+    let size = rtt2
+        .iter()
+        .find_map(|frame| match frame {
+            FrameKind::Command {
+                command:
+                    Command::AttachResource {
+                        terminal_id, size, ..
+                    },
+                ..
+            } if *terminal_id == seed => Some(*size),
+            _ => None,
+        })
+        .expect("RTT 2 subscribes to the seed pane");
+    // The size the phone fitted the seed to, sent ahead of its first frame.
+    let ((cols, rows), cell) = rt.state.connection.fitted[&seed];
+    assert_eq!(
+        size,
+        Some(phux_protocol::wire::frame::AttachSize {
+            cols,
+            rows,
+            cell_px: Some(cell),
+        })
+    );
+    assert!(
+        !rtt2
+            .iter()
+            .any(|frame| matches!(frame, FrameKind::ResizeTerminal { .. })),
+        "the attach carries the size: {rtt2:?}"
     );
 }
 

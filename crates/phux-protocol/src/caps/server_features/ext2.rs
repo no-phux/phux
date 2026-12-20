@@ -54,6 +54,12 @@ define_server_feature_word! {
         /// client reads it back only after seeing the bit; an older server
         /// stores the bare nonce.
         ConfigReloadOutcome = CONFIG_RELOAD_OUTCOME = 0x0000_0800,
+        /// `ATTACH_RESOURCE` takes a trailing size: the server applies it to
+        /// the Terminal before capturing its first screen, so a subscriber
+        /// sized differently gets one screen, not one plus its resize's
+        /// replacement. A client MUST see the bit first: an older server
+        /// skips the size and sends the screen at the old size.
+        AttachSize = ATTACH_SIZE = 0x0000_1000,
     }
 }
 

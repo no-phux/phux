@@ -1,6 +1,8 @@
 //! Terminal attach, bootstrap, and subscription.
 
-use phux_protocol::wire::frame::{Command, CommandResult, ControlAction, ErrorCode, RolePolicy};
+use phux_protocol::wire::frame::{
+    AttachSize, Command, CommandResult, ControlAction, ErrorCode, RolePolicy,
+};
 
 use crate::resource::ResourceHandle;
 use crate::runtime::commands::results::{
@@ -12,12 +14,14 @@ use crate::state::{ClientId, Outbound, RoleEffects, SharedState};
 /// Handle `ATTACH_RESOURCE`: subscribe the caller to one
 /// Terminal's content stream, snapshot first, without a session `ATTACH`.
 /// Idempotent: a re-attach re-sends a snapshot without a second pump. It
-/// never resizes; interactive callers follow with `RESIZE_TERMINAL`.
+/// resizes only to a `size` it carries (`features_ext2.ATTACH_SIZE`), before
+/// the snapshot; other callers follow with `RESIZE_TERMINAL`.
 pub(super) async fn handle_attach_terminal(
     ctx: &CommandContext,
     terminal_id: &phux_protocol::ids::ResourceId,
     role: RolePolicy,
     agent_after_seq: Option<u64>,
+    size: Option<AttachSize>,
 ) -> CommandResult {
     let CommandContext {
         state,
@@ -31,6 +35,8 @@ pub(super) async fn handle_attach_terminal(
             Ok(subscription) => subscription,
             Err(refusal) => return refusal,
         };
+    // Queued ahead of the capture below; the actor applies geometry first.
+    apply_attach_size(ctx, terminal_id, role, size);
     let host = crate::runtime::apps::StreamHost::new(state, client_id);
     let Some(reservation) = host.reserve_next(subscription.core, &ctx.token) else {
         state.with_mut(|s| {
@@ -273,6 +279,35 @@ pub(super) async fn subscribe_deferred_attach(
             CommandResult::Ok
         }
         Err(refusal) => refusal,
+    }
+}
+
+/// Apply an attach's `size` exactly as its `RESIZE_TERMINAL` would be (size
+/// lock and exit checks included), once the caller is subscribed. A viewer
+/// sizes nothing, and only a Terminal has a grid.
+pub(super) fn apply_attach_size(
+    ctx: &CommandContext,
+    terminal_id: &phux_protocol::ids::ResourceId,
+    role: RolePolicy,
+    size: Option<AttachSize>,
+) {
+    let Some(size) = size.filter(|_| !role.is_viewer()) else {
+        return;
+    };
+    let terminal = ctx.state.with(|s| {
+        s.idspace
+            .resource_from_wire(terminal_id)
+            .and_then(|core| s.resources().handle(core))
+            .is_some_and(|handle| handle.kind == crate::resource::ResourceKind::Terminal)
+    });
+    if terminal {
+        crate::runtime::commands::terminal::handle_terminal_resize(
+            &ctx.state,
+            ctx.client_id,
+            terminal_id,
+            (size.cols, size.rows),
+            size.cell_px,
+        );
     }
 }
 
