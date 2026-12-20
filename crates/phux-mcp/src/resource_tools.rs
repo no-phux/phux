@@ -240,5 +240,27 @@ mod tests {
         assert_eq!(doc["outcome"], "exited");
         assert_eq!(doc["exit"]["status"], 42);
         assert_eq!(doc["retained"], true);
+        crate::contract_tests::validate_output("phux_resource_wait", &doc);
+    }
+
+    /// Every method entry, available or not, matches the published schema.
+    #[test]
+    fn a_methods_document_matches_its_published_schema() {
+        use phux_client::resource::methods::{Negotiated, ResourceMethods, availability};
+        use phux_protocol::caps::{ServerFeatureExt2Set, ServerFeatureExtSet, ServerFeatureSet};
+        use phux_protocol::ids::ResourceKind;
+        let negotiated = Negotiated {
+            features: ServerFeatureSet::new(),
+            features_ext: ServerFeatureExtSet::new(),
+            features_ext2: ServerFeatureExt2Set::new(),
+            owner_uds: false,
+        };
+        let report = ResourceMethods {
+            resource: ResourceId::local(7),
+            kind: ResourceKind::Terminal,
+            methods: availability(ResourceKind::Terminal, negotiated),
+        };
+        let doc = crate::contracts::result_document(report.to_json());
+        crate::contract_tests::validate_output("phux_resource_methods", &doc);
     }
 }

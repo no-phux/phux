@@ -117,18 +117,10 @@ pub(crate) fn output_schemas() -> Value {
     for fragment in fragments.values_mut() {
         expand_output_fragments(fragment, None);
     }
-    let families = [
-        include_str!("outputs.json"),
-        include_str!("host_outputs.json"),
-    ];
-    let mut schemas = Map::new();
-    for family in families {
-        let mut family: Map<String, Value> =
-            serde_json::from_str(family).expect("compiled output schemas");
-        for schema in family.values_mut() {
-            expand_output_fragments(schema, Some(&fragments));
-        }
-        schemas.extend(family);
+    let mut schemas: Map<String, Value> =
+        serde_json::from_str(include_str!("outputs.json")).expect("compiled output schemas");
+    for schema in schemas.values_mut() {
+        expand_output_fragments(schema, Some(&fragments));
     }
     for (name, schema) in [
         ("phux_mail_send", typed::<phux_work::MailSendDocument>()),
@@ -180,6 +172,7 @@ pub(crate) fn output_schemas() -> Value {
         schemas.insert(name.into(), schema);
     }
     document_schemas(&mut schemas, &fragments["resource_id"]);
+    host_schemas(&mut schemas, &fragments["resource_id"]);
     for name in ["phux_terminal_operation", "phux_terminal_create"] {
         let schema = phux_protocol::api::terminal_created_schema();
         schemas.insert(name.into(), schema);
@@ -241,6 +234,57 @@ fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     schemas["phux_app_open"]["properties"]["resource_id"] = resource_id.clone();
     let kill = schemas["phux_kill"].clone();
     schemas.insert("phux_app_close".into(), kill);
+}
+
+/// The host tools' schemas: diagnostics, resources, approvals and perf.
+fn host_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
+    use phux_client::resource::document as resource;
+    for (name, schema) in [
+        (
+            "phux_status",
+            typed::<phux_client::diagnostics::StatusDocument<'static>>(),
+        ),
+        (
+            "phux_doctor",
+            typed::<phux_client::diagnostics::DoctorDocument<'static>>(),
+        ),
+        // The record as read, so as it deserializes: an older server's
+        // omits `ssh_client`.
+        (
+            "phux_whoami",
+            schemars::schema_for!(phux_protocol::wire::frame::WhoamiRecord).to_value(),
+        ),
+        (
+            "phux_approvals",
+            typed::<phux_client::approvals::ApprovalsDocument<'static>>(),
+        ),
+        (
+            "phux_approve",
+            typed::<phux_client::approvals::ApprovalDecidedDocument>(),
+        ),
+        ("phux_perf", typed::<phux_perf::PerfReport>()),
+        ("phux_perf_trace", typed::<phux_perf::trace::Written>()),
+    ] {
+        schemas.insert(name.into(), schema);
+    }
+    for (name, mut schema) in [
+        (
+            "phux_resource_show",
+            typed::<resource::ResourceShowDocument<'static>>(),
+        ),
+        (
+            "phux_resource_wait",
+            typed::<resource::ResourceWaitDocument<'static>>(),
+        ),
+        (
+            "phux_resource_methods",
+            typed::<resource::ResourceMethodsDocument>(),
+        ),
+    ] {
+        // `result_document` adds it: each names its `resource`.
+        schema["properties"]["resource_id"] = resource_id.clone();
+        schemas.insert(name.into(), schema);
+    }
 }
 
 /// The schema of a document a tool returns by serializing `T`, so the

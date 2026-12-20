@@ -187,32 +187,28 @@ async fn trace(
         () = tokio::time::sleep(span) => {}
         _ = tokio::signal::ctrl_c() => {}
     }
-    let mut reply = phux_client::state::perf_control_on(conn, PerfOp::TraceStop).await?;
+    let reply = phux_client::state::perf_control_on(conn, PerfOp::TraceStop).await?;
+    let mut written: phux_perf::trace::Written = serde_json::from_value(reply)
+        .map_err(|err| AttachError::Protocol(format!("PERF_CONTROL named no trace: {err}")))?;
     if let Some(dest) = out {
-        copy_trace(&reply, dest)?;
-        reply["out"] = serde_json::Value::String(dest.display().to_string());
+        copy_trace(&written.path, dest)?;
+        written.out = Some(dest.display().to_string());
     }
     if json {
-        outln!("{reply}");
+        outln!("{}", serde_json::json!(written));
         return Ok(());
     }
-    let path = reply["out"].as_str().or_else(|| reply["path"].as_str());
-    outln!("{}", path.unwrap_or_default());
+    outln!("{}", written.out.as_ref().unwrap_or(&written.path));
     info!(
         "{} events, {} dropped; open it in https://ui.perfetto.dev",
-        reply["events"], reply["dropped"]
+        written.events, written.dropped
     );
     Ok(())
 }
 
 /// Copy the server's trace file to `dest`. The server shares this host, so
 /// the path it named is readable here.
-fn copy_trace(reply: &serde_json::Value, dest: &Path) -> Result<(), AttachError> {
-    let Some(src) = reply["path"].as_str() else {
-        return Err(AttachError::Protocol(
-            "PERF_CONTROL named no trace path".to_owned(),
-        ));
-    };
+fn copy_trace(src: &str, dest: &Path) -> Result<(), AttachError> {
     std::fs::copy(src, dest).map(drop).map_err(|err| {
         AttachError::Refused(format!(
             "cannot copy the trace {src} to {}: {err}",

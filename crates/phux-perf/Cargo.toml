@@ -13,6 +13,7 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+schemars = "1.2.3"
 serde = { workspace = true }
 serde_json.workspace = true
 [target.'cfg(unix)'.dependencies]

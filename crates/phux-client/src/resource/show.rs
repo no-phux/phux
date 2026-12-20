@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use phux_core::process::TerminalProcessState;
-use phux_protocol::ids::{ClientId, ResourceId};
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, PaneNotify, RESOURCE_NOTIFY_KEY, RESOURCE_TAGS_KEY, Scope,
 };
@@ -16,7 +16,6 @@ use super::LookupError;
 use crate::agent_meta::AgentRecord;
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::selector::format_terminal_id;
 use crate::state::Degradation;
 
 mod durable;
@@ -63,37 +62,7 @@ impl ResourceDetails {
     /// The `resource show --json` document, shared by the CLI and MCP.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        let info = &self.info;
-        json!({
-            "schema_version": SHOW_SCHEMA_VERSION,
-            "resource": format_terminal_id(&info.id),
-            "kind": super::kind_name(info.kind),
-            "parent": info.parent.as_ref().map(format_terminal_id),
-            "session": self.session,
-            "title": info.title,
-            "cwd": info.cwd,
-            "lifecycle": super::lifecycle_name(info.lifecycle),
-            "exit": info.exit.as_ref().map(super::exit_facet_json),
-            "producer": super::producer_name(info),
-            "control": info.control.map(phux_protocol::wire::frame::ControlClass::name),
-            "input_holder": info.input_holder.map(ClientId::get),
-            // ADR-0127: connections watching without input, ascending.
-            "viewers": info.viewers.iter().copied().map(ClientId::get).collect::<Vec<_>>(),
-            "process": self.process,
-            "tags": self.tags,
-            "notify": self.notify.map(PaneNotify::as_str),
-            "agent": self.agent,
-            "program_status": self.program_status,
-            "controller": self.controller,
-            "sized_by": self.sized_by,
-            "ports": self.ports,
-            "agent_session": info.agent.as_ref().map(|facet| json!({
-                "provider": facet.provider,
-                "native_id": facet.native_id,
-                "state": facet.state,
-            })),
-            "unreachable": self.unreachable,
-        })
+        json!(self.document())
     }
 }
 

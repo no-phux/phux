@@ -9,7 +9,7 @@ use crate::{Counter, Gauge, Histogram, HistogramSnapshot, ProcessStats};
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// What a metric's numbers mean, so a renderer can pick a scale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
     /// Microseconds.
@@ -105,7 +105,7 @@ impl Metric {
 /// Adjacently tagged so a bare `u64` counter serialises (an internally
 /// tagged newtype of a primitive cannot), and flattened into
 /// [`MetricSnapshot`] as `"kind": ..., "value": ...`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum MetricValue {
     /// Distribution.
@@ -117,7 +117,7 @@ pub enum MetricValue {
 }
 
 /// One metric at one instant.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MetricSnapshot {
     /// Dotted metric name.
     pub name: String,
@@ -130,7 +130,7 @@ pub struct MetricSnapshot {
 
 /// Everything one process knows about its own performance at one instant,
 /// or across one interval (see [`PerfReport::delta`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PerfReport {
     /// [`SCHEMA_VERSION`] at capture.
     pub schema_version: u32,

@@ -3953,6 +3953,7 @@ dependencies = [
  "phux-client-runtime",
  "phux-config",
  "phux-design",
+ "phux-perf",
  "phux-plugin",
  "phux-protocol",
  "phux-server",
@@ -3972,6 +3973,7 @@ version = "0.183.0"
 dependencies = [
  "libc",
  "nix 0.31.3",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
 ]

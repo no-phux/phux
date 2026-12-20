@@ -53,7 +53,7 @@ pub const AUTH_ROUTE_LOOPBACK_WEBTRANSPORT: &str = "loopback-webtransport";
 
 /// The OS user the server runs as. Every pane is a child of that user, and
 /// the server never switches to another one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ServingUser {
     /// The serving user's uid.
     pub uid: u32,
@@ -67,7 +67,7 @@ pub struct ServingUser {
 ///
 /// Readers ignore fields they do not know, so the shape grows additively
 /// under the same [`WHOAMI_SCHEMA_VERSION`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WhoamiRecord {
     /// [`WHOAMI_SCHEMA_VERSION`].
     pub schema_version: u32,
@@ -103,7 +103,7 @@ pub struct WhoamiRecord {
 /// It is what sshd reported to the bridge in `SSH_CONNECTION`. Not secret,
 /// and not an authenticated fact about the peer: it is what the same-user
 /// bridge said.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SshClient {
     /// The ssh client's IP address, in its textual form.
     pub addr: String,

@@ -25,6 +25,8 @@ base64.workspace = true
 phux-client = { path = "../phux-client", default-features = false }
 phux-client-runtime = { path = "../phux-client-runtime", default-features = false }
 phux-config.workspace = true
+# `phux_perf` and `phux_perf_trace` publish the report types' schemas.
+phux-perf.workspace = true
 phux-plugin.workspace = true
 phux-protocol.workspace = true
 # Mail and claims call this host's work store in-process.

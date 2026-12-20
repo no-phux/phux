@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 /// CPU, memory, and scheduling figures for one process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 pub struct ProcessStats {
     /// User-mode CPU time, microseconds.
     pub cpu_user_us: u64,

@@ -230,8 +230,80 @@ esac
         server.abort();
         let result = result.expect("the record is read");
         assert_eq!(result, raw, "the record must pass through unchanged");
+        crate::contract_tests::validate_output("phux_whoami", &result);
         let record: WhoamiRecord = serde_json::from_value(result).unwrap();
         assert_eq!(record, phux_client::testkit::bearer_whoami());
+        // An older server's record has no `ssh_client`.
+        raw.as_object_mut()
+            .map(|record| record.remove("ssh_client"));
+        crate::contract_tests::validate_output("phux_whoami", &raw);
+    }
+
+    /// The documents `phux status|doctor --json` print, built from the
+    /// shared types, match the schemas these tools publish.
+    #[test]
+    fn status_and_doctor_documents_match_their_published_schemas() {
+        use phux_client::agent::document::V1;
+        use phux_client::diagnostics::{
+            DoctorCheck, DoctorDocument, RunningStatus, StatusDocument, StatusError, StatusLogs,
+            StatusSession, StoppedStatus,
+        };
+        let keep_awake = json!({ "active": true });
+        let running = StatusDocument::Running(Box::new(RunningStatus {
+            schema_version: V1,
+            running: true,
+            pid: None,
+            socket: "/run/phux.sock".to_owned(),
+            since_unix_secs: Some(1_754_000_000),
+            protocol: (1, 2, 3).into(),
+            client_protocol: (1, 2, 3).into(),
+            server_version: Some("0.9.0"),
+            client_version: "0.9.0",
+            features: &["whoami"],
+            clients: 1,
+            sessions: vec![StatusSession {
+                name: "work",
+                windows: 2,
+                attached_clients: 1,
+            }],
+            satellite_terminals: &[],
+            unreachable: &[],
+            keep_awake: Some(&keep_awake),
+            machine_policy: None,
+            hub: Some(false),
+            unit_hub: None,
+            remote_listeners: &[],
+            logs: StatusLogs {
+                server: "/state/server.log".to_owned(),
+                client_dir: "/state".to_owned(),
+            },
+        }));
+        let stopped = StatusDocument::Stopped(StoppedStatus {
+            schema_version: V1,
+            running: false,
+            socket: "/run/phux.sock".to_owned(),
+            error: StatusError {
+                code: "no_server",
+                message: "no server running".to_owned(),
+            },
+            remedy: "start one".to_owned(),
+        });
+        for status in [running, stopped] {
+            crate::contract_tests::validate_output("phux_status", &json!(status));
+        }
+        let doctor = DoctorDocument {
+            schema_version: V1,
+            ok: false,
+            failed: 1,
+            checks: vec![DoctorCheck {
+                name: "server-health",
+                status: "fail",
+                detail: "crash-loop",
+                hint: Some("restart it"),
+            }],
+            checklist: json!({ "schema_version": 1, "items": [] }),
+        };
+        crate::contract_tests::validate_output("phux_doctor", &json!(doctor));
     }
 
     /// Each tool executes the exact canonical argv, and the interesting

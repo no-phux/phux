@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 
 use super::LookupError;
 use crate::attach::connection::Connection;
-use crate::selector::format_terminal_id;
 
 /// `schema_version` of the `resource methods --json` document.
 pub const METHODS_SCHEMA_VERSION: u32 = 1;
@@ -67,21 +66,13 @@ impl MethodAvailability {
     /// One `methods[]` entry of the `--json` document.
     #[must_use]
     pub fn to_json(self) -> Value {
-        json!({
-            "name": self.method.name,
-            "facet": self.facet.map_or("substrate", ResourceKind::as_str),
-            "verb": verb_label(self.method.verbs()),
-            "mutating": self.method.mutating(),
-            "dangerous": self.method.dangerous,
-            "available": self.available(),
-            "reason": self.unavailable.map(Unavailable::as_str),
-        })
+        json!(self.entry())
     }
 }
 
 /// The verbs as one label, `BIND+OBSERVE` in bit order, or `none` for a
 /// method no verb admits (an exemption).
-fn verb_label(verbs: Verbs) -> String {
+pub(super) fn verb_label(verbs: Verbs) -> String {
     if verbs.is_empty() {
         return "none".to_owned();
     }
@@ -177,17 +168,7 @@ impl ResourceMethods {
     /// The `resource methods --json` document, shared by the CLI and MCP.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        json!({
-            "schema_version": METHODS_SCHEMA_VERSION,
-            "resource": format_terminal_id(&self.resource),
-            "kind": super::kind_name(self.kind),
-            "methods": self
-                .methods
-                .iter()
-                .copied()
-                .map(MethodAvailability::to_json)
-                .collect::<Vec<_>>(),
-        })
+        json!(self.document())
     }
 }
 

@@ -233,8 +233,11 @@ fn approval_error(verb: &str, err: &ApprovalError) -> CliError {
 
 fn print_approvals(json: bool, approvals: &[Approval]) {
     if json {
-        let doc = serde_json::json!({ "schema_version": 1, "approvals": approvals });
-        outln!("{doc}");
+        let doc = phux_client::approvals::ApprovalsDocument {
+            schema_version: phux_client::agent::document::V1,
+            approvals,
+        };
+        outln!("{}", serde_json::json!(doc));
         return;
     }
     if approvals.is_empty() {

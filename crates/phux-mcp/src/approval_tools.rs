@@ -2,7 +2,8 @@
 //! `?signal` grant holds for a decision, and decide one. Approving releases
 //! the held action, so it needs `confirm: true`; a denial never asks.
 
-use phux_client::approvals::{ApprovalError, Decision};
+use phux_client::agent::document::V1;
+use phux_client::approvals::{ApprovalDecidedDocument, ApprovalError, ApprovalsDocument, Decision};
 use phux_client::attach::connection::Connection;
 use phux_protocol::ids::ApprovalId;
 use serde_json::{Value, json};
@@ -57,7 +58,10 @@ async fn approvals(args: &Value) -> Result<Value, ToolError> {
         phux_client::approvals::list(&mut conn).await
     };
     let approvals = listed.map_err(approval_error)?;
-    Ok(json!({ "schema_version": 1, "approvals": approvals }))
+    Ok(json!(ApprovalsDocument {
+        schema_version: V1,
+        approvals: &approvals,
+    }))
 }
 
 async fn approve(args: &Value) -> Result<Value, ToolError> {
@@ -79,10 +83,10 @@ async fn approve(args: &Value) -> Result<Value, ToolError> {
         phux_client::approvals::decide(&mut conn, id, decision).await
     };
     decided.map_err(approval_error)?;
-    Ok(json!({
-        "schema_version": 1,
-        "id": id.to_string(),
-        "decision": decision.as_str(),
+    Ok(json!(ApprovalDecidedDocument {
+        schema_version: V1,
+        id: id.to_string(),
+        decision: decision.as_str(),
     }))
 }
 
@@ -107,6 +111,31 @@ mod tests {
     use super::*;
     use phux_client::testkit::{ScriptSpec, ScriptedServer};
     use phux_protocol::wire::frame::FrameKind;
+
+    /// Both replies, built from the shared types, match their schemas.
+    #[test]
+    fn replies_match_their_published_schemas() {
+        let approval: phux_client::approvals::Approval = serde_json::from_value(json!({
+            "id": "0123456789abcdef0123456789abcdef",
+            "requester": { "client": 4 },
+            "method": "KILL_RESOURCE",
+            "subjects": ["@7"],
+            "requested_at_ms": 1,
+            "expires_at_ms": 2,
+        }))
+        .unwrap_or_else(|err| panic!("{err}"));
+        let listed = json!(ApprovalsDocument {
+            schema_version: V1,
+            approvals: &[approval],
+        });
+        crate::contract_tests::validate_output("phux_approvals", &listed);
+        let decided = json!(ApprovalDecidedDocument {
+            schema_version: V1,
+            id: "0123456789abcdef0123456789abcdef".to_owned(),
+            decision: Decision::Deny.as_str(),
+        });
+        crate::contract_tests::validate_output("phux_approve", &decided);
+    }
 
     #[tokio::test]
     async fn mcp_approval_connections_do_not_claim_interactive_credential_review() {
