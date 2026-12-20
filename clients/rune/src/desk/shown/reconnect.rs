@@ -18,6 +18,7 @@ use crate::test_support::{assert_no_typing, sent_without_typing};
 mod motion;
 mod returning;
 mod shutdown;
+mod tab;
 mod typing;
 
 fn terminal() -> ResourceId {

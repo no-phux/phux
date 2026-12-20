@@ -103,6 +103,9 @@ impl Desk {
             if self.connection.view_epoch != observation.connection_epoch {
                 changed |= self.retire_pending();
             }
+            if self.connection.view_server.is_some() && self.connection.view_server != scope {
+                self.note_returning_pane();
+            }
             self.connection.view_server = scope;
             self.connection.view_epoch = observation.connection_epoch;
         }
@@ -116,6 +119,7 @@ impl Desk {
         for event in observation.events {
             changed |= self.apply(client, event, tx);
         }
+        changed |= self.return_to_pane();
         // An agent's state, name or question that changed what a row shows
         // moves as an arrival does: the state's mark crossfades and its word
         // rolls in rather than popping. A busy agent's restatements and a

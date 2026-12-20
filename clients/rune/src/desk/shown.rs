@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use phux_client_runtime::control::Status;
 use phux_client_runtime::{Client, ViewId};
-use phux_protocol::ids::ResourceId;
+use phux_protocol::ids::{ResourceId, ResourceKey};
 
 use super::{Desk, NoticeKind, Shown, WANTED_GRACE, input, sessions};
 
@@ -56,6 +56,8 @@ impl Desk {
         if !self.intend(&terminal) {
             return;
         }
+        // A choice of the person's own replaces the pane a restart left.
+        self.connection.resources.returning_pane = None;
         self.connection.view_choice += 1;
         self.connection
             .opening
@@ -74,6 +76,52 @@ impl Desk {
                 .remove(&document.record.key);
         }
         self.connection.wanted = Some((terminal, Instant::now()));
+    }
+
+    /// The persistent key of the pane on screen, from the topology it was
+    /// listed in.
+    pub(super) fn shown_pane_key(&self) -> Option<ResourceKey> {
+        let shown = self.connection.shown.as_ref()?;
+        self.connection
+            .topology
+            .as_ref()?
+            .pane(&shown.resource)?
+            .key
+    }
+
+    /// The server is about to be another incarnation: remember the pane on
+    /// screen by key, since its id may now name another terminal.
+    pub(super) fn note_returning_pane(&mut self) {
+        let key = self.shown_pane_key();
+        let pane = &mut self.connection.resources.returning_pane;
+        *pane = key.or(*pane);
+    }
+
+    /// Show the remembered pane once the new incarnation lists its key.
+    pub(super) fn return_to_pane(&mut self) -> bool {
+        let Some(key) = self.connection.resources.returning_pane else {
+            return false;
+        };
+        let Some(id) = self.connection.topology.as_ref().and_then(|topology| {
+            topology
+                .panes
+                .iter()
+                .find(|pane| pane.key == Some(key))
+                .map(|pane| pane.terminal_id.clone())
+        }) else {
+            return false;
+        };
+        self.connection.resources.returning_pane = None;
+        if self
+            .connection
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.resource == id)
+        {
+            return false;
+        }
+        self.want_automatic(id);
+        true
     }
 
     /// Recovery can show a fallback without replacing the person's last choice.
