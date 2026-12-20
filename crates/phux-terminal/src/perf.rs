@@ -99,6 +99,8 @@ pub static TICK_OUT_BYTES: Histogram = Histogram::new();
 /// Ticks that skipped a consumer because its outbound mailbox was full. A
 /// steady rate here is a client that cannot drain what it is sent.
 pub static CONSUMER_MAILBOX_FULL: Counter = Counter::new();
+/// State-sync deltas held because the consumer's in-flight window was full.
+pub static CONSUMER_WINDOW_FULL: Counter = Counter::new();
 /// Consumers reaped because their mailbox closed without a detach.
 pub static CONSUMER_REAPED: Counter = Counter::new();
 /// Microseconds from emitting a frame to receiving its `FRAME_ACK`: the
@@ -164,6 +166,7 @@ pub static TABLE: &[Metric] = &[
     Metric::histogram("tick.synth", Unit::Micros, &TICK_SYNTH),
     Metric::histogram("tick.out_bytes", Unit::Bytes, &TICK_OUT_BYTES),
     Metric::counter("consumer.mailbox_full", Unit::Count, &CONSUMER_MAILBOX_FULL),
+    Metric::counter("consumer.window_full", Unit::Count, &CONSUMER_WINDOW_FULL),
     Metric::counter("consumer.reaped", Unit::Count, &CONSUMER_REAPED),
     Metric::histogram("consumer.ack_rtt", Unit::Micros, &CONSUMER_ACK_RTT),
     Metric::histogram("bootstrap.synth", Unit::Micros, &BOOTSTRAP_SYNTH),

@@ -10,6 +10,14 @@
 //! The flood starts 2 s in. `FLOOD_RATE` (bytes/s, default 3000000),
 //! `FLOOD_DELAY_MS` (one way, default 0), `FLOOD_SECS` (default 5) and
 //! `FLOOD_CMD` (default `seq 1 999999999`).
+#![allow(
+    clippy::print_stdout,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::doc_markdown,
+    reason = "a manual probe that prints rough measurements"
+)]
 
 use super::*;
 

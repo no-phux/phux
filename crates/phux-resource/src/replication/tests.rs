@@ -2,10 +2,7 @@ use std::time::Duration;
 
 use phux_protocol::ids::{BootstrapId, StreamId};
 
-use super::{
-    AckRejection, ConsumerSync, DEFAULT_TICK_INTERVAL, MAX_EMIT_INSTANTS, MAX_TICK_INTERVAL,
-    MIN_TICK_INTERVAL, RttEstimator, adaptive_tick_interval,
-};
+use super::{AckRejection, ConsumerSync, MAX_EMIT_INSTANTS, RttEstimator};
 
 /// The reference is a counter: the version of state the consumer holds.
 fn consumer(next_seq: u64) -> ConsumerSync<u32> {
@@ -23,7 +20,7 @@ fn bootstrap(id: u64) -> BootstrapId {
 /// Ship one frame.
 fn emit(sync: &mut ConsumerSync<u32>) {
     let seq = sync.allocate_seq();
-    sync.record_emit(seq);
+    sync.record_emit(seq, 1000);
 }
 
 #[test]
@@ -151,7 +148,6 @@ fn turn_flags_track_initial_walk_and_backpressure() {
 fn rtt_estimator_seeds_then_blends() {
     let mut est = RttEstimator::default();
     assert_eq!(est.smoothed(), None);
-    assert_eq!(est.desired_tick_interval(), DEFAULT_TICK_INTERVAL);
 
     est.observe(Duration::from_millis(100));
     assert_eq!(est.smoothed(), Some(Duration::from_millis(100)));
@@ -164,17 +160,20 @@ fn rtt_estimator_seeds_then_blends() {
 }
 
 #[test]
-fn cadence_is_clamped() {
-    assert_eq!(
-        adaptive_tick_interval(Duration::from_micros(10)),
-        MIN_TICK_INTERVAL
-    );
-    assert_eq!(
-        adaptive_tick_interval(Duration::from_millis(80)),
-        Duration::from_millis(40)
-    );
-    assert_eq!(
-        adaptive_tick_interval(Duration::from_secs(2)),
-        MAX_TICK_INTERVAL
-    );
+fn the_window_holds_deltas_past_two_bandwidth_delay_products() {
+    let mut sync = ConsumerSync::new(stream(1), bootstrap(1), 1, 0u32);
+    // Before any sample: one delta always, then up to the floor.
+    assert!(sync.may_send());
+    for _ in 0..65 {
+        emit(&mut sync);
+    }
+    assert_eq!(sync.in_flight(), 65_000);
+    assert!(sync.may_send(), "65000 bytes is under the 64 KiB floor");
+    emit(&mut sync);
+    assert!(!sync.may_send());
+    // Acking all of it empties the window whatever the rate.
+    sync.ack(66).expect("ack");
+    assert_eq!((sync.in_flight(), sync.delivered), (0, 66_000));
+    assert!(sync.may_send());
+    assert!(sync.min_rtt.is_some() && sync.delivery_rate > 0);
 }

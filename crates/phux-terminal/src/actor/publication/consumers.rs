@@ -1,7 +1,7 @@
 //! Consumer acknowledgment and cadence belong to the admitted generation.
 
 use super::PublicationOwner;
-use crate::actor::{ClientId, DEFAULT_TICK_INTERVAL};
+use crate::actor::{ClientId, DEFAULT_TICK_INTERVAL, MIN_TICK_INTERVAL};
 use phux_resource::replication::AckRejection;
 use tracing::trace;
 
@@ -60,7 +60,6 @@ impl PublicationOwner {
             );
             return false;
         }
-        let prior_rtt = consumer.sync.rtt;
         let sample = match consumer.sync.ack(seq) {
             Ok(sample) => sample,
             Err(rejection) => {
@@ -72,10 +71,6 @@ impl PublicationOwner {
             let rtt = consumer.sync.rtt;
             crate::perf::CONSUMER_ACK_RTT.record_duration(sample);
             trace_rtt_sample(client_id, seq, sample, rtt.smoothed());
-            self.refresh_tick_interval(
-                prior_rtt.desired_tick_interval(),
-                rtt.desired_tick_interval(),
-            );
         }
         trace!(
             ?client_id,
@@ -84,19 +79,14 @@ impl PublicationOwner {
         sample.is_some()
     }
 
-    /// The shared tick interval: the minimum desired interval over all
-    /// consumers, so the fastest peer sets the cadence (slower peers just see
-    /// more empty diffs). [`DEFAULT_TICK_INTERVAL`] with no samples.
+    /// The shared tick interval: [`MIN_TICK_INTERVAL`] while any consumer
+    /// is registered, whatever its RTT, since each consumer's in-flight
+    /// window paces what it is sent; [`DEFAULT_TICK_INTERVAL`] with none.
     pub(in crate::actor) fn adaptive_tick_interval(&self) -> std::time::Duration {
-        self.tick_intervals
-            .first_key_value()
-            .map_or(DEFAULT_TICK_INTERVAL, |(&interval, _)| interval)
-    }
-
-    fn refresh_tick_interval(&mut self, prior: std::time::Duration, current: std::time::Duration) {
-        if prior != current {
-            self.add_tick_interval(current);
-            self.remove_tick_interval(prior);
+        if self.consumers.is_empty() {
+            DEFAULT_TICK_INTERVAL
+        } else {
+            MIN_TICK_INTERVAL
         }
     }
 }
