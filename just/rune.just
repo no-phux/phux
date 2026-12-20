@@ -17,6 +17,7 @@ rune-check: worktree-claim
     # The packaging, release and iOS drivers (`cargo xtask`).
     cargo clippy --locked --all-targets --package xtask -- -D warnings
     cargo test --locked --all-features
+    bash scripts/ui-test.sh
     cargo test --locked --package xtask
     bun test scripts/notice-texts.test.ts
 

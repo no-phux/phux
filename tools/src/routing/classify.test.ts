@@ -10,6 +10,15 @@ import { routes, SURFACES, type Surface } from "./routes.ts";
 const classifier = new Classifier();
 const ALL: Surface[] = [...SURFACES];
 
+test("the root justfile holds only imports and default", () => {
+  // A product recipe there would classify as cheap and skip its lane.
+  const recipes = readFileSync(resolve(ROOT, "justfile"), "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !/^(import |#|\[|\s|default:)/.test(line))
+    .filter((line) => line.includes(":"));
+  expect(recipes).toEqual([]);
+});
+
 function lanes(paths: string[]): Surface[] {
   const { needed } = classifier.classify(paths);
   return SURFACES.filter((surface) => needed.has(surface));

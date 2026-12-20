@@ -2,7 +2,7 @@
 // the plan's own output, running the recipes `just check` runs locally.
 // The web lane is the exception: two jobs. web-lane.test.ts checks that split.
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
@@ -44,15 +44,6 @@ const RECIPES: Record<string, string[]> = Object.fromEntries(
     list(table(recipe)["body"]).map((line) => list(line).map(String).join("")),
   ]),
 );
-
-test("the root justfile holds only imports and default", () => {
-  // A product recipe there would classify as cheap and skip its lane.
-  const recipes = readFileSync(repoPath("justfile"), "utf8")
-    .split("\n")
-    .filter((line) => line.trim() !== "" && !/^(import |#|\[|\s|default:)/.test(line))
-    .filter((line) => line.includes(":"));
-  expect(recipes).toEqual([]);
-});
 
 test("ci.yml routes every event through plan, with no path filter", () => {
   const on = table(CI["on"]);
@@ -119,7 +110,9 @@ test("inline Rune recipe parity requires every ordered command and its effective
   const script = run(check ?? {});
   const cwd = str(check?.["working-directory"]) ?? ".";
   const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(9);
+  expect(commands).toHaveLength(10);
+  expect(commands[6]).toBe("cargo test --locked --all-features");
+  expect(commands[7]).toBe("bash scripts/ui-test.sh");
   expect(commands).toContain(
     "RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features",
   );

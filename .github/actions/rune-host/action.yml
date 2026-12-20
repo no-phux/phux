@@ -94,6 +94,7 @@ runs:
         RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
         cargo clippy --locked --all-targets --package xtask -- -D warnings
         cargo test --locked --all-features
+        bash scripts/ui-test.sh
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
     # The same commands in the same order as the step above, divided between
@@ -115,6 +116,7 @@ runs:
       working-directory: clients/rune
       run: |
         cargo test --locked --all-features
+        bash scripts/ui-test.sh
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
     # The unchanged optimized motion advisory runs independently in
