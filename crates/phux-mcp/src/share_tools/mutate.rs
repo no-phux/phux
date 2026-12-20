@@ -5,60 +5,35 @@ use std::path::Path;
 use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareRequest};
 use serde_json::{Value, json};
 
-use super::client::{self, share_name, share_path};
+use super::client::{self, share_name};
 use super::document::{EditDocument, RmDocument, WriteDocument};
-use crate::tools::{ToolError, required_str, socket_arg, strict_object};
+use super::schema::{EditRequest, RmRequest, WriteRequest};
+use crate::cli_tools::typed_args;
+use crate::tools::{ToolError, socket_field};
 use phux_client::agent::document::V1;
 
-const WRITE_ARGS: &[&str] = &[
-    "name",
-    "path",
-    "text",
-    "base_rev",
-    "if_absent",
-    "idempotency_key",
-    "socket",
-];
-const EDIT_ARGS: &[&str] = &[
-    "name",
-    "path",
-    "base_rev",
-    "old",
-    "new",
-    "idempotency_key",
-    "socket",
-];
-const RM_ARGS: &[&str] = &["name", "path", "idempotency_key", "socket"];
-
 pub(super) async fn write(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, WRITE_ARGS, &["name", "path", "text"])?;
-    let name = share_name(args)?;
-    let path = share_path(args)?;
-    let mode = write_mode(args)?;
-    let text = client::text_bytes(args)?;
-    let socket = socket_arg(args)?;
-    let key = client::optional_string(args, "idempotency_key")?;
-    upload(&socket, name, path, &text, mode, key).await
+    let request = typed_args::<WriteRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let mode = write_mode(&request)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let path = &request.path;
+    let key = request.idempotency_key.clone();
+    upload(&socket, name, path, request.text.as_bytes(), mode, key).await
 }
 
 pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, EDIT_ARGS, &["name", "path", "base_rev", "old", "new"])?;
-    let name = share_name(args)?;
-    let path = share_path(args)?;
-    let base_rev = client::required_u64(args, "base_rev")?;
-    let old = required_str(args, "old")?;
-    if old.is_empty() {
-        return Err(ToolError::new("`old` must not be empty"));
-    }
-    let new = required_str(args, "new")?;
-    let socket = socket_arg(args)?;
-    let request = ShareRequest::Edit {
-        path: path.to_owned(),
-        old: old.as_bytes().to_vec(),
-        new: new.as_bytes().to_vec(),
+    let request = typed_args::<EditRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let base_rev = request.base_rev;
+    let edit = ShareRequest::Edit {
+        path: request.path,
+        old: request.old.into_bytes(),
+        new: request.new.into_bytes(),
         base_rev: Some(base_rev),
     };
-    let answer = client::exchange(&socket, name, request).await?;
+    let answer = client::exchange(&socket, name, edit).await?;
     let ShareAnswer::Edited {
         path,
         rev,
@@ -81,15 +56,14 @@ pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
 }
 
 pub(super) async fn rm(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, RM_ARGS, &["name", "path"])?;
-    let name = share_name(args)?;
-    let path = share_path(args)?;
-    let socket = socket_arg(args)?;
+    let request = typed_args::<RmRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let socket = socket_field(request.socket.as_deref())?;
     let answer = client::exchange(
         &socket,
         name,
         ShareRequest::Rm {
-            path: path.to_owned(),
+            path: request.path,
             base_rev: None,
         },
     )
@@ -110,14 +84,9 @@ enum WriteMode {
     Base(u64),
 }
 
-fn write_mode(args: &Value) -> Result<WriteMode, ToolError> {
-    let base = client::optional_u64(args, "base_rev")?;
-    let absent = match args.get("if_absent") {
-        None => false,
-        Some(Value::Bool(value)) => *value,
-        Some(_) => return Err(ToolError::new("`if_absent` must be a boolean")),
-    };
-    match (base, absent) {
+/// The schema's `anyOf` says this too, but `strict` does not check it.
+fn write_mode(request: &WriteRequest) -> Result<WriteMode, ToolError> {
+    match (request.base_rev, request.if_absent) {
         (Some(rev), false) => Ok(WriteMode::Base(rev)),
         (None, true) => Ok(WriteMode::IfAbsent),
         _ => Err(ToolError::new(
@@ -193,16 +162,70 @@ mod tests {
 
     #[test]
     fn write_requires_exactly_one_of_base_rev_or_if_absent() {
+        let mode = |mut args: Value| {
+            args["name"] = json!("notes");
+            args["path"] = json!("a.md");
+            args["text"] = json!("");
+            write_mode(&typed_args::<WriteRequest>(&args)?)
+        };
         assert!(matches!(
-            write_mode(&json!({"base_rev": 3})).unwrap(),
+            mode(json!({"base_rev": 3})).unwrap(),
             WriteMode::Base(3)
         ));
         assert!(matches!(
-            write_mode(&json!({"if_absent": true})).unwrap(),
+            mode(json!({"if_absent": true})).unwrap(),
             WriteMode::IfAbsent
         ));
-        assert!(write_mode(&json!({})).is_err());
-        assert!(write_mode(&json!({"base_rev": 1, "if_absent": true})).is_err());
-        assert!(write_mode(&json!({"if_absent": false})).is_err());
+        assert!(mode(json!({})).is_err());
+        assert!(mode(json!({"base_rev": 1, "if_absent": true})).is_err());
+        assert!(mode(json!({"if_absent": false})).is_err());
+    }
+
+    /// Bounds the old hand parsers left to the server, refused by name
+    /// before any dial.
+    #[tokio::test]
+    async fn arguments_outside_the_schema_are_refused_by_name() {
+        let long = "a".repeat(4097);
+        let huge = "a".repeat(8 * 1024 * 1024 + 1);
+        for (tool, args, named) in [
+            (
+                "phux_share_read",
+                json!({"name": "n", "path": long}),
+                "`path`",
+            ),
+            (
+                "phux_share_ls",
+                json!({"name": "n", "prefix": long}),
+                "`prefix`",
+            ),
+            (
+                "phux_share_grep",
+                json!({"name": "n", "pattern": long}),
+                "`pattern`",
+            ),
+            (
+                "phux_share_rm",
+                json!({"name": "n", "path": "a", "socket": ""}),
+                "`socket`",
+            ),
+            (
+                "phux_share_write",
+                json!({"name": "n", "path": "a", "text": huge, "if_absent": true}),
+                "`text`",
+            ),
+            (
+                "phux_share_edit",
+                json!({"name": "n", "path": "a", "base_rev": 1, "old": huge, "new": ""}),
+                "`old`",
+            ),
+        ] {
+            let error = super::super::call(tool, &args).await.err().map(|e| e.0);
+            assert!(
+                error
+                    .as_ref()
+                    .is_some_and(|message| message.starts_with(named)),
+                "{tool}: {error:?}"
+            );
+        }
     }
 }

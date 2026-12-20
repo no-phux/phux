@@ -6,33 +6,18 @@ use base64::Engine as _;
 use phux_protocol::share::{MAX_SHARE_DATA, MAX_SHARE_FILE, ShareAnswer, ShareRequest};
 use serde_json::{Value, json};
 
-use super::client::{self, share_name, share_path};
+use super::client::{self, share_name};
 use super::document::{Change, ChangesDocument, GrepDocument, LsDocument, ReadDocument};
-use crate::tools::{ToolError, contract_error, required_str, socket_arg, strict_object};
+use super::schema::{ChangesRequest, GrepRequest, LsRequest, ReadRequest};
+use crate::cli_tools::typed_args;
+use crate::tools::{ToolError, contract_error, socket_field};
 use phux_client::agent::document::V1;
 
-const LS_ARGS: &[&str] = &["name", "prefix", "socket"];
-const CHANGES_ARGS: &[&str] = &["name", "since_seq", "socket"];
-const GREP_ARGS: &[&str] = &["name", "pattern", "path", "socket"];
-const READ_ARGS: &[&str] = &[
-    "name",
-    "path",
-    "offset",
-    "max_bytes",
-    "line",
-    "max_lines",
-    "socket",
-];
-
 pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, LS_ARGS, &["name"])?;
-    let name = share_name(args)?;
-    let prefix = match args.get("prefix") {
-        None => String::new(),
-        Some(Value::String(prefix)) => prefix.clone(),
-        Some(_) => return Err(ToolError::new("`prefix` must be a string")),
-    };
-    let socket = socket_arg(args)?;
+    let request = typed_args::<LsRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let prefix = request.prefix;
     let answer = client::exchange(&socket, name, ShareRequest::Ls { prefix }).await?;
     let ShareAnswer::Ls {
         prefix,
@@ -52,10 +37,10 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
 }
 
 pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, CHANGES_ARGS, &["name"])?;
-    let name = share_name(args)?;
-    let after = client::optional_u64(args, "since_seq")?.unwrap_or_default();
-    let socket = socket_arg(args)?;
+    let request = typed_args::<ChangesRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let after = request.since_seq;
+    let socket = socket_field(request.socket.as_deref())?;
     // The owner socket would expose the history of paths outside the grant.
     if super::share_key_set() {
         return Err(client::not_yet("S07", "share changes with a share key"));
@@ -87,26 +72,18 @@ pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {
 }
 
 pub(super) async fn grep(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, GREP_ARGS, &["name", "pattern"])?;
-    let name = share_name(args)?;
-    let pattern = required_str(args, "pattern")?;
-    if pattern.is_empty() {
-        return Err(ToolError::new("`pattern` must not be empty"));
-    }
-    let prefix = match args.get("path") {
-        Some(_) => share_path(args)?.to_owned(),
-        None => String::new(),
-    };
-    let request = ShareRequest::Grep {
-        prefix,
-        pattern: pattern.to_owned(),
+    let request = typed_args::<GrepRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let socket = socket_field(request.socket.as_deref())?;
+    let grep = ShareRequest::Grep {
+        prefix: request.path.unwrap_or_default(),
+        pattern: request.pattern,
         fixed: false,
         context: 0,
         max_matches: 0,
         all: false,
     };
-    let socket = socket_arg(args)?;
-    let answer = client::exchange(&socket, name, request).await?;
+    let answer = client::exchange(&socket, name, grep).await?;
     let ShareAnswer::Grep { matches, truncated } = answer else {
         return Err(ToolError::new("share grep returned an unexpected answer"));
     };
@@ -119,11 +96,11 @@ pub(super) async fn grep(args: &Value) -> Result<Value, ToolError> {
 }
 
 pub(super) async fn read(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, READ_ARGS, &["name", "path"])?;
-    let name = share_name(args)?;
-    let path = share_path(args)?;
-    let page = page_request(args)?;
-    let socket = socket_arg(args)?;
+    let request = typed_args::<ReadRequest>(args)?;
+    let name = share_name(&request.name)?;
+    let path = &request.path;
+    let page = page_request(&request)?;
+    let socket = socket_field(request.socket.as_deref())?;
     match page {
         Page::Bytes { offset, max_bytes } => {
             read_bytes(&socket, name, path, offset, max_bytes).await
@@ -137,37 +114,28 @@ enum Page {
     Lines { line: u64, max_lines: u32 },
 }
 
-fn page_request(args: &Value) -> Result<Page, ToolError> {
-    let offset = client::optional_u64(args, "offset")?;
-    let max_bytes = client::optional_u32(args, "max_bytes")?;
-    let line = client::optional_u64(args, "line")?;
-    let max_lines = client::optional_u32(args, "max_lines")?;
-    let by_byte = offset.is_some() || max_bytes.is_some();
-    let by_line = line.is_some() || max_lines.is_some();
+/// The page `request` asks for. The schema bounds each number; it cannot
+/// say that the two pagings exclude each other.
+fn page_request(request: &ReadRequest) -> Result<Page, ToolError> {
+    let by_byte = request.offset.is_some() || request.max_bytes.is_some();
+    let by_line = request.line.is_some() || request.max_lines.is_some();
     if by_byte && by_line {
         return Err(ToolError::new(
             "pass line paging (`line`, `max_lines`) or byte paging (`offset`, `max_bytes`), not both",
         ));
     }
     if by_line {
-        let line = line.unwrap_or(1);
-        if line == 0 {
-            return Err(ToolError::new("`line` is 1-based"));
-        }
-        let max_lines = max_lines.unwrap_or(200);
-        if max_lines == 0 {
-            return Err(ToolError::new("`max_lines` must be at least 1"));
-        }
-        return Ok(Page::Lines { line, max_lines });
+        return Ok(Page::Lines {
+            line: request.line.unwrap_or(1),
+            max_lines: request.max_lines.unwrap_or(200),
+        });
     }
-    let offset = offset.unwrap_or(0);
-    let max_bytes = max_bytes.unwrap_or_else(|| u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX));
-    if max_bytes == 0 || usize::try_from(max_bytes).unwrap_or(usize::MAX) > MAX_SHARE_DATA {
-        return Err(ToolError::new(format!(
-            "`max_bytes` must be from 1 to {MAX_SHARE_DATA}"
-        )));
-    }
-    Ok(Page::Bytes { offset, max_bytes })
+    Ok(Page::Bytes {
+        offset: request.offset.unwrap_or(0),
+        max_bytes: request
+            .max_bytes
+            .unwrap_or_else(|| u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX)),
+    })
 }
 
 async fn read_bytes(
@@ -379,10 +347,20 @@ mod tests {
         assert_eq!(rest.next_line, None);
     }
 
+    fn page(mut args: Value) -> Result<Page, ToolError> {
+        args["name"] = json!("notes");
+        args["path"] = json!("a.md");
+        page_request(&typed_args::<ReadRequest>(&args)?)
+    }
+
     #[test]
     fn byte_and_line_paging_are_mutually_exclusive() {
-        assert!(page_request(&json!({"offset": 1, "line": 1})).is_err());
-        let bytes = page_request(&json!({"offset": 2, "max_bytes": 3})).unwrap();
+        assert!(page(json!({"offset": 1, "line": 1})).is_err());
+        for (key, value) in [("line", 0), ("max_lines", 0), ("max_bytes", 65_537)] {
+            let error = page(json!({ key: value })).err().map(|error| error.0);
+            assert!(error.is_some_and(|message| message.contains(key)));
+        }
+        let bytes = page(json!({"offset": 2, "max_bytes": 3})).unwrap();
         assert!(matches!(
             bytes,
             Page::Bytes {
@@ -390,7 +368,7 @@ mod tests {
                 max_bytes: 3
             }
         ));
-        let lines = page_request(&json!({"line": 4, "max_lines": 5})).unwrap();
+        let lines = page(json!({"line": 4, "max_lines": 5})).unwrap();
         assert!(matches!(
             lines,
             Page::Lines {

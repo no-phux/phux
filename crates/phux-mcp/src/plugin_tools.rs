@@ -7,12 +7,13 @@ use std::time::Duration;
 use phux_client::agent::document::V1;
 use phux_config::loader as config_loader;
 use phux_config::plugin;
-use phux_plugin::{ActionContext, ActionSource, PluginActionRequest};
+use phux_plugin::{ActionContext, ActionSource, ActionTarget, PluginActionRequest};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::tools::{ToolError, ToolSpec, required_str, str_arg, strict_object};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::{ToolError, ToolSpec};
 
 pub(crate) const SPECS: &[ToolSpec] = &[
     ToolSpec::in_process("phux_plugin_action", action_schema, |args| {
@@ -24,9 +25,33 @@ pub(crate) const SPECS: &[ToolSpec] = &[
     }),
 ];
 
-/// The read-only profile tool's `config` argument, else the normal path.
-fn config_path(args: &Value) -> PathBuf {
-    str_arg(args, "config").map_or_else(config_loader::config_path, PathBuf::from)
+/// `phux_plugin_action`: one configured action to run.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActionRequest {
+    /// Configured plugin id.
+    pub plugin_id: String,
+    /// Plugin-local action id.
+    pub action_id: String,
+    /// Give up after this many seconds. Omit to wait indefinitely.
+    pub timeout_secs: Option<u64>,
+    /// Host and selection facts passed to the action. They never select a
+    /// server or grant credentials.
+    pub action_target: Option<ActionTarget>,
+    /// Application-specific JSON input.
+    pub input: Option<Value>,
+}
+
+/// `phux_plugin_profile`: which profiles to list.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileRequest {
+    /// Optional configured plugin id filter.
+    pub plugin_id: Option<String>,
+    /// Optional plugin-local profile id filter.
+    pub profile_id: Option<String>,
+    /// Override config.toml path. Defaults to the normal phux config path.
+    pub config: Option<PathBuf>,
 }
 
 async fn action(args: &Value) -> Result<Value, ToolError> {
@@ -39,82 +64,32 @@ async fn action(args: &Value) -> Result<Value, ToolError> {
 }
 
 fn action_request(args: &Value) -> Result<PluginActionRequest, ToolError> {
-    strict_object(
-        args,
-        &[
-            "plugin_id",
-            "action_id",
-            "timeout_secs",
-            "action_target",
-            "input",
-        ],
-        &["plugin_id", "action_id"],
-    )?;
-    let target = args
-        .get("action_target")
-        .map_or_else(
-            || Ok(phux_plugin::ActionTarget::default()),
-            |value| serde_json::from_value(value.clone()),
-        )
-        .map_err(|err| ToolError::new(format!("invalid action target: {err}")))?;
-    let timeout = args
-        .get("timeout_secs")
-        .map(|v| {
-            v.as_u64()
-                .map(Duration::from_secs)
-                .ok_or_else(|| ToolError::new("timeout_secs must be a nonnegative integer"))
-        })
-        .transpose()?;
+    let request = typed_args::<ActionRequest>(args)?;
     Ok(PluginActionRequest {
-        plugin_id: required_str(args, "plugin_id")?.to_owned(),
-        action_id: required_str(args, "action_id")?.to_owned(),
-        timeout,
+        plugin_id: request.plugin_id,
+        action_id: request.action_id,
+        timeout: request.timeout_secs.map(Duration::from_secs),
         cwd: None,
         context: ActionContext::supplied(
             ActionSource::Mcp,
-            target,
-            args.get("input").cloned().unwrap_or(Value::Null),
+            request.action_target.unwrap_or_default(),
+            request.input.unwrap_or(Value::Null),
         ),
     })
 }
 
 fn action_schema() -> Value {
-    json!({
-        "name": "phux_plugin_action",
-        "description": "Execute one locally configured plugin action on this machine. Runs argv directly from the plugin root; target facts never select a server or grant credentials.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "plugin_id": { "type": "string", "description": "Configured plugin id." },
-                "action_id": { "type": "string", "description": "Plugin-local action id." },
-                "timeout_secs": { "type": "integer", "minimum": 0, "description": "Give up after this many seconds. Omit to wait indefinitely." },
-                "action_target": {
-                    "type": "object",
-                    "properties": {
-                        "host": {"type":"string"}, "route": {"type":"string"},
-                        "transport": {"type":"string"}, "satellite": {"type":"string"},
-                        "authority": {"type":"string"}, "workspace": {"type":"string"},
-                        "session": {"type":"string"}, "session_handle": {"type":"integer"},
-                        "session_name": {"type":"string"}, "resource": {"type":"string"},
-                        "resource_handle": {"type":"string"}, "activation": {"type":"integer"},
-                        "instance": {"type":"string"}, "arrangement": {"type":"string"},
-                        "group": {"type":"string"},
-                        "entry": {"type":"string"}
-                    },
-                    "additionalProperties": false
-                },
-                "input": { "description": "Application-specific JSON input." }
-            },
-            "additionalProperties": false,
-            "required": ["plugin_id", "action_id"]
-        }
-    })
+    typed_schema::<ActionRequest>(
+        "phux_plugin_action",
+        "Execute one locally configured plugin action on this machine. Runs argv directly from the plugin root; target facts never select a server or grant credentials.",
+    )
 }
 
 fn profile(args: &Value) -> Result<Value, ToolError> {
-    let plugin_filter = str_arg(args, "plugin_id");
-    let profile_filter = str_arg(args, "profile_id");
-    let config_path = config_path(args);
+    let request = typed_args::<ProfileRequest>(args)?;
+    let plugin_filter = request.plugin_id.as_deref();
+    let profile_filter = request.profile_id.as_deref();
+    let config_path = request.config.unwrap_or_else(config_loader::config_path);
     let cfg =
         config_loader::load_from(&config_path).map_err(|err| ToolError::new(err.to_string()))?;
 
@@ -176,18 +151,10 @@ pub(crate) struct ProfileEntry {
 }
 
 fn profile_schema() -> Value {
-    json!({
-        "name": "phux_plugin_profile",
-        "description": "List configured plugin profiles: the manifest-level agents, actions, events, and pane roles that compose an agent bench.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "plugin_id": { "type": "string", "description": "Optional configured plugin id filter." },
-                "profile_id": { "type": "string", "description": "Optional plugin-local profile id filter." },
-                "config": { "type": "string", "description": "Override config.toml path. Defaults to the normal phux config path." }
-            }
-        }
-    })
+    typed_schema::<ProfileRequest>(
+        "phux_plugin_profile",
+        "List configured plugin profiles: the manifest-level agents, actions, events, and pane roles that compose an agent bench.",
+    )
 }
 
 #[cfg(test)]
@@ -297,7 +264,19 @@ role = "driver"
             "action_target": {"socket": "/tmp/foreign"}
         });
         let error = action_request(&bogus_target).expect_err("nested socket refused");
-        assert!(error.0.contains("invalid action target"));
+        assert!(error.0.contains("unknown field `socket`"));
+    }
+
+    #[test]
+    fn plugin_profile_refuses_arguments_outside_its_schema() {
+        for (args, named) in [
+            (json!({"plugin": "example.bench"}), "plugin"),
+            (json!({"plugin_id": 5}), "plugin_id"),
+            (json!({"profile_id": ""}), "profile_id"),
+        ] {
+            let error = profile(&args).expect_err("refused before reading config");
+            assert!(error.0.contains(named), "{}", error.0);
+        }
     }
 
     #[test]
