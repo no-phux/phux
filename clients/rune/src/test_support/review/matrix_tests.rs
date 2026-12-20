@@ -57,6 +57,11 @@ fn each_matrix_keeps_its_size_and_exporter() {
 // Remove the browser frames after checking them: actions-dark and actions-light
 // share the phone actions prefix but belong to a different exporter.
 fn check_session_browser(all: &mut Inventory) {
+    for (w, h) in [(320, 568), (393, 852)] {
+        let path = format!("navigation/crowded-sessions-{w}.png");
+        assert_eq!(all.get(&path), Some(&g(w, h, 1)), "{path}");
+        assert_eq!(case_exporter(&path), "crowded_sessions_visual_review_frames");
+    }
     for (w, h) in [(320, 568), (393, 852), (768, 1024)] {
         for theme in ["dark", "light"] {
             for state in [

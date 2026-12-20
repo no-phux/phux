@@ -200,6 +200,7 @@ fn one_case_per_family_is_not_complete_and_writes_nothing() {
     assert!(error.contains("navigation/menu-folded-dark-320.png"));
     assert!(error.contains("navigation/actions-light-393.png"));
     assert!(error.contains("navigation/loading-dark-768.png"));
+    assert!(error.contains("navigation/crowded-sessions-320.png"));
     assert!(!fixture.root().join("manifest.json").exists());
 }
 
