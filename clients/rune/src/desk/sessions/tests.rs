@@ -391,7 +391,10 @@ fn restores_own_refusal_is_shown_and_others_are_left_alone() {
 fn start_agent_runs_claude_on_the_words_in_a_new_session() {
     let (client, mut desk) = window();
     desk.phone = Some(crate::desk::phone::Phone::default());
-    desk.start_agent_on(" fix the flaky test, don't skip it \n");
+    desk.talk(crate::desk::phone::talk::Talk {
+        words: " fix the flaky test, don't skip it \n".into(),
+        ..Default::default()
+    });
     assert!(
         sent(&client).is_empty(),
         "nothing before the sessions are known"
@@ -410,4 +413,68 @@ fn start_agent_runs_claude_on_the_words_in_a_new_session() {
     );
     assert!(!desk.follow_dictation(), "started once");
     assert!(sent(&client).is_empty());
+}
+
+/// Talk to Phux remembers the folder last used on a host and starts there
+/// next time; a session named in the sheet gets dictation, not an agent.
+#[test]
+fn talk_starts_in_the_folder_last_used_there() {
+    use crate::desk::phone::talk::Talk;
+    let (client, mut desk) = window();
+    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
+    let cwd = |desk: &mut Desk, talk: Talk| {
+        desk.talk(talk);
+        let outgoing = sent(&client);
+        let [(_, Command::SessionCreate { launch, .. })] = outgoing.as_slice() else {
+            panic!("one create: {outgoing:?}");
+        };
+        launch.as_ref().and_then(|l| l.cwd.clone())
+    };
+    let first = cwd(
+        &mut desk,
+        Talk {
+            words: "add a login screen".into(),
+            folder: Some("/srv/tennis".into()),
+            ..Talk::default()
+        },
+    );
+    assert_eq!(first.as_deref(), Some("/srv/tennis"));
+    let menu = desk.talk_menu();
+    assert_eq!(
+        menu["hosts"][0]["folders"][0], "/srv/tennis",
+        "the menu leads with it"
+    );
+    let again = cwd(
+        &mut desk,
+        Talk {
+            words: "now the signup screen".into(),
+            ..Talk::default()
+        },
+    );
+    assert_eq!(
+        again.as_deref(),
+        Some("/srv/tennis"),
+        "the last folder, unasked"
+    );
+}
+
+/// Dictation for a session that isn't there (the old shortcut's
+/// `commander`) starts an agent on the words instead of failing.
+#[test]
+fn talk_to_a_missing_session_starts_an_agent() {
+    use crate::desk::phone::talk::Talk;
+    let (client, mut desk) = window();
+    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
+    desk.talk(Talk {
+        words: "summarize the soak failures".into(),
+        session: Some("commander".into()),
+        ..Talk::default()
+    });
+    let outgoing = sent(&client);
+    assert!(
+        matches!(outgoing.as_slice(), [(_, Command::SessionCreate { .. })]),
+        "a new agent: {outgoing:?}"
+    );
 }

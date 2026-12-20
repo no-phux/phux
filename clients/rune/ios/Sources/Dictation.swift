@@ -1,104 +1,16 @@
-import AppIntents
 import AVFAudio
 import Speech
 import UIKit
 
-/// The Action Button's shortcut (or Siri's, or a Shortcuts tile): open
-/// Phux listening, and send what was said to one session. Which session is
-/// the shortcut's own setting, `commander` until the user names another.
-struct DictateIntent: AppIntent {
-    static let title: LocalizedStringResource = "Dictate to Phux"
-    static let description = IntentDescription(
-        "Opens Phux listening, then sends what you say to a session's terminal.")
-    static let supportedModes: IntentModes = .foreground
-
-    @Parameter(title: "Session", default: "commander")
-    var session: String
-
-    static var parameterSummary: some ParameterSummary { Summary("Dictate to \(\.$session)") }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        DictationCenter.shared.request(.session(session))
-        return .result()
-    }
-}
-
-/// Open Phux listening, then start Claude Code on what was said, in a new
-/// session. Named as the earlier app's was, so an Action Button set to it
-/// before still finds it.
-struct StartAgentIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start Agent"
-    static let description = IntentDescription(
-        "Opens Phux listening, then starts Claude Code on what you say, in a new session.")
-    static let supportedModes: IntentModes = .foreground
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        DictationCenter.shared.request(.newAgent)
-        return .result()
-    }
-}
-
-struct PhuxShortcuts: AppShortcutsProvider {
-    @AppShortcutsBuilder
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: StartAgentIntent(), phrases: ["Start an agent in \(.applicationName)"],
-                    shortTitle: "Start Agent", systemImageName: "sparkles")
-        AppShortcut(intent: DictateIntent(), phrases: ["Dictate to \(.applicationName)"],
-                    shortTitle: "Dictate", systemImageName: "mic.fill")
-    }
-}
-
-extension RuneView {
-    /// A task Start Agent heard: Rune starts Claude Code on it once attached.
-    func startAgent(_ task: String) {
-        bridge?.startAgent(task)
-        wake()
-    }
-}
-
-/// Where dictated words go: a session's terminal, or a new agent.
-enum DictationTarget: Equatable {
-    case session(String)
-    case newAgent
-
-    var title: String {
-        switch self {
-        case .session(let name): name
-        case .newAgent: "New agent"
-        }
-    }
-}
-
-/// Where a run of the shortcut waits for the app to be able to listen: a
-/// cold launch runs it before the window exists.
-@MainActor
-final class DictationCenter {
-    static let shared = DictationCenter()
-    private var pending: DictationTarget?
-    /// Shows the dictation sheet for a target; set once the window can.
-    var present: ((DictationTarget) -> Void)? {
-        didSet { if let present, let target = pending { pending = nil; present(target) } }
-    }
-
-    func request(_ target: DictationTarget) {
-        var target = target
-        if case .session(let session) = target {
-            let session = session.trimmingCharacters(in: .whitespacesAndNewlines)
-            target = .session(session.isEmpty ? "commander" : session)
-        }
-        if let present { present(target) } else { pending = target }
-    }
-}
-
 /// A sheet that listens and shows what it heard, editable, over the
-/// terminal; Send hands the words to Rune for their session. On-device
+/// terminal, with chips for where it goes (`TalkChips`); Send hands the
+/// words to Rune. On-device
 /// recognition where the phone has it, so the words stay on the phone.
 @MainActor
 final class DictationSheet: UIViewController {
-    let target: DictationTarget
-    var send: ((String) -> Void)?
+    let target: TalkRequest
+    let chips: TalkChips
+    var send: ((TalkRequest, String) -> Void)?
     private let words = UITextView()
     private let status = UILabel()
     private let sendButton = UIButton(configuration: .prominentGlass())
@@ -113,8 +25,9 @@ final class DictationSheet: UIViewController {
     private var closed = false
     private var tapped = false
 
-    init(target: DictationTarget) {
+    init(target: TalkRequest, chips: TalkChips) {
         self.target = target
+        self.chips = chips
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
         if let sheet = sheetPresentationController {
@@ -129,10 +42,9 @@ final class DictationSheet: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let title = UILabel()
-        title.text = target.title
+        title.text = "Talk to Phux"
         title.font = .preferredFont(forTextStyle: .headline)
         title.adjustsFontForContentSizeCategory = true
-        title.accessibilityLabel = target == .newAgent ? "Dictating a task for a new agent" : "Dictating to \(target.title)"
         status.font = .preferredFont(forTextStyle: .subheadline)
         status.adjustsFontForContentSizeCategory = true
         status.textColor = .secondaryLabel
@@ -161,7 +73,7 @@ final class DictationSheet: UIViewController {
         header.spacing = 12
         title.textAlignment = .center
         title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let column = UIStackView(arrangedSubviews: [header, status, words])
+        let column = UIStackView(arrangedSubviews: [header, chips, status, words])
         column.axis = .vertical
         column.spacing = 12
         column.translatesAutoresizingMaskIntoConstraints = false
@@ -295,7 +207,7 @@ final class DictationSheet: UIViewController {
         closed = true
         stop()
         let text = words.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if sending, !text.isEmpty { send?(text) }
+        if sending, !text.isEmpty { send?(chips.request, text) }
         dismiss(animated: true)
     }
 }

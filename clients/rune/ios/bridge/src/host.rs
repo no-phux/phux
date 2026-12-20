@@ -456,13 +456,30 @@ pub unsafe extern "C" fn phux_rune_ios_dictate(
     });
 }
 
-/// A task heard by the Action Button's Start Agent.
+/// Talk to Phux's words and where they go, as JSON.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_start_agent(pointer: *mut c_void, task: *const c_char) {
+pub unsafe extern "C" fn phux_rune_ios_talk(pointer: *mut c_void, request: *const c_char) {
     attempt(|| {
         let host = unsafe { host(pointer)? };
-        let task = unsafe { text(task)? };
-        mobile::start_agent(host.layer.runtime_mut(), task);
+        let request = unsafe { text(request)? };
+        mobile::talk(host.layer.runtime_mut(), request);
+        Ok(())
+    });
+}
+
+/// Talk to Phux's menus as JSON; free with `phux_rune_ios_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_talk_menu(pointer: *mut c_void) -> *mut c_char {
+    attempt(|| string(mobile::talk_menu(unsafe { host(pointer)? }.layer.runtime())))
+}
+
+/// Make `name` the host Talk to Phux starts agents on.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_set_talk_host(pointer: *mut c_void, name: *const c_char) {
+    attempt(|| {
+        let host = unsafe { host(pointer)? };
+        let name = unsafe { text(name)? };
+        mobile::set_talk_host(host.layer.runtime_mut(), name);
         Ok(())
     });
 }

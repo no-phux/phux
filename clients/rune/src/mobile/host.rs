@@ -197,12 +197,23 @@ pub fn dictate(rt: &mut rune::Runtime<State>, session: &str, text: &str) {
     });
 }
 
-/// A task heard by Start Agent: Claude Code starts on it in a new session.
-pub fn start_agent(rt: &mut rune::Runtime<State>, task: &str) {
+/// Talk to Phux's words, as the sheet's JSON (`Talk`): a new agent, or
+/// dictation to a session. Unreadable JSON is a bridge bug, said aloud.
+pub fn talk(rt: &mut rune::Runtime<State>, request: &str) {
     rt.update(|state, tx| {
-        state.start_agent_on(task);
+        state.talk_json(request);
         tx.instant();
     });
+}
+
+/// Talk to Phux's menus: hosts, their folders and the sessions, as JSON.
+pub fn talk_menu(rt: &rune::Runtime<State>) -> serde_json::Value {
+    rt.state.talk_menu()
+}
+
+/// Make `host` where Talk to Phux starts agents.
+pub fn set_talk_host(rt: &mut rune::Runtime<State>, host: &str) {
+    rt.update(|state, _| state.set_talk_host(host));
 }
 
 /// Where the phone's Live Activity gateway takes agent counts for it, and
