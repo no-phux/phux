@@ -511,7 +511,9 @@ mod tests {
                 "`a` must be a boolean",
             ),
             (
-                json!({ "type": "string", "pattern": "^x$" }),
+                // Sorted keys, so the text holds with or without
+                // `preserve_order`.
+                json!({ "pattern": "^x$", "type": "string" }),
                 json!(1),
                 r#"`a` must match {"pattern":"^x$","type":"string"}"#,
             ),
