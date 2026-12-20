@@ -7,15 +7,15 @@ use std::time::Duration;
 
 use phux_client::agent::document::V1;
 use phux_client::app::{
-    APP_DOCUMENTS, AppOpenDocument, AppSpec, documents_under, helper_argv, pane_refusal,
+    APP_DOCUMENTS, AppCloseRequest, AppOpenDocument, AppOpenRequest, AppSpec, documents_under,
+    helper_argv, pane_refusal,
 };
 use phux_client::selector::format_terminal_id;
 use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
 
-use crate::cli_adapter::bounded_string;
-use crate::cli_tools::{optional_bool, schema, string_schema};
-use crate::tools::{ToolError, ToolSpec, socket_arg, strict_object, transport_error};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::{ToolError, ToolSpec, socket_arg, transport_error};
 
 /// How long `phux_app_open` waits for the app's documents.
 const DOCUMENTS_WAIT: Duration = Duration::from_secs(20);
@@ -27,37 +27,22 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 ];
 
 fn open_schema() -> Value {
-    schema(
+    typed_schema::<AppOpenRequest>(
         "phux_app_open",
         "Launch an application as resources: a new pane runs `phux agent app run`, which launches the app, mirrors it into documents under the pane (a browser page with control `page`; else a window surface with control `window` and the app's accessibility tree), and quits the app when the pane is killed. `name` is a macOS app name, a Linux command or `.desktop` id, or with `browser` the browser (`chrome`, `chromium`, or a path), opened on `url` (default about:blank) with a fresh profile; `headless` keeps the browser off screen. Returns the pane and the documents opened within 20 s; read them with phux_tree_snapshot or phux_surface_snapshot, and close with phux_app_close. Input to the documents needs the owner socket or an `input@CLASS` grant. On macOS a non-browser app is refused, because a pane holds no Screen Recording or Accessibility grant: ask the person to run `phux agent app run NAME --pane @N` in a terminal that has both grants.",
-        json!({
-            "name": string_schema(),
-            "browser": { "type": "boolean" },
-            "url": string_schema(),
-            "headless": { "type": "boolean" },
-            "target": string_schema(),
-            "socket": string_schema(),
-        }),
-        &["name"],
     )
 }
 
 fn close_schema() -> Value {
-    schema(
+    typed_schema::<AppCloseRequest>(
         "phux_app_close",
         "Close an application phux_app_open launched: kill its pane, which quits the app (only the instance its helper launched) and closes its documents. Requires confirm=true.",
-        json!({
-            "pane": string_schema(),
-            "confirm": { "type": "boolean", "const": true, "description": "Required explicit destructive-operation confirmation." },
-            "socket": string_schema(),
-        }),
-        &["pane", "confirm"],
     )
 }
 
 /// Kill the app's pane, as a confirmed `phux_kill` of it.
 async fn close(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["pane", "confirm", "socket"], &["pane", "confirm"])?;
+    typed_args::<AppCloseRequest>(args)?;
     let mut kill = json!({ "target": args["pane"], "confirm": true });
     if let Some(socket) = args.get("socket") {
         kill["socket"] = socket.clone();
@@ -66,15 +51,15 @@ async fn close(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn open(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["name", "browser", "url", "headless", "target", "socket"],
-        &["name"],
-    )?;
-    let name = bounded_string(args, "name", true)?.unwrap_or_default();
-    let url = bounded_string(args, "url", false)?;
-    let browser = optional_bool(args, "browser")?.unwrap_or(false) || url.is_some();
-    let headless = optional_bool(args, "headless")?.unwrap_or(false);
+    let AppOpenRequest {
+        name,
+        browser,
+        url,
+        headless,
+        ..
+    } = typed_args(args)?;
+    let browser = browser.unwrap_or(false) || url.is_some();
+    let headless = headless.unwrap_or(false);
     if headless && !browser {
         return Err(ToolError::new("`headless` needs `browser`"));
     }

@@ -24,6 +24,7 @@ pub mod element;
 mod input;
 mod reader;
 pub mod replies;
+pub mod requests;
 pub use input::{
     DocumentInput, DocumentKey, Intent, activity, answer_copy, copy_clipboard, intent, send_input,
 };

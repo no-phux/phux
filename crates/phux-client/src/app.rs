@@ -11,7 +11,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::ControlClass;
 use phux_protocol::wire::info::ResourceInfo;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::agent::document::V1;
 use crate::attach::AttachError;
@@ -26,6 +26,38 @@ pub struct AppSpec<'a> {
     pub browser: Option<&'a str>,
     /// Run the browser with no window.
     pub headless: bool,
+}
+
+/// `phux_app_open`'s arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AppOpenRequest {
+    /// A macOS app name, a Linux command or `.desktop` id, or with `browser` the browser (`chrome`,
+    /// `chromium`, or a path).
+    pub name: String,
+    /// Launch `name` as a browser with a debugging port and a fresh profile; implied by `url`.
+    pub browser: Option<bool>,
+    /// The page the browser opens. Default about:blank.
+    pub url: Option<String>,
+    /// Keep the app off the person's screen.
+    pub headless: Option<bool>,
+    /// Existing local pane beside which to place the app's pane.
+    pub target: Option<String>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
+/// `phux_app_close`'s arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AppCloseRequest {
+    /// The app's pane, as `phux_app_open` returned it.
+    pub pane: String,
+    /// Required explicit destructive-operation confirmation.
+    #[schemars(extend("const" = true))]
+    pub confirm: bool,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
 }
 
 /// How many documents a helper opens: a tree and a surface.

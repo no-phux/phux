@@ -249,10 +249,103 @@ pub(crate) fn strict(args: &Value, schema: &Value) -> Result<(), ToolError> {
             if let Some(object) = property.as_object_mut() {
                 object.remove("description");
             }
-            return Err(ToolError::new(format!("`{arg}` must match {property}")));
+            return Err(ToolError::new(rule(&property).map_or_else(
+                || format!("`{arg}` must match {property}"),
+                |rule| format!("`{arg}` must be {rule}"),
+            )));
         }
     }
     Ok(())
+}
+
+/// `property`'s rule in words (`an integer from 0 to 86400`), or `None`
+/// when it has a keyword not worded here (`pattern`, `const`), so the
+/// caller shows the schema itself.
+fn rule(property: &Value) -> Option<String> {
+    const WORDED: &[&str] = &[
+        "type",
+        "enum",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "items",
+    ];
+    let object = property.as_object()?;
+    if object.keys().any(|key| !WORDED.contains(&key.as_str())) {
+        return None;
+    }
+    if let Some(choices) = property["enum"].as_array() {
+        let choices: Vec<String> = choices
+            .iter()
+            .map(|choice| {
+                choice
+                    .as_str()
+                    .map_or_else(|| choice.to_string(), str::to_owned)
+            })
+            .collect();
+        return Some(format!("one of: {}", choices.join(", ")));
+    }
+    // "1 to 4096", "at least 1", "at most 64", or nothing.
+    let span = |min: &str, max: &str| match (property.get(min), property.get(max)) {
+        (Some(min), Some(max)) => Some(format!("{min} to {max}")),
+        (Some(min), None) => Some(format!("at least {min}")),
+        (None, Some(max)) => Some(format!("at most {max}")),
+        (None, None) => None,
+    };
+    let counted = |noun: &str, min: &str, max: &str, unit: &str| {
+        span(min, max).map_or_else(
+            || noun.to_owned(),
+            |span| format!("{noun} of {span} {unit}"),
+        )
+    };
+    Some(match property["type"].as_str()? {
+        "boolean" => "a boolean".to_owned(),
+        "object" => "an object".to_owned(),
+        "string" => counted("a string", "minLength", "maxLength", "bytes"),
+        "array" => {
+            let list = counted("a list", "minItems", "maxItems", "items");
+            match property.get("items") {
+                Some(items) => format!("{list}, each {}", rule(items)?),
+                None => list,
+            }
+        }
+        noun @ ("integer" | "number") => {
+            let mut words = vec![
+                if noun == "integer" {
+                    "an integer"
+                } else {
+                    "a number"
+                }
+                .to_owned(),
+            ];
+            let both = property.get("minimum").is_some() && property.get("maximum").is_some();
+            words.extend(
+                span("minimum", "maximum").map(
+                    |span| {
+                        if both { format!("from {span}") } else { span }
+                    },
+                ),
+            );
+            let exclusive = [
+                ("exclusiveMinimum", "greater than"),
+                ("exclusiveMaximum", "less than"),
+            ]
+            .into_iter()
+            .filter_map(|(key, how)| property.get(key).map(|bound| format!("{how} {bound}")))
+            .collect::<Vec<_>>()
+            .join(" and ");
+            if !exclusive.is_empty() {
+                words.push(exclusive);
+            }
+            words.join(" ")
+        }
+        _ => return None,
+    })
 }
 
 /// Whether `property` admits `value`: its type, `enum`, and the length,
@@ -291,7 +384,7 @@ fn admits(property: &Value, value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::{argv, strict};
 
@@ -375,5 +468,56 @@ mod tests {
         let new = crate::tools::new_schema();
         assert!(strict(&json!({ "name": "w", "lifetime": "forever" }), &new).is_err());
         assert!(strict(&json!({ "name": "w", "idempotency_key": "k" }), &new).is_err());
+    }
+
+    /// A refusal words the common rules, and shows any other as its schema.
+    #[test]
+    fn a_refusal_words_the_rule() {
+        let property = |rule: Value| json!({ "inputSchema": { "properties": { "a": rule } } });
+        for (rule, value, message) in [
+            (
+                json!({ "type": "integer", "minimum": 0, "maximum": 86400, "description": "d" }),
+                json!(86401),
+                "`a` must be an integer from 0 to 86400",
+            ),
+            (
+                json!({ "type": "integer", "minimum": 1 }),
+                json!(0),
+                "`a` must be an integer at least 1",
+            ),
+            (
+                json!({ "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }),
+                json!(1.0),
+                "`a` must be a number greater than 0 and less than 1",
+            ),
+            (
+                json!({ "type": "string", "enum": ["ls", "add"] }),
+                json!("rm"),
+                "`a` must be one of: ls, add",
+            ),
+            (
+                json!({ "type": "string", "minLength": 1, "maxLength": 4096 }),
+                Value::Null,
+                "`a` must be a string of 1 to 4096 bytes",
+            ),
+            (
+                json!({ "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 8 } }),
+                json!(vec!["x"; 65]),
+                "`a` must be a list of at most 64 items, each a string of at most 8 bytes",
+            ),
+            (
+                json!({ "type": "boolean" }),
+                json!(1),
+                "`a` must be a boolean",
+            ),
+            (
+                json!({ "type": "string", "pattern": "^x$" }),
+                json!(1),
+                r#"`a` must match {"pattern":"^x$","type":"string"}"#,
+            ),
+        ] {
+            let err = strict(&json!({ "a": value }), &property(rule)).unwrap_err();
+            assert_eq!(err.0, message);
+        }
     }
 }

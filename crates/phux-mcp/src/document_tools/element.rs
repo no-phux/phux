@@ -4,44 +4,35 @@
 
 use phux_client::tree::element::{self, ClickError, FindError, Selector};
 use phux_client::tree::replies::ElementClickedDocument;
-use phux_protocol::wire::frame::MAX_DOCUMENT_INPUT_TEXT;
+use phux_client::tree::requests::ClickElementRequest;
 use serde_json::{Value, json};
 
 use super::SCHEMA_VERSION;
-use crate::cli_tools::{schema, string_schema};
-use crate::tools::{ToolError, strict_object};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::ToolError;
 
 pub(super) const NAME: &str = "phux_click_element";
 
 pub(super) fn schema_entry() -> Value {
-    let text = |what: &str| json!({ "type": "string", "minLength": 1, "maxLength": MAX_DOCUMENT_INPUT_TEXT, "description": what });
-    schema(
+    typed_schema::<ClickElementRequest>(
         NAME,
         "Click one element of an accessibility tree by node, not pixel, as `phux agent tree click`: name it by `node` (the `id` phux_tree_snapshot shows on each node) or by `name` (title or description, ignoring case; an exact name beats a substring) with an optional `role`. Several equal matches are an error listing their ids. The tree's producer presses the element (macOS AXPress, AT-SPI DoAction, a DevTools click on a page element); when the tree refuses input, or with `pixel`, the element's centre is clicked on the window surface beside it. Confirm with phux_tree_wait. Needs the owner socket or an `input@<control>` grant for the tree (and the surface on the pixel path). Not read-only, and destructive. Returns the node and `path` semantic or pixel.",
-        json!({
-            "target": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "The accessibility tree, by the `@N` id phux_documents lists." },
-            "node": text("The node's `id`."),
-            "name": text("The node's name."),
-            "role": text("With `name`, only nodes of this role (`AXButton`, `push button`, `button`)."),
-            "pixel": { "type": "boolean", "description": "Click the centre on the window surface, skipping the producer's action." },
-            "socket": string_schema(),
-        }),
-        &["target"],
     )
 }
 
 pub(super) async fn call(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "node", "name", "role", "pixel", "socket"],
-        &["target"],
-    )?;
-    let str_arg = |key: &str| args.get(key).and_then(Value::as_str);
-    let selector = match (str_arg("node"), str_arg("name")) {
-        (Some(id), None) if str_arg("role").is_none() => Selector::Id(id),
+    let ClickElementRequest {
+        node,
+        name,
+        role,
+        pixel,
+        ..
+    } = typed_args(args)?;
+    let selector = match (node.as_deref(), name.as_deref()) {
+        (Some(id), None) if role.is_none() => Selector::Id(id),
         (None, Some(name)) => Selector::Name {
             name,
-            role: str_arg("role"),
+            role: role.as_deref(),
         },
         _ => {
             return Err(ToolError::new(
@@ -49,9 +40,8 @@ pub(super) async fn call(args: &Value) -> Result<Value, ToolError> {
             ));
         }
     };
-    let pixel = args.get("pixel").and_then(Value::as_bool).unwrap_or(false);
     let (socket, id) = crate::resource_tools::target(args).await?;
-    let (node, how) = element::click(&socket, &id, selector, pixel)
+    let (node, how) = element::click(&socket, &id, selector, pixel.unwrap_or(false))
         .await
         .map_err(|err| click_error(&err))?;
     Ok(json!(ElementClickedDocument::new(node, &how)))
