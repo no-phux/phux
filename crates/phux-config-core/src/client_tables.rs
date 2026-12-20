@@ -64,8 +64,11 @@ pub struct ExperimentalCfg {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct OrganizeCfg {
-    /// Argv whose trimmed stdout is the `TypeSafe` API key, run when
-    /// `TYPESAFE_API_KEY` is unset. Unset means the environment only.
+    /// Ask `TypeSafe`'s Jev to judge, sending pane metadata off the machine.
+    /// Unset or false means repository matching, even with a key.
+    pub jev: bool,
+    /// Argv whose trimmed stdout is the `TypeSafe` API key, run when `jev`
+    /// is true and `TYPESAFE_API_KEY` is unset. Unset means the environment only.
     pub jev_key_command: Option<Vec<String>>,
     /// Decide by repository matching only and send nothing off the machine.
     pub offline: bool,

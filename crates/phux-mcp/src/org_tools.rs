@@ -52,9 +52,10 @@ fn organize_schema() -> Value {
         "phux_organize",
         "Put every pane in the session it belongs in: panes join the session for their \
          repository, a repository with no session gets one, and a numbered session holding one \
-         repository takes its name. Membership only; every process keeps running. With \
-         TYPESAFE_API_KEY set, TypeSafe's Jev judges each pane from its name, title, directory, \
-         and repository (never screen contents); otherwise repository matching decides. \
+         repository takes its name. Membership only; every process keeps running. Repository \
+         matching decides unless the config sets `[organize] jev = true`; then TypeSafe's Jev \
+         judges each pane from its name, title, directory, and repository (never screen \
+         contents). \
          Returns the plan without changing anything unless apply=true; `phux organize --undo` \
          reverses an applied run.",
     )

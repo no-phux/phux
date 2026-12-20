@@ -41,7 +41,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`). |
-| `[organize]` | Who judges where panes belong for `phux organize`: `TypeSafe`'s Jev with a key, else repository matching. |
+| `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
 | `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux when a client attaches. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
@@ -107,7 +107,8 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `notifications.sound` | `false` |
 | `notifications.suppress-focused` | `true` |
 | `notifications.terminal-protocol` | `"auto"` |
-| `organize.jev-key-command` | unset — `TYPESAFE_API_KEY` only. An argv whose trimmed stdout is the key, run when the variable is unset |
+| `organize.jev` | `false` |
+| `organize.jev-key-command` | unset — `TYPESAFE_API_KEY` only. An argv whose trimmed stdout is the key, run when `jev = true` and the variable is unset |
 | `organize.offline` | `false` |
 | `policy.mode` | unset — `local`, and a configured remote listener, relay connector, or workload authority location refuses to start the server. `local` admits the owner socket only; `paired` requires an enrolled workload certificate on every TLS connection |
 | `policy.tailnet-owner` | `false` |

@@ -142,34 +142,35 @@ pub enum Judge {
 }
 
 impl Judge {
-    /// Jev when [`API_KEY_ENV`] is set and `offline` is false, else the
-    /// heuristic.
-    #[must_use]
-    pub fn from_env(offline: bool) -> Self {
-        if offline {
-            return Self::Heuristic;
-        }
-        std::env::var(API_KEY_ENV)
-            .ok()
-            .filter(|key| !key.trim().is_empty())
-            .map_or(Self::Heuristic, Self::Jev)
-    }
-
     /// The judge `config` and `offline` allow.
     ///
-    /// The heuristic when either is offline; Jev with [`API_KEY_ENV`], else
-    /// with the key `organize.jev-key-command` prints; else the heuristic.
-    /// The second value says why Jev was wanted but is not used.
+    /// The heuristic unless `organize.jev` selects Jev and nothing is
+    /// offline; then Jev with [`API_KEY_ENV`], else with the key
+    /// `organize.jev-key-command` prints. The second value says why Jev was
+    /// selected but is not used.
     #[must_use]
     pub fn configured(
         config: &phux_config_core::OrganizeCfg,
         offline: bool,
     ) -> (Self, Option<String>) {
-        let offline = offline || config.offline;
-        let judge = Self::from_env(offline);
+        if !config.jev || offline || config.offline {
+            return (Self::Heuristic, None);
+        }
+        if let Some(key) = std::env::var(API_KEY_ENV)
+            .ok()
+            .filter(|key| !key.trim().is_empty())
+        {
+            return (Self::Jev(key), None);
+        }
         let argv = config.jev_key_command.as_deref().unwrap_or_default();
-        if matches!(judge, Self::Jev(_)) || offline || argv.is_empty() {
-            return (judge, None);
+        if argv.is_empty() {
+            return (
+                Self::Heuristic,
+                Some(format!(
+                    "organize.jev is on but there is no key: set {API_KEY_ENV} or \
+                     organize.jev-key-command"
+                )),
+            );
         }
         match key_from_command(argv) {
             Ok(key) => (Self::Jev(key), None),

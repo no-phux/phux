@@ -72,12 +72,31 @@ fn created_sessions_carry_a_whole_identity() {
 #[test]
 fn offline_never_runs_the_key_command() {
     let config = phux_config_core::OrganizeCfg {
+        jev: true,
         jev_key_command: Some(vec!["false".to_owned()]),
         offline: true,
     };
     let (judge, why) = Judge::configured(&config, false);
     assert!(matches!(judge, Judge::Heuristic));
     assert_eq!(why, None);
+}
+
+/// A key alone never sends anything off the machine; `organize.jev` does.
+#[test]
+fn jev_needs_the_setting_not_just_a_key() {
+    let mut config = phux_config_core::OrganizeCfg {
+        jev_key_command: Some(vec!["echo".to_owned(), "k1".to_owned()]),
+        ..Default::default()
+    };
+    let (judge, why) = Judge::configured(&config, false);
+    assert!(matches!(judge, Judge::Heuristic), "{judge:?}");
+    assert_eq!(why, None);
+    config.jev = true;
+    let (judge, why) = Judge::configured(&config, false);
+    assert!(matches!(judge, Judge::Jev(_)), "{judge:?}");
+    assert_eq!(why, None);
+    let (judge, _) = Judge::configured(&config, true);
+    assert!(matches!(judge, Judge::Heuristic), "{judge:?}");
 }
 
 #[test]

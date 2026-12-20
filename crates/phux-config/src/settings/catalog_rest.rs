@@ -36,13 +36,23 @@ pub(super) const ROWS: &[SettingSpec] = &[
     },
     // -- [organize] ---------------------------------------------------------
     SettingSpec {
+        key: "organize.jev",
+        section: SettingSection::Organize,
+        kind: SettingKind::Bool,
+        summary: "Let TypeSafe's Jev judge where panes belong (sends pane metadata)",
+        detail: "true sends each pane's name, title, directory, and repository to \
+                 TypeSafe's Jev, with the key from TYPESAFE_API_KEY or \
+                 jev-key-command; never screen contents. false decides by repository \
+                 matching even when a key is set.",
+        applies: Applies::NextAttach,
+    },
+    SettingSpec {
         key: "organize.jev-key-command",
         section: SettingSection::Organize,
         kind: SettingKind::Argv,
         summary: "Command that prints the TypeSafe API key for organize's Jev judge",
-        detail: "Run when TYPESAFE_API_KEY is unset; its trimmed stdout is the key. Unset \
-                 means the environment only, and without a key organize decides by \
-                 repository matching.",
+        detail: "Run when organize.jev is true and TYPESAFE_API_KEY is unset; its trimmed \
+                 stdout is the key. Unset means the environment only.",
         applies: Applies::NextAttach,
     },
     SettingSpec {
@@ -50,9 +60,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         section: SettingSection::Organize,
         kind: SettingKind::Bool,
         summary: "Organize by repository matching only; send nothing off the machine",
-        detail: "true never asks Jev, even with a key: organize places panes by the \
-                 repository their directory is in. Only pane names, titles, directories, \
-                 and repositories are ever sent, never screen contents.",
+        detail: "true never asks Jev, even with organize.jev: organize places panes by \
+                 the repository their directory is in.",
         applies: Applies::NextAttach,
     },
     // -- [update] -----------------------------------------------------------

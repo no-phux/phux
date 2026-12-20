@@ -1324,9 +1324,14 @@
       "additionalProperties": false,
       "description": "`[organize]` table: who judges where panes belong for `phux organize`.\nRead by the client that runs it, never by the server.",
       "properties": {
+        "jev": {
+          "default": false,
+          "description": "Ask `TypeSafe`'s Jev to judge, sending pane metadata off the machine.\nUnset or false means repository matching, even with a key.",
+          "type": "boolean"
+        },
         "jev-key-command": {
           "default": null,
-          "description": "Argv whose trimmed stdout is the `TypeSafe` API key, run when\n`TYPESAFE_API_KEY` is unset. Unset means the environment only.",
+          "description": "Argv whose trimmed stdout is the `TypeSafe` API key, run when `jev`\nis true and `TYPESAFE_API_KEY` is unset. Unset means the environment only.",
           "items": {
             "type": "string"
           },
@@ -1337,7 +1342,7 @@
         },
         "jev-key-command-append": {
           "default": null,
-          "description": "Argv whose trimmed stdout is the `TypeSafe` API key, run when\n`TYPESAFE_API_KEY` is unset. Unset means the environment only.",
+          "description": "Argv whose trimmed stdout is the `TypeSafe` API key, run when `jev`\nis true and `TYPESAFE_API_KEY` is unset. Unset means the environment only.",
           "items": {
             "type": "string"
           },
@@ -3349,6 +3354,7 @@
         }
       ],
       "default": {
+        "jev": false,
         "jev-key-command": null,
         "offline": false
       },
