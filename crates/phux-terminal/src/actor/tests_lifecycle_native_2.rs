@@ -370,3 +370,76 @@ async fn eof_returns_a_loan_before_final_output_and_resumes_queued_capture() {
     })
     .await;
 }
+
+/// A resize during `flush_final_gap_resync` (after `land_native_capture`
+/// returns the loaned terminal) invalidates backlogged native bootstrap
+/// waiters with `Resize`, matching the active capture's waiters rather than
+/// dropping their reply channels as if the pane were gone. Teardown
+/// (`land_native_cuts`) still drops backlogged waiters.
+#[tokio::test(flavor = "current_thread")]
+async fn resize_invalidates_backlogged_native_bootstrap_waiters_instead_of_dropping_them() {
+    let bundle = TerminalActor::new(40, 8).expect("native actor");
+    let mut actor = bundle.actor;
+    let enqueue = |actor: &mut TerminalActor| {
+        let (first_reply, first) = oneshot::channel();
+        let (queued_reply, queued) = oneshot::channel();
+        for (owner, max_bytes, reply) in [
+            (
+                31,
+                crate::native_state::MAX_NATIVE_PREFIX_BYTES,
+                first_reply,
+            ),
+            (
+                32,
+                crate::native_state::MAX_NATIVE_PREFIX_BYTES - 1,
+                queued_reply,
+            ),
+        ] {
+            let ids = (
+                phux_protocol::ids::StreamId::new(owner).expect("stream"),
+                phux_protocol::ids::BootstrapId::new(1).expect("bootstrap"),
+            );
+            let local = phux_protocol::ids::ResourceId::local(1);
+            actor.handle_native_bootstrap(NativeBootstrapRequest {
+                max_bytes,
+                ..native_request(owner, local, ids, reply)
+            });
+        }
+        assert!(actor.publication.pending_native_bootstrap.is_some());
+        assert_eq!(actor.publication.native_bootstrap_backlog.len(), 1);
+        (first, queued)
+    };
+
+    let (mut first, mut queued) = enqueue(&mut actor);
+    bundle
+        .handle
+        .terminal()
+        .expect("terminal facet")
+        .resize
+        .send(grid_resize(60, 12))
+        .await
+        .expect("queue a resize behind the active and backlogged captures");
+    actor.flush_final_gap_resync(&mut super::super::run_loop::ResyncDebounce::idle());
+    assert!(actor.publication.pending_native_bootstrap.is_none());
+    assert!(actor.publication.native_bootstrap_backlog.is_empty());
+    assert!(matches!(
+        first.try_recv(),
+        Ok(Err(
+            phux_terminal_api::native_state::NativeStateError::Resize
+        ))
+    ));
+    assert!(matches!(
+        queued.try_recv(),
+        Ok(Err(
+            phux_terminal_api::native_state::NativeStateError::Resize
+        ))
+    ));
+
+    // Teardown still drops backlogged waiters so callers see the pane is gone.
+    let (_active, mut teardown_queued) = enqueue(&mut actor);
+    actor.land_native_cuts();
+    assert!(matches!(
+        teardown_queued.try_recv(),
+        Err(oneshot::error::TryRecvError::Closed)
+    ));
+}

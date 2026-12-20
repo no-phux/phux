@@ -200,17 +200,21 @@ impl PaneCaptureContext<'_> {
         wire_terminal_id: &phux_protocol::ids::ResourceId,
         terminal: &phux_terminal_api::actor::TerminalHandle,
     ) -> Result<(), CaptureFailure> {
-        let captured = request_native_checkpoint(terminal, |reply| {
-            phux_terminal_api::actor::NativeBootstrapRequest {
-                owner: self.client_id.0,
-                terminal_id: wire_terminal_id.clone(),
-                stream_id: self.stream_id,
-                bootstrap_id: self.bootstrap_id,
-                limits: self.limits,
-                max_bytes: staging.budget.remaining_bytes(),
-                max_frames: staging.budget.remaining_frames(),
-                reply,
-            }
+        let max_bytes = staging.budget.remaining_bytes();
+        let max_frames = staging.budget.remaining_frames();
+        let captured = crate::runtime::spawn::terminal::publication::past_invalidation(|| {
+            request_native_checkpoint(terminal, |reply| {
+                phux_terminal_api::actor::NativeBootstrapRequest {
+                    owner: self.client_id.0,
+                    terminal_id: wire_terminal_id.clone(),
+                    stream_id: self.stream_id,
+                    bootstrap_id: self.bootstrap_id,
+                    limits: self.limits,
+                    max_bytes,
+                    max_frames,
+                    reply,
+                }
+            })
         })
         .await;
         let mut reply = match captured {

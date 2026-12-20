@@ -27,7 +27,17 @@ impl TerminalActor {
         for pending in self.publication.native_history_backlog.drain(..) {
             answer_released_history(pending.request);
         }
-        self.publication.native_bootstrap_backlog.clear();
+        // Answer queued backlog waiters with `Resize` before failing the active
+        // capture so they retry or await the resync instead of reading a dropped
+        // channel as a gone pane; draining first keeps `fail_native_bootstrap`
+        // from starting a pre-resize backlog capture.
+        for waiter in self.publication.native_bootstrap_backlog.drain(..) {
+            if reason == phux_protocol::wire::frame::TombstoneReason::Resize {
+                let _ = waiter
+                    .reply
+                    .send(Err(crate::native_state::NativeStateError::Resize));
+            }
+        }
         if let Some(pending) = self.publication.pending_native_bootstrap.take() {
             self.fail_native_bootstrap(pending, crate::native_state::NativeStateError::Resize);
         }
