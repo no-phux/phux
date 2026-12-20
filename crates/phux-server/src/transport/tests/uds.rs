@@ -33,10 +33,13 @@ async fn attach_drains_pipelined_requests_without_dispatching_them() -> io::Resu
         reader,
         frames: FrameAssembler::default(),
     };
-    let requests = FRAME.repeat(6000);
+    let mut requests = vec![FRAME; 6000];
+    for (frame, index) in requests.iter_mut().zip(0_u16..) {
+        frame[5..].copy_from_slice(&index.to_be_bytes());
+    }
     let response = vec![1; 128 * 1024];
     let peer = async {
-        client.write_all(&requests).await?;
+        client.write_all(requests.as_flattened()).await?;
         let mut received = vec![0; response.len()];
         client.read_exact(&mut received).await?;
         assert_eq!(received, response);
@@ -44,8 +47,11 @@ async fn attach_drains_pipelined_requests_without_dispatching_them() -> io::Resu
     };
     tokio::time::timeout(Duration::from_secs(5), async {
         tokio::try_join!(peer, reader.during_attach(writer.write_all(&response)))?;
-        for frame in requests.chunks_exact(FRAME.len()) {
-            assert_eq!(reader.read_frame().await?.as_deref(), Some(frame));
+        for frame in &requests {
+            assert_eq!(
+                reader.read_frame().await?.as_deref(),
+                Some(frame.as_slice())
+            );
         }
         assert!(reader.read_frame().await?.is_none());
         io::Result::Ok(())
