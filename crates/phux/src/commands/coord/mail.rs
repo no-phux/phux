@@ -1,6 +1,6 @@
 //! Mail submission and observation over the durable work-store client.
 use super::{SCHEMA, emit, mail_store as store, usage_error};
-use phux_work::{AckMail, ReadMail, SendMail};
+use phux_work::{AckMail, CoordSchema, ReadMail, SendMail};
 use std::io::Read as _;
 use std::process::ExitCode;
 
@@ -62,9 +62,13 @@ pub(super) fn send(
         }
     };
     if json {
-        emit(&serde_json::json!({"schema": SCHEMA, "mail": sent.mail,
-            "operation_id": operation_id.to_hex(), "scope": phux_client::recovery::Scope { kind: phux_client::recovery::ScopeKind::WorkStore, id: None },
-            "replayed": sent.idempotent_replay}));
+        emit(&phux_work::MailSendDocument {
+            schema: CoordSchema::V1,
+            mail: sent.mail,
+            operation_id,
+            scope: phux_work::WorkStoreScope {},
+            replayed: sent.idempotent_replay,
+        });
     } else {
         outln!(
             "sent {} to {} (operation {})",
@@ -98,7 +102,11 @@ pub(super) fn read(
         Err(err) => return crate::commands::mission::report_as(json, &err, SCHEMA),
     };
     if json {
-        emit(&serde_json::json!({"schema": SCHEMA, "reader": me, "mail": mail}));
+        emit(&phux_work::MailReadDocument {
+            schema: CoordSchema::V1,
+            reader: me.to_owned(),
+            mail,
+        });
     } else if mail.is_empty() {
         outln!("no mail for {me}");
     } else {
@@ -142,7 +150,10 @@ pub(super) fn ack(id: &str, me: &str, json: bool) -> ExitCode {
     }) {
         Ok(mail) => {
             if json {
-                emit(&serde_json::json!({"schema": SCHEMA, "mail": mail}));
+                emit(&phux_work::MailAckDocument {
+                    schema: CoordSchema::V1,
+                    mail,
+                });
             } else {
                 outln!("acknowledged {} from {}", mail.id.to_hex(), mail.from);
             }

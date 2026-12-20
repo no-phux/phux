@@ -70,9 +70,10 @@ pub struct SendMail {
 }
 
 /// One message as one recipient sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Mail {
     /// Opaque id.
+    #[schemars(with = "String")]
     pub id: OpaqueId,
     /// Thread slug.
     pub thread: String,
@@ -84,8 +85,8 @@ pub struct Mail {
     pub body: String,
     /// RFC 3339 send time.
     pub created_at: String,
-    /// When this reader first read it; `None` while unread. Always `None`
-    /// on a message the reader sent.
+    /// When this reader first read it; null while unread. Always null on a
+    /// message the reader sent.
     pub read_at: Option<String>,
     /// When this reader acknowledged it.
     pub acked_at: Option<String>,

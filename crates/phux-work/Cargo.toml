@@ -19,6 +19,8 @@ getrandom = "0.4"
 # `flock` for the exclusive writer lock and `poll` for the keeper's idle exit.
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "event"] }
 rusqlite.workspace = true
+# The coordination documents publish their own JSON Schemas (MCP output schemas).
+schemars = "1.2.3"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -12,8 +12,10 @@ use phux_client::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
 use std::path::Path;
 
 use phux_work::{
-    AckMail, ClaimFilter, Client, DEFAULT_CLAIM_SECS, Endpoint, Launcher, OpaqueId, OperationId,
-    ReadMail, ReleaseClaim, RenewClaim, SendMail, TakeClaim, caller_address, claim_path,
+    AckMail, ClaimFilter, ClaimListDocument, ClaimReleaseDocument, ClaimRenewDocument,
+    ClaimTakeDocument, Client, CoordSchema, DEFAULT_CLAIM_SECS, Endpoint, Launcher,
+    MailAckDocument, MailReadDocument, MailSendDocument, OpaqueId, OperationId, ReadMail,
+    ReleaseClaim, RenewClaim, SendMail, TakeClaim, WorkStoreScope, caller_address, claim_path,
 };
 use serde_json::{Value, json};
 
@@ -149,43 +151,69 @@ impl Operation {
         };
         let document = match self {
             Self::Send(request) => {
-                let operation_id = request.operation_id.to_hex();
+                let operation_id = request.operation_id;
                 client.send_mail(request).map(|sent| {
-                    json!({"schema": SCHEMA, "mail": sent.mail,
-                    "operation_id": operation_id, "scope": phux_client::recovery::Scope { kind: phux_client::recovery::ScopeKind::WorkStore, id: None },
-                    "replayed": sent.idempotent_replay})
+                    json!(MailSendDocument {
+                        schema: CoordSchema::V1,
+                        mail: sent.mail,
+                        operation_id,
+                        scope: WorkStoreScope {},
+                        replayed: sent.idempotent_replay,
+                    })
                 })
             }
             Self::Read(request) => {
                 let reader = request.reader.clone();
-                client
-                    .read_mail(request)
-                    .map(|mail| json!({"schema": SCHEMA, "reader": reader, "mail": mail}))
+                client.read_mail(request).map(|mail| {
+                    json!(MailReadDocument {
+                        schema: CoordSchema::V1,
+                        reader,
+                        mail
+                    })
+                })
             }
-            Self::Ack(request) => client
-                .ack_mail(request)
-                .map(|mail| json!({"schema": SCHEMA, "mail": mail})),
+            Self::Ack(request) => client.ack_mail(request).map(|mail| {
+                json!(MailAckDocument {
+                    schema: CoordSchema::V1,
+                    mail
+                })
+            }),
             Self::Take(request) => {
                 let holder = request.holder.clone();
-                client
-                    .take_claim(request)
-                    .map(|claim| json!({"schema": SCHEMA, "holder": holder, "claim": claim}))
+                client.take_claim(request).map(|claim| {
+                    json!(ClaimTakeDocument {
+                        schema: CoordSchema::V1,
+                        holder,
+                        claim
+                    })
+                })
             }
             Self::Renew(request) => {
                 let holder = request.holder.clone();
-                client
-                    .renew_claim(request)
-                    .map(|claims| json!({"schema": SCHEMA, "holder": holder, "claims": claims}))
+                client.renew_claim(request).map(|claims| {
+                    json!(ClaimRenewDocument {
+                        schema: CoordSchema::V1,
+                        holder,
+                        claims
+                    })
+                })
             }
             Self::Release(request) => {
                 let holder = request.holder.clone();
-                client.release_claim(request).map(
-                    |released| json!({"schema": SCHEMA, "holder": holder, "released": released}),
-                )
+                client.release_claim(request).map(|released| {
+                    json!(ClaimReleaseDocument {
+                        schema: CoordSchema::V1,
+                        holder,
+                        released
+                    })
+                })
             }
-            Self::List(filter) => client
-                .claims(filter)
-                .map(|claims| json!({"schema": SCHEMA, "claims": claims})),
+            Self::List(filter) => client.claims(filter).map(|claims| {
+                json!(ClaimListDocument {
+                    schema: CoordSchema::V1,
+                    claims
+                })
+            }),
         };
         document.map_err(|err| {
             let error = failure(&err);
@@ -428,121 +456,4 @@ fn absolute(path: &str) -> Result<String, ToolError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(name: &str, args: &Value) -> Result<Operation, ToolError> {
-        Operation::parse(name, args)
-    }
-
-    #[test]
-    fn mail_send_takes_the_text_as_given_and_refuses_the_doorbell_fields() {
-        let Operation::Send(send) = parse(
-            "phux_mail_send",
-            &json!({"to": ["-x"], "thread": "t", "message": "--help", "as": "pi@749"}),
-        )
-        .unwrap() else {
-            unreachable!("a send");
-        };
-        assert_eq!(
-            (send.to, send.body, send.from),
-            (
-                vec!["-x".to_owned()],
-                "--help".to_owned(),
-                "pi@749".to_owned()
-            )
-        );
-        for field in ["ring", "socket"] {
-            let mut args = json!({"to": ["@7"], "thread": "t", "message": "m"});
-            args[field] = json!(false);
-            assert!(parse("phux_mail_send", &args).is_err(), "{field}");
-        }
-    }
-
-    #[test]
-    fn claims_refuse_relative_paths_and_unknown_fields_and_normalize_the_rest() {
-        assert!(parse("phux_claim_take", &json!({"paths": ["rel"]})).is_err());
-        assert!(parse("phux_claim_take", &json!({"paths": ["/a"], "bogus": 1})).is_err());
-        let Operation::Take(take) = parse(
-            "phux_claim_take",
-            &json!({"paths": ["/a/./b/../c"], "shared": true, "ttl_secs": 60, "as": "pi@749"}),
-        )
-        .unwrap() else {
-            unreachable!("a take");
-        };
-        assert_eq!(take.paths, ["/a/c"]);
-        assert!(!take.exclusive);
-        assert_eq!((take.ttl_secs, take.holder.as_str()), (60, "pi@749"));
-    }
-
-    #[test]
-    fn lease_mutations_require_the_exact_receipt_and_reject_unsafe_forms() {
-        for tool in ["phux_claim_renew", "phux_claim_release"] {
-            for bad in [
-                json!({}),
-                json!({"fence": 0}),
-                json!({"fence": -1}),
-                json!({"fence": "1"}),
-                json!({"fence": 1.5}),
-                json!({"fence": u64::MAX}),
-                json!({"paths": ["/a"]}),
-                json!({"fence": 1, "paths": []}),
-            ] {
-                assert!(parse(tool, &bad).is_err(), "{tool}: {bad}");
-            }
-        }
-        let Operation::Renew(renew) =
-            parse("phux_claim_renew", &json!({"fence": 12, "as": "@749"})).unwrap()
-        else {
-            unreachable!("a renewal");
-        };
-        assert_eq!((renew.fence, renew.ttl_secs), (12, DEFAULT_CLAIM_SECS));
-        assert!(parse("phux_claim_release", &json!({"fence": 12, "ttl_secs": 60})).is_err());
-    }
-
-    #[test]
-    fn store_failures_carry_the_cli_error_document() {
-        let usage = failure(&phux_work::Error::InvalidText {
-            field: "address".into(),
-            reason: "bad".into(),
-        })
-        .document();
-        assert_eq!(
-            (usage["error"]["code"].as_str(), usage["exit_code"].as_u64()),
-            (Some("usage_error"), Some(2))
-        );
-    }
-
-    #[test]
-    fn mail_durable_identity_is_independent_of_adapter_identity() {
-        let key = "12345678123456781234567812345678";
-        let Operation::Send(request) = parse(
-            "phux_mail_send",
-            &json!({"to":["b"], "thread":"t", "message":"m", "operation_id":key}),
-        )
-        .unwrap() else {
-            unreachable!("mail");
-        };
-        assert_eq!(request.operation_id.to_hex(), key);
-        for bad in ["", "bad", "00000000000000000000000000000000"] {
-            assert!(
-                parse(
-                    "phux_mail_send",
-                    &json!({"to":["b"], "thread":"t", "message":"m", "operation_id":bad})
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn every_spec_is_parsed() {
-        for spec in SPECS {
-            let name = spec.name;
-            assert!(
-                !matches!(parse(name, &json!({})), Err(err) if err.to_string().contains("unknown coordination tool")),
-                "{name}"
-            );
-        }
-    }
-}
+mod tests;
