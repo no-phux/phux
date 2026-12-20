@@ -11,6 +11,7 @@ import {
   string,
   strings,
 } from "./validate.js";
+export * from "./agent-session-documents.js";
 export { ownsAgentDeclaration, parseAgentRecord, type AgentAttention, type AgentRecord, type AgentState } from "./agent-record.js";
 export { SchemaValidationError } from "./validate.js";
 export * from "./resources.js";
@@ -154,7 +155,10 @@ export interface TagRow {
   readonly tagsText: string;
 }
 
-export type AgentKind = typeof AGENT_KINDS[number];
+/** The kinds the built-in detection manifests and fixed reports name. */
+export type KnownAgentKind = typeof AGENT_KINDS[number];
+/** A known kind, or another manifest's `[identity] family`. */
+export type AgentKind = KnownAgentKind | (string & {});
 
 /** The existing Terminal child log, not a durable coordinator Run. */
 export interface AgentSessionIdentity {
@@ -195,46 +199,6 @@ export interface AgentPane {
 export interface AgentStateList {
   readonly schema_version: 1;
   readonly agents: readonly AgentPane[];
-}
-
-/** Closed `AgentEventsJsonlV1` record types (`docs/spec/L1.md`). */
-export const AGENT_EVENT_TYPES = [
-  "session_start",
-  "prompt",
-  "tool_start",
-  "tool_end",
-  "notification",
-  "ask",
-  "stop",
-  "session_end",
-  "state",
-  "provider_raw",
-] as const;
-
-export type AgentEventType = (typeof AGENT_EVENT_TYPES)[number];
-
-/** `phux agent session open --json` document. */
-export interface AgentSessionOpenResult {
-  readonly schema_version: 1;
-  readonly resource: string;
-  readonly parent: string;
-  readonly provider: string;
-  readonly native_id: string | null;
-}
-
-/** `phux agent emit --json` stamped header. */
-export interface AgentEmitResult {
-  readonly schema_version: 1;
-  readonly resource: string;
-  readonly seq: number;
-  readonly ts_ms: number;
-  readonly type: AgentEventType;
-}
-
-/** Projection of `phux agent session close`'s `@N\\tclosed` line. */
-export interface AgentSessionCloseResult {
-  readonly resource: string;
-  readonly closed: true;
 }
 
 function parseColor(value: unknown, path: string): CellColor {
@@ -528,6 +492,8 @@ export function parseRunResult(value: unknown): RunResult {
 
 const AGENT_KINDS = ["codex", "claude", "open_code", "pi", "omp", "grok", "amp", "cursor_agent", "gemini", "goose", "aider", "plugin", "declared", "unknown"] as const;
 const PANE_SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
+/** A manifest `[identity] family`, as the Rust identity loader accepts it. */
+const AGENT_FAMILY = /^[a-z0-9_]{1,64}$/;
 
 export function parseAgentStateList(value: unknown): AgentStateList {
   const root = record(value, "$ (phux agent list --json CLI shape)");
@@ -552,7 +518,7 @@ export function parseAgentStateList(value: unknown): AgentStateList {
       agent: {
         id: string(identity.id, `${path}.agent.id`),
         label: string(identity.label, `${path}.agent.label`),
-        kind: oneOf(identity.kind, `${path}.agent.kind`, AGENT_KINDS),
+        kind: agentKind(identity.kind, `${path}.agent.kind`),
       },
       ...(row.agent_session === undefined ? {} : {
         agent_session: parseAgentSessionIdentity(row.agent_session, `${path}.agent_session`),
@@ -578,6 +544,13 @@ export function parseAgentStateList(value: unknown): AgentStateList {
   return { schema_version: 1, agents };
 }
 
+function agentKind(value: unknown, path: string): AgentKind {
+  if (typeof value !== "string" || !AGENT_FAMILY.test(value)) {
+    throw new SchemaValidationError(path, "an agent family of lowercase letters, digits and underscores");
+  }
+  return value;
+}
+
 function parseAgentSessionIdentity(value: unknown, path: string): AgentSessionIdentity | null {
   if (value === null) return null;
   const row = record(value, path);
@@ -589,52 +562,6 @@ function parseAgentSessionIdentity(value: unknown, path: string): AgentSessionId
     resource,
     provider: string(row.provider, `${path}.provider`),
     native_id: nullableString(row.native_id, `${path}.native_id`),
-  };
-}
-
-export function isAgentEventType(value: string): value is AgentEventType {
-  return (AGENT_EVENT_TYPES as readonly string[]).includes(value);
-}
-
-export function parseAgentSessionOpenResult(value: unknown): AgentSessionOpenResult {
-  const root = record(value, "$ (phux agent session open --json CLI shape)");
-  if (root.schema_version !== 1) {
-    throw new SchemaValidationError("$.schema_version", "the supported value 1");
-  }
-  const resource = string(root.resource, "$.resource");
-  const parent = string(root.parent, "$.parent");
-  const provider = string(root.provider, "$.provider");
-  if (resource.trim().length === 0) throw new SchemaValidationError("$.resource", "non-empty");
-  if (parent.trim().length === 0) throw new SchemaValidationError("$.parent", "non-empty");
-  if (provider.trim().length === 0) throw new SchemaValidationError("$.provider", "non-empty");
-  return {
-    schema_version: 1,
-    resource,
-    parent,
-    provider,
-    native_id: root.native_id === null || root.native_id === undefined
-      ? null
-      : string(root.native_id, "$.native_id"),
-  };
-}
-
-export function parseAgentEmitResult(value: unknown): AgentEmitResult {
-  const root = record(value, "$ (phux agent emit --json CLI shape)");
-  if (root.schema_version !== 1) {
-    throw new SchemaValidationError("$.schema_version", "the supported value 1");
-  }
-  const resource = string(root.resource, "$.resource");
-  if (resource.trim().length === 0) throw new SchemaValidationError("$.resource", "non-empty");
-  const type = string(root.type, "$.type");
-  if (!isAgentEventType(type)) {
-    throw new SchemaValidationError("$.type", AGENT_EVENT_TYPES.map((item) => JSON.stringify(item)).join(", "));
-  }
-  return {
-    schema_version: 1,
-    resource,
-    seq: integer(root.seq, "$.seq", 1),
-    ts_ms: integer(root.ts_ms, "$.ts_ms", 0),
-    type,
   };
 }
 

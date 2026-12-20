@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   parseScreenState,
   parseSessionList,
+  type AgentEmitResult,
+  type AgentSessionCloseResult,
   type CellColor,
   type CellInfo,
   type CellStyle,
@@ -43,6 +45,10 @@ export type Conformance = [
   Holds<Projects<SessionSummary, Wire.SessionJson>>,
   Holds<Projects<KnownResource, Wire.ResourceJson>>,
   Holds<Projects<ResourceExit, Wire.ResourceExitJson>>,
+  Holds<Projects<AgentEmitResult, Wire.AgentEmitDocument>>,
+  Holds<Covers<AgentEmitResult["seq"], Wire.AgentEmitDocument["seq"]>>,
+  Holds<Covers<AgentEmitResult["ts_ms"], Wire.AgentEmitDocument["ts_ms"]>>,
+  Holds<Projects<AgentSessionCloseResult, Wire.AgentSessionCloseDocument>>,
 ];
 
 /** A document the Rust MCP contract tests capture from the current CLI. */

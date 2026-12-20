@@ -12,6 +12,7 @@ import {
   AGENT_EVENT_TYPES,
   isAgentEventType,
   parseAgentEmitResult,
+  parseAgentSessionCloseResult,
   parseAgentRecord,
   parseAgentSessionOpenResult,
   parseAgentStateList,
@@ -468,10 +469,9 @@ export class PhuxCli {
     options: ExecutionOptions = {},
   ): Promise<AgentSessionCloseResult> {
     if (target.trim().length === 0) throw new TypeError("target must be non-empty");
-    const args = ["agent", "session", "close", target];
+    const args = ["agent", "session", "close", target, "--json"];
     this.pushSocket(args);
-    const result = await this.completed("agent session close", args, options, false);
-    return parseSessionClosed("agent session close", this.executable, result.stdout, args);
+    return this.jsonCommand("agent session close", args, options, parseAgentSessionCloseResult);
   }
 
   async renderedSnapshot(options: RenderedSnapshotOptions): Promise<RenderedFrame> {
@@ -877,21 +877,6 @@ function parseAgentConfirmation(
     throw invalidResponse(verb, executable, args, "expected @N\\t<record-json> confirmation");
   }
   return parseJson(verb, executable, line.slice(tab + 1), args, parseAgentRecord);
-}
-
-function parseSessionClosed(
-  verb: string,
-  executable: string,
-  stdout: string,
-  args: string[],
-): AgentSessionCloseResult {
-  const line = stdout.trim();
-  const tab = line.indexOf("\t");
-  const resource = tab < 0 ? "" : line.slice(0, tab);
-  if (resource.length === 0 || line.slice(tab + 1) !== "closed") {
-    throw invalidResponse(verb, executable, args, "expected @N\\tclosed confirmation");
-  }
-  return { resource, closed: true };
 }
 
 function parseWatchLines(stdout: string, executable: string, args: string[]): WatchEvent[] {

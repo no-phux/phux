@@ -13,7 +13,7 @@ import { repoPath } from "../lib/repo.ts";
 const CATALOG = "crates/phux-mcp/tests/golden/catalog.json";
 export const WIRE_TYPES = "integrations/runtime/test/wire.generated.ts";
 /** The tools whose output documents the runtime parses. */
-const TOOLS = ["phux_ls", "phux_snapshot"];
+const TOOLS = ["phux_ls", "phux_snapshot", "phux_agent_emit", "phux_agent_session_close"];
 /** The keywords schemars writes for these documents; any other is refused, not ignored. */
 const KEYWORDS = new Set([
   "$ref",
@@ -84,6 +84,12 @@ function objectOf(schema: Schema): string {
   return `{\n${fields.join("\n")}\n}`;
 }
 
+/** A mutating tool's output is `anyOf [document, adapter receipt]`; the document is the titled one. */
+function document(output: Schema): Schema {
+  const variants = output["anyOf"] as Schema[] | undefined;
+  return variants?.find((variant) => typeof variant["title"] === "string") ?? output;
+}
+
 /** The generated module: each tool's document and its definitions. */
 export function renderWireTypes(catalog = readFileSync(repoPath(CATALOG), "utf8")): string {
   const tools = new Map(
@@ -92,7 +98,7 @@ export function renderWireTypes(catalog = readFileSync(repoPath(CATALOG), "utf8"
       .split("\n")
       .map((line) => {
         const tool = JSON.parse(line) as Schema;
-        return [tool["name"], tool["outputSchema"] as Schema] as const;
+        return [tool["name"], document(tool["outputSchema"] as Schema)] as const;
       }),
   );
   const declarations = new Map<string, string>();
