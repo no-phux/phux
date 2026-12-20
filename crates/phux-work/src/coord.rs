@@ -34,10 +34,15 @@ use crate::id::OperationId;
 use crate::store::timestamp;
 
 mod claims;
+mod document;
 pub mod federation;
 mod mail;
 pub use claims::{
     Claim, ClaimFilter, ClaimOutcome, MAX_CLAIM_SECS, ReleaseClaim, RenewClaim, TakeClaim,
+};
+pub use document::{
+    ClaimListDocument, ClaimReleaseDocument, ClaimRenewDocument, ClaimTakeDocument, CoordSchema,
+    MailAckDocument, MailReadDocument, MailSendDocument, WorkStoreScope,
 };
 pub use mail::{
     AckMail, MAX_WAIT_MS, Mail, ReadMail, ReleaseMail, SendMail, Sent, SettleMail, WaitMail,

@@ -29,6 +29,8 @@ phux-plugin.workspace = true
 phux-protocol.workspace = true
 # Mail and claims call this host's work store in-process.
 phux-work.workspace = true
+# Output schemas derived from the typed documents the tools return.
+schemars = "1.2.3"
 serde.workspace = true
 serde_json.workspace = true
 # `io-std` for async stdin/stdout on the current-thread runtime.

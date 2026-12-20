@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 const PROFILE: &str = "mcp-coord-test";
 
 /// Run `calls` as `tools/call` requests in one adapter speaking as `@749`.
+/// Every successful result must match its tool's published output schema.
 fn calls(root: &std::path::Path, calls: &[(&str, Value)]) -> Vec<Value> {
     let program = ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
         .into_iter()
@@ -46,12 +47,24 @@ fn calls(root: &std::path::Path, calls: &[(&str, Value)]) -> Vec<Value> {
     exchange(
         json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
     );
+    let tools = exchange(json!({"jsonrpc": "2.0", "id": "tools", "method": "tools/list"}));
     let replies = (1..)
         .zip(calls)
         .map(|(id, (name, arguments))| {
             let reply = exchange(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}}));
             assert_eq!(reply["id"], id);
-            reply["result"]["structuredContent"].clone()
+            let document = &reply["result"]["structuredContent"];
+            if reply["result"]["isError"] == false {
+                let tool = tools["result"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|tool| tool["name"] == *name)
+                    .unwrap();
+                let validator = jsonschema::validator_for(&tool["outputSchema"]).unwrap();
+                assert!(validator.is_valid(document), "{name}: {document}");
+            }
+            document.clone()
         })
         .collect();
     drop(input);
@@ -187,11 +200,13 @@ fn mail_and_claims_reach_the_store_without_the_cli() {
                 json!({"id": "0123456789abcdef0123456789abcdef", "as": "@730"}),
             ),
             ("phux_claim_take", json!({"paths": ["/work/./a/../b"]})),
+            ("phux_claim_renew", json!({"fence": 1})),
             ("phux_claim_list", json!({"holder": "@749"})),
+            ("phux_claim_release", json!({"fence": 1})),
         ],
     );
-    let [sent, read, missing, taken, listed] = replies.as_slice() else {
-        panic!("five replies: {replies:?}");
+    let [sent, read, missing, taken, renewed, listed, released] = replies.as_slice() else {
+        panic!("seven replies: {replies:?}");
     };
     assert_eq!(sent["schema"], "phux.coord/v1");
     assert_eq!(
@@ -205,7 +220,9 @@ fn mail_and_claims_reach_the_store_without_the_cli() {
     assert_eq!(missing["exit_code"], 1);
     assert_eq!(taken["claim"]["outcome"], "granted");
     assert_eq!(taken["claim"]["claims"][0]["path"], "/work/b");
+    assert_eq!(renewed["claims"][0]["fence"], 1);
     assert_eq!(listed["claims"][0]["holder"], "@749");
+    assert_eq!(released["released"], 1);
 
     keeper.join().unwrap().unwrap();
 }

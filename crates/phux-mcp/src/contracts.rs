@@ -101,7 +101,8 @@ fn drop_numeric_formats(schema: &mut Value) {
     }
 }
 
-/// Every tool's output schema, by tool name, from one file per tool family.
+/// Every tool's output schema, by tool name: typed documents' own schemas,
+/// and hand-kept files for the families not yet typed.
 #[allow(
     clippy::expect_used,
     reason = "the compiled schema files are validated in contract tests"
@@ -117,7 +118,6 @@ pub(crate) fn output_schemas() -> Value {
         include_str!("outputs.json"),
         include_str!("agent_outputs.json"),
         include_str!("host_outputs.json"),
-        include_str!("coord_outputs.json"),
     ];
     let mut schemas = Map::new();
     for family in families {
@@ -127,6 +127,20 @@ pub(crate) fn output_schemas() -> Value {
             expand_output_fragments(schema, Some(&fragments));
         }
         schemas.extend(family);
+    }
+    for (name, schema) in [
+        ("phux_mail_send", typed::<phux_work::MailSendDocument>()),
+        ("phux_mail_read", typed::<phux_work::MailReadDocument>()),
+        ("phux_mail_ack", typed::<phux_work::MailAckDocument>()),
+        ("phux_claim_take", typed::<phux_work::ClaimTakeDocument>()),
+        ("phux_claim_renew", typed::<phux_work::ClaimRenewDocument>()),
+        (
+            "phux_claim_release",
+            typed::<phux_work::ClaimReleaseDocument>(),
+        ),
+        ("phux_claim_list", typed::<phux_work::ClaimListDocument>()),
+    ] {
+        schemas.insert(name.into(), schema);
     }
     schemas.insert(
         "phux_terminal_operation".into(),
@@ -161,6 +175,12 @@ pub(crate) fn output_schemas() -> Value {
     }
     schemas.insert("phux_resource_show".into(), show);
     Value::Object(schemas)
+}
+
+/// The schema of a document a tool returns by serializing `T`, so the
+/// published contract and the output cannot drift apart.
+fn typed<T: schemars::JsonSchema>() -> Value {
+    schemars::schema_for!(T).to_value()
 }
 
 /// A `{"$reuse": "name"}` object stands for one literal fragment from

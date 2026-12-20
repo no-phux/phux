@@ -15,7 +15,9 @@
 
 use std::process::ExitCode;
 
-use phux_work::{Claim, ClaimFilter, ClaimOutcome, ReleaseClaim, RenewClaim, TakeClaim};
+use phux_work::{
+    Claim, ClaimFilter, ClaimOutcome, CoordSchema, ReleaseClaim, RenewClaim, TakeClaim,
+};
 
 use super::duration::DurationArg;
 use super::json_err::{self, codes};
@@ -381,10 +383,12 @@ fn mail_config_error(json: bool, message: String) -> ExitCode {
     .emit(json)
 }
 
-fn emit(document: &serde_json::Value) {
-    let mut document = document.clone();
-    document["schema_version"] = SCHEMA_VERSION.into();
-    match serde_json::to_string(&document) {
+fn emit(document: &impl serde::Serialize) {
+    let line = serde_json::to_value(document).and_then(|mut document| {
+        document["schema_version"] = SCHEMA_VERSION.into();
+        serde_json::to_string(&document)
+    });
+    match line {
         Ok(line) => outln!("{line}"),
         Err(err) => error!("could not encode the result: {err}"),
     }
@@ -472,7 +476,11 @@ fn take(
         Err(err) => return super::mission::report_as(json, &err, SCHEMA),
     };
     if json {
-        emit(&serde_json::json!({"schema": SCHEMA, "holder": me, "claim": outcome}));
+        emit(&phux_work::ClaimTakeDocument {
+            schema: CoordSchema::V1,
+            holder: me.to_owned(),
+            claim: outcome.clone(),
+        });
     }
     match outcome {
         ClaimOutcome::Granted(claims) => {
@@ -506,7 +514,11 @@ fn renew(fence: u64, ttl: Option<u64>, me: &str, json: bool) -> ExitCode {
     }) {
         Ok(claims) => {
             if json {
-                emit(&serde_json::json!({"schema": SCHEMA, "holder": me, "claims": claims}));
+                emit(&phux_work::ClaimRenewDocument {
+                    schema: CoordSchema::V1,
+                    holder: me.to_owned(),
+                    claims,
+                });
             } else {
                 print_claims(&claims);
             }
@@ -526,7 +538,11 @@ fn release(fence: u64, me: &str, json: bool) -> ExitCode {
     }) {
         Ok(released) => {
             if json {
-                emit(&serde_json::json!({"schema": SCHEMA, "holder": me, "released": released}));
+                emit(&phux_work::ClaimReleaseDocument {
+                    schema: CoordSchema::V1,
+                    holder: me.to_owned(),
+                    released,
+                });
             } else {
                 outln!("released {released}");
             }
@@ -548,7 +564,10 @@ fn list(path: Option<&str>, holder: Option<String>, json: bool) -> ExitCode {
     match client.claims(ClaimFilter { path, holder }) {
         Ok(claims) => {
             if json {
-                emit(&serde_json::json!({"schema": SCHEMA, "claims": claims}));
+                emit(&phux_work::ClaimListDocument {
+                    schema: CoordSchema::V1,
+                    claims,
+                });
             } else if claims.is_empty() {
                 outln!("no live claims");
             } else {
