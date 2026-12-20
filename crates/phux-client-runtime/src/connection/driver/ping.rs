@@ -16,10 +16,11 @@ impl Pump<'_> {
         // the typed frames written before it arrived.
         let frames = {
             let mut control = lock(self.shared);
+            let frames = control.take_outbound();
             if self.probe_deadline.is_none() {
                 control.typed_probe_sent();
             }
-            control.take_outbound()
+            frames
         };
         self.write_all(frames).await?;
         self.io

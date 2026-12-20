@@ -6,6 +6,7 @@ use super::super::{ControlPlane, FrameKind, PrivateUploadDestination, encode};
 #[derive(Debug)]
 pub(in crate::control) enum OutboundFrame {
     Ordinary(Vec<u8>),
+    Typed(super::super::typed::Typed),
     Private {
         bytes: Vec<u8>,
         destination: PrivateUploadDestination,
@@ -23,14 +24,21 @@ impl ControlPlane {
             for frame in std::mem::take(&mut self.outbound) {
                 match frame {
                     OutboundFrame::Ordinary(bytes) => frames.push(bytes),
+                    OutboundFrame::Typed(typed) => frames.push(self.sent_typed(typed)),
                     OutboundFrame::Private {
                         bytes,
                         destination,
                         transfer_id,
                     } => {
-                        if self.validate_private_frame(&destination, transfer_id) {
-                            frames.push(bytes);
+                        if !self.validate_private_frame(&destination, transfer_id) {
+                            continue;
                         }
+                        // Upload chunks have a transfer id. Only the final path
+                        // paste consumes a position in the server's typed stream.
+                        if transfer_id.is_none() {
+                            self.sent_private_paste();
+                        }
+                        frames.push(bytes);
                     }
                 }
             }
@@ -40,13 +48,6 @@ impl ControlPlane {
             self.queue_next_upload();
         }
         frames
-    }
-
-    /// Extension point: queue any frame, encoded.
-    pub fn queue_frame(&mut self, frame: &FrameKind) {
-        if let Some(bytes) = self.queue_typed(frame, encode(frame)) {
-            self.outbound.push(OutboundFrame::Ordinary(bytes));
-        }
     }
 
     pub(in crate::control) fn queue_private_frame(

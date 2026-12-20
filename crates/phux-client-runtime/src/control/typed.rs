@@ -15,7 +15,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use super::{ControlPlane, Event, FrameKind, ResourceId};
+use super::{ControlPlane, Event, FrameKind, ResourceId, commands::OutboundFrame, encode};
 
 /// Most bytes of unconfirmed typed frames one connection keeps; past it the
 /// oldest go, and a resume that needs them reports them lost.
@@ -48,40 +48,40 @@ pub(super) struct TypedInput {
 struct Stream {
     token: [u8; 16],
     server: Vec<u8>,
-    /// Typed frames sent on this connection; the last kept one is `sent - 1`.
+    /// Wire count includes private pastes, whose contents are never kept.
     sent: u64,
-    kept: VecDeque<Typed>,
+    kept: VecDeque<(u64, Typed)>,
+    /// A resume below this count needs an evicted or confirmed frame.
+    floor: u64,
     kept_bytes: usize,
     /// `sent` when the probe in flight went out.
     probe: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
-struct Typed {
+pub(super) struct Typed {
     terminal: ResourceId,
     bytes: Vec<u8>,
 }
 
 impl Stream {
-    fn first(&self) -> u64 {
-        self.sent - self.kept.len() as u64
-    }
-
     fn keep(&mut self, typed: Typed) {
-        self.sent += 1;
         self.kept_bytes += typed.bytes.len();
-        self.kept.push_back(typed);
+        self.kept.push_back((self.sent, typed));
+        self.sent += 1;
         while self.kept_bytes > KEEP_BYTES {
-            let Some(old) = self.kept.pop_front() else {
+            let Some((index, old)) = self.kept.pop_front() else {
                 break;
             };
+            self.floor = index + 1;
             self.kept_bytes -= old.bytes.len();
         }
     }
 
     fn confirm(&mut self, through: u64) {
-        while self.first() < through {
-            let Some(old) = self.kept.pop_front() else {
+        self.floor = self.floor.max(through);
+        while self.kept.front().is_some_and(|(index, _)| *index < through) {
+            let Some((_, old)) = self.kept.pop_front() else {
                 break;
             };
             self.kept_bytes -= old.bytes.len();
@@ -105,11 +105,13 @@ impl ControlPlane {
         self.typed.dropped.as_ref().map(|(stream, _)| stream.token)
     }
 
-    /// Queue an encoded frame; a typed one is counted and kept, or waits
-    /// behind resent keys for its terminal.
-    pub(super) fn queue_typed(&mut self, frame: &FrameKind, bytes: Vec<u8>) -> Option<Vec<u8>> {
+    /// Queue a frame, assigning typed positions at drain after private
+    /// destinations are revalidated.
+    pub fn queue_frame(&mut self, frame: &FrameKind) {
+        let bytes = encode(frame);
         let Some(terminal) = typed_terminal(frame) else {
-            return Some(bytes);
+            self.outbound.push(OutboundFrame::Ordinary(bytes));
+            return;
         };
         self.flush_typed_resend();
         let typed = Typed {
@@ -123,18 +125,26 @@ impl ControlPlane {
             .any(|t| t.terminal == typed.terminal)
         {
             self.typed.resend.push_back(typed);
-            return None;
+        } else {
+            self.outbound.push(OutboundFrame::Typed(typed));
         }
-        Some(self.sent_typed(typed))
     }
 
-    fn sent_typed(&mut self, typed: Typed) -> Vec<u8> {
-        let bytes = typed.bytes.clone();
-        match self.typed.live.as_mut() {
-            Some(stream) => stream.keep(typed),
+    pub(super) fn sent_typed(&mut self, typed: Typed) -> Vec<u8> {
+        if let Some(stream) = self.typed.live.as_mut() {
+            let bytes = typed.bytes.clone();
+            stream.keep(typed);
+            return bytes;
+        }
+        self.typed.early += 1;
+        typed.bytes
+    }
+
+    pub(super) const fn sent_private_paste(&mut self) {
+        match &mut self.typed.live {
+            Some(stream) => stream.sent += 1,
             None => self.typed.early += 1,
         }
-        bytes
     }
 
     /// Send resent keys, in order, while the first one's terminal takes input.
@@ -148,9 +158,7 @@ impl ControlPlane {
             let Some(typed) = self.typed.resend.pop_front() else {
                 break;
             };
-            let bytes = self.sent_typed(typed);
-            self.outbound
-                .push(super::commands::OutboundFrame::Ordinary(bytes));
+            self.outbound.push(OutboundFrame::Typed(typed));
         }
     }
 
@@ -178,9 +186,16 @@ impl ControlPlane {
     }
 
     pub(super) fn typed_connection_lost(&mut self) {
-        if let Some(stream) = self.typed.live.take()
-            && !stream.kept.is_empty()
-        {
+        let Some(mut stream) = self.typed.live.take() else {
+            return;
+        };
+        // Keys queued after the last drain are certainly past the server count.
+        for frame in &self.outbound {
+            if let OutboundFrame::Typed(typed) = frame {
+                stream.keep(typed.clone());
+            }
+        }
+        if !stream.kept.is_empty() {
             self.typed.dropped = Some((stream, self.observed_time()));
         }
     }
@@ -203,7 +218,7 @@ impl ControlPlane {
                 // The count is final: past it nothing arrived. Resend it
                 // all, unless some was dropped for room or the drop is old.
                 Some(count) if old.server == server => {
-                    let whole = count >= old.first();
+                    let whole = count >= old.floor;
                     old.confirm(count);
                     let recent = now.saturating_duration_since(dropped_at) <= RESEND_WITHIN;
                     (!whole || !recent).then_some(DID_NOT_ARRIVE)
@@ -214,7 +229,9 @@ impl ControlPlane {
             match refused {
                 Some(message) => self.typed_lost(old.kept.len(), message),
                 None if !old.kept.is_empty() => {
-                    self.typed.resend.extend(old.kept);
+                    self.typed
+                        .resend
+                        .extend(old.kept.into_iter().map(|(_, typed)| typed));
                     self.typed.resend_server = server.to_vec();
                     self.typed.resend_by = Some(now + WAIT_FOR_TERMINAL);
                 }
@@ -225,6 +242,7 @@ impl ControlPlane {
             token,
             server: server.to_vec(),
             sent: self.typed.early,
+            floor: self.typed.early,
             kept: VecDeque::new(),
             kept_bytes: 0,
             probe: None,
@@ -292,6 +310,7 @@ mod tests {
         for frame in key("a") {
             plane.queue_frame(&frame);
         }
+        assert!(!plane.take_outbound().is_empty());
         plane.typed_probe_sent();
         for frame in key("b") {
             plane.queue_frame(&frame);

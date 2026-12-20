@@ -302,6 +302,9 @@ fn private_pastes_count_on_the_wire_but_never_replay() {
         let (mut control, destination) = connected();
         ready_for_private_path(&mut control);
         control.typed_negotiated(&[1; 16], Some([7; 16]), None);
+        // Upload commands share the private drain but consume no typed slot.
+        let _ = control.put_private_image(&destination, b"private".to_vec());
+        assert_eq!(commands(&mut control).len(), 1);
         let pane = ResourceId::local(3);
         for key in ["a", "b"] {
             assert!(control.send_text(&pane, key));

@@ -382,6 +382,7 @@ impl ControlPlane {
         self.geometry_bootstrapped.clear();
         self.connection_epoch = self.connection_epoch.saturating_add(1);
         self.live_connection_epoch = Some(self.connection_epoch);
+        self.typed_connection_opened();
         self.outbound.clear();
         // Anything the consumer has not drained belongs to the connection
         // that just ended, and feeding it against fresh per-connection
@@ -408,7 +409,6 @@ impl ControlPlane {
             connection_epoch: self.connection_epoch,
         });
         self.set_status(Status::Connecting);
-        self.typed_connection_opened();
         self.queue_frame(&crate::handshake::hello(
             self.options.client_name.clone(),
             self.offered_caps.with_typed_resume(self.typed_resume()),
