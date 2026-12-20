@@ -141,23 +141,19 @@ fn new_keys_follow_the_waiting_tail_even_after_a_prefix_retries() -> Result<(), 
 
 #[test]
 fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), String> {
-    check_late_drain(false)?;
-    check_late_drain(true)
+    check_late_drain(ExpiryTrigger::Drain)?;
+    check_late_drain(ExpiryTrigger::DrainWithSuffix)?;
+    check_late_drain(ExpiryTrigger::NewKey)
 }
 
-fn check_late_drain(with_suffix: bool) -> Result<(), String> {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+enum ExpiryTrigger {
+    Drain,
+    DrainWithSuffix,
+    NewKey,
+}
+
+fn ready_before_deadline() -> Result<ControlPlane, String> {
     use std::time::{Duration, Instant};
-
-    use phux_client_runtime::runtime::{Listener, Runtime};
-
-    struct Wakes(AtomicUsize);
-    impl Listener for Wakes {
-        fn on_activity(&self) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
-    }
 
     // Ready at 9,999 ms, but the embedder drains after 10 s without
     // another inbound frame to advance the control plane's clock.
@@ -185,6 +181,24 @@ fn check_late_drain(with_suffix: bool) -> Result<(), String> {
     plane.observe_time(start + Duration::from_millis(9_999));
     finish_reconnected_attach(&mut plane);
     assert!(plane.input_ready(&terminal()));
+    Ok(plane)
+}
+
+fn check_late_drain(trigger: ExpiryTrigger) -> Result<(), String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use phux_client_runtime::runtime::{Listener, Runtime};
+
+    struct Wakes(AtomicUsize);
+    impl Listener for Wakes {
+        fn on_activity(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let mut plane = ready_before_deadline()?;
+    let with_suffix = matches!(trigger, ExpiryTrigger::DrainWithSuffix);
     if with_suffix {
         assert!(plane.send_text(&terminal(), "b"));
     }
@@ -199,12 +213,20 @@ fn check_late_drain(with_suffix: bool) -> Result<(), String> {
         assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
         assert!(client.take_events().is_empty());
     }
+    let expected_text = if matches!(trigger, ExpiryTrigger::NewKey) {
+        assert!(client.with_control(|plane| plane.send_text(&terminal(), "c")));
+        // No timer, inbound frame or outbound drain has run yet.
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+        "c"
+    } else {
+        ""
+    };
     let sent: Vec<_> = client
         .take_outbound()
         .iter()
         .map(|frame| decode(frame))
         .collect();
-    assert_eq!(typed(&sent), "");
+    assert_eq!(typed(&sent), expected_text);
     assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
     let expected = 1 + usize::from(with_suffix);
     assert!(
