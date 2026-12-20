@@ -19,6 +19,19 @@ use super::{Desk, stage};
 /// How long a held picture may wait on a connection that is up.
 const PATIENCE: f64 = 10.0;
 
+/// The most panes whose last screens are remembered.
+const SEEN: usize = 8;
+
+/// The last frame of each pane drawn lately on this server. A replaced
+/// client knows none of them; a pane opened before its own stream lands
+/// stands in on its last screen instead of a blank wait.
+#[derive(Debug, Default)]
+pub(crate) struct Seen {
+    server: Option<Vec<u8>>,
+    /// Least recently drawn first.
+    frames: Vec<(ResourceId, Arc<GridFrame>)>,
+}
+
 /// What the window last drew, without the connection that drew it.
 #[derive(Debug)]
 pub(crate) struct Held {
@@ -79,6 +92,10 @@ impl Desk {
     /// The held picture of `id`, while the new connection has none of its
     /// own and hasn't given up on one (then its own stall shows).
     pub(crate) fn held_frame(&self, id: &ResourceId) -> Option<Arc<GridFrame>> {
+        self.held_picture_frame(id).or_else(|| self.seen_frame(id))
+    }
+
+    fn held_picture_frame(&self, id: &ResourceId) -> Option<Arc<GridFrame>> {
         let held = self.link.stage.held.as_ref()?;
         // A switch's stands in whole, going too: the new host's stall
         // isn't its own.
@@ -91,6 +108,48 @@ impl Desk {
             return None;
         }
         held.frames.get(id).cloned()
+    }
+
+    /// The last screen this server drew of `id`, until its own lands or
+    /// its opening gives up (then its own stall shows).
+    fn seen_frame(&self, id: &ResourceId) -> Option<Arc<GridFrame>> {
+        let seen = &self.link.stage.seen;
+        let here =
+            self.connection.view_server.is_some() && seen.server == self.connection.view_server;
+        if !here || self.opening_stalled(Some(id)) {
+            return None;
+        }
+        (seen.frames.iter())
+            .find(|(seen, _)| seen == id)
+            .map(|(_, frame)| Arc::clone(frame))
+    }
+
+    /// Note what each laid out pane draws now. Another server's panes are
+    /// forgotten: its ids name other terminals.
+    pub(in crate::desk) fn remember_frames(&mut self, client: &phux_client_runtime::Client) {
+        let Some(server) = self.connection.view_server.clone() else {
+            return;
+        };
+        let drawn: Vec<_> = (self.stage_leaves().into_iter())
+            .filter_map(|id| {
+                let view = self.view_of(&id)?;
+                (client.view_generation(view)? > 0).then_some(())?;
+                Some((id, client.acquire_view(view)?))
+            })
+            .collect();
+        let seen = &mut self.link.stage.seen;
+        if seen.server.as_ref() != Some(&server) {
+            *seen = Seen {
+                server: Some(server),
+                frames: Vec::new(),
+            };
+        }
+        for (id, frame) in drawn {
+            seen.frames.retain(|(seen, _)| *seen != id);
+            seen.frames.push((id, frame));
+        }
+        let over = seen.frames.len().saturating_sub(SEEN);
+        seen.frames.drain(..over);
     }
 
     /// Drop the held picture once the new connection's own is in, or once
