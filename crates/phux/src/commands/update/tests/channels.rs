@@ -176,6 +176,12 @@ fn restoring_next_keeps_the_package_label_and_exact_sha() -> Tested {
         },
     )?;
     assert_eq!(result.document()["target_label"], "0.9.0+next.0123456");
+    assert_eq!(result.document()["to"], "0.9.0+next.0123456");
+    let rolled_back = format!(
+        "rolled back {} -> 0.9.0+next.0123456: phux",
+        result.document()["from"].as_str().unwrap_or_default()
+    );
+    assert_eq!(result.action_lines(), [rolled_back]);
     assert_eq!(
         result.document()["target_version"],
         format!("next.{NEXT_SHA}")

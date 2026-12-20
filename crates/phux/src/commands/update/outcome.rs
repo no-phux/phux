@@ -199,6 +199,8 @@ impl Outcome {
             "current_sha": self.plan.current_sha,
             "current_label": self.current_label(),
             "target_label": self.target_label(),
+            "from": self.current_label(),
+            "to": self.installed_label(),
             "latest_version": self.plan.latest_tag(),
             "latest_sha": self.plan.latest_sha(),
             "target_version": self.plan.target.tag(),
@@ -270,6 +272,15 @@ impl Outcome {
         }
     }
 
+    /// What is installed once this run is done: the target when binaries
+    /// changed, the current build otherwise.
+    fn installed_label(&self) -> String {
+        match self.action {
+            Action::Installed | Action::RolledBack => self.target_label(),
+            Action::Checked | Action::UpToDate | Action::Planned => self.current_label(),
+        }
+    }
+
     fn target_label(&self) -> String {
         if let (Some(version), Build::Next(sha)) = (self.plan.restored_version, &self.plan.target) {
             channel::display(&version.to_string(), Channel::Next, Some(sha))
@@ -300,7 +311,11 @@ impl Outcome {
                 lines
             }
             Action::Installed => installed_lines(self),
-            Action::RolledBack => vec![format!("restored {target}: {}", self.binaries.join(", "))],
+            Action::RolledBack => vec![format!(
+                "rolled back {} -> {target}: {}",
+                self.current_label(),
+                self.binaries.join(", ")
+            )],
         }
     }
 }
@@ -367,7 +382,8 @@ pub(super) fn installed_lines(outcome: &Outcome) -> Vec<String> {
         lines.push(format!("sha256:   {digest} (verified)"));
     }
     lines.push(format!(
-        "installed {}: {}",
+        "updated {} -> {}: {}",
+        outcome.current_label(),
         outcome.target_label(),
         outcome.binaries.join(", ")
     ));

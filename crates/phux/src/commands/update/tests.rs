@@ -437,6 +437,19 @@ fn a_full_update_installs_verifies_and_hands_off() {
     let doc = outcome.document();
     assert_eq!(doc["action"], "installed");
     assert_eq!(doc["target_version"], "v9.9.9");
+    // The report names both sides of the change.
+    let from = doc["current_label"].as_str().unwrap_or_default();
+    assert_eq!(doc["from"], from);
+    assert_eq!(doc["to"], "v9.9.9");
+    let updated = format!("updated {from} -> v9.9.9: ");
+    assert!(
+        outcome
+            .lines()
+            .iter()
+            .any(|line| line.starts_with(&updated)),
+        "{:?}",
+        outcome.lines()
+    );
     assert_eq!(doc["artifact"]["archive"], artifact.name);
     assert_eq!(doc["server_handoff"]["result"], "upgrading");
     assert!(doc["artifact"]["sha256"].is_string());
