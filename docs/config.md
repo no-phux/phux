@@ -1,7 +1,6 @@
 ---
 group: customize
 order: 0
-nav: Configure phux
 ---
 
 # Configuration file
