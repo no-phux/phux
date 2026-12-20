@@ -1,14 +1,38 @@
-//! Settle a liveness probe from the inbound traffic that follows it.
+//! Send a liveness probe, and settle it from the inbound traffic that
+//! follows it.
 
 use bytes::Bytes;
 use phux_protocol::wire::frame::{FrameKind, TYPE_PONG};
 use phux_protocol::wire::framing::LENGTH_PREFIX_LEN;
 use tokio::time::Instant;
 
-use super::{Pump, lock};
+use super::{ConnectionEnd, Pump, lock};
 use crate::connection::io::PROBE_NONCE;
 
 impl Pump<'_> {
+    /// Write a probe and arm its deadline unless one is already in flight.
+    pub(super) async fn start_probe(&mut self) -> Result<(), ConnectionEnd> {
+        // Everything queued goes out ahead of the PING, so its PONG proves
+        // the typed frames written before it arrived.
+        let frames = {
+            let mut control = lock(self.shared);
+            if self.probe_deadline.is_none() {
+                control.typed_probe_sent();
+            }
+            control.take_outbound()
+        };
+        self.write_all(frames).await?;
+        self.io
+            .probe()
+            .await
+            .map_err(|error| self.dropped(&error))?;
+        if self.probe_deadline.is_none() {
+            self.probe_sent = Instant::now();
+            self.probe_deadline = Some(Box::pin(tokio::time::sleep(self.options.probe_timeout)));
+        }
+        Ok(())
+    }
+
     /// Only the probe's PONG answers it, or an empty frame (a WebSocket
     /// control frame, the lane's pong). Frames the peer sent before the
     /// probe can still land after it on a link that just died, so other
@@ -38,7 +62,9 @@ impl Pump<'_> {
             .io
             .round_trip()
             .unwrap_or_else(|| self.probe_sent.elapsed());
-        lock(self.shared).note_round_trip(measured);
+        let mut control = lock(self.shared);
+        control.note_round_trip(measured);
+        control.typed_probe_answered();
     }
 }
 

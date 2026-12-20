@@ -17,6 +17,7 @@ impl ControlPlane {
     /// Every still-admitted encoded frame, in send order. Private destinations
     /// are revalidated here, under the control lock, before bytes leave the plane.
     pub fn take_outbound(&mut self) -> Vec<Vec<u8>> {
+        self.flush_typed_resend();
         let mut frames = Vec::with_capacity(self.outbound.len());
         while !self.outbound.is_empty() {
             for frame in std::mem::take(&mut self.outbound) {
@@ -43,7 +44,9 @@ impl ControlPlane {
 
     /// Extension point: queue any frame, encoded.
     pub fn queue_frame(&mut self, frame: &FrameKind) {
-        self.outbound.push(OutboundFrame::Ordinary(encode(frame)));
+        if let Some(bytes) = self.queue_typed(frame, encode(frame)) {
+            self.outbound.push(OutboundFrame::Ordinary(bytes));
+        }
     }
 
     pub(in crate::control) fn queue_private_frame(

@@ -32,6 +32,7 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
                     protocol_minor,
                     protocol_patch,
                     client_caps,
+                    typed: std::sync::Arc::clone(self.typed),
                 };
                 return self.hello(hello).await;
             }

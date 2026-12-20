@@ -168,7 +168,16 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
   written, and the same id may be retried. Without the bit, never send it: an
   older server ignores it and writes at once.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure,
-  with no reconnect receipts. Never split one logical command into pastes.
+  with no per-frame receipts. Never split one logical command into pastes.
+- Typed input survives a drop by count. `HELLO_OK.TYPED_STREAM` (field 10)
+  names the connection's `INPUT_KEY` and `INPUT_PASTE` frames, counted as the
+  read loop takes them. After a drop the next `HELLO` names the token in
+  `TYPED_RESUME` (field 16); `HELLO_OK.TYPED_RESUMED` (field 11) is how many
+  of that connection's typed frames arrived, and the old connection takes no
+  more, so resending the frames past the count writes each once. Only the
+  issuing incarnation knows a token (kept a minute after its connection
+  closes); without the field, don't resend, and tell the user. A `PONG` to a
+  `PING` written after a frame proves it arrived, so a client can let it go.
 
 Events are bounded wakeups over level state; after a journal gap, reread
 state. For delayed cleanup use `KILL_RESOURCE_IF`, bound to the allocation

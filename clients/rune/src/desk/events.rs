@@ -338,6 +338,11 @@ impl Desk {
                 self.composer_delivered(delivery_id, outcome, code, &message)
                     || self.paste_delivered(delivery_id, outcome)
             }
+            // Keys a dropped link carried that the runtime could not resend.
+            Event::TypedInputLost(loss) => {
+                self.say(NoticeKind::Error, loss.message);
+                true
+            }
             Event::Attached { .. } => {
                 self.connection.in_view.clear();
                 if self.connection.size_locked {

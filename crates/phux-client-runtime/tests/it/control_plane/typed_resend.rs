@@ -1,0 +1,103 @@
+//! Keys sent on a connection that drops before the server confirms them
+//! (a slow link's liveness probe gave up) go again once the link comes back
+//! to the same server, exactly the ones the server says it never took, in
+//! order, ahead of anything typed since. A restarted server gets none of
+//! them, and the user is told.
+
+use super::*;
+
+const SERVER: [u8; 16] = [0xAB; 16];
+
+fn hello_ok_typed(server: [u8; 16], token: u8, resumed: Option<u64>) -> FrameKind {
+    let caps = phux_wire_fixtures::l3_caps()
+        .with_typed_stream(Some([token; 16]))
+        .with_typed_resumed(resumed);
+    phux_wire_fixtures::HelloOk::new(server, caps).build()
+}
+
+/// A plane attached to `main` on a server that counts typed input.
+fn typing_plane() -> Result<ControlPlane, String> {
+    let options = ControlOptions {
+        attach: Some(AttachTarget::ByName("main".to_owned())),
+        viewport: (20, 4),
+        ..ControlOptions::default()
+    };
+    let (mut plane, followups) = negotiate(options, hello_ok_typed(SERVER, 1, None), Some(2));
+    let Some(&FrameKind::Attach { attach_id, .. }) = followups.get(1) else {
+        return Err("second follow-up is ATTACH".to_owned());
+    };
+    attach(&mut plane, attach_id, b"ready");
+    assert!(plane.input_ready(&terminal()));
+    let _ = plane.take_outbound();
+    Ok(plane)
+}
+
+fn typed(frames: &[FrameKind]) -> String {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::InputKey { event, .. } => event.text.clone(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Drop the link and redial: the `HELLO` names the dropped connection.
+fn redial(plane: &mut ControlPlane) -> Option<[u8; 16]> {
+    plane.connection_lost(Some("liveness probe timed out".to_owned()));
+    plane.connection_opened();
+    outbound(plane).into_iter().find_map(|frame| match frame {
+        FrameKind::Hello { client_caps, .. } => Some(client_caps.typed_resume),
+        _ => None,
+    })?
+}
+
+fn lost(plane: &mut ControlPlane) -> Vec<usize> {
+    plane
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::TypedInputLost(loss) => Some(loss.frames),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn keys_a_drop_lost_arrive_once_after_the_same_server_takes_the_link_back() -> Result<(), String> {
+    let mut plane = typing_plane()?;
+    assert!(plane.send_text(&terminal(), "ab"));
+    assert_eq!(typed(&outbound(&mut plane)), "ab");
+
+    assert_eq!(redial(&mut plane), Some([1; 16]));
+    // The server took "a" before the link died, never "b".
+    plane
+        .feed(hello_ok_typed(SERVER, 2, Some(1)))
+        .map_err(|error| error.to_string())?;
+    // Typed while the pane is still coming back: it waits behind "b".
+    assert!(plane.send_text(&terminal(), "c"));
+    finish_reconnected_attach(&mut plane);
+    assert!(plane.send_text(&terminal(), "d"));
+
+    assert_eq!(typed(&outbound(&mut plane)), "bcd");
+    assert_eq!(lost(&mut plane), Vec::<usize>::new());
+    assert_eq!(typed(&outbound(&mut plane)), "", "resent exactly once");
+    Ok(())
+}
+
+#[test]
+fn a_restarted_server_gets_none_of_them_and_the_user_is_told() -> Result<(), String> {
+    let mut plane = typing_plane()?;
+    assert!(plane.send_text(&terminal(), "ab"));
+    let _ = plane.take_outbound();
+
+    assert_eq!(redial(&mut plane), Some([1; 16]));
+    // A new incarnation never issued the token, so it reports no count.
+    // This plane can't reattach `main` on it unchecked, so it refuses.
+    let refused = plane.feed(hello_ok_typed([0xCD; 16], 2, None));
+    assert!(matches!(refused, Err(ControlError::Refused(_))));
+
+    assert_eq!(typed(&outbound(&mut plane)), "");
+    assert_eq!(lost(&mut plane), vec![2]);
+    Ok(())
+}

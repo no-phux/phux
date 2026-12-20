@@ -134,6 +134,7 @@ async fn quic_streams_bit_advertised_on_quic_only() {
                 protocol_minor: PROTOCOL_VERSION.minor,
                 protocol_patch: PROTOCOL_VERSION.patch,
                 client_caps: ClientCapabilities::default().with_quic_streams(quic_streams),
+                typed: std::sync::Arc::default(),
             },
             &mut negotiated,
             transport,

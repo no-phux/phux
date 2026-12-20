@@ -18,6 +18,7 @@ pub(in crate::runtime) mod plumbing;
 pub(in crate::runtime) mod resource_frames;
 mod session_create;
 mod streams;
+mod typed;
 mod unsupported;
 mod writer;
 
@@ -44,6 +45,7 @@ pub(crate) use socket::{
     SocketLock, handle_existing_socket, prepare_socket_dir, secure_socket_file,
 };
 pub(crate) use socket_heal::{BoundSocket, SocketGuard};
+pub(crate) use typed::TypedStreams;
 
 #[cfg(test)]
 mod fatal_preflight_close_tests;

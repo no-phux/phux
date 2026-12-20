@@ -51,6 +51,7 @@ impl ServerState {
             remote_listeners: phux_protocol::wire::RemoteListenersReport::new(),
             quic_replies: None,
             operation_dedupe: crate::runtime::operation_dedupe::OperationDedupe::default(),
+            typed_streams: crate::runtime::connections::TypedStreams::default(),
             approvals: super::approvals::ApprovalTable::new(config.approval_limits),
             config,
             credentials: super::credentials::CredentialBroker::default(),
