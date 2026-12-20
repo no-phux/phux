@@ -4,9 +4,12 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use phux_client::agent::document::V1;
 use phux_config::loader as config_loader;
 use phux_config::plugin;
 use phux_plugin::{ActionContext, ActionSource, PluginActionRequest};
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::tools::{ToolError, ToolSpec, required_str, str_arg, strict_object};
@@ -128,19 +131,48 @@ fn profile(args: &Value) -> Result<Value, ToolError> {
             if profile_filter.is_some_and(|id| profile.id.as_str() != id) {
                 continue;
             }
-            profiles.push(json!({
-                "plugin_id": manifest.id,
-                "plugin_name": manifest.name,
-                "enabled": entry.enabled,
-                "profile": profile,
-            }));
+            profiles.push(ProfileEntry {
+                plugin_id: manifest.id.clone(),
+                plugin_name: manifest.name.clone(),
+                enabled: entry.enabled,
+                profile,
+            });
         }
     }
 
     if profiles.is_empty() && (plugin_filter.is_some() || profile_filter.is_some()) {
         return Err(ToolError::new("no matching plugin profile"));
     }
-    Ok(json!({ "profiles": profiles, "count": profiles.len() }))
+    Ok(json!(ProfileDocument {
+        schema_version: V1,
+        count: profiles.len(),
+        profiles,
+    }))
+}
+
+/// `phux_plugin_profile`: the profiles the configured manifests declare.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct ProfileDocument {
+    /// Document version.
+    pub schema_version: V1,
+    /// Each matching profile, in config then manifest order.
+    pub profiles: Vec<ProfileEntry>,
+    /// How many there are.
+    pub count: usize,
+}
+
+/// One profile and the plugin that declares it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct ProfileEntry {
+    /// The plugin's id.
+    pub plugin_id: String,
+    /// The plugin's name.
+    pub plugin_name: String,
+    /// Whether the config enables the plugin.
+    pub enabled: bool,
+    /// The manifest's `[[profiles]]` entry.
+    #[schemars(schema_with = "phux_client::agent::document::object")]
+    pub profile: plugin::PluginManifestProfile,
 }
 
 fn profile_schema() -> Value {
@@ -248,6 +280,7 @@ role = "driver"
         assert_eq!(context["target"]["satellite"], "worker");
         assert_eq!(context["input"]["job"], "compile");
         assert!(context.get("client").is_none());
+        crate::contract_tests::validate_output("phux_plugin_action", &json!(result));
     }
 
     #[test]
@@ -285,6 +318,7 @@ role = "driver"
         assert_eq!(listed["profile"]["id"], json!("agent-bench"));
         assert_eq!(listed["profile"]["actions"], json!(["drive"]));
         assert_eq!(listed["profile"]["panes"][0]["role"], json!("driver"));
+        crate::contract_tests::validate_output("phux_plugin_profile", &result);
 
         let err = profile(&json!({ "config": config, "profile_id": "missing" }))
             .expect_err("filtered miss errors");

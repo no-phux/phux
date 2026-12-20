@@ -14,6 +14,8 @@ workspace = true
 
 [dependencies]
 phux-config.workspace = true
+# `phux_plugin_action` publishes the action result's schema.
+schemars = "1.2.3"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

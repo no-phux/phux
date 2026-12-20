@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
-use phux_client::org::{self, KeyMatch, KeyNames, OrgError, OrgInventory};
+use phux_client::org::{self, CommittedDocument, KeyMatch, KeyNames, OrgError, OrgInventory};
 use phux_client::selector::{self, Selector};
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::wire::frame::{Committed, OrgFilter, ResourceRecord, SessionRecord};
@@ -44,26 +44,6 @@ pub(crate) use lock::run_lock;
 pub(crate) use reboot::run_reboot_check;
 pub(crate) use targeting::resolve;
 use targeting::{key_text, records};
-
-/// One finished organization edit as `--json` prints it.
-fn committed_document(
-    verb: &str,
-    target: &str,
-    key: &str,
-    committed: &Committed,
-) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": SCHEMA_VERSION,
-        "verb": verb,
-        "target": target,
-        "key": key,
-        "revision": committed.revision.get(),
-        "terminal_id": committed
-            .target
-            .as_ref()
-            .map(|live| phux_client::selector::format_terminal_id(&live.resource)),
-    })
-}
 
 /// Run `body` on a fresh connection to the server `socket` names.
 fn run_on<F>(socket: Option<PathBuf>, verb: &str, json: bool, body: F) -> ExitCode
@@ -151,7 +131,8 @@ pub(crate) fn run_set_project(
             .await
             .map_err(|err| Refusal::org(verb, &err))?;
         if json {
-            let mut document = committed_document(verb, target, &key, &committed);
+            let mut document =
+                serde_json::json!(CommittedDocument::new(verb, target, &key, &committed));
             document["session"] = serde_json::json!(record.name);
             document["project"] = serde_json::json!(project);
             return Ok(crate::output::json(&document));
@@ -228,7 +209,7 @@ fn finish(
 ) -> Result<ExitCode, Refusal> {
     match result {
         Ok(committed) if json => {
-            return Ok(crate::output::json(&committed_document(
+            return Ok(crate::output::json(&CommittedDocument::new(
                 verb, target, key, &committed,
             )));
         }

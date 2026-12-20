@@ -163,7 +163,7 @@ const fn published() -> bool {
 }
 
 /// One name from `ls`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ShareEntry {
     /// The entry's name, not a path.
     pub name: String,
@@ -176,7 +176,7 @@ pub struct ShareEntry {
 }
 
 /// One matching line from `grep`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GrepHit {
     /// Share-relative path.
     pub path: String,
@@ -331,7 +331,7 @@ pub struct ShareChange {
 }
 
 /// What a journal row records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareChangeOp {
     /// The path was not in the share's file table.

@@ -42,15 +42,21 @@ impl JsonSchema for V1 {
     }
 }
 
-pub(crate) fn object(_: &mut SchemaGenerator) -> Schema {
+/// A nested value published as a bare `object`.
+#[must_use]
+pub fn object(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "object" })
 }
 
-pub(crate) fn object_or_null(_: &mut SchemaGenerator) -> Schema {
+/// An optional nested value: `object` or `null`.
+#[must_use]
+pub fn object_or_null(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": ["object", "null"] })
 }
 
-pub(crate) fn objects(_: &mut SchemaGenerator) -> Schema {
+/// A list of nested values: an array of bare `object`s.
+#[must_use]
+pub fn objects(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "array", "items": { "type": "object" } })
 }
 

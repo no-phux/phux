@@ -3985,6 +3985,7 @@ dependencies = [
  "nix 0.31.3",
  "phux-config",
  "phux-frozen",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "tempfile",

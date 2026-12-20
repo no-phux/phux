@@ -55,6 +55,7 @@ pub mod perf;
 pub mod ports;
 pub mod privacy;
 pub mod process;
+pub mod project;
 pub mod recovery;
 pub mod share;
 pub mod share_link;

@@ -5,6 +5,8 @@ use phux_client::app;
 use phux_client::tree::replies as tree;
 use serde_json::{Map, Value, json};
 
+mod workspace_outputs;
+
 /// Object-valued structured content and its equivalent JSON text fallback,
 /// with tool failures marked by `isError`.
 pub(crate) fn tool_content(value: &Value, is_error: bool) -> Value {
@@ -173,6 +175,7 @@ pub(crate) fn output_schemas() -> Value {
     }
     document_schemas(&mut schemas, &fragments["resource_id"]);
     host_schemas(&mut schemas, &fragments["resource_id"]);
+    workspace_outputs::workspace_schemas(&mut schemas, &fragments["resource_id"]);
     for name in ["phux_terminal_operation", "phux_terminal_create"] {
         let schema = phux_protocol::api::terminal_created_schema();
         schemas.insert(name.into(), schema);

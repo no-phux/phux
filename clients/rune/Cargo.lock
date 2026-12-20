@@ -4840,6 +4840,7 @@ version = "0.183.0"
 dependencies = [
  "nix",
  "phux-config",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",

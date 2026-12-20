@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use phux_client::attach::AttachError;
-use phux_protocol::share::{MAX_SHARE_FILE, ShareAnswer, ShareCode, ShareEntry, ShareRequest};
+use phux_protocol::share::{MAX_SHARE_FILE, ShareAnswer, ShareCode, ShareRequest};
 use serde_json::{Value, json};
 
 use crate::tools::{ToolError, contract_error, required_str, transport_error};
@@ -117,15 +117,6 @@ fn enrich(error: &ToolError, edit: impl FnOnce(&mut Value)) -> ToolError {
     let mut document = error.document();
     edit(&mut document);
     ToolError::with_document(document.to_string(), document)
-}
-
-pub(super) fn entry_json(entry: &ShareEntry) -> Value {
-    json!({
-        "name": entry.name,
-        "directory": entry.directory,
-        "size": entry.size,
-        "rev": entry.rev,
-    })
 }
 
 pub(super) fn share_name(args: &Value) -> Result<&str, ToolError> {

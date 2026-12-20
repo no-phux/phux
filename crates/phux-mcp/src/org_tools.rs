@@ -9,10 +9,11 @@
 
 use phux_client::attach::connection::Connection;
 use phux_client::org::{
-    self, KeyMatch, KeyNames, OrgError, OrgInventory, OrganizeRequest, RelaunchRequest, RmRequest,
+    self, CommittedDocument, KeyMatch, KeyNames, OrgError, OrgInventory, OrganizeRequest,
+    RelaunchRequest, RmRequest,
 };
 use phux_client::selector::Selector;
-use phux_protocol::wire::frame::{Committed, OrgFilter, ResourceRecord, SessionRecord};
+use phux_protocol::wire::frame::{OrgFilter, ResourceRecord, SessionRecord};
 use serde_json::{Value, json};
 
 use crate::cli_tools::{typed_args, typed_schema};
@@ -81,12 +82,12 @@ async fn organize(args: &Value) -> Result<Value, ToolError> {
         .map_err(|err| ToolError::new(format!("organize: {err} ({})", err.code())))?;
     drop(conn);
     outcome.judge_error = outcome.judge_error.or(key_error);
-    Ok(organize::document(
+    Ok(json!(organize::document(
         &outcome.plan,
         outcome.applied.as_ref(),
         outcome.judge_error.as_deref(),
         dry_run,
-    ))
+    )))
 }
 
 /// What a target names.
@@ -151,20 +152,6 @@ fn key_text(inventory: &OrgInventory, key: [u8; 16]) -> String {
     KeyNames::of_inventory(inventory).display(key)
 }
 
-fn document(verb: &str, target: &str, key: &str, committed: &Committed) -> Value {
-    json!({
-        "schema_version": 1,
-        "verb": verb,
-        "target": target,
-        "key": key,
-        "revision": committed.revision.get(),
-        "terminal_id": committed
-            .target
-            .as_ref()
-            .map(|live| phux_client::selector::format_terminal_id(&live.resource)),
-    })
-}
-
 /// `phux_rm`: what `phux rm --json` prints.
 async fn rm(args: &Value) -> Result<Value, ToolError> {
     let RmRequest { target, .. } = typed_args(args)?;
@@ -183,7 +170,9 @@ async fn rm(args: &Value) -> Result<Value, ToolError> {
     };
     drop(conn);
     let committed = result.map_err(|err| org_error("rm", &err))?;
-    Ok(document("rm", &target, &key, &committed))
+    Ok(json!(CommittedDocument::new(
+        "rm", &target, &key, &committed
+    )))
 }
 
 /// `phux_relaunch`: what `phux relaunch --json` prints.
@@ -205,7 +194,9 @@ async fn relaunch(args: &Value) -> Result<Value, ToolError> {
     let result = org::relaunch(&mut conn, record.key).await;
     drop(conn);
     let committed = result.map_err(|err| org_error("relaunch", &err))?;
-    Ok(document("relaunch", &target, &key, &committed))
+    Ok(json!(CommittedDocument::new(
+        "relaunch", &target, &key, &committed
+    )))
 }
 
 #[cfg(test)]
@@ -232,6 +223,32 @@ mod tests {
                 crate::tools::call_registered(name, &args).await.is_err(),
                 "{name} accepted {args}"
             );
+        }
+    }
+
+    /// The organize document matches its published schema, applied or not.
+    #[test]
+    fn the_organize_document_matches_its_published_schema() {
+        use phux_client::organize::{Journal, JudgeKind, Plan, Report, Step, document};
+        let plan = Plan {
+            judge: JudgeKind::Heuristic,
+            creates: Vec::new(),
+            moves: Vec::new(),
+            renames: Vec::new(),
+            kept: Vec::new(),
+        };
+        let applied = Report {
+            journal: Journal::new(),
+            failures: vec![Step {
+                step: "create web".to_owned(),
+                code: "refused",
+                message: "no".to_owned(),
+            }],
+            skipped: Vec::new(),
+        };
+        for applied in [None, Some(&applied)] {
+            let doc = json!(document(&plan, applied, Some("no key"), applied.is_none()));
+            crate::contract_tests::validate_output("phux_organize", &doc);
         }
     }
 }
