@@ -61,6 +61,14 @@ pub(crate) enum Command {
         #[usage(long)]
         publish: bool,
     },
+    /// Run the bundled host-stats plugin's native worker.
+    #[usage(hide)]
+    HostStatsWorker {
+        #[usage(long)]
+        run: bool,
+        #[usage(long)]
+        json: bool,
+    },
 
     #[usage(help_heading = "Scripting", display_order = 147)]
     RuntimeInfo(RuntimeInfoArgs),

@@ -594,6 +594,7 @@ exclusive = true
 agent-stats = false
 agent-tools = false
 continuum = false
+host-stats = false
 usage = false
 
 # Federation satellites are remote phux servers a hub can route to. The registry
