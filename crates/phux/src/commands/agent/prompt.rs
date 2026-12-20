@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use phux_client::agent::document::{AgentPromptDocument, PromptAgent, V1};
 use phux_client::agent_meta::AgentRecord;
 use phux_client::agent_prompt::{
     PromptError, PromptOutcome, PromptQuiet, PromptWait, Refusal, prompt_agent,
@@ -29,9 +30,6 @@ use phux_protocol::ids::InputOperationId;
 
 use crate::commands::json_err::codes;
 use crate::commands::{json_err, parse_selector, resolve_target_for_input};
-
-/// Version of the `agent prompt` result document.
-const RESULT_SCHEMA_VERSION: u8 = 1;
 
 /// Poll-floor cadence for the `--wait` half's `GET_METADATA` re-read — the
 /// same gap `phux wait` and `phux agent wait` use.
@@ -152,41 +150,29 @@ fn report(label: &str, outcome: &PromptOutcome, elapsed_ms: u64, json: bool) -> 
     let timed_out = outcome.wait.is_some() && !satisfied;
 
     if json {
-        let edge = outcome
-            .wait
-            .as_ref()
-            .and_then(|wait| wait.edge)
-            .map(|edge| {
-                serde_json::json!({
-                    "from": edge.from.as_str(),
-                    "to": edge.to.as_str(),
-                    "via": edge.via.as_str(),
-                })
-            });
-        let document = serde_json::json!({
-            "schema_version": RESULT_SCHEMA_VERSION,
-            "terminal": label,
-            "delivery": outcome.delivery.as_str(),
-            "operation_id": outcome.operation_id,
-            "agent": {
-                "name": outcome.agent.name,
-                "kind": outcome.agent.kind,
-                "state": outcome.agent.state.as_str(),
-                "session": outcome.agent.session,
-            },
-            "pre_submit_state": outcome.pre_submit_state.as_str(),
+        let document = AgentPromptDocument {
+            schema_version: V1,
+            terminal: label.to_owned(),
+            delivery: outcome.delivery.as_str(),
+            operation_id: outcome.operation_id.clone(),
+            agent: PromptAgent::from(&outcome.agent),
+            pre_submit_state: outcome.pre_submit_state.as_str(),
             // Null: L3 cannot tell detector-owned from declared records, so
             // no freshness bound can be claimed.
-            "staleness_bound_ms": serde_json::Value::Null,
-            "attempts": outcome.attempts,
-            "submit_ms": outcome.submit_ms,
-            "transition_observed": satisfied,
+            staleness_bound_ms: (),
+            attempts: outcome.attempts,
+            submit_ms: outcome.submit_ms,
+            transition_observed: satisfied,
             // "level" is reserved but never emitted: only a transition satisfies.
-            "matched_by": satisfied.then_some("transition"),
-            "edge": edge,
-            "waited_ms": outcome.wait.as_ref().map(|_| waited_ms),
-            "degraded_to_polling": outcome.degraded_to_polling,
-        });
+            matched_by: satisfied.then_some("transition"),
+            edge: outcome
+                .wait
+                .as_ref()
+                .and_then(|wait| wait.edge)
+                .map(Into::into),
+            waited_ms: outcome.wait.as_ref().map(|_| waited_ms),
+            degraded_to_polling: outcome.degraded_to_polling,
+        };
         let code = crate::output::json(&document);
         if code != ExitCode::SUCCESS {
             return code;

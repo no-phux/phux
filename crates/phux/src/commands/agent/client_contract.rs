@@ -91,7 +91,7 @@ fn agent_list_matches_the_page() {
     });
     let mut report = infer_agent_state(&evidence, &[]);
     report.set_address(Some(Ok("%reviewer".to_owned())));
-    assert_documented("agent-list", &agents_document(&[report]));
+    assert_documented("agent-list", &serde_json::json!(agents_document(&[report])));
 }
 
 #[test]

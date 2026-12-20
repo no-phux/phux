@@ -84,7 +84,7 @@ pub(super) async fn list(args: &Value) -> Result<Value, ToolError> {
     let projection = reads::list(&socket, &filter, &mut Vec::new())
         .await
         .map_err(|err| read_error(&err, None, &socket, "agent list"))?;
-    Ok(agents_document(&projection.reports))
+    Ok(json!(agents_document(&projection.reports)))
 }
 
 /// `phux_agent_show` and `phux_agent_explain`: one document, since the
@@ -97,7 +97,7 @@ pub(super) async fn projection(args: &Value) -> Result<Value, ToolError> {
     let projection = reads::show(&socket, &selector, &mut Vec::new())
         .await
         .map_err(|err| read_error(&err, target.as_deref(), &socket, "agent"))?;
-    Ok(agents_document(&projection.reports))
+    Ok(json!(agents_document(&projection.reports)))
 }
 
 /// `target` parsed as `phux agent show` parses it. That verb reports a
