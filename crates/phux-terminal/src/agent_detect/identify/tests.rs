@@ -56,6 +56,18 @@ fn a_wrapped_agent_is_the_foreground_not_its_wrapper() {
     assert_eq!(foreground(&["-zsh"]), "zsh");
 }
 
+/// A shell or interpreter running a program is a host the server may name
+/// after the agent declared in the pane; the pane's own shell and a program
+/// that names itself are not.
+#[test]
+fn a_host_is_a_runtime_running_a_program_not_the_pane_shell() {
+    let host = |parts: &[&str]| pane_occupant(42, Some(42), &argv(parts), None).host;
+    assert!(host(&["sh", "/scripts/phux-agent-wrap.sh", "--", "mybot"]));
+    assert!(host(&["python3", "mybot.py"]));
+    assert!(!host(&["-zsh"]));
+    assert!(!host(&["mybot"]));
+}
+
 fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_owned()).collect()
 }

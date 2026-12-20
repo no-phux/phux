@@ -23,6 +23,8 @@ use phux_server_testkit::{
     spawn_server_with_seed_cmd, wait_for_socket,
 };
 
+mod occupant;
+
 /// Startup grace and identity recheck via the detector's env seams
 /// (production: 3s / 5s). Only their length changes, not what is proven.
 const TEST_STARTUP_GRACE: Duration = Duration::from_millis(200);
@@ -283,41 +285,6 @@ fn detector_publishes_blocked_from_a_live_prompt_box() {
                 _ => {}
             }
         }
-    });
-}
-
-/// The fail-safe: a plain shell painting dialog-shaped text gets a
-/// pane-occupant record but never an agent record. An unidentified pane is
-/// not an idle agent; it is not an agent.
-#[test]
-fn a_plain_shell_pane_never_gets_an_agent_record() {
-    let _env = shorten_detector_timers();
-    run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let mut cmd = LaunchCommand::new("/bin/sh");
-        cmd.args([
-            "-c",
-            "echo 'Do you want to proceed?'; echo '1. Yes'; sleep 20",
-        ]);
-        let mut pane = Pane::start(&tmp, cmd, RESOURCE_PANE_OCCUPANT_KEY).await;
-        let occupant = pane
-            .occupant(deadline(DETECT_DEADLINE))
-            .await
-            .expect("a plain shell publishes a pane-occupant record");
-        // `sh -c` runs a script, not commands typed at it: the pane's
-        // program, not its interactive shell.
-        assert_eq!(
-            (&occupant["foreground"], &occupant["is_pane_shell"]),
-            (&"sh".into(), &false.into())
-        );
-
-        pane.subscribe(RESOURCE_AGENT_KEY).await;
-        let window = TEST_STARTUP_GRACE + TICK_UNIDENTIFIED * 2;
-        let record = pane.next_record(deadline(window)).await;
-        assert!(
-            record.is_none(),
-            "no agent in the process group, no record: {record:?}"
-        );
     });
 }
 

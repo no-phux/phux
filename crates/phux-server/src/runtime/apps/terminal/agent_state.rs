@@ -51,12 +51,12 @@ pub(crate) fn spawn_agent_state_drain(
                 match event {
                     AgentDetectEvent::Occupant(next) => {
                         occupant = Some(next);
-                        publish_occupant(s, &scope, occupant.as_ref(), icon.as_ref());
+                        publish_occupant(s, &wire_terminal_id, occupant.as_ref(), icon.as_ref());
                         None
                     }
                     AgentDetectEvent::Icon(next) => {
                         icon = next;
-                        publish_occupant(s, &scope, occupant.as_ref(), icon.as_ref());
+                        publish_occupant(s, &wire_terminal_id, occupant.as_ref(), icon.as_ref());
                         None
                     }
                     AgentDetectEvent::Ports(Some(ports)) => {
@@ -96,23 +96,51 @@ pub(crate) fn spawn_agent_state_drain(
 
 /// Write the pane's `phux.pane-occupant/v1` record with the program-set
 /// icon in it. Before the detector's first reading there is no record to
-/// write; the icon joins it then.
+/// write; the icon joins it then. A shell or interpreter hosting an agent
+/// that declared a name (`phux agent set --name`, `PHUX_AGENT_NAME`) is
+/// named after it, so lists read `fox · repo`, not `sh · repo`.
 fn publish_occupant(
     s: &mut ServerState,
-    scope: &Scope,
+    wire_terminal_id: &WireResourceId,
     occupant: Option<&phux_terminal_api::agent_detect::PaneOccupant>,
     icon: Option<&String>,
 ) {
     let Some(occupant) = occupant else { return };
+    let scope = Scope::Resource(wire_terminal_id.clone());
     let mut record = occupant.clone();
     record.icon = icon.cloned();
+    if let Some(name) = record
+        .host
+        .then(|| declared_name(s, wire_terminal_id, &scope))
+        .flatten()
+    {
+        record.foreground = name;
+    }
     if let Ok(bytes) = serde_json::to_vec(&record) {
         s.metadata_set(
-            scope,
+            &scope,
             phux_protocol::wire::frame::RESOURCE_PANE_OCCUPANT_KEY,
             bytes,
         );
     }
+}
+
+/// The agent name a writer declared in the pane's `phux.agent/v1` record,
+/// never the detector's manifest name, and only one a client accepts as a
+/// foreground.
+fn declared_name(
+    s: &ServerState,
+    wire_terminal_id: &WireResourceId,
+    scope: &Scope,
+) -> Option<String> {
+    if !s.agent_records().has_explicit_identity(wire_terminal_id) {
+        return None;
+    }
+    let bytes = s.metadata().get(scope, RESOURCE_AGENT_KEY)?;
+    let name = phux_agent_session::agent_record::AgentRecordJson::decode(&bytes)?.name;
+    let name = name.trim();
+    (!name.is_empty() && !name.contains('/') && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
 }
 
 /// Write the pane's `phux.ports/v1` record. The detector sends only a

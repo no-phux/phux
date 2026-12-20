@@ -23,6 +23,12 @@ pub struct PaneOccupant {
     /// The icon a program in the pane set; the server fills it in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The foreground is a shell or interpreter running some program
+    /// (`sh phux-agent-wrap.sh -- mybot`), not the pane's own shell: its
+    /// name says nothing, so the server names the pane after the agent
+    /// declared there instead. Never on the wire.
+    #[serde(skip)]
+    pub host: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentReport {
