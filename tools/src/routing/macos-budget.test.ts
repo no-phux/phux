@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 import { list, str, strings, table, type Table } from "../lib/value.ts";
 import { job, jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
-import { runnerAxes, runnerLabels } from "./runner-labels.ts";
+import { budgetRows, matrixLabels, runnerLabels, runnerPaths } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
@@ -83,6 +83,18 @@ test("the budget follows the runner axis even when os describes the target", () 
   ];
   const lane = { "runs-on": "${{matrix.runner}}", strategy: { matrix: { include } } };
   expect(appleLegs("build", lane).map((leg) => leg.runsOn)).toEqual(["macos-26", "xcode-27"]);
+});
+
+test("object matrix axes count only the selected runner across shards", () => {
+  const target = [
+    { os: "macos-26", build: "ubuntu-24.04" },
+    { os: "ubuntu-24.04", build: "xcode-27" },
+  ];
+  const strategy = { matrix: { target, shard: [1, 2] } };
+  const legs = (runner: string) =>
+    appleLegs("test", { "runs-on": runner, strategy }).map((leg) => leg.runsOn);
+  expect(legs("${{ matrix.target.os }}")).toEqual(["macos-26", "macos-26"]);
+  expect(legs("${{ matrix['target'].build }}")).toEqual(["xcode-27", "xcode-27"]);
 });
 
 test("the budget counts shards on fixed and matrix-selected Apple runners", () => {
@@ -325,34 +337,14 @@ function directApple(
   return legs;
 }
 
-// Actions schedules the product of the axes, minus partial row exclusions.
-// Include-only matrices instead schedule one job per explicit row.
-function budgetRows(matrix: unknown): Table[] {
-  const { include, exclude, ...axes } = table(matrix);
-  if ([matrix, include, exclude].some((value) => typeof value === "string"))
-    throw new Error("Review Apple budget for dynamic matrix");
-  if (include !== undefined) {
-    if (Object.keys(axes).length > 0)
-      throw new Error("Review Apple budget for mixed include and axes");
-    return list(include).map(table);
-  }
-  let rows: Table[] = [{}];
-  for (const [key, values] of Object.entries(axes)) {
-    if (!Array.isArray(values)) throw new Error(`Unknown Apple matrix axis: ${key}`);
-    rows = rows.flatMap((row) => values.map((value: unknown) => ({ ...row, [key]: value })));
-  }
-  const exclusions = list(exclude).map((item) => Object.entries(table(item)));
-  return rows.filter((row) => !exclusions.some((pairs) => pairs.every(([k, v]) => row[k] === v)));
-}
-
 function appleLegs(jobId: string, lane: Table): AppleLeg[] {
   const labels = runnerLabels(lane["runs-on"]);
   const matrix = table(lane["strategy"])["matrix"];
-  const axes = runnerAxes(labels);
+  const paths = runnerPaths(labels);
   const fixed = labels.find(isAppleRunner);
-  if (fixed === undefined && axes.length === 0) return [];
+  if (fixed === undefined && paths.length === 0) return [];
   return budgetRows(matrix).flatMap((row) => {
-    const runner = fixed ?? axes.flatMap((key) => runnerLabels(row[key])).find(isAppleRunner);
+    const runner = fixed ?? matrixLabels(row, paths).find(isAppleRunner);
     if (runner === undefined) return [];
     const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
     return [namedLeg(jobId, lane, runner, leg)];
