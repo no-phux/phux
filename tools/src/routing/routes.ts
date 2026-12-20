@@ -110,6 +110,8 @@ const ROUTES: Record<string, Surface[]> = {
   // Root crates reach the web and Rune lanes only through Cargo (see
   // LANE_BUILDS).
   "crates/**": ["phux"],
+  // The integration runtime's wire test reads the MCP contract goldens.
+  "crates/phux-mcp/tests/golden/**": ["integrations"],
   "crates/**/{Cargo.toml,Cargo.lock,build.rs,*.ld,*.lds,*.c,*.h}": ["native"],
   // Golden release manifests are include_str! inputs of the updaters' tests.
   "packaging/release-manifest/**": ["phux"],

@@ -41,6 +41,7 @@ crate-check PACKAGE FEATURES="": worktree-claim
 guards: brand-check shellcheck tools-check docs-check install-surface-check
     actionlint .github/workflows/*.yml
     bun tools/main.ts design-gen --check
+    bun tools/main.ts runtime-wire-gen --check
     bun tools/main.ts file-tokens-check --merge-base origin/main
     bun tools/main.ts lint-debt --merge-base origin/main
     bash packaging/test-release-cpu-baselines.sh
