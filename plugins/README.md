@@ -7,19 +7,20 @@ the server. The [starter distro](../distros/starter/README.md) enables this set:
 | --- | --- |
 | [agent-tools](./agent-tools/README.md) | Agent launch templates, pane identity, and integration tools. |
 | [continuum](./continuum/README.md) | Save and restore workspace archives, not running processes. |
-| [usage](./usage/README.md) | Publish vendor plan limits; reads local sign-ins and contacts only their vendors. |
 
 [nvim](./nvim/README.md) is first-party too, but the starter does not enable it:
 one Neovim behind many panes, with `:split` opening a real pane. Install it
 with `phux plugin install no-phux/phux/plugins/nvim`. Nor does it enable
 [agent-stats](./agent-stats/README.md), an opt-in built-in for tasks finished
-and time worked per agent. Or [agent-panes](./agent-panes/README.md):
+and time worked per agent. Or [usage](./usage/README.md), opt-in only,
+which publishes vendor plan limits from local sign-ins and contacts only
+those vendors. Or [agent-panes](./agent-panes/README.md):
 a sidecar beside each coding agent and a crab pond of every agent in the
 session.
 
-Each plugin in this table is also built into the `phux` binary: switch
-one on with `phux plugin enable NAME` or `[builtin-plugins] NAME = true` in
-`config.toml` ([built-in plugins](../docs/builtin-plugins.md)).
+Each plugin in this table, and `usage`, is also built into the `phux`
+binary: switch one on with `phux plugin enable NAME` or
+`[builtin-plugins] NAME = true` in `config.toml` ([built-in plugins](../docs/builtin-plugins.md)).
 
 Keep `plugins/` beside `distros/` when copying the bundle. Existing configs
 extending the starter layer pick up its manifest paths automatically. Plugin

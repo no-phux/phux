@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 /// are fetched in parallel, so one slow vendor cannot starve the publish.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// The `User-Agent` every vendor request sends.
+pub const USER_AGENT: &str = concat!("phux-usage/", env!("CARGO_PKG_VERSION"));
+
 /// The largest reply accepted.
 const MAX_REPLY_BYTES: u64 = 1024 * 1024;
 

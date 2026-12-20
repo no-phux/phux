@@ -26,26 +26,13 @@ Every client allowed `observe@global` on this server can read it: the owner
 socket and every paired device. The full table is in
 [plan usage](../../docs/agents.md#plan-usage).
 
-## Turning it off
+## Turning it on and off
 
-If you added this plugin to your own `config.toml`:
-
-```sh
-phux plugin disable com.phux.usage
-```
-
-If it comes from the starter distro (`extends = [".../starter.toml"]`),
-that command refuses, because the entry lives in the distro's layer, not
-your file. Choose your plugins yourself instead, in your `config.toml`:
-
-```toml
-plugins = [
-  { manifest = "/path/to/phux/plugins/continuum/phux-plugin.toml" },
-  { manifest = "/path/to/phux/plugins/agent-tools/phux-plugin.toml" },
-]
-```
-
-A plain `plugins` replaces the inherited list. The server reads plugin hooks
-at start, so the change takes effect at its next start or upgrade.
+It is opt-in only: no default config or distro enables it. Turn it on with
+`phux plugin enable usage` and off with `phux plugin disable usage`
+([built-in plugins](../../docs/builtin-plugins.md)). If you added its
+manifest to your own `config.toml` instead, `phux plugin disable
+com.phux.usage` removes it. The server reads plugin hooks at start, so the
+change takes effect at its next start or upgrade.
 
 Set `PHUX_BIN` to run a phux other than the one on `PATH`.

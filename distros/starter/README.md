@@ -33,23 +33,13 @@ is missing.
 ## What you get
 
 - **Plugins, additively.** `[[plugins-append]]` wires
-  `plugins/continuum` (workspace autosave/restore),
-  `plugins/agent-tools` (agent launch templates and tools), and
-  `plugins/usage` (plan usage for every client) without erasing plugin
-  entries from your own config or another layer. Their actions appear in
+  `plugins/continuum` (workspace autosave/restore) and
+  `plugins/agent-tools` (agent launch templates and tools) without erasing
+  plugin entries from your own config or another layer. Their actions appear in
   the command palette (`prefix Space`) as `plugin:` rows. To drop them,
   assign a plain `plugins = [...]` in your config - replacement wins over
   inherited appends. `phux plugin disable` edits only your own file, so it
   refuses a plugin this layer provides.
-- **Plan usage.** `usage` publishes this host's AI plan limits (Claude
-  Code, Codex, Grok Build) as the `phux.usage/v1` key on every client
-  attach and agent state change. It reads those agents' local sign-ins,
-  sends each token only to its own vendor over HTTPS, and publishes plan
-  names, percentages, reset times and an opaque account fingerprint that
-  any client with `observe@global` (the owner and every paired device) can
-  read. To turn it off, list the plugins you keep in `plugins = [...]`; see
-  [its README](../../plugins/usage/README.md#turning-it-off) and
-  [plan usage](../../docs/agents.md#plan-usage).
 - **Agent identity.** `phux launch claude-code` (or `codex` / `gemini-cli`)
   opens a self-identifying pane. The template's wrapper declares its name
   and kind, then clears only its own record on exit. `phux launch --list`
