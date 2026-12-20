@@ -294,8 +294,8 @@ impl ControlPlane {
 
     /// Whether frames are waiting to be sent.
     #[must_use]
-    pub(crate) const fn has_outbound(&self) -> bool {
-        !self.outbound.is_empty()
+    pub(crate) fn has_outbound(&self) -> bool {
+        !self.outbound.is_empty() || self.typed_resend_ready()
     }
 
     /// Whether events are waiting to be drained.

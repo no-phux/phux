@@ -151,16 +151,19 @@ impl ControlPlane {
         }
     }
 
+    /// A presentation can clear the head's fence without queuing a wire frame.
+    pub(super) fn typed_resend_ready(&self) -> bool {
+        self.typed
+            .resend
+            .front()
+            .is_some_and(|(_, typed)| self.input_ready(&typed.terminal))
+    }
+
     /// Send resent keys, in order, while the first one's terminal takes input.
     pub(super) fn flush_typed_resend(&mut self) {
         self.expire_typed();
         let before = self.typed.resend.len();
-        while self
-            .typed
-            .resend
-            .front()
-            .is_some_and(|(_, typed)| self.input_ready(&typed.terminal))
-        {
+        while self.typed_resend_ready() {
             let Some((_, typed)) = self.typed.resend.pop_front() else {
                 break;
             };

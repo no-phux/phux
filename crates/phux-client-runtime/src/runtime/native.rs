@@ -126,11 +126,7 @@ impl Inner {
     pub(super) fn with<T>(&self, f: impl FnOnce(&mut ControlPlane) -> T) -> T {
         let (result, queued) = crate::connection::frames::with_input(
             &self.control,
-            || {
-                // Expiring a blocked prefix can expose a ready terminal.
-                self.outbound.notify_one();
-                self.wake();
-            },
+            || self.wake(),
             |control| {
                 let result = f(control);
                 (result, control.has_outbound())
