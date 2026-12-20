@@ -43,6 +43,8 @@ These pages track `main`; `phux --help` describes your installed version.
 - [Scripting](./scripting.md): snapshot, send keys, run, wait, JSON output.
 - [Coding agents](./agents.md): agent state, setup, the MCP server, and mail.
 - [ACP sessions](./acp.md): run an agent over the Agent Client Protocol.
+- [MCP tools](./mcp-tools.md): look up required and optional parameters.
+- [JSON results](./json-results.md): interpret command output and decide when to retry.
 - [Agent waiting](https://docs.phux.sh/agent-waiting): find panes that need a response.
 - [MCP for agents](https://docs.phux.sh/terminal-mcp): connect an agent to terminals or the read-only docs server.
 - [Examples](../examples/README.md): small runnable programs.
@@ -76,8 +78,8 @@ The [reference tables](./reference/README.md) come from the CLI and Rune command
 | A setting or path | [Configuration settings](./reference/config.md), [environment variables](./reference/environment.md), [file locations](./reference/files.md) |
 | A shortcut | [Default key bindings](./reference/keys.md), [Rune shortcuts](./reference/app-keys.md), [actions](./reference/actions.md) |
 | A customization point | [Status bar widgets](./reference/widgets.md), [hook events](./reference/hooks.md) |
-| A script result | [Snapshot JSON](./scripting.md#snapshot-json), [JSON errors](./scripting.md#json-output-and-errors), [resource kinds](./reference/kinds.md) |
-| An MCP call | [Tool parameters](./agents.md#mcp-parameters), [CLI equivalents](./reference/parity.md) |
+| A script result | [JSON fields](./json-results.md), [snapshot JSON](./scripting.md#snapshot-json), [JSON errors](./scripting.md#json-output-and-errors), [resource kinds](./reference/kinds.md) |
+| An MCP call | [Tool parameters](./mcp-tools.md), [CLI equivalents](./reference/parity.md) |
 | A plugin | [Manifest fields](./plugins.md#manifest-fields), [Lua signatures](./lua.md#lua-api-signatures), [network protocol](./network-plugins.md#protocol-v1) |
 | A device restriction | [File and profile keys](./machine-policy.md#file-and-profile-keys), [inspect a decision](./machine-policy.md#inspect-a-decision) |
 

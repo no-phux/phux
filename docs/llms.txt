@@ -10,7 +10,7 @@
 - [Generated reference](./reference/README.md): [settings](./reference/config.md), [keys](./reference/keys.md), [hooks](./reference/hooks.md), [environment](./reference/environment.md), [exit codes](./reference/exit-codes.md).
 - [Remote access](./remote.md), [clients](./clients.md), [shares](./share.md).
 - [Managed deployments](./enterprise-security.md), [device policy and MDM](./machine-policy.md), [network plugins](./network-plugins.md).
-- [MCP parameters](./agents.md#mcp-parameters), [Lua signatures](./lua.md#lua-api-signatures), [manifest fields](./plugins.md#manifest-fields), [snapshot JSON](./scripting.md#snapshot-json).
+- [MCP parameters](./mcp-tools.md), [JSON results](./json-results.md), [Lua signatures](./lua.md#lua-api-signatures), [manifest fields](./plugins.md#manifest-fields), [snapshot JSON](./scripting.md#snapshot-json).
 
 ## Entry points
 

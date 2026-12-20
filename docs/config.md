@@ -84,7 +84,7 @@ each setting's timing.
 
 `phux config check [PATH]` reports the key path and source layer for each
 finding. A missing default file is clean. An explicit path must exist.
-For CI, see the [JSON report, exit codes and integer limits](./scripting.md#configuration-inputs-and-provenance).
+For CI, see the [JSON report, exit codes and integer limits](./json-results.md#configuration-inputs-and-provenance).
 
 ```text
 $ phux config check

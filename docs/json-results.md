@@ -1,0 +1,190 @@
+---
+group: automate
+order: 5
+nav: JSON results
+---
+
+# JSON results
+
+Keep stdout and stderr separate. See [JSON output and errors](./scripting.md#json-output-and-errors)
+for the common error format. Check the command before decoding stdout:
+
+- `phux share create --json` currently prints a TOML configuration
+  snippet on success, including the share name and directory.
+- When `phux agent wait --json` times out (124), stdout reports
+  `satisfied: false` and `edge: null`; stderr reports `timed_out`.
+- `phux share changes --json NAME` returns an unversioned object on
+  stdout. For `op: "changes"`, pass `cursor` to `--after` even if
+  `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the
+  share again and resume from `oldest`. For `op: "error"` (exit 1),
+  read the top-level `code` and optional `detail`, `current_rev` and
+  `current_sha`.
+
+Setup verbs whose answer is a few sentences (`service install`,
+`config init`, `theme set`, `project trust`) print one document on
+success:
+
+```json
+{"schema_version":1,"command":"config init","ok":true,"lines":["wrote /home/me/.config/phux/config.toml"]}
+```
+
+`lines` is for people; branch on the exit status.
+
+A mutation failure may carry `error.recovery`:
+
+```json
+{"operation_id":"12345678123456781234567812345678","scope":{"kind":"organization_authority"},"effect_certainty":"unknown","next_action":"reconcile"}
+```
+
+- `effect_certainty` is `not_applied`, `applied`, or `unknown`. It describes
+  effects, not task success: delivered input may not have been read.
+- `next_action` is `retry_same_operation`, `retry_new_operation`, or
+  `reconcile`. **Never resend input whose delivery is unknown**; read the
+  pane first.
+- `scope.kind` (`work_store`, `organization_authority`,
+  `input_server_incarnation`, `mcp_adapter`) says which domain the ID
+  belongs to; equal IDs in different scopes are unrelated. An omitted
+  `scope.id` is unknown, not inferable.
+
+Do not parse identities out of messages. Mail has its own
+[recovery rules](./agents.md#mail-and-path-claims).
+
+## Agent and mail results
+
+These v1 success documents include `schema_version`. For input commands,
+save `operation_id` before interpreting the receipt. A state change and
+delivery are separate observations.
+
+| Command with `--json` | Fields to read |
+| --- | --- |
+| [agent list](./reference/cli.md#phux-agent-list), live `show`, live `explain` | `agents[]` even for a single target. Reports include `terminal`, `session`, `window`, `agent` (`id`, `label`, `kind`), `state`, `confidence`, `attention`, `title`, `cwd`, `sources`, `explanation`, `agent_session`, `address` and `address_refusal`. |
+| `agent explain --file` | Offline `capture` metadata and `explain` evidence. |
+| `agent set`, `agent clear` | `action`, `terminal`, `record`. |
+| `agent fork` | `terminal_id`, `parent`, `placement`, `integration`, `plugin`, `argv`. |
+| `agent session open` | `resource`, `parent`, `provider`, `native_id`. |
+| `agent session close`, `agent report-state`, `agent install-claude`, `agent uninstall-claude` | `command`, `ok`, `lines[]` as in the setup example above. |
+| `agent native-command` | `agent_session_id`, `activation`, `result` (`operation_id`, `disposition`, nullable `detail`). |
+| `agent emit` | `resource`, `seq`, `ts_ms`, `type`. |
+| `notify` | `terminal`, `note`. |
+| `notify-mode`, `seen` | `terminals[]`; `notify-mode` also returns `mode`. |
+| `agent log` without `--follow` | `resource`, `parent`, `provider`, `native_id`, `records[]`. |
+| [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness` (nullable). A ready result includes `state` and `shell_check`. |
+| [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal`, `baseline`, `state`, `edge` (`from`, `to`, `via`), `agent`, `observations`, `detection`. |
+| [agent prompt](./reference/cli.md#phux-agent-prompt) | `terminal`, `delivery`, `operation_id`, `agent`, `pre_submit_state`, `submit_ms`, `attempts`, `transition_observed`, `matched_by`, `edge`, `waited_ms`, `degraded_to_polling`, `staleness_bound_ms`. |
+| [agent send-keys](./reference/cli.md#phux-agent-send-keys) | `terminal`, `agent`, `keys`, `verified`, `delivery`, `operation_id`, `attempts`. |
+| [agent answer](./reference/cli.md#phux-agent-answer) | `terminal`, `ask` (`id`, `question`, `suggestions`), `answer`, `source`, `operation_id`, `delivered`. |
+| [mail send](./reference/cli.md#phux-mail-send) | `mail` object, `operation_id`, `scope`, `replayed`. |
+| `mail read`, `mail wait` | `reader`, `mail[]`. Wait adds `text` and, for a nonempty leased batch, `receipt`. |
+| `mail ack` | One `mail` object. |
+| `mail release`, `mail settle` | `reader` and respectively `released` or `settled`. |
+
+For `agent native-command`, read the receipt even on exit 2. `queued`,
+`admitted` and `completed` exit 0; only `completed` confirms completion.
+`refused` and `unknown` exit 2. Never automatically resend an `unknown`
+operation. Without `--json`, stdout carries the receipt itself.
+
+Mail above also carries `schema: "phux.coord/v1"`. Messages contain
+`id`, `thread`, `from`, `to` (array), `body`, `created_at`, and read and
+acknowledgement timestamps (`read_at`, `acked_at`). `mail hook-context`
+instead writes a hook reply. For matching tool inputs and outputs, see
+[MCP](./agents.md#mcp).
+
+## Structured questions
+
+These commands print JSON without a `--json` flag. `phux agent questions`
+returns `schema_version`, `authority`, `resource`, `context` and
+`questions[]`. Check `context.type` before interpreting an empty list:
+`provider` includes `connected`; `pty` supplies advisory evidence;
+`none` has no question owner.
+
+| `questions[].type` | Fields |
+| --- | --- |
+| `provider` | `reference`, `question`, `response_supported`, `response_reserved`. Preserve the entire `reference` for the [human response](./acp.md#answering-a-permission-question). |
+| `pty_evidence` | `source`, `id`, `question`, `suggestions[]`. Suggestions are display text. |
+
+`agent respond-question` and `agent question-receipt` return
+`schema_version`, `operation_id` (a nonzero unsigned 64-bit decimal
+string without leading zeros), `disposition`, nullable `awaiting_dispatch`
+and nullable `detail`. A `queued`, `admitted` or `completed` receipt exits
+0, `refused` exits 1 and `unknown` exits 3. For an uncertain response,
+look up the original reference and ID with `question-receipt`.
+
+## Agent setup and usage
+
+These `--json` reports identify their format by `schema`:
+
+- `agent install-shim` and `agent uninstall-shim`: `phux.agent-shims/v1`,
+  `action` (`install` or `uninstall`) and `agents[]`. Each row has `agent`,
+  `state` and optional `path`, `rc`, `reason`. Any `failed` row exits 1
+  with the report on stdout.
+- `agent usage`: `phux.usage/v1`, `host`, `observed_at_ms` and `plans[]`.
+  Each plan has `provider`, `harness`, `plan`, `label`, `account`, `source`,
+  `status`, `error`, `fetched_at_ms` and `windows[]` (`id`, `label`,
+  `minutes`, `used_percent`, `resets_at_ms`). Usage can exceed 100%.
+
+## Document and page results
+
+These `phux agent` commands return `schema_version: 1` with `--json`.
+
+| Command | Additional fields |
+| --- | --- |
+| `tree open`, `surface open` | `resource`, `parent`, `app` (the value of `--app` or `--window`), nullable `control`. |
+| `doc open` | `resource`, `parent`, `content_type`, nullable `name`. |
+| `tree publish`, `surface publish`, `doc publish` | `seq`, `ts_ms`. |
+| `tree snapshot`, `tree follow` | `seq`, `document` (null before the first publication). |
+| `doc snapshot`, `doc follow`, `surface snapshot`, `surface follow` with `--out FILE` | `seq`, `bytes`, `format`, `width`, `height`, `content_type`, `out`. |
+| `tree click` | `node`, `role`, `name`, `path`. For `semantic`, `surface` and `pixel` are null. For `pixel`, they identify the surface and `[x, y]`. |
+| `surface targets` | `targets[]` (`kind`, `target`, `label`). |
+| `page navigate`, `click`, `drag`, `key`, `paste`, `scroll`, `type` | `sent` (resource selector). |
+| `page copy` | `text`. |
+
+`follow` prints one record per delivered update. For a surface or typed
+document, use `--out FILE` to keep raw bytes off stdout. A zero-byte
+update leaves the file untouched. Check stderr for write failures:
+`follow` can continue after a failed write.
+
+## Configuration inputs and provenance
+
+Use the [configuration schema](./spec/config.schema.json) for types and
+enum choices and the [annotated defaults](./reference/config.md) for a
+complete example. Validate a candidate before reloading:
+
+```sh
+phux config check candidate.toml
+phux config show --layers --json | jq '.keys[] | select(.key == "sidebar.width")'
+```
+
+The second command inspects the active files. Its `config_path` names the
+config, `layers[]` contains `index`, `kind` and `path`, and `keys[]` maps
+each `key` to its one-based `layer` and optional `element_layers` for arrays.
+
+`phux config check --json` has three outcomes:
+
+| Exit | Result |
+|---|---|
+| 0 | Report on stdout, `ok: true`. A missing default file uses shipped defaults and sets `exists: false`. |
+| 1 | Report on stdout, `ok: false`. Inspect `findings[]` for errors. |
+| 2 | `invalid_config` error on stderr for malformed TOML, an unreadable file or a missing explicit path. |
+
+The report includes `schema_version: 1`, `config`, `exists`, `ok`,
+`truncated` and `findings[]` (`path`, `fault`, `severity`, `message`,
+`origin`). If `truncated` is true, fix the listed problems and run it again.
+
+These integer bounds are inclusive. `config check` checks them even when
+the JSON schema only specifies an unsigned type.
+
+| TOML key | Default | Accepted range |
+|---|---:|---:|
+| `defaults.history-bytes` | 10485760 | 0–67108864 |
+| `defaults.agent-log-bytes` | 4194304 | 0–67108864 |
+| `defaults.event-journal-bytes` | 1048576 | 0–67108864 |
+| `defaults.event-journal-entries` | 4096 | 0–1048576 |
+| `defaults.approval-max-pending` | 64 | 0–1024 |
+| `defaults.approval-max-pending-total` | 1024 | 0–65536 |
+| `defaults.approval-ttl-secs` | 120 | 1–86400 |
+| `defaults.retain-on-exit-max` | 256 | 0–4096 |
+| `limits.metadata-value-bytes` | 262144 | 4096–4294967295 |
+| `restore.scrollback` | 0 | 0–10000 |
+
+See also [bindings](./reference/keys.md), [desktop shortcuts](./reference/app-keys.md)
+and [environment variables](./reference/environment.md).
