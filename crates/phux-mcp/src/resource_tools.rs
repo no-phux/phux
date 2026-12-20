@@ -9,14 +9,14 @@ use std::time::Duration;
 use phux_client::deadline::Deadline;
 use phux_client::resource::LookupError;
 use phux_client::resource::cursor::Cursor;
+use phux_client::resource::document::{ResourceRequest, ResourceWaitRequest};
 use phux_client::state;
 use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
 
-use crate::cli_tools::{schema, string_schema};
+use crate::cli_tools::{string_schema, typed_args, typed_schema};
 use crate::tools::{
     ToolError, ToolSpec, parse_selector, required_str, resolve_one, socket_or_default,
-    strict_object,
 };
 
 /// The resource tools, in catalog order.
@@ -64,55 +64,31 @@ fn execution_error(error: &phux_client::resource::execution::ExecutionError) -> 
     ToolError::with_document(error.to_string(), json!(error.document()))
 }
 
-fn target_schema() -> Value {
-    json!({
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096,
-        "description": "Resource selector. A direct id (`@N`, `host/@N`) is used as given, so a resource that already exited can still be named; any other selector resolves against the live inventory.",
-    })
-}
-
 fn show_schema() -> Value {
-    schema(
+    typed_schema::<ResourceRequest>(
         "phux_resource_show",
         "Read one resource. A full ^KEY reads the durable current activation (schema 2), even after engine retirement or receipt eviction; removal or scope filtering means absence. Other selectors preserve live-engine inspection (schema 1): kind, parent, lifecycle, how a retained process exited, process facts (pid, foreground process group, cwd, prompt state), input-lease holder, tags, agent record, and OSC 7501 program status. Read-only; the document `phux resource show --json` prints.",
-        json!({ "target": target_schema(), "socket": string_schema() }),
-        &["target"],
     )
 }
 
 fn wait_schema() -> Value {
-    schema(
+    typed_schema::<ResourceWaitRequest>(
         "phux_resource_wait",
         "Wait until a resource's process exits, race-free. Always bounded: `timeout_secs` is required (1..=3600). Returns `outcome` (exited, gone, or timed_out), the exit status or signal, whether the resource is still retained, and a `cursor`; pass the cursor back as `after` to resume without missing an exit. A timeout is a result, not a tool error. The document `phux resource wait --json` prints.",
-        json!({
-            "target": target_schema(),
-            "timeout_secs": { "type": "integer", "minimum": 1, "maximum": crate::tools::MAX_TIMEOUT_SECS },
-            "after": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 4096,
-                "description": "The `cursor` a previous phux_resource_wait (or `phux watch`) returned.",
-            },
-            "socket": string_schema(),
-        }),
-        &["target", "timeout_secs"],
     )
 }
 
 fn methods_schema() -> Value {
-    schema(
+    typed_schema::<ResourceRequest>(
         "phux_resource_methods",
         "List the methods a resource answers on this server: each method's verb, whether it changes state, and whether it is available here, or why not (feature_unadvertised, wrong_kind, transport, unimplemented). Listing grants nothing. The document `phux resource methods --json` prints.",
-        json!({ "target": target_schema(), "socket": string_schema() }),
-        &["target"],
     )
 }
 
 async fn show(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "socket"], &["target"])?;
-    if let Some(key) = required_str(args, "target")?
+    let request = typed_args::<ResourceRequest>(args)?;
+    if let Some(key) = request
+        .target
         .strip_prefix('^')
         .and_then(phux_protocol::ids::ResourceKey::parse)
     {
@@ -129,7 +105,7 @@ async fn show(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn methods(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "socket"], &["target"])?;
+    typed_args::<ResourceRequest>(args)?;
     let (socket, id) = target(args).await?;
     phux_client::resource::methods::methods(&socket, &id)
         .await
@@ -138,17 +114,14 @@ async fn methods(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn wait(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "timeout_secs", "after", "socket"],
-        &["target", "timeout_secs"],
-    )?;
-    let secs = crate::tools::bounded_timeout_secs(args, None)?;
-    let after = crate::tools::str_arg(args, "after")
+    let request = typed_args::<ResourceWaitRequest>(args)?;
+    let after = request
+        .after
+        .as_deref()
         .map(str::parse::<Cursor>)
         .transpose()
         .map_err(|err| ToolError::new(err.to_string()))?;
-    let deadline = Deadline::new(Some(Duration::from_secs(secs)));
+    let deadline = Deadline::new(Some(Duration::from_secs(request.timeout_secs)));
     let (socket, id) = target(args).await?;
     phux_client::resource::wait::wait_for_exit(&socket, id, after.as_ref(), deadline)
         .await

@@ -19,16 +19,14 @@
 use std::path::Path;
 
 use phux_client::attach::connection::Connection;
-use phux_client::whoami::{Fetched, WhoamiError, fetch_on};
+use phux_client::whoami::{Fetched, WhoamiError, WhoamiRequest, fetch_on};
 use serde_json::{Value, json};
 
 use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
-use crate::cli_tools::schema;
+use crate::cli_tools::{typed_args, typed_schema};
 #[cfg(test)]
 use crate::tools::call_with_adapter;
-use crate::tools::{
-    ToolError, ToolSpec, cli_refusal_error, socket_arg, strict_object, transport_refusal_at,
-};
+use crate::tools::{ToolError, ToolSpec, cli_refusal_error, socket_arg, transport_refusal_at};
 
 /// The exit `status` and `doctor` spend on a result (see the module docs).
 const EXIT_ANSWERED: i32 = 1;
@@ -105,7 +103,7 @@ fn doctor_schema() -> Value {
 }
 
 fn whoami_schema() -> Value {
-    schema(
+    typed_schema::<WhoamiRequest>(
         "phux_whoami",
         "Report who this connection is to the server behind one socket, as that server sees it: \
          the credential `principal` and non-secret `credential_id` (null on the local socket), \
@@ -120,13 +118,7 @@ fn whoami_schema() -> Value {
          server-owned key, never changes identity, and never auto-starts a server. \
          A SERVER THAT PREDATES THE KEY IS REFUSED, NOT GUESSED: without the `whoami` feature \
          the call fails with `server_too_old` rather than returning an empty identity.",
-        socket_properties(),
-        &[],
     )
-}
-
-fn socket_properties() -> Value {
-    json!({ "socket": { "type": "string", "minLength": 1, "maxLength": 4096, "description": SOCKET_DESC } })
 }
 
 fn socket_overlay() -> Value {
@@ -135,7 +127,7 @@ fn socket_overlay() -> Value {
 
 /// `phux whoami --json`'s record, or the error line that verb prints.
 async fn run_whoami(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["socket"], &[])?;
+    typed_args::<WhoamiRequest>(args)?;
     let socket = socket_arg(args)?;
     let fetched = fetch_whoami(&socket).await.map_err(|err| {
         let refusal = match &err {

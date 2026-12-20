@@ -53,11 +53,13 @@ mod wire;
 
 pub use client::{Client, Exchange, Launcher};
 pub use coord::{
-    ADDRESS_ENV, AckMail, Address, Claim, ClaimFilter, ClaimListDocument, ClaimOutcome,
-    ClaimReleaseDocument, ClaimRenewDocument, ClaimTakeDocument, CoordSchema, DEFAULT_CLAIM_SECS,
-    MAX_CLAIM_SECS, MAX_WAIT_MS, Mail, MailAckDocument, MailReadDocument, MailSendDocument,
-    ReadMail, ReleaseClaim, ReleaseMail, RenewClaim, SendMail, Sent, SettleMail, TakeClaim,
-    WaitMail, WorkStoreScope, caller_address, claim_path, federation, pane_address,
+    ADDRESS_ENV, AckMail, Address, Claim, ClaimFilter, ClaimListDocument, ClaimListRequest,
+    ClaimOutcome, ClaimReleaseDocument, ClaimReleaseRequest, ClaimRenewDocument, ClaimRenewRequest,
+    ClaimTakeDocument, ClaimTakeRequest, CoordSchema, DEFAULT_CLAIM_SECS, MAX_CLAIM_SECS,
+    MAX_WAIT_MS, Mail, MailAckDocument, MailAckRequest, MailReadDocument, MailReadRequest,
+    MailSendDocument, MailSendRequest, ReadMail, ReleaseClaim, ReleaseMail, RenewClaim, SendMail,
+    Sent, SettleMail, TakeClaim, WaitMail, WorkStoreScope, caller_address, claim_path, federation,
+    pane_address,
 };
 pub use error::Error;
 pub use id::{Alias, ObjectiveState, OpaqueId, OperationId, RunState, SignalKind};
