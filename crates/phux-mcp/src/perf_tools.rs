@@ -16,11 +16,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT, push_socket};
-use crate::cli_tools::schema;
+use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
+use crate::cli_inputs::{argv, strict};
 #[cfg(test)]
 use crate::tools::call_with_adapter;
-use crate::tools::{ToolError, ToolSpec, strict_object};
+use crate::tools::{ToolError, ToolSpec};
 
 /// The longest trace an agent may ask for, in seconds.
 const MAX_TRACE_SECS: f64 = 60.0;
@@ -47,7 +47,7 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 ];
 
 fn perf_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_perf",
         "Read the performance telemetry phux keeps about itself: the same document as \
          `phux perf --json`. READ-ONLY: it changes no metric and never starts a server. \
@@ -70,13 +70,13 @@ fn perf_schema() -> Value {
          Figures are cumulative since start (counters and histograms only grow). FOR AN \
          INTERVAL, CALL TWICE AND SUBTRACT: counts, sums, and bucket counts diff cleanly; \
          min and max do not. Use phux_perf_trace for a timeline of individual spans.",
-        socket_properties(json!({})),
-        &[],
+        &["socket"],
+        &socket_overlay(json!({})),
     )
 }
 
 fn trace_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_perf_trace",
         "Record a Perfetto trace for `seconds` and return where it was written: the same \
          document as `phux perf trace --json`. The call blocks for the whole recording. \
@@ -89,7 +89,8 @@ fn trace_schema() -> Value {
          metric names such as `cmd.handle`. Recording arms the server's span capture for the duration, so it is \
          not read-only; it ends no process and changes no session. Use phux_perf for \
          cumulative histograms instead of a timeline.",
-        socket_properties(json!({
+        &["seconds", "socket"],
+        &socket_overlay(json!({
             "seconds": {
                 "type": "number",
                 "exclusiveMinimum": 0,
@@ -97,51 +98,35 @@ fn trace_schema() -> Value {
                 "description": "How long to record. Default 5; more than 0 and at most 60.",
             },
         })),
-        &[],
     )
 }
 
-/// `extra` plus the shared `socket` property.
-fn socket_properties(mut extra: Value) -> Value {
-    extra["socket"] =
-        json!({ "type": "string", "minLength": 1, "maxLength": 4096, "description": SOCKET_DESC });
-    extra
-}
-
-/// The validated `seconds`, its default when absent.
-fn trace_seconds(args: &Value) -> Result<f64, ToolError> {
-    let Some(value) = args.get("seconds") else {
-        return Ok(DEFAULT_TRACE_SECS);
-    };
-    value
-        .as_f64()
-        .filter(|seconds| *seconds > 0.0 && *seconds <= MAX_TRACE_SECS)
-        .ok_or_else(|| ToolError::new("`seconds` must be a number greater than 0 and at most 60"))
+/// `overlay` plus the shared `socket` description.
+fn socket_overlay(mut overlay: Value) -> Value {
+    overlay["socket"] = json!({ "description": SOCKET_DESC });
+    overlay
 }
 
 /// Execute `phux perf --json`.
 async fn run_perf(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(args, &["socket"], &[])?;
-    let mut argv = vec!["perf".to_owned(), "--json".to_owned()];
-    push_socket(&mut argv, args)?;
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
+    strict(args, &perf_schema())?;
+    adapter
+        .run_json(argv("phux_perf", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 /// Execute `phux perf trace --seconds S --json`, allowing the recording plus
 /// [`TRACE_SLACK`].
 async fn run_trace(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(args, &["seconds", "socket"], &[])?;
-    let seconds = trace_seconds(args)?;
-    let mut argv = vec![
-        "perf".to_owned(),
-        "trace".to_owned(),
-        "--seconds".to_owned(),
-        seconds.to_string(),
-        "--json".to_owned(),
-    ];
-    push_socket(&mut argv, args)?;
+    strict(args, &trace_schema())?;
+    let seconds = args["seconds"].as_f64().unwrap_or(DEFAULT_TRACE_SECS);
+    let mut args = args.clone();
+    args["seconds"] = json!(seconds);
     adapter
-        .run_json(argv, Duration::from_secs_f64(seconds) + TRACE_SLACK)
+        .run_json(
+            argv("phux_perf_trace", &args),
+            Duration::from_secs_f64(seconds) + TRACE_SLACK,
+        )
         .await
 }
 

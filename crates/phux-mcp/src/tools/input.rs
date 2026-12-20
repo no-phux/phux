@@ -125,29 +125,17 @@ async fn quiet_sent(
 
 /// `phux_run` — run a command in the pane named by the selector.
 async fn phux_run(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "command", "timeout_secs", "force", "socket"],
-        &["target", "command"],
-    )?;
-    let target = crate::cli_adapter::bounded_string(args, "target", true)?.unwrap_or_default();
-    let command = crate::cli_adapter::bounded_string(args, "command", true)?.unwrap_or_default();
+    crate::cli_inputs::strict(args, &run_schema())?;
     let timeout_secs =
         crate::tools::bounded_timeout_secs(args, Some(RUN_DEFAULT_TIMEOUT_SECS))?;
-    let mut argv = vec![
-        "run".to_owned(),
-        "--json".to_owned(),
-        "--timeout".to_owned(),
-        timeout_secs.to_string(),
-    ];
-    if bool_arg(args, "force").unwrap_or(false) {
-        argv.push("--force".to_owned());
-    }
-    crate::cli_adapter::push_socket(&mut argv, args)?;
-    argv.extend([target, command]);
+    let mut args = args.clone();
+    args["timeout_secs"] = json!(timeout_secs);
     // A failing command is a successful call reporting its `exit_code`.
     crate::cli_adapter::CliAdapter::for_residue("phux_run")?
-        .run_json_mirrored_exit(argv, Duration::from_secs(timeout_secs.saturating_add(5)))
+        .run_json_mirrored_exit(
+            crate::cli_inputs::argv("phux_run", &args),
+            Duration::from_secs(timeout_secs.saturating_add(5)),
+        )
         .await
 }
 

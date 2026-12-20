@@ -1,11 +1,8 @@
 use phux_client::agent::document::{AgentSessionCloseDocument, V1};
 use serde_json::{Value, json};
 
-use crate::cli_adapter::{
-    CliAdapter, DEFAULT_CALL_TIMEOUT, bounded_string, enum_string, push_socket,
-};
-use crate::cli_inputs::{schema, strict};
-use crate::cli_tools::push_option;
+use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
+use crate::cli_inputs::{argv, schema, strict};
 use crate::tools::ToolError;
 
 // -----------------------------------------------------------------------------
@@ -82,40 +79,23 @@ pub(super) fn log_schema() -> Value {
          {schema_version, resource, parent, provider, native_id, records: [{seq, ts_ms, \
          type, data}]}.",
         &["target", "tail", "socket"],
-        &json!({ "tail": { "type": "number", "minimum": 1, "maximum": LOG_MAX_TAIL } }),
+        &json!({ "tail": { "type": "integer", "minimum": 1, "maximum": LOG_MAX_TAIL } }),
     )
 }
 
 pub(super) async fn session_open(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &session_open_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let provider = bounded_string(args, "provider", true)?.unwrap_or_default();
-    let mut argv = vec![
-        "agent".to_owned(),
-        "session".to_owned(),
-        "open".to_owned(),
-        "--provider".to_owned(),
-        provider,
-    ];
-    push_option(
-        &mut argv,
-        "--native-id",
-        bounded_string(args, "native_id", false)?,
-    );
-    argv.push("--json".to_owned());
-    push_socket(&mut argv, args)?;
-    argv.extend(["--".to_owned(), target]);
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
+    adapter
+        .run_json(argv("phux_agent_session_open", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 pub(super) async fn session_close(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &session_close_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let mut argv = vec!["agent".to_owned(), "session".to_owned(), "close".to_owned()];
-    push_socket(&mut argv, args)?;
-    argv.extend(["--".to_owned(), target]);
     // `session close` has no `--json`: it prints `@N<TAB>closed`.
-    let output = adapter.run(argv, DEFAULT_CALL_TIMEOUT).await?;
+    let output = adapter
+        .run(argv("phux_agent_session_close", args), DEFAULT_CALL_TIMEOUT)
+        .await?;
     parse_closed_line(&output.stdout)
 }
 
@@ -140,49 +120,17 @@ fn parse_closed_line(stdout: &str) -> Result<Value, ToolError> {
 
 pub(super) async fn emit(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &emit_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let event_type = enum_string(args, "type", EVENT_TYPES, None)?;
-    let data = match args.get("data") {
-        None => None,
-        Some(Value::Object(object)) => Some(
-            serde_json::to_string(&Value::Object(object.clone()))
-                .map_err(|err| ToolError::new(format!("`data` could not be encoded: {err}")))?,
-        ),
-        Some(_) => return Err(ToolError::new("`data` must be a JSON object")),
-    };
-    let mut argv = vec![
-        "agent".to_owned(),
-        "emit".to_owned(),
-        "--type".to_owned(),
-        event_type,
-    ];
-    push_option(&mut argv, "--data", data);
-    argv.push("--json".to_owned());
-    push_socket(&mut argv, args)?;
-    argv.extend(["--".to_owned(), target]);
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
+    adapter
+        .run_json(argv("phux_agent_emit", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 pub(super) async fn log(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &log_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let tail = match args.get("tail") {
-        None => None,
-        Some(value) => Some(
-            value
-                .as_u64()
-                .filter(|value| (1..=LOG_MAX_TAIL).contains(value))
-                .ok_or_else(|| {
-                    ToolError::new(format!("`tail` must be an integer in 1..={LOG_MAX_TAIL}"))
-                })?,
-        ),
-    };
-    let mut argv = vec!["agent".to_owned(), "log".to_owned(), "--json".to_owned()];
-    push_option(&mut argv, "--tail", tail.map(|tail| tail.to_string()));
-    push_socket(&mut argv, args)?;
-    argv.extend(["--".to_owned(), target]);
     // Never `--follow`: a tool result is one bounded text block.
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
+    adapter
+        .run_json(argv("phux_agent_log", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 #[cfg(test)]
@@ -204,10 +152,7 @@ mod tests {
             &log,
             "phux_agent_session_open",
             json!({ "target": "@7", "provider": "claude", "native_id": "abc-123", "socket": "/sock" }),
-            &[
-                "agent", "session", "open", "--provider", "claude", "--native-id", "abc-123",
-                "--json", "--socket", "/sock", "--", "@7",
-            ],
+            &["agent", "session", "open", "--native-id", "abc-123", "--provider", "claude", "--json", "--socket", "/sock", "--", "@7"],
         )
         .await;
         assert_eq!(opened["resource"], "@9");
@@ -233,10 +178,10 @@ mod tests {
             &[
                 "agent",
                 "emit",
-                "--type",
-                "prompt",
                 "--data",
                 "{\"length\":4}",
+                "--type",
+                "prompt",
                 "--json",
                 "--socket",
                 "/sock",
@@ -264,7 +209,7 @@ mod tests {
             "phux_agent_log",
             json!({ "target": "@7", "tail": 50, "socket": "/sock" }),
             &[
-                "agent", "log", "--json", "--tail", "50", "--socket", "/sock", "--", "@7",
+                "agent", "log", "--tail", "50", "--json", "--socket", "/sock", "--", "@7",
             ],
         )
         .await;

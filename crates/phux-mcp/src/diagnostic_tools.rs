@@ -22,7 +22,7 @@ use phux_client::attach::connection::Connection;
 use phux_client::whoami::{Fetched, WhoamiError, fetch_on};
 use serde_json::{Value, json};
 
-use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT, push_socket};
+use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
 use crate::cli_tools::schema;
 #[cfg(test)]
 use crate::tools::call_with_adapter;
@@ -40,10 +40,10 @@ const SOCKET_DESC: &str = "Override the UDS path of the server to diagnose. \
 /// The diagnostic tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
     ToolSpec::cli("phux_status", status_schema, |args, adapter| {
-        Box::pin(run_diagnostic("status", args, adapter))
+        Box::pin(run_diagnostic("status", status_schema, args, adapter))
     }),
     ToolSpec::cli("phux_doctor", doctor_schema, |args, adapter| {
-        Box::pin(run_diagnostic("doctor", args, adapter))
+        Box::pin(run_diagnostic("doctor", doctor_schema, args, adapter))
     }),
     ToolSpec::in_process("phux_whoami", whoami_schema, |args| {
         Box::pin(run_whoami(args))
@@ -51,7 +51,7 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 ];
 
 fn status_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_status",
         "Report the server behind one socket: whether it is running, its pid, when it bound the \
          socket, the negotiated protocol version, attached-client and session counts, satellite \
@@ -68,13 +68,13 @@ fn status_schema() -> Value {
          This describes one server at one socket. Use phux_doctor for the wider question of \
          whether the install is healthy: crash-looping, version-skewed, or supervised by a \
          legacy unit.",
-        socket_properties(),
-        &[],
+        &["socket"],
+        &socket_overlay(),
     )
 }
 
 fn doctor_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_doctor",
         "Run every phux health check and return the whole verdict: config parse, instance/profile \
          isolation, socket path length, server reachability, server-health, plugin manifests, the \
@@ -99,8 +99,8 @@ fn doctor_schema() -> Value {
          rewrite units on the human's machine. \
          Only the socket and server checks follow `socket`; everything else describes the machine \
          this adapter is running on.",
-        socket_properties(),
-        &[],
+        &["socket"],
+        &socket_overlay(),
     )
 }
 
@@ -129,6 +129,10 @@ fn socket_properties() -> Value {
     json!({ "socket": { "type": "string", "minLength": 1, "maxLength": 4096, "description": SOCKET_DESC } })
 }
 
+fn socket_overlay() -> Value {
+    json!({ "socket": { "description": SOCKET_DESC } })
+}
+
 /// `phux whoami --json`'s record, or the error line that verb prints.
 async fn run_whoami(args: &Value) -> Result<Value, ToolError> {
     strict_object(args, &["socket"], &[])?;
@@ -151,14 +155,17 @@ async fn fetch_whoami(socket: &Path) -> Result<Fetched, WhoamiError> {
 /// Execute `phux <verb> --json` and return its document.
 async fn run_diagnostic(
     verb: &str,
+    schema: fn() -> Value,
     args: &Value,
     adapter: &CliAdapter,
 ) -> Result<Value, ToolError> {
-    strict_object(args, &["socket"], &[])?;
-    let mut argv = vec![verb.to_owned(), "--json".to_owned()];
-    push_socket(&mut argv, args)?;
+    crate::cli_inputs::strict(args, &schema())?;
     let output = adapter
-        .run_allowing(argv, DEFAULT_CALL_TIMEOUT, &[EXIT_ANSWERED])
+        .run_allowing(
+            crate::cli_inputs::argv(&format!("phux_{verb}"), args),
+            DEFAULT_CALL_TIMEOUT,
+            &[EXIT_ANSWERED],
+        )
         .await?;
 
     // Exit 1 with an empty stdout is a real failure, not a document.

@@ -278,17 +278,6 @@ async fn read_bounded(
     Ok(BoundedBytes { bytes, truncated })
 }
 
-pub(crate) fn push_socket(argv: &mut Vec<String>, args: &Value) -> Result<(), ToolError> {
-    if let Some(socket) = args.get("socket") {
-        let socket = socket
-            .as_str()
-            .ok_or_else(|| ToolError::new("`socket` must be a string"))?;
-        argv.push("--socket".to_owned());
-        argv.push(socket.to_owned());
-    }
-    Ok(())
-}
-
 pub(crate) fn bounded_string(
     args: &Value,
     key: &str,
