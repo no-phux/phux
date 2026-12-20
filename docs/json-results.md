@@ -246,3 +246,81 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | `lua actions` | Array of `name`, `title`, `description`, `category`, `args`, `source` records. |
 | `lua keymap` | Array in lookup order, each entry with `key`, `phux`, `action`, `args`, `source`. |
 | `lua do` | The result value itself. A null result leaves stdout empty. |
+
+## Claims, chat and missions
+
+These `--json` documents carry `schema_version: 1` and a `schema` string.
+
+### Claims (`phux.coord/v1`)
+
+| Command | Fields |
+| --- | --- |
+| `claim take` | `holder`, `claim` (`outcome`, `claims[]`). `granted` covers every requested path. `conflict` exits 1 with the blocking claims and acquires nothing. |
+| `claim list` | `claims[]`. |
+| `claim renew` | `holder`, `claims[]`. |
+| `claim release` | `holder`, `released`. |
+
+Each claim has `path`, `holder`, `exclusive`, `fence`, `note`, `expires_at`
+(Unix seconds). Keep the original `fence` for renewal.
+
+### Chat (`phux.chat/v1`)
+
+| Command | Fields |
+| --- | --- |
+| `chat send` | `state: "stored_on_hub"`, `mail`, `operation_id`, `replayed`. |
+| `chat read` | `mail[]`, `consumes_delivery: false`. |
+| `chat ack` | `mail`. |
+| `chat status` | `record`, `conversation_id`, `mailbox_reachable`, `local_address`, `peer_address`, `peer_confirmed_welcome`, `agent_delivery`, `authority`. |
+| `chat invite`, `chat join` | Both include `state`, `conversation`, `record`, `local_address`, `peer_address`. See below for the remaining fields. |
+
+`welcome_stored` (invite) adds `invite`, `expires_at`, `ticket_id`,
+`welcome_id`, `invite_ms`, `authority` and `peer_joined`. Keep the invite
+private. `welcome_received` (join) adds `welcome`, `join_ms`, `confirmation`
+and `agent_delivery`. Hub storage alone cannot confirm agent delivery.
+
+### Missions (`phux.mission/v1`)
+
+All replies include `verb`. `mission list` returns `tasks[]`; `mission show`
+returns `task`. Each task contains `id`, `alias`, `repo`, `title`,
+`description`, `state`, `revision`, `archived`, `created_at`, `updated_at`.
+
+`mission add`, `mission edit`, `mission archive`, `mission restore` and
+`mission start` return `task`, `operation_id` and `idempotent_replay`.
+`mission start` also returns:
+
+- `disposition` (`started` or `queued`) and nullable `queue_position`.
+- `run` (`id`, `ordinal`, `agent_kind`, `model`, `state`).
+- Nullable `binding` (`session`, `session_key`, nullable `terminal_id`,
+  optional `execution`, `worktree_path`, `branch`, `tab_title`).
+
+## Shares
+
+Local store answers have an `op` field and no version envelope. On exit 1,
+check stdout for `error` or `cursor_expired` as described above.
+
+| Command with `--json` | `op` | Fields |
+| --- | --- | --- |
+| `share ls` | `ls` | `prefix`, `entries[]` (`name`, `directory`, `size`, `rev`), `baselined`. |
+| `share grep` | `grep` | `matches[]` (`path`, `line`, `text`), `truncated`. |
+| `share read` | `read` | `rev`, `sha256`, `size`, `offset: 0`, `data` (byte array). |
+| `share write` | `write` | `rev`, `sha256`, `size`, `seq`, `staged`. |
+| `share edit` | `edited` | `path`, `rev`, `sha256`, `size`, `seq`. |
+| `share mv` | `moved` | `from`, `to`, `rev`, `sha256`, `seq`. |
+| `share rm` | `removed` | `path`, `seq`. |
+| `share restore` | `restored` | `path`, `seq`, `rev`. |
+| `share changes` | `changes` | `cursor`, `changes[]` (`seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`, `ts` in Unix milliseconds). |
+
+`share pull` and `share push` have no successful copy receipt in this
+build. The client refuses a success reply without a file body.
+
+`share confirm` returns `schema_version: 1`, `approval` and `decision`.
+Grant management uses the same version and identifies the result by
+`operation`. Keep grant and ticket output out of logs.
+
+| Command | `operation` | Fields |
+| --- | --- | --- |
+| `share grant` | `share-grant` | `credential_id`, `share`, `expires_at`, `registry_generation`, `certificate_written`, optional `certificate_chain`. |
+| `share grant` | `share-ticket` | `ticket_id`, `secret`, `share`, `credential_seconds`, `ticket_expires_at`. |
+| `share grants` | `share-grants` | `registry_generation`, `grants[]` (`credential_id`, `status`, `share`, `expires_at`, `revoked_at`). |
+| `share revoke` | `share-revoke` | `credential_id`, `revoked_at`, `newly_revoked`, `registry_generation`. |
+| `share revoke` | `share-revoke-ticket` | `ticket_id`, `revoked`. |
