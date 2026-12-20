@@ -304,6 +304,34 @@ mod tests {
     }
 
     #[test]
+    fn resuming_another_terminal_does_not_extend_the_first_deadline()
+    -> Result<(), super::super::ControlError> {
+        let start = Instant::now();
+        let mut plane = ControlPlane::new(start, ControlOptions::default());
+        plane.connection_opened();
+        plane.feed(hello(1, None))?;
+        assert!(plane.send_text(&ResourceId::local(1), "a"));
+        let _ = plane.take_outbound();
+        plane.connection_lost(None);
+        plane.connection_opened();
+        plane.feed(hello(2, Some(0)))?;
+        let deadline = start + WAIT_FOR_TERMINAL;
+        assert_eq!(plane.typed_deadline(), Some(deadline));
+
+        plane.observe_time(deadline - Duration::from_millis(1));
+        assert!(plane.send_text(&ResourceId::local(2), "b"));
+        let _ = plane.take_outbound();
+        plane.connection_lost(None);
+        plane.connection_opened();
+        plane.feed(hello(3, Some(0)))?;
+        assert_eq!(plane.typed_deadline(), Some(deadline));
+        assert!(!plane.expire_typed());
+        plane.observe_time(deadline);
+        assert!(plane.expire_typed());
+        Ok(())
+    }
+
+    #[test]
     fn a_probe_answer_confirms_only_what_went_before_it() -> Result<(), super::super::ControlError>
     {
         let mut plane = ControlPlane::new(Instant::now(), ControlOptions::default());
