@@ -352,9 +352,13 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "keys": {
+      "description": "Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal text. A literal run immediately before `Enter` is sent as one submission-safe paste.",
       "items": {
+        "maxLength": 1048576,
         "type": "string"
       },
+      "maxItems": 4096,
+      "minItems": 1,
       "type": "array"
     },
     "resource_id": {
@@ -365,10 +369,15 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "socket": {
+      "description": "Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     },
     "target": {
       "description": "For resource_show, a full ^KEY inspects the durable record/current activation without a live engine (schema 2). Otherwise prefer a direct resource ID returned by inventory (@N or host/@N), or use resource_id. Selector strings remain supported for compatibility; names, tags, and focus can resolve differently over time.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     },
     "timeout": {
@@ -406,17 +415,24 @@ export const MCP_INPUTS = {
     },
     "scrollback": {
       "description": "Include scrollback history. 0 = all retained history; N = the most-recent N rows. Omit for the viewport only.",
-      "type": "number"
+      "minimum": 0,
+      "type": "integer"
     },
     "socket": {
+      "description": "Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     },
     "tail": {
       "description": "Return only the last N rendered rows (history, then viewport). 0 = all, capped at 10000. The viewport is a floor — a grid is never returned in part — so a client narrower than the viewport returns more rows than asked, never fewer, and `truncated` reports what was dropped. With `format`, this instead bounds how far back the rendered capture reaches (same request as `scrollback`).",
-      "type": "number"
+      "minimum": 0,
+      "type": "integer"
     },
     "target": {
       "description": "For resource_show, a full ^KEY inspects the durable record/current activation without a live engine (schema 2). Otherwise prefer a direct resource ID returned by inventory (@N or host/@N), or use resource_id. Selector strings remain supported for compatibility; names, tags, and focus can resolve differently over time.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     },
     "unwrap": {
@@ -621,7 +637,8 @@ export const MCP_INPUTS = {
   "phux_wait": {
     "idle_ms": {
       "description": "Succeed once the screen holds still this long. Default when `until` is absent.",
-      "type": "number"
+      "minimum": 0,
+      "type": "integer"
     },
     "resource_id": {
       "description": "Exact resource ID (@N or host/@N). Preferred over target selectors; mutually exclusive with target. IDs belong to one server incarnation.",
@@ -631,18 +648,26 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "socket": {
+      "description": "Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     },
     "target": {
       "description": "For resource_show, a full ^KEY inspects the durable record/current activation without a live engine (schema 2). Otherwise prefer a direct resource ID returned by inventory (@N or host/@N), or use resource_id. Selector strings remain supported for compatibility; names, tags, and focus can resolve differently over time.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     },
     "timeout_secs": {
       "description": "Give up after this many seconds. Default: wait forever.",
-      "type": "number"
+      "minimum": 0,
+      "type": "integer"
     },
     "until": {
       "description": "Succeed once any visible line contains this substring.",
+      "maxLength": 4096,
+      "minLength": 1,
       "type": "string"
     }
   }
