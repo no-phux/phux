@@ -129,12 +129,22 @@ fn notes(version: &str, previous: &str, changes: &[String]) -> String {
     )
 }
 
-/// The bell's feed (news.json) with this release's changes on top.
+/// Words a change about building, testing or qualifying Rune uses, never
+/// one a customer would notice; and a PR number, which means nothing to one.
+// ponytail: a word list over the subject; a commit trailer that marks a
+// change internal is the upgrade if this keeps letting some through.
+const INTERNAL: &str = r"(?i)\b(simulators?|fixtures?|tests?|ci|clippy|lints?|harness|flaky|flakes|xtask|cargo|rustdoc|qualification|unsafe code|reconcile|observations?|builds? clean)\b|#\d";
+
+/// The bell's feed (news.json) with this release's changes on top. The
+/// release notes keep every change; the bell leaves out internal ones.
 fn news(feed: &str, version: &str, date: &str, changes: &[String]) -> Result<String> {
     let number = Regex::new(r" \(#\d+\)$")?;
+    let internal = Regex::new(INTERNAL)?;
     let mut items: Vec<Value> = changes
         .iter()
-        .map(|c| json!({"date": date, "title": number.replace(c, ""), "body": format!("In Rune {version}.")}))
+        .map(|c| number.replace(c, ""))
+        .filter(|title| !internal.is_match(title))
+        .map(|title| json!({"date": date, "title": title, "body": format!("In Rune {version}.")}))
         .collect();
     let old: Vec<Value> = serde_json::from_str(feed).context("news.json is not a list")?;
     items.extend(old);

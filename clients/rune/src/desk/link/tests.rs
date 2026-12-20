@@ -58,10 +58,10 @@ fn embedded() -> Arc<Client> {
 fn the_fallback_pane_is_the_selected_sessions() {
     let graph = topology(vec![pane(1, 1, None), pane(2, 2, None)]);
     assert_eq!(
-        sessions::default_pane(&graph, 2),
+        sessions::default_pane(&graph, 2, |_| false),
         Some(ResourceId::local(2))
     );
-    assert_eq!(sessions::default_pane(&graph, 3), None);
+    assert_eq!(sessions::default_pane(&graph, 3, |_| false), None);
 }
 
 #[test]

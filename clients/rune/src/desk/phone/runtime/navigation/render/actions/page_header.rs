@@ -1,6 +1,7 @@
 //! Every full phone page wears one header: its close stands exactly where
 //! the terminal's ⋯ stood, so the control that opened a page closes it.
 use super::*;
+use crate::mobile::HostKind;
 use crate::ui::element;
 
 /// The pages that share the header, how each opens, and its close.
@@ -97,4 +98,38 @@ fn settings_search_sits_under_its_header() {
     let query = element(&rt, "settings-query").rect;
     assert!(query[1] >= close[1] + close[3], "{query:?} under {close:?}");
     assert!(query[1] < 120.0, "search leads the page: {query:?}");
+}
+
+/// A sheet's title starts below its grabber at every text size: at 130 %
+/// on Android "Pane actions" ran under it (phux-kw8z8.32).
+#[test]
+fn a_sheet_title_clears_its_grabber_at_every_text_size() -> Result<(), String> {
+    for scale in [1.0, 1.3, 1.6, 3.1] {
+        // A desktop-hosted phone, the iOS host, and Rune's own (Android).
+        for host in [None, Some(HostKind::Native), Some(HostKind::Rune)] {
+            let (_, mut rt) = detailed_at((393, 852), 1.0);
+            rt.set_system_reduced_motion(true);
+            rt.update(|d, tx| {
+                if let Some(host) = host {
+                    let target = phux_client_runtime::Target::uds("/tmp/not-used");
+                    d.native = Some(crate::mobile::Platform::new(target, host));
+                }
+                d.follow_text_scale(scale);
+                d.open_phone_actions();
+                tx.instant();
+            });
+            settle_for_snapshot(&mut rt);
+            let grabber = element(&rt, "phone-sheet-grabber").rect;
+            let title = (rt.elements().into_iter())
+                .find(|e| e.text.as_deref() == Some("Pane actions"))
+                .ok_or("no title")?
+                .rect;
+            // The title's em box, inside its line's leading (22 on 28).
+            let em = title[1] + title[3] * (1.0 - 22.0 / 28.0) / 2.0;
+            if em < grabber[1] + grabber[3] - 0.01 {
+                return Err(format!("{scale} {host:?}: {title:?} under {grabber:?}"));
+            }
+        }
+    }
+    Ok(())
 }
