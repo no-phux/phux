@@ -110,6 +110,57 @@ fn a_second_drop_keeps_the_retried_prefix_ahead_of_the_waiting_tail() -> Result<
 }
 
 #[test]
+fn new_keys_follow_the_waiting_tail_even_after_a_prefix_retries() -> Result<(), String> {
+    let mut plane = typing_plane()?;
+    assert!(plane.send_text(&terminal(), "a"));
+    assert!(plane.send_text(&ResourceId::local(8), "b"));
+    assert!(plane.send_text(&terminal(), "c"));
+    assert_eq!(typed(&outbound(&mut plane)), "abc");
+    assert_eq!(redial(&mut plane), Some([1; 16]));
+    plane
+        .feed(hello_ok_typed(SERVER, 2, Some(0)))
+        .map_err(|e| e.to_string())?;
+    let start = plane.observed_time();
+    finish_reconnected_attach(&mut plane);
+    assert_eq!(typed(&outbound(&mut plane)), "a");
+
+    plane.observe_time(start + std::time::Duration::from_secs(9));
+    assert_eq!(redial(&mut plane), Some([2; 16]));
+    plane
+        .feed(hello_ok_typed(SERVER, 3, Some(0)))
+        .map_err(|e| e.to_string())?;
+    // "a" has a fresh wait. "d" follows "c", which is still behind "b".
+    assert!(plane.send_text(&terminal(), "d"));
+    plane.observe_time(start + std::time::Duration::from_secs(10));
+    finish_reconnected_attach(&mut plane);
+    assert_eq!(typed(&outbound(&mut plane)), "a");
+    assert_eq!(lost(&mut plane), vec![3]);
+    assert!(typed(&outbound(&mut plane)).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_ready_pane_cannot_replay_expired_keys_before_the_timer_runs() -> Result<(), String> {
+    for (millis, expected, losses) in [(9_999, "ab", vec![]), (10_000, "", vec![2])] {
+        let mut plane = typing_plane()?;
+        assert!(plane.send_text(&terminal(), "ab"));
+        assert_eq!(typed(&outbound(&mut plane)), "ab");
+        assert_eq!(redial(&mut plane), Some([1; 16]));
+        plane
+            .feed(hello_ok_typed(SERVER, 2, Some(0)))
+            .map_err(|error| error.to_string())?;
+        let resumed = plane.observed_time();
+        finish_reconnected_attach(&mut plane);
+        plane.observe_time(resumed + std::time::Duration::from_millis(millis));
+        assert_eq!(typed(&outbound(&mut plane)), expected);
+        assert_eq!(lost(&mut plane), losses);
+        assert!(typed(&outbound(&mut plane)).is_empty());
+        assert!(lost(&mut plane).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_restarted_server_gets_none_of_them_and_the_user_is_told() -> Result<(), String> {
     let mut plane = typing_plane()?;
     assert!(plane.send_text(&terminal(), "ab"));
