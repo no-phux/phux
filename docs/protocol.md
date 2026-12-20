@@ -202,10 +202,12 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT`, or a subscribed
 
 - With `features_ext2.ATTACH_SIZE`, `ATTACH_RESOURCE` may end with the size
   the subscriber shows a Terminal at (`cols`, `rows`, cell `w`, `h`, each
-  `u16`; a `0 x 0` cell keeps the server's). The server applies it as that
-  client's `RESIZE_TERMINAL` before capturing the first screen, so one
-  screen arrives, already at that size. Without the bit, never send it: an
-  older server skips it and sends the screen at the old size.
+  `u16`; a `0 x 0` cell keeps the server's; a zero `cols` or `rows` is no
+  size, for a sender that must write the field to reach a later one). The
+  server applies it as that client's `RESIZE_TERMINAL` before capturing the
+  first screen, so one screen arrives, already at that size. Without the
+  bit, never send it: an older server skips it and sends the screen at the
+  old size.
 - `AccessibilityTree` and `PixelSurface` are whole documents (at most
   4 MiB) the producer replaces with `PUBLISH_RESOURCE_STATE`.
   `ATTACH_RESOURCE` bootstraps the newest at `0 x 0`; each later one is one

@@ -15,12 +15,13 @@ pub(super) struct ViewportIntent {
     pub(super) pending: bool,
 }
 
-/// A size for one terminal's next `ATTACH_RESOURCE`.
+/// A size for one terminal's next `ATTACH_RESOURCE`, and the request that
+/// carried it once one has.
 #[derive(Debug, Clone)]
 pub(super) struct AttachSizeHint {
     terminal: ResourceId,
     size: AttachSize,
-    sent: bool,
+    request: Option<u32>,
 }
 
 impl ControlPlane {
@@ -33,36 +34,44 @@ impl ControlPlane {
         self.attach_size = Some(AttachSizeHint {
             terminal: terminal_id.clone(),
             size,
-            sent: false,
+            request: None,
         });
     }
 
-    /// The size `terminal_id`'s attach still in flight carried, if any. A
-    /// caller about to resize it to that size has nothing to send.
+    /// The size `terminal_id`'s attach still in flight carried, if any: only
+    /// while that very request is the one in flight. A caller about to
+    /// resize it to that size has nothing to send.
     #[must_use]
     pub fn attach_sent_size(&self, terminal_id: &ResourceId) -> Option<AttachSize> {
         self.attach_size
             .as_ref()
-            .filter(|hint| hint.sent && &hint.terminal == terminal_id)
-            .filter(|_| self.attach_request_for_terminal(terminal_id).is_some())
+            .filter(|hint| &hint.terminal == terminal_id && hint.request.is_some())
+            .filter(|hint| self.attach_request_for_terminal(terminal_id) == hint.request)
             .map(|hint| hint.size)
     }
 
-    /// The hinted size for an attach of `terminal_id` being queued now:
-    /// only a local Terminal on a server that takes it.
-    pub(super) fn take_attach_size(&mut self, terminal_id: &ResourceId) -> Option<AttachSize> {
+    /// The hinted size an attach of `terminal_id` being queued now carries:
+    /// only a local Terminal on a server that takes it, never one attached
+    /// without a geometry vote (a prefetch, a preserving subscription).
+    pub(super) fn pending_attach_size(&self, terminal_id: &ResourceId) -> Option<AttachSize> {
         let supported = terminal_id.is_local()
+            && !self.preserve_terminal_geometry.contains(terminal_id)
             && self.resource_kind_of(terminal_id) == phux_protocol::ResourceKind::Terminal
             && self
                 .server
                 .as_ref()
                 .is_some_and(|server| server.features_ext2.contains(ServerFeatureExt2::AttachSize));
-        let hint = self
-            .attach_size
-            .as_mut()
-            .filter(|hint| supported && !hint.sent && &hint.terminal == terminal_id)?;
-        hint.sent = true;
-        Some(hint.size)
+        self.attach_size
+            .as_ref()
+            .filter(|hint| supported && hint.request.is_none() && &hint.terminal == terminal_id)
+            .map(|hint| hint.size)
+    }
+
+    /// The hint went out with attach `request`.
+    pub(super) const fn attach_size_sent(&mut self, request: u32) {
+        if let Some(hint) = self.attach_size.as_mut() {
+            hint.request = Some(request);
+        }
     }
 }
 

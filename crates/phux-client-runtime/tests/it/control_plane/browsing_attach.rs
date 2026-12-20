@@ -251,3 +251,103 @@ fn a_hinted_size_rides_the_attach_only_to_a_server_that_takes_it() {
         assert_eq!(plane.attach_sent_size(&second), carried);
     }
 }
+
+const fn phone_size() -> phux_protocol::wire::frame::AttachSize {
+    phux_protocol::wire::frame::AttachSize {
+        cols: 44,
+        rows: 30,
+        cell_px: Some((18, 36)),
+    }
+}
+
+/// A browsing plane on a server with `ATTACH_SIZE`, home session 1 attached.
+fn sized_server_home() -> ControlPlane {
+    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
+    let ext2 = ServerFeatureExt2Set::with(&[ServerFeatureExt2::AttachSize]);
+    let mut plane = browsing_ready_with(server_hello().features_ext2(ext2).build());
+    assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(1))));
+    let (attach_id, _) = take_attach(&mut plane);
+    plane.attached(attach_id, two_session_snapshot(false));
+    let _ = plane.take_outbound();
+    plane
+}
+
+/// The sizes the `ATTACH_RESOURCE`s just queued carry.
+fn attach_sizes(
+    plane: &mut ControlPlane,
+) -> Vec<(ResourceId, Option<phux_protocol::wire::frame::AttachSize>)> {
+    outbound(plane)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command:
+                    Command::AttachResource {
+                        terminal_id, size, ..
+                    },
+                ..
+            } => Some((terminal_id, size)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A sized attach lost with its connection: the attach after the redial
+/// carries no size, so the size is not reported as sent and the caller
+/// resizes. A resize then goes out.
+#[test]
+fn a_sized_attach_lost_with_its_connection_leaves_the_resize_to_the_caller() {
+    let mut plane = sized_server_home();
+    let second = ResourceId::local(8);
+    plane.set_attach_size(&second, phone_size());
+    assert!(!plane.attach_session(AttachTarget::ById(SessionId::new(2))));
+    assert_eq!(plane.attach_sent_size(&second), Some(phone_size()));
+
+    // The link drops before the server saw it; the redial re-reads state.
+    reopen(
+        &mut plane,
+        server_hello()
+            .features_ext2(phux_protocol::caps::ServerFeatureExt2Set::with(&[
+                phux_protocol::caps::ServerFeatureExt2::AttachSize,
+            ]))
+            .build(),
+    );
+    let request_id = outbound(&mut plane)
+        .into_iter()
+        .find_map(|frame| match frame {
+            FrameKind::Command {
+                request_id,
+                command: Command::GetState { .. },
+            } => Some(request_id),
+            _ => None,
+        })
+        .expect("the redial reads server state");
+    answer_state(&mut plane, request_id, two_session_snapshot(false));
+    let _ = plane.take_outbound();
+
+    assert_ne!(plane.attach_terminal(&second), 0);
+    assert_eq!(attach_sizes(&mut plane), vec![(second.clone(), None)]);
+    assert_eq!(plane.attach_sent_size(&second), None);
+    // What a caller does with no size sent: the ahead-of-frame resize.
+    plane.queue_frame(&FrameKind::ResizeTerminal {
+        terminal_id: second.clone(),
+        cols: 44,
+        rows: 30,
+        cell_px: Some((18, 36)),
+    });
+    assert!(outbound(&mut plane).iter().any(|frame| matches!(
+        frame,
+        FrameKind::ResizeTerminal { terminal_id, .. } if *terminal_id == second
+    )));
+}
+
+/// A prefetch casts no geometry vote: a pending hint does not ride it, and
+/// stays for the attach that opens the pane.
+#[test]
+fn a_prefetch_never_carries_a_pending_size() {
+    let mut plane = sized_server_home();
+    let second = ResourceId::local(8);
+    plane.set_attach_size(&second, phone_size());
+    assert_ne!(plane.prefetch_terminal(&second), 0);
+    assert_eq!(attach_sizes(&mut plane), vec![(second.clone(), None)]);
+    assert_eq!(plane.attach_sent_size(&second), None);
+}

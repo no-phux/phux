@@ -135,6 +135,15 @@ fn attach_size_trails_the_attach_and_an_older_reader_skips_it() {
             frame(Some(size))
         );
     }
+    // A zero axis is no size: a sender may write one to reach a later field.
+    for zero in [[0, 0, 0, 30, 0, 18, 0, 36], [0, 44, 0, 0, 0, 0, 0, 0]] {
+        let mut body = unsized_body.to_vec();
+        body.extend_from_slice(&zero);
+        assert_eq!(
+            FrameKind::decode(&attach_golden(&body)).unwrap().0,
+            frame(None)
+        );
+    }
     for length in 1..8 {
         let mut partial = unsized_body.to_vec();
         partial.extend(std::iter::repeat_n(0, length));

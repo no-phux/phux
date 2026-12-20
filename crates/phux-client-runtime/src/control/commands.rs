@@ -278,14 +278,16 @@ impl ControlPlane {
             .resumes_from_cursor
             .then(|| self.agent_after_seq(terminal_id))
             .flatten();
-        let size = self.take_attach_size(terminal_id);
+        let size = self.pending_attach_size(terminal_id);
         let mut command =
             policy.attach_command(terminal_id.clone(), self.options.attach_role, after_seq);
         if let Command::AttachResource { size: sent, .. } = &mut command {
             *sent = size;
         }
         let request_id = self.queue_command(command, Pending::AttachTerminal(terminal_id.clone()));
-        if size.is_none() {
+        if size.is_some() {
+            self.attach_size_sent(request_id);
+        } else {
             self.follow_viewport(terminal_id);
         }
         request_id

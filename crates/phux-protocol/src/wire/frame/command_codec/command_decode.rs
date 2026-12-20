@@ -225,9 +225,10 @@ pub(super) fn decode_terminal_subscription_command(
             size: if dec.at_body_end() {
                 None
             } else {
+                // A zero axis is no size, so a later field can follow one.
                 let (cols, rows) = (dec.read_u16_be()?, dec.read_u16_be()?);
                 let cell_px = (dec.read_u16_be()?, dec.read_u16_be()?);
-                Some(crate::wire::frame::AttachSize {
+                (cols != 0 && rows != 0).then_some(crate::wire::frame::AttachSize {
                     cols,
                     rows,
                     cell_px: (cell_px != (0, 0)).then_some(cell_px),
