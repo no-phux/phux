@@ -229,6 +229,25 @@ A development build uses the `dev` profile, with its own socket, state and
 server. Never replace the installed `phux` or `phux upgrade` the production
 server.
 
+## Plugin examples
+
+`just extension-examples` tests the
+[standalone plugin examples](./plugin-dialogue.md#standalone-examples) as
+copied packages against a simulated host. It fails on a missing adapter.
+
+```sh
+just extension-examples
+just extension-examples --mode basic --phux /abs/dev/phux --output /tmp/ext-basic-new
+just extension-examples --mode all --phux /abs/dev/phux --rune /abs/dev/phux-rune --output /tmp/ext-full-new
+```
+
+Basic adds a real CLI install, list and toggle. Full adds private profiles
+and sockets, real TUI PTYs and Rune `--realtime --script --tree --snap`:
+typed reads and effects, contextual panel text, input destinations, and
+multiline refusal and cancel while another client watches. Rendered Rune
+output does not prove a native window or bridge. The driver never replaces
+an installed phux, uses a live server, or kills by port or name.
+
 ## Release soak
 
 `just soak-long 24h` runs the long multi-client release soak; `just

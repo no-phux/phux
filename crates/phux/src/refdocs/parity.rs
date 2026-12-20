@@ -21,7 +21,7 @@ pub(crate) fn page() -> Page {
         "Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it \
          mirrors, and how it runs. `in-process` tools spawn no subprocess \
          and return the document the CLI verb prints, built by the same \
-         `phux-client` function. The CLI residue runs the \
+         `phux-client` function. A `CLI` tool runs the \
          canonical `phux` binary with argv, never a shell, for the reason \
          listed. The parity gate holds this table to the live tool catalog, \
          the CLI grammar, and the kind table, so it cannot drift from the \
@@ -76,7 +76,7 @@ const fn yes_no(value: bool) -> &'static str {
 
 fn push_residue(body: &mut String) {
     body.push_str(
-        "\n## CLI residue\n\nThese tools still run the `phux` binary as a \
+        "\n## Tools that run the CLI\n\nThese tools still run the `phux` binary as a \
          subprocess, bounded in time and output:\n\n",
     );
     for row in TOOLS {

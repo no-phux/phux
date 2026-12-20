@@ -16,7 +16,7 @@ user, replacement binaries and an administrator who can change the policy.
 
 By default the server listens on the local socket. Remote listeners,
 outbound relay tunnels, hub links and iroh discovery require configuration.
-Inventory [remote access](./remote.md), SSH, update checks, notifications,
+Inventory [remote access](./remote.md), SSH, [update checks and notifications](./privacy.md),
 agent integrations and commands launched in panes separately. A session
 transport rule cannot firewall software running inside a terminal.
 

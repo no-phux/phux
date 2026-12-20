@@ -55,12 +55,7 @@ open a remote cwd locally, or use pane titles as a screen-text fallback.
 Install/configure/bind/invoke/reload/update/diagnose/disable instructions and the
 **adapter/restore availability** are in
 [plugins](./plugin-dialogue.md). The shared contract is committed;
-that alone is not a claim that every installed client implements it. Use
-`python3 examples/plugins/qualify.py` for copied-package simulated-host tests;
-pass explicit dev binaries and `--mode all --output /tmp/new-evidence-dir` for the
-real private-server/client driver. It intentionally fails on missing adapters.
-Rune rendering evidence is not native-window qualification. Never run that driver
-against an installed/live server or replace the installed phux for a test.
+that alone is not a claim that every installed client implements it.
 
 ## Companion terminal panes
 

@@ -10,10 +10,9 @@ client that ran it over JSON lines on its stdin and stdout.
 
 `stdio-v1` provides shared session/catalog interfaces and standalone examples.
 **Client availability is separate:** hello advertises actual adapter support.
-A valid manifest, install, or simulated test does not prove an effect works in an
-installed client. Qualify the exact CLI/TUI/Rune binaries; the legacy presentation
-table in [What each client draws](./plugins.md#what-each-client-draws) is not a
-stdio capability declaration.
+A valid manifest or install does not prove an effect works in every client; the
+legacy presentation table in [What each client draws](./plugins.md#what-each-client-draws)
+is not a stdio capability declaration.
 
 An action opts in explicitly; omission keeps legacy captured stdout/stderr:
 
@@ -103,7 +102,7 @@ trusted programs, not a sandbox.
 `protocol_failure` are not success. Never fabricate a receipt or retry unknown
 paste delivery: it may already have arrived.
 
-## Standalone examples and qualification
+## Standalone examples
 
 - [External picker](../examples/plugins/external-picker/README.md): captured-host
   `list_paths` query/refine, containing project directories, captured-screen links,
@@ -139,16 +138,3 @@ it is not `update`/latest. Check your CLI's `plugin --help` for availability.
 Configured `enabled`, installed files and exit zero are not observed activation
 health. Inspect supported health reports, `plugin log`, startup logs and `doctor`
 as separate observations; unreachable observers are unknown, not healthy.
-
-```sh
-just extension-examples
-just extension-examples --mode basic --phux /abs/dev/phux --output /tmp/ext-basic-new
-just extension-examples --mode all --phux /abs/dev/phux --rune /abs/dev/phux-rune --output /tmp/ext-full-new
-```
-
-Default: copied-package simulated-host tests. Basic: real CLI install/list/toggle.
-Full: private profiles/sockets, real TUI PTYs and Rune
-`--realtime --script --tree --snap`; typed reads/effects, contextual panel text,
-input destinations and multiline refusal/cancel while another client watches.
-Missing adapters fail. Rendered Rune evidence does not prove a native window or bridge.
-The driver never replaces an installed phux, uses a live server, or kills by port/name.
