@@ -129,22 +129,18 @@ fn paste_schema() -> Value {
     })
 }
 
-fn run_schema() -> Value {
-    json!({
-        "name": "phux_run",
-        "description": "Run a command in a pane and report its exit code, output, and duration. Assumes a POSIX shell, and refuses when a shell is not in the pane's foreground — against vim, less, or another agent the command line would land as keystrokes, not as a command.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": { "type": "string", "description": TARGET_DESC },
-                "command": { "type": "string" },
-                "timeout_secs": { "type": "integer", "minimum": 1, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "Give up after this many seconds. Default 600; bounded to 1..=3600." },
-                "force": { "type": "boolean", "description": "Skip the available-shell precondition and type the command line whatever is running in the pane. Default false." },
-                "socket": { "type": "string" }
-            },
-            "required": ["target", "command"]
-        }
-    })
+pub(crate) fn run_schema() -> Value {
+    crate::cli_inputs::schema(
+        "phux_run",
+        "Run a command in a pane and report its exit code, output, and duration. Assumes a POSIX shell, and refuses when a shell is not in the pane's foreground — against vim, less, or another agent the command line would land as keystrokes, not as a command.",
+        &["target", "command", "timeout_secs", "force", "socket"],
+        // `command` is the whole command line, which the CLI joins from its
+        // trailing arguments.
+        &json!({
+            "command": { "type": "string", "items": null, "description": null },
+            "timeout_secs": { "type": "integer", "minimum": 1, "maximum": crate::tools::MAX_TIMEOUT_SECS, "description": "Give up after this many seconds. Default 600; bounded to 1..=3600." },
+        }),
+    )
 }
 
 fn wait_schema() -> Value {
@@ -164,23 +160,18 @@ fn wait_schema() -> Value {
     })
 }
 
-fn new_schema() -> Value {
-    json!({
-        "name": "phux_new",
-        "description": "Create a named session without attaching, returning its name and seed pane id through the canonical phux new --json surface. A named session is persistent: it stays, empty, after its last process exits, until phux_rm or phux_kill deletes it. Pass lifetime=ephemeral for one that ends with its last process.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "name": { "type": "string", "description": "Name for the new session. Required; a name already in use is rejected." },
-                "lifetime": { "type": "string", "enum": ["persistent", "ephemeral"], "description": "Whether the session survives its last process (persistent, the default) or ends with it (ephemeral)." },
-                "command": { "type": "array", "items": { "type": "string" }, "description": "Initial command (argv) for the seed pane. Omit or pass an empty array to use the server's default shell." },
-                "cwd": { "type": "string", "description": "Working directory for the seed pane." },
-                "idempotency_key": { "type": "string", "minLength": 32, "maxLength": 32, "pattern": "^[0-9a-fA-F]{32}$", "description": "Make the create safe to retry: a repeat with the same 32-hex-digit key returns the first create's result instead of failing on the name. The server must advertise spawn_idempotency (phux_status features); otherwise the call is refused with unsupported_server." },
-                "socket": { "type": "string" }
-            },
-            "required": ["name"]
-        }
-    })
+pub(crate) fn new_schema() -> Value {
+    crate::cli_inputs::schema(
+        "phux_new",
+        "Create a named session without attaching, returning its name and seed pane id through the canonical phux new --json surface. A named session is persistent: it stays, empty, after its last process exits, until phux_rm or phux_kill deletes it. Pass lifetime=ephemeral for one that ends with its last process.",
+        &["name", "lifetime", "command", "cwd", "idempotency_key", "socket"],
+        &json!({
+            "name": { "required": true, "description": "Name for the new session. Required; a name already in use is rejected." },
+            "lifetime": { "type": "string", "enum": ["persistent", "ephemeral"], "description": "Whether the session survives its last process (persistent, the default) or ends with it (ephemeral)." },
+            "command": { "description": "Initial command (argv) for the seed pane. Omit or pass an empty array to use the server's default shell." },
+            "idempotency_key": { "minLength": 32, "maxLength": 32, "pattern": "^[0-9a-fA-F]{32}$", "description": "Make the create safe to retry: a repeat with the same 32-hex-digit key returns the first create's result instead of failing on the name. The server must advertise spawn_idempotency (phux_status features); otherwise the call is refused with unsupported_server." },
+        }),
+    )
 }
 
 fn kill_schema() -> Value {

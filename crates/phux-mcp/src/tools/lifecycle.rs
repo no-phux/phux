@@ -1,42 +1,13 @@
 /// `phux_new` — `phux new --json` for a named session, without attaching.
 async fn phux_new(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &[
-            "name",
-            "lifetime",
-            "command",
-            "cwd",
-            "idempotency_key",
-            "socket",
-        ],
-        &["name"],
-    )?;
-    let name = crate::cli_adapter::bounded_string(args, "name", true)?.unwrap_or_default();
-    let lifetime = crate::cli_adapter::enum_string(
-        args,
-        "lifetime",
-        &["persistent", "ephemeral"],
-        Some("persistent"),
-    )?;
-    let mut argv = vec!["new".to_owned(), "-s".to_owned(), name, "--json".to_owned()];
-    if lifetime == "ephemeral" {
-        argv.push("--ephemeral".to_owned());
-    }
-    if let Some(cwd) = crate::cli_adapter::bounded_string(args, "cwd", false)? {
-        argv.extend(["-c".to_owned(), cwd]);
-    }
-    if let Some(key) = crate::cli_adapter::bounded_string(args, "idempotency_key", false)? {
-        argv.extend(["--idempotency-key".to_owned(), key]);
-    }
-    crate::cli_adapter::push_socket(&mut argv, args)?;
-    let command = crate::cli_adapter::bounded_strings(args, "command", false)?;
-    if !command.is_empty() {
-        argv.push("--".to_owned());
-        argv.extend(command);
-    }
+    crate::cli_inputs::strict(args, &new_schema())?;
+    let mut args = args.clone();
+    args["lifetime"] = json!(args["lifetime"] == "ephemeral");
     crate::cli_adapter::CliAdapter::for_residue("phux_new")?
-        .run_json(argv, crate::cli_adapter::DEFAULT_CALL_TIMEOUT)
+        .run_json(
+            crate::cli_inputs::argv("phux_new", &args),
+            crate::cli_adapter::DEFAULT_CALL_TIMEOUT,
+        )
         .await
 }
 

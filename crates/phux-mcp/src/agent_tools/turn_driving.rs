@@ -1,15 +1,12 @@
 use serde_json::{Value, json};
 
 use super::{
-    START_DEFAULT_TIMEOUT_SECS, WAIT_DEFAULT_TIMEOUT_SECS, graced, push_target,
-    run_until_transition, timeout_secs, validated_until,
+    START_DEFAULT_TIMEOUT_SECS, WAIT_DEFAULT_TIMEOUT_SECS, graced, run_until_transition,
+    timeout_secs, validated_until,
 };
-use crate::cli_adapter::{
-    CliAdapter, DEFAULT_CALL_TIMEOUT, bounded_string, bounded_strings, push_socket,
-};
-use crate::cli_inputs::{schema, strict};
-use crate::cli_tools::push_option;
-use crate::tools::{ToolError, strict_bool_arg};
+use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
+use crate::cli_inputs::{argv, schema, strict};
+use crate::tools::ToolError;
 
 #[cfg(test)]
 mod tests;
@@ -64,28 +61,15 @@ pub(super) fn wait_schema() -> Value {
 }
 
 pub(super) async fn wait(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
+    validated_until(args)?;
     strict(args, &wait_schema())?;
-    let any = strict_bool_arg(args, "any")?;
-    if any && args.get("target").is_some() {
+    if args["any"] == true && args.get("target").is_some() {
         return Err(ToolError::new("`target` and `any` are mutually exclusive"));
     }
-    let until = validated_until(args)?;
     let timeout_secs = timeout_secs(args, WAIT_DEFAULT_TIMEOUT_SECS)?;
-
-    let mut argv = vec!["agent".to_owned(), "wait".to_owned()];
-    if any {
-        argv.push("--any".to_owned());
-    }
-    for state in until {
-        argv.extend(["--until".to_owned(), state]);
-    }
-    argv.extend([
-        "--timeout".to_owned(),
-        timeout_secs.to_string(),
-        "--json".to_owned(),
-    ]);
-    push_socket(&mut argv, args)?;
-    push_target(&mut argv, args)?;
+    let mut args = args.clone();
+    args["timeout_secs"] = json!(timeout_secs);
+    let argv = argv("phux_agent_wait", &args);
     run_until_transition(adapter, argv, timeout_secs, "phux agent wait").await
 }
 
@@ -112,29 +96,9 @@ pub(super) fn send_keys_schema() -> Value {
 
 pub(super) async fn send_keys(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &send_keys_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let keys = bounded_strings(args, "keys", true)?;
-    let mut argv = vec![
-        "agent".to_owned(),
-        "send-keys".to_owned(),
-        "--json".to_owned(),
-    ];
-    push_option(
-        &mut argv,
-        "--expect-agent",
-        bounded_string(args, "expect_agent", false)?,
-    );
-    push_option(
-        &mut argv,
-        "--expect-kind",
-        bounded_string(args, "expect_kind", false)?,
-    );
-    push_socket(&mut argv, args)?;
-    // Key specs are caller text; a literal starting with `-` must stay positional.
-    argv.push("--".to_owned());
-    argv.push(target);
-    argv.extend(keys);
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
+    adapter
+        .run_json(argv("phux_agent_send_keys", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 // -----------------------------------------------------------------------------
@@ -174,35 +138,19 @@ pub(super) fn prompt_schema() -> Value {
 }
 
 pub(super) async fn prompt(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
+    validated_until(args)?;
     strict(args, &prompt_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let text = bounded_string(args, "text", true)?.unwrap_or_default();
-    if text.contains(['\n', '\r']) {
+    if args["text"]
+        .as_str()
+        .is_some_and(|text| text.contains(['\n', '\r']))
+    {
         return Err(ToolError::new("`text` must be a single line"));
     }
-    let until = validated_until(args)?;
     let timeout_secs = timeout_secs(args, WAIT_DEFAULT_TIMEOUT_SECS)?;
-    let mut argv = vec!["agent".to_owned(), "prompt".to_owned(), "--wait".to_owned()];
-    push_option(
-        &mut argv,
-        "--expect-agent",
-        bounded_string(args, "expect_agent", false)?,
-    );
-    push_option(
-        &mut argv,
-        "--expect-kind",
-        bounded_string(args, "expect_kind", false)?,
-    );
-    for state in until {
-        argv.extend(["--until".to_owned(), state]);
-    }
-    argv.extend([
-        "--timeout".to_owned(),
-        timeout_secs.to_string(),
-        "--json".to_owned(),
-    ]);
-    push_socket(&mut argv, args)?;
-    argv.extend(["--".to_owned(), target, text]);
+    let mut args = args.clone();
+    args["timeout_secs"] = json!(timeout_secs);
+    args["wait"] = json!(true);
+    let argv = argv("phux_agent_prompt", &args);
     run_until_transition(adapter, argv, timeout_secs, "phux agent prompt").await
 }
 
@@ -224,39 +172,15 @@ pub(super) fn answer_schema() -> Value {
 
 pub(super) async fn answer(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &answer_schema())?;
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let id = bounded_string(args, "id", true)?.unwrap_or_default();
-    let choice = args.get("choice");
-    let answer_text = bounded_string(args, "text", false)?;
-    if choice.is_some() == answer_text.is_some() {
+    if args.get("choice").is_some() == args.get("text").is_some() {
         return Err(ToolError::new("provide exactly one of `choice` or `text`"));
     }
-    let allow_unlisted = strict_bool_arg(args, "allow_unlisted")?;
-    if allow_unlisted && answer_text.is_none() {
+    if args["allow_unlisted"] == true && args.get("text").is_none() {
         return Err(ToolError::new("`allow_unlisted` requires `text`"));
     }
-    let mut argv = vec![
-        "agent".to_owned(),
-        "answer".to_owned(),
-        "--id".to_owned(),
-        id,
-    ];
-    if let Some(value) = choice {
-        let value = value
-            .as_u64()
-            .filter(|value| *value > 0)
-            .ok_or_else(|| ToolError::new("`choice` must be a positive integer"))?;
-        argv.extend(["--choice".to_owned(), value.to_string()]);
-    } else if let Some(value) = answer_text {
-        argv.extend(["--text".to_owned(), value]);
-    }
-    if allow_unlisted {
-        argv.push("--allow-unlisted".to_owned());
-    }
-    argv.push("--json".to_owned());
-    push_socket(&mut argv, args)?;
-    argv.extend(["--".to_owned(), target]);
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
+    adapter
+        .run_json(argv("phux_agent_answer", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 // -----------------------------------------------------------------------------
@@ -290,28 +214,10 @@ pub(super) fn start_schema() -> Value {
 
 pub(super) async fn start(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &start_schema())?;
-    let name = bounded_string(args, "name", true)?.unwrap_or_default();
-    let kind = bounded_string(args, "kind", true)?.unwrap_or_default();
-    let target = bounded_string(args, "target", true)?.unwrap_or_default();
-    let extra = bounded_strings(args, "args", false)?;
     let timeout_secs = timeout_secs(args, START_DEFAULT_TIMEOUT_SECS)?;
-    let mut argv = vec!["agent".to_owned(), "start".to_owned()];
-    argv.extend(["--kind".to_owned(), kind, "--target".to_owned(), target]);
-    push_option(
-        &mut argv,
-        "--integration",
-        bounded_string(args, "integration", false)?,
-    );
-    argv.extend(["--timeout".to_owned(), timeout_secs.to_string()]);
-    if strict_bool_arg(args, "force")? {
-        argv.push("--force".to_owned());
-    }
-    argv.push("--json".to_owned());
-    push_socket(&mut argv, args)?;
-    argv.push(name);
-    if !extra.is_empty() {
-        argv.push("--".to_owned());
-        argv.extend(extra);
-    }
-    adapter.run_json(argv, graced(timeout_secs)).await
+    let mut args = args.clone();
+    args["timeout_secs"] = json!(timeout_secs);
+    adapter
+        .run_json(argv("phux_agent_start", &args), graced(timeout_secs))
+        .await
 }

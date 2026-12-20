@@ -12,13 +12,10 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::cli_adapter::{
-    CliAdapter, DEFAULT_CALL_TIMEOUT, bounded_string, bounded_strings, enum_string, push_socket,
-    ratio,
-};
-use crate::cli_inputs::strict;
+use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
+use crate::cli_inputs::{argv, strict};
 use crate::pane_tools::{self, Spatial};
-use crate::tools::{ToolError, ToolSpec, strict_object};
+use crate::tools::{ToolError, ToolSpec};
 
 /// The orchestration tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
@@ -92,7 +89,6 @@ fn launch_schema() -> Value {
             "socket",
         ],
         &json!({
-            "split": placement_split_schema(),
             "ratio": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
         }),
     )
@@ -172,14 +168,14 @@ fn rename_schema() -> Value {
     )
 }
 
-/// `split` for a pane created beside `target`; the spatial edits name the
-/// divider instead (`direction` in [`spatial_schema`]).
+/// `split` for a pane created beside `target`: the divider, as `direction`
+/// in [`spatial_schema`] and `--split` on the CLI.
 fn placement_split_schema() -> Value {
     json!({
         "type": "string",
         "enum": ["horizontal", "vertical"],
-        "description": "Where the new pane goes beside `target`: `horizontal` to the right \
-                        (default), `vertical` below.",
+        "description": "Where the new pane goes beside `target`: `horizontal` (default) stacks \
+                        it below, `vertical` places it to the right.",
     })
 }
 
@@ -195,7 +191,7 @@ fn spatial_schema(name: &str, description: &str, roles: &[&str], geometry: bool)
                 "type": "string",
                 "enum": ["horizontal", "vertical"],
                 "description": "The divider: `horizontal` stacks the panes, `vertical` places them \
-                                side by side. The opposite of phux_spawn's `split`.",
+                                side by side, as phux_spawn's `split`.",
             }),
         );
         properties.insert(
@@ -235,16 +231,13 @@ fn swap_schema() -> Value {
 }
 
 fn archive_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_archive",
         "Export the running server's sessions as an archive document, or import an archive file: \
          its missing sessions are recreated empty and persistent, and nothing is started.",
-        json!({
-            "action": { "type": "string", "enum": ["export", "import"] },
-            "archive": string_schema(),
-            "socket": string_schema(),
-        }),
-        &["action"],
+        &["action", "archive", "socket"],
+        // The CLI also reads `-` as stdin, which this tool refuses.
+        &json!({ "action": { "required": true }, "archive": { "description": null } }),
     )
 }
 
@@ -260,143 +253,51 @@ fn project_inspect_schema() -> Value {
 
 async fn launch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &launch_schema())?;
-    let argv = launch_argv(args)?;
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
-}
-
-/// `phux launch` is two verbs behind one tool: enumerate the configured
-/// integrations, or start exactly one. Placement is parsed for both so an
-/// ill-formed `split`/`ratio` is rejected the same way either way.
-fn launch_argv(args: &Value) -> Result<Vec<String>, ToolError> {
-    let list = optional_bool(args, "list")?.unwrap_or(false);
-    let integration = bounded_string(args, "integration", false)?;
-    if list == integration.is_some() {
+    // `phux launch` is two verbs behind one tool: enumerate the configured
+    // integrations, or start exactly one.
+    let list = args["list"] == true;
+    if list == args.get("integration").is_some() {
         return Err(ToolError::new(
             "provide exactly one of `integration` or `list: true`",
         ));
     }
-    let placement = launch_placement(args)?;
-    if list {
-        return launch_list_argv(args);
-    }
-    launch_one_argv(args, integration.unwrap_or_default(), placement)
-}
-
-/// The exact local placement the launched pane takes, if any. `split` and
-/// `ratio` are meaningless without a `target` to place against.
-struct Placement {
-    target: Option<String>,
-    split: String,
-    ratio: Option<f64>,
-}
-
-fn launch_placement(args: &Value) -> Result<Placement, ToolError> {
-    let target = bounded_string(args, "target", false)?;
-    let split = enum_string(
-        args,
-        "split",
-        &["horizontal", "vertical"],
-        Some("horizontal"),
-    )?;
-    let ratio = ratio(args)?;
-    if target.is_none() && (args.get("split").is_some() || ratio.is_some()) {
+    if args.get("target").is_none() && (args.get("split").is_some() || args.get("ratio").is_some())
+    {
         return Err(ToolError::new("`split` and `ratio` require `target`"));
     }
-    Ok(Placement {
-        target,
-        split,
-        ratio,
-    })
-}
-
-/// Enumeration takes no argument that only makes sense while launching.
-fn launch_list_argv(args: &Value) -> Result<Vec<String>, ToolError> {
-    reject_present(
-        args,
-        &["target", "split", "ratio", "cwd", "extra", "socket"],
-    )?;
-    Ok(vec![
-        "launch".to_owned(),
-        "--list".to_owned(),
-        "--json".to_owned(),
-    ])
-}
-
-fn launch_one_argv(
-    args: &Value,
-    integration: String,
-    placement: Placement,
-) -> Result<Vec<String>, ToolError> {
-    let mut argv = vec!["launch".to_owned(), integration, "--json".to_owned()];
-    push_placement(
-        &mut argv,
-        placement.target,
-        &placement.split,
-        placement.ratio,
-    );
-    push_option(&mut argv, "-c", bounded_string(args, "cwd", false)?);
-    push_socket(&mut argv, args)?;
-    let extra = bounded_strings(args, "extra", false)?;
-    if !extra.is_empty() {
-        argv.push("--".to_owned());
-        argv.extend(extra);
+    // Enumeration takes no argument that only makes sense while launching.
+    if list {
+        reject_present(
+            args,
+            &["target", "split", "ratio", "cwd", "extra", "socket"],
+        )?;
     }
-    Ok(argv)
+    adapter
+        .run_json(argv("phux_launch", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 async fn archive(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(args, &["action", "archive", "socket"], &["action"])?;
-    let action = enum_string(args, "action", &["export", "import"], None)?;
-    let mut argv = vec!["archive".to_owned(), action.clone()];
-    match action.as_str() {
-        "export" => {
-            reject_present(args, &["archive"])?;
-            push_socket(&mut argv, args)?;
-            adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
-        }
-        "import" => {
-            let archive = bounded_string(args, "archive", true)?.unwrap_or_default();
-            if archive == "-" {
-                return Err(ToolError::new(
-                    "stdin archive input is unavailable over MCP; provide a bounded path",
-                ));
-            }
-            argv.push(archive);
-            push_socket(&mut argv, args)?;
-            adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
-        }
-        _ => Err(ToolError::new("unsupported archive action")),
+    strict(args, &archive_schema())?;
+    if args["action"] == "export" {
+        reject_present(args, &["archive"])?;
+    } else if args.get("archive").is_none() {
+        return Err(ToolError::new("missing required string `archive`"));
+    } else if args["archive"] == "-" {
+        return Err(ToolError::new(
+            "stdin archive input is unavailable over MCP; provide a bounded path",
+        ));
     }
+    adapter
+        .run_json(argv("phux_archive", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 async fn project_inspect(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &project_inspect_schema())?;
-    let mut argv = vec!["project".to_owned(), "inspect".to_owned()];
-    if let Some(path) = bounded_string(args, "path", false)? {
-        argv.push(path);
-    }
-    argv.push("--json".to_owned());
-    adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
-}
-
-fn push_placement(argv: &mut Vec<String>, target: Option<String>, split: &str, ratio: Option<f64>) {
-    if let Some(target) = target {
-        argv.extend([
-            "--target".to_owned(),
-            target,
-            "--split".to_owned(),
-            split.to_owned(),
-        ]);
-        if let Some(ratio) = ratio {
-            argv.extend(["--ratio".to_owned(), ratio.to_string()]);
-        }
-    }
-}
-
-pub(crate) fn push_option(argv: &mut Vec<String>, flag: &str, value: Option<String>) {
-    if let Some(value) = value {
-        argv.extend([flag.to_owned(), value]);
-    }
+    adapter
+        .run_json(argv("phux_project_inspect", args), DEFAULT_CALL_TIMEOUT)
+        .await
 }
 
 pub(crate) fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, ToolError> {
@@ -468,8 +369,8 @@ mod tests {
                 "extra": ["--model", "x"]
             }),
             &[
-                "launch", "codex", "--json", "--target", "@1", "--split", "vertical", "--ratio",
-                "0.25", "-c", "/work", "--socket", "/sock", "--", "--model", "x",
+                "launch", "--cwd", "/work", "--ratio", "0.25", "--split", "vertical", "--target",
+                "@1", "--json", "--socket", "/sock", "--", "codex", "--model", "x",
             ],
         )
         .await;
@@ -478,7 +379,7 @@ mod tests {
             &log,
             "phux_project_inspect",
             json!({ "path": "/repo" }),
-            &["project", "inspect", "/repo", "--json"],
+            &["project", "inspect", "--json", "--", "/repo"],
         )
         .await;
         fake::assert_argv(
@@ -486,7 +387,7 @@ mod tests {
             &log,
             "phux_archive",
             json!({ "action": "import", "archive": "/a.json", "socket": "/sock" }),
-            &["archive", "import", "/a.json", "--socket", "/sock"],
+            &["archive", "import", "--socket", "/sock", "--", "/a.json"],
         )
         .await;
     }

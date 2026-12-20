@@ -1,17 +1,22 @@
-//! Input schemas for the CLI residue tools, read from the CLI's grammar.
+//! Input schemas and argv for the CLI residue tools, read from the CLI's
+//! grammar.
 //!
 //! `cli_inputs.json` is the `phux` usage spec rendered per residue verb
 //! (`just docs-gen` writes it and a `phux` test pins it): every flag and
 //! positional as a JSON Schema property under its CLI name, described by its
 //! CLI help, where a flag the tool takes (`--allow-unlisted`) reads as its
-//! argument (`allow_unlisted`). A tool lists the MCP arguments it takes;
-//! each is the CLI argument of the same name, `_` for `-`, unless
-//! [`RENAMES`] says otherwise, and is required when the CLI requires it.
-//! Free strings and lists get the bounds the residue handlers enforce
-//! ([`crate::cli_adapter::bounded_string`]). The tool's overlay patches what
-//! only MCP has, such as an integer `timeout_secs` where the CLI takes a
-//! duration; a `null` in it removes the key.
+//! argument (`allow_unlisted`), and the positionals in order. A tool lists
+//! the MCP arguments it takes; each is the CLI argument of the same name,
+//! `_` for `-`, unless [`RENAMES`] says otherwise, and is required when the
+//! CLI requires it. `action` names the subcommand of a verb that is only a
+//! group (`archive export`). Free strings and lists get the bounds the
+//! residue handlers enforce ([`crate::cli_adapter::bounded_string`]). The
+//! tool's overlay patches what only MCP has, such as an integer
+//! `timeout_secs` where the CLI takes a duration; a `null` in it removes the
+//! key, and `"required": true` requires the argument. [`strict`] checks a
+//! call against the schema and [`argv`] builds the command line from it.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
@@ -19,43 +24,75 @@ use serde_json::{Map, Value, json};
 use crate::tool_table::{Surface, row};
 use crate::tools::{ToolError, strict_object};
 
-/// MCP arguments named apart from their CLI argument: MCP, then CLI. MCP
-/// names are a contract; keep them when a flag is renamed.
-const RENAMES: &[(&str, &str)] = &[("timeout_secs", "timeout")];
+/// MCP arguments named apart from their CLI argument: the tool (`""` for
+/// any), the MCP name, then the CLI name. MCP names are a contract; keep
+/// them when a flag is renamed.
+const RENAMES: &[(&str, &str, &str)] = &[
+    ("", "timeout_secs", "timeout"),
+    // `phux new --json` takes the name as `--session`, not as NAME.
+    ("phux_new", "name", "session"),
+    // The handler passes whether `lifetime` is `ephemeral`.
+    ("phux_new", "lifetime", "ephemeral"),
+];
+
+/// Tools that run their verb without `--json`: `agent session close` has
+/// none, `archive export` prints the archive itself, and `archive import`
+/// already prints a JSON summary, which `--json` would wrap as prose lines.
+const PLAIN: &[&str] = &["phux_agent_session_close", "phux_archive"];
 
 static CLI: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("cli_inputs.json")).unwrap_or_default());
 
+/// `tool`'s CLI verb (`agent wait`).
+fn verb(tool: &str) -> &'static str {
+    match row(tool).map(|row| row.surface) {
+        Some(Surface::Cli(verb)) => verb,
+        _ => "",
+    }
+}
+
+/// The CLI name of `tool`'s argument `arg`.
+fn cli_name(tool: &str, arg: &str) -> String {
+    RENAMES
+        .iter()
+        .find(|(only, mcp, _)| (only.is_empty() || *only == tool) && *mcp == arg)
+        .map_or_else(|| arg.replace('_', "-"), |(_, _, cli)| (*cli).to_owned())
+}
+
+/// The CLI argument `name` of `verb`, or of one of its subcommands.
+fn cli_property(verb: &str, name: &str) -> Value {
+    let cli = &CLI[verb];
+    let subcommands = cli["subcommands"].as_array().into_iter().flatten();
+    std::iter::once(cli)
+        .chain(
+            subcommands
+                .filter_map(Value::as_str)
+                .map(|sub| &CLI[format!("{verb} {sub}").as_str()]),
+        )
+        .map(|cli| &cli["properties"][name])
+        .find(|property| property.is_object())
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// `tool`'s `tools/list` entry: `args` from its CLI verb, patched by
 /// `overlay` (`{ arg: { key: value } }`).
 pub(crate) fn schema(tool: &str, description: &str, args: &[&str], overlay: &Value) -> Value {
-    let verb = match row(tool).map(|row| row.surface) {
-        Some(Surface::Cli(verb)) => verb,
-        _ => "",
-    };
+    let verb = verb(tool);
     let cli = &CLI[verb];
     let mut properties = Map::new();
     let mut required = Vec::new();
-    let names: Vec<(&str, String)> = args
-        .iter()
-        .map(|&arg| {
-            let name = RENAMES
-                .iter()
-                .find(|(mcp, _)| *mcp == arg)
-                .map_or_else(|| arg.replace('_', "-"), |(_, cli)| (*cli).to_owned());
-            (arg, name)
-        })
-        .collect();
+    let names: Vec<(&str, String)> = args.iter().map(|&arg| (arg, cli_name(tool, arg))).collect();
     for (arg, name) in &names {
         let (arg, name) = (*arg, name.as_str());
-        // `--socket` is the root's global flag, so no verb lists it.
-        let mut property = if arg == "socket" {
-            json!({ "type": "string" })
-        } else {
-            cli["properties"][name].clone()
+        let mut property = match arg {
+            // `--socket` is the root's global flag, so no verb lists it.
+            "socket" => json!({ "type": "string" }),
+            "action" => json!({ "type": "string", "enum": cli["subcommands"] }),
+            _ => cli_property(verb, name),
         };
         debug_assert!(
-            property.is_object(),
+            property.is_object() && (arg != "action" || cli["subcommands"].is_array()),
             "`phux {verb}` has no `{name}` for {tool}'s `{arg}`; run `just docs-gen`"
         );
         if cli["required"]
@@ -66,7 +103,9 @@ pub(crate) fn schema(tool: &str, description: &str, args: &[&str], overlay: &Val
         }
         if let Some(patch) = overlay.get(arg).and_then(Value::as_object) {
             for (key, value) in patch {
-                if value.is_null() {
+                if key == "required" {
+                    required.push(arg);
+                } else if value.is_null() {
                     if let Some(object) = property.as_object_mut() {
                         object.remove(key);
                     }
@@ -87,13 +126,96 @@ pub(crate) fn schema(tool: &str, description: &str, args: &[&str], overlay: &Val
     crate::cli_tools::schema(tool, description, Value::Object(properties), &required)
 }
 
+/// The command line running `tool` with `args`, MCP names whose values
+/// [`strict`] checked: the verb (and `action`, its subcommand), each flag
+/// `args` sets in CLI order, `--json`, `--socket`, then `--` and the
+/// positionals in CLI order, so a value starting with `-` is never read as a
+/// flag. A boolean flag is passed when `true`, a list flag once per item,
+/// and an object as its JSON text.
+pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
+    let verb = args["action"].as_str().map_or_else(
+        || self::verb(tool).to_owned(),
+        |action| format!("{} {action}", self::verb(tool)),
+    );
+    let cli = &CLI[verb.as_str()];
+    let given: HashMap<String, &Value> = args
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(arg, value)| (cli_name(tool, arg), value))
+        .collect();
+    let positionals: Vec<&str> = cli["positionals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut command: Vec<String> = verb.split(' ').map(str::to_owned).collect();
+    for name in cli["properties"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+    {
+        let Some(value) = given
+            .get(name)
+            .filter(|_| !positionals.contains(&name.as_str()))
+        else {
+            continue;
+        };
+        match value {
+            Value::Bool(set) => {
+                if *set {
+                    command.push(format!("--{name}"));
+                }
+            }
+            _ => {
+                for word in words(value) {
+                    command.extend([format!("--{name}"), word]);
+                }
+            }
+        }
+    }
+    if !PLAIN.contains(&tool) {
+        command.push("--json".to_owned());
+    }
+    if let Some(socket) = args["socket"].as_str() {
+        command.extend(["--socket".to_owned(), socket.to_owned()]);
+    }
+    let positionals: Vec<String> = positionals
+        .iter()
+        .filter_map(|name| given.get(*name))
+        .flat_map(|value| words(value))
+        .collect();
+    if !positionals.is_empty() {
+        command.push("--".to_owned());
+        command.extend(positionals);
+    }
+    command
+}
+
+/// One argv word per string, number, or object; one per item of a list.
+fn words(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => vec![text.clone()],
+        Value::Number(number) => vec![
+            number
+                .as_f64()
+                .map_or_else(|| number.to_string(), |n| n.to_string()),
+        ],
+        Value::Array(items) => items.iter().flat_map(words).collect(),
+        other => vec![other.to_string()],
+    }
+}
+
 /// The bounds `bounded_string` and `bounded_strings` enforce, on a free
 /// string or a list.
 fn bound(property: &mut Value) {
     match property["type"].as_str() {
         Some("string") if property.get("enum").is_none() => {
-            property["minLength"] = json!(1);
-            property["maxLength"] = json!(4096);
+            if property.get("maxLength").is_none() {
+                property["minLength"] = json!(1);
+                property["maxLength"] = json!(4096);
+            }
         }
         Some("array") => {
             if property.get("maxItems").is_none() {
@@ -105,20 +227,156 @@ fn bound(property: &mut Value) {
     }
 }
 
-/// Refuse `args` with a key outside `schema`'s properties or without one it
-/// requires, so a handler checks the list [`schema`] declared.
+/// Refuse `args` with a key outside `schema`'s properties, without one it
+/// requires, or with a value its property does not admit, so a handler
+/// checks what [`schema`] declared.
 pub(crate) fn strict(args: &Value, schema: &Value) -> Result<(), ToolError> {
-    let input = &schema["inputSchema"];
-    let allowed: Vec<&str> = input["properties"]
+    let properties = &schema["inputSchema"]["properties"];
+    let allowed: Vec<&str> = properties
         .as_object()
         .into_iter()
         .flat_map(|properties| properties.keys().map(String::as_str))
         .collect();
-    let required: Vec<&str> = input["required"]
+    let required: Vec<&str> = schema["inputSchema"]["required"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .collect();
-    strict_object(args, &allowed, &required)
+    strict_object(args, &allowed, &required)?;
+    for (arg, value) in args.as_object().into_iter().flatten() {
+        let mut property = properties[arg].clone();
+        if !admits(&property, value) {
+            if let Some(object) = property.as_object_mut() {
+                object.remove("description");
+            }
+            return Err(ToolError::new(format!("`{arg}` must match {property}")));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `property` admits `value`: its type, `enum`, and the length,
+/// count, and numeric bounds the tools declare. Lengths are bytes, as
+/// [`crate::cli_adapter::bounded_string`] counts them.
+fn admits(property: &Value, value: &Value) -> bool {
+    let within = |n: f64, min: &str, max: &str| {
+        property[min].as_f64().is_none_or(|bound| n >= bound)
+            && property[max].as_f64().is_none_or(|bound| n <= bound)
+    };
+    #[allow(clippy::cast_precision_loss, reason = "lengths are far below 2^52")]
+    let fits = match (property["type"].as_str(), value) {
+        (Some("string"), Value::String(text)) => {
+            within(text.len() as f64, "minLength", "maxLength")
+        }
+        (Some("array"), Value::Array(items)) => {
+            within(items.len() as f64, "minItems", "maxItems")
+                && items.iter().all(|item| admits(&property["items"], item))
+        }
+        (Some("integer" | "number"), Value::Number(number)) => {
+            let n = number.as_f64().unwrap_or(f64::NAN);
+            (property["type"] == "number" || number.is_i64() || number.is_u64())
+                && within(n, "minimum", "maximum")
+                && property["exclusiveMinimum"]
+                    .as_f64()
+                    .is_none_or(|bound| n > bound)
+                && property["exclusiveMaximum"]
+                    .as_f64()
+                    .is_none_or(|bound| n < bound)
+        }
+        (Some("boolean"), Value::Bool(_)) | (Some("object"), Value::Object(_)) | (None, _) => true,
+        _ => false,
+    };
+    fits && property["enum"]
+        .as_array()
+        .is_none_or(|choices| choices.contains(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{argv, strict};
+
+    /// The shapes the converted tools rely on: a positional behind `--`
+    /// even when it starts with `-`, a string `command` as one word, a
+    /// renamed flag, a boolean flag only when set, a subcommand from
+    /// `action`, and no `--json` for a plain tool.
+    #[test]
+    fn argv_is_built_from_the_cli_spec() {
+        let cases = [
+            (
+                "phux_run",
+                json!({ "target": "-x", "command": "cargo test", "timeout_secs": 600, "force": true, "socket": "/s" }),
+                vec![
+                    "run",
+                    "--force",
+                    "--timeout",
+                    "600",
+                    "--json",
+                    "--socket",
+                    "/s",
+                    "--",
+                    "-x",
+                    "cargo test",
+                ],
+            ),
+            (
+                "phux_new",
+                json!({ "name": "w", "lifetime": true, "command": ["htop", "-d"], "cwd": "/w", "idempotency_key": "k" }),
+                vec![
+                    "new",
+                    "--cwd",
+                    "/w",
+                    "--ephemeral",
+                    "--idempotency-key",
+                    "k",
+                    "--session",
+                    "w",
+                    "--json",
+                    "--",
+                    "htop",
+                    "-d",
+                ],
+            ),
+            (
+                "phux_new",
+                json!({ "name": "w", "lifetime": false }),
+                vec!["new", "--session", "w", "--json"],
+            ),
+            (
+                "phux_archive",
+                json!({ "action": "export" }),
+                vec!["archive", "export"],
+            ),
+            (
+                "phux_perf_trace",
+                json!({ "seconds": 5.0 }),
+                vec!["perf", "trace", "--seconds", "5", "--json"],
+            ),
+            ("phux_status", json!({}), vec!["status", "--json"]),
+        ];
+        for (tool, args, expected) in cases {
+            assert_eq!(argv(tool, &args), expected, "{tool} {args}");
+        }
+    }
+
+    /// A value its property does not admit is refused before anything runs.
+    #[test]
+    fn strict_checks_values_against_the_schema() {
+        let run = crate::tools::run_schema();
+        assert!(strict(&json!({ "target": "@1", "command": "true" }), &run).is_ok());
+        for args in [
+            json!({ "target": "@1", "command": "" }),
+            json!({ "target": "@1", "command": ["true"] }),
+            json!({ "target": "@1", "command": "true", "timeout_secs": 0 }),
+            json!({ "target": "@1", "command": "true", "timeout_secs": 1.5 }),
+            json!({ "target": "@1", "command": "true", "force": "yes" }),
+        ] {
+            assert!(strict(&args, &run).is_err(), "{args}");
+        }
+        let new = crate::tools::new_schema();
+        assert!(strict(&json!({ "name": "w", "lifetime": "forever" }), &new).is_err());
+        assert!(strict(&json!({ "name": "w", "idempotency_key": "k" }), &new).is_err());
+    }
 }

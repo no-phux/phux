@@ -1,5 +1,8 @@
 {
   "agent answer": {
+    "positionals": [
+      "target"
+    ],
     "properties": {
       "allow-unlisted": {
         "description": "Permit a `--text` answer outside the ask's published suggestions.",
@@ -28,6 +31,9 @@
     ]
   },
   "agent emit": {
+    "positionals": [
+      "target"
+    ],
     "properties": {
       "data": {
         "description": "Record payload: a JSON object inline, or `-` to read it from stdin. `{}` when omitted.",
@@ -48,6 +54,9 @@
     ]
   },
   "agent log": {
+    "positionals": [
+      "target"
+    ],
     "properties": {
       "follow": {
         "description": "Keep streaming live records after the retained ones.",
@@ -67,6 +76,10 @@
     ]
   },
   "agent prompt": {
+    "positionals": [
+      "target",
+      "text"
+    ],
     "properties": {
       "expect-agent": {
         "description": "Require the pane's declared agent name to be this one.",
@@ -116,6 +129,10 @@
     ]
   },
   "agent send-keys": {
+    "positionals": [
+      "target",
+      "keys"
+    ],
     "properties": {
       "expect-agent": {
         "description": "Require the pane's declared agent name to be this one.",
@@ -143,6 +160,9 @@
     ]
   },
   "agent session close": {
+    "positionals": [
+      "target"
+    ],
     "properties": {
       "target": {
         "description": "The session: its resource id, the pane hosting it, or `%name`.",
@@ -154,6 +174,9 @@
     ]
   },
   "agent session open": {
+    "positionals": [
+      "target"
+    ],
     "properties": {
       "native-id": {
         "description": "The provider's own opaque session id, when it has one.",
@@ -174,6 +197,10 @@
     ]
   },
   "agent start": {
+    "positionals": [
+      "name",
+      "args"
+    ],
     "properties": {
       "args": {
         "description": "Extra arguments appended to the integration's launch command.",
@@ -218,6 +245,9 @@
     ]
   },
   "agent wait": {
+    "positionals": [
+      "target"
+    ],
     "properties": {
       "any": {
         "description": "Wait for the first matching transition from any local agent in the fleet instead of resolving one pane.",
@@ -248,10 +278,44 @@
     "required": []
   },
   "archive": {
+    "positionals": [],
     "properties": {},
+    "required": [],
+    "subcommands": [
+      "export",
+      "import"
+    ]
+  },
+  "archive export": {
+    "positionals": [],
+    "properties": {
+      "output": {
+        "description": "Write the archive to a path instead of stdout.",
+        "type": "string"
+      }
+    },
     "required": []
   },
+  "archive import": {
+    "positionals": [
+      "archive"
+    ],
+    "properties": {
+      "archive": {
+        "description": "JSON archive path, or '-' to read from stdin.",
+        "type": "string"
+      },
+      "plan": {
+        "description": "Print the archive's session, host, and directory organization and do not dial a server.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "archive"
+    ]
+  },
   "doctor": {
+    "positionals": [],
     "properties": {
       "reboot": {
         "description": "Check automatic recovery of live and waiting local panes. Read-only; exits 1 if anything needs attention. Does not reboot the machine.",
@@ -265,6 +329,10 @@
     "required": []
   },
   "launch": {
+    "positionals": [
+      "integration",
+      "extra"
+    ],
     "properties": {
       "acp": {
         "description": "Use the integration's declared ACP agent, never terminal input.",
@@ -317,6 +385,10 @@
     "required": []
   },
   "new": {
+    "positionals": [
+      "name",
+      "command"
+    ],
     "properties": {
       "command": {
         "description": "Command (and arguments) to run in the seed pane instead of the default shell. Must follow `--`: `phux new work -- htop`.",
@@ -364,6 +436,7 @@
     "required": []
   },
   "perf": {
+    "positionals": [],
     "properties": {
       "reset": {
         "description": "Zero the server's metrics after each snapshot.",
@@ -377,6 +450,7 @@
     "required": []
   },
   "perf trace": {
+    "positionals": [],
     "properties": {
       "out": {
         "description": "Copy the trace here as well.",
@@ -390,6 +464,9 @@
     "required": []
   },
   "project inspect": {
+    "positionals": [
+      "path"
+    ],
     "properties": {
       "path": {
         "description": "Path inside the repository or worktree to inspect.",
@@ -399,6 +476,10 @@
     "required": []
   },
   "run": {
+    "positionals": [
+      "target",
+      "command"
+    ],
     "properties": {
       "command": {
         "description": "The command line: all trailing args, joined with spaces.",
@@ -426,6 +507,7 @@
     ]
   },
   "status": {
+    "positionals": [],
     "properties": {},
     "required": []
   }

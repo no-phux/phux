@@ -3,8 +3,10 @@
 //!
 //! The adapter does not link this crate, so it reads the generated file:
 //! each residue verb's flags and positionals as JSON Schema properties,
-//! keyed by their CLI names. The adapter renames them, bounds them, and
-//! adds what only MCP has (`crates/phux-mcp/src/cli_inputs.rs`). A test
+//! keyed by their CLI names, and the positionals' order. A verb that is
+//! only a group (`archive`) lists its subcommands, each rendered as a verb.
+//! The adapter renames them, bounds them, adds what only MCP has, and
+//! builds the argv from them (`crates/phux-mcp/src/cli_inputs.rs`). A test
 //! byte-compares the file with this rendering; remedy: `just docs-gen`.
 
 use serde_json::{Map, Value, json};
@@ -24,7 +26,20 @@ pub(crate) fn render() -> String {
         if let (Surface::Cli(verb), Exec::Cli(_)) = (row.surface, row.exec)
             && let Some(meta) = command(verb)
         {
-            verbs.insert(verb.to_owned(), verb_inputs(meta));
+            let mut inputs = verb_inputs(meta);
+            if meta.flags.iter().all(|flag| flag.hide || flag.builtin) && meta.args.is_empty() {
+                let subcommands: Vec<_> = meta.subcommands.iter().filter(|sub| !sub.hide).collect();
+                for sub in &subcommands {
+                    verbs.insert(format!("{verb} {}", sub.cmd.name), verb_inputs(sub));
+                }
+                inputs["subcommands"] = json!(
+                    subcommands
+                        .iter()
+                        .map(|sub| sub.cmd.name)
+                        .collect::<Vec<_>>()
+                );
+            }
+            verbs.insert(verb.to_owned(), inputs);
         }
     }
     let mut out = serde_json::to_string_pretty(&sorted(Value::Object(verbs)))
@@ -44,11 +59,13 @@ fn command(verb: &str) -> Option<&'static CommandMeta<'static>> {
     })
 }
 
-/// `meta`'s visible flags (but `--json`, which every residue tool passes
-/// itself) and positionals, and which of them the CLI requires.
+/// `meta`'s visible flags (but `--json`, which the adapter passes itself)
+/// and positionals, which of them the CLI requires, and the positionals in
+/// order.
 fn verb_inputs(meta: &CommandMeta<'_>) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
+    let mut positionals = Vec::new();
     for flag in meta.flags.iter().filter(|flag| !flag.hide && !flag.builtin) {
         let Some(name) = flag.flag.longs.first().copied() else {
             continue;
@@ -80,9 +97,10 @@ fn verb_inputs(meta: &CommandMeta<'_>) -> Value {
         if arg.required {
             required.push(name.clone());
         }
+        positionals.push(name.clone());
         properties.insert(name, schema);
     }
-    json!({ "properties": properties, "required": required })
+    json!({ "properties": properties, "required": required, "positionals": positionals })
 }
 
 /// `choices` without the aliases the parser also accepts (`h` for

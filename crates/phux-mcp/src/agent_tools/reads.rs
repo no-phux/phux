@@ -166,11 +166,11 @@ mod tests {
             &[
                 "agent",
                 "send-keys",
-                "--json",
                 "--expect-agent",
                 "bot",
                 "--expect-kind",
                 "codex",
+                "--json",
                 "--socket",
                 "/sock",
                 "--",

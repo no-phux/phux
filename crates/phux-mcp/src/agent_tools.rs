@@ -27,7 +27,7 @@ mod tests;
 
 use serde_json::{Value, json};
 
-use crate::cli_adapter::{CliAdapter, bounded_string, bounded_strings};
+use crate::cli_adapter::{CliAdapter, bounded_strings};
 #[cfg(test)]
 use crate::tools::call_with_adapter;
 use crate::tools::{ToolError, ToolSpec};
@@ -181,14 +181,4 @@ async fn run_until_transition(
 
 fn timeout_secs(args: &Value, default: u64) -> Result<u64, ToolError> {
     crate::tools::bounded_timeout_secs(args, Some(default))
-}
-
-/// Append the optional `target` positional behind `--`, so a selector
-/// starting with `-` is never parsed as a flag.
-fn push_target(argv: &mut Vec<String>, args: &Value) -> Result<(), ToolError> {
-    if let Some(target) = bounded_string(args, "target", false)? {
-        argv.push("--".to_owned());
-        argv.push(target);
-    }
-    Ok(())
 }
