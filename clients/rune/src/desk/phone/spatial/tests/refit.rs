@@ -320,3 +320,32 @@ fn a_sheet_over_the_terminal_never_resizes_the_pty() {
     desk.fit();
     assert_eq!(resizes(&client).len(), 1);
 }
+
+/// A pane opened from the screen the phone already holds, while the server
+/// is still sending its first screen again (a resync, a reconnect): its
+/// size goes out on the tap, not after that whole screen has arrived, so
+/// the screen does not re-lay out seconds later (`phux-4hqmt.5`).
+#[test]
+fn a_pane_shown_mid_bootstrap_sends_its_size_at_once() -> Result<(), Box<dyn std::error::Error>> {
+    let (client, mut rt) = fixture(true);
+    rt.poll = Some(Desk::poll);
+    rt.frame(0.01);
+    resizes(&client);
+    // The server starts id(2)'s first screen again; it has not finished.
+    let [begin, chunk, _ready] = crate::wire_fixture::bootstrap_frames(
+        &id(2),
+        [2, 2],
+        phux_protocol::caps::BootstrapStreamProfile::SynthesizedVtRaw,
+        [80, 24],
+        b"Pane 2 again\r\n",
+    );
+    client.feed(begin).map_err(|e| e.to_string())?;
+    client.feed(chunk).map_err(|e| e.to_string())?;
+    rt.state.focus_pane(&id(2));
+    rt.frame(0.01);
+    let stage = rt.state.phone.as_ref().ok_or("a phone")?.stage;
+    let area = stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD);
+    let (cols, rows) = rt.state.metrics().fit(area);
+    assert_eq!(resizes(&client), [(id(2), cols, rows)]);
+    Ok(())
+}

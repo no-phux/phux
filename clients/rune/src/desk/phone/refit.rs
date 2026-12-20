@@ -180,26 +180,7 @@ impl Desk {
         }
         let metrics = self.metrics();
         let (size, cell) = (metrics.fit(area), metrics.cell_px());
-        // The readiness gate of an ordinary resize waits for the first
-        // frame: the frame is what this one must come before. Behind the
-        // subscription on one ordered connection, the server has it first.
-        let sent = client.with_control(|control| {
-            if control.status() != phux_client_runtime::control::Status::Attached
-                || !(control.terminal_is_admitted(&terminal)
-                    || control.terminal_attach_pending(&terminal))
-            {
-                return false;
-            }
-            control.set_local_cell_pixels(&terminal, cell.0, cell.1);
-            control.queue_frame(&phux_protocol::wire::frame::FrameKind::ResizeTerminal {
-                terminal_id: terminal.clone(),
-                cols: size.0,
-                rows: size.1,
-                cell_px: Some(cell),
-            });
-            true
-        });
-        if sent {
+        if send_size_ahead(client, &terminal, size, cell) {
             self.connection
                 .fitted
                 .insert(terminal.clone(), (size, cell));
@@ -207,6 +188,18 @@ impl Desk {
                 phone.open.sent = Some(terminal);
             }
         }
+    }
+
+    /// A phone pane shown from the screen it already holds while that
+    /// screen is sent again (a resync, a reconnect): its size goes out now
+    /// rather than after the whole screen. False off a phone.
+    pub(in crate::desk) fn phone_fit_ahead(
+        &self,
+        client: &Client,
+        terminal: &ResourceId,
+        (size, cell): Fitted,
+    ) -> bool {
+        self.phone.is_some() && send_size_ahead(client, terminal, size, cell)
     }
 
     /// A brightening pane is done: it draws as any pane again. True when
@@ -327,6 +320,35 @@ impl Desk {
                 .as_ref()
                 .is_some_and(|hold| hold.terminal == shown.resource && self.clock < hold.until)
     }
+}
+
+/// Queue `terminal`'s size right behind its subscription, ahead of the
+/// readiness gate of an ordinary resize: that gate waits for the whole
+/// first screen (scrollback included), which is what this size must come
+/// before. On one ordered connection the server has the subscription
+/// first. False when the terminal is not subscribed or on its way.
+fn send_size_ahead(
+    client: &Client,
+    terminal: &ResourceId,
+    size: (u16, u16),
+    cell: (u16, u16),
+) -> bool {
+    client.with_control(|control| {
+        if control.status() != phux_client_runtime::control::Status::Attached
+            || !(control.terminal_is_admitted(terminal)
+                || control.terminal_attach_pending(terminal))
+        {
+            return false;
+        }
+        control.set_local_cell_pixels(terminal, cell.0, cell.1);
+        control.queue_frame(&phux_protocol::wire::frame::FrameKind::ResizeTerminal {
+            terminal_id: terminal.clone(),
+            cols: size.0,
+            rows: size.1,
+            cell_px: Some(cell),
+        });
+        true
+    })
 }
 
 /// A pane filling the phone's `stage`: the stage inside the grid's margins
