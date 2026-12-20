@@ -7,7 +7,7 @@
 # - Push as the release App, never GITHUB_TOKEN: its pushes trigger no ci, so
 #   a release PR would never become mergeable.
 # - One train: release-please-config.json releases the CLI and the
-#   integrations. Phux Rune tags its own releases (rune-client.yml).
+#   integrations. The phux app tags its own releases (rune-client.yml).
 # - A release PR is complete the moment Release Please pushes it: the
 #   version bump rewrites Cargo.toml and every Cargo.lock in one commit
 #   (extra-files in release-please-config.json). Nothing patches the branch

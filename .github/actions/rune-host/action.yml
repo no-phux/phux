@@ -169,7 +169,11 @@ runs:
         archive="phux-rune-$version-macos-arm64.zip"
         dmg="phux-rune-$version-macos-arm64.dmg"
         rm "$RUNNER_TEMP/dist/$archive" "$RUNNER_TEMP/dist/$archive.sha256"
-        bash packaging/sign-macos-desktop.sh "$RUNNER_TEMP/app/Phux Rune.app" \
+        # The bundle is Phux.app; a tree from before the rename packages
+        # "Phux Rune.app". Either is signed under the name it was built with.
+        app="$(find "$RUNNER_TEMP/app" -maxdepth 1 -name 'Phux*.app' -print -quit)"
+        test -d "$app"
+        bash packaging/sign-macos-desktop.sh "$app" \
           "$RUNNER_TEMP/signed/$archive" "$RUNNER_TEMP/signed/$dmg"
         mv "$RUNNER_TEMP/signed/$archive" "$RUNNER_TEMP/signed/$dmg" "$RUNNER_TEMP/dist/"
         cd "$RUNNER_TEMP/dist"
@@ -178,8 +182,8 @@ runs:
         # What a download gets: the stapled ticket, and Gatekeeper's yes.
         mkdir "$RUNNER_TEMP/verify"
         ditto -x -k "$archive" "$RUNNER_TEMP/verify"
-        xcrun stapler validate "$RUNNER_TEMP/verify/Phux Rune.app"
-        spctl --assess --type execute --verbose=2 "$RUNNER_TEMP/verify/Phux Rune.app"
+        xcrun stapler validate "$RUNNER_TEMP/verify/$(basename "$app")"
+        spctl --assess --type execute --verbose=2 "$RUNNER_TEMP/verify/$(basename "$app")"
     # The parallel simulator job builds the same native CLI. A pattern (not
     # name) allows zero matches if desktop finishes first. Never wait for it.
     - name: Find the same-run simulator server on macOS
@@ -226,7 +230,7 @@ runs:
               dev/zig-mirrors/build.zig.zon .config/zig-toolchain.json
           } > "$evidence/context.log" 2>&1
           ditto -x -k "$archive" "$unpack"
-          app="$unpack/Phux Rune.app"
+          app="$(find "$unpack" -maxdepth 1 -name 'Phux*.app' -print -quit)"
           export TMD_TEST_BIN="$app/Contents/MacOS/tmd"
           test -x "$TMD_TEST_BIN"
           test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 14.0

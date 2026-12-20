@@ -1,4 +1,4 @@
-# Ships Phux Rune releases with no human, the way phux-mobile's auto-release
+# Ships phux app releases with no human, the way phux-mobile's auto-release
 # ships TestFlight: every two hours, if feat/fix/perf commits touched
 # clients/rune since the last rune-v tag, open the next patch bump PR with
 # generated notes, arm it, then gate auto-merge on exact-head post-ready ci.

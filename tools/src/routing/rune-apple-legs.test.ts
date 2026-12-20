@@ -211,7 +211,7 @@ test("the device bundle is a required sibling with its own cache and forensic ar
   );
   const simPath = String(withInput(simUpload ?? {}, "path"));
   const devicePath = String(withInput(deviceUpload ?? {}, "path"));
-  expect(simPath).toContain("${{ runner.temp }}/ios-simulator/Phux Rune.app");
+  expect(simPath).toContain("${{ runner.temp }}/ios-simulator/Phux*.app");
   expect(simPath).not.toContain("ios-device");
   expect(devicePath).toContain("${{ runner.temp }}/ios-device/*.log");
   expect(devicePath).toContain("${{ runner.temp }}/ios-device/tailnet/*.command.json");

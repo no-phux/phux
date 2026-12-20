@@ -2,7 +2,7 @@
 // lockfiles that pin root path crates at the workspace version.
 //
 // One train: the root config/manifest pair releases the CLI and the
-// integrations. Phux Rune tags its own releases outside Release Please.
+// integrations. The phux app tags its own releases outside Release Please.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Expectations } from "../lib/expect.ts";

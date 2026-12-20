@@ -249,7 +249,7 @@ jobs:
           cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios
       - name: Assert native OpenCode bridge link and notices
         run: |
-          app="$RUNNER_TEMP/ios-simulator/Phux Rune.app"
+          app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
           grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
           grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
       - name: Test native tailnet trust, SSH and cancellation
@@ -267,7 +267,8 @@ jobs:
           cargo build --locked --manifest-path clients/rune/Cargo.toml -p xtask
           bundle="$RUNNER_TEMP/ios-qualify-bundle"
           mkdir -p "$bundle"
-          ditto -c -k --keepParent "$RUNNER_TEMP/ios-simulator/Phux Rune.app" "$bundle/PhuxRune.app.zip"
+          app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
+          ditto -c -k --keepParent "$app" "$bundle/PhuxRune.app.zip"
           cp "$PWD/target/debug/phux" "$bundle/phux"
           git rev-parse HEAD > "$bundle/phux.commit"
           cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"
@@ -292,7 +293,7 @@ jobs:
             ${{ runner.temp }}/ios-simulator/*.log
             ${{ runner.temp }}/ios-simulator/tailnet/*.log
             ${{ runner.temp }}/ios-simulator/tailnet/*.command.json
-            ${{ runner.temp }}/ios-simulator/Phux Rune.app
+            ${{ runner.temp }}/ios-simulator/Phux*.app
           if-no-files-found: warn
           retention-days: 14
 
@@ -349,7 +350,7 @@ jobs:
         if: ${{ !matrix.opencode }}
         run: |
           "$RUNNER_TEMP/ios-qualify-bundle/xtask" ios qualify \
-            --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+            --app "$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)" \
             --phux "$RUNNER_TEMP/ios-qualify-bundle/phux" \
             --transport "${{ matrix.transport }}" \
             --out "$RUNNER_TEMP/ios-qualification/${{ matrix.lane }}"
@@ -357,7 +358,7 @@ jobs:
         if: matrix.opencode
         run: |
           "$RUNNER_TEMP/ios-qualify-bundle/xtask" ios qualify \
-            --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+            --app "$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)" \
             --phux "$RUNNER_TEMP/ios-qualify-bundle/phux" \
             --transport "${{ matrix.transport }}" \
             --opencode "$RUNNER_TEMP/rune-opencode/opencode" \
@@ -415,7 +416,7 @@ jobs:
           cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios
       - name: Assert native OpenCode bridge link and notices (device)
         run: |
-          app="$RUNNER_TEMP/ios-device/Phux Rune.app"
+          app="$(find "$RUNNER_TEMP/ios-device" -maxdepth 1 -name 'Phux*.app' -print -quit)"
           grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
           grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

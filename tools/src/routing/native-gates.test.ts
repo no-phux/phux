@@ -113,7 +113,7 @@ test("macOS tests the final archive's TMD through the ignored library adapter be
     'evidence="$RUNNER_TEMP/qualification/tmd-adapter"',
     'unpack="$RUNNER_TEMP/tmd-adapter-unpacked"',
     'ditto -x -k "$archive" "$unpack"',
-    'app="$unpack/Phux Rune.app"',
+    `app="$(find "$unpack" -maxdepth 1 -name 'Phux*.app' -print -quit)"`,
     'export TMD_TEST_BIN="$app/Contents/MacOS/tmd"',
     '--package phux-rune --lib --all-features "$filter"',
     '-- --ignored --exact --nocapture 2>&1 | tee "$evidence/adapter.log"',

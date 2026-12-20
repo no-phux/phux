@@ -128,7 +128,7 @@ jobs:
           else
             echo "::notice::this release predates the Rune and browser soak participants"
           fi
-      - name: Build Phux Rune
+      - name: Build the phux app
         if: ${{ steps.participants.outputs.on }}
         run: |
           nix develop -c cargo build --locked --release \
