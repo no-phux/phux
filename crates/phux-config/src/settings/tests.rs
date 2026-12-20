@@ -16,6 +16,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "labs.opencode-timeline",
     "labs.plugin-ui",
     "labs.bypane-companion",
+    "labs.flood-screens",
     "labs.resync-logs",
     "voice.transcriber",
     "voice.timeout-secs",

@@ -314,6 +314,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          the app's phone layout",
     ),
     (
+        "labs.flood-screens",
+        "unset — off. `true` has the app follow a flooding pane as screens, then \
+         restore its history once output stops",
+    ),
+    (
         "labs.resync-logs",
         "unset — off. `true` logs routine terminal backpressure recovery after \
          `phux config reload`; failed recoveries still warn",

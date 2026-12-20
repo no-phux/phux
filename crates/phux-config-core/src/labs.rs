@@ -71,6 +71,9 @@ pub const PLUGIN_UI: &str = "plugin-ui";
 /// `[labs] bypane-companion`: mobile app navigation between bypane and its launch pane.
 pub const BYPANE_COMPANION: &str = "bypane-companion";
 
+/// `[labs] flood-screens`: the app follows a flooding pane as screens.
+pub const FLOOD_SCREENS: &str = "flood-screens";
+
 /// `[labs] resync-logs`: log routine terminal backpressure recovery.
 pub const RESYNC_LOGS: &str = "resync-logs";
 
@@ -108,6 +111,16 @@ pub const LABS: &[Lab] = &[
         title: "bypane companion",
         detail: "On a phone, adds a shortcut between bypane and the pane that opened \
                  it. Needs a bypane version that knows phux. Off by default.",
+        scope: LabScope::Client,
+        default: Some(false),
+    },
+    Lab {
+        id: FLOOD_SCREENS,
+        title: "Smooth output floods",
+        detail: "When a pane prints faster than the connection carries, shows its live \
+                 screen instead of every byte, and brings back its history once it is \
+                 quiet. Needs a phux server with this preview; others ignore it. Off by \
+                 default; applies on the next connection.",
         scope: LabScope::Client,
         default: Some(false),
     },

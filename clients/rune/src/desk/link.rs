@@ -331,7 +331,10 @@ impl Desk {
         target.ssh_askpass = crate::askpass::program();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let transport = target.transport.label();
-        match sessions::connect(target) {
+        let flood_screens = self
+            .labs
+            .enabled(phux_config_core::labs::FLOOD_SCREENS);
+        match sessions::connect(target, flood_screens) {
             Ok(client) => {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 {

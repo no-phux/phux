@@ -148,6 +148,17 @@ pub(super) const ROWS: &[SettingSpec] = &[
         applies: Applies::NextAttach,
     },
     SettingSpec {
+        key: "labs.flood-screens",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "The app follows a flooding pane as screens instead of every byte",
+        detail: "Only the app acts on it, on its next connection, and only against a server \
+                 that knows it: while a pane prints faster than the link carries, the app \
+                 gets the live screen as row diffs and the pane's history once output stops. \
+                 Unset and false receive every byte; other clients ignore it.",
+        applies: Applies::NextAttach,
+    },
+    SettingSpec {
         key: "labs.resync-logs",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,

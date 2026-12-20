@@ -470,7 +470,7 @@ const SCROLLBACK_LINES: u32 = 16_384;
 /// Dials on the runtime's thread: a machine that's away shows as connecting.
 /// With no attach the connection only reads the inventory, on this one and
 /// on every reconnect, until `settle_home` selects a session.
-pub(super) fn connect(target: Target) -> Result<Client, String> {
+pub(super) fn connect(target: Target, flood_screens: bool) -> Result<Client, String> {
     Runtime::connect(
         target,
         ClientOptions {
@@ -489,6 +489,8 @@ pub(super) fn connect(target: Target) -> Result<Client, String> {
                 clipboard_requests: cfg!(any(target_os = "linux", target_os = "macos")),
                 // ACP questions arrive as AgentSession views.
                 subscribe_agent_sessions: true,
+                // `[labs] flood-screens`: a flood arrives as screens.
+                lag_screens: flood_screens,
                 // A native checkpoint encodes Kitty pixels as one history
                 // record. A HiDPI browser frame can exceed the 1 MiB default.
                 bootstrap_limits: phux_protocol::caps::BootstrapLimits::clamped(
