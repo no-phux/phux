@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::agent::document::{AgentClearDocument, AgentSetDocument};
 use phux_client::agent_meta::{
     AgentAttention, AgentMetaState, AgentRecord, MAX_AGENT_RECORD_BYTES,
 };
@@ -121,8 +122,8 @@ fn report_outcome(
 ) -> ExitCode {
     let selector = phux_client::selector::format_terminal_id(pane);
     let message = match (write, answer) {
-        (Write::Set, Ok(Some(record))) => return print_confirmed(json, write, pane, Some(&record)),
-        (Write::Clear, Ok(None)) => return print_confirmed(json, write, pane, None),
+        (Write::Set, Ok(Some(record))) => return print_confirmed(json, pane, Some(&record)),
+        (Write::Clear, Ok(None)) => return print_confirmed(json, pane, None),
         (Write::Set, Ok(None)) => format!("agent record for {selector} did not persist"),
         (Write::Clear, Ok(Some(_))) => format!("agent record for {selector} was not cleared"),
         // The server declined the read-back: the write is unknown.
@@ -146,33 +147,16 @@ fn report_outcome(
 /// The confirmation: the `SELECTOR<TAB>record-json` line, or under `json`
 /// the `{schema_version, action, terminal, record}` document the MCP
 /// `phux_agent_set` / `phux_agent_clear` tools return.
-fn print_confirmed(
-    json: bool,
-    write: Write,
-    pane: &ResourceId,
-    record: Option<&AgentRecord>,
-) -> ExitCode {
+fn print_confirmed(json: bool, pane: &ResourceId, record: Option<&AgentRecord>) -> ExitCode {
     if !json {
         outln!("{}", render_record(pane, record));
         return ExitCode::SUCCESS;
     }
-    crate::output::json(&record_document(write, pane, record))
-}
-
-fn record_document(
-    write: Write,
-    pane: &ResourceId,
-    record: Option<&AgentRecord>,
-) -> serde_json::Value {
-    let record = record
-        .and_then(|record| serde_json::from_slice(&record.encode()).ok())
-        .unwrap_or(serde_json::Value::Null);
-    serde_json::json!({
-        "schema_version": 1,
-        "action": write.action(),
-        "terminal": phux_client::selector::format_terminal_id(pane),
-        "record": record,
-    })
+    let terminal = phux_client::selector::format_terminal_id(pane);
+    match record {
+        Some(record) => crate::output::json(&AgentSetDocument::new(terminal, record)),
+        None => crate::output::json(&AgentClearDocument::new(terminal)),
+    }
 }
 
 fn usage_error(json: bool, message: &str) -> ExitCode {
@@ -364,16 +348,16 @@ mod tests {
     }
 
     #[test]
-    fn the_json_confirmation_matches_the_mcp_document() {
-        let pane = ResourceId::local(7);
-        let set = record_document(Write::Set, &pane, Some(&record()));
-        assert_eq!(set["schema_version"], 1);
-        assert_eq!(set["action"], "set");
-        assert_eq!(set["terminal"], "@7");
-        assert_eq!(set["record"]["name"], "codex");
-        let clear = record_document(Write::Clear, &pane, None);
-        assert_eq!(clear["action"], "clear");
-        assert!(clear["record"].is_null());
+    fn the_json_confirmation_keeps_its_keys_in_order() {
+        let record = record();
+        assert_eq!(
+            serde_json::json!(AgentSetDocument::new("@7".to_owned(), &record)).to_string(),
+            r#"{"schema_version":1,"action":"set","terminal":"@7","record":{"name":"codex","state":"working"}}"#
+        );
+        assert_eq!(
+            serde_json::json!(AgentClearDocument::new("@7".to_owned())).to_string(),
+            r#"{"schema_version":1,"action":"clear","terminal":"@7","record":null}"#
+        );
     }
 
     #[test]

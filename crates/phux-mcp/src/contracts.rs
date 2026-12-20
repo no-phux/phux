@@ -1,5 +1,6 @@
 //! MCP-specific contracts layered over the canonical CLI documents.
 use crate::tools::ToolError;
+use phux_client::agent::document as agent;
 use serde_json::{Map, Value, json};
 
 /// Object-valued structured content and its equivalent JSON text fallback,
@@ -116,7 +117,6 @@ pub(crate) fn output_schemas() -> Value {
     }
     let families = [
         include_str!("outputs.json"),
-        include_str!("agent_outputs.json"),
         include_str!("host_outputs.json"),
     ];
     let mut schemas = Map::new();
@@ -140,6 +140,41 @@ pub(crate) fn output_schemas() -> Value {
         ),
         ("phux_claim_list", typed::<phux_work::ClaimListDocument>()),
     ] {
+        schemas.insert(name.into(), schema);
+    }
+    for (name, mut schema) in [
+        ("phux_agent_list", typed::<agent::AgentsDocument<'static>>()),
+        ("phux_agent_show", typed::<agent::AgentsDocument<'static>>()),
+        (
+            "phux_agent_explain",
+            typed::<agent::AgentsDocument<'static>>(),
+        ),
+        (
+            "phux_agent_set",
+            typed::<agent::AgentSetDocument<'static>>(),
+        ),
+        ("phux_agent_clear", typed::<agent::AgentClearDocument>()),
+        ("phux_agent_wait", typed::<agent::AgentWaitDocument>()),
+        (
+            "phux_agent_send_keys",
+            typed::<agent::AgentSendKeysDocument>(),
+        ),
+        ("phux_agent_prompt", typed::<agent::AgentPromptDocument>()),
+        ("phux_agent_answer", typed::<agent::AgentAnswerDocument>()),
+        ("phux_agent_start", typed::<agent::AgentStartDocument>()),
+        (
+            "phux_agent_session_open",
+            typed::<agent::AgentSessionOpenDocument>(),
+        ),
+        (
+            "phux_agent_session_close",
+            typed::<agent::AgentSessionCloseDocument>(),
+        ),
+        ("phux_agent_emit", typed::<agent::AgentEmitDocument>()),
+        ("phux_agent_log", typed::<agent::AgentLogDocument>()),
+    ] {
+        // `result_document` adds it to every reply naming one resource.
+        schema["properties"]["resource_id"] = fragments["resource_id"].clone();
         schemas.insert(name.into(), schema);
     }
     schemas.insert(
@@ -180,7 +215,11 @@ pub(crate) fn output_schemas() -> Value {
 /// The schema of a document a tool returns by serializing `T`, so the
 /// published contract and the output cannot drift apart.
 fn typed<T: schemars::JsonSchema>() -> Value {
-    schemars::schema_for!(T).to_value()
+    schemars::generate::SchemaSettings::default()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
 }
 
 /// A `{"$reuse": "name"}` object stands for one literal fragment from

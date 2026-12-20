@@ -5,6 +5,7 @@ use std::path::Path;
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 
 use super::{AgentStateReport, PaneEvidence, PluginAgent, SessionEvidence, infer_agent_state};
+use crate::agent::document::{AgentsDocument, V1};
 use crate::agent_meta::AgentMetaState;
 use crate::selector::{AgentIndex, agent_address, format_terminal_id};
 
@@ -118,11 +119,11 @@ fn window_label(snapshot: &SessionSnapshot, pane: &ResourceInfo, in_session: boo
 /// The `agent list --json` / `agent show --json` document. Its shape is
 /// documented in docs/building.md and checked against it by a test.
 #[must_use]
-pub fn agents_document(states: &[AgentStateReport]) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": 1,
-        "agents": states,
-    })
+pub const fn agents_document(states: &[AgentStateReport]) -> AgentsDocument<'_> {
+    AgentsDocument {
+        schema_version: V1,
+        agents: states,
+    }
 }
 
 #[cfg(test)]

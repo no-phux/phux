@@ -15,6 +15,9 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client::agent::document::{
+    AgentEmitDocument, AgentLogDocument, AgentSessionOpenDocument, V1,
+};
 use phux_client::agent_session::{
     self, AgentEventRecord, AgentSessionError, EmitRecord, LogEnd, LogOptions,
 };
@@ -29,9 +32,6 @@ use phux_protocol::wire::info::SessionSnapshot;
 use super::run_command;
 use crate::commands::{json_err, parse_selector, partial, report_agent_resolve_error};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
-
-/// Version of the `session open`, `emit`, and `log` documents.
-const SCHEMA_VERSION: u8 = 1;
 
 mod report;
 use report::{read_data, report_session_error};
@@ -102,14 +102,13 @@ pub(super) fn run_session_open(
             Ok(opened) => {
                 let resource = phux_client::selector::format_terminal_id(&opened.resource);
                 if json {
-                    let document = serde_json::json!({
-                        "schema_version": SCHEMA_VERSION,
-                        "resource": resource,
-                        "parent": phux_client::selector::format_terminal_id(&opened.parent),
-                        "provider": provider,
-                        "native_id": native_id,
-                    });
-                    crate::output::json(&document)
+                    crate::output::json(&AgentSessionOpenDocument {
+                        schema_version: V1,
+                        resource,
+                        parent: phux_client::selector::format_terminal_id(&opened.parent),
+                        provider: provider.to_owned(),
+                        native_id: native_id.map(str::to_owned),
+                    })
                 } else {
                     outln!("{resource}");
                     ExitCode::SUCCESS
@@ -162,14 +161,13 @@ pub(super) fn run_emit(
         match outcome {
             Ok(emitted) => {
                 if json {
-                    let document = serde_json::json!({
-                        "schema_version": SCHEMA_VERSION,
-                        "resource": phux_client::selector::format_terminal_id(&session),
-                        "seq": emitted.seq,
-                        "ts_ms": emitted.ts_ms,
-                        "type": record.kind(),
-                    });
-                    crate::output::json(&document)
+                    crate::output::json(&AgentEmitDocument {
+                        schema_version: V1,
+                        resource: phux_client::selector::format_terminal_id(&session),
+                        seq: emitted.seq,
+                        ts_ms: emitted.ts_ms,
+                        kind: record.kind().to_owned(),
+                    })
                 } else {
                     ExitCode::SUCCESS
                 }
@@ -229,18 +227,17 @@ pub(super) fn run_log(
         drop(scope);
         if json && !follow {
             let facet = info.as_ref().and_then(|info| info.agent.as_ref());
-            let document = serde_json::json!({
-                "schema_version": SCHEMA_VERSION,
-                "resource": phux_client::selector::format_terminal_id(&session),
-                "parent": info
+            return crate::output::json(&AgentLogDocument {
+                schema_version: V1,
+                resource: phux_client::selector::format_terminal_id(&session),
+                parent: info
                     .as_ref()
                     .and_then(|info| info.parent.as_ref())
                     .map(phux_client::selector::format_terminal_id),
-                "provider": facet.map(|facet| facet.provider.clone()),
-                "native_id": facet.and_then(|facet| facet.native_id.clone()),
-                "records": buffered,
+                provider: facet.map(|facet| facet.provider.clone()),
+                native_id: facet.and_then(|facet| facet.native_id.clone()),
+                records: buffered,
             });
-            return crate::output::json(&document);
         }
         match outcome.end {
             LogEnd::Retained | LogEnd::SessionClosed | LogEnd::Stopped => ExitCode::SUCCESS,

@@ -1,16 +1,16 @@
 //! `phux watch --json` reports a different `client_name` for the interactive
 //! client, a headless verb, and the MCP adapter (`docs/building.md#who-is-typing`).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::process::{Child, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::common::{self, PtyAttach, ServerGuard};
-use crate::runner;
+use crate::common::{PtyAttach, ServerGuard};
+use crate::mcp::Mcp;
 
 const SESSION: &str = "work";
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -49,95 +49,15 @@ impl Watch {
     }
 }
 
-struct Mcp {
-    child: Child,
-    stdin: std::process::ChildStdin,
-    lines: Receiver<String>,
-    id: u32,
-}
-
-impl Drop for Mcp {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Mcp {
-    fn start(socket: &Path) -> Self {
-        let mut command = Command::new(runner::mcp_bin());
-        for key in common::ambient_phux_keys() {
-            command.env_remove(key);
-        }
-        command
-            .env("PHUX_SOCKET", socket)
-            .env("PHUX_PROFILE", "controller-client-e2e")
-            .env(common::NO_UPDATE_CHECK_ENV, common::NO_UPDATE_CHECK_VALUE)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = command.spawn().expect("spawn phux-mcp");
-        let stdin = child.stdin.take().expect("mcp stdin");
-        let stdout = child.stdout.take().expect("mcp stdout");
-        let (tx, lines) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let mut mcp = Self {
-            child,
-            stdin,
-            lines,
-            id: 0,
-        };
-        let initialized = mcp.request("initialize", &json!({"protocolVersion": "2025-06-18"}));
-        assert_eq!(
-            initialized["protocolVersion"], "2025-06-18",
-            "{initialized}"
-        );
-        mcp
-    }
-
-    fn send_key(&mut self, socket: &Path) {
-        let result = self.request(
-            "tools/call",
-            &json!({
-                "name": "phux_send_keys",
-                "arguments": {"target": SESSION, "keys": ["m"], "socket": socket}
-            }),
-        );
-        assert_eq!(result["isError"], false, "{result}");
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> Value {
-        self.id += 1;
-        let id = self.id;
-        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        writeln!(self.stdin, "{message}").expect("write mcp");
-        self.stdin.flush().expect("flush mcp");
-        let deadline = Instant::now() + DEADLINE;
-        while Instant::now() < deadline {
-            match self.lines.recv_timeout(Duration::from_millis(200)) {
-                Ok(line) => {
-                    let Ok(response) = serde_json::from_str::<Value>(&line) else {
-                        continue;
-                    };
-                    if response["id"] != id {
-                        continue;
-                    }
-                    assert!(response.get("error").is_none(), "{response}");
-                    return response["result"].clone();
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(err) => panic!("mcp closed while waiting for {method}: {err}"),
-            }
-        }
-        panic!("mcp timed out waiting for {method}");
-    }
+fn mcp_send_key(mcp: &mut Mcp, socket: &Path) {
+    let result = mcp.request(
+        "tools/call",
+        &json!({
+            "name": "phux_send_keys",
+            "arguments": {"target": SESSION, "keys": ["m"], "socket": socket}
+        }),
+    );
+    assert_eq!(result["isError"], false, "{result}");
 }
 
 fn drain_controllers(lines: &Receiver<String>, names: &mut Vec<String>) {
@@ -236,9 +156,9 @@ fn watch_json_distinguishes_tui_cli_and_mcp() {
         send_keys(&server);
     });
 
-    let mut mcp = Mcp::start(&server.socket);
+    let mut mcp = Mcp::start(&server.socket, "controller-client-e2e");
     wait_for_product(&watch, &mut names, "phux-mcp", cli_at + 1, || {
-        mcp.send_key(&server.socket);
+        mcp_send_key(&mut mcp, &server.socket);
     });
 
     let version = env!("CARGO_PKG_VERSION");

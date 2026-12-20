@@ -229,5 +229,8 @@ fn the_answered_document_matches_the_client_page() {
     let marker = marker("deploy-7", &["yes", "no"]);
     let operation = uuid::Uuid::nil();
     let document = super::answered_document("@1", &marker, "yes", AnswerSource::Choice, &operation);
-    crate::commands::agent::client_contract::assert_documented("agent-answer", &document);
+    crate::commands::agent::client_contract::assert_documented(
+        "agent-answer",
+        &serde_json::json!(document),
+    );
 }

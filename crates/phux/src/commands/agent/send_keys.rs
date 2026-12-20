@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::agent::document::{AgentSendKeysDocument, SentAgent, V1};
 use phux_client::agent_meta::AgentRecord;
 use phux_client::agent_prompt::{PromptOutcome, deliver_acknowledged, validate_batch};
 use phux_client::read::Verb;
@@ -135,17 +136,19 @@ fn report_delivered(json: bool, label: &str, outcome: &PromptOutcome, keys: usiz
     if !json {
         return ExitCode::SUCCESS;
     }
-    let document = serde_json::json!({
-        "schema_version": 1,
-        "terminal": label,
-        "agent": { "name": outcome.agent.name, "kind": outcome.agent.kind },
-        "keys": keys,
-        "verified": true,
-        "delivery": outcome.delivery.as_str(),
-        "operation_id": outcome.operation_id,
-        "attempts": outcome.attempts,
-    });
-    crate::output::json(&document)
+    crate::output::json(&AgentSendKeysDocument {
+        schema_version: V1,
+        terminal: label.to_owned(),
+        agent: SentAgent {
+            name: outcome.agent.name.clone(),
+            kind: outcome.agent.kind.clone(),
+        },
+        keys,
+        verified: true,
+        delivery: outcome.delivery.as_str(),
+        operation_id: outcome.operation_id.clone(),
+        attempts: outcome.attempts,
+    })
 }
 
 /// Describe how `record` fails the caller's expectation, or `None` if it

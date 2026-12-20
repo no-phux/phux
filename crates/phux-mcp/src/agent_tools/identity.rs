@@ -1,3 +1,4 @@
+use phux_client::agent::document::{AgentClearDocument, AgentSetDocument};
 use phux_client::agent_meta::{AgentAttention, AgentMetaState, AgentRecord};
 use phux_client::attach::connection::Connection;
 use phux_client::selector::{Selector, format_terminal_id};
@@ -71,7 +72,10 @@ pub(super) async fn set(args: &Value) -> Result<Value, ToolError> {
     let (answer, _) = phux_client::agent_record::set_record(&mut conn, 100, &pane, &record).await?;
     drop(conn);
     match answer {
-        Ok(Some(confirmed)) => record_document("set", &pane, Some(&confirmed)),
+        Ok(Some(confirmed)) => Ok(json!(AgentSetDocument::new(
+            format_terminal_id(&pane),
+            &confirmed
+        ))),
         Ok(None) => Err(ToolError::new("agent record did not persist")),
         Err(refusal) => Err(ToolError::new(format!(
             "agent record could not be confirmed: {refusal}"
@@ -111,7 +115,7 @@ pub(super) async fn clear(args: &Value) -> Result<Value, ToolError> {
     let (answer, _) = phux_client::agent_record::clear_record(&mut conn, 100, &pane).await?;
     drop(conn);
     match answer {
-        Ok(None) => record_document("clear", &pane, None),
+        Ok(None) => Ok(json!(AgentClearDocument::new(format_terminal_id(&pane)))),
         Ok(Some(_)) => Err(ToolError::new("agent record was not cleared")),
         Err(refusal) => Err(ToolError::new(format!(
             "agent clear could not be confirmed: {refusal}"
@@ -133,24 +137,4 @@ async fn target_pane(
     let view = phux_client::state::get_state_on(&mut conn).await?;
     let pane = resolve_one(socket, &selector, &view).await?;
     Ok((conn, pane))
-}
-
-/// The versioned `{schema_version, action, terminal, record}` document;
-/// `record` is `null` for a cleared record.
-fn record_document(
-    action: &str,
-    pane: &ResourceId,
-    record: Option<&AgentRecord>,
-) -> Result<Value, ToolError> {
-    let record = match record {
-        None => Value::Null,
-        Some(record) => serde_json::from_slice(&record.encode())
-            .map_err(|err| ToolError::new(format!("agent record is malformed JSON: {err}")))?,
-    };
-    Ok(json!({
-        "schema_version": 1,
-        "action": action,
-        "terminal": format_terminal_id(pane),
-        "record": record,
-    }))
 }
