@@ -5,6 +5,7 @@
 
 use phux_client::attach::connection::Connection;
 use phux_client::selector::format_terminal_id;
+use phux_client::tree::replies::DocumentSentDocument;
 use phux_client::tree::{self, DocumentInput, DocumentKey, TreeError};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{ControlClass, MAX_DOCUMENT_INPUT_TEXT};
@@ -96,7 +97,7 @@ pub(super) async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
     let control = control_of(&socket, &id).await?;
     let mut conn = Connection::connect(&socket).await?;
     match tree::send_input(&mut conn, &id, input).await {
-        Ok(()) => Ok(json!({ "schema_version": SCHEMA_VERSION, "sent": format_terminal_id(&id) })),
+        Ok(()) => Ok(json!(DocumentSentDocument::new(&id))),
         Err(err) => Err(input_error(&id, control, &err)),
     }
 }

@@ -23,6 +23,7 @@ use crate::attach::connection::{Answer, Connection};
 pub mod element;
 mod input;
 mod reader;
+pub mod replies;
 pub use input::{
     DocumentInput, DocumentKey, Intent, activity, answer_copy, copy_clipboard, intent, send_input,
 };

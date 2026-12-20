@@ -9,9 +9,9 @@
 use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
-use phux_client::tree::{Document, Kind, image_size};
+use phux_client::tree::replies::{SurfaceSnapshotDocument, TreeSnapshotDocument};
+use phux_client::tree::{Document, Kind};
 
-use super::SCHEMA_VERSION;
 use crate::commands::json_err;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -26,7 +26,10 @@ pub(crate) fn print_document(
 ) -> ExitCode {
     if out.is_none() {
         if json && kind == Kind::Tree {
-            outln!("{}", tree_json(document));
+            outln!(
+                "{}",
+                serde_json::json!(TreeSnapshotDocument::from(document))
+            );
             return ExitCode::SUCCESS;
         }
         if !json {
@@ -34,21 +37,6 @@ pub(crate) fn print_document(
         }
     }
     write_bytes(json, out, document)
-}
-
-/// `{ schema_version, seq, document }`: a tree's JSON, null before its
-/// first publish.
-fn tree_json(document: &Document) -> serde_json::Value {
-    let value: serde_json::Value = if document.bytes.is_empty() {
-        serde_json::Value::Null
-    } else {
-        serde_json::from_slice(&document.bytes).unwrap_or(serde_json::Value::Null)
-    };
-    serde_json::json!({
-        "schema_version": SCHEMA_VERSION,
-        "seq": document.seq,
-        "document": value,
-    })
 }
 
 /// Text mode on stdout: the safe text, or raw bytes into a pipe. Binary
@@ -98,19 +86,10 @@ fn write_bytes(json: bool, out: Option<&std::path::Path>, document: &Document) -
         }
     }
     if json {
-        let size = image_size(&document.bytes).ok();
+        let out = out.map(|p| p.display().to_string());
         outln!(
             "{}",
-            serde_json::json!({
-                "schema_version": SCHEMA_VERSION,
-                "seq": document.seq,
-                "bytes": document.bytes.len(),
-                "format": size.map(|s| s.0.name()),
-                "width": size.map(|s| s.1),
-                "height": size.map(|s| s.2),
-                "content_type": document.content_type,
-                "out": out.map(|p| p.display().to_string()),
-            })
+            serde_json::json!(SurfaceSnapshotDocument::new(document, out))
         );
     }
     ExitCode::SUCCESS

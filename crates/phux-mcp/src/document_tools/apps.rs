@@ -5,7 +5,10 @@
 
 use std::time::Duration;
 
-use phux_client::app::{APP_DOCUMENTS, AppSpec, documents_under, helper_argv, pane_refusal};
+use phux_client::agent::document::V1;
+use phux_client::app::{
+    APP_DOCUMENTS, AppOpenDocument, AppSpec, documents_under, helper_argv, pane_refusal,
+};
 use phux_client::selector::format_terminal_id;
 use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
@@ -91,8 +94,8 @@ async fn open(args: &Value) -> Result<Value, ToolError> {
             spawn[key] = value.clone();
         }
     }
-    let mut document = crate::pane_tools::spawn(&spawn).await?;
-    let id = document["terminal_id"]
+    let spawned = crate::pane_tools::spawn(&spawn).await?;
+    let id = spawned["terminal_id"]
         .as_u64()
         .and_then(|id| u32::try_from(id).ok())
         .ok_or_else(|| ToolError::new("the spawn returned no local pane"))?;
@@ -106,7 +109,12 @@ async fn open(args: &Value) -> Result<Value, ToolError> {
                 "the app pane exited before it opened any document; run `phux agent app run NAME` inside a pane to see why",
             )
         })?;
-    document["pane"] = json!(format_terminal_id(&pane));
-    document["documents"] = Value::Array(documents);
-    Ok(document)
+    Ok(json!(AppOpenDocument {
+        schema_version: V1,
+        terminal_id: id,
+        satellite: spawned["satellite"].as_str().map(str::to_owned),
+        replayed: spawned["replayed"].as_bool().unwrap_or(false),
+        pane: format_terminal_id(&pane),
+        documents,
+    }))
 }

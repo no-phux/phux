@@ -26,54 +26,5 @@
         "description": "Exact reusable resource ID, when this result identifies one resource."
       }
     }
-  },
-  "document_input_result": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "sent": {
-        "type": "string",
-        "description": "The document the intent was sent to."
-      }
-    },
-    "required": [
-      "schema_version",
-      "sent"
-    ]
-  },
-  "listed_document": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "kind": {
-        "type": "string",
-        "enum": [
-          "accessibility_tree",
-          "pixel_surface"
-        ]
-      },
-      "parent": {
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "name": {
-        "type": [
-          "string",
-          "null"
-        ]
-      }
-    },
-    "required": [
-      "id",
-      "kind",
-      "parent",
-      "name"
-    ]
   }
 }

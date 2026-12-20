@@ -322,13 +322,13 @@ fn print_app(socket_path: &Path, pane: &ResourceId, json: bool) -> ExitCode {
     };
     if json {
         let mut payload = phux_client::spawn::spawned_document(pane, false);
-        payload["documents"] = serde_json::Value::Array(documents);
+        payload["documents"] = serde_json::json!(documents);
         return crate::output::json(&payload);
     }
     let selector = phux_client::selector::format_terminal_id(pane);
     let ids: Vec<&str> = documents
         .iter()
-        .filter_map(|document| document["id"].as_str())
+        .map(|document| document.id.as_str())
         .collect();
     outln!(
         "Created app pane {selector}; documents: {}. Next: `phux agent tree snapshot ID`.",
