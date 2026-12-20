@@ -18,6 +18,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use phux_agent_rules::explain::{self as agent_explain, Explanation};
+use phux_client::agent::document::{AgentStartDocument, Transition, V1};
 use phux_client::agent_meta::{
     AgentMetaState, AgentRecord, RESOURCE_AGENT_KEY, ShellAvailability, ShellCheck,
     pane_shell_availability, parse_agent_record,
@@ -44,9 +45,6 @@ const DELEGATION_REQUEST_ID: u32 = 0x5100;
 /// The environment variable that points the agent's phux commands at its
 /// delegated credential's socket.
 const SOCKET_ENV: &str = "PHUX_SOCKET";
-
-/// Version of the `agent start` result document.
-const RESULT_SCHEMA_VERSION: u8 = 1;
 
 /// Poll-floor cadence for the readiness wait's `GET_METADATA` re-read — the
 /// same gap `phux wait` and `phux agent wait` use.
@@ -1087,17 +1085,18 @@ fn wait_refusal(terminal: &ResourceId, err: AgentWaitError) -> Refusal {
 fn report_submitted(req: &StartRequest<'_>, plan: &Plan, terminal: &ResourceId) -> ExitCode {
     let label = format_terminal_id(terminal);
     if req.json {
-        let document = serde_json::json!({
-            "schema_version": RESULT_SCHEMA_VERSION,
-            "terminal": label,
-            "name": req.name,
-            "kind": plan.kind,
-            "integration": plan.integration_id,
-            "started": true,
-            "ready": false,
-            "readiness": serde_json::Value::Null,
+        return crate::output::json(&AgentStartDocument {
+            schema_version: V1,
+            terminal: label,
+            name: req.name.to_owned(),
+            kind: plan.kind.clone(),
+            integration: plan.integration_id.clone(),
+            started: true,
+            ready: false,
+            state: None,
+            shell_check: None,
+            readiness: None,
         });
-        return crate::output::json(&document);
     }
     created!(label, "{label}\t{}\t{}\tsubmitted", req.name, plan.kind);
     ExitCode::SUCCESS
@@ -1146,24 +1145,27 @@ async fn report_ready(
 
     let readiness = provenance(socket_path, terminal, &plan.kind).await;
     if req.json {
-        let document = serde_json::json!({
-            "schema_version": RESULT_SCHEMA_VERSION,
-            "terminal": label,
-            "name": req.name,
-            "kind": plan.kind,
-            "integration": plan.integration_id,
-            "started": true,
-            "ready": true,
-            "state": result.last.as_str(),
-            "shell_check": if req.force { "skipped" } else { ShellCheck::AtPrompt.as_str() },
-            "readiness": readiness_document(
+        return crate::output::json(&AgentStartDocument {
+            schema_version: V1,
+            terminal: label,
+            name: req.name.to_owned(),
+            kind: plan.kind.clone(),
+            integration: plan.integration_id.clone(),
+            started: true,
+            ready: true,
+            state: Some(result.last.as_str()),
+            shell_check: Some(if req.force {
+                "skipped"
+            } else {
+                ShellCheck::AtPrompt.as_str()
+            }),
+            readiness: Some(readiness_document(
                 result,
                 readiness.as_ref(),
                 kind_verdict(record, &plan.kind),
                 latency,
-            ),
+            )),
         });
-        return crate::output::json(&document);
     }
     created!(
         label,
@@ -1192,11 +1194,7 @@ fn readiness_document(
             KindVerdict::Unconfirmed => "unconfirmed",
             KindVerdict::Mismatch => "mismatch",
         },
-        "transition": result.edge.map(|edge| serde_json::json!({
-            "from": edge.from.as_str(),
-            "to": edge.to.as_str(),
-            "via": edge.via.as_str(),
-        })),
+        "transition": result.edge.map(Transition::from),
         "state_source": explanation.map(state_source),
         "matched_rule": explanation.and_then(|ex| ex.matched_rule.clone()),
         "fallback_reason": explanation.and_then(|ex| ex.fallback_reason.clone()),

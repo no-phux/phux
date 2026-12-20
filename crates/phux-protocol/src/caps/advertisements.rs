@@ -94,6 +94,10 @@ pub struct ClientCapabilities {
     /// The client handles `clipboard` events as its focused pane's OSC 52
     /// writes and reads (HELLO field 15). Only such a client is sent one.
     pub clipboard: bool,
+    /// The dropped connection's [`ServerCapabilities::typed_stream`] (HELLO
+    /// field 16): the server answers how much of its typed input arrived
+    /// in [`ServerCapabilities::typed_resumed`].
+    pub typed_resume: Option<[u8; 16]>,
 }
 
 /// Effective default colors reported by the client's outer terminal.
@@ -137,10 +141,12 @@ impl ClientCapabilities {
             credential_approvals: false,
             open_url: false,
             clipboard: false,
+            typed_resume: None,
         }
     }
 
     builder_setters! {
+        const fn with_typed_resume(token: Option<[u8; 16]>) => typed_resume;
         const fn with_platform(platform: Option<ClientPlatform>) => platform;
         const fn with_credential_approvals(enabled: bool) => credential_approvals;
         const fn with_open_url(enabled: bool) => open_url;
@@ -198,6 +204,14 @@ pub struct ServerCapabilities {
     /// The frame compression this server selected for the connection
     /// (`docs/protocol.md#framing`). Always one the client offered.
     pub compression: Compression,
+    /// The token naming this connection's typed input (`HELLO_OK` field
+    /// 10), for the next connection's [`ClientCapabilities::typed_resume`].
+    /// `None` from a server that keeps no count.
+    pub typed_stream: Option<[u8; 16]>,
+    /// How many `INPUT_KEY` and `INPUT_PASTE` frames the connection the
+    /// `HELLO` resumed delivered (`HELLO_OK` field 11). Final: that
+    /// connection takes no more. `None` when this server never issued it.
+    pub typed_resumed: Option<u64>,
 }
 
 impl ServerCapabilities {
@@ -210,10 +224,14 @@ impl ServerCapabilities {
             features_ext: ServerFeatureExtSet::new(),
             features_ext2: ServerFeatureExt2Set::new(),
             compression: Compression::None,
+            typed_stream: None,
+            typed_resumed: None,
         }
     }
 
     builder_setters! {
+        const fn with_typed_stream(token: Option<[u8; 16]>) => typed_stream;
+        const fn with_typed_resumed(count: Option<u64>) => typed_resumed;
         const fn with_compression(compression: Compression) => compression;
         const fn with_layers(layers: LayerSet) => layers;
         const fn with_features(features: ServerFeatureSet) => features;

@@ -58,6 +58,7 @@ impl ControlPlane {
             pending: HashMap::new(),
             request_seq: 1,
             input_replay: InputReplayJournal::new(),
+            typed: super::typed::TypedInput::default(),
             delivery_fences: HashMap::new(),
             input_delivery_ids: HashMap::new(),
             live_asks: HashMap::new(),
@@ -407,14 +408,16 @@ impl ControlPlane {
             connection_epoch: self.connection_epoch,
         });
         self.set_status(Status::Connecting);
+        self.typed_connection_opened();
         self.queue_frame(&crate::handshake::hello(
             self.options.client_name.clone(),
-            self.offered_caps,
+            self.offered_caps.with_typed_resume(self.typed_resume()),
         ));
     }
 
     /// The transport dropped; the driver will walk the ladder.
     pub fn connection_lost(&mut self, message: Option<String>) {
+        self.typed_connection_lost();
         self.park_agent_delivery();
         self.live_connection_epoch = None;
         self.handshake_ready = false;

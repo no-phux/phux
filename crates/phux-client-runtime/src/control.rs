@@ -73,6 +73,7 @@ mod state;
 mod subscriptions;
 mod tab_lock;
 mod topology;
+mod typed;
 
 pub use agent_endpoint::EndpointError;
 pub use checklist::ChecklistError;
@@ -82,7 +83,7 @@ pub use error::ControlError;
 pub use events::TerminalCreationOutcome;
 pub use events::{
     AgentPublication, AgentRecordMode, AgentSessionInfo, DeliveryOutcome, DocumentPublication,
-    Event, Observation, Status,
+    Event, Observation, Status, TypedLoss,
 };
 pub use extensions::{
     DirectoryChild, DirectoryFailure, DirectoryListing, FileUploadOutcome, FileUploadReceipt,
@@ -271,6 +272,8 @@ pub struct ControlPlane {
     pending: HashMap<u32, Pending>,
     request_seq: u32,
     input_replay: InputReplayJournal,
+    /// Typed frames a dropped connection may have lost.
+    typed: typed::TypedInput,
     delivery_fences: HashMap<ResourceId, u64>,
     input_delivery_ids: HashMap<String, (u64, ResourceId)>,
     input_deadlines: HashMap<String, Instant>,

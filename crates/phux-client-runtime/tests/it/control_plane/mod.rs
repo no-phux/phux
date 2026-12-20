@@ -55,6 +55,8 @@ mod resize_wait;
 mod roster;
 mod spawns;
 #[cfg(feature = "engine")]
+mod typed_resend;
+#[cfg(feature = "engine")]
 mod view_admission;
 mod views;
 

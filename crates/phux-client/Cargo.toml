@@ -41,6 +41,8 @@ rustix = { version = "1.1", default-features = false, features = ["std", "proces
 bytes.workspace = true
 phux-perf.workspace = true
 serde = { workspace = true }
+# The agent documents publish their own JSON Schemas (MCP output schemas).
+schemars = "1.2.3"
 # The dial plan types `attach::connection` re-exports.
 phux-dial.workspace = true
 # `hub_mail`: a satellite's mail and claims over QUIC to its hub.

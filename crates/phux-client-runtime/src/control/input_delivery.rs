@@ -118,6 +118,7 @@ impl ControlPlane {
             self.next_input_deadline(),
             self.next_upload_deadline(),
             self.next_org_deadline(),
+            self.typed_deadline(),
             #[cfg(feature = "engine")]
             self.engine
                 .as_ref()
@@ -134,11 +135,12 @@ impl ControlPlane {
         let input = self.expire_inputs();
         let uploads = self.expire_uploads();
         let organization = self.expire_org();
+        let typed = self.expire_typed();
         #[cfg(feature = "engine")]
         let presented = self.expire_presentation();
         #[cfg(not(feature = "engine"))]
         let presented = false;
-        input || uploads || organization || presented
+        input || uploads || organization || typed || presented
     }
 
     #[cfg(feature = "engine")]

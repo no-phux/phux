@@ -26,7 +26,7 @@ mod status;
 
 pub use agent_session::AgentSessionInfo;
 pub use observation::Observation;
-pub use outcomes::{DeliveryOutcome, TerminalCreationOutcome};
+pub use outcomes::{DeliveryOutcome, TerminalCreationOutcome, TypedLoss};
 pub use status::Status;
 
 /// A state change the control plane surfaces, drained in order through
@@ -448,6 +448,8 @@ pub enum Event {
         /// Diagnostic detail.
         message: String,
     },
+    /// Typed keys a dropped connection carried were not resent; tell the user.
+    TypedInputLost(TypedLoss),
     /// One engine send for a manually driven binding to fence and encode.
     KernelSend(KernelSend),
     /// The reply to a command a binding sent through the extension point

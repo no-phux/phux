@@ -23,9 +23,7 @@ use crate::commands::{json_err, parse_selector, resolve_target};
 use phux_client::agent::detect::{
     AgentStateReport, configured_agents, infer_agent_state, pane_evidence,
 };
-
-/// Version of the `agent wait` result document.
-const RESULT_SCHEMA_VERSION: u8 = 1;
+use phux_client::agent::document::{AgentWaitDocument, V1, WaitAgent, WaitObservations};
 
 /// Poll-floor cadence for the `GET_METADATA` re-read (same as `phux wait`).
 const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
@@ -202,30 +200,23 @@ async fn report_any(socket_path: &Path, result: &FleetAgentWaitResult, json: boo
         None => None,
     };
     if json {
-        let document = serde_json::json!({
-            "schema_version": RESULT_SCHEMA_VERSION,
-            "terminal": matched.map(|matched| phux_client::selector::format_terminal_id(&matched.terminal)),
-            "satisfied": result.satisfied(),
-            "edge": matched.map(|matched| serde_json::json!({
-                "from": matched.edge.from.as_str(),
-                "to": matched.edge.to.as_str(),
-                "via": matched.edge.via.as_str(),
-            })),
-            "baseline": matched.map(|matched| matched.baseline.as_str()),
-            "state": matched.map(|matched| matched.edge.to.as_str()),
-            "agent": matched.map(|matched| serde_json::json!({
-                "name": matched.record.name,
-                "kind": matched.record.kind,
-                "session": matched.record.session,
-            })),
-            "observations": {
-                "agents": result.agents,
-                "edges": result.edges,
-                "pushes": result.pushes,
-                "polls": result.polls,
+        let document = AgentWaitDocument {
+            schema_version: V1,
+            terminal: matched
+                .map(|matched| phux_client::selector::format_terminal_id(&matched.terminal)),
+            satisfied: result.satisfied(),
+            edge: matched.map(|matched| matched.edge.into()),
+            baseline: matched.map(|matched| matched.baseline.as_str()),
+            state: matched.map(|matched| matched.edge.to.as_str()),
+            agent: matched.map(|matched| WaitAgent::from(&matched.record)),
+            observations: WaitObservations {
+                agents: Some(result.agents),
+                edges: result.edges,
+                pushes: result.pushes,
+                polls: result.polls,
             },
-            "detection": provenance,
-        });
+            detection: provenance,
+        };
         let code = crate::output::json(&document);
         if code != ExitCode::SUCCESS {
             return code;
@@ -264,30 +255,23 @@ fn report(
 ) -> ExitCode {
     let label = phux_client::selector::format_terminal_id(terminal);
     if json {
-        let document = serde_json::json!({
-            "schema_version": RESULT_SCHEMA_VERSION,
-            "terminal": label,
-            "satisfied": result.satisfied(),
-            "edge": result.edge.map(|edge| serde_json::json!({
-                "from": edge.from.as_str(),
-                "to": edge.to.as_str(),
-                "via": edge.via.as_str(),
-            })),
-            "baseline": result.baseline.as_str(),
-            "state": result.last.as_str(),
-            "agent": result.record.as_ref().map(|record| serde_json::json!({
-                "name": record.name,
-                "kind": record.kind,
-                "session": record.session,
-            })),
-            "observations": {
-                "edges": result.edges,
-                "pushes": result.pushes,
-                "polls": result.polls,
+        let document = AgentWaitDocument {
+            schema_version: V1,
+            terminal: Some(label.clone()),
+            satisfied: result.satisfied(),
+            edge: result.edge.map(Into::into),
+            baseline: Some(result.baseline.as_str()),
+            state: Some(result.last.as_str()),
+            agent: result.record.as_ref().map(WaitAgent::from),
+            observations: WaitObservations {
+                agents: None,
+                edges: result.edges,
+                pushes: result.pushes,
+                polls: result.polls,
             },
             // The detector's own evidence for the state the wait landed on.
-            "detection": provenance,
-        });
+            detection: provenance.cloned(),
+        };
         let code = crate::output::json(&document);
         if code != ExitCode::SUCCESS {
             return code;

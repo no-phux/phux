@@ -16,6 +16,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::agent::document::{AgentAnswerDocument, AnsweredAsk, V1};
 use phux_client::agent_prompt::ApplyVerdict;
 use phux_client::ask::{
     AskMarker, MAX_ANSWER_BYTES, QUESTION_CLOSED, asker_gone, deliver_answer, parse_ask_title,
@@ -434,20 +435,20 @@ fn answered_document(
     answer: &str,
     source: AnswerSource,
     operation: &uuid::Uuid,
-) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": 1,
-        "terminal": label,
-        "ask": {
-            "id": marker.id,
-            "question": marker.question,
-            "suggestions": marker.suggestions,
+) -> AgentAnswerDocument {
+    AgentAnswerDocument {
+        schema_version: V1,
+        terminal: label.to_owned(),
+        ask: AnsweredAsk {
+            id: marker.id.clone(),
+            question: marker.question.clone(),
+            suggestions: marker.suggestions.clone(),
         },
-        "answer": answer,
-        "source": source.as_str(),
-        "operation_id": operation.to_string(),
-        "delivered": true,
-    })
+        answer: answer.to_owned(),
+        source: source.as_str(),
+        operation_id: operation.to_string(),
+        delivered: true,
+    }
 }
 
 #[cfg(test)]

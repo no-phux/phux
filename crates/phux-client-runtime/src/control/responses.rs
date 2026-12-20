@@ -24,6 +24,10 @@ impl ControlPlane {
                 "server sent duplicate HELLO_OK".to_owned(),
             ));
         }
+        let typed = (
+            answer.server_caps.typed_stream,
+            answer.server_caps.typed_resumed,
+        );
         let info = match answer.accept(&self.offered_caps) {
             Ok(info) => info,
             Err(error) => {
@@ -42,6 +46,9 @@ impl ControlPlane {
             .as_ref()
             .is_some_and(|previous| previous.id != info.id);
         self.fence_upload_incarnation(&info.id);
+        // Before anything can refuse the reattach: a restart's lost keys
+        // are reported either way.
+        self.typed_negotiated(&info.id, typed.0, typed.1);
         if new_incarnation {
             // Spawn keys are only remembered by the original incarnation.
             // Replaying against recycled terminal/session ids can launch work

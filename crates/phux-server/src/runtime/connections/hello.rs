@@ -101,6 +101,8 @@ pub(super) struct HelloRequest {
     pub(super) protocol_minor: u16,
     pub(super) protocol_patch: u16,
     pub(in crate::runtime) client_caps: ClientCapabilities,
+    /// The connection's typed-input count, issued its token here.
+    pub(super) typed: super::typed::TypedStream,
 }
 
 /// Negotiate the connection: version compatibility, the policy engine's
@@ -122,6 +124,7 @@ pub(super) async fn negotiate_hello(
         protocol_minor,
         protocol_patch,
         client_caps,
+        typed,
     } = hello;
     if negotiated.is_some() {
         warn!(?client_id, "duplicate HELLO; closing");
@@ -194,6 +197,13 @@ pub(super) async fn negotiate_hello(
         s.set_client_name(client_id, client_name);
         s.set_client_platform(client_id, client_caps.platform);
     });
+    // After authorization: only an admitted peer may end the connection a
+    // token names.
+    let streams = state.with(|server| server.typed_streams().clone());
+    let typed_resumed = match client_caps.typed_resume {
+        Some(token) => streams.resume(token).await,
+        None => None,
+    };
     let hello_ok = FrameKind::HelloOk {
         protocol_major: PROTOCOL_VERSION.major,
         protocol_minor: PROTOCOL_VERSION.minor,
@@ -203,7 +213,9 @@ pub(super) async fn negotiate_hello(
             .with_features(server_features)
             .with_features_ext(server_features_ext(state))
             .with_features_ext2(server_features_ext2(state))
-            .with_compression(compression),
+            .with_compression(compression)
+            .with_typed_stream(streams.open(&typed))
+            .with_typed_resumed(typed_resumed),
         server_id: state.with(|server| server.lifecycle().server_incarnation().as_bytes().to_vec()),
         selected_profile,
         bootstrap_limits,

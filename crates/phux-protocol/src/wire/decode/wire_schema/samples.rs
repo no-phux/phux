@@ -70,6 +70,11 @@ fn connection_samples() -> Vec<FrameKind> {
         hello_ok(ServerCapabilities::new()),
         hello_ok(ServerCapabilities::new().with_compression(Compression::Deflate)),
         hello_ok(
+            ServerCapabilities::new()
+                .with_typed_stream(Some([7; 16]))
+                .with_typed_resumed(Some(2)),
+        ),
+        hello_ok(
             ServerCapabilities::new().with_features_ext2(crate::caps::ServerFeatureExt2Set::all()),
         ),
         FrameKind::Pong { nonce: 1 },

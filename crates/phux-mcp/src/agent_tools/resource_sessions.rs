@@ -1,3 +1,4 @@
+use phux_client::agent::document::{AgentSessionCloseDocument, V1};
 use serde_json::{Value, json};
 
 use crate::cli_adapter::{
@@ -124,7 +125,11 @@ fn parse_closed_line(stdout: &str) -> Result<Value, ToolError> {
     let line = stdout.trim();
     match line.split_once('\t') {
         Some((resource, "closed")) if !resource.is_empty() => {
-            Ok(json!({ "schema_version": 1, "resource": resource, "closed": true }))
+            Ok(json!(AgentSessionCloseDocument {
+                schema_version: V1,
+                resource: resource.to_owned(),
+                closed: true,
+            }))
         }
         _ => Err(ToolError::new(format!(
             "phux agent session close returned malformed output: {}",
@@ -218,6 +223,7 @@ mod tests {
         .await;
         assert_eq!(closed["resource"], "@9");
         assert_eq!(closed["closed"], true);
+        crate::contract_tests::validate_output("phux_agent_session_close", &closed);
 
         let emitted = assert_argv(
             &adapter,

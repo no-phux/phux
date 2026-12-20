@@ -7,4 +7,5 @@
 //! to print on its own channel.
 
 pub mod detect;
+pub mod document;
 pub mod reads;

@@ -71,11 +71,11 @@ directly, without the terminal prefix:
 
 | Action | macOS | Linux |
 | --- | --- | --- |
-| Switch or create a session | ⇧⌘S | Ctrl+Shift+S |
-| Split right | ⌘D | Ctrl+Shift+D |
-| Split below | ⇧⌘D | Ctrl+Shift+E |
-| New tab | ⌘T | Ctrl+Shift+T |
-| Command palette | ⌘K | Ctrl+Shift+K |
+| Switch or create a session | <kbd>⇧⌘S</kbd> | <kbd>Ctrl+Shift+S</kbd> |
+| Split right | <kbd>⌘D</kbd> | <kbd>Ctrl+Shift+D</kbd> |
+| Split below | <kbd>⇧⌘D</kbd> | <kbd>Ctrl+Shift+E</kbd> |
+| New tab | <kbd>⌘T</kbd> | <kbd>Ctrl+Shift+T</kbd> |
+| Command palette | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
 
 Choose **Get started** in the palette to replay setup. See
 [desktop shortcuts](./reference/app-keys.md) and [pair a phone](./clients.md#phones).

@@ -6,28 +6,6 @@
     "type": "string",
     "description": "Exact reusable resource ID, when this result identifies one resource."
   },
-  "agent_inventory": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "agents": {
-        "type": "array",
-        "items": {
-          "type": "object"
-        }
-      },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
-    },
-    "required": [
-      "schema_version",
-      "agents"
-    ]
-  },
   "closed_resource": {
     "type": "object",
     "properties": {
