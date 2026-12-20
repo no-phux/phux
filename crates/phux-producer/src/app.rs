@@ -8,7 +8,8 @@
 //! `window`) and the app's accessibility tree. The app quitting ends the
 //! helper, which closes the pane and, with it, the documents; the pane
 //! being killed (`SIGHUP`, `SIGTERM`, `SIGINT`) ends the app the helper
-//! launched, and never another instance.
+//! launched, and never another instance. On Linux, `--headless` runs the
+//! app in a private headless sway and mirrors that whole display.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,7 +38,8 @@ pub struct Launch<'a> {
     pub name: &'a str,
     /// The URL a fresh browser profile opens; it makes `name` a browser.
     pub browser: Option<&'a str>,
-    /// Run the browser with no window on screen.
+    /// Keep the app off the user's screen: a browser with no window, or on
+    /// Linux any other app inside a private headless display.
     pub headless: bool,
     /// Milliseconds between captures and tree reads (each mirror's default when absent).
     pub interval: Option<u64>,
@@ -233,6 +235,21 @@ fn start_producers(plan: &Plan, m: Mirrors) -> Result<(), String> {
                 Some(id) => spawn_surface(m, Some(id), None),
                 None => warn!("no window appeared; mirroring the tree only"),
             }
+        }
+        Plan::Display { .. } => {
+            let (pid, env) = LAUNCHED
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map(|app| (app.pid, app.display_env.clone()))
+                .ok_or("the app is gone")?;
+            // Mirror and drive only the app's private display from here on.
+            #[cfg(target_os = "linux")]
+            super::surface_grim::pin_session_env(env);
+            #[cfg(not(target_os = "linux"))]
+            drop(env);
+            spawn_tree(&m, pid);
+            spawn_surface(m, None, Some("display".to_owned()));
         }
         Plan::Command { .. } => {
             let pid = current_pid()?;

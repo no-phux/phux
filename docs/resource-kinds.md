@@ -175,6 +175,10 @@ pane, and ties their lifetimes together:
   first window (control `window`) and its tree are mirrored.
 - Linux: NAME is a command or `.desktop` id run in the foreground; the tree
   is read by pid, and on Hyprland the surface is the pid's window.
+- Linux with `--headless`: the app runs in its own headless sway (Xwayland
+  included), never on your screen, and that whole 1280x800 display is the
+  surface (control `display`). Its capture, input and clipboard stay on that
+  display. sway must be installed; it ends with the app.
 
 The app quitting closes the pane and its documents. Killing the pane quits
 only the app the helper launched (a browser's profile is removed). A pane

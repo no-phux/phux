@@ -214,11 +214,24 @@ pub(super) fn find_window(spec: &str, clients: &str, monitors: &str) -> Result<W
     })
 }
 
+/// The display this process mirrors and drives once [`pin_session_env`] ran:
+/// a private compositor, never the user's session.
+static PINNED: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
+
+/// Point every capture, input and clipboard call in this process at `env`
+/// alone, with no guessing under the runtime directory.
+pub(super) fn pin_session_env(env: Vec<(&'static str, String)>) {
+    let _ = PINNED.set(env);
+}
+
 /// The session variables this process lacks, found under the runtime
 /// directory: `XDG_RUNTIME_DIR` (else `/run/user/UID`), `WAYLAND_DISPLAY`
 /// (the first `wayland-N` socket) and `HYPRLAND_INSTANCE_SIGNATURE` (the
-/// newest instance under `hypr/`).
+/// newest instance under `hypr/`). A pinned environment wins outright.
 pub(super) fn session_env() -> Vec<(&'static str, String)> {
+    if let Some(pinned) = PINNED.get() {
+        return pinned.clone();
+    }
     let uid = rustix::process::getuid().as_raw();
     session_env_from(|key| std::env::var(key).ok().filter(|v| !v.is_empty()), uid)
 }

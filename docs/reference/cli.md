@@ -300,7 +300,10 @@ Flags:
       --browser [URL]        Launch the browser NAME with a fresh profile and a
                              debugging port, open URL (default `about:blank`),
                              and mirror the page.
-      --headless             Run the browser with no window on screen.
+      --headless             Keep the app off your screen: a browser draws
+                             nothing on screen; on Linux any other app runs in
+                             its own headless sway display, which is mirrored
+                             whole and ends with the app.
       --interval <DURATION>  How long between captures and tree reads (each
                              mirror's default when absent). A bare number is
                              milliseconds.
@@ -8978,8 +8981,9 @@ Flags:
       --browser [URL]            With `--app`, launch that browser on URL
                                  (default `about:blank`) with a fresh profile
                                  and mirror the page.
-      --headless                 With `--browser`, run it with no window on
-                                 screen.
+      --headless                 With `--app`, keep it off your screen: a
+                                 browser draws nothing on screen; on Linux any
+                                 other app gets its own headless display.
       --json                     Print JSON instead of text (`phux help json`).
   -h, --help                     Print help
 

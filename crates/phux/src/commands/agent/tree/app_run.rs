@@ -28,8 +28,10 @@ pub(crate) enum AppAction {
             default_missing = "about:blank"
         )]
         browser: Option<String>,
-        /// Run the browser with no window on screen.
-        #[usage(long, requires("--browser"))]
+        /// Keep the app off your screen: a browser draws nothing on screen; on
+        /// Linux any other app runs in its own headless sway display, which
+        /// is mirrored whole and ends with the app.
+        #[usage(long)]
         headless: bool,
         /// How long between captures and tree reads (each mirror's default
         /// when absent). A bare number is milliseconds.

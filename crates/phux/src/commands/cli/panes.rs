@@ -97,8 +97,9 @@ pub(crate) struct SpawnArgs {
     )]
     pub(crate) browser: Option<String>,
 
-    /// With `--browser`, run it with no window on screen.
-    #[usage(long, requires("--browser"))]
+    /// With `--app`, keep it off your screen: a browser draws
+    /// nothing on screen; on Linux any other app gets its own headless display.
+    #[usage(long, requires("--app"))]
     pub(crate) headless: bool,
 
     #[usage(flatten)]

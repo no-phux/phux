@@ -51,6 +51,7 @@ macro_rules! warn {
 }
 
 mod app;
+mod app_display;
 mod app_launch;
 mod cli;
 mod clipboard;
