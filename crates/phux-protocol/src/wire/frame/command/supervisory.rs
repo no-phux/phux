@@ -55,6 +55,11 @@ macro_rules! supervisory_commands {
         /// Last committed agent record. Send only when the server advertises
         /// `AgentStreamResume`; Terminal resources reject a cursor.
         agent_after_seq: Option<u64>,
+        /// The size to capture a Terminal's first screen at, applied as a
+        /// `RESIZE_TERMINAL` would be. Trailing: `None` writes nothing, so
+        /// the bytes are those of a build without it. Send only to a server
+        /// advertising `features_ext2.ATTACH_SIZE`; an older one skips it.
+        size: Option<super::AttachSize>,
     },
     /// Drop the caller's output and event subscriptions on `terminal_id`.
     /// Idempotent, so it never races a natural close into an

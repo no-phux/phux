@@ -23,9 +23,16 @@ use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, decode_one, l3_cap
 
 use super::*;
 
+mod sized;
+
 const SERVER: [u8; 16] = [0xAB; 16];
 
 fn org_phone() -> (Arc<Client>, rune::Runtime<Desk>) {
+    org_phone_with(&[])
+}
+
+/// [`org_phone`] on a server that also advertises `ext2`.
+fn org_phone_with(ext2: &[ServerFeatureExt2]) -> (Arc<Client>, rune::Runtime<Desk>) {
     let client = Arc::new(Runtime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("budget".into())),
         viewport: (0, 0),
@@ -37,9 +44,9 @@ fn org_phone() -> (Arc<Client>, rune::Runtime<Desk>) {
         .feed(
             HelloOk::new(SERVER, l3_caps())
                 .features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]))
-                .features_ext2(ServerFeatureExt2Set::with(&[
-                    ServerFeatureExt2::SessionEnsure,
-                ]))
+                .features_ext2(ServerFeatureExt2Set::with(
+                    &[&[ServerFeatureExt2::SessionEnsure], ext2].concat(),
+                ))
                 .build(),
         )
         .expect("HELLO_OK");

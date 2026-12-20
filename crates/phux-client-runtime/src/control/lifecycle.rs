@@ -52,6 +52,7 @@ impl ControlPlane {
             preserve_terminal_geometry: HashSet::new(),
             terminal_roles: HashMap::new(),
             geometry_bootstrapped: HashSet::new(),
+            attach_size: None,
             agent_catalog: Vec::new(),
             agent_delivery: agent_delivery::AgentDelivery::default(),
             own_client_id: None,
@@ -380,6 +381,8 @@ impl ControlPlane {
         self.invalidate_questions();
         self.roster = roster::RosterRecovery::default();
         self.geometry_bootstrapped.clear();
+        // A hint, sent or not, was for the connection that just ended.
+        self.attach_size = None;
         self.connection_epoch = self.connection_epoch.saturating_add(1);
         self.live_connection_epoch = Some(self.connection_epoch);
         self.typed_connection_opened();

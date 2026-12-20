@@ -261,6 +261,9 @@ pub struct ControlPlane {
     terminal_roles: HashMap<ResourceId, RolePolicy>,
     /// Resources bootstrapped on this connection, excluding retained old frames.
     geometry_bootstrapped: HashSet<ResourceId>,
+    /// The size the next `ATTACH_RESOURCE` of one terminal carries
+    /// ([`ControlPlane::set_attach_size`]), and whether it went out.
+    attach_size: Option<geometry::AttachSizeHint>,
     /// The `AgentSession` resources the last topology listed, kept for
     /// subscribing one whose parent this connection admits later.
     agent_catalog: Vec<phux_protocol::wire::info::ResourceInfo>,

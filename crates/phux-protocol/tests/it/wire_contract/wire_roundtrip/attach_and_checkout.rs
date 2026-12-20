@@ -37,13 +37,8 @@ fn agent_attach_role_and_cursor_each_sit_behind_a_presence_byte() {
             terminal_id: ResourceId::local(7),
             role_policy,
             agent_after_seq,
+            size: None,
         },
-    };
-    let golden = |body: &[u8]| {
-        let mut fields = Vec::new();
-        tlv_field(&mut fields, 1, &9u32.to_be_bytes());
-        tlv_field(&mut fields, 2, body);
-        framed_tlv(0x31, &fields)
     };
     let cursor = 0x0102_0304_0506_0708u64;
     for (role, role_bytes) in [
@@ -64,15 +59,9 @@ fn agent_attach_role_and_cursor_each_sit_behind_a_presence_byte() {
             }
             let mut encoded = BytesMut::new();
             frame(role, after_seq).encode(&mut encoded);
-            assert_eq!(encoded.as_ref(), golden(&body));
+            assert_eq!(encoded.as_ref(), attach_golden(&body));
             assert_eq!(
                 FrameKind::decode(&encoded).unwrap().0,
-                frame(role, after_seq)
-            );
-            // Bytes a newer build appends are skipped, not misread.
-            body.extend_from_slice(&[0xEE; 9]);
-            assert_eq!(
-                FrameKind::decode(&golden(&body)).unwrap().0,
                 frame(role, after_seq)
             );
         }
@@ -81,8 +70,86 @@ fn agent_attach_role_and_cursor_each_sit_behind_a_presence_byte() {
         let mut partial = vec![1, 0, 0, 0, 0, 7, 0, 1];
         partial.extend(std::iter::repeat_n(0, length));
         assert!(
-            FrameKind::decode(&golden(&partial)).is_err(),
+            FrameKind::decode(&attach_golden(&partial)).is_err(),
             "partial cursor: {length}"
+        );
+    }
+}
+
+/// A `COMMAND` frame, request 9, around an `ATTACH_RESOURCE` body.
+fn attach_golden(body: &[u8]) -> Vec<u8> {
+    let mut fields = Vec::new();
+    tlv_field(&mut fields, 1, &9u32.to_be_bytes());
+    tlv_field(&mut fields, 2, body);
+    framed_tlv(0x31, &fields)
+}
+
+/// `features_ext2.ATTACH_SIZE`: the size trails the cursor with no presence
+/// byte, so an attach without one is byte-for-byte an older build's, and an
+/// older server reads a sized attach as the unsized one (it skips a field's
+/// trailing bytes). Bytes a still newer build appends after it are skipped.
+#[test]
+fn attach_size_trails_the_attach_and_an_older_reader_skips_it() {
+    use phux_protocol::wire::frame::AttachSize;
+    let frame = |size| FrameKind::Command {
+        request_id: 9,
+        command: Command::AttachResource {
+            terminal_id: ResourceId::local(7),
+            role_policy: None,
+            agent_after_seq: None,
+            size,
+        },
+    };
+    let unsized_body = [1, 0, 0, 0, 0, 7, 0, 0];
+    let mut encoded = BytesMut::new();
+    frame(None).encode(&mut encoded);
+    assert_eq!(encoded.as_ref(), attach_golden(&unsized_body));
+
+    for (size, tail) in [
+        (
+            AttachSize {
+                cols: 44,
+                rows: 30,
+                cell_px: Some((18, 36)),
+            },
+            [0, 44, 0, 30, 0, 18, 0, 36],
+        ),
+        (
+            AttachSize {
+                cols: 300,
+                rows: 2,
+                cell_px: None,
+            },
+            [1, 44, 0, 2, 0, 0, 0, 0],
+        ),
+    ] {
+        let mut body = unsized_body.to_vec();
+        body.extend_from_slice(&tail);
+        let mut encoded = BytesMut::new();
+        frame(Some(size)).encode(&mut encoded);
+        assert_eq!(encoded.as_ref(), attach_golden(&body));
+        assert_eq!(FrameKind::decode(&encoded).unwrap().0, frame(Some(size)));
+        body.extend_from_slice(&[0xEE; 9]);
+        assert_eq!(
+            FrameKind::decode(&attach_golden(&body)).unwrap().0,
+            frame(Some(size))
+        );
+    }
+    // A zero axis is no size: a sender may write one to reach a later field.
+    for zero in [[0, 0, 0, 30, 0, 18, 0, 36], [0, 44, 0, 0, 0, 0, 0, 0]] {
+        let mut body = unsized_body.to_vec();
+        body.extend_from_slice(&zero);
+        assert_eq!(
+            FrameKind::decode(&attach_golden(&body)).unwrap().0,
+            frame(None)
+        );
+    }
+    for length in 1..8 {
+        let mut partial = unsized_body.to_vec();
+        partial.extend(std::iter::repeat_n(0, length));
+        assert!(
+            FrameKind::decode(&attach_golden(&partial)).is_err(),
+            "partial size: {length}"
         );
     }
 }

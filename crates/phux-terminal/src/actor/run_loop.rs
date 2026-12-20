@@ -270,6 +270,18 @@ impl TerminalActor {
         state: &mut RunLoopState,
     ) -> std::ops::ControlFlow<()> {
         let output = matches!(ingress, NativeOrPty::Pty(Some(PtyEvent::Bytes { .. })));
+        // A capture starting after a reflow is already at the settled size:
+        // send the owed resync now, to the consumers that predate it, so it
+        // never reaches the one this capture serves (`ATTACH_RESOURCE` with
+        // a size resizes right before its capture).
+        if matches!(
+            ingress,
+            NativeOrPty::Native(super::canonical::NativeActorRequest::Bootstrap(_))
+        ) && state.resync.owes_resize()
+            && !self.native_bootstrap_pending()
+        {
+            self.fire_owed_resync(&mut state.resync);
+        }
         self.service_ingress(
             ingress,
             &mut state.prefer_native,

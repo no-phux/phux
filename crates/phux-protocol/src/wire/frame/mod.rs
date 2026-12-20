@@ -122,9 +122,9 @@ mod whoami;
 
 pub(in crate::wire) use catalog::frame_catalog;
 pub use command::{
-    AgentEvent, ApprovalOutcome, CONTROL_UNRESTRICTED, Command, CommandResult, CommandValue,
-    ControlAction, ControlClass, ControlClasses, DocumentInput, DocumentKey, FileChunk,
-    FileUploadAck, GET_SCREEN_FORMAT_SELECTOR_MASK, GET_SCREEN_FORMAT_UNWRAP,
+    AgentEvent, ApprovalOutcome, AttachSize, CONTROL_UNRESTRICTED, Command, CommandResult,
+    CommandValue, ControlAction, ControlClass, ControlClasses, DocumentInput, DocumentKey,
+    FileChunk, FileUploadAck, GET_SCREEN_FORMAT_SELECTOR_MASK, GET_SCREEN_FORMAT_UNWRAP,
     GET_SCREEN_SINCE_AGENT, InputMode, KillConditions, KillPrecondition, ListenerTransport,
     MAX_CLIPBOARD_TEXT, MAX_DOCUMENT_INPUT_TEXT, MAX_MIRROR_TARGET, MAX_MIRROR_TARGETS,
     MAX_ON_BEHALF_OF, MirrorOp, OnBehalfOf, PerfOp, ReportedAgentState, ResourceEventType,

@@ -3,6 +3,23 @@
 #[cfg(doc)]
 use super::{Command, ErrorCode};
 
+/// The size a subscriber shows a Terminal at.
+///
+/// Sent with [`Command::AttachResource`] so its first screen is captured at
+/// that size rather than resized and sent again. Send only to a server
+/// advertising
+/// [`ServerFeatureExt2::AttachSize`](crate::caps::ServerFeatureExt2::AttachSize).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AttachSize {
+    /// Columns.
+    pub cols: u16,
+    /// Rows.
+    pub rows: u16,
+    /// Cell size in pixels, as `RESIZE_TERMINAL` carries it; `None` keeps
+    /// the server's (wire `0 x 0`).
+    pub cell_px: Option<(u16, u16)>,
+}
+
 wire_enum! { to_u8 / from_u8;
 /// Event class filter for [`Command::SubscribeResourceEvents`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

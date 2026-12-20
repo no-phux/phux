@@ -1,10 +1,10 @@
 //! Local command dispatch.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, RolePolicy};
+use phux_protocol::wire::frame::{AttachSize, Command, CommandResult, ErrorCode, RolePolicy};
 
 use crate::runtime::commands::attach_terminal::{
-    handle_attach_terminal, subscribe_deferred_attach,
+    apply_attach_size, handle_attach_terminal, subscribe_deferred_attach,
 };
 use crate::runtime::commands::kill::{
     handle_close_tab_resources, handle_kill_resource_if, handle_kill_terminal,
@@ -44,12 +44,14 @@ pub(super) async fn dispatch_local(
             terminal_id,
             role_policy,
             agent_after_seq,
+            size,
         } => {
             dispatch_attach_resource(
                 ctx,
                 &terminal_id,
                 role_policy.unwrap_or_default(),
                 agent_after_seq,
+                size,
             )
             .await
         }
@@ -199,6 +201,7 @@ async fn dispatch_attach_resource(
     terminal_id: &ResourceId,
     role: RolePolicy,
     agent_after_seq: Option<u64>,
+    size: Option<AttachSize>,
 ) -> CommandResult {
     // A deferring kind's content subscription waits for STREAM_BIND. Kind
     // resolution precedes routing.
@@ -215,9 +218,16 @@ async fn dispatch_attach_resource(
     }
     let defers = kind.is_some_and(crate::runtime::apps::defers_stream_bootstrap);
     if ctx.defer_subscription && defers {
-        subscribe_deferred_attach(&ctx.state, ctx.client_id, terminal_id, &ctx.out_tx, role).await
+        let result =
+            subscribe_deferred_attach(&ctx.state, ctx.client_id, terminal_id, &ctx.out_tx, role)
+                .await;
+        // Its first screen waits for STREAM_BIND, so the size still leads it.
+        if result == CommandResult::Ok {
+            apply_attach_size(ctx, terminal_id, role, size);
+        }
+        result
     } else {
-        handle_attach_terminal(ctx, terminal_id, role, agent_after_seq).await
+        handle_attach_terminal(ctx, terminal_id, role, agent_after_seq, size).await
     }
 }
 

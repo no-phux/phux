@@ -123,11 +123,17 @@ fn commands_with_optional_fields() -> Vec<Command> {
             },
         ]);
     }
+    // The size is the last optional field: a tail goes after it.
     for (role_policy, agent_after_seq) in [(None, None), (Some(RolePolicy::VIEWER), Some(9))] {
         commands.push(Command::AttachResource {
             terminal_id: id.clone(),
             role_policy,
             agent_after_seq,
+            size: Some(phux_protocol::wire::frame::AttachSize {
+                cols: 80,
+                rows: 24,
+                cell_px: None,
+            }),
         });
     }
     for request_scrollback in [None, Some(10)] {

@@ -75,6 +75,7 @@ impl Desk {
                 .dismissed
                 .remove(&document.record.key);
         }
+        self.hint_phone_attach_size(&terminal);
         self.connection.wanted = Some((terminal, Instant::now()));
     }
 

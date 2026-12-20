@@ -30,6 +30,17 @@ fn command_variants_round_trip() {
             terminal_id: terminal_id.clone(),
             role_policy: None,
             agent_after_seq: None,
+            size: None,
+        });
+        commands.push(Command::AttachResource {
+            terminal_id: terminal_id.clone(),
+            role_policy: None,
+            agent_after_seq: None,
+            size: Some(phux_protocol::wire::frame::AttachSize {
+                cols: 44,
+                rows: 30,
+                cell_px: Some((18, 36)),
+            }),
         });
         commands.push(Command::DetachResource { terminal_id });
     }
