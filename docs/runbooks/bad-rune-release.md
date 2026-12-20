@@ -1,6 +1,7 @@
 # A bad Rune release
 
-What to do when a published Phux Rune build is broken. How Rune releases
+What to do when a published desktop app build is broken. Rune is the app's
+code name and release train (`rune-v*` tags). How Rune releases
 are cut is in [Releasing](../releasing.md#phux-rune).
 
 Clients refuse older versions, so nothing published can pull a bad build back

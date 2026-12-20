@@ -6,7 +6,7 @@ slug: network-privacy
 
 # Privacy and network connections
 
-Every connection phux and Phux Rune open on their own: where to, when,
+Every connection phux and its desktop app open on their own: where to, when,
 what they send, and how to stop it. phux has no telemetry, analytics, crash
 reporting or account. Programs you run in a pane, including coding agents,
 make their own connections; phux does not see or stop those.
@@ -16,11 +16,11 @@ make their own connections; phux does not see or stop those.
 | What | Connects to | When | Sends | Turn it off |
 | --- | --- | --- | --- | --- |
 | Update check in the terminal UI | `github.com/no-phux/phux/releases/download/channels/<channel>.json` and its `.minisig`; `api.github.com/repos/no-phux/phux/releases` if that fails | In the background when you attach, at most once every 6 hours (the answer is kept in `update-check.json` in the state directory) | A plain `GET` with curl's or wget's own User-Agent. The path names your channel. | `[update] check = false`, or `PHUX_NO_UPDATE_CHECK=1` in the environment that runs `phux`. [Machine policy](./machine-policy.md) `allow-update-check = false` turns it off for every user. |
-| Update check in Phux Rune (desktop) | `github.com/no-phux/phux/releases/download/channels/rune.json`, with the same `api.github.com` fallback; it also runs `phux update --check` for the CLI | At launch and every 6 hours, in an installed app only, never on iPhone | A plain `GET` with curl's User-Agent | Settings → About & Updates: turn off **Check automatically** and **Update phux with Phux Rune** |
+| Update check in the desktop app | `github.com/no-phux/phux/releases/download/channels/rune.json`, with the same `api.github.com` fallback; it also runs `phux update --check` for the CLI | At launch and every 6 hours, in an installed app only, never on iPhone | A plain `GET` with curl's User-Agent | Settings → About & Updates: turn off **Check automatically** and the switch that updates phux with the app |
 | Linux package repository | `github.com/no-phux/phux/releases/download/repodata/` | Whenever apt or dnf refreshes, on Debian, Ubuntu, Fedora and RHEL hosts where the [install script](./install.md#install-script) added it | What your package manager sends | Install with `--no-repo` (or `PHUX_NO_REPO=1`), or remove the repository file |
 | Hosts in the sidebar | Each machine you added with `phux host add` | Every 10 seconds while the terminal UI is attached; nothing until you add a host | An authenticated request for that machine's sessions | `[sidebar] hosts = false` |
 
-Downloading an update (`phux update`, or **Install** in Phux Rune) fetches
+Downloading an update (`phux update`, or **Install** in the desktop app) fetches
 the release archive and its `.sha256` and `.sha256.minisig` from the same
 GitHub releases; the file name names your OS and CPU.
 
@@ -37,7 +37,7 @@ GitHub releases; the file name names your OS and CPU.
 | Plugin and theme installs | The Git URL you give; `owner/repo` means `github.com/owner/repo` | `phux plugin install`, `phux plugin update`, `phux theme install` | Git's own requests | Install from a local folder |
 | Tailscale | Nothing from phux; it runs your local `tailscale` command | `phux pair`, `phux doctor`, `phux host discover` | — | Policy `deny-transports = ["overlay"]` |
 
-## Phux Rune on iPhone
+## The mobile app on iPhone
 
 - **Find your computer** starts a Tailscale node inside the app while that
   screen is open, and signs in through Tailscale. Its log upload is off.
@@ -57,6 +57,6 @@ after it.
 
 An administrator can block remote access, relays, iroh, phone notifications,
 Tailscale lookups and the terminal UI's update check for every user with the
-[machine policy](./machine-policy.md). The policy does not cover Phux Rune's
+[machine policy](./machine-policy.md). The policy does not cover the desktop app's
 update check, `phux organize` or Git installs; keep `TYPESAFE_API_KEY` out
 of users' environment.

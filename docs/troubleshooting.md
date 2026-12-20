@@ -37,7 +37,7 @@ the checklist never changes doctor's exit code. Clients read the same list; its 
 <kbd>C-a</kbd> <kbd>B</kbd> in the terminal UI writes a report with
 versions, logs, and the screen to the state directory. `phux report new`
 writes one without the screen; `phux report show` prints the newest.
-`phux version` prints client and server versions. In Phux Rune, use
+`phux version` prints client and server versions. In the desktop app, use
 **Copy diagnostics** in Settings.
 
 **A report can contain secrets** from your panes. Read it and remove
@@ -125,7 +125,7 @@ terminal.
 screen (no `DISPLAY` or `WAYLAND_DISPLAY`, not macOS) and no `BROWSER`
 hands panes' links to you by itself; on a Mac you reach from elsewhere, set
 `[defaults] browser-shim = true` and restart its server. The terminal
-UI or Rune asks whether to open the link on your machine, forwarding a
+UI or the desktop app asks whether to open the link on your machine, forwarding a
 `localhost` port it comes back to; declined, or with neither typing in that
 pane, the link is printed there and copied to your clipboard
 ([Opening links](./ssh.md#opening-links)).

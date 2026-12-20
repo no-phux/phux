@@ -93,13 +93,13 @@ trailing byte on `SEND_DOCUMENT_INPUT`, after the `DocumentInput` record, bit
 `1 << class` per allowed class (`0xff` for all), followed by the relayed
 credential and name, each at most 255 bytes. An older peer ignores them.
 
-## In Rune
+## In the desktop app
 
 A surface whose document declares a class takes clicks at the frame pixel
 under the pointer (letterbox presses send nothing), a press that moves 4
 points or more as `Drag`, the wheel as `Scroll`, and, while focused,
 printable keys as `Type` and Enter, Tab, Backspace, Escape and arrows as
-`Key`. Cmd and Ctrl chords stay Rune's. A classless or refused surface is
+`Key`. Cmd and Ctrl chords stay the app's. A classless or refused surface is
 view-only and says why once.
 
 ## The clipboard
@@ -109,5 +109,5 @@ the host clipboard (`pbcopy`, or `wl-copy`) and presses the paste chord; a
 page inserts the text. `CopyClipboard` returns the host clipboard, at most 1
 MiB, to the requesting viewer only. `CopySelection` presses the copy chord
 first (or cut, with `cut`), and `SelectAll` the select-all chord. From the
-CLI: `phux agent page paste|copy`; in Rune: Cmd+V and Cmd+C (Ctrl+Shift+V
+CLI: `phux agent page paste|copy`; in the app: Cmd+V and Cmd+C (Ctrl+Shift+V
 and Ctrl+Shift+C on Linux) over a surface pane.

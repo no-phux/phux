@@ -72,10 +72,10 @@ change permission policy, copy credentials, or install tools.
 - Follows Omarchy's current theme unless your config already picks one, and
   adds a `theme-set` hook that runs `phux config reload` on every switch.
 - Rebinds <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>Return</kbd> (open phux) and
-  <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>K</kbd> (list its keys), marks the Rune
+  <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>K</kbd> (list its keys), marks the desktop
   app's window as a terminal, and starts the phux server with the desktop session,
   so panes reach the Wayland clipboard even when you first attach over SSH.
-- Adds Install › AI › Phux Rune and Learn › Phux to Omarchy's menu
+- Adds Install › AI › Phux and Learn › Phux to Omarchy's menu
   (Omarchy 4 and later).
 
 Hyprland and menu edits go in marked blocks that name the phux binary by
@@ -96,8 +96,8 @@ surface = "#1a1b26"    # an opaque bar and sidebar instead of the terminal backg
 
 To follow Omarchy's theme after picking another:
 `phux theme set --file ~/.local/state/omarchy/current/theme/colors.toml`.
-Rune follows Omarchy's theme on its own.
+The desktop app follows Omarchy's theme on its own.
 
 `phux omarchy remove` restores your previous distro and theme selection and
-deletes the hook, the layer, the marked blocks, and the menu rows. Rune stays
+deletes the hook, the layer, the marked blocks, and the menu rows. The app stays
 installed.

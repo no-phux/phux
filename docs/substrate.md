@@ -67,7 +67,7 @@ operation identity and destination; after receipts expire, reconcile the
 effect before reissuing it. Moving a writer requires fencing the old writer.
 The internal coordinator's local witness cannot establish this across hosts.
 
-Keep agent conversation state with its provider. Clients such as Rune,
+Keep agent conversation state with its provider. Clients such as the desktop app,
 OpenCode and automation can consume the same observations without agreeing
 on a window layout, scheduler or conversation format.
 

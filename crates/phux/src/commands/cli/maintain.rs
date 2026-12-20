@@ -25,7 +25,7 @@ pub(crate) struct StatusArgs {
 #[usage(
     about = "Download and install a phux release",
     long_about = "Download and install a phux release\n\n\
-            Updates phux on the selected channel, not the Rune desktop app. \
+            Updates phux on the selected channel, not the desktop app. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
             running server to re-exec so live panes survive. Use `phux version` \

@@ -15,7 +15,7 @@ nav: Compare tools
 | Ghostty as your terminal | Run `phux` inside it. Import a [theme](./themes.md) separately from key bindings. |
 | Rex Lua configuration | Point phux at your [init.lua](./lua.md#point-phux-at-the-file) and inspect `phux lua keymap`. |
 | Herdr workspaces or cmux tabs | Organize sessions by [project](./projects.md#grouping-sessions) and inspect agent state with `phux agent list`. |
-| OpenCode (Rune) | Use the [phux plugin](../integrations/opencode-rune/README.md) to see agents in the OpenCode app. [Phux Rune](./clients.md#desktop) is a separate client for phux sessions. |
+| OpenCode (Rune) | Use the [phux plugin](../integrations/opencode-rune/README.md) to see agents in the OpenCode app. The phux [desktop app](./clients.md#desktop) is a separate client for phux sessions. |
 
 ## Choose by the job
 

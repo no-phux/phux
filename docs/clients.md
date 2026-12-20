@@ -10,12 +10,15 @@ Open the same session on your desktop and phone. Both clients use the
 same [server](./concepts.md#clients), so input from either can reach the
 running program.
 
+phux is one server and its clients: the terminal UI, the desktop app (macOS,
+Linux), the mobile app (iPhone, Android) and a browser client.
+
 ## Which client
 
 | Client | How you get it | Best for | Docs |
 | --- | --- | --- | --- |
 | Terminal UI | `phux`, in any terminal; ships with every release | keyboard-first work, SSH, tmux habits | [Terminal UI](#terminal-ui), [Getting started](./getting-started.md#in-a-terminal) |
-| Phux Rune, the desktop app | `curl -fsSL https://phux.sh/install \| sh -s -- --rune` (macOS 14+ on Apple silicon, Linux) | a native app: mouse, palette, Inbox, notifications | [Desktop](#desktop), [Getting started](./getting-started.md#in-the-desktop-app) |
+| Desktop app | `curl -fsSL https://phux.sh/install \| sh -s -- --rune` (macOS 14+ on Apple silicon, Linux) | a native app: mouse, palette, Inbox, notifications | [Desktop](#desktop), [Getting started](./getting-started.md#in-the-desktop-app) |
 | Your phone | the iPhone beta on TestFlight; Android in closed testing | checking on agents and answering them away from the desk | [Phones](#phones) |
 | Native terminal windows | `phux native create`, one pane per terminal window | a tiling window manager that does its own layout | [Native terminal windows](#native-terminal-windows) |
 | Coding agents | `phux mcp`, registered with your agent | an agent that reads panes, types into them and waits | [MCP](./agents.md#mcp) |
@@ -67,9 +70,9 @@ cannot switch a person's focused pane. Left/up splits create beside the
 anchor, then swap positions; if the second edit fails, the error names the
 created pane rather than relaunching or killing it.
 
-Rune displays the browser directly. The terminal UI needs an outer terminal
+The desktop app displays the browser directly. The terminal UI needs an outer terminal
 with Kitty graphics support; its mouse positions have cell resolution,
-while Rune preserves device-pixel positions. File and shared-memory image transfers remain
+while the app preserves device-pixel positions. File and shared-memory image transfers remain
 disabled; terminal-browser falls back to portable inline frames. To force
 that path, set `TERMINAL_BROWSER_FRAMES=inline`. The socket is local to the
 machine running the coordinator; it is not forwarded over SSH or exposed
@@ -90,7 +93,7 @@ phux native attach @3                   # reattach by exact address
 
 Each `create` makes a distinct terminal. Ctrl-] detaches and the process
 keeps running; Ctrl-C and Ctrl-Z go to the program; closing
-the terminal window leaves the shell running. Rune and the CLI see and manage the same
+the terminal window leaves the shell running. The app and the CLI see and manage the same
 terminals when on the same server. Native clients never change layout or
 focus. One PTY has one size, so the last resize wins.
 
@@ -100,8 +103,8 @@ reconnect: reattach after a connection failure.
 
 ## Desktop
 
-[Phux Rune](../clients/rune/README.md) is the desktop app, an alpha client
-for macOS 14+ (Apple silicon) and x86_64 or arm64 Linux with Vulkan and
+The [desktop app](../clients/rune/README.md) runs on
+macOS 14+ (Apple silicon) and x86_64 or arm64 Linux with Vulkan and
 glibc 2.39:
 
 ```sh
@@ -128,7 +131,7 @@ defaults, and the split is saved in your workspace.
 
 ## Browser
 
-An experimental browser client in the repository draws a session with
+The browser client in the repository draws a session with
 libghostty compiled to WebAssembly over WebSocket. It is not shipped and the
 server's browser listener is off by default. **A browser needs an enrolled
 client certificate to reach a paired server.**
@@ -137,7 +140,7 @@ client certificate to reach a paired server.**
 
 1. Install the [iPhone beta](https://phux.sh/download/ios) or an Android
    test build. Connect the phone to a network that can reach the host.
-2. In Phux Rune on the computer, open the palette and choose **Pair a
+2. In the desktop app on the computer, open the palette and choose **Pair a
    Phone**. If prompted, review **Allow phones to connect** before enabling
    remote access. On a host already configured for pairing, you can instead
    run `phux pair --qr` in a private terminal.
@@ -146,7 +149,7 @@ client certificate to reach a paired server.**
    check [Tailscale](./remote.md#machines-on-your-tailnet) or set up a
    [relay](./remote.md#relays).
 4. Open an existing session and check the host and pane before typing.
-   In [Rune on a phone](../clients/rune/MOBILE.md), swipe between splits.
+   In [the mobile app](../clients/rune/MOBILE.md), swipe between splits.
    In the iPhone composer, Return inserts a line break. Tap the up arrow
    to send. If delivery is uncertain, inspect the pane before retrying.
 
@@ -169,7 +172,7 @@ phux host color mini auto        # back to the hash
 
 Add `theme` to an existing `[[remote]]` entry. It applies when you attach
 to that host or focus its satellite pane. Choose a theme from
-`phux theme list` or Rune's picker.
+`phux theme list` or the app's picker.
 
 ```toml
 [[remote]]
@@ -181,7 +184,7 @@ theme = "red-alert"
 theme = "nord"        # this machine's own panes
 ```
 
-For missing themes, Rune keeps your chosen theme. The terminal UI uses
+For missing themes, the app keeps your chosen theme. The terminal UI uses
 its default at startup and rejects the change on reload.
 
 ## Pane icons
@@ -191,7 +194,7 @@ its default at startup and rejects the change on reload.
 ([config reference](./reference/config.md)). An icon a program sets with
 [`OSC 1337 SetUserVar=phux_icon`](./program-sequences.md#pane-icon-osc-1337-setuservar)
 wins. Both live in your config, not on the server: `phux config reload`
-applies an edit to the terminal UI; Rune reads them at start.
+applies an edit to the terminal UI; the app reads them at start.
 
 ## Your own
 

@@ -10,6 +10,10 @@ For a flag, default, or shortcut, start with the [reference](#reference).
 For a failing session, start with [troubleshooting](./troubleshooting.md).
 These pages track `main`; `phux --help` describes your installed version.
 
+phux is a server, a CLI and terminal UI, a desktop app (macOS, Linux), a
+mobile app (iPhone, Android) and a browser client; [Clients](./clients.md)
+compares them.
+
 ## Get started
 
 - [Overview](https://docs.phux.sh/overview): start a shell, detach, and return to it.
@@ -57,7 +61,7 @@ These pages track `main`; `phux --help` describes your installed version.
 - [Remote machines](./remote.md): pair devices, connect over QUIC, and configure relays.
 - [SSH](./ssh.md): sign-in, host keys, and port and agent forwarding.
 - [Tailscale and SSH](https://docs.phux.sh/tailscale): discover machines on your tailnet.
-- [Clients](./clients.md): choose between the terminal UI, Rune desktop, browser, and phone.
+- [Clients](./clients.md): choose between the terminal UI, the desktop app, browser, and phone.
 - [Shares](./share.md): read, write, search, and track revisions in server-managed folders.
 
 ## Enterprise and security
@@ -71,13 +75,13 @@ These pages track `main`; `phux --help` describes your installed version.
 
 ## Reference
 
-The [reference tables](./reference/README.md) come from the CLI and Rune command definitions.
+The [reference tables](./reference/README.md) come from the CLI and the desktop app's command definitions.
 
 | Find | Look up |
 | --- | --- |
 | A command or failure | [CLI flags and defaults](./reference/cli.md), [exit codes](./reference/exit-codes.md) |
 | A setting or path | [Configuration settings](./reference/config.md), [environment variables](./reference/environment.md), [file locations](./reference/files.md) |
-| A shortcut | [Default key bindings](./reference/keys.md), [Rune shortcuts](./reference/app-keys.md), [actions](./reference/actions.md) |
+| A shortcut | [Default key bindings](./reference/keys.md), [desktop app shortcuts](./reference/app-keys.md), [actions](./reference/actions.md) |
 | A customization point | [Status bar widgets](./reference/widgets.md), [hook events](./reference/hooks.md) |
 | A script result | [JSON fields](./json-results.md), [snapshot JSON](./scripting.md#snapshot-json), [JSON errors](./scripting.md#json-output-and-errors), [resource kinds](./reference/kinds.md) |
 | An MCP call | [Tool parameters](./mcp-tools.md), [CLI equivalents](./reference/parity.md) |
@@ -109,7 +113,7 @@ The [reference tables](./reference/README.md) come from the CLI and Rune command
 
 - [Troubleshooting](./troubleshooting.md): `phux doctor` and known failures.
 - [Report a bug](./troubleshooting.md#reporting-a-bug): what to gather and redact.
-- [Phux Rune diagnostics](../clients/rune/GUIDE.md#what-it-does): the desktop app's logs.
+- [Desktop app diagnostics](../clients/rune/GUIDE.md#what-it-does): the desktop app's logs.
 - [Discord](https://discord.gg/dUv5rzdHp): questions and setup help.
 - [GitHub issues](https://github.com/no-phux/phux/issues): bugs and proposals.
 
@@ -126,4 +130,4 @@ The [reference tables](./reference/README.md) come from the CLI and Rune command
 - [Development](./development.md): set up, build, test.
 - [CI](./ci.md): the lanes and gates.
 - [Releasing](./releasing.md): what ships, and how.
-- [Rune release recovery](./runbooks/bad-rune-release.md): triage a bad desktop release.
+- [Desktop app release recovery](./runbooks/bad-rune-release.md): triage a bad desktop release.

@@ -284,8 +284,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "defaults.attach-session",
         section: SettingSection::Defaults,
         kind: SettingKind::OptionalText,
-        summary: "Session a bare phux and a new Rune window open",
-        detail: "Naked phux, phux attach with no name and a new Rune window open this \
+        summary: "Session a bare phux and a new desktop app window open",
+        detail: "Naked phux, phux attach with no name and a new desktop app window open this \
                  session instead of the one used last, creating it when missing \
                  (in defaults.fixed-cwd under cwd-inheritance = fixed). An explicit \
                  session name or link still wins.",
@@ -322,7 +322,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  systemd-inhibit on Linux) while any agent's state is working and drops it \
                  within about 15 seconds of the last one stopping; always holds it for as \
                  long as the server runs. The display may still sleep, and closing a laptop \
-                 lid still sleeps it. phux status shows the current state, and Rune can \
+                 lid still sleeps it. phux status shows the current state, and the desktop app can \
                  switch the mode until the server restarts.",
         applies: Applies::NextSpawn,
     },

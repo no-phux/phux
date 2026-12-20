@@ -152,11 +152,13 @@ layer that set it, and when a change applies. Edits change one line of your
 invalid, then reload. <kbd>Delete</kbd> removes your override; <kbd>C-z</kbd>
 undoes. A value set in an extended file names that file instead.
 
-## Rune
+<a id="rune"></a>
 
-The Rune desktop app reads `[rune]` at launch. A key set here wins over the
-choice Rune saved; a key left out stays Rune's. With Settings › Developer ›
-Developer mode on, **Copy Settings as TOML** in Rune's palette copies your
+## Desktop app
+
+The desktop app reads `[rune]` at launch. A key set here wins over the
+choice the app saved; a key left out stays the app's. With Settings › Developer ›
+Developer mode on, **Copy Settings as TOML** in the app's palette copies your
 current choices as this table. Key names and
 values are in the [config schema](./spec/config.schema.json) (`RuneCfg`).
 
@@ -215,11 +217,11 @@ macOS Increase Contrast on, the floor is at least 4.5. `cursor-style` other
 than `"program"` wins over every program's request. Ligature features are
 dropped: monospace text is shaped without them.
 
-Rune also offers a theme for every Ghostty theme file (no extension, or
+The app also offers a theme for every Ghostty theme file (no extension, or
 `.ghostty`), iTerm preset (`.itermcolors`) and OpenCode theme (`.json`) in a
 `themes` folder beside `config.toml` (`~/.config/phux/themes/`), named after
 the file; pick it by name or set `theme = "file:<name>"`. An OpenCode file
-that draws both modes is two themes, `<name>` and `<name>-light`. Rune reads
+that draws both modes is two themes, `<name>` and `<name>-light`. The app reads
 the folder again as files are saved: the theme on screen follows its file
 within a second, so you can write one by eye.
 
@@ -228,13 +230,13 @@ attach quick` reaches it too. `ssh-agent` matters because an app opened from
 the Dock doesn't see your shell's `SSH_AUTH_SOCK` ([SSH](./ssh.md)). The
 right-Cmd tap is the [chief of staff](./acp.md). `smooth-scroll` and
 `trackpad-gestures` are on unless set false ([pointer and
-trackpad](../clients/rune/POINTER.md)). `[rune.keys]` binds Rune's
+trackpad](../clients/rune/POINTER.md)). `[rune.keys]` binds the app's
 shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
 
 ### Program activity
 
-What Rune does when a terminal you aren't looking at reaches a status:
-one table per status, each key optional. A key left unset keeps Rune's
+What the app does when a terminal you aren't looking at reaches a status:
+one table per status, each key optional. A key left unset keeps the app's
 default; `blocked`, `done` and `sound` in the terminal UI's
 `[notifications]` carry over until `[rune.activity]` sets them.
 
@@ -278,7 +280,7 @@ never executes document code or fetches assets.
 
 How the sidebar organizes your work is configuration. A view says what the
 list nests by, which machines and rows it shows, their order, what starts
-folded and how dense it draws. Rune ships `sessions` (the default: each
+folded and how dense it draws. The app ships `sessions` (the default: each
 session a quiet label over one-line rows, another machine's sessions under
 its own heading), `projects`, `machines`, `attention` and `flat`; pick one from its palette
 ("Sidebar view: …") and it is remembered. Your own views go under `[sidebar.views]`:
@@ -301,7 +303,7 @@ detail = true                  # each row's path or command, after its name
 ```
 
 A view named after a built-in replaces it outright: its unset keys are the
-`sessions` view's. Rune reads the file again when it changes, so an edit
+`sessions` view's. The app reads the file again when it changes, so an edit
 shows in the sidebar while you look at it. The project group holding what
 you are looking at and the machine you are on always start open; a
 project group you fold or open stays that way, per view. `arranged` is the
@@ -310,7 +312,7 @@ order you drag sessions into, shared by every client.
 ## Developer mode and labs
 
 A lab is a feature that ships off, or decided for you, until it is ready.
-`[labs]` holds your choices by lab id. The server, `phux attach`, Rune and
+`[labs]` holds your choices by lab id. The server, `phux attach`, the app and
 the CLI read the same file, so one choice reaches every part of phux that
 acts on that lab; its scope (`server`, `client` or `system`) says which.
 
@@ -319,12 +321,12 @@ acts on that lab; its scope (`server`, `client` or `system`) says which.
 predictive-echo = true  # absent: the lab's default
 
 [developer]
-mode = true             # observability: Rune's performance overlay
+mode = true             # observability: the app's performance overlay
 ```
 
 Labs are listed in every client's Settings: the terminal UI's Settings
-page, and Rune on the desktop and the phone. Developer mode is separate:
-observability for working on phux, such as Rune's performance overlay over
+page, and the app on the desktop and the phone. Developer mode is separate:
+observability for working on phux, such as the app's performance overlay over
 the terminals. From a shell:
 
 ```sh
@@ -333,20 +335,20 @@ phux config labs set predictive-echo on    # on, off or default
 phux config labs developer on
 ```
 
-A client-scoped lab applies on each client's next attach (Rune applies it
+A client-scoped lab applies on each client's next attach (the app applies it
 at once); a server-scoped one on `phux config reload` or the next server
 start. A lab that is removed from phux still loads from an old file;
 `phux config check` names it.
 
 ## Predictive echo
 
-`[labs] predictive-echo` draws your typing in Rune before the server echoes
+`[labs] predictive-echo` draws your typing in the app before the server echoes
 it; the terminal UI (`phux attach`) ignores it. It replaces `[experimental]
 predictive-echo`, which is still read when `[labs]` leaves it unset. Unset, it is on for another machine's
-terminals and off for this computer's; Rune on the phone leaves it off. It cannot see when a program turns
+terminals and off for this computer's; the mobile app leaves it off. It cannot see when a program turns
 echo off, so a typed password can flash on your screen for up to about five
 seconds; nothing extra is sent. Set it to `false` before typing secrets on a
-shared screen, then reopen Rune.
+shared screen, then reopen the app.
 
 ## Tailnet owner devices
 

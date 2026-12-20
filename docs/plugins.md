@@ -148,7 +148,7 @@ the client's working directory.
 
 ## What each client draws
 
-| Declaration | Terminal UI | Phux Rune |
+| Declaration | Terminal UI | Desktop app |
 | --- | --- | --- |
 | `[[actions]]` | palette, keys | palette |
 | `[[links]]` | no (the URL picker copies) | ⌘-click |
@@ -157,7 +157,7 @@ the client's working directory.
 | `[[panes]]` | palette, keys | no |
 | `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
 
-Rune runs plugins on Linux and macOS. Its phone form draws actions only,
+The desktop app runs plugins on Linux and macOS. Its phone form draws actions only,
 and the iOS app runs no plugin commands.
 
 A `[[sidebar]]` section means the same in both: a heading over `rows`
@@ -173,8 +173,8 @@ interval or ten seconds, whichever is sooner, and shows the first line of
 stdout, read to at most 4 KiB; the rest is drained and stderr discarded. A
 non-zero exit still shows what it printed; a command that fails to start or
 times out keeps the last good line. The terminal UI draws its SGR colours;
-Rune draws the words in its own ink, escapes stripped, and leaves the other
-widget kinds (a clock, the tab list, the prefix) to its own chrome. Rune
+the app draws the words in its own ink, escapes stripped, and leaves the other
+widget kinds (a clock, the tab list, the prefix) to its own chrome. The app
 reads sections and widgets again when `config.toml` changes.
 
 phux owns the `PHUX_` prefix. A plugin names its own settings another way
@@ -185,7 +185,7 @@ variable it does not know as a mistake, and the names it does set are in the
 ## Running actions
 
 An action runs on the machine that invokes it: the TUI palette or a key,
-Rune's palette, `phux config run`, or MCP.
+the app's palette, `phux config run`, or MCP.
 
 ```sh
 phux config run example.pane-tools summarize \
@@ -214,7 +214,7 @@ manifest fields, the wire format and scope, and the standalone examples.
 ## Link handlers
 
 A `[[links]]` entry runs when you ⌘-click (Ctrl-click off macOS) a link it
-takes in Rune, instead of the default open. The first handler whose
+takes in the app, instead of the default open. The first handler whose
 `schemes` or `patterns` match wins; a pattern is a glob over the whole link
 where `*` matches anything. With no match the click opens as before. A
 handler's pattern also makes a matching word clickable, in panes on other
@@ -247,7 +247,7 @@ The terminal UI's URL picker still only copies.
 
 ## In-app UI
 
-A `[ui]` table declares scripts Phux Rune's desktop app runs inside the
+A `[ui]` table declares scripts the desktop app runs inside the
 app's window, in a confined JavaScript engine: no files, network, processes or
 `eval`, only the capabilities the table lists and you allow. It is a lab:
 a build with the `plugin-ui` feature runs them while `[labs] plugin-ui` is
@@ -265,7 +265,7 @@ capabilities = ["panes.read", "panes.focus", "actions.run", "storage"]
 | `panes.read` | the facts a `[[sidebar]]` format reads: each pane's title, folder, tab, agent and its state |
 | `panes.focus` | show a pane, only when you press something the plugin drew |
 | `actions.run` | run one of this plugin's own `[[actions]]`, only when you press |
-| `storage` | a small store of its own (up to 64 KiB) in Phux Rune's preferences |
+| `storage` | a small store of its own (up to 64 KiB) in the desktop app's preferences |
 
 The contract is `MAJOR.MINOR`. A minor adds to the surface and removes
 nothing, so scripts written for an older minor run unchanged; a manifest

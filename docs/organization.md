@@ -197,7 +197,7 @@ execution; it never resurrects the old PTY.
   additions. A changed or disabled template refuses the saved executable.
 - **Raw intent** requires a distinct local-owner decision. `phux relaunch
   TARGET --approve-raw` prints the complete archived and concrete execution
-  recipes, then asks interactively (no `--yes` bypass). Rune's **Review Archived
+  recipes, then asks interactively (no `--yes` bypass). The desktop app's **Review Archived
   Raw Execution…** command opens the complete scrollable recipe and a separate
   approval button. The local FFI `RawRelaunchReview` exposes the same
   prepare/document/explicit exact-document approval lifetime.

@@ -159,7 +159,7 @@ pub(crate) enum ConfigAction {
     ///
     /// A lab is a feature that is off (or decided for you) until it is ready.
     /// Choices live under `[labs]` in config.toml, which the server, the
-    /// terminal UI and Rune all read, so one choice reaches every part that
+    /// terminal UI and the app all read, so one choice reaches every part that
     /// acts on the lab (its scope). Every client lists Labs. `developer`
     /// turns developer mode, observability for working on phux, on or off.
     #[usage(
@@ -262,7 +262,7 @@ pub(crate) enum LabsAction {
         #[usage(long)]
         json: bool,
     },
-    /// Turn developer mode on or off: observability such as Rune's performance overlay
+    /// Turn developer mode on or off: observability such as the app's performance overlay
     Developer {
         /// on or off.
         #[usage(value_enum, value_name = "STATE")]

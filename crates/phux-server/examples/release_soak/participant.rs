@@ -1,4 +1,4 @@
-//! Rendering clients in the run: a headless Phux Rune window (`--with-rune`,
+//! Rendering clients in the run: a headless desktop app window (`--with-rune`,
 //! and the phone form with `--with-rune-phone`) and headless Chrome running
 //! the web client (`--with-browser`). Each is a child process in its own
 //! process group, started once the server announces.

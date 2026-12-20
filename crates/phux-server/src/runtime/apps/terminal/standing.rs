@@ -28,7 +28,7 @@ use crate::runtime::standing::{MirrorSource, Slot, StandingEntries, TICK};
 use crate::state::SharedState;
 
 /// What a macOS mirror session's pane runs while Rune mirrors into it.
-const MACOS_HOLDER: &str = "echo 'Rune keeps this mirror: macOS gives Screen Recording to the app that captures. Keep Rune open.'; exec tail -f /dev/null";
+const MACOS_HOLDER: &str = "echo 'The phux app keeps this mirror: macOS gives Screen Recording to the app that captures. Keep it open.'; exec tail -f /dev/null";
 
 /// Start the supervisor for `source` on the current `LocalSet`.
 pub(crate) fn install(state: &SharedState, source: &MirrorSource, root_token: &CancellationToken) {
@@ -72,7 +72,7 @@ fn read(source: &MirrorSource, previous: StandingEntries) -> StandingEntries {
     match source.read() {
         Ok(entries) if cfg!(target_os = "macos") && !entries.0.is_empty() => {
             info!(
-                "[[mirrors]]: a macOS server cannot hold Screen Recording access; Rune runs the mirrors into their sessions while it is open"
+                "[[mirrors]]: a macOS server cannot hold Screen Recording access; the desktop app runs the mirrors into their sessions while it is open"
             );
             entries
         }

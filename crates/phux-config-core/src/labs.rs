@@ -3,7 +3,7 @@
 //!
 //! A lab is a feature that ships turned off (or decided for you) until it is
 //! ready. Each one is a row of [`LABS`]; `[labs]` in `config.toml` holds the
-//! person's choices by id. The server, the CLI, the terminal UI and Rune read
+//! person's choices by id. The server, the CLI, the terminal UI and the app read
 //! the same file, so one choice reaches the whole system: [`Lab::scope`]
 //! says which part acts on it. Every client lists Labs in its Settings;
 //! `[developer] mode` is observability, never a gate on them.
@@ -59,16 +59,16 @@ pub struct Lab {
     pub default: Option<bool>,
 }
 
-/// `[labs] predictive-echo`: Rune's predictive local echo.
+/// `[labs] predictive-echo`: the app's predictive local echo.
 pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 
-/// `[labs] opencode-timeline`: Rune draws an `OpenCode` session's own timeline.
+/// `[labs] opencode-timeline`: the app draws an `OpenCode` session's own timeline.
 pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
 
-/// `[labs] plugin-ui`: Rune runs plugins' `[ui]` scripts in the window.
+/// `[labs] plugin-ui`: the desktop app runs plugins' `[ui]` scripts in the window.
 pub const PLUGIN_UI: &str = "plugin-ui";
 
-/// `[labs] bypane-companion`: Rune phone navigation between bypane and its launch pane.
+/// `[labs] bypane-companion`: mobile app navigation between bypane and its launch pane.
 pub const BYPANE_COMPANION: &str = "bypane-companion";
 
 /// `[labs] resync-logs`: log routine terminal backpressure recovery.
@@ -89,7 +89,7 @@ pub const LABS: &[Lab] = &[
         id: OPENCODE_TIMELINE,
         title: "OpenCode timeline",
         detail: "Show OpenCode conversations alongside terminals in Sessions on phone and desktop. \
-                 On by default in Rune builds with OpenCode support.",
+                 On by default in app builds with OpenCode support.",
         scope: LabScope::Client,
         default: Some(true),
     },
@@ -130,8 +130,8 @@ pub fn lab(id: &str) -> Option<&'static Lab> {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DeveloperCfg {
-    /// Developer mode: observability for working on phux, such as Rune's
-    /// performance overlay. Labs never depend on it.
+    /// Developer mode: observability for working on phux, such as the desktop
+    /// app's performance overlay. Labs never depend on it.
     pub mode: bool,
 }
 

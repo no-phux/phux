@@ -145,9 +145,11 @@ selection:
 Built-in keys you don't rebind keep working. While you type a search, keys
 are text.
 
-## Rune shortcuts
+<a id="rune-shortcuts"></a>
 
-The Rune desktop app has its own chords in `[rune.keys]`, separate from
+## Desktop app shortcuts
+
+The desktop app has its own chords in `[rune.keys]`, separate from
 `[keybindings]`. The value is a command, or `"none"` to take a built-in
 chord away:
 
@@ -172,7 +174,9 @@ words they are titled with: `close-pane`, `next-pane`, `previous-pane`,
 On macOS ⌘N is `new-window` and ⌘⇧N `new-session`, as in other Mac apps.
 To keep ⌘N for sessions, bind `"cmd+n" = "new-session"`.
 
-### Rune sequences and modes
+<a id="rune-sequences-and-modes"></a>
+
+### Desktop app sequences and modes
 
 A key holding `>` is a sequence, tmux's prefix in the desktop app: press
 the keys one after another. Each key is a chord, or a plain key as the TUI

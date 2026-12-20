@@ -120,7 +120,7 @@ phux deny ID
 
 Each held action reads as what it would do, to what: "Close pane @4",
 "Send TERM to pane @4", "Close session 'work'". `phux approvals`, the
-terminal UI's approvals picker and Phux Rune's Inbox use the same words;
+terminal UI's approvals picker and the desktop app's Inbox use the same words;
 `phux approvals --json` keeps the raw method, signal and subjects. The
 list may count panes ("Close 4 panes"), but `phux approve ID` asks with the
 exact method, signal and every subject quoted under that row, so you see
@@ -367,7 +367,7 @@ profile and the refusals are in [Machine policy](./machine-policy.md).
 
 ## Plugin UI scripts
 
-A plugin's `[ui]` scripts (a lab in Phux Rune's desktop app) run inside the
+A plugin's `[ui]` scripts (a lab in the desktop app) run inside the
 app in a confined JavaScript engine with no files, network, processes or
 `eval`, and gain no authority: they read only the pane facts the sidebar
 already shows, may ask the app to show a pane or run one of the plugin's

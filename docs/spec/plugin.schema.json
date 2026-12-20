@@ -1223,7 +1223,7 @@
           "type": "null"
         }
       ],
-      "description": "In-app UI for phux Rune's desktop app: scripts in a confined engine\nwith only the capabilities listed."
+      "description": "In-app UI for the desktop app: scripts in a confined engine\nwith only the capabilities listed."
     },
     "version": {
       "type": "string"

@@ -267,7 +267,7 @@ fn setup(dry_run: bool, socket: Option<PathBuf>) -> Result<ExitCode, String> {
         changes.push(Change::write(
             &paths.menu,
             blocks::upsert_jsonc(&read(&paths.menu)?, &menu_block(&phux)),
-            "Omarchy menu: Install > AI > Phux Rune, Learn > Phux",
+            "Omarchy menu: Install > AI > Phux, Learn > Phux",
         ));
     }
     let theme = theme_choice()?;

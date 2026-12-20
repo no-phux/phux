@@ -7,7 +7,7 @@ order: 7
 
 Embed phux in a Rust app with `phux-client-runtime`: it runs the libghostty
 replica in your process and hands you a `draw::DrawList` to paint.
-[Phux Rune](../clients/rune/README.md) is the in-repo example; phone apps use
+The [desktop app](../clients/rune/README.md) (`clients/rune`, code name Rune) is the in-repo example; phone apps use
 the same runtime through `phux-client-ffi`'s UniFFI surface
 ([phones](./clients.md#phones)). The crates are not on crates.io; depend by
 path or git.

@@ -95,7 +95,7 @@ pub const UI_CONTRACT: &str = "0.2";
 /// scripts.
 pub const UI_CAPABILITIES: &[&str] = &["panes.read", "panes.focus", "actions.run", "storage"];
 
-/// `[ui]`: scripts phux Rune's desktop app runs in a confined JavaScript
+/// `[ui]`: scripts the desktop app runs in a confined JavaScript
 /// engine, with no file, network or process access, and only the
 /// capabilities listed here once the person allows them.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

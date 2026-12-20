@@ -113,7 +113,7 @@ phux server permissions                          # what the server holds, and wh
 phux server permissions --open full-disk-access  # open that Settings pane and print what to add
 ```
 
-A server phux starts for you (the first `phux` or Rune, or
+A server phux starts for you (the first `phux` or the desktop app, or
 `phux service install`) is charged to **phux Server** itself, whichever
 terminal or app asked for it. Only a server you run in the foreground with
 `phux server` is charged to the terminal it runs in.
@@ -164,7 +164,7 @@ Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The desktop app is [Phux Rune](../clients/rune/README.md) (alpha). It needs
+The [desktop app](../clients/rune/README.md) needs
 macOS 14 on Apple silicon, or Linux with glibc 2.39, Vulkan, and
 `libxkbcommon-x11`. It updates itself.
 
@@ -199,8 +199,8 @@ can connect. The server advertises the features it supports.
 | What you use | What to check | How it updates |
 | --- | --- | --- |
 | CLI, server and `phux-mcp` | `phux version` compares the CLI with the running server. GitHub's **Latest** is the numbered CLI release. | Your package manager or `phux update` for an archive install. |
-| Phux Rune desktop | **Settings → About & Updates** shows Rune and, when managed, the local CLI. | [Rune's own feed](../clients/rune/UPDATES.md) (`rune-v…`). Switching the CLI to Next does **not** switch Rune. |
-| iPhone | Check the app version and build in [TestFlight](https://phux.sh/download/ios). If the public link is unavailable, the site offers an invite request. | TestFlight, not the desktop updater. The native app embeds Rune and has its own version. |
+| Desktop app | **Settings → About & Updates** shows the app and, when managed, the local CLI. | [The app's own feed](../clients/rune/UPDATES.md) (`rune-v…`). Switching the CLI to Next does **not** switch the app. |
+| iPhone | Check the app version and build in [TestFlight](https://phux.sh/download/ios). If the public link is unavailable, the site offers an invite request. | TestFlight, not the desktop updater. The native app has its own version. |
 | Android | The native Android app uses its own phux source pin. | Play distribution is separate from iPhone. A mobile FFI zip on GitHub is a developer library, not an app. |
 | Phone browser | [Open the web client](https://phux.sh/phone). | No native app to update. `phux-rune --phone` is a desktop preview. |
 
@@ -279,7 +279,7 @@ rm -rf ~/Library/Application\ Support/sh.phux   # macOS: phux Server
 ```
 
 Use `brew uninstall phux`, `sudo apt remove phux`, or `sudo dnf remove phux`
-for a package install. Remove `Phux Rune.app` for the desktop app; on
+for a package install. Remove `/Applications/Phux.app` for the desktop app; on
 Linux remove `~/.local/bin/phux-rune`, `~/.local/share/phux-rune` and
 `~/.local/share/applications/sh.phux.rune.desktop`. On Windows, delete
 `phux.ps1` and `phux-mcp.ps1` from `%LOCALAPPDATA%\phux\bin` and take it off

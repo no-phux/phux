@@ -132,7 +132,7 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | server, TUI, CLI, FFI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | browser client | `just web-check` |
-| Phux Rune desktop | `just rune-check` |
+| desktop and mobile app (Rune) | `just rune-check` |
 | everything | `just check` |
 
 Run `just doctor <scope>` for the area first.
@@ -156,8 +156,8 @@ Browser e2e needs Chrome, a matching chromedriver, and a server:
 
 ## Rune desktop
 
-[Phux Rune](../clients/rune/README.md) is its own Cargo workspace in
-`clients/rune`. It builds on Apple silicon macOS and on x86_64/arm64 Linux with
+The [desktop and mobile app](../clients/rune/README.md), code name Rune, is its own Cargo
+workspace in `clients/rune`. It builds on Apple silicon macOS and on x86_64/arm64 Linux with
 X11 or Wayland and a Vulkan driver (lavapipe works for tests). Debian-family
 packages:
 

@@ -24,7 +24,7 @@
 //! (the first failure, never overwritten). See `docs/development.md#release-soak`.
 //!
 //! `--with-rune BIN` (and `--with-rune-phone`) and `--with-browser` add
-//! rendering clients: a headless Phux Rune window and headless Chrome
+//! rendering clients: a headless desktop app window and headless Chrome
 //! running the web client, judged by what they show (`participant.rs`).
 //! The browser attaches over `wss://`, the certificate pinned.
 //!

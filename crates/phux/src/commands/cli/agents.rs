@@ -126,7 +126,7 @@ pub(crate) struct GiveArgs {
 #[usage(
     about = "Post a note for a pane, shown as a toast",
     long_about = "Post a note for a pane, shown as a toast\n\n\
-            Rune and the TUI show the note as a toast; a `warn` or `error` note \
+            The desktop app and the TUI show the note as a toast; a `warn` or `error` note \
             for a pane out of sight also raises a system notification. Each \
             note replaces the pane's last one. Inside a pane the note is about \
             that pane; elsewhere, the focused pane.",

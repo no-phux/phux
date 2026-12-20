@@ -58,7 +58,7 @@ pub(super) struct RawPluginManifest {
     themes: Vec<RawPluginManifestTheme>,
     #[serde(default)]
     startup: Vec<RawPluginManifestStartup>,
-    /// In-app UI for phux Rune's desktop app: scripts in a confined engine
+    /// In-app UI for the desktop app: scripts in a confined engine
     /// with only the capabilities listed.
     #[serde(default)]
     ui: Option<RawPluginManifestUi>,

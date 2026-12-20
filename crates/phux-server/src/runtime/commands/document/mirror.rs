@@ -16,7 +16,7 @@ const SURFACE_WAIT: Duration = Duration::from_secs(20);
 /// How long `phux agent surface targets` may take.
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 
-const NO_RUNNER: &str = "on macOS Rune runs the mirrors, and it is not open on this Mac: open Rune here, then try again";
+const NO_RUNNER: &str = "on macOS the desktop app runs the mirrors, and it is not open on this Mac: open the phux app here, then try again";
 
 fn json(value: &serde_json::Value) -> CommandResult {
     CommandResult::OkWith(CommandValue::Json(value.to_string()))

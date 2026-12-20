@@ -60,7 +60,7 @@ In scope:
   listeners, network plugin handoff, pairing and enrollment, and the machine policy
   ([docs/machine-policy.md](./docs/machine-policy.md))
 - the relay (`phux relay`, `phux_dial::relay`) and hub links
-- clients: the `phux` CLI and TUI, `phux-mcp`, Phux Rune (desktop and mobile),
+- clients: the `phux` CLI and TUI, `phux-mcp`, the desktop and mobile app,
   and the mobile client libraries
 - the install script (`https://phux.sh/install`, `scripts/install.sh`) and
   `phux update`, including release signature and channel manifest checks

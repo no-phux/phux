@@ -71,9 +71,9 @@ Use `phux spawn --target @N --split vertical --ratio 0.56 -- COMMAND …` to
 run a companion on the right with 44% of the split. Use `horizontal` for
 below. This does not attach a client or select a pane. Focus belongs to the
 attached client; don't approximate it with a server-wide focused target.
-In Rune mobile, opt in under **Settings → Labs → bypane companion**
+In the mobile app, opt in under **Settings → Labs → bypane companion**
 (`[labs] bypane-companion = true` on the client). A phux-aware build of bypane
-labels its companion pane `bypane`; Rune offers a one-tap route between it and
+labels its companion pane `bypane`; the mobile app offers a one-tap route between it and
 its launch parent in the same session. The shortcut only changes what's
 shown in that client; it doesn't type or submit anything. Turning the lab off
 hides the shortcut without closing either pane.

@@ -8,7 +8,7 @@ nav: Quickstart
 
 In the first minute, split a terminal, detach, and reconnect to the same
 two shells. Start in a regular terminal outside phux. If you already have
-Phux Rune open, use the [desktop shortcuts](#in-the-desktop-app).
+the desktop app open, use the [desktop shortcuts](#in-the-desktop-app).
 
 ## In a terminal
 
@@ -65,7 +65,7 @@ viewing `demo`. Omitting the name disconnects clients across the server.
 
 ## In the desktop app
 
-Open [Phux Rune](./install.md#desktop-app) on the same host. Select `demo`
+Open [the desktop app](./install.md#desktop-app) on the same host. Select `demo`
 from the session switcher if you made it above. These shortcuts work
 directly, without the terminal prefix:
 

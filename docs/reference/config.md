@@ -36,7 +36,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[icons]]` | An icon drawn before a pane's name, by foreground `process` or `cwd` glob; a program-set icon comes first. |
 | `[theme]` | Free-form color slots (`slot = "color"`) consumed by the renderer. |
 | `[experimental]` | Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset. |
-| `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as Rune's performance overlay. Labs never depend on it. |
+| `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
@@ -46,7 +46,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
 | `[lua]` | The Rex-compatible Lua file whose actions and keys the terminal client loads, and which `phux lua` checks and runs; see docs/lua.md. |
-| `[rune]` | Settings the Rune desktop app reads at launch; a key set here wins over the choice saved in the app. |
+| `[rune]` | Settings the desktop app reads at launch; a key set here wins over the choice saved in the app. |
 | `[limits]` | Server-enforced ceilings that are not a per-pane spawn default: the largest L3 metadata value the server stores at one key. |
 
 ## Scalar keys
@@ -94,10 +94,10 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
-| `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in Rune's phone layout |
-| `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in Rune on desktop and phone |
-| `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a Rune desktop build with the `plugin-ui` feature |
-| `labs.predictive-echo` | unset — Rune only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |
+| `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
+| `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
+| `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |
+| `labs.predictive-echo` | unset — the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |
 | `labs.resync-logs` | unset — off. `true` logs routine terminal backpressure recovery after `phux config reload`; failed recoveries still warn |
 | `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |
@@ -261,7 +261,7 @@ cwd-inheritance = "inherit-focused"
 # drifting-cedar. Set "default" for one fixed name.
 session-name-template = "${cwd-basename}"
 
-# attach-session: the session a plain `phux`, `phux attach` and a new Rune
+# attach-session: the session a plain `phux`, `phux attach` and a new desktop app
 # window open instead of the one used last, created when missing.
 # `phux attach NAME` and links still win.
 # attach-session = "scratch"
@@ -325,7 +325,7 @@ prefix = "C-a"
 
 # false starts from an empty keymap: only your own bindings apply, plus the
 # command-palette keys (prefix then Space, : or ?) until you bind the
-# palette yourself. Rune's chords have their own switch, [rune] key-defaults.
+# palette yourself. The desktop app's chords have their own switch, [rune] key-defaults.
 defaults = true
 
 # After the prefix, hesitate for which-key-delay-ms and a popup lists
@@ -530,7 +530,7 @@ exclusive = true
 # recent action and hook runs with their exit status and output tail.
 # The server runs enabled plugins' `[[events]]` hooks, and the TUI opens
 # their `[[panes]]` (every placement) and lays out their `[[sidebar]]`
-# sections; Rune runs their `[[links]]` handlers on ⌘-click. The manifest
+# sections; the desktop app runs their `[[links]]` handlers on ⌘-click. The manifest
 # path may be absolute or relative to this config file.
 #
 # [[plugins]]
@@ -647,7 +647,7 @@ usage = false
 # (`mirror-display`, `mirror-display-hdmi-a-1`), restarted with backoff
 # when it exits and recreated after a restart; `phux config reload` adds
 # and removes them. On macOS the server cannot hold Screen Recording
-# access, so Rune runs the mirrors into those sessions while it is open.
+# access, so the desktop app runs the mirrors into those sessions while it is open.
 # An older server refuses a config with this table, so upgrade it first.
 #
 # [[mirrors]]

@@ -180,7 +180,7 @@ const SECTIONS: &[Section] = &[
         key: "developer",
         header: "[developer]",
         summary: "Developer mode: `mode = true` turns on observability for \
-                  working on phux, such as Rune's performance overlay. Labs \
+                  working on phux, such as the desktop app's performance overlay. Labs \
                   never depend on it.",
     },
     Section {
@@ -248,7 +248,7 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "rune",
         header: "[rune]",
-        summary: "Settings the Rune desktop app reads at launch; a key set \
+        summary: "Settings the desktop app reads at launch; a key set \
                   here wins over the choice saved in the app.",
     },
     Section {
@@ -296,22 +296,22 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
     ),
     (
         "labs.predictive-echo",
-        "unset — Rune only: on for another machine's terminals on the \
+        "unset — the app only: on for another machine's terminals on the \
          desktop, off on the phone. `true` / `false` force it",
     ),
     (
         "labs.opencode-timeline",
-        "unset — on. `false` hides OpenCode conversations in Rune on desktop and phone",
+        "unset — on. `false` hides OpenCode conversations in the app on desktop and phone",
     ),
     (
         "labs.plugin-ui",
-        "unset — off. `true` runs plugins' `[ui]` scripts in a Rune desktop \
+        "unset — off. `true` runs plugins' `[ui]` scripts in a desktop app \
          build with the `plugin-ui` feature",
     ),
     (
         "labs.bypane-companion",
         "unset — off. `true` shows a shortcut between bypane and its launch pane in \
-         Rune's phone layout",
+         the app's phone layout",
     ),
     (
         "labs.resync-logs",

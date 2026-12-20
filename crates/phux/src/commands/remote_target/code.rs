@@ -2,7 +2,7 @@
 //!
 //! `phux attach --remote NAME --code LINK` registers even when the link's
 //! enrollment ticket does not redeem, and says so; `phux host add NAME --code
-//! LINK` (what Phux Rune runs for a link it is handed) refuses instead, so a
+//! LINK` (what the desktop app runs for a link it is handed) refuses instead, so a
 //! spent or expired link never leaves a host that cannot be dialed.
 
 use super::{RemoteEntry, RemoteTarget, find_entry};

@@ -175,7 +175,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
         detail: "A built-in (sessions, projects, machines, attention, flat) or a \
                  [sidebar.views.<name>] table of your own, which says what the list nests \
                  by, which machines and rows it shows, their order, what starts folded and \
-                 how dense it draws. Rune reads changes live and remembers the view you \
+                 how dense it draws. The desktop app reads changes live and remembers the view you \
                  pick from its palette over this one.",
         applies: Applies::LiveReload,
     },

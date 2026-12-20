@@ -134,7 +134,7 @@ pub struct DefaultsCfg {
     #[serde(rename = "session-name-template")]
     pub session_name_template: String,
 
-    /// The session a bare `phux` or `phux attach` and a new Rune window
+    /// The session a bare `phux` or `phux attach` and a new desktop app window
     /// open, created when missing. `--session` and links still win. Unset
     /// opens the session used last.
     #[serde(rename = "attach-session")]

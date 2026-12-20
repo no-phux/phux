@@ -13,7 +13,7 @@ Choose a route from the client to the computer running your programs:
   then connect directly over QUIC (UDP 8788 by default).
 - **Private network:** [discover hosts on Tailscale](#machines-on-your-tailnet).
   Check that the tailnet policy permits the connection.
-- **Phone:** [pair Rune](./clients.md#phones). Direct enrollment needs
+- **Phone:** [pair the mobile app](./clients.md#phones). Direct enrollment needs
   reachable QUIC. An enrolled client can also use secure WebSockets
   (WSS over TCP) when the server advertises a WSS listener.
 - **No inbound route:** use a [relay](#relays) or [iroh](#direct-device-connections).
@@ -224,7 +224,7 @@ then re-pair every device.
 
 While the iroh endpoint is the server's only door, a plain `phux pair` mints
 iroh links too. The phux phone app pairs the same way: scan the QR `phux pair
---iroh` prints. In Rune on a computer with no tailnet, Settings › Remote hosts
+--iroh` prints. In the desktop app on a computer with no tailnet, Settings › Remote hosts
 › **Pair without Tailscale** does both steps. `phux host ls` shows an iroh
 host's CA pin as `pin`.
 

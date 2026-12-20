@@ -202,18 +202,18 @@ entry names a `phux agent surface mirror` target (`display`,
 `mirror-<target>`, restarted with backoff like a standing producer and
 reconciled by `phux config reload`. Do not name your own sessions
 `mirror-*`. On macOS a server's children cannot hold Screen Recording, so
-Rune, while open, runs the mirrors into those panes (`phux agent surface
+the desktop app, while open, runs the mirrors into those panes (`phux agent surface
 standing`).
 
 ## Picking a screen or window
 
 The `MIRROR` command lists what a host can mirror (`Targets`) and starts or
 stops a mirror on demand (`Start`, `Stop`) in the same `mirror-<target>`
-session. Rune's palette and the phone apps use it; `phux agent surface
+session. The app's palette and the phone apps use it; `phux agent surface
 targets` prints the same list. `Start` waits up to 20 s for the first frame.
 Listing, and starting or stopping any non-display target, needs
 `observe@window`; a `display` target needs `observe@display` (append
-`:HOST` for a satellite). On macOS it needs Rune
+`:HOST` for a satellite). On macOS it needs the app
 open on that host, else `UNAVAILABLE`.
 
 ## Mirror formats and platforms

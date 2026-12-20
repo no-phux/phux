@@ -16,7 +16,7 @@ What ships and how it is published. Each workflow under
 | mobile FFI (xcframework, Android) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
-| Phux Rune and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |
+| The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |
 | `next` prerelease | moving `next` tag | `next.yml` |
 | channel manifests `stable.json`, `next.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
@@ -131,7 +131,9 @@ subkey, update `packaging/phux.asc` and the secret, and regenerate
 `install.sh` (`sh install/generate.sh`). Existing users need the new
 public key before newly signed packages install.
 
-## Phux Rune
+<a id="phux-rune"></a>
+
+## The desktop app (Rune)
 
 Rune skips Release Please. Every two hours `rune-auto-release.yml` opens a
 draft patch bump when feat, fix or perf commits touched `clients/rune`, marks
@@ -147,7 +149,8 @@ By hand:
 
 1. On a branch, set `version` in `clients/rune/Cargo.toml`, run
    `cargo update --workspace` in `clients/rune`, and rewrite
-   `clients/rune/RELEASE_NOTES.md`, starting `**Phux Rune VERSION**`, and add
+   `clients/rune/RELEASE_NOTES.md`, keeping the header format of its first line with the new
+   version, and add
    the bell's notes to the top of `clients/rune/news.json`. Merge it.
 2. Once `bun tools/main.ts ci-green <sha>` passes, push `rune-vVERSION`.
 3. `rune-client.yml` refuses a tag that clients cannot read, disagrees with
@@ -182,7 +185,7 @@ gh workflow run ffi-xcframework.yml -f tag=vX.Y.Z
 
 ## Versioning
 
-The workspace has one version, inherited by every crate; Phux Rune and each
+The workspace has one version, inherited by every crate; the desktop app (Rune) and each
 integration version independently. Release Please writes versions from the
 commit log (`release-please-config.json`, `.release-please-manifest.json`);
 never edit one by hand. `packaging/check-release-version.sh` fails a build whose

@@ -1,7 +1,7 @@
 //! Per-client interval runners behind `exec` status widgets: one bounded,
 //! `kill_on_drop` child per [`ExecFeed`] run, killed at its timeout; a
 //! failed run keeps the last output. Cadence, deadline, output bound and
-//! failure handling are `phux_plugin::widgets`, which Phux Rune shares.
+//! failure handling are `phux_plugin::widgets`, which the desktop app shares.
 
 use crate::render::chrome::status_bar::widgets::ExecFeed;
 

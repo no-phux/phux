@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// Phux Rune's Wayland `app_id`, escaped for the regex both dialects match a
+/// The desktop app's Wayland `app_id`, escaped for the regex both dialects match a
 /// window's class against in full.
 const RUNE_CLASS: &str = "sh\\.phux\\.rune";
 
@@ -39,7 +39,7 @@ impl Hyprland {
     }
 
     /// Super+Ctrl+Return opens phux, Super+Ctrl+K lists its keys. Omarchy
-    /// gives these two keys to its preinstalled multiplexer. Phux Rune's
+    /// gives these two keys to its preinstalled multiplexer. The desktop app's
     /// window is tagged a terminal, so Omarchy's universal Super+C and
     /// Super+V reach it as Ctrl+Insert and Shift+Insert, as in Ghostty.
     pub(super) fn bindings_block(&self, phux: &str) -> String {

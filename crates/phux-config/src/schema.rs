@@ -93,7 +93,7 @@ pub struct Config {
     pub organize: OrganizeCfg,
     /// `[update]`: the terminal UI's background release check.
     pub update: UpdateCfg,
-    /// `[rune]`: settings the Rune desktop app reads; ignored elsewhere.
+    /// `[rune]`: settings the desktop app reads; ignored elsewhere.
     pub rune: RuneCfg,
     /// `[limits]`: server-enforced ceilings that are not per-pane defaults.
     pub limits: LimitsCfg,

@@ -97,7 +97,7 @@ pub(crate) enum SurfaceAction {
     /// Run the configured `[[mirrors]]` entries, restarting any that exit
     ///
     /// Runs each entry as this process's child, into its `mirror-<target>`
-    /// session, restarting any that exit. Rune runs
+    /// session, restarting any that exit. The desktop app runs
     /// this on macOS, where the server's own children cannot hold Screen
     /// Recording access; one runs per server.
     Standing {
@@ -226,7 +226,7 @@ fn run_targets(json: bool) -> ExitCode {
 pub(crate) struct FrameOpts {
     /// Frame encoding: jpeg by default for a page mirror, png for a window
     /// or display mirror. JPEG frames are several times smaller; viewers
-    /// older than JPEG support (desktop before 0.57.0, Rune before
+    /// older than JPEG support (the desktop app before
     /// 0.1.0-alpha.17) show them as invalid.
     #[usage(long, value_enum, value_name = "FORMAT")]
     format: Option<FrameFormat>,

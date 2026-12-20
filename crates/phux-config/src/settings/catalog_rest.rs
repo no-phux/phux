@@ -90,7 +90,7 @@ pub(super) const ROWS: &[SettingSpec] = &[
         section: SettingSection::Developer,
         kind: SettingKind::Bool,
         summary: "Developer mode: observability for working on phux",
-        detail: "Rune draws its performance overlay (panes built, rows reused, text \
+        detail: "The desktop app draws its performance overlay (panes built, rows reused, text \
                  shaped, prepare time) over the terminal area. Labs never depend on it: \
                  every client lists them.",
         applies: Applies::LiveReload,
@@ -101,8 +101,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.predictive-echo",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "Rune draws typing before the server echoes it",
-        detail: "Only Rune acts on it; the terminal UI ignores it. Unset, Rune on the \
+        summary: "The app draws typing before the server echoes it",
+        detail: "Only the app acts on it; the terminal UI ignores it. Unset, the app on the \
                  desktop predicts for another machine's terminals and the phone waits for \
                  the echo; true and false force it. Replaces experimental.predictive-echo, \
                  which is still read when this is unset.",
@@ -112,8 +112,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.opencode-timeline",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "OpenCode agent sessions open as OpenCode's own timeline in Rune",
-        detail: "Rune lists OpenCode conversations alongside terminals by default on desktop \
+        summary: "OpenCode agent sessions open as OpenCode's own timeline in the app",
+        detail: "The app lists OpenCode conversations alongside terminals by default on desktop \
                  and phone. On supported hosts you can start a conversation from Sessions. \
                  Set false to hide the conversations and launch controls.",
         applies: Applies::NextAttach,
@@ -122,8 +122,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.plugin-ui",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "Plugins' [ui] scripts draw in Rune's window",
-        detail: "Only a Rune desktop build with the plugin-ui feature acts on it: an enabled \
+        summary: "Plugins' [ui] scripts draw in the desktop app's window",
+        detail: "Only a desktop app build with the plugin-ui feature acts on it: an enabled \
                  plugin with a [ui] table runs its scripts in a confined engine and draws \
                  sidebar sections, title bar items and palette commands, once you allow the \
                  capabilities it asks for. Unset and false run none; other clients ignore it.",
@@ -133,8 +133,8 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.bypane-companion",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "A Rune phone shortcut between bypane and the pane that opened it",
-        detail: "Only Rune's phone layout acts on it, and only with a phux-aware bypane \
+        summary: "A mobile app shortcut between bypane and the pane that opened it",
+        detail: "Only the app's phone layout acts on it, and only with a phux-aware bypane \
                  build. Unset and false show no shortcut; other clients ignore it.",
         applies: Applies::NextAttach,
     },

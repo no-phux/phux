@@ -74,7 +74,7 @@ pub struct RemoteConfigEntry {
     pub color: Option<String>,
 
     /// Theme a client wears while it views this host, named as that client
-    /// lists themes (`[theme] name` in the TUI, a theme id in Rune); absent
+    /// lists themes (`[theme] name` in the TUI, a theme id in the desktop app); absent
     /// keeps the client's own theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,

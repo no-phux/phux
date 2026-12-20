@@ -55,7 +55,7 @@ key implies nothing else.
 
 To migrate `[[share]]` entries from v0.174.0, use `[[share.entries]]`
 and supply a `path` for each folder. `phux config check` warns about
-empty paths. Upgrade Rune 0.1.71–0.1.74 before editing settings with a
+empty paths. Upgrade desktop app versions 0.1.71–0.1.74 before editing settings with a
 `[share]` table.
 
 ## Paths

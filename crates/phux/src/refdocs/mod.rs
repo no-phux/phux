@@ -29,8 +29,8 @@ const GENERATED_MARKER: &str = "<!--\n\
 const EXTERNAL_PAGES: &[(&str, &str, &str)] = &[(
     "app-keys.md",
     "Desktop app shortcuts",
-    "Every Phux Rune command with its `[rune.keys]` name and its macOS and Linux keys \
-     (written by the Rune client's `app_keys_reference_is_current` test).",
+    "Every desktop app command with its `[rune.keys]` name and its macOS and Linux keys \
+     (written by the app's `app_keys_reference_is_current` test).",
 )];
 
 /// One generated reference page: identity for the registry and the index,

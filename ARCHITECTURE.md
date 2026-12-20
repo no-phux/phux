@@ -33,8 +33,9 @@ Other shared libraries are organized by responsibility.
   `phux-server-testkit` is runtime-layer scaffolding for tests that start a
   server and terminal kind.
 
-Rune in `clients/rune` and the browser in `clients/phux-web` have their own
-Cargo workspaces. Rune uses the native client runtime. The browser and TUI
+The desktop and mobile app in `clients/rune` (code name Rune) and the browser
+client in `clients/phux-web` have their own Cargo workspaces. The app uses the
+native client runtime. The browser and TUI
 drive the client kernel in their own loops. Host packages in `integrations/`
 call the CLI. The Neovim companion in `plugins/nvim` has a separate workspace.
 

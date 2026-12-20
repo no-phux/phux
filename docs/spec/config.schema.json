@@ -375,7 +375,7 @@
         },
         "attach-session": {
           "default": null,
-          "description": "The session a bare `phux` or `phux attach` and a new Rune window\nopen, created when missing. `--session` and links still win. Unset\nopens the session used last.",
+          "description": "The session a bare `phux` or `phux attach` and a new desktop app window\nopen, created when missing. `--session` and links still win. Unset\nopens the session used last.",
           "type": [
             "string",
             "null"
@@ -569,7 +569,7 @@
       "properties": {
         "mode": {
           "default": false,
-          "description": "Developer mode: observability for working on phux, such as Rune's\nperformance overlay. Labs never depend on it.",
+          "description": "Developer mode: observability for working on phux, such as the desktop\napp's performance overlay. Labs never depend on it.",
           "type": "boolean"
         }
       },
@@ -1613,7 +1613,7 @@
           ]
         },
         "theme": {
-          "description": "Theme a client wears while it views this host, named as that client\nlists themes (`[theme] name` in the TUI, a theme id in Rune); absent\nkeeps the client's own theme.",
+          "description": "Theme a client wears while it views this host, named as that client\nlists themes (`[theme] name` in the TUI, a theme id in the desktop app); absent\nkeeps the client's own theme.",
           "type": [
             "string",
             "null"
@@ -1774,7 +1774,7 @@
     },
     "RuneCfg": {
       "additionalProperties": false,
-      "description": "`[rune]` table: settings the Rune app otherwise keeps in its own prefs.\n\nA key set here wins over the app's saved choice and cannot be changed\nfrom Settings; an unset key stays the app's to remember.",
+      "description": "`[rune]` table: settings the desktop app otherwise keeps in its own prefs.\n\nA key set here wins over the app's saved choice and cannot be changed\nfrom Settings; an unset key stays the app's to remember.",
       "properties": {
         "activity": {
           "allOf": [
@@ -3504,7 +3504,7 @@
         "wheel-arrows": null,
         "which-key-delay-ms": null
       },
-      "description": "`[rune]`: settings the Rune desktop app reads; ignored elsewhere."
+      "description": "`[rune]`: settings the desktop app reads; ignored elsewhere."
     },
     "satellites": {
       "default": [],

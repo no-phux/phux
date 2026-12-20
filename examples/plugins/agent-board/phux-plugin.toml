@@ -2,7 +2,7 @@ id = "com.phux.demo.agent-board"
 name = "Agent board"
 version = "0.1.0"
 min_phux_version = "0.0.2"
-description = "This session's agents in Phux Rune's sidebar, with a count in the title bar."
+description = "This session's agents in the desktop app's sidebar, with a count in the title bar."
 platforms = ["linux", "macos"]
 
 [ui]

@@ -230,7 +230,7 @@ A pane spawned from inside another pane is its child: `phux spawn` records
 the pane it runs in (`$PHUX_TERMINAL_ID`) as the new pane's parent, and so
 does the MCP `phux_spawn` tool. `--parent @N` names another, `--parent none`
 none. A named-session spawn only records a parent if you pass `--parent`.
-`phux ls --json` lists it as the terminal's `parent`, and Rune's
+`phux ls --json` lists it as the terminal's `parent`, and the desktop app's
 sidebar folds children under their parent with a count. The parent is stored
 as `phux.parent/v1` pane metadata; closing the parent closes nothing, and
 its children keep naming it.
@@ -247,7 +247,7 @@ phux ls --json | jq -r '.resources[] | select(.unseen == "finished") | .id'
 phux seen @7             # or a session, group or #tag
 ```
 
-A look clears the mark on every client. Rune and the terminal UI report the
+A look clears the mark on every client. The app and the terminal UI report the
 panes in front of you, and a pane in some client's view collects no mark.
 The terminal UI draws the mark on its sidebar's tab and agent rows, and
 <kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits the panes waiting on you,
@@ -269,7 +269,7 @@ takes `--json`.
 phux notify --level warn "deploy 90%" "us-east still rolling"
 ```
 
-Rune and the terminal UI show it as a toast; an out-of-sight `warn` or
+The app and the terminal UI show it as a toast; an out-of-sight `warn` or
 `error` also raises a notification, per `[notifications]` in
 [config](./reference/config.md). Each note replaces the pane's last one and
 is stored as `phux.note/v1` pane metadata. A pane's OSC 9 and 777 become

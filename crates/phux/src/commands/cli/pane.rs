@@ -19,7 +19,7 @@ pub(crate) struct PaneArgs {
 pub(crate) enum PaneAction {
     /// Print a pane's `phux://pane/...` link
     ///
-    /// Opening the link shows that pane in Phux Rune. A pane on a hub's
+    /// Opening the link shows that pane in the desktop app. A pane on a hub's
     /// linked machine keeps its host: `phux://pane/HOST/@N`. `--json` adds
     /// the id, which `phux snapshot` and the other verbs take.
     Link {

@@ -17,7 +17,7 @@ From a terminal, phux logs in to a host once, so a password, 2FA, or
 security-key prompt appears a single time and later steps reuse the login.
 It keeps that login as its own ssh connection in `/tmp/phux-ssh-<uid>`
 (owner-only) until five minutes after last use; your own `ControlMaster` and
-`LocalForward` settings are not touched. Rune asks in a dialog instead (on
+`LocalForward` settings are not touched. The desktop app asks in a dialog instead (on
 Linux, through `SSH_ASKPASS`). From a script phux never prompts, so the host
 needs a key that works alone. With `BatchMode yes` in your config, ssh can't
 ask for a password, so neither can phux; the error says so.
@@ -25,7 +25,7 @@ ask for a password, so neither can phux; the error says so.
 Logins turned away by sshd's `MaxStartups` are retried a few times; a
 refused password, key, or host key never is. A sign-in that is refused or
 cancelled, including an agent or security key whose touch nobody gave, also
-stops reconnecting: Rune offers Retry, and a reconnecting attach says so and
+stops reconnecting: the app offers Retry, and a reconnecting attach says so and
 exits. Only one phux login per host runs at a time on a machine; other phux
 processes wait for it and reuse it. Past `MaxSessions`, ssh logs
 the extra connection in on its own, which asks again on a password host.
@@ -43,7 +43,7 @@ accepts a key for you.
 
 phux's `ssh` finds your agent through `IdentityAgent` in `~/.ssh/config`, or
 the inherited `SSH_AUTH_SOCK`. An app opened from the Dock has no
-`SSH_AUTH_SOCK`, so in Rune a key held only in an agent (1Password,
+`SSH_AUTH_SOCK`, so in the app a key held only in an agent (1Password,
 Secretive) fails with `Permission denied (publickey)`. Either fixes it, and
 `IdentityAgent` wins:
 
@@ -156,7 +156,7 @@ phux forward close 3 --remote mini
 `ls` (`--json` for scripts) shows each listener's id, `-L` or `-R`, where it
 listens and what it reaches, the client holding it, since when, and for a
 server listener its open connections and bytes each way. It lists
-`phux forward -L` and `@N`, and the ports Rune forwards for a link, next to
+`phux forward -L` and `@N`, and the ports the app forwards for a link, next to
 `-R`. `close` stops one, whichever client holds it: a server listener stops
 accepting and the connections it already took go on until they end; a
 listener on a client stops listening there. Either way the client that held
@@ -206,8 +206,8 @@ forward-agent = true
 ```
 
 Like `ssh -A`, but for as long as you are attached: while `phux attach mini`
-or Rune shows `mini`, `ssh` and `git` in its panes can use the keys in this
-machine's agent (`SSH_AUTH_SOCK`; in Rune, `[rune] ssh-agent` first), from
+or the app shows `mini`, `ssh` and `git` in its panes can use the keys in this
+machine's agent (`SSH_AUTH_SOCK`; in the app, `[rune] ssh-agent` first), from
 whichever machine attached last. When that one detaches, the machine attached
 before it answers again. Reconnecting offers again. If `mini` doesn't forward
 agents or there is no agent here, the attach says so once and goes on. With
@@ -215,7 +215,7 @@ agents or there is no agent here, the attach says so once and goes on. With
 
 Each signature is asked first, naming the pane, the host and the key, and
 anything but a deliberate yes refuses: in the TUI, Left then Enter, or a
-click on Sign; in Rune, ⌘Return (Ctrl+Shift+Return on Linux) or the button. A
+click on Sign; in the app, ⌘Return (Ctrl+Shift+Return on Linux) or the button. A
 question ignores both for half a second, and typing never answers it.
 Unanswered, it is refused after 60 s. There is no "always allow". Listing
 keys is not asked about.
@@ -277,7 +277,7 @@ it.) When nothing opens the link, the stand-in prints it and copies it to
 your clipboard. `[defaults] browser-shim = true` turns it on anywhere, for
 a Mac you reach from another machine, and `false` turns it off.
 
-The terminal UI or Rune asks, if it is the client that last typed in the pane:
+The terminal UI or the app asks, if it is the client that last typed in the pane:
 it names the machine, the pane and the whole link. **O** opens it, once the
 question has been up for a second with no key pressed; Enter or Esc declines,
 and so does no answer for 60 s. It always asks. Only `http` and `https` links
@@ -291,7 +291,7 @@ or without a desktop.
 A `localhost` link from another machine's pane means that machine, and so
 does a sign-in that comes back to a `localhost` port in its `redirect_uri`
 (or `redirect`, `callback`, `return_to`, `next`, `continue`, and their
-`_url` and camelCase spellings). Rune
+`_url` and camelCase spellings). The app
 forwards the port over its phux connection before opening either one,
 whether the link was asked about, ⌘-clicked, or tapped on a phone. That
 covers `localhost`, `*.localhost` names, `127.0.0.0/8`, `[::1]`, and the
@@ -313,7 +313,7 @@ that the system browser covers, and the forward with it.
 
 A page often calls a second port on its machine (an API beside the dev
 server) by its number, and that call hangs here until the port is forwarded
-too. So while a forward from a pane runs, Rune follows the pane's listening
+too. So while a forward from a pane runs, the app follows the pane's listening
 ports and offers each other port it serves on loopback or every interface,
 once in a tip with a **Forward** button, and in the palette while the pane
 serves it (**Forward localhost:8080 from** the pane). It never forwards one
@@ -338,7 +338,7 @@ once, with the offer in words; `offerable_ports` is every such port the pane
 serves now, offered before or not, for a list like the palette's; and
 `forward_port` forwards one on its own number. Which links forward, which port they take, what is offered, and
 every message are `phux_client_runtime::local_forward`'s `open` and `ports`,
-shared with Rune. A forward
+shared with the app. A forward
 lives in the app's process, so the app keeps itself running while one is in
 use (on Android, a foreground service): a browser that covers it lets the
 system freeze it, and the forward with it.
@@ -362,7 +362,7 @@ refused. The next link to that port reuses it.
 
 A [machine policy](./machine-policy.md) that turns forwarding off wins on
 either side: on the server's machine the server serves no forwards, and on
-yours Rune and the terminal UI forward no port for a link and say why.
+yours the app and the terminal UI forward no port for a link and say why.
 
 Asking needs `input` on the pane. The [audit log](./security.md#audit-log)
 records the request and its answer, with the link's host only. The wire

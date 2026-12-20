@@ -307,8 +307,8 @@ Flags:
       --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
                              png for a window or display mirror. JPEG frames are
                              several times smaller; viewers older than JPEG
-                             support (desktop before 0.57.0, Rune before
-                             0.1.0-alpha.17) show them as invalid.
+                             support (the desktop app before 0.1.0-alpha.17)
+                             show them as invalid.
                              [possible values: png, jpeg]
       --quality <Q>          JPEG quality, 1 to 100 (default 70).
       --max-width <PX>       Scale frames down to at most this many pixels wide.
@@ -897,8 +897,8 @@ Flags:
       --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
                              png for a window or display mirror. JPEG frames are
                              several times smaller; viewers older than JPEG
-                             support (desktop before 0.57.0, Rune before
-                             0.1.0-alpha.17) show them as invalid.
+                             support (the desktop app before 0.1.0-alpha.17)
+                             show them as invalid.
                              [possible values: png, jpeg]
       --quality <Q>          JPEG quality, 1 to 100 (default 70).
       --max-width <PX>       Scale frames down to at most this many pixels wide.
@@ -1403,8 +1403,8 @@ Flags:
       --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
                              png for a window or display mirror. JPEG frames are
                              several times smaller; viewers older than JPEG
-                             support (desktop before 0.57.0, Rune before
-                             0.1.0-alpha.17) show them as invalid.
+                             support (the desktop app before 0.1.0-alpha.17)
+                             show them as invalid.
                              [possible values: png, jpeg]
       --quality <Q>          JPEG quality, 1 to 100 (default 70).
       --max-width <PX>       Scale frames down to at most this many pixels wide.
@@ -1492,8 +1492,8 @@ Global flags:
 Run the configured `[[mirrors]]` entries, restarting any that exit
 
 Runs each entry as this process's child, into its `mirror-<target>` session,
-restarting any that exit. Rune runs this on macOS, where the server's own
-children cannot hold Screen Recording access; one runs per server.
+restarting any that exit. The desktop app runs this on macOS, where the server's
+own children cannot hold Screen Recording access; one runs per server.
 
 Usage: phux agent surface standing [--parent-pid <PID>]
 
@@ -3000,15 +3000,15 @@ Global flags:
 List, turn on, or turn off labs: the feature flags all of phux reads
 
 A lab is a feature that is off (or decided for you) until it is ready. Choices
-live under `[labs]` in config.toml, which the server, the terminal UI and Rune
-all read, so one choice reaches every part that acts on the lab (its scope).
+live under `[labs]` in config.toml, which the server, the terminal UI and the
+app all read, so one choice reaches every part that acts on the lab (its scope).
 Every client lists Labs. `developer` turns developer mode, observability for
 working on phux, on or off.
 
 Usage: phux config labs <SUBCOMMAND>
 
 Commands:
-  developer  Turn developer mode on or off: observability such as Rune's
+  developer  Turn developer mode on or off: observability such as the app's
              performance overlay
   list       Every lab with its state and scope, and whether developer mode is
              on
@@ -3033,7 +3033,8 @@ Examples:
 ## `phux config labs developer`
 
 ```text
-Turn developer mode on or off: observability such as Rune's performance overlay
+Turn developer mode on or off: observability such as the app's performance
+overlay
 
 Usage: phux config labs developer [--json] <STATE>
 
@@ -5540,10 +5541,10 @@ Examples:
 ```text
 Post a note for a pane, shown as a toast
 
-Rune and the TUI show the note as a toast; a `warn` or `error` note for a pane
-out of sight also raises a system notification. Each note replaces the pane's
-last one. Inside a pane the note is about that pane; elsewhere, the focused
-pane.
+The desktop app and the TUI show the note as a toast; a `warn` or `error` note
+for a pane out of sight also raises a system notification. Each note replaces
+the pane's last one. Inside a pane the note is about that pane; elsewhere, the
+focused pane.
 
 Usage: phux notify [FLAGS] <TITLE> [BODY]
 
@@ -6025,8 +6026,8 @@ Examples:
 ```text
 Print a pane's `phux://pane/...` link
 
-Opening the link shows that pane in Phux Rune. A pane on a hub's linked machine
-keeps its host: `phux://pane/HOST/@N`. `--json` adds the id, which `phux
+Opening the link shows that pane in the desktop app. A pane on a hub's linked
+machine keeps its host: `phux://pane/HOST/@N`. `--json` adds the id, which `phux
 snapshot` and the other verbs take.
 
 Usage: phux pane link [--json] [TARGET]
@@ -9571,8 +9572,8 @@ Examples:
 ```text
 Download and install a phux release
 
-Updates phux on the selected channel, not the Rune desktop app. Downloads the
-release archive for this platform, verifies its published checksum, replaces the
+Updates phux on the selected channel, not the desktop app. Downloads the release
+archive for this platform, verifies its published checksum, replaces the
 binaries atomically, and asks a running server to re-exec so live panes survive.
 Use `phux version` to compare the client and running server. Their protocol
 majors must match; their package versions can differ.

@@ -7,7 +7,7 @@ mod keys;
 pub use activity::{ActivityCfg, ActivityChannels, ActivitySound};
 pub use keys::RuneKeys;
 
-/// `[rune]` table: settings the Rune app otherwise keeps in its own prefs.
+/// `[rune]` table: settings the desktop app otherwise keeps in its own prefs.
 ///
 /// A key set here wins over the app's saved choice and cannot be changed
 /// from Settings; an unset key stays the app's to remember.

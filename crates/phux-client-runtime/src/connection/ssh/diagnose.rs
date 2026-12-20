@@ -39,7 +39,7 @@ fn no_agent_hint(stderr: &str, agent_known: bool) -> Option<String> {
     (stderr.contains("Permission denied (publickey)") && !agent_known).then(|| {
         "no SSH agent is in reach (SSH_AUTH_SOCK is unset, as in an app opened from the Dock), \
          so a key held only in an agent is not offered; set `IdentityAgent` in ~/.ssh/config, \
-         or for Rune `ssh-agent` under `[rune]` in config.toml"
+         or for the desktop app `ssh-agent` under `[rune]` in config.toml"
             .to_owned()
     })
 }
@@ -58,7 +58,7 @@ fn hint(stderr: &str, destination: &str, batch_mode: impl FnOnce() -> bool) -> O
             "{destination}'s sshd refused another session on phux's shared ssh connection, \
              which is what its MaxSessions limit (10 by default) does, so ssh logged in again \
              for this one and that login failed (a password or code needs a terminal or \
-             Rune's sign-in dialog); close some sessions, or raise MaxSessions in the host's \
+             the desktop app's sign-in dialog); close some sessions, or raise MaxSessions in the host's \
              sshd_config"
         ));
     }

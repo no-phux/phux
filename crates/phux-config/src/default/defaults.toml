@@ -119,7 +119,7 @@ cwd-inheritance = "inherit-focused"
 # drifting-cedar. Set "default" for one fixed name.
 session-name-template = "${cwd-basename}"
 
-# attach-session: the session a plain `phux`, `phux attach` and a new Rune
+# attach-session: the session a plain `phux`, `phux attach` and a new desktop app
 # window open instead of the one used last, created when missing.
 # `phux attach NAME` and links still win.
 # attach-session = "scratch"

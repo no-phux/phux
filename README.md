@@ -46,14 +46,14 @@ The server owns the terminals. Anything that connects is a client, and they
 all show the same sessions at once. The capture at the top is the terminal
 UI, which is `phux` in the terminal you already use. These are the others:
 
-**Desktop.** [Phux Rune](./clients/rune/README.md), for macOS and Linux.
+**Desktop.** The [desktop app](./clients/rune/README.md), for macOS and Linux.
 
-![Phux Rune, the desktop app, showing the same sessions as the terminal UI](./docs/assets/desktop.webp)
+![The phux desktop app, showing the same sessions as the terminal UI](./docs/assets/desktop.webp)
 
 <table>
   <tr>
     <td width="70%"><b>Embedded in a web page.</b> The browser client, live on <a href="https://phux.sh">phux.sh</a>.</td>
-    <td width="30%"><b>Phone.</b> The same client, in a phone's browser.</td>
+    <td width="30%"><b>Phone.</b> The same client, in a phone's browser. There is also a mobile app for iPhone and Android.</td>
   </tr>
   <tr>
     <td><img src="./docs/assets/web.webp" alt="Two phux panes embedded in a web page"></td>
@@ -64,7 +64,7 @@ UI, which is `phux` in the terminal you already use. These are the others:
 And headless: every command in the sections below works with no screen
 attached, which is how scripts and agents use it.
 
-The browser client is an experiment that a server does not serve by default.
+A server does not serve the browser client by default.
 [Request the iPhone beta](https://phux.sh/download/ios) through TestFlight.
 [Which version do I need?](./docs/install.md#which-version-do-i-need)
 [Clients](./docs/clients.md#native-terminal-windows) has what each one can and
@@ -153,10 +153,10 @@ the path from install to a driven session.
 
 ## Where things stand
 
-The server, the CLI and the terminal UI are the core, and they are what most
-people use every day. [Phux Rune](./clients/rune/README.md), the desktop app
-for macOS and Linux, is newer and rougher. The browser client is an
-experiment, and the iPhone app is in TestFlight beta. Remote hosts,
+phux is the server and CLI, the terminal UI, the
+[desktop app](./clients/rune/README.md) for macOS and Linux, the mobile app
+for iPhone (TestFlight beta) and Android (closed testing), and the browser
+client, which a server does not serve by default. Remote hosts,
 agent integrations, MCP, plugins and [distros](./docs/distros.md) are opt-in; a local shell
 session needs none of them.
 

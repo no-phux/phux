@@ -157,7 +157,7 @@ and docs, not a quiet rewrite. Retired records are
   second trust model to every client.
 - No tmux behavior "for compatibility" where phux has a reason to differ.
 - No native Windows desktop client. Windows runs the CLI, server and TUI
-  inside WSL 2 in Windows Terminal; Rune does not build for Windows, so a
+  inside WSL 2 in Windows Terminal; the desktop app does not build for Windows, so a
   Windows app would be a third desktop platform to keep working (#3230).
 
 ## Release

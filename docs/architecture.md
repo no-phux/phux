@@ -16,8 +16,10 @@ Each user runs one `phux-server` per profile. Runtime and state paths carry
 the profile name, so a development build (`phux-dev`) never shares a socket,
 sessions, or logs with an installed release. The server hosts resources: an
 identity, a kind, a lifecycle, and an ordered output stream. Everything else
-is a client: the TUI, Phux Rune, every `phux` subcommand, the MCP adapter, a
-remote `phux attach`.
+is a client: the terminal UI, the desktop app (macOS, Linux), the mobile app
+(iOS, Android), the browser client, every `phux` subcommand, the MCP adapter,
+a remote `phux attach`. The desktop and mobile app is one codebase,
+`clients/rune`; these pages call it Rune, its code name.
 
 The server runs one tokio current-thread runtime with a `LocalSet`. Each
 Terminal is a task on it that owns its PTY master, its libghostty terminal
@@ -124,7 +126,7 @@ core generational keys are not wire ids, and wire ids are never recycled
 within an incarnation. Where both are in scope, alias the wire type with a
 `Wire` prefix (`ResourceId as WireResourceId`).
 
-Outside the root workspace: `clients/rune` (Phux Rune, own workspace and
+Outside the root workspace: `clients/rune` (the desktop and mobile app, own workspace and
 lock), `clients/phux-web` (browser client, with libghostty compiled to wasm). `integrations/` holds agent-host packages; they
 run the `phux` CLI and never speak the wire.
 

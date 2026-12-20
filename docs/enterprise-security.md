@@ -55,7 +55,7 @@ The core CLI and server probe a separately installed `tailscale` command
 for overlay addresses and MagicDNS. Cover alternate paths including
 `PHUX_TAILSCALE` and `/Applications/Tailscale.app` in application controls.
 Blocking a CLI does not disable existing OS routes. Filter those separately.
-The [Rune iOS build](../clients/rune/ios/docs/build.md) embeds TailscaleKit.
+The [iOS app build](../clients/rune/ios/docs/build.md) embeds TailscaleKit.
 Desktop process rules cannot disable that framework. Manage the app and
 device network access separately.
 

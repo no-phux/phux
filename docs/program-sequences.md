@@ -74,7 +74,7 @@ writes set the user's clipboard, whatever the selection letter. Only the
 last write per output chunk counts, and only from live output of the
 focused pane, as UTF-8 `text/plain` up to 1 MiB decoded; replays and clears
 are dropped. `defaults.clipboard-write` is `allow`, `ask`, or `deny`. The
-TUI forwards the write as OSC 52 to the user's terminal; Rune sets its own
+TUI forwards the write as OSC 52 to the user's terminal; the desktop app sets its own
 clipboard.
 
 **Reads.** `OSC 52 ; c ; ? ST` gets no reply by default, so a program MUST
@@ -109,7 +109,7 @@ restarts, is published as `icon` in `phux.pane-occupant/v1`, and wins over
 
 ## Cursor colour (OSC 12 and 112)
 
-A pane's `OSC 12` cursor colour shows while that pane has focus: Rune draws
+A pane's `OSC 12` cursor colour shows while that pane has focus: the desktop app draws
 it, and the TUI passes it on to your terminal. `OSC 112`, moving focus to a
 pane that set none, and detaching hand your terminal's own colour back. A
 client whose panes never set one writes nothing.

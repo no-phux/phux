@@ -4,7 +4,7 @@ prefix = "C-a"
 
 # false starts from an empty keymap: only your own bindings apply, plus the
 # command-palette keys (prefix then Space, : or ?) until you bind the
-# palette yourself. Rune's chords have their own switch, [rune] key-defaults.
+# palette yourself. The desktop app's chords have their own switch, [rune] key-defaults.
 defaults = true
 
 # After the prefix, hesitate for which-key-delay-ms and a popup lists

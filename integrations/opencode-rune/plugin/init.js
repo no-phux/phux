@@ -116,7 +116,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     /**
-     * Approving a held action takes two presses, as Phux Rune asks for Cmd+Return: the first
+     * Approving a held action takes two presses, as the phux app asks for Cmd+Return: the first
      * arms it, keyed to its id and to what it releases; the second, within ARM_SECONDS,
      * confirms. Deny takes one.
      * @param {PhuxApproval} approval

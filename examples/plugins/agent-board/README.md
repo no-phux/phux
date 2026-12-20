@@ -1,6 +1,6 @@
 # Agent board
 
-A plugin that draws in Phux Rune's window ([plugin UI](../../../clients/rune/PLUGIN_UI.md)):
+A plugin that draws in the desktop app's window ([plugin UI](../../../clients/rune/PLUGIN_UI.md)):
 a sidebar section listing this session's agents and their states, a count
 in the title bar that opens a panel of every agent and its folder, and a
 palette command, **Show the Next Agent**.
@@ -18,12 +18,12 @@ palette command, **Show the Next Agent**.
   [scripts/inspect.sh](./scripts/inspect.sh), which prints what the press
   passed it. `phux plugin log` shows the output.
 
-From a phux checkout, with a Rune build that has the `plugin-ui` feature:
+From a phux checkout, with a desktop app build that has the `plugin-ui` feature:
 
 ```sh
 phux plugin validate examples/plugins/agent-board
 phux plugin link examples/plugins/agent-board
 ```
 
-Turn on `[labs] plugin-ui`, and Rune asks whether to turn the board on.
+Turn on `[labs] plugin-ui`, and the app asks whether to turn the board on.
 A linked plugin reloads when you save a script.
