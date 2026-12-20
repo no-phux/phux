@@ -20,7 +20,7 @@ use crate::host_color::named;
 
 mod find_case;
 pub(crate) mod notice_card;
-mod phone_toast;
+pub(in crate::ui) mod phone_toast;
 mod stack;
 pub(super) use stack::notices;
 
