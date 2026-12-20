@@ -259,7 +259,8 @@ pub(super) fn resolve(rt: &Runtime<Desk>) -> Option<Target> {
         .into_iter()
         .find(|e| e.focused && !e.inert && !e.exiting)
     {
-        return focused_field(d, &element, &connection);
+        return focused_field(d, &element, &connection)
+            .or_else(|| keeps_terminal(d, &element).then(|| terminal(d, &connection))?);
     }
     match d.modal() {
         Some(_) => None,
@@ -279,6 +280,21 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
         "{connection}:{}:{:?}",
         shown.resource, shown.view?
     )))
+}
+
+/// On a phone, a press on the terminal's own answer chips, or the focus its
+/// pane takes back once a question card goes, types nothing: the keyboard
+/// stays with the terminal instead of going down while the app still shows
+/// its key bar.
+fn keeps_terminal(d: &Desk, element: &rune::ElementInfo) -> bool {
+    let (Some(shown), Some(key)) = (d.connection.shown.as_ref(), element.key.as_deref()) else {
+        return false;
+    };
+    let id = &shown.resource;
+    d.phone.is_some()
+        && d.modal().is_none()
+        && (key == format!("{}{id}", crate::ui::questions::PANE_HOST)
+            || key.starts_with(&format!("chip-{id}-")))
 }
 
 fn focused_field(d: &Desk, element: &rune::ElementInfo, connection: &str) -> Option<Target> {
