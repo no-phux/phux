@@ -114,7 +114,8 @@ resolve_rune() {
 }
 
 # The bundle is Phux.app; archives from before the rename hold "Phux Rune.app".
-# Either is accepted, alone, and installed as Phux.app.
+# Either is accepted, alone, and keeps its name when installed: a release
+# replaces itself only from the path it was built to expect.
 unpack_rune_macos() {
   app_name=""
   unzip -Z1 "${work}/${asset_name}" > "${work}/members" || die "could not read the archive"
@@ -132,7 +133,8 @@ unpack_rune_macos() {
   done < "${work}/members"
   mkdir "${work}/rune-app"
   unzip -q "${work}/${asset_name}" -d "${work}/rune-app"
-  app="${work}/rune-app/${app_name:-Phux.app}"
+  [ -n "$app_name" ] || die "the archive holds no app"
+  app="${work}/rune-app/${app_name}"
   [ -x "${app}/Contents/MacOS/phux-rune" ] || die "the archive has no Phux executable"
   codesign --verify --deep --strict "$app" || die "the Phux signature does not verify"
   [ "$(plist "$app" CFBundleIdentifier)" = sh.phux.rune ] || die "the archive is not Phux"
@@ -142,23 +144,24 @@ unpack_rune_macos() {
 }
 
 publish_rune_macos() {
-  installed="${applications_dir}/Phux.app"
+  installed="${applications_dir}/${app_name}"
   if [ -e "$installed" ] && [ "$(plist "$installed" CFBundleIdentifier || true)" != sh.phux.rune ]; then
     die "refusing to replace an unrelated ${installed}"
   fi
   app_publish="$(mktemp -d "${applications_dir}/.phux-desktop-install.XXXXXX")"
-  ditto "$app" "${app_publish}/Phux.app"
+  ditto "$app" "${app_publish}/${app_name}"
   app_publishing=1
   if [ -e "$installed" ]; then mv "$installed" "${app_publish}/previous.app"; fi
   app_published=1
-  mv "${app_publish}/Phux.app" "$installed"
+  mv "${app_publish}/${app_name}" "$installed"
   app_publishing=0
   xattr -d com.apple.quarantine "$installed" 2>/dev/null || true
-  retire_renamed_app
+  [ "$app_name" != Phux.app ] || retire_renamed_app
 }
 
-# Installs from before the rename left "Phux Rune.app" here. It goes once
-# Phux.app is in place, and only when its identifier says it is this app.
+# Installs from before the rename left "Phux Rune.app" here. It goes once a
+# release named Phux.app is in place, and only when its identifier says it is
+# this app.
 retire_renamed_app() {
   renamed="${applications_dir}/Phux Rune.app"
   [ -d "$renamed" ] && [ ! -L "$renamed" ] || return 0

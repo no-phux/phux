@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# scripts/install.sh --app on macOS: the app lands as Phux.app whatever the
-# archive calls its bundle, an earlier "Phux Rune.app" beside it is retired
-# only when it is this app, and what must be refused is. The bundles are real
+# scripts/install.sh --app on macOS: the app lands under the name its archive
+# carries (Phux.app, or "Phux Rune.app" from a release before the rename, which
+# updates itself only from that path), an earlier "Phux Rune.app" beside a new
+# Phux.app is retired only when it is this app, and what must be refused is
+# refused. The bundles are real
 # and sealed ad hoc, so codesign, PlistBuddy and ditto are the host's; the
 # network is a fake curl. Elsewhere it says it was skipped.
 set -euo pipefail
@@ -138,12 +140,35 @@ installer >/dev/null 2>"$TMP/err" || fail "install beside an unrelated app: $(ca
 codesign --verify --strict "$APPS/Phux Rune.app" || fail "an unrelated app was changed"
 rm -rf "$APPS/Phux Rune.app"
 
-# A release from before the rename holds "Phux Rune.app"; it installs as Phux.app.
+# --- a release from before the rename -----------------------------------------
+# Its archive holds "Phux Rune.app", and that build updates itself only from
+# that path: it keeps the name, and the install it replaces is not retired.
+rm -rf "$APPS/Phux.app"
+: > "$SERVED/registered"
+make_app "$APPS" "Phux Rune.app" sh.phux.rune earlier
 release "Phux Rune.app" fifth
-installer >/dev/null 2>"$TMP/err" || fail "archive with the earlier name: $(cat "$TMP/err")"
-[[ $(apps) == Phux.app && $(marker "$APPS/Phux.app") == fifth ]] || fail "earlier archive: $(apps)"
-[[ $(identifier "$APPS/Phux.app") == sh.phux.rune ]] || fail "identifier changed"
-codesign --verify --deep --strict "$APPS/Phux.app" || fail "the installed bundle's seal broke"
+installer --verbose >"$TMP/out" 2>"$TMP/err" || fail "archive with the earlier name: $(cat "$TMP/err")"
+[[ $(apps) == "Phux Rune.app" ]] || fail "earlier archive: $(apps)"
+[[ $(marker "$APPS/Phux Rune.app") == fifth ]] || fail "earlier archive not installed"
+[[ -x "$APPS/Phux Rune.app/Contents/MacOS/phux-rune" ]] || fail "not at the path that build updates from"
+[[ $(identifier "$APPS/Phux Rune.app") == sh.phux.rune ]] || fail "identifier changed"
+codesign --verify --deep --strict "$APPS/Phux Rune.app" || fail "the installed bundle's seal broke"
+grep -Fxq -- "-f $APPS/Phux Rune.app" "$SERVED/registered" || fail "not registered: $(cat "$SERVED/registered")"
+if grep -Fq removed "$TMP/err"; then fail "an earlier release retired an app: $(cat "$TMP/err")"; fi
+grep -Fxq "Phux is installed. Open Phux from $(cd "$APPS" && pwd -P)." "$TMP/out" \
+  || fail "last line: $(cat "$TMP/out")"
+
+# Someone else's bundle of that name is never replaced by it.
+make_app "$APPS" "Phux Rune.app" com.example.other theirs
+refused 'refusing to replace an unrelated'
+[[ $(apps) == "Phux Rune.app" && $(marker "$APPS/Phux Rune.app") == theirs ]] \
+  || fail "a refused install changed an unrelated app"
+
+# The first release named Phux.app then takes over from the earlier install.
+make_app "$APPS" "Phux Rune.app" sh.phux.rune fifth
+release Phux.app fifth
+installer >/dev/null 2>"$TMP/err" || fail "the renamed release: $(cat "$TMP/err")"
+[[ $(apps) == Phux.app && $(marker "$APPS/Phux.app") == fifth ]] || fail "the renamed release: $(apps)"
 
 # --- refusals, with the install untouched ------------------------------------
 release Phux.app sixth
