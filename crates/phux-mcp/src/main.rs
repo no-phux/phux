@@ -22,6 +22,7 @@ mod annotations;
 mod approval_tools;
 mod ask_tool;
 mod cli_adapter;
+mod cli_inputs;
 mod cli_tools;
 #[cfg(test)]
 mod contract_tests;

@@ -19,12 +19,15 @@ use crate::refdocs;
 const DEFAULT_OUT: &str = "docs/reference";
 
 /// Render every registered page into `out` (default: the checkout's
-/// generated-reference tree), and the editor schemas into `spec/` beside it.
+/// generated-reference tree), the editor schemas into `spec/` beside it, and
+/// the MCP adapter's CLI inputs into the checkout `out` sits two levels in.
 /// Idempotent: an up-to-date file is left untouched and reported as
 /// unchanged.
 pub(crate) fn run(args: crate::commands::GenReferenceDocsArgs) -> ExitCode {
     let out = args.out.unwrap_or_else(|| PathBuf::from(DEFAULT_OUT));
-    let spec = out.parent().unwrap_or(&out).join("spec");
+    let docs = out.parent().unwrap_or(&out);
+    let spec = docs.join("spec");
+    let root = docs.parent().unwrap_or(docs);
     let schemas = [
         (
             "config.schema.json",
@@ -38,7 +41,11 @@ pub(crate) fn run(args: crate::commands::GenReferenceDocsArgs) -> ExitCode {
     let files = refdocs::pages()
         .into_iter()
         .map(|page| (out.join(page.file), page.render()))
-        .chain(schemas.map(|(file, schema)| (spec.join(file), schema)));
+        .chain(schemas.map(|(file, schema)| (spec.join(file), schema)))
+        .chain([(
+            root.join(refdocs::mcp_inputs::FILE),
+            refdocs::mcp_inputs::render(),
+        )]);
     for (path, rendered) in files {
         if let Some(dir) = path.parent()
             && let Err(err) = std::fs::create_dir_all(dir)

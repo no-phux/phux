@@ -16,6 +16,7 @@ use crate::cli_adapter::{
     CliAdapter, DEFAULT_CALL_TIMEOUT, bounded_string, bounded_strings, enum_string, push_socket,
     ratio,
 };
+use crate::cli_inputs::strict;
 use crate::pane_tools::{self, Spatial};
 use crate::tools::{ToolError, ToolSpec, strict_object};
 
@@ -77,20 +78,23 @@ pub(crate) fn schema(name: &str, description: &str, properties: Value, required:
 }
 
 fn launch_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_launch",
         "Launch a configured agent integration, optionally creating it beside a split leaf in the shared arrangement.",
-        json!({
-            "integration": string_schema(),
-            "list": { "type": "boolean" },
-            "target": string_schema(),
+        &[
+            "integration",
+            "list",
+            "target",
+            "split",
+            "ratio",
+            "cwd",
+            "extra",
+            "socket",
+        ],
+        &json!({
             "split": placement_split_schema(),
             "ratio": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
-            "cwd": string_schema(),
-            "extra": { "type": "array", "maxItems": 64, "items": string_schema() },
-            "socket": string_schema(),
         }),
-        &[],
     )
 }
 
@@ -245,30 +249,17 @@ fn archive_schema() -> Value {
 }
 
 fn project_inspect_schema() -> Value {
-    schema(
+    crate::cli_inputs::schema(
         "phux_project_inspect",
         "Map a git repository and its checked-out worktrees. Local only: never contacts a \
          server, never creates or deletes a worktree.",
-        json!({ "path": string_schema() }),
-        &[],
+        &["path"],
+        &Value::Null,
     )
 }
 
 async fn launch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &[
-            "integration",
-            "list",
-            "target",
-            "split",
-            "ratio",
-            "cwd",
-            "extra",
-            "socket",
-        ],
-        &[],
-    )?;
+    strict(args, &launch_schema())?;
     let argv = launch_argv(args)?;
     adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
 }
@@ -379,7 +370,7 @@ async fn archive(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError>
 }
 
 async fn project_inspect(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(args, &["path"], &[])?;
+    strict(args, &project_inspect_schema())?;
     let mut argv = vec!["project".to_owned(), "inspect".to_owned()];
     if let Some(path) = bounded_string(args, "path", false)? {
         argv.push(path);
