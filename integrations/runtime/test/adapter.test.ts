@@ -117,7 +117,8 @@ test("agent session open/emit/close use documented argv and parse confirmations"
     completed(JSON.stringify({
       schema_version: 1, resource: "@9", seq: 1, ts_ms: 10, type: "ask",
     })),
-    completed("@9\tclosed\n"),
+    completed(JSON.stringify({ schema_version: 1, resource: "@9", closed: true })),
+    completed(JSON.stringify({ command: "agent session close", ok: true, lines: ["@9\tclosed"] })),
   ]);
   const cli = new PhuxCli({ runner, socket: "/tmp/p.sock" });
 
@@ -126,11 +127,13 @@ test("agent session open/emit/close use documented argv and parse confirmations"
   });
   assert.equal((await cli.agentEmit("@3", "ask", { data: { kind: "trust" } })).type, "ask");
   assert.deepEqual(await cli.agentSessionClose("@3"), { resource: "@9", closed: true });
+  assert.deepEqual(await cli.agentSessionClose("@3"), { resource: "@9", closed: true }, "phux 0.183 and older wrap the line");
 
   assert.deepEqual(requests.map((request) => request.args), [
     ["agent", "session", "open", "@3", "--provider", "pi", "--native-id", "s-1", "--json", "--socket", "/tmp/p.sock"],
     ["agent", "emit", "@3", "--type", "ask", "--data", "-", "--json", "--socket", "/tmp/p.sock"],
-    ["agent", "session", "close", "@3", "--socket", "/tmp/p.sock"],
+    ["agent", "session", "close", "@3", "--json", "--socket", "/tmp/p.sock"],
+    ["agent", "session", "close", "@3", "--json", "--socket", "/tmp/p.sock"],
   ]);
   assert.equal(requests[1]?.stdin, "{\"kind\":\"trust\"}", "record data rides stdin");
   assert.equal(requests[0]?.stdin, undefined);
@@ -151,7 +154,7 @@ test("AgentSessionEmitter opens once per pane, emits ask as blocked, and fails c
           schema_version: 1, resource: "@9", seq: requests.length, ts_ms: 1, type: request.args[4],
         }));
       }
-      if (request.args[1] === "session" && request.args[2] === "close") return completed("@9\tclosed\n");
+      if (request.args[1] === "session" && request.args[2] === "close") return completed(JSON.stringify({ schema_version: 1, resource: "@9", closed: true }));
       throw new Error(`unexpected: ${request.args.join(" ")}`);
     },
   });
@@ -331,8 +334,10 @@ test("agent session open and emit reject unconfirmed responses", async () => {
     open.agentSessionOpen("@3", { provider: "pi" }),
     expectCode("malformed_json"),
   );
-  const closed = new PhuxCli({ runner: fakeRunner(completed("@3\t-")).runner });
-  await assert.rejects(closed.agentSessionClose("@3"), expectCode("invalid_response"));
+  for (const reply of [{ schema_version: 1, resource: "@9", closed: false }, { command: "agent session close", ok: true, lines: ["@3\t-"] }]) {
+    const closed = new PhuxCli({ runner: fakeRunner(completed(JSON.stringify(reply))).runner });
+    await assert.rejects(closed.agentSessionClose("@3"), expectCode("invalid_response"));
+  }
 });
 
 test("agent show/set/clear use documented commands and validate confirmations", async () => {

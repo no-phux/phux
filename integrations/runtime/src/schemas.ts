@@ -154,7 +154,10 @@ export interface TagRow {
   readonly tagsText: string;
 }
 
-export type AgentKind = typeof AGENT_KINDS[number];
+/** The kinds the built-in detection manifests and fixed reports name. */
+export type KnownAgentKind = typeof AGENT_KINDS[number];
+/** A known kind, or another manifest's `[identity] family`. */
+export type AgentKind = KnownAgentKind | (string & {});
 
 /** The existing Terminal child log, not a durable coordinator Run. */
 export interface AgentSessionIdentity {
@@ -226,12 +229,13 @@ export interface AgentSessionOpenResult {
 export interface AgentEmitResult {
   readonly schema_version: 1;
   readonly resource: string;
-  readonly seq: number;
-  readonly ts_ms: number;
+  /** Null when the server's reply carried no stamped header. */
+  readonly seq: number | null;
+  readonly ts_ms: number | null;
   readonly type: AgentEventType;
 }
 
-/** Projection of `phux agent session close`'s `@N\\tclosed` line. */
+/** `phux agent session close --json` document. */
 export interface AgentSessionCloseResult {
   readonly resource: string;
   readonly closed: true;
@@ -528,6 +532,8 @@ export function parseRunResult(value: unknown): RunResult {
 
 const AGENT_KINDS = ["codex", "claude", "open_code", "pi", "omp", "grok", "amp", "cursor_agent", "gemini", "goose", "aider", "plugin", "declared", "unknown"] as const;
 const PANE_SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
+/** A manifest `[identity] family`, as the Rust identity loader accepts it. */
+const AGENT_FAMILY = /^[a-z0-9_]{1,64}$/;
 
 export function parseAgentStateList(value: unknown): AgentStateList {
   const root = record(value, "$ (phux agent list --json CLI shape)");
@@ -552,7 +558,7 @@ export function parseAgentStateList(value: unknown): AgentStateList {
       agent: {
         id: string(identity.id, `${path}.agent.id`),
         label: string(identity.label, `${path}.agent.label`),
-        kind: oneOf(identity.kind, `${path}.agent.kind`, AGENT_KINDS),
+        kind: agentKind(identity.kind, `${path}.agent.kind`),
       },
       ...(row.agent_session === undefined ? {} : {
         agent_session: parseAgentSessionIdentity(row.agent_session, `${path}.agent_session`),
@@ -576,6 +582,13 @@ export function parseAgentStateList(value: unknown): AgentStateList {
     };
   });
   return { schema_version: 1, agents };
+}
+
+function agentKind(value: unknown, path: string): AgentKind {
+  if (typeof value !== "string" || !AGENT_FAMILY.test(value)) {
+    throw new SchemaValidationError(path, "an agent family of lowercase letters, digits and underscores");
+  }
+  return value;
 }
 
 function parseAgentSessionIdentity(value: unknown, path: string): AgentSessionIdentity | null {
@@ -632,10 +645,27 @@ export function parseAgentEmitResult(value: unknown): AgentEmitResult {
   return {
     schema_version: 1,
     resource,
-    seq: integer(root.seq, "$.seq", 1),
-    ts_ms: integer(root.ts_ms, "$.ts_ms", 0),
+    seq: root.seq === null ? null : integer(root.seq, "$.seq", 1),
+    ts_ms: root.ts_ms === null ? null : integer(root.ts_ms, "$.ts_ms", 0),
     type,
   };
+}
+
+export function parseAgentSessionCloseResult(value: unknown): AgentSessionCloseResult {
+  const root = record(value, "$ (phux agent session close --json CLI shape)");
+  // phux 0.183 and older wrap the plain `@N<TAB>closed` line under --json.
+  if (root.lines !== undefined) {
+    const resource = /^([^\t]+)\tclosed$/.exec(strings(root.lines, "$.lines")[0] ?? "")?.[1];
+    if (resource === undefined) throw new SchemaValidationError("$.lines[0]", "an @N\\tclosed confirmation");
+    return { resource, closed: true };
+  }
+  if (root.schema_version !== 1) {
+    throw new SchemaValidationError("$.schema_version", "the supported value 1");
+  }
+  const resource = string(root.resource, "$.resource");
+  if (resource.trim().length === 0) throw new SchemaValidationError("$.resource", "non-empty");
+  if (root.closed !== true) throw new SchemaValidationError("$.closed", "true");
+  return { resource, closed: true };
 }
 
 /** Versioned CLI documents retain additive fields for host-native structured results. */

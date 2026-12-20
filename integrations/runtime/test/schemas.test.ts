@@ -30,7 +30,7 @@ function inventory(row: unknown) {
   return parseAgentStateList({ schema_version: 1, agents: [row] }).agents[0];
 }
 
-test("inventory accepts every canonical Rust producer kind and rejects unknown vocabulary", () => {
+test("inventory accepts every canonical Rust producer kind and rejects malformed families", () => {
   // The producer's vocabulary: each detection manifest's `[identity] family`,
   // then AgentKind's fixed values.
   const crates = new URL("../../../../crates/", import.meta.url);
@@ -50,7 +50,9 @@ test("inventory accepts every canonical Rust producer kind and rejects unknown v
     ...agentPane, agent: { ...agentPane.agent, kind },
   })) });
   assert.deepEqual(parsed.agents.map((pane) => pane.agent.kind), kinds);
-  for (const kind of ["opencode", "cursor-agent", "future-kind", "", null, 3]) {
+  // An override manifest can declare any family the Rust loader accepts.
+  assert.equal(inventory({ ...agentPane, agent: { ...agentPane.agent, kind: "future_kind2" } })?.agent.kind, "future_kind2");
+  for (const kind of ["cursor-agent", "Future", "x".repeat(65), "", null, 3]) {
     assert.throws(() => inventory({ ...agentPane, agent: { ...agentPane.agent, kind } }), SchemaValidationError);
   }
 });
@@ -169,6 +171,10 @@ test("agent session open and emit parsers accept the documented documents", () =
   assert.throws(() => parseAgentEmitResult({
     schema_version: 1, resource: "@9", seq: 1, ts_ms: 0, type: "not-a-type",
   }), SchemaValidationError);
+  // The CLI prints null when the server's reply carries no stamped header.
+  const unstamped = parseAgentEmitResult({ schema_version: 1, resource: "@9", seq: null, ts_ms: null, type: "stop" });
+  assert.deepEqual([unstamped.seq, unstamped.ts_ms], [null, null]);
+  assert.throws(() => parseAgentEmitResult({ schema_version: 1, resource: "@9", ts_ms: 0, type: "stop" }), SchemaValidationError);
 });
 
 test("new machine parsers reject incompatible versions and malformed event payloads", () => {
