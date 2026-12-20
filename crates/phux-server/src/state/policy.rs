@@ -54,25 +54,25 @@ impl ServerState {
         }
         let peer = self.clients().peer_identity(client_id);
         let client_name = self.client_name(client_id).map(str::to_owned);
-        crate::audit::emit_for_client(
+        let action = if kind == crate::audit::Kind::ConnectionOpen {
+            "open"
+        } else {
+            "close"
+        };
+        let entry = crate::audit::Entry {
             kind,
-            self.audit_actor(client_id),
-            if kind == crate::audit::Kind::ConnectionOpen {
-                "open"
-            } else {
-                "close"
-            },
-            None,
-            crate::audit::Outcome::Allowed,
-            serde_json::json!({
+            actor: self.audit_actor(client_id),
+            action: action.to_owned(),
+            target: None,
+            outcome: crate::audit::Outcome::Allowed,
+            detail: serde_json::json!({
                 "client": client_id.0,
                 "uid": peer.map(|peer| peer.uid),
                 "pid": peer.and_then(|peer| peer.pid),
                 "source": peer.and_then(|peer| peer.source_addr).map(|addr| addr.to_string()),
             }),
-            client_name,
-            true,
-        );
+        };
+        crate::audit::record_with_client(entry, client_name, true);
     }
 
     /// Whether `client_id` may feed a producer-fed stream (ADR-0103 §3):

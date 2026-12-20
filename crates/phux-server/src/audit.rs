@@ -34,7 +34,7 @@ pub use sink::{
 };
 #[cfg(test)]
 pub(crate) use sink::{capture_for_test, capture_for_test_with_reads, release_test_capture};
-pub(crate) use sink::{emit_for_client, registry_loaded};
+pub(crate) use sink::{record_with_client, registry_loaded};
 pub(crate) use writer::AuditLog;
 pub use writer::Entry;
 

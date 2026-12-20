@@ -152,13 +152,15 @@ fn audit_command(
             s.client_name(client_id).map(str::to_owned),
         )
     });
-    crate::audit::emit_for_client(
-        kind,
-        actor,
-        crate::audit::command_name(command),
-        target,
-        outcome,
-        detail,
+    crate::audit::record_with_client(
+        crate::audit::Entry {
+            kind,
+            actor,
+            action: crate::audit::command_name(command).to_owned(),
+            target,
+            outcome,
+            detail,
+        },
         client_name,
         foldable,
     );

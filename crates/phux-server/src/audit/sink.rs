@@ -133,7 +133,8 @@ pub fn record(entry: Entry) {
     record_with_client(entry, None, true);
 }
 
-fn record_with_client(entry: Entry, client: Option<String>, foldable: bool) {
+/// Include the client label in summaries. Mutating reads must pass `foldable = false`.
+pub(crate) fn record_with_client(entry: Entry, client: Option<String>, foldable: bool) {
     #[cfg(test)]
     let Some((entry, client)) = TEST_LOG.with(|slot| match slot.borrow_mut().as_mut() {
         Some(log) => {
@@ -255,38 +256,15 @@ pub fn emit(
     outcome: Outcome,
     detail: Value,
 ) {
-    emit_for_client(kind, actor, action, target, outcome, detail, None, true);
-}
-
-/// Shorthand for recording with a local folding client label and explicit
-/// foldability flag (mutating `GET_*` commands pass `foldable = false`).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal audit sink mirroring Entry fields plus client folding key"
-)]
-pub(crate) fn emit_for_client(
-    kind: Kind,
-    actor: AuditActor,
-    action: impl Into<String>,
-    target: Option<String>,
-    outcome: Outcome,
-    detail: Value,
-    client: Option<String>,
-    foldable: bool,
-) {
     if enabled() {
-        record_with_client(
-            Entry {
-                kind,
-                actor,
-                action: action.into(),
-                target,
-                outcome,
-                detail,
-            },
-            client,
-            foldable,
-        );
+        record(Entry {
+            kind,
+            actor,
+            action: action.into(),
+            target,
+            outcome,
+            detail,
+        });
     }
 }
 
