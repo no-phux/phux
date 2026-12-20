@@ -467,18 +467,6 @@ impl<'a> Pump<'a> {
         self.write_all(frames).await
     }
 
-    async fn start_probe(&mut self) -> Result<(), ConnectionEnd> {
-        self.io
-            .probe()
-            .await
-            .map_err(|error| self.dropped(&error))?;
-        if self.probe_deadline.is_none() {
-            self.probe_sent = Instant::now();
-            self.probe_deadline = Some(Box::pin(tokio::time::sleep(self.options.probe_timeout)));
-        }
-        Ok(())
-    }
-
     /// The path changed: migrate a QUIC connection onto a fresh socket,
     /// then probe, so a path the peer cannot validate drops into the
     /// ladder instead of hanging on a silent socket. A failed rebind is

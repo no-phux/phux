@@ -31,3 +31,14 @@ pub enum DeliveryOutcome {
     /// before retyping.
     Unknown,
 }
+
+/// Typed keys sent on a connection that dropped and were not resent: the
+/// server restarted, forgot the connection, or the pane never took input
+/// again. Never replayed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedLoss {
+    /// How many `INPUT_KEY`/`INPUT_PASTE` frames.
+    pub frames: usize,
+    /// What to tell the user.
+    pub message: String,
+}

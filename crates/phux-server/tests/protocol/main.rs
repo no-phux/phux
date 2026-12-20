@@ -20,4 +20,5 @@ mod newer_client_strict;
 mod newer_client_values;
 mod open_listener;
 mod policy_deny;
+mod typed_resume;
 mod web_caps_image_gate;

@@ -43,6 +43,9 @@ tlv_body! {
         pub const OPEN_URL: u32 = 14;
         /// Client handles `clipboard` events (`u8` boolean); absent = false.
         pub const CLIPBOARD: u32 = 15;
+        /// The dropped connection's 16-byte `HELLO_OK.TYPED_STREAM` token,
+        /// whose typed-input count the client asks for; absent = none.
+        pub const TYPED_RESUME: u32 = 16;
     }
 }
 
@@ -67,6 +70,12 @@ tlv_body! {
         pub const MAX_HISTORY_PAGE_BYTES: u32 = 8;
         /// Selected frame compression (`u8` tag); absent or `0` = none.
         pub const COMPRESSION: u32 = 9;
+        /// 16-byte token naming this connection's typed input; absent from a
+        /// server that keeps no count.
+        pub const TYPED_STREAM: u32 = 10;
+        /// `INPUT_KEY` and `INPUT_PASTE` frames the connection `HELLO`'s
+        /// `TYPED_RESUME` names delivered (`u64`); absent = unknown token.
+        pub const TYPED_RESUMED: u32 = 11;
     }
 }
 

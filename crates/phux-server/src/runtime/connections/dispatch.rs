@@ -23,6 +23,7 @@ use tracing::{debug, warn};
 /// writer task, so every send shares one ordering domain.
 #[allow(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     clippy::significant_drop_tightening,
     reason = "one read loop: select, validate, guard, then FrameDispatch; the connection context comes verbatim from the accept loop"
 )]
@@ -60,6 +61,7 @@ where
         std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_INPUT_RECEIPTS));
     let mut lane = input_lane.as_ref().map(InputLane::connect);
     let mut used_attach_ids = HashSet::new();
+    let typed = super::typed::TypedStream::default();
     // Written once by HELLO; a duplicate HELLO is fatal.
     let mut negotiated: Option<NegotiatedConnection> = None;
     // QUIC multi-stream only, taken once HELLO negotiates it.
@@ -103,6 +105,11 @@ where
             }
         };
 
+        // Counted before admission, as the client counted it when it sent
+        // it; held through dispatch so a resume's count is final.
+        let Ok(_typed) = super::typed::admit(&typed, &framed).await else {
+            continue;
+        };
         // A frame newer than this build is answered `Unsupported` and the
         // frame guard runs before any routing or handler.
         let admitted = admit_frame(
@@ -138,6 +145,7 @@ where
             input_receipt_slots: &input_receipt_slots,
             held_commands: &mut held_commands,
             forwards: &forwards,
+            typed: &typed,
         };
         if let std::ops::ControlFlow::Break(ending) = dispatch.dispatch(frame).await {
             break 'conn ending;
@@ -146,6 +154,7 @@ where
     // A closing connection withdraws its holds before any await (ADR-0128):
     // no decision can land in the teardown window.
     crate::runtime::approvals::withdraw(&state, client_id);
+    state.with(|server| server.typed_streams().close(&typed));
     held_commands.shutdown().await;
     crate::runtime::forward::close_all(&state, client_id, &forwards);
     input_receipts.shutdown().await;
@@ -260,6 +269,8 @@ pub(in crate::runtime) struct FrameDispatch<'a, R> {
     pub(super) input_receipt_slots: &'a std::sync::Arc<tokio::sync::Semaphore>,
     pub(super) held_commands: &'a mut JoinSet<()>,
     pub(super) forwards: &'a crate::runtime::forward::Forwards,
+    /// This connection's typed-input count, issued a token by `HELLO`.
+    pub(super) typed: &'a super::typed::TypedStream,
 }
 
 pub(crate) type FrameFlow = std::ops::ControlFlow<ConnectionEnding>;

@@ -225,6 +225,8 @@ pub struct ServerState {
     /// The operation dedupe record (ADR-0053, ADR-0126), with its own lock
     /// so the input lane need not take this one.
     operation_dedupe: crate::runtime::operation_dedupe::OperationDedupe,
+    /// Each connection's typed-input count, by token, with its own lock.
+    typed_streams: crate::runtime::connections::TypedStreams,
     /// Held `SIGNAL` actions awaiting a decision (ADR-0128).
     approvals: approvals::ApprovalTable,
     pub(crate) credentials: credentials::CredentialBroker,
@@ -324,6 +326,11 @@ impl ServerState {
         &self,
     ) -> &crate::runtime::operation_dedupe::OperationDedupe {
         &self.operation_dedupe
+    }
+
+    /// Every connection's typed-input count. Cloning the handle shares it.
+    pub(crate) const fn typed_streams(&self) -> &crate::runtime::connections::TypedStreams {
+        &self.typed_streams
     }
 }
 

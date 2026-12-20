@@ -62,7 +62,8 @@
         {"id":12,"name":"PLATFORM","type":"str","presence":"optional"},
         {"id":13,"name":"CREDENTIAL_APPROVALS","type":"u8","presence":"optional"},
         {"id":14,"name":"OPEN_URL","type":"u8","presence":"optional"},
-        {"id":15,"name":"CLIPBOARD","type":"u8","presence":"optional"}
+        {"id":15,"name":"CLIPBOARD","type":"u8","presence":"optional"},
+        {"id":16,"name":"TYPED_RESUME","type":"bytes16","presence":"optional"}
       ]
     },
     {
@@ -310,7 +311,9 @@
         {"id":6,"name":"SELECTED_PROFILE","type":"BootstrapProfile","presence":"optional"},
         {"id":7,"name":"MAX_CHUNK_BYTES","type":"u32","presence":"required"},
         {"id":8,"name":"MAX_HISTORY_PAGE_BYTES","type":"u32","presence":"required"},
-        {"id":9,"name":"COMPRESSION","type":"u8","presence":"optional"}
+        {"id":9,"name":"COMPRESSION","type":"u8","presence":"optional"},
+        {"id":10,"name":"TYPED_STREAM","type":"bytes16","presence":"optional"},
+        {"id":11,"name":"TYPED_RESUMED","type":"u64","presence":"optional"}
       ]
     },
     {

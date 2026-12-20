@@ -51,6 +51,7 @@ impl Decoder<'_> {
         let mut credential_approvals = false;
         let mut open_url = false;
         let mut clipboard = false;
+        let mut typed_resume = None;
         for_each_field!(self, value, {
             f::CLIENT_NAME => client_name = Some(utf8_value(value)?),
             f::PROTOCOL_MAJOR => protocol_major = Some(sub!(value, Decoder::read_u16_be)),
@@ -70,6 +71,8 @@ impl Decoder<'_> {
             }
             f::OPEN_URL => open_url = sub!(value, Decoder::read_u8) == 1,
             f::CLIPBOARD => clipboard = sub!(value, Decoder::read_u8) == 1,
+            // Any other length names no token this server could have issued.
+            f::TYPED_RESUME => typed_resume = <[u8; 16]>::try_from(value).ok(),
             f::RESOURCE_KINDS => {
                 resource_kinds =
                     crate::caps::ResourceKindSet::from_wire(sub!(value, Decoder::read_u64_be));
@@ -96,7 +99,8 @@ impl Decoder<'_> {
             .with_platform(platform)
             .with_credential_approvals(credential_approvals)
             .with_open_url(open_url)
-            .with_clipboard(clipboard);
+            .with_clipboard(clipboard)
+            .with_typed_resume(typed_resume);
         Ok(FrameKind::Hello {
             client_name: req(client_name)?,
             protocol_major: req(protocol_major)?,
@@ -117,10 +121,14 @@ impl Decoder<'_> {
         let mut max_chunk_bytes = None;
         let mut max_history_page_bytes = None;
         let mut compression: Option<crate::caps::Compression> = None;
+        let mut typed_stream = None;
+        let mut typed_resumed = None;
         for_each_field!(self, value, {
             f::PROTOCOL_MAJOR => protocol_major = Some(sub!(value, Decoder::read_u16_be)),
             f::PROTOCOL_MINOR => protocol_minor = Some(sub!(value, Decoder::read_u16_be)),
             f::PROTOCOL_PATCH => protocol_patch = Some(sub!(value, Decoder::read_u16_be)),
+            f::TYPED_STREAM => typed_stream = <[u8; 16]>::try_from(value).ok(),
+            f::TYPED_RESUMED => typed_resumed = Some(sub!(value, Decoder::read_u64_be)),
             f::SERVER_CAPS => server_caps = Some(sub!(value, decode_server_capabilities)),
             f::SERVER_ID => server_id = Some(value.to_vec()),
             f::SELECTED_PROFILE => selected_profile = Some(sub!(value, decode_bootstrap_profile)),
@@ -141,6 +149,9 @@ impl Decoder<'_> {
         if let Some(compression) = compression {
             server_caps = server_caps.with_compression(compression);
         }
+        server_caps = server_caps
+            .with_typed_stream(typed_stream)
+            .with_typed_resumed(typed_resumed);
         Ok(FrameKind::HelloOk {
             protocol_major: req(protocol_major)?,
             protocol_minor: req(protocol_minor)?,

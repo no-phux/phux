@@ -64,6 +64,12 @@ impl FrameKind {
                     let compression = server_caps.compression.as_u8();
                     enc.write_u8_field(field::hello_ok::COMPRESSION, compression);
                 }
+                if let Some(token) = &server_caps.typed_stream {
+                    enc.write_field(field::hello_ok::TYPED_STREAM, token);
+                }
+                if let Some(count) = server_caps.typed_resumed {
+                    enc.write_u64_field(field::hello_ok::TYPED_RESUMED, count);
+                }
             }
             Self::ResourceOutput {
                 terminal_id,
@@ -150,6 +156,9 @@ fn encode_hello_caps(enc: &mut Encoder<'_>, caps: &ClientCapabilities) {
     }
     if caps.clipboard {
         enc.write_u8_field(field::hello::CLIPBOARD, 1);
+    }
+    if let Some(token) = &caps.typed_resume {
+        enc.write_field(field::hello::TYPED_RESUME, token);
     }
 }
 
