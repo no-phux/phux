@@ -32,7 +32,7 @@ pub mod views;
 
 pub use client_tables::{
     ClientDefaults, ClientNotifications, ClipboardRead, ClipboardWrite, ExperimentalCfg,
-    OrganizeCfg,
+    OrganizeCfg, UpdateCfg,
 };
 pub use error::{ConfigError, byte_offset_to_line_col, plain_message};
 pub use labs::{DeveloperCfg, LabsCfg};

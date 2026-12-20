@@ -40,6 +40,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_TAILSCALE` | Tailscale-compatible CLI used to detect the overlay address (default: `tailscale` on PATH) for `phux pair`, `phux doctor`, and the server's auto-bound remote listener. When set and PHUX_OVERLAY_ADDRS is unset, it is the only source: a command reporting nothing disables overlay discovery. `phux pair` also reads its `status --json` for the host's MagicDNS name, which its links name instead of the address. |
 | `PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE` | Idle limit in seconds (1..=86400) for an auto-spawned server, as if started with `phux server --exit-after-idle`. Unset means no limit. For test harnesses and CI jobs that cannot guarantee their own cleanup runs. |
 | `PHUX_ALLOW_NESTED` | Set (non-empty) to let `phux`, `phux attach`, and `phux new` attach from inside one of the same server's panes, which they otherwise refuse (exit 2). |
+| `PHUX_NO_UPDATE_CHECK` | Set (non-empty) to keep the terminal UI from looking for a newer phux when it attaches, as `[update] check = false` does. |
 | `PHUX_LOG` | Write logs to this file (the server tees to it; the client writes only here). |
 | `PHUX_DEV` | Set to `1`, `true`, `yes`, or `on` to enable dev telemetry: server heap accounting. Off by default. |
 | `PHUX_LOG_FORMAT` | `text` (default) or `json`: the log line format. |
@@ -95,7 +96,7 @@ One phux process sets these for another: an upgrade handoff, a service manager's
 
 Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
 
-`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_NO_UPDATE_CHECK`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
+`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
 
 ### Read by the installer
 

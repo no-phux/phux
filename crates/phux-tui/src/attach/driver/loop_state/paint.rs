@@ -485,7 +485,9 @@ impl super::SessionLoop {
             return;
         }
         self.update_poll_ticks -= 1;
-        let Some(notice) = crate::attach::update_notice::take_pending_notice() else {
+        let Some(notice) =
+            crate::attach::update_notice::take_pending_notice(self.settings.update_check)
+        else {
             return;
         };
         self.update_poll_ticks = 0;

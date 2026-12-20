@@ -2782,6 +2782,18 @@
         }
       ]
     },
+    "UpdateCfg": {
+      "additionalProperties": false,
+      "description": "`[update]` table: the terminal UI's background release check\n(`docs/privacy.md`). `phux update` still checks when run.",
+      "properties": {
+        "check": {
+          "default": true,
+          "description": "Look for a newer release in the background when a client attaches\nand say so in a toast. `false` sends nothing.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "UplinkConfigEntry": {
       "additionalProperties": false,
       "description": "A hub this server dials out to and serves as a satellite, written by\n`phux host join`.\n\n`mail-only = true` is the v0.114 spelling. It still loads as\n[`UplinkLink::MailOnly`]. Combining it with `link = \"full\"` is refused.",
@@ -3602,6 +3614,17 @@
       ],
       "default": {},
       "description": "Color slots: free-form `slot -> color` strings."
+    },
+    "update": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/UpdateCfg"
+        }
+      ],
+      "default": {
+        "check": true
+      },
+      "description": "`[update]`: the terminal UI's background release check."
     },
     "uplink": {
       "default": [],

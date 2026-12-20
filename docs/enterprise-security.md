@@ -14,8 +14,12 @@ the owner can control the server through its Unix socket. Machine policy
 governs this binary; use OS controls for arbitrary programs running as that
 user, replacement binaries and an administrator who can change the policy.
 
-By default the server listens on the local socket. Remote listeners,
-outbound relay tunnels, hub links and iroh discovery require configuration.
+By default the server listens only on the local socket. With
+`[policy] mode = "paired"`, which `phux host add` sets, it also listens on
+the private network address it detects (Tailscale, or `PHUX_OVERLAY_ADDRS`)
+on TCP 8787 and UDP 8788, with no listener configured, unless
+`PHUX_NO_AUTO_LISTEN` is set in its environment. Other listeners, outbound
+relay tunnels, hub links and iroh discovery require configuration.
 Inventory [remote access](./remote.md), SSH, [update checks and notifications](./privacy.md),
 agent integrations and commands launched in panes separately. A session
 transport rule cannot firewall software running inside a terminal.

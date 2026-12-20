@@ -105,6 +105,8 @@ pub struct PolicyFile {
     pub allow_forwarding: bool,
     /// File sharing, including the share-only ALPN.
     pub allow_share: bool,
+    /// The terminal UI's background release check (`[update] check`).
+    pub allow_update_check: bool,
     /// Network restrictions, intersected across policy sources.
     pub network: Box<NetworkRules>,
     /// Who manages this machine, named in every refusal.
@@ -132,6 +134,7 @@ impl Default for PolicyFile {
             allow_relay: true,
             allow_forwarding: true,
             allow_share: true,
+            allow_update_check: true,
             network: Box::default(),
             managed_by: None,
             min_version: None,

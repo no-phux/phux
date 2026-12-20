@@ -138,7 +138,7 @@ pub(super) fn report(policy: &MachinePolicy, args: &PolicyArgs) -> Value {
                 "source":source.path, "managed-by":file.managed_by, "min-version":file.min_version,
                 "allow-remote":file.allow_remote, "allow-forwarding":file.allow_forwarding,
                 "allow-relay":file.allow_relay, "allow-pairing":file.allow_pairing,
-                "allow-share":file.allow_share, "websocket-origins":file.websocket_origins,
+                "allow-share":file.allow_share, "allow-update-check":file.allow_update_check, "websocket-origins":file.websocket_origins,
                 "ws-dial-plugin":file.ws_dial_plugin.as_deref().map(provider),
                 "ws-listen-plugin":file.ws_listen_plugin.as_deref().map(provider),
                 "network":file.network,

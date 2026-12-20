@@ -155,6 +155,17 @@ impl MachinePolicy {
         Ok(())
     }
 
+    /// Whether the terminal UI may look for a newer release in the
+    /// background. An untrusted source or a newer `min-version` says no.
+    #[must_use]
+    pub fn allows_update_check(&self) -> bool {
+        self.sources().all(|source| match &source.store {
+            super::Store::Absent => true,
+            super::Store::Untrusted { .. } => false,
+            super::Store::Valid(file) => file.allow_update_check && super::too_old(file).is_none(),
+        })
+    }
+
     /// Check a transport whose peer address is chosen outside phux.
     ///
     /// # Errors

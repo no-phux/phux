@@ -19,6 +19,7 @@ allow-pairing = false     # `phux pair` mints nothing
 allow-relay = false       # no relay tunnel
 allow-forwarding = false  # no `phux forward`
 allow-share = false       # disable file sharing; keep revocation available
+allow-update-check = false # the terminal UI never looks for a newer phux
 managed-by = "Example IT" # named in every refusal
 min-version = "1.0.0"     # an older phux locks everything
 ```
