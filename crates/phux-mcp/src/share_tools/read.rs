@@ -6,8 +6,10 @@ use base64::Engine as _;
 use phux_protocol::share::{MAX_SHARE_DATA, MAX_SHARE_FILE, ShareAnswer, ShareRequest};
 use serde_json::{Value, json};
 
-use super::client::{self, entry_json, share_name, share_path};
+use super::client::{self, share_name, share_path};
+use super::document::{Change, ChangesDocument, GrepDocument, LsDocument, ReadDocument};
 use crate::tools::{ToolError, contract_error, required_str, socket_arg, strict_object};
+use phux_client::agent::document::V1;
 
 const LS_ARGS: &[&str] = &["name", "prefix", "socket"];
 const CHANGES_ARGS: &[&str] = &["name", "since_seq", "socket"];
@@ -40,12 +42,12 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
     else {
         return Err(ToolError::new("share ls returned an unexpected answer"));
     };
-    Ok(json!({
-        "schema_version": 1,
-        "name": name,
-        "prefix": prefix,
-        "baselined": baselined,
-        "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
+    Ok(json!(LsDocument {
+        schema_version: V1,
+        name,
+        prefix,
+        baselined,
+        entries,
     }))
 }
 
@@ -64,13 +66,18 @@ pub(super) async fn changes(args: &Value) -> Result<Value, ToolError> {
         limit: phux_protocol::share::DEFAULT_SHARE_CHANGES,
     };
     match client::exchange(&socket, name, request).await? {
-        ShareAnswer::Changes { changes, cursor } => Ok(json!({
-            "schema_version": 1,
-            "name": name,
-            "seq": cursor,
-            "changes": changes.iter().map(|row| json!({
-                "path": row.path, "rev": row.rev, "op": row.op,
-            })).collect::<Vec<_>>(),
+        ShareAnswer::Changes { changes, cursor } => Ok(json!(ChangesDocument {
+            schema_version: V1,
+            name,
+            seq: cursor,
+            changes: changes
+                .iter()
+                .map(|row| Change {
+                    path: &row.path,
+                    rev: row.rev,
+                    op: row.op,
+                })
+                .collect(),
         })),
         ShareAnswer::CursorExpired { oldest } => Err(client::cursor_expired(oldest)),
         _ => Err(ToolError::new(
@@ -103,11 +110,11 @@ pub(super) async fn grep(args: &Value) -> Result<Value, ToolError> {
     let ShareAnswer::Grep { matches, truncated } = answer else {
         return Err(ToolError::new("share grep returned an unexpected answer"));
     };
-    Ok(json!({
-        "schema_version": 1,
-        "name": name,
-        "matches": matches,
-        "truncated": truncated,
+    Ok(json!(GrepDocument {
+        schema_version: V1,
+        name,
+        matches,
+        truncated,
     }))
 }
 
@@ -181,14 +188,21 @@ async fn read_bytes(
         return Err(ToolError::new("share read returned an unexpected answer"));
     };
     let next = offset.saturating_add(data.len() as u64);
-    let mut document = read_meta(name, path, rev, &sha256, size);
-    document["offset"] = json!(offset);
-    document["truncated"] = json!(next < size);
-    if next < size {
-        document["next_offset"] = json!(next);
-    }
-    attach_bytes(&mut document, &data);
-    Ok(document)
+    let (text, data_base64) = match String::from_utf8(data) {
+        Ok(text) => (Some(text), None),
+        Err(err) => (
+            None,
+            Some(base64::engine::general_purpose::STANDARD.encode(err.as_bytes())),
+        ),
+    };
+    Ok(json!(ReadDocument {
+        offset: Some(offset),
+        truncated: next < size,
+        next_offset: (next < size).then_some(next),
+        text,
+        data_base64,
+        ..read_meta(name, path, rev, sha256, size)
+    }))
 }
 
 async fn read_lines(
@@ -208,15 +222,14 @@ async fn read_lines(
         )
     })?;
     let selected = select_lines(text, line, max_lines);
-    let mut document = read_meta(name, path, loaded.rev, &loaded.sha256, loaded.size);
-    document["line"] = json!(line);
-    document["max_lines"] = json!(max_lines);
-    document["lines"] = json!(selected.lines);
-    document["truncated"] = json!(selected.truncated);
-    if let Some(next) = selected.next_line {
-        document["next_line"] = json!(next);
-    }
-    Ok(document)
+    Ok(json!(ReadDocument {
+        line: Some(line),
+        max_lines: Some(max_lines),
+        lines: Some(selected.lines),
+        truncated: selected.truncated,
+        next_line: selected.next_line,
+        ..read_meta(name, path, loaded.rev, loaded.sha256, loaded.size)
+    }))
 }
 
 struct Loaded {
@@ -304,23 +317,30 @@ fn select_lines(text: &str, line: u64, max_lines: u32) -> LinePage {
     }
 }
 
-fn read_meta(name: &str, path: &str, rev: u64, sha256: &str, size: u64) -> Value {
-    json!({
-        "schema_version": 1,
-        "name": name,
-        "path": path,
-        "rev": rev,
-        "sha256": sha256,
-        "size": size,
-    })
-}
-
-fn attach_bytes(document: &mut Value, data: &[u8]) {
-    match std::str::from_utf8(data) {
-        Ok(text) => document["text"] = json!(text),
-        Err(_) => {
-            document["data_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(data));
-        }
+/// A page's file facts, with no page yet.
+const fn read_meta<'a>(
+    name: &'a str,
+    path: &'a str,
+    rev: u64,
+    sha256: String,
+    size: u64,
+) -> ReadDocument<'a> {
+    ReadDocument {
+        schema_version: V1,
+        name,
+        path,
+        rev,
+        sha256,
+        size,
+        truncated: false,
+        offset: None,
+        text: None,
+        data_base64: None,
+        next_offset: None,
+        line: None,
+        max_lines: None,
+        lines: None,
+        next_line: None,
     }
 }
 

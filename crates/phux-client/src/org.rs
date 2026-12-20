@@ -283,6 +283,42 @@ pub(crate) async fn request_json(
     }
 }
 
+/// One finished organization edit: what `phux rm|relaunch --json` print and
+/// `phux_rm`/`phux_relaunch` return.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct CommittedDocument<'a> {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// The verb that made the edit.
+    pub verb: &'a str,
+    /// The target as given.
+    pub target: &'a str,
+    /// The record's key, as the shortest unique `^` prefix.
+    pub key: &'a str,
+    /// The primary record's resulting revision.
+    pub revision: u64,
+    /// The pane a started execution runs in.
+    pub terminal_id: Option<String>,
+}
+
+impl<'a> CommittedDocument<'a> {
+    /// The document for `committed`.
+    #[must_use]
+    pub fn new(verb: &'a str, target: &'a str, key: &'a str, committed: &Committed) -> Self {
+        Self {
+            schema_version: crate::agent::document::V1,
+            verb,
+            target,
+            key,
+            revision: committed.revision.get(),
+            terminal_id: committed
+                .target
+                .as_ref()
+                .map(|live| crate::selector::format_terminal_id(&live.resource)),
+        }
+    }
+}
+
 /// Keep ambiguous or foreign acknowledgements uncertain for every mutation caller,
 /// including session creation paths that inspect the raw organization outcome.
 fn checked_outcome(

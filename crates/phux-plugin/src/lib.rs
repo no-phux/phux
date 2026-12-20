@@ -180,7 +180,7 @@ pub struct PluginActionRequest {
 }
 
 /// Structured plugin action execution result.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 pub struct PluginActionOutput {
     /// JSON contract version.
     pub schema_version: u16,
@@ -205,7 +205,7 @@ pub struct PluginActionOutput {
 }
 
 /// Plugin action outcome.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PluginActionOutcome {
     /// The process exited and output was captured.

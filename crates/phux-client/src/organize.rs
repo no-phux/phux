@@ -30,7 +30,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 
 use phux_client_core::org_ops::{OrganizationCommand, SubmitError};
-use phux_client_core::organize::{self as planner, PaneFacts, Plan};
+use phux_client_core::organize::{self as planner, PaneFacts};
 use phux_protocol::ids::{AuthorityId, OperationId, ResourceKey, SessionKey};
 use phux_protocol::wire::frame::{Command, OrgFilter};
 use serde_json::Value;
@@ -39,8 +39,12 @@ use crate::attach::connection::Connection;
 use crate::glance::{self, Sources};
 use crate::org::{self, OrgError, OrgInventory, OrgOutcome};
 
+mod document;
+use document::steps;
+pub use document::{OrganizeDocument, StepEntry, document};
+
 pub use phux_client_core::organize::{
-    DEFAULT_MIN_CONFIDENCE, Facts, JOURNAL_SCHEMA, Journal, count, plan_lines,
+    DEFAULT_MIN_CONFIDENCE, Facts, JOURNAL_SCHEMA, Journal, JudgeKind, Plan, count, plan_lines,
 };
 use phux_client_runtime::organize::{
     PaneSeen, ProjectCache, Records, Sequencer, Submitter, UndoRefusal, session_facts,
@@ -420,28 +424,6 @@ pub async fn undo(conn: &mut Connection, journal: &Journal) -> Result<Report, Or
 /// Schema of [`document`].
 pub const DOCUMENT_SCHEMA: u8 = 1;
 
-/// The result document `phux organize --json` prints and `phux_organize`
-/// returns.
-#[must_use]
-pub fn document(
-    plan: &Plan,
-    applied: Option<&Report>,
-    judge_error: Option<&str>,
-    dry_run: bool,
-) -> Value {
-    serde_json::json!({
-        "schema_version": DOCUMENT_SCHEMA,
-        "judge": plan.judge.as_str(),
-        "judge_error": judge_error,
-        "dry_run": dry_run,
-        "panes_considered": plan.moves.len() + plan.kept.len(),
-        "plan": plan,
-        "applied": applied.map(|applied| &applied.journal),
-        "failures": steps(applied.map_or(&[][..], |applied| applied.failures.as_slice())),
-        "skipped": steps(applied.map_or(&[][..], |applied| applied.skipped.as_slice())),
-    })
-}
-
 /// The result document `phux organize --undo --json` prints.
 #[must_use]
 pub fn undo_document(undone: &Report) -> Value {
@@ -451,20 +433,6 @@ pub fn undo_document(undone: &Report) -> Value {
         "failures": steps(&undone.failures),
         "skipped": steps(&undone.skipped),
     })
-}
-
-/// Steps as the documents carry them: `{ step, code, message }`.
-fn steps(steps: &[Step]) -> Value {
-    steps
-        .iter()
-        .map(|step| {
-            serde_json::json!({
-                "step": step.step,
-                "code": step.code,
-                "message": step.message,
-            })
-        })
-        .collect()
 }
 
 /// Gather, plan (Jev falling back to the heuristic), and, unless

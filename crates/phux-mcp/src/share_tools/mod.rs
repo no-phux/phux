@@ -16,6 +16,7 @@
 //! The change feed stays unavailable to share keys until grants are enforced.
 
 mod client;
+pub(crate) mod document;
 mod mutate;
 mod read;
 mod schema;

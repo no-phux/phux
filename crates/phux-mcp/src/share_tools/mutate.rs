@@ -6,7 +6,9 @@ use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareRequest};
 use serde_json::{Value, json};
 
 use super::client::{self, share_name, share_path};
+use super::document::{EditDocument, RmDocument, WriteDocument};
 use crate::tools::{ToolError, required_str, socket_arg, strict_object};
+use phux_client::agent::document::V1;
 
 const WRITE_ARGS: &[&str] = &[
     "name",
@@ -67,14 +69,14 @@ pub(super) async fn edit(args: &Value) -> Result<Value, ToolError> {
     else {
         return Err(ToolError::new("share edit returned an unexpected answer"));
     };
-    Ok(json!({
-        "schema_version": 1,
-        "name": name,
-        "path": path,
-        "base_rev": base_rev,
-        "rev": rev,
-        "sha256": sha256,
-        "size": size,
+    Ok(json!(EditDocument {
+        schema_version: V1,
+        name,
+        path,
+        base_rev,
+        rev,
+        sha256,
+        size,
     }))
 }
 
@@ -95,11 +97,11 @@ pub(super) async fn rm(args: &Value) -> Result<Value, ToolError> {
     let ShareAnswer::Removed { path, seq } = answer else {
         return Err(ToolError::new("share rm returned an unexpected answer"));
     };
-    Ok(json!({
-        "schema_version": 1,
-        "name": name,
-        "path": path,
-        "seq": seq,
+    Ok(json!(RmDocument {
+        schema_version: V1,
+        name,
+        path,
+        seq,
     }))
 }
 
@@ -170,15 +172,15 @@ async fn upload(
             return Err(ToolError::new("share write returned an unexpected answer"));
         };
         if finished {
-            return Ok(json!({
-                "schema_version": 1,
-                "name": name,
-                "path": path,
-                "rev": rev,
-                "sha256": sha256,
-                "size": size,
-                "seq": seq,
-                "staged": staged,
+            return Ok(json!(WriteDocument {
+                schema_version: V1,
+                name,
+                path,
+                rev,
+                sha256,
+                size,
+                seq,
+                staged,
             }));
         }
         offset = end as u64;

@@ -5,9 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::commands::git::{WorktreeInfo, git_bytes, git_text, parse_worktrees};
+use phux_client::agent::document::V1;
+use phux_client::project::{ProjectInspectDocument, ProjectRepo, ProjectWorktree};
 
-const SCHEMA_VERSION: u8 = 1;
+use crate::commands::git::{WorktreeInfo, git_bytes, git_text, parse_worktrees};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct InspectReport {
@@ -25,7 +26,7 @@ struct RepoInfo {
 
 pub(crate) fn run_inspect(path: &Path, json: bool) -> ExitCode {
     match inspect_repo(path) {
-        Ok(report) if json => print_json(&report),
+        Ok(report) if json => print_json(report),
         Ok(report) => print_human(&report),
         // The shared error contract: one JSON document under
         // `--json`, the message and its remedy as prose otherwise.
@@ -63,28 +64,26 @@ fn inspect_repo(path: &Path) -> Result<InspectReport, String> {
     })
 }
 
-fn print_json(report: &InspectReport) -> ExitCode {
-    let worktrees: Vec<_> = report.worktrees.iter().map(worktree_json).collect();
-    let doc = serde_json::json!({
-        "schema_version": SCHEMA_VERSION,
-        "repo": {
-            "path": report.repo.path,
-            "head": report.repo.head,
-            "branch": report.repo.branch,
-            "detached": report.repo.detached,
+fn print_json(report: InspectReport) -> ExitCode {
+    crate::output::json(&ProjectInspectDocument {
+        schema_version: V1,
+        repo: ProjectRepo {
+            path: report.repo.path,
+            head: report.repo.head,
+            branch: report.repo.branch,
+            detached: report.repo.detached,
         },
-        "worktrees": worktrees,
-    });
-    crate::output::json(&doc)
-}
-
-fn worktree_json(entry: &WorktreeInfo) -> serde_json::Value {
-    serde_json::json!({
-        "path": entry.path,
-        "head": entry.head,
-        "branch": entry.branch,
-        "detached": entry.detached,
-        "current": entry.current,
+        worktrees: report
+            .worktrees
+            .into_iter()
+            .map(|entry| ProjectWorktree {
+                path: entry.path,
+                head: entry.head,
+                branch: entry.branch,
+                detached: entry.detached,
+                current: entry.current,
+            })
+            .collect(),
     })
 }
 
