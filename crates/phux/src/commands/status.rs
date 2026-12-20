@@ -18,8 +18,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use mode::mode_value;
+use phux_client::agent::document::V1;
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::Connection;
+use phux_client::diagnostics::{
+    RunningStatus, StatusDocument, StatusError, StatusLogs, StatusSession, StoppedStatus,
+};
 use phux_client::state::Degradation;
 use phux_config::socket::default_socket_path;
 use phux_protocol::PROTOCOL_VERSION;
@@ -427,41 +431,45 @@ fn format_uptime(secs: i64) -> String {
 /// when the fleet view is complete — so a consumer reads completeness
 /// positively, mirroring `phux ls --json`.
 fn status_document(report: &StatusReport) -> serde_json::Value {
-    let (major, minor, patch) = report.protocol;
-    let (client_major, client_minor, client_patch) = report.client_protocol;
-    serde_json::json!({
-        "schema_version": STATUS_SCHEMA_VERSION,
-        "running": true,
-        "pid": report.pid,
-        "socket": report.socket.display().to_string(),
-        "since_unix_secs": report.since_unix_secs,
-        "protocol": { "major": major, "minor": minor, "patch": patch },
-        "client_protocol": {
-            "major": client_major,
-            "minor": client_minor,
-            "patch": client_patch,
+    serde_json::json!(StatusDocument::Running(Box::new(RunningStatus {
+        schema_version: V1,
+        running: true,
+        pid: report.pid,
+        socket: report.socket.display().to_string(),
+        since_unix_secs: report.since_unix_secs,
+        protocol: report.protocol.into(),
+        client_protocol: report.client_protocol.into(),
+        server_version: report.server_version.as_deref(),
+        client_version: report.client_version,
+        features: &report.features,
+        clients: total_clients(&report.sessions),
+        sessions: report
+            .sessions
+            .iter()
+            .map(|s| StatusSession {
+                name: &s.name,
+                windows: s.window_count,
+                attached_clients: s.attached_client_count,
+            })
+            .collect(),
+        satellite_terminals: &report.satellite_terminals,
+        unreachable: &report.unreachable,
+        keep_awake: report.keep_awake.as_ref(),
+        machine_policy: report
+            .policy
+            .as_ref()
+            .map(crate::commands::policy::document),
+        hub: report.hub,
+        unit_hub: report.unit_hub,
+        remote_listeners: report
+            .remote
+            .as_ref()
+            .map_or(&[][..], |r| r.listeners.as_slice()),
+        logs: StatusLogs {
+            server: report.server_log.display().to_string(),
+            client_dir: report.client_log_dir.display().to_string(),
         },
-        "server_version": report.server_version,
-        "client_version": report.client_version,
-        "features": report.features,
-        "clients": total_clients(&report.sessions),
-        "sessions": report.sessions.iter().map(|s| serde_json::json!({
-            "name": s.name,
-            "windows": s.window_count,
-            "attached_clients": s.attached_client_count,
-        })).collect::<Vec<_>>(),
-        "satellite_terminals": report.satellite_terminals,
-        "unreachable": report.unreachable,
-        "keep_awake": report.keep_awake,
-        "machine_policy": report.policy.as_ref().map(crate::commands::policy::document),
-        "hub": report.hub,
-        "unit_hub": report.unit_hub,
-        "remote_listeners": report.remote.as_ref().map_or(&[][..], |r| r.listeners.as_slice()),
-        "logs": {
-            "server": report.server_log.display().to_string(),
-            "client_dir": report.client_log_dir.display().to_string(),
-        },
-    })
+    })))
 }
 
 /// Print the success document on stdout.
@@ -473,13 +481,16 @@ fn print_json(report: &StatusReport) -> ExitCode {
 /// exit 1, with contract-vocabulary `error` / `remedy` fields.
 fn not_running_document(err: &AttachError, socket_path: &Path) -> serde_json::Value {
     let cli_err = json_err::no_server_error(err, socket_path, "status");
-    serde_json::json!({
-        "schema_version": STATUS_SCHEMA_VERSION,
-        "running": false,
-        "socket": socket_path.display().to_string(),
-        "error": { "code": cli_err.code, "message": cli_err.message },
-        "remedy": cli_err.remedy,
-    })
+    serde_json::json!(StatusDocument::Stopped(StoppedStatus {
+        schema_version: V1,
+        running: false,
+        socket: socket_path.display().to_string(),
+        error: StatusError {
+            code: cli_err.code,
+            message: cli_err.message,
+        },
+        remedy: cli_err.remedy,
+    }))
 }
 
 /// Route a collection failure: no server under `--json` is the

@@ -8,6 +8,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::agent::document::V1;
+use phux_client::diagnostics::{DoctorCheck, DoctorDocument};
 use phux_config::socket::default_socket_path;
 
 use crate::commands::cli_runtime;
@@ -523,24 +525,21 @@ fn check_label(name: &str) -> String {
 }
 
 fn report_json(checks: &[Check], checklist: &[checklist::Item]) -> ExitCode {
-    let rows: Vec<_> = checks
-        .iter()
-        .map(|check| {
-            serde_json::json!({
-                "name": check.name,
-                "status": check.status.as_str(),
-                "detail": check.detail,
-                "hint": check.hint,
-            })
-        })
-        .collect();
     let failed = checks.iter().filter(|c| c.status == Status::Fail).count();
-    let doc = serde_json::json!({
-        "schema_version": 1,
-        "ok": failed == 0,
-        "failed": failed,
-        "checks": rows,
-        "checklist": checklist::to_json(checklist),
+    let doc = serde_json::json!(DoctorDocument {
+        schema_version: V1,
+        ok: failed == 0,
+        failed,
+        checks: checks
+            .iter()
+            .map(|check| DoctorCheck {
+                name: check.name,
+                status: check.status.as_str(),
+                detail: &check.detail,
+                hint: check.hint.as_deref(),
+            })
+            .collect(),
+        checklist: checklist::to_json(checklist),
     });
     let code = crate::output::json(&doc);
     if code == ExitCode::SUCCESS && failed > 0 {

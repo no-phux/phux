@@ -301,6 +301,23 @@ struct ThreadEvents {
     events: Vec<Event>,
 }
 
+/// Where a stopped trace was written: the `PERF_CONTROL` trace-stop reply,
+/// and the document `phux perf trace --json` prints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct Written {
+    /// The trace file, on the server's host.
+    pub path: String,
+    /// Events recorded.
+    pub events: usize,
+    /// Events past the capture's budget, not recorded.
+    pub dropped: u64,
+    /// How long the capture ran, milliseconds.
+    pub duration_ms: u64,
+    /// The copy `phux perf trace --out` made, when given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<String>,
+}
+
 /// One finished capture, ready to name and export.
 #[derive(Debug, Clone)]
 pub struct Capture {

@@ -12,6 +12,10 @@
 use phux_protocol::ids::ApprovalId;
 use phux_protocol::wire::frame::{APPROVAL_KEY_PREFIX, FrameKind, Scope};
 
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::Serialize;
+
+use crate::agent::document::V1;
 use crate::attach::AttachError;
 use crate::attach::connection::{Connection, Refusal};
 
@@ -19,6 +23,33 @@ use phux_client_runtime::approvals::DecisionOutcome;
 /// The record and the decision are the runtime's one parse, shared with the
 /// control plane's live projection.
 pub use phux_client_runtime::approvals::{Approval, Decision, HeldWords, Requester, held_words};
+
+/// `phux approvals --json` and `phux_approvals`: the actions held for a
+/// decision.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ApprovalsDocument<'a> {
+    /// Document version.
+    pub schema_version: V1,
+    /// Each held action's record, oldest first.
+    #[schemars(schema_with = "crate::agent::document::objects")]
+    pub approvals: &'a [Approval],
+}
+
+/// `phux_approve`: the decision the server took.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ApprovalDecidedDocument {
+    /// Document version.
+    pub schema_version: V1,
+    /// The approval id.
+    pub id: String,
+    /// `approve` or `deny`.
+    #[schemars(schema_with = "decision")]
+    pub decision: &'static str,
+}
+
+fn decision(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["approve", "deny"] })
+}
 
 /// The correlation id of a decision's `SET_METADATA`.
 const DECIDE_ID: u32 = 1;

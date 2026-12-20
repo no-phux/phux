@@ -112,11 +112,12 @@ fn write_capture(
         .write_chrome_json(std::io::BufWriter::new(file), PROCESS_NAME, tables)
         .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
     tracing::info!(path = %path.display(), events = capture.event_count(), "perf trace written");
-    Ok(json!({
-        "path": path.display().to_string(),
-        "events": capture.event_count(),
-        "dropped": capture.dropped(),
-        "duration_ms": u64::try_from(capture.duration().as_millis()).unwrap_or(u64::MAX),
+    Ok(json!(trace::Written {
+        path: path.display().to_string(),
+        events: capture.event_count(),
+        dropped: capture.dropped(),
+        duration_ms: u64::try_from(capture.duration().as_millis()).unwrap_or(u64::MAX),
+        out: None,
     }))
 }
 

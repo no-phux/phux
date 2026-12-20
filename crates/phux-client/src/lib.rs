@@ -36,6 +36,7 @@ pub mod credentials;
 pub mod deadline;
 pub mod delegation;
 pub mod detach;
+pub mod diagnostics;
 pub mod explain;
 pub mod glance;
 pub mod global_metadata;

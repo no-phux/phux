@@ -211,7 +211,7 @@ impl Drop for Timer {
 }
 
 /// One non-empty bucket in a snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Bucket {
     /// Bucket index into the fixed layout.
     pub idx: u16,
@@ -220,7 +220,7 @@ pub struct Bucket {
 }
 
 /// A point-in-time copy of a [`Histogram`], or the difference between two.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema)]
 pub struct HistogramSnapshot {
     /// Total samples.
     pub count: u64,

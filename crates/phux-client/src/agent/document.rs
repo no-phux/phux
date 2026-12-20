@@ -39,15 +39,15 @@ impl JsonSchema for V1 {
     }
 }
 
-fn object(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn object(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "object" })
 }
 
-fn object_or_null(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn object_or_null(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": ["object", "null"] })
 }
 
-fn objects(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn objects(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "array", "items": { "type": "object" } })
 }
 

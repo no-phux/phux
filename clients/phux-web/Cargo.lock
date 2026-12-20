@@ -329,6 +329,7 @@ version = "0.183.0"
 dependencies = [
  "libc",
  "nix",
+ "schemars",
  "serde",
  "serde_json",
 ]

@@ -122,8 +122,9 @@ fn a_session_name_with_a_space_is_quoted() {
 /// both log paths. Features are named in bit order.
 #[test]
 fn json_render_is_pinned() {
+    // Compared as text, so the key order is pinned too.
     assert_eq!(
-        status_document(&fabricated()),
+        status_document(&fabricated()).to_string(),
         serde_json::json!({
             "schema_version": 1,
             "running": true,
@@ -149,6 +150,7 @@ fn json_render_is_pinned() {
             "remote_listeners": [],
             "logs": { "server": "/state/phux/server.log", "client_dir": "/state/phux" },
         })
+        .to_string()
     );
 }
 
@@ -219,7 +221,7 @@ fn not_running_document_is_pinned() {
     let remedy = doc["remedy"].as_str().unwrap();
     assert!(remedy.contains("`phux server --ensure`") && remedy.contains("phux doctor"));
     assert_eq!(
-        doc,
+        doc.to_string(),
         serde_json::json!({
             "schema_version": 1,
             "running": false,
@@ -227,6 +229,7 @@ fn not_running_document_is_pinned() {
             "error": { "code": "no_server", "message": "no server running at /tmp/phux-test.sock" },
             "remedy": remedy,
         })
+        .to_string()
     );
 }
 

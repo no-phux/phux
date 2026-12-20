@@ -153,3 +153,26 @@ fn trace_files_with_the_same_timestamp_never_overwrite() {
     assert_eq!(std::fs::read(&second).unwrap_or_default(), b"second");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The trace-stop reply, and so `phux perf trace --json`, keeps the keys and
+/// their order of the `json!` literal it replaced; `out` only when copied.
+#[test]
+fn the_written_reply_keeps_its_keys_in_order() {
+    let mut written = Written {
+        path: "/state/trace.json".to_owned(),
+        events: 12,
+        dropped: 0,
+        duration_ms: 5001,
+        out: None,
+    };
+    let text = |written: &Written| serde_json::to_string(written).ok();
+    assert_eq!(
+        text(&written).as_deref(),
+        Some(r#"{"path":"/state/trace.json","events":12,"dropped":0,"duration_ms":5001}"#)
+    );
+    written.out = Some("/tmp/t.json".to_owned());
+    assert!(
+        text(&written)
+            .is_some_and(|text| text.ends_with(r#""duration_ms":5001,"out":"/tmp/t.json"}"#))
+    );
+}

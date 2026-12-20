@@ -27,7 +27,6 @@ use super::cursor::{Cursor, NO_REPLAY, ResumeState};
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::deadline::Deadline;
-use crate::selector::format_terminal_id;
 use crate::state::{StateView, get_state_reply, state_view};
 
 /// `schema_version` of the `resource wait --json` document.
@@ -60,7 +59,7 @@ impl WaitOutcome {
 
 /// How the process ended. A fact the client could not learn is `None`,
 /// never a guess.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct ExitReport {
     /// `_exit(n)` status.
     pub status: Option<i32>,
@@ -94,17 +93,6 @@ impl ExitReport {
             exited_at_ms: stamp.map(|stamp| stamp.ts_ms),
         }
     }
-
-    /// The `exit` object of the `--json` document.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        json!({
-            "status": self.status,
-            "signal": self.signal,
-            "reason": self.reason,
-            "exited_at_ms": self.exited_at_ms,
-        })
-    }
 }
 
 /// What a resource wait answered.
@@ -136,16 +124,7 @@ impl ResourceWait {
     /// The `resource wait --json` document, shared by the CLI and MCP.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        json!({
-            "schema_version": WAIT_SCHEMA_VERSION,
-            "resource": format_terminal_id(&self.resource),
-            "outcome": self.outcome.as_str(),
-            "exit": self.exit.as_ref().map(ExitReport::to_json),
-            "retained": self.retained,
-            "waited_ms": u64::try_from(self.waited.as_millis()).unwrap_or(u64::MAX),
-            "cursor": self.cursor.as_ref().map(ToString::to_string),
-            "evidence_lost": self.evidence_lost,
-        })
+        json!(self.document())
     }
 }
 
