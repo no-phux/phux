@@ -139,6 +139,10 @@ fn plain(property: &mut Value) {
         object.insert("type".to_owned(), json!("string"));
         object.insert("enum".to_owned(), Value::Array(names));
     }
+    // An object argument's own fields, spelled the same way.
+    if let Some(Value::Object(fields)) = object.get_mut("properties") {
+        fields.values_mut().for_each(plain);
+    }
 }
 
 /// `args` as the request `T`, after [`strict`] refused anything `T`'s

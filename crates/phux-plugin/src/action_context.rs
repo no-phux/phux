@@ -28,7 +28,7 @@ pub enum ActionSource {
 /// The adapter captures these facts, or a headless caller supplies them.
 /// Actions must not fill in missing facts from the process cwd, a default
 /// server, or the ambient pane.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ActionTarget {
     /// Serving host name, when observed. Not a socket path or URL.
@@ -73,7 +73,7 @@ pub struct ActionTarget {
     /// Arrangement containing the selected view, when observed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arrangement: Option<String>,
-    /// The exact arrangement group containing the visible entry.
+    /// The exact tab containing the visible entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     /// Selected entry in the arrangement, when observed.

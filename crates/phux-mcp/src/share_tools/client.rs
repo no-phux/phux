@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use phux_client::attach::AttachError;
-use phux_protocol::share::{MAX_SHARE_FILE, ShareAnswer, ShareCode, ShareRequest};
+use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 use serde_json::{Value, json};
 
-use crate::tools::{ToolError, contract_error, required_str, transport_error};
+use crate::tools::{ToolError, contract_error, transport_error};
 
 pub(super) async fn exchange(
     socket: &Path,
@@ -119,8 +119,9 @@ fn enrich(error: &ToolError, edit: impl FnOnce(&mut Value)) -> ToolError {
     ToolError::with_document(document.to_string(), document)
 }
 
-pub(super) fn share_name(args: &Value) -> Result<&str, ToolError> {
-    let name = required_str(args, "name")?;
+/// `name`, refused unless it can name a share. The schema bounds its
+/// length; [`phux_config::valid_share_name`] is the rest of the rule.
+pub(super) fn share_name(name: &str) -> Result<&str, ToolError> {
     if phux_config::valid_share_name(name) {
         Ok(name)
     } else {
@@ -129,61 +130,6 @@ pub(super) fn share_name(args: &Value) -> Result<&str, ToolError> {
             phux_protocol::text::quoted(name)
         )))
     }
-}
-
-pub(super) fn share_path(args: &Value) -> Result<&str, ToolError> {
-    let path = required_str(args, "path")?;
-    if path.is_empty() {
-        Err(ToolError::new("`path` must not be empty"))
-    } else {
-        Ok(path)
-    }
-}
-
-pub(super) fn text_bytes(args: &Value) -> Result<Vec<u8>, ToolError> {
-    let text = required_str(args, "text")?;
-    let bytes = text.as_bytes();
-    if bytes.len() as u64 > MAX_SHARE_FILE {
-        return Err(too_large());
-    }
-    Ok(bytes.to_vec())
-}
-
-pub(super) fn optional_string(args: &Value, key: &str) -> Result<Option<String>, ToolError> {
-    match args.get(key) {
-        None => Ok(None),
-        Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(ToolError::new(format!("`{key}` must be a string"))),
-    }
-}
-
-pub(super) fn optional_u64(args: &Value, key: &str) -> Result<Option<u64>, ToolError> {
-    match args.get(key) {
-        None => Ok(None),
-        Some(value) => Ok(Some(number_u64(value, key)?)),
-    }
-}
-
-pub(super) fn required_u64(args: &Value, key: &str) -> Result<u64, ToolError> {
-    let Some(value) = args.get(key) else {
-        return Err(ToolError::new(format!("missing required integer `{key}`")));
-    };
-    number_u64(value, key)
-}
-
-pub(super) fn optional_u32(args: &Value, key: &str) -> Result<Option<u32>, ToolError> {
-    optional_u64(args, key)?
-        .map(|value| {
-            u32::try_from(value)
-                .map_err(|_| ToolError::new(format!("`{key}` does not fit an integer")))
-        })
-        .transpose()
-}
-
-fn number_u64(value: &Value, key: &str) -> Result<u64, ToolError> {
-    value
-        .as_u64()
-        .ok_or_else(|| ToolError::new(format!("`{key}` must be a non-negative integer")))
 }
 
 #[cfg(test)]

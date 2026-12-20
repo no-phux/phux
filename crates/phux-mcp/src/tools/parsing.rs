@@ -97,16 +97,25 @@ pub(crate) fn socket_or_default(args: &Value) -> PathBuf {
 ///
 /// A present `socket` that is not a string.
 pub(crate) fn socket_arg(args: &Value) -> Result<PathBuf, ToolError> {
-    if crate::share_tools::share_key_set() && args.get("socket").is_some() {
+    match args.get("socket") {
+        None => socket_field(None),
+        Some(Value::String(path)) => socket_field(Some(path)),
+        Some(_) => Err(ToolError::new("`socket` must be a string")),
+    }
+}
+
+/// A parsed request's `socket`, else the default. A share key may not set it.
+///
+/// # Errors
+///
+/// A `socket` under `PHUX_SHARE_KEY`.
+pub(crate) fn socket_field(socket: Option<&str>) -> Result<PathBuf, ToolError> {
+    if crate::share_tools::share_key_set() && socket.is_some() {
         return Err(ToolError::new(
             "a share key cannot set `socket`; share calls use this process's owner socket",
         ));
     }
-    match args.get("socket") {
-        None => Ok(socket_path(None)),
-        Some(Value::String(path)) => Ok(socket_path(Some(path))),
-        Some(_) => Err(ToolError::new("`socket` must be a string")),
-    }
+    Ok(socket_path(socket))
 }
 
 /// A JSON rendering of a `ResourceId` using the canonical direct selector.
