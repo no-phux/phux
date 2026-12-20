@@ -101,6 +101,11 @@ one intent each ([parity](./reference/parity.md)). The CLI equivalents are
 `phux agent tree|surface|doc snapshot|follow` and `phux agent page
 navigate|click|type|key|scroll|drag|paste|copy`.
 
+For `agent doc` and `agent surface`, pair `--json` with `--out FILE` on
+`snapshot` and `follow`. Otherwise the raw bytes and JSON metadata share
+stdout. Check `bytes` before reading the file: a zero-byte update leaves
+any previous contents in place.
+
 ## Typed documents
 
 A content type is ASCII `type/subtype` with optional `;` parameters, at

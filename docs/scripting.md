@@ -146,13 +146,13 @@ pane here in a tab.
 
 ## Waiting for output
 
-`phux wait` polls a pane's screen. It exits 0 on a match and 124 on timeout,
-still printing the last screen so you can see why.
+`phux wait` polls a pane's screen. It exits 0 on a match and 124 on timeout.
+Add `--json` to print the last screen in either case.
 
 ```sh
 phux wait --until 'Finished' --timeout 300 @7
 phux wait --regex 'test result: (ok|FAILED)' --output-only --timeout 300 @7
-phux wait --idle 750 @7
+phux wait --json --idle 750ms --timeout 30 @7
 ```
 
 `--until` also matches the command you just typed. `--output-only` skips
@@ -173,13 +173,16 @@ as `session_created` never reach one pane's stream, so they need `--all`.
 ```sh
 phux watch --until command_finished --timeout 600 @7
 phux watch --until asked --timeout 600 @7    # the agent asked a question
-phux watch --all --until session_created     # any new session
+phux watch --all --until session_created --timeout 600
 phux resource wait --timeout 60 @7           # until the process exits
 ```
 
-A timeout exits 124; a stream the server closes first exits 1. To resume,
-pass the cursor printed last on stderr to `--after`. `resource wait` exits 0
-on exit, 1 when the pane is gone, 124 on timeout.
+A timeout exits 124. If the stream ends before the requested event, `watch`
+exits 1. Without `--until`, a pane closing normally exits 0. If stderr ends
+with a [resume cursor](./building.md#follow-events), pass it to `--after`.
+
+`resource wait` exits 0 when the process exits, 1 when the pane is gone,
+and 124 on timeout.
 
 ## Running a command when an event happens
 

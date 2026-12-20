@@ -197,15 +197,15 @@ same way, and typing in the pane leaves the question open. On refusal nothing is
 ## Follow events
 
 `phux watch --json @1` prints events until the pane closes; for agents,
-show `agent_state` and `asked`. A watch never attaches or resizes. On exit
-its last stderr line is the resume cursor:
+show `agent_state` and `asked`. A watch never attaches or resizes. When
+resume information is available, it appears on the last line of stderr:
 
 <!-- contract: watch-cursor -->
 ```json
 {"cursor":"2b5af13f10d9a1f69188f055261b9722:12","cursor_void":false}
 ```
 
-Pass `cursor` to `--after` to replay held events first. `cursor_void: true`
+Pass a non-null `cursor` to `--after` to replay held events first. `cursor_void: true`
 (a previous server run) or a `journal_gap` event means events were missed:
 re-read `phux agent list`. For a fleet, `phux watch --all --json` streams
 every pane's events and the server's own (`session_created`,
