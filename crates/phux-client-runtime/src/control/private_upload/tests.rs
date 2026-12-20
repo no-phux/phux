@@ -332,6 +332,10 @@ fn resume_and_check(control: &mut ControlPlane, received: u64, remaining: &str) 
     // Keep the fixture terminal ready while replacing just its typed stream.
     control.typed_connection_lost();
     control.typed_negotiated(&[1; 16], Some([8; 16]), Some(received));
+    check_keys(control, remaining);
+}
+
+fn check_keys(control: &mut ControlPlane, remaining: &str) {
     let expected: Vec<_> = crate::control::keys::key_events_for_text(remaining)
         .into_iter()
         .map(|event| {
@@ -341,8 +345,43 @@ fn resume_and_check(control: &mut ControlPlane, received: u64, remaining: &str) 
             })
         })
         .collect();
-    assert_eq!(control.take_outbound(), expected, "received {received}");
+    assert_eq!(control.take_outbound(), expected, "expected {remaining:?}");
     assert!(control.take_outbound().is_empty());
+}
+
+#[test]
+fn clearing_a_delivery_fence_makes_a_ready_resend_visible_to_the_driver()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut control, _) = connected();
+    ready_for_private_path(&mut control);
+    let pane = ResourceId::local(3);
+    control.typed_negotiated(&[1; 16], Some([7; 16]), None);
+    assert!(control.send_text(&pane, "a"));
+    control.apply_line(&pane, "command");
+    let requests = commands(&mut control);
+    let [(request_id, Command::ApplyInput { .. })] = requests.as_slice() else {
+        return Err("missing acknowledged input".into());
+    };
+    control.feed(FrameKind::CommandResult {
+        request_id: *request_id,
+        result: CommandResult::Error {
+            code: crate::control::ErrorCode::InputDeliveryUnknown,
+            message: "ambiguous delivery".into(),
+        },
+    })?;
+    control.typed_connection_lost();
+    control.typed_negotiated(&[1; 16], Some([8; 16]), Some(0));
+    let fence = control.projection_fence(&pane).ok_or("missing fence")?;
+    assert!(!control.has_outbound());
+    assert!(control.take_outbound().is_empty());
+    assert!(control.acknowledge_projection_if(&pane, fence));
+    assert!(control.input_ready(&pane));
+    assert!(control.has_outbound(), "projection must wake the driver");
+    assert!(control.send_text(&pane, "b"));
+    assert!(control.has_outbound());
+    check_keys(&mut control, "ab");
+    assert!(!control.has_outbound());
+    Ok(())
 }
 
 #[test]
