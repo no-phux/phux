@@ -188,3 +188,61 @@ the JSON schema only specifies an unsigned type.
 
 See also [bindings](./reference/keys.md), [desktop shortcuts](./reference/app-keys.md)
 and [environment variables](./reference/environment.md).
+
+### Configuration reports
+
+These reports use `schema_version: 1` except `config agents`, which uses 2.
+
+| Command with `--json` | Fields |
+| --- | --- |
+| `config path` | `path`, `exists`. |
+| `config show` | Requires `--layers`. See [configuration inputs and provenance](#configuration-inputs-and-provenance) for `config_path`, `layers[]` and `keys[]`. |
+| `config init`, `config reload` | `command`, `ok`, `lines[]`. |
+| `config keys` | `prefix` (`keys`, `source`), `bindings[]` (`table`, `keys`, `action`, `args`, `source`), `skipped[]` (`binding`, `error`). |
+| `config agents` | `live`, `agents[]` (see below). |
+| `config plugins` | `plugins[]` with `id`, `name`, `version`, `min_phux_version`, `description`, `manifest_path`, `plugin_root`, `enabled`, `platforms`, `build`, `agents`, `actions`, `events`, `panes`, `links`, `profiles`. |
+| `config distro list` | `distros[]`, `search_dirs[]`. |
+| `config distro current`, `config distro use`, `config distro off` | `config`, `distro`, `reload_required`, `message`. |
+| `config labs list` | `config`, `developer_mode`, `labs[]` (`id`, `title`, `detail`, `scope`, `value`, `default`, `state`), `unknown`. |
+| `config labs developer`, `config labs set` | `key`, `value`, `message`. |
+| `config import-tmux` | `toml`, `entries`, `notes`, `saved`, `applied`. |
+| `config run` | `plugin_id`, `action_id`, `command` (argument array), `cwd`, `outcome`, nullable `exit_code`, `stdout`, `stderr`, `duration_ms`. |
+
+`live: false` means no live feed was available, including when the server
+could not be reached. Each `config agents` row has `plugin_id`, `plugin_enabled`, `id`, `label`,
+`description`, `contexts`, `state`, `attention`, `source`, `declared` and
+`runtime`. `declared` preserves the manifest's `state` and `attention`.
+When `source` is `runtime`, the live values take precedence. The matching
+record includes `terminal`, `name`, `state`, `attention`, `asked` and
+optional `kind` and `session`. Otherwise `source` is `manifest` and
+`runtime` is null.
+
+For `config run`, check `outcome` even on exit 125. `timed_out` exits 125;
+`completed` returns the action's exit code if it fits in 0–255, otherwise 1.
+
+## Plugin and Lua results
+
+Plugin reports use `schema_version: 1`. A registry entry includes the
+manifest fields plus `manifest`, `manifest_path` and `enabled`.
+
+| Command with `--json` | Fields |
+| --- | --- |
+| `plugin list`, `plugin inspect` | `plugins[]`, `health`, `package_observer` (`available`, `source`, `reason`, `diagnostics`). |
+| `plugin validate` | On success, `valid: true` and `plugins[]`. |
+| `plugin link`, `plugin unlink` | Registry entry under `plugin` for link or `removed` for unlink. |
+| `plugin enable`, `plugin disable` | `plugin` for a registry entry or `builtin` (`name`, `enabled`) for a built-in. |
+| `plugin new` | `created` (`id`, `name`, `version`, `min_phux_version`, `dir`). |
+| `plugin state-path` | `id`, `state_path`. |
+| `plugin log` | `path`, `runs[]`. With `--startup`, only `logs[]` (`plugin_id`, `startup_id`, `path`, `tail`) alongside the version. |
+| `plugin install` | `installed` (`id`, `version`, `dir`, `source`, `ref`, `branch`, `subdir`, `rev`, `note`, `enabled`). |
+| `plugin update`, `plugin restore` | `updated[]` or `restored[]` respectively, each row with `id`, `version`, `rev`, `dir`. |
+| `plugin remove` | `removed` (`id`, `unlinked`, `uninstalled`, `directory`). |
+
+[Lua](./lua.md) commands have no common envelope:
+
+| Command with `--json` | Result |
+| --- | --- |
+| `lua check` | Object with `file`, `rex_api`, counts for `actions`, `bindings`, `removals` and `modes`, `settings`, `error`, `diagnostics[]` (`level`, `source`, `message`) and `ok`. |
+| `lua actions` | Array of `name`, `title`, `description`, `category`, `args`, `source` records. |
+| `lua keymap` | Array in lookup order, each entry with `key`, `phux`, `action`, `args`, `source`. |
+| `lua do` | The result value itself. A null result leaves stdout empty. |
