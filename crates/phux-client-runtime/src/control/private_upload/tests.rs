@@ -295,6 +295,54 @@ fn ready_for_private_path(control: &mut ControlPlane) {
 }
 
 #[test]
+fn private_pastes_count_on_the_wire_but_never_replay() {
+    // The server counts [a, private, b, private, c]. A dropped link can
+    // leave any prefix there, including one ending exactly on a paste.
+    for (received, remaining) in ["abc", "bc", "bc", "c", "c", ""].into_iter().enumerate() {
+        let (mut control, destination) = connected();
+        ready_for_private_path(&mut control);
+        control.typed_negotiated(&[1; 16], Some([7; 16]), None);
+        let pane = ResourceId::local(3);
+        for key in ["a", "b"] {
+            assert!(control.send_text(&pane, key));
+            assert!(control.paste_private_image_path(&destination, "/private/image.png "));
+        }
+        assert!(control.send_text(&pane, "c"));
+        assert_eq!(control.take_outbound().len(), 5);
+        resume_and_check(&mut control, received as u64, remaining);
+    }
+}
+
+#[test]
+fn a_private_path_refused_at_drain_does_not_shift_the_resume_count() {
+    let (mut control, destination) = connected();
+    ready_for_private_path(&mut control);
+    control.typed_negotiated(&[1; 16], Some([7; 16]), None);
+    assert!(control.paste_private_image_path(&destination, "/private/image.png "));
+    assert!(control.send_text(&ResourceId::local(3), "ab"));
+    seed(&mut control, record(1, 1, 2));
+    assert_eq!(control.take_outbound().len(), 2);
+    resume_and_check(&mut control, 1, "b");
+}
+
+fn resume_and_check(control: &mut ControlPlane, received: u64, remaining: &str) {
+    // Keep the fixture terminal ready while replacing just its typed stream.
+    control.typed_connection_lost();
+    control.typed_negotiated(&[1; 16], Some([8; 16]), Some(received));
+    let expected: Vec<_> = crate::control::keys::key_events_for_text(remaining)
+        .into_iter()
+        .map(|event| {
+            crate::control::encode(&FrameKind::InputKey {
+                terminal_id: ResourceId::local(3),
+                event,
+            })
+        })
+        .collect();
+    assert_eq!(control.take_outbound(), expected, "received {received}");
+    assert!(control.take_outbound().is_empty());
+}
+
+#[test]
 fn queued_private_paths_are_fenced_at_drain_without_entering_the_input_journal() {
     let (mut control, destination) = connected();
     ready_for_private_path(&mut control);
