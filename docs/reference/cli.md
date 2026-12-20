@@ -166,6 +166,8 @@ Commands:
   answer            Answer a pane's pending agent question by validated choice
   app               Launch an application and mirror it as resources
   clear             Clear a pane's declared agent identity
+  display           Give a command a private display that starts when a GUI app
+                    connects
   doc               Read, follow, and produce a pane's typed document
   emit              Append one record to a pane's agent session
   explain           Explain the evidence behind one pane's state
@@ -349,6 +351,62 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux agent display`
+
+```text
+Give a command a private display that starts when a GUI app connects
+
+Linux only. GUI apps the command starts open on a headless sway of their own,
+mirrored from this pane, never on your screen. `phux spawn --display` is the
+short form.
+
+Usage: phux agent display <SUBCOMMAND>
+
+Commands:
+  run   Run a command whose GUI apps open on a private display
+  help  Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux agent display run`
+
+```text
+Run a command whose GUI apps open on a private display
+
+The command (your shell when none) gets `WAYLAND_DISPLAY` aimed at a socket phux
+owns, and no `DISPLAY`. The first GUI app to connect starts a headless sway,
+mirrored from this pane as a display surface; later apps share it. Nothing runs
+until then. The display ends with the command. Linux only; needs sway.
+
+Usage: phux agent display run [FLAGS] [COMMAND]…
+
+Arguments:
+  [COMMAND]…  The command and its arguments; they follow `--`.
+
+Flags:
+      --interval <DURATION>  How long between captures. A bare number is
+                             milliseconds.
+      --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
+                             png for a window or display mirror. JPEG frames are
+                             several times smaller; viewers older than JPEG
+                             support (the desktop app before 0.1.0-alpha.17)
+                             show them as invalid.
+                             [possible values: png, jpeg]
+      --quality <Q>          JPEG quality, 1 to 100 (default 70).
+      --max-width <PX>       Scale frames down to at most this many pixels wide.
+  -h, --help                 Print help
+
+Global flags:
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent doc`
@@ -8984,6 +9042,10 @@ Flags:
       --headless                 With `--app`, keep it off your screen: a
                                  browser draws nothing on screen; on Linux any
                                  other app gets its own headless display.
+      --display                  Give the pane a private display (Linux): GUI
+                                 apps its command starts open on a headless sway
+                                 mirrored from the pane, not on your screen. The
+                                 display starts only when an app connects.
       --json                     Print JSON instead of text (`phux help json`).
   -h, --help                     Print help
 

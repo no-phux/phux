@@ -282,6 +282,15 @@ pub(crate) enum AgentAction {
         #[usage(subcommand)]
         action: super::tree::AppAction,
     },
+    /// Give a command a private display that starts when a GUI app connects
+    ///
+    /// Linux only. GUI apps the command starts open on a headless sway of
+    /// their own, mirrored from this pane, never on your screen.
+    /// `phux spawn --display` is the short form.
+    Display {
+        #[usage(subcommand)]
+        action: super::tree::DisplayAction,
+    },
     /// Append one record to a pane's agent session
     ///
     /// The record is one `AgentEventsJsonlV1` line: `--type` from the closed

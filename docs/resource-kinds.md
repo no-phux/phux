@@ -197,7 +197,8 @@ pane, and ties their lifetimes together:
 - Linux with `--headless`: the app runs in its own headless sway (Xwayland
   included), never on your screen, and that whole 1280x800 display is the
   surface (control `display`). Its capture, input and clipboard stay on that
-  display. sway must be installed; it ends with the app.
+  display. sway must be installed; it ends with the app. For any GUI app a
+  pane starts, see [Private displays](./private-displays.md).
 
 The app quitting closes the pane and its documents. Killing the pane quits
 only the app the helper launched (a browser's profile is removed). A pane

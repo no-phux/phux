@@ -30,13 +30,19 @@ pub(super) fn sway_config(dir: &Path) -> String {
     )
 }
 
-/// The display's environment from sway's `ready` file: its Wayland socket,
-/// its X display when Xwayland runs, and the runtime directory both live in.
-pub(super) fn display_env(ready: &str, runtime: &str) -> Option<Vec<(&'static str, String)>> {
+/// The display's environment from sway's `ready` file: its Wayland socket
+/// as an absolute path in sway's private runtime directory `dir`, its X
+/// display when Xwayland runs, and the user's own runtime directory (for
+/// D-Bus and audio), which the socket no longer depends on.
+pub(super) fn display_env(
+    ready: &str,
+    dir: &Path,
+    runtime: &str,
+) -> Option<Vec<(&'static str, String)>> {
     let mut lines = ready.lines().map(str::trim);
     let wayland = lines.next().filter(|name| !name.is_empty())?;
     let mut env = vec![
-        ("WAYLAND_DISPLAY", wayland.to_owned()),
+        ("WAYLAND_DISPLAY", dir.join(wayland).display().to_string()),
         ("XDG_RUNTIME_DIR", runtime.to_owned()),
     ];
     if let Some(x) = lines.next().filter(|name| !name.is_empty()) {
@@ -54,16 +60,32 @@ pub(super) const USER_SESSION: [&str; 4] = [
     "SWAYSOCK",
 ];
 
-/// Start a private headless sway in `dir`, wait (up to `timeout`) until it
-/// listens, then run `argv` inside it.
-pub(super) fn start_in_display(
-    argv: &[String],
-    dir: &Path,
-    timeout: Duration,
-) -> Result<Launched, String> {
-    let (program, rest) = argv.split_first().ok_or("an empty command")?;
-    std::fs::create_dir_all(dir)
-        .map_err(|err| format!("could not make {}: {err}", dir.display()))?;
+/// Make `dir` private to this user, as a Wayland runtime directory must be.
+pub(super) fn private_dir(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|err| format!("could not make {}: {err}", dir.display()))
+}
+
+/// The user's runtime directory, `/run/user/UID` when unset.
+fn user_runtime() -> String {
+    std::env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or_else(|| format!("/run/user/{}", rustix::process::getuid().as_raw()))
+}
+
+/// The environment that reaches a private display.
+pub(super) type DisplayEnv = Vec<(&'static str, String)>;
+
+/// Start a private headless sway with `dir` as its runtime directory and
+/// wait (up to `timeout`) until it listens. Returns sway and the
+/// environment that reaches its display.
+pub(super) fn start_sway(dir: &Path, timeout: Duration) -> Result<(Child, DisplayEnv), String> {
+    private_dir(dir)?;
     let ready = dir.join("ready");
     let config = dir.join("sway.conf");
     for (path, text) in [
@@ -73,10 +95,7 @@ pub(super) fn start_in_display(
         std::fs::write(path, text)
             .map_err(|err| format!("could not write {}: {err}", path.display()))?;
     }
-    let runtime = std::env::var("XDG_RUNTIME_DIR")
-        .ok()
-        .filter(|dir| !dir.is_empty())
-        .unwrap_or_else(|| format!("/run/user/{}", rustix::process::getuid().as_raw()));
+    let runtime = user_runtime();
     let mut sway = Command::new("sway");
     for key in USER_SESSION {
         sway.env_remove(key);
@@ -85,7 +104,7 @@ pub(super) fn start_in_display(
     // still gets a display; drop it if GL apps need speed.
     let mut sway = sway
         .args(["--config".as_ref(), config.as_os_str()])
-        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XDG_RUNTIME_DIR", dir)
         .env("WLR_BACKENDS", "headless")
         .env("WLR_HEADLESS_OUTPUTS", "1")
         .env("WLR_RENDERER", "pixman")
@@ -95,20 +114,41 @@ pub(super) fn start_in_display(
         .spawn()
         .map_err(|err| format!("could not start sway, which a headless app runs in: {err}"))?;
     let deadline = std::time::Instant::now() + timeout;
-    let env = loop {
+    loop {
         if let Some(env) = std::fs::read_to_string(&ready)
             .ok()
-            .and_then(|text| display_env(&text, &runtime))
+            .and_then(|text| display_env(&text, dir, &runtime))
         {
-            break env;
+            #[cfg(target_os = "linux")]
+            if let Err(message) = hold_seat(&env) {
+                warn!("input to the private display may drop keys: {message}");
+            }
+            return Ok((sway, env));
         }
         if !matches!(sway.try_wait(), Ok(None)) || std::time::Instant::now() >= deadline {
             end(&mut sway, true);
-            let _ = std::fs::remove_dir_all(dir);
             return Err("the private sway display did not start".to_owned());
         }
         std::thread::sleep(Duration::from_millis(50));
-    };
+    }
+}
+
+/// End a private sway and remove its directory.
+pub(super) fn stop_sway(sway: &mut Child, dir: &Path) {
+    end(sway, true);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Start a private headless sway in `dir`, then run `argv` inside it.
+pub(super) fn start_in_display(
+    argv: &[String],
+    dir: &Path,
+    timeout: Duration,
+) -> Result<Launched, String> {
+    let (program, rest) = argv.split_first().ok_or("an empty command")?;
+    let (mut sway, env) = start_sway(dir, timeout).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(dir);
+    })?;
     let mut app = Command::new(program);
     for key in USER_SESSION {
         app.env_remove(key);
@@ -121,8 +161,7 @@ pub(super) fn start_in_display(
     {
         Ok(child) => child,
         Err(err) => {
-            end(&mut sway, true);
-            let _ = std::fs::remove_dir_all(dir);
+            stop_sway(&mut sway, dir);
             return Err(format!("could not start {program}: {err}"));
         }
     };
@@ -151,6 +190,19 @@ pub(super) fn end(child: &mut Child, force: bool) {
         let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+/// Keep a keyboard and a pointer on a private display's seat for the life
+/// of this process. A headless compositor has no devices of its own, so a
+/// keyboard made per input burst would come and go, and an app re-binding
+/// it on each arrival drops the keys sent meanwhile.
+#[cfg(target_os = "linux")]
+pub(super) fn hold_seat(env: &[(&str, String)]) -> Result<(), String> {
+    let session = super::surface_wayland::Session::connect(env)?
+        .hold(&super::surface_wayland::keymap_text(&["space".to_owned()]))?;
+    // ponytail: the connection stays open until the process exits, as the display does.
+    std::mem::forget(session);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -203,19 +255,19 @@ mod tests {
         assert!(status.success());
         let ready = std::fs::read_to_string(dir.path().join("ready"))?;
         assert_eq!(
-            display_env(&ready, "/run/user/1000"),
+            display_env(&ready, Path::new("/tmp/d"), "/run/user/1000"),
             Some(vec![
-                ("WAYLAND_DISPLAY", "wayland-3".to_owned()),
+                ("WAYLAND_DISPLAY", "/tmp/d/wayland-3".to_owned()),
                 ("XDG_RUNTIME_DIR", "/run/user/1000".to_owned()),
                 ("DISPLAY", ":2".to_owned()),
             ])
         );
         // No Xwayland: Wayland only. Nothing written yet: not ready.
         assert_eq!(
-            display_env("wayland-3\n\n", "/r").map(|env| env.len()),
+            display_env("wayland-3\n\n", Path::new("/d"), "/r").map(|env| env.len()),
             Some(2)
         );
-        assert_eq!(display_env("", "/r"), None);
+        assert_eq!(display_env("", Path::new("/d"), "/r"), None);
         Ok(())
     }
 }

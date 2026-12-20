@@ -74,6 +74,10 @@ const NO_JSON: &[(&str, &str)] = &[
         "phux agent app run",
         "drives a live app surface until stopped",
     ),
+    (
+        "phux agent display run",
+        "runs a command on a private display until it exits",
+    ),
     ("phux agent doc folder", "a long-running document publisher"),
     (
         "phux agent doc notifications",

@@ -102,6 +102,12 @@ pub(crate) struct SpawnArgs {
     #[usage(long, requires("--app"))]
     pub(crate) headless: bool,
 
+    /// Give the pane a private display (Linux): GUI apps its command starts
+    /// open on a headless sway mirrored from the pane, not on your screen.
+    /// The display starts only when an app connects.
+    #[usage(long, conflicts("--app"))]
+    pub(crate) display: bool,
+
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
 

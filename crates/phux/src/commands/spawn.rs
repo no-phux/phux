@@ -392,9 +392,18 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         app,
         browser,
         headless,
+        display,
         json,
         command,
     } = args;
+    let program = || {
+        std::env::current_exe().map_or_else(|_| "phux".to_owned(), |exe| exe.display().to_string())
+    };
+    let command = if display {
+        phux_client::app::display_argv(&program(), &command)
+    } else {
+        command
+    };
     let spec = app.as_deref().map(|name| phux_client::app::AppSpec {
         name,
         browser: browser.as_deref(),
@@ -409,13 +418,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         )
         .emit(json.json);
     }
-    let app = spec.map(|spec| {
-        phux_client::app::helper_argv(
-            &std::env::current_exe()
-                .map_or_else(|_| "phux".to_owned(), |exe| exe.display().to_string()),
-            spec,
-        )
-    });
+    let app = spec.map(|spec| phux_client::app::helper_argv(&program(), spec));
     if app.is_some() && !command.is_empty() {
         return json_err::Refusal::new(
             json_err::codes::USAGE_ERROR,

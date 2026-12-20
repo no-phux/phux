@@ -55,6 +55,8 @@ mod app_display;
 mod app_launch;
 mod cli;
 mod clipboard;
+#[cfg(target_os = "linux")]
+mod display_run;
 mod doc_folder;
 mod doc_notifications;
 mod doc_producer;
@@ -105,6 +107,12 @@ pub mod doc {
 }
 
 /// `phux agent app run`: an application launched and mirrored.
+/// `phux agent display run`: a command with a private display (Linux).
+#[cfg(target_os = "linux")]
+pub mod display {
+    pub use crate::display_run::{DisplayRun, run};
+}
+
 pub mod application {
     pub use crate::app::{Launch, run};
 }

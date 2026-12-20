@@ -91,3 +91,57 @@ pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
         socket,
     })
 }
+
+/// `phux agent display run`: a command with a private display.
+#[derive(Debug, usage::Subcommands)]
+pub(crate) enum DisplayAction {
+    /// Run a command whose GUI apps open on a private display
+    ///
+    /// The command (your shell when none) gets `WAYLAND_DISPLAY` aimed at a
+    /// socket phux owns, and no `DISPLAY`. The first GUI app to connect
+    /// starts a headless sway, mirrored from this pane as a display surface;
+    /// later apps share it. Nothing runs until then. The display ends with
+    /// the command. Linux only; needs sway.
+    Run {
+        /// How long between captures. A bare number is milliseconds.
+        #[usage(long, value_name = "DURATION")]
+        interval: Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
+        #[usage(flatten)]
+        frames: FrameOpts,
+        /// The command and its arguments; they follow `--`.
+        #[usage(trailing_var_arg)]
+        command: Vec<String>,
+    },
+}
+
+pub(crate) fn run_display(action: &DisplayAction, socket: Option<PathBuf>) -> ExitCode {
+    let DisplayAction::Run {
+        interval,
+        frames,
+        command,
+    } = action;
+    let frames = match frames.resolve(false, FrameFormat::Png) {
+        Ok(frames) => frames,
+        Err(code) => return code,
+    };
+    #[cfg(target_os = "linux")]
+    {
+        phux_producer::display::run(phux_producer::display::DisplayRun {
+            command,
+            interval: interval.map(crate::commands::duration::DurationArg::millis),
+            frames,
+            socket,
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (interval, frames, command, socket);
+        crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::USAGE_ERROR,
+            "a private display needs Linux (a headless sway)",
+            "run this on a Linux host, or use `phux spawn --app NAME --browser --headless` for a browser",
+            crate::exit_codes::EXIT_USAGE,
+        )
+        .emit(false)
+    }
+}
