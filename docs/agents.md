@@ -270,12 +270,12 @@ phux agent prompt %reviewer 'run the tests again'
 phux agent answer --id Q7 --choice 2 %reviewer
 ```
 
-- **`agent wait` waits for a change.** An agent already `blocked` when you
-  start times out (124). Read the current state with `phux agent show`.
-- **`agent prompt` sends one line with a receipt.** The receipt means the
-  text reached the pane, not that the agent acted. If delivery is unknown,
-  read the pane before sending again. Concurrent prompts to one pane are
-  refused.
+- **`agent wait` waits for a change.** An initial `blocked` state doesn't
+  count. Use `phux agent show` for the current state. Without `--timeout`
+  the wait has no deadline. A timeout exits 124.
+- **`agent prompt` sends one line.** Success means the input was queued.
+  If delivery is unknown, read the pane and do not resend. A second
+  concurrent prompt to the same pane is refused.
 - **`agent answer` types only an offered answer.** It needs the question's
   `--id` and refuses once the pane moved on; `--text` with
   `--allow-unlisted` sends your own.
