@@ -7,7 +7,7 @@ set -euo pipefail
 
 for name in APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_PASSWORD APPLE_NOTARY_KEY_P8 APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID; do
     if [[ -z "${!name:-}" ]]; then
-        echo "Missing $name; see docs/releasing.md#macos-desktop-signing. Stable Phux Rune publication requires Developer ID and notarization." >&2
+        echo "Missing $name; see docs/releasing.md#macos-desktop-signing. A macOS release requires Developer ID and notarization." >&2
         exit 1
     fi
 done

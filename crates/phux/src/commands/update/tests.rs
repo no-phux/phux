@@ -152,6 +152,17 @@ fn run(
     handoff: Handoff,
     opts: &UpdateOpts,
 ) -> Result<Outcome, UpdateError> {
+    run_with_bundle(fake, install, handoff, opts, None)
+}
+
+/// [`run`], installing `phux Server.app` under `server_bundle`.
+fn run_with_bundle(
+    fake: &FakeReleases,
+    install: Install,
+    handoff: Handoff,
+    opts: &UpdateOpts,
+    server_bundle: Option<PathBuf>,
+) -> Result<Outcome, UpdateError> {
     let handoff = move || handoff.clone();
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
@@ -160,7 +171,7 @@ fn run(
         progress: &super::progress::silent,
         install,
         release_keys: &[&release_key],
-        server_bundle: None,
+        server_bundle,
     };
     execute(opts, &env)
 }
@@ -471,6 +482,7 @@ fn a_full_update_installs_verifies_and_hands_off() {
     );
 }
 
+mod bundle;
 mod channels;
 mod progress;
 mod releases;

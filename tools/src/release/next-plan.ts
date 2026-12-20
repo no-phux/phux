@@ -13,6 +13,7 @@ import { nextSha } from "./release-manifest.ts";
 const BUILDERS = [
   ".github/workflows/build-cli.yml",
   "packaging/{build-release-binaries,pack-release,check-binary-portability}.sh",
+  "packaging/{make-server-app,sign-macos-desktop}.sh",
   "packaging/setup-linux-release-userspace.sh",
 ];
 

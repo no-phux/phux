@@ -261,7 +261,15 @@ mod tests {
             grant_target(Some(&resolved), Some(root)),
             Some(current.clone())
         );
-        // A server a terminal started is charged to that terminal.
+        // A next build's bundle is the same program, named through Current.
+        let next = serde_json::json!({
+            "responsible_path": format!(
+                "{}/Versions/next.0123456789abcdef0123456789abcdef01234567/phux Server.app",
+                root.display()
+            )
+        });
+        assert_eq!(grant_target(Some(&next), Some(root)), Some(current.clone()));
+        // A server run in the foreground is charged to its terminal.
         let terminal = serde_json::json!({"responsible_path": "/Applications/Ghostty.app"});
         assert_eq!(
             grant_target(Some(&terminal), Some(root)),

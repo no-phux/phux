@@ -60,8 +60,8 @@ fn bundle_check(report: &serde_json::Value, bundle: Option<&Path>) -> Check {
                 current.display()
             ),
             "grants given to phux Server do not reach it. When the bundle holds this build, \
-             `phux upgrade` moves the server into it; a bundle from another release is ignored \
-             until `phux update` installs a matching one",
+             `phux upgrade` moves the server into it; a bundle from another build is ignored \
+             until `phux update` (on any channel) installs a matching one",
         )
     }
 }

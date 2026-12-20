@@ -190,12 +190,12 @@ fn install_release(
         apply::replace_binaries(&bin_dir, &staged, &plan.current.to_string(), plan.channel)?;
     // Before the handoff, so the server re-execs through the new bundle. A
     // failure leaves the server on the CLI binary, which still works.
-    if let (Some(root), Build::Stable(_)) = (&env.server_bundle, &plan.target)
+    if let Some(root) = &env.server_bundle
         && let Err(err) = server_bundle::install(
             env.releases,
             env.release_keys,
             &artifact,
-            &plan.target.tag(),
+            &plan.target,
             root,
         )
         && !opts.json
@@ -305,13 +305,13 @@ fn rollback(
     let restored = apply::rollback(&bin_dir)?;
     let version = Version::parse(&restored.version).unwrap_or(current);
     let target = restored.sha.map_or(Build::Stable(version), Build::Next);
-    // Only numbered releases have a signed server bundle. Never use an
-    // unchecked manifest string as a path component.
-    if let (Some(root), Build::Stable(_)) = (&env.server_bundle, &target) {
-        let release = target.tag();
-        if root.join("Versions").join(&release).is_dir() {
-            let _ = server_bundle::point_current(root, &release);
-        }
+    // Back to the bundle kept for the restored build, when it is still
+    // there. `version_dir` refuses a sha that is not one.
+    if let Some(root) = &env.server_bundle
+        && let Some(release) = server_bundle::version_dir(&target)
+        && root.join("Versions").join(&release).is_dir()
+    {
+        let _ = server_bundle::point_current(root, &release);
     }
     let plan = Plan {
         install,

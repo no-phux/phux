@@ -25,6 +25,7 @@ import {
   manifest,
   now,
   render,
+  serverAssetName,
   SHA,
   TARGETS,
   valid,
@@ -83,21 +84,23 @@ function release(tag: string): Table | undefined {
 
 const assetsOf = (release: Table | undefined): Table[] => list(release?.["assets"]).map(table);
 
+/** The SHA-256 GitHub records for the asset `name`. */
+export function recordedDigest(assets: readonly unknown[], name: string): string {
+  const asset = assets.map(table).find((candidate) => candidate["name"] === name);
+  if (asset === undefined) throw new Failure(`${name} is not published`);
+  const value = str(asset["digest"]) ?? "";
+  if (!value.startsWith("sha256:")) throw new Failure(`${name} has no recorded sha256`);
+  return valid(DIGEST, value.slice("sha256:".length), `${name} sha256`);
+}
+
 /** `{target: hex}` from the SHA-256 GitHub records for each of a build's assets. */
 export function assetDigests(
   assets: readonly unknown[],
   channel: Channel,
   id: string,
 ): Record<string, string> {
-  const recorded = new Map(assets.map(table).map((asset) => [asset["name"], asset["digest"]]));
-  const digest = (name: string): string => {
-    if (!recorded.has(name)) throw new Failure(`${name} is not published`);
-    const value = str(recorded.get(name)) ?? "";
-    if (!value.startsWith("sha256:")) throw new Failure(`${name} has no recorded sha256`);
-    return valid(DIGEST, value.slice("sha256:".length), `${name} sha256`);
-  };
   return Object.fromEntries(
-    TARGETS.map((target) => [target, digest(assetName(channel, id, target))]),
+    TARGETS.map((target) => [target, recordedDigest(assets, assetName(channel, id, target))]),
   );
 }
 
@@ -277,41 +280,54 @@ function lts(tag: string, out: string, publish: boolean): number {
 // --- next --------------------------------------------------------------------
 
 /**
- * `{target: digest}` for each built asset whose sidecar matches it and
+ * The digest of the built asset `name`, whose sidecar matches it and
  * carries a signature (ADR-0178).
  */
-export function verifiedDist(sha: string, dist: string): Record<string, string> {
-  const verified: Record<string, string> = {};
-  for (const target of TARGETS) {
-    const name = assetName("next", sha, target);
-    const path = join(dist, name);
-    const digest = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-    const sidecar = readFileSync(`${path}.sha256`, "utf8").trim().split(/\s+/);
-    if (sidecar.length !== 2 || sidecar[0] !== digest || sidecar[1] !== name) {
-      throw new Failure(`${name}.sha256 does not match ${name}`);
-    }
-    const signature = `${path}.sha256.minisig`;
-    if (!existsSync(signature) || !statSync(signature).isFile()) {
-      throw new Failure(`${name}.sha256 is not signed`);
-    }
-    verified[target] = digest;
+export function verifiedAsset(dist: string, name: string): string {
+  const path = join(dist, name);
+  if (!existsSync(path)) throw new Failure(`${name} was not built`);
+  const digest = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+  const sidecar = readFileSync(`${path}.sha256`, "utf8").trim().split(/\s+/);
+  if (sidecar.length !== 2 || sidecar[0] !== digest || sidecar[1] !== name) {
+    throw new Failure(`${name}.sha256 does not match ${name}`);
   }
-  return verified;
+  const signature = `${path}.sha256.minisig`;
+  if (!existsSync(signature) || !statSync(signature).isFile()) {
+    throw new Failure(`${name}.sha256 is not signed`);
+  }
+  return digest;
+}
+
+/** `{target: digest}` for each built CLI asset, verified as {@link verifiedAsset} does. */
+export function verifiedDist(sha: string, dist: string): Record<string, string> {
+  return Object.fromEntries(
+    TARGETS.map((target) => [target, verifiedAsset(dist, assetName("next", sha, target))]),
+  );
 }
 
 /**
- * Drop CLI next assets except the commits in `keep`, so a client
- * still downloading the previous build does not 404.
+ * The CLI and server-bundle next assets among `names` that belong to no
+ * commit in `keep`.
+ */
+export function staleNext(names: readonly string[], keep: readonly string[]): string[] {
+  const families = ["phux-next.", "phux-server-next."];
+  return names.filter((name) => {
+    const family = families.find((prefix) => name.startsWith(prefix));
+    return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
+  });
+}
+
+/**
+ * Drop next assets except the commits in `keep`, so a client still
+ * downloading the previous build does not 404.
  */
 function pruneNext(keep: readonly string[]): void {
-  const family = "phux-next.";
   const next = release("next");
   if (next === undefined) throw new Failure("the next release is missing");
-  for (const name of assetsOf(next).map((asset) => str(asset["name"]) ?? "")) {
-    if (name.startsWith(family) && !keep.some((sha) => name.startsWith(`${family}${sha}-`))) {
-      ghRelease("delete-asset", "next", name, "--yes");
-      console.log(`pruned ${name}`);
-    }
+  const names = assetsOf(next).map((asset) => str(asset["name"]) ?? "");
+  for (const name of staleNext(names, keep)) {
+    ghRelease("delete-asset", "next", name, "--yes");
+    console.log(`pruned ${name}`);
   }
 }
 
@@ -327,15 +343,23 @@ export function nextSha(): string {
 function publishNext(sha: string, dist: string): void {
   valid(SHA, sha, "sha");
   const built = verifiedDist(sha, dist);
+  // macOS installs run the server from this signed bundle; never publish without it.
+  const server = serverAssetName("next", sha);
+  const builtServer = verifiedAsset(dist, server);
   const [version, protocol] = [versionAt(sha), protocolAt(sha)];
   const current = publishedManifest("next");
 
   ensurePrerelease("next", "Moving next channel (green main). Not a stable release.", sha);
-  const paths = TARGETS.map((target) => join(dist, assetName("next", sha, target)));
+  const names = [...TARGETS.map((target) => assetName("next", sha, target)), server];
+  const paths = names.map((name) => join(dist, name));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
   ghRelease("upload", "next", ...files, "--clobber");
-  const digests = assetDigests(assetsOf(release("next")), "next", sha);
-  if (TARGETS.some((target) => digests[target] !== built[target])) {
+  const uploaded = assetsOf(release("next"));
+  const digests = assetDigests(uploaded, "next", sha);
+  if (
+    TARGETS.some((target) => digests[target] !== built[target]) ||
+    recordedDigest(uploaded, server) !== builtServer
+  ) {
     throw new Failure("the uploaded bytes do not match the build");
   }
 

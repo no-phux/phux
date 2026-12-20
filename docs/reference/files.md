@@ -94,7 +94,7 @@ $XDG_STATE_HOME/<profile-dir>/
 
 ## Server bundle (macOS)
 
-The install script and `phux update` keep the signed server app under `~/Library/Application Support/sh.phux/Server`: `Versions/<release>/phux Server.app` and `Versions/Current`, a symlink to the release in use. The previous release is kept for `phux update --rollback`; older ones are removed. Servers start through `Versions/Current` when it holds the same build as the CLI, so macOS privacy grants survive updates ([macOS permissions](../install.md#macos-permissions)). It is not profile-scoped: a development build never runs it.
+The install script and `phux update` keep the signed server app under `~/Library/Application Support/sh.phux/Server`: `Versions/<release>/phux Server.app` and `Versions/Current`, a symlink to the release in use. `<release>` is `vX.Y.Z`, or `next.<commit>` on the next channel. The previous release is kept for `phux update --rollback`; older ones are removed. Servers start through `Versions/Current` when it holds the same build as the CLI, so macOS privacy grants survive updates ([macOS permissions](../install.md#macos-permissions)). It is not profile-scoped: a development build never runs it.
 
 ## Decided: not built
 

@@ -7,6 +7,7 @@ import { needsBuild, reason } from "./next-plan.ts";
 
 test.each<[string[], boolean]>([
   [["packaging/pack-release.sh"], true],
+  [["packaging/make-server-app.sh"], true],
   [["clients/rune/src/main.rs"], false],
 ])("phux for %p rebuilds: %p", (paths, rebuild) => {
   expect(reason(paths) !== undefined).toBe(rebuild);

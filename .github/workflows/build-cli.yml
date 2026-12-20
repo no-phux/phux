@@ -120,6 +120,18 @@ jobs:
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal
 
+      # Every channel ships Developer ID signed macOS binaries. A run without
+      # the secrets (a fork) stops here, before the build, not after it.
+      - name: Require the Apple signing configuration
+        if: runner.os == 'macOS'
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: bash packaging/sign-macos-desktop.sh --check-config
+
       # Registry only: release binaries always build target/ from scratch.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -135,11 +147,11 @@ jobs:
       - name: Check binary portability
         run: bash packaging/check-binary-portability.sh target/release/phux target/release/phux-mcp
 
-      # Stable only: a Developer ID signature is what the macOS firewall's
+      # A Developer ID signature is what the macOS firewall's
       # signed-software allowance trusts (phux-9lj9). The script fails on
-      # missing secrets, so a stable macOS archive is never left ad hoc.
+      # missing secrets, so a macOS archive is never left ad hoc.
       - name: Sign and notarize the macOS binaries
-        if: runner.os == 'macOS' && inputs.channel == 'stable'
+        if: runner.os == 'macOS'
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
@@ -154,17 +166,17 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
 
-      # Stable macOS installs preserve privacy grants through one signed
-      # Server.app identity (docs/install.md#macos-permissions).
+      # macOS installs on every channel keep privacy grants through one
+      # signed Server.app identity (docs/install.md#macos-permissions).
       - name: Assemble phux Server.app
-        if: runner.os == 'macOS' && inputs.channel == 'stable'
+        if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           label="$(target/release/phux --version | awk '{print $2}')"
           bash packaging/make-server-app.sh target/release/phux server-app "${label%%+*}"
 
       - name: Sign and notarize phux Server.app
-        if: runner.os == 'macOS' && inputs.channel == 'stable'
+        if: runner.os == 'macOS'
         env:
           APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
@@ -174,7 +186,7 @@ jobs:
         run: bash packaging/sign-macos-desktop.sh "server-app/phux Server.app" "$RUNNER_TEMP/phux-server-notarized.zip"
 
       - name: Package phux Server.app
-        if: runner.os == 'macOS' && inputs.channel == 'stable'
+        if: runner.os == 'macOS'
         env:
           ID: ${{ inputs.id }}
           TARGET: ${{ matrix.target }}

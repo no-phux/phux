@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# scripts/install.sh on macOS also installs phux Server.app beside the CLI:
-# Versions/v<version> plus Versions/Current under ~/Library/Application
-# Support/sh.phux/Server, pruning all but the previous release. The network
+# scripts/install.sh on macOS also installs phux Server.app beside the CLI,
+# on every channel: Versions/v<version> (next.<commit> on next) plus
+# Versions/Current under ~/Library/Application Support/sh.phux/Server,
+# pruning all but the previous release. The network
 # is a fake curl serving $SERVED by basename; HOME is a temp directory.
 set -euo pipefail
 # Never offer the host's systemd a service.
@@ -42,7 +43,14 @@ bash "$ROOT/packaging/pack-release.sh" --id v9.8.7 --target "$TARGET" --bin-dir 
 jq --indent 2 --arg digest "$(sha "$SERVED/phux-v9.8.7-$TARGET.tar.gz")" \
   ".products.phux.artifacts[\"$TARGET\"].sha256 = \$digest" \
   "$ROOT/packaging/release-manifest/stable.json" > "$SERVED/stable.json"
-cp "$ROOT/packaging/release-manifest/next.json" "$SERVED/next.json"
+# A next build of the commit the next fixture names.
+sha="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/next.json")"
+for binary in phux phux-mcp; do printf '%s next\n' "$binary" > "$TMP/build/$binary"; done
+bash "$ROOT/packaging/pack-release.sh" --id "next.$sha" --target "$TARGET" --bin-dir "$TMP/build" \
+  --out-dir "$SERVED" >/dev/null 2>&1
+jq --indent 2 --arg digest "$(sha "$SERVED/phux-next.$sha-$TARGET.tar.gz")" \
+  ".products.phux.artifacts[\"$TARGET\"].sha256 = \$digest" \
+  "$ROOT/packaging/release-manifest/next.json" > "$SERVED/next.json"
 versions="$HOME/Library/Application Support/sh.phux/Server/Versions"
 
 # A release without the asset still installs the CLI, and says so.
@@ -66,10 +74,20 @@ install_mac >/dev/null 2>&1 || fail "reinstall"
 [[ $(cd "$versions" && echo *) == 'Current v2.0.0 v9.8.7' ]] || fail "prune: $(cd "$versions" && echo *)"
 [[ $(readlink "$versions/Current") == v9.8.7 ]] || fail "Current after reinstall"
 
-# next publishes no bundle.
-rm -rf "$HOME/Library"
-install_mac --channel next >/dev/null 2>&1 || true
-[[ ! -e $versions ]] || fail "next installed a bundle"
+# next installs its bundle by commit and keeps the release it replaced.
+printf 'server next\n' > "$app/Contents/MacOS/phux"
+bash "$ROOT/packaging/make-server-app.sh" --pack "$app" "$SERVED" "next.$sha" "$TARGET" >/dev/null 2>&1
+install_mac --channel next >/dev/null 2>"$TMP/err" || fail "next install: $(cat "$TMP/err")"
+grep -Fxq 'phux next' "$TMP/cli/phux" || fail "next CLI"
+[[ $(readlink "$versions/Current") == "next.$sha" ]] || fail "next Current: $(ls -l "$versions")"
+grep -Fxq 'server next' "$versions/Current/phux Server.app/Contents/MacOS/phux" || fail "next bundle binary"
+[[ $(cd "$versions" && echo *) == "Current next.$sha v9.8.7" ]] || fail "next prune: $(cd "$versions" && echo *)"
+
+# A next build published without the asset still installs the CLI, and says so.
+rm -rf "$HOME/Library" "$SERVED/phux-server-next.$sha-$TARGET.tar.gz"*
+install_mac --channel next >/dev/null 2>"$TMP/err" || fail "next install without a server asset"
+grep -Fq 'phux Server.app was not installed' "$TMP/err" || fail "no next warning: $(cat "$TMP/err")"
+[[ ! -e $versions ]] || fail "next installed a bundle that was not published"
 
 # A member outside the bundle is refused and nothing is installed.
 stem="phux-server-v9.8.7-$TARGET"
