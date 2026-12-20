@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.4](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.3...opencode-plugin-v0.15.4) (2026-12-20)
+
+
+### Documentation
+
+* **opencode:** specify the exact package name for pinned plugin removal ([b78e2c8](https://github.com/no-phux/phux/commit/b78e2c8eece17bd79de97895befb3237162fc997))
+
 ## [0.15.3](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.2...opencode-plugin-v0.15.3) (2026-12-20)
 
 
