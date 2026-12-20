@@ -348,6 +348,18 @@ pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
     Some(pane_strip(desk, panes, p))
 }
 
+// Remount only this invisible marker on selection or keyboard dismissal.
+// The label keeps its identity throughout the change, and scrolling by
+// hand doesn't trigger another reveal.
+fn reveal_selection(strip: &'static str, key: String) -> El {
+    el().key(format!("{key}-reveal"))
+        .pin(Some(0.0), Some(0.0), None, None)
+        .a11y_hidden()
+        .on_mount(move |_: &mut Desk, tx: &mut rune::Tx| {
+            tx.scroll_into_view_in(strip, key.clone());
+        })
+}
+
 fn pane_strip(desk: &Desk, panes: Vec<phux_protocol::ids::ResourceId>, p: &Look) -> El {
     let s = &p.space;
     let shown = desk.shown_resource();
@@ -374,17 +386,8 @@ fn pane_strip(desk: &Desk, panes: Vec<phux_protocol::ids::ResourceId>, p: &Look)
             .continuous_corners()
             .center()
             .child(text((index + 1).to_string()).font(font).color(ink.paint()));
-        // Mount only on selection changes or returning from the keyboard.
-        // A manual scroll can then explore other panes without snapping back.
         let chip = if active {
             chip.fill(p.roles.accent.accent.paint())
-                .key(format!("phone-selected-pane-{index}"))
-                .on_mount(move |_: &mut Desk, tx: &mut rune::Tx| {
-                    tx.scroll_into_view_in(
-                        "phone-panes",
-                        crate::ui::element_keys::phone_pane_chip(index),
-                    );
-                })
         } else {
             surface(chip, p)
         };
@@ -398,7 +401,13 @@ fn pane_strip(desk: &Desk, panes: Vec<phux_protocol::ids::ResourceId>, p: &Look)
             .focus_selected(active)
             .label(label)
             .on_press(move |d: &mut Desk| d.phone_pick(&id))
-            .child(chip);
+            .child(chip)
+            .children(active.then(|| {
+                reveal_selection(
+                    "phone-panes",
+                    crate::ui::element_keys::phone_pane_chip(index),
+                )
+            }));
         pills = pills.child(touchable(pill, p));
     }
     let (key, label) = ("phone-pane-new", "Split pane");
@@ -490,28 +499,21 @@ fn tab_pill(
         (true, false) => surface(chip, p),
         (false, _) => chip,
     };
-    // A selection made while typing had no mounted strip to scroll.
-    let chip = if tab.active {
-        chip.key(format!("phone-selected-tab-{index}")).on_mount(
-            move |_: &mut Desk, tx: &mut rune::Tx| {
-                tx.scroll_into_view_in("phone-tabs", crate::ui::element_keys::phone_tab(index));
-            },
-        )
-    } else {
-        chip
-    };
-    let pill = el()
-        .key(crate::ui::element_keys::phone_tab(index))
-        .h(s.touch_min)
-        .min_w(s.touch_min)
-        .radius(p.radius.full)
-        .center()
-        .role("tab")
-        .focus_selected(tab.active)
-        .label(label)
-        .description(face.and_then(|f| f.word).unwrap_or_default())
-        .on_press(move |d: &mut Desk| d.select_tab(index))
-        .child(chip);
+    let pill =
+        el().key(crate::ui::element_keys::phone_tab(index))
+            .h(s.touch_min)
+            .min_w(s.touch_min)
+            .radius(p.radius.full)
+            .center()
+            .role("tab")
+            .focus_selected(tab.active)
+            .label(label)
+            .description(face.and_then(|f| f.word).unwrap_or_default())
+            .on_press(move |d: &mut Desk| d.select_tab(index))
+            .child(chip)
+            .children(tab.active.then(|| {
+                reveal_selection("phone-tabs", crate::ui::element_keys::phone_tab(index))
+            }));
     // Rename, a move and Close in VoiceOver's rotor, as the desktop strip
     // offers them.
     let count = desk.connection.tabs.list.len();

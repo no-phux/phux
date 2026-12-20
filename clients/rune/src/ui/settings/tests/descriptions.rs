@@ -25,8 +25,8 @@ fn appearance_help_describes_this_form_in_text_accessibility_and_search() {
                 ),
                 (
                     "set-session-actions",
-                    "Keep New pane beside each session. Turn off for quieter chrome; menus still offer every action.",
-                    "quieter",
+                    "Show New pane beside expanded sessions. The session menu always includes it.",
+                    "expanded",
                 ),
                 (
                     "set-session-indicators",
