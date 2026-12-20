@@ -26,6 +26,8 @@ mod approvals_live;
 mod fixtures;
 use fixtures::*;
 #[cfg(feature = "engine")]
+mod flood_probe;
+#[cfg(feature = "engine")]
 mod geometry_live;
 #[cfg(feature = "engine")]
 mod idle_history;
