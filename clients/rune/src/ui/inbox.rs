@@ -26,7 +26,7 @@ mod inline;
 mod phone;
 use header::title;
 mod reply;
-pub(super) use inline::{ask_card, ask_editing};
+pub(super) use inline::{ask_card, ask_editing, asking};
 
 /// Under a question Rune can't send an answer to (it has no id).
 const IN_ITS_PANE: &str =

@@ -25,6 +25,11 @@ fn shown(desk: &Desk) -> Option<(ResourceId, Ask)> {
     Some((id.clone(), ask))
 }
 
+/// Whether the focused pane's question card shows.
+pub(crate) fn asking(desk: &Desk) -> bool {
+    shown(desk).is_some()
+}
+
 /// Whether a field of the question card shown for `id` has the keyboard:
 /// then the pane's terminal yields its IME to the answer being typed.
 pub(crate) fn ask_editing(desk: &Desk, id: &ResourceId) -> bool {

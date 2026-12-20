@@ -1,6 +1,7 @@
 //! Phone notices stay inside the terminal stage, never behind the composer:
-//! the one stack at the stage's top, the front notice nearest the edge and
-//! the focused pane's question under it, both the shared card.
+//! the front notice at the stage's top, the shared card. While the focused
+//! pane asks, the notice and the question stand above the terminal instead
+//! (the phone stage's question), so neither covers the prompt it asks about.
 use crate::ui::{CloseAt, close_button};
 use phux_design::State;
 use rune::{El, ScrollSpec, col, el, row, text};
@@ -134,21 +135,16 @@ fn brief(notice: &Notice) -> bool {
         && notice.text.chars().count() <= 32
 }
 
-/// The front notice, if any, and the focused pane's question under it.
-/// One readable notice at a time on a phone, even while a touch pauses its
-/// timer; dismiss and offer still advance the same unmodified queue.
+/// The front notice, if any, over the stage's top. One readable notice at
+/// a time on a phone, even while a touch pauses its timer; dismiss and
+/// offer still advance the same unmodified queue. While the focused pane
+/// asks, the notice stands over the question instead ([`front`]).
 pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
-    let s = &t.space;
-    let toast = (!desk.inbox.open)
-        .then(|| desk.toasts().front())
-        .flatten()
-        .map(|entry| entry_slot(format!("toast-entry-{}", entry.id), toast(desk, entry, t)));
-    let ask = crate::ui::inbox::ask_card(desk, t).map(|(id, card)| {
-        entry_slot(format!("notice-ask-{id}"), card).transition(crate::ui::motion::phone_toast(t))
-    });
-    if toast.is_none() && ask.is_none() {
+    if crate::ui::inbox::asking(desk) {
         return None;
     }
+    let s = &t.space;
+    let toast = front(desk, t)?;
     let stack = col()
         .key("toast-stack")
         .w_full()
@@ -157,8 +153,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .gap(s.s2)
         .items_center()
         .token_motion(t.motion.list.enter)
-        .children(toast)
-        .children(ask);
+        .child(toast);
     // Both vertical pins provide the bound through the shrinking columns.
     // This empty region has no handlers: the terminal below a short toast
     // keeps its gestures.
@@ -167,6 +162,18 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         Some(s.s3),
         Some(s.s3),
         Some(s.s3),
+    ))
+}
+
+/// The front notice as a member of a column: over the stage's top, or
+/// over the focused pane's question above the terminal (the phone stage's question).
+pub(in crate::ui) fn front(desk: &Desk, t: &Tokens) -> Option<El> {
+    let entry = (!desk.inbox.open)
+        .then(|| desk.toasts().front())
+        .flatten()?;
+    Some(entry_slot(
+        format!("toast-entry-{}", entry.id),
+        toast(desk, entry, t),
     ))
 }
 

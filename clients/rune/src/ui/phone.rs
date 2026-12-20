@@ -366,13 +366,56 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
             .min_w(0.0)
             .child(el().key("phone-settings-room").w_full().grow(1.0));
     }
+    let question = question(desk, p);
+    let terminal = returning(panes::view(desk, p, cx), desk);
+    // Below a question the terminal keeps a few rows of its own, and a
+    // long question scrolls in its card instead.
+    let terminal = match &question {
+        Some(_) => terminal.min_h(desk.metrics().cell_h * f32::from(QUESTION_LEAVES_ROWS)),
+        None => terminal,
+    };
     stage
         .grow(1.0)
         .w_full()
         .min_h(0.0)
         .min_w(0.0)
-        .child(returning(panes::view(desk, p, cx), desk))
+        .children(question)
+        .child(terminal)
         .children(notices(desk, p))
+}
+
+/// The rows a question card leaves the terminal under it, at least.
+const QUESTION_LEAVES_ROWS: u16 = 8;
+
+/// The focused pane's question, above its terminal rather than over it:
+/// the terminal moves down and fits what is left, so the agent's own
+/// prompt stays in view while the card asks for it. The front notice
+/// stands over it, as in the stage's stack, covering neither.
+fn question(desk: &Desk, p: &Look) -> Option<El> {
+    let (id, card) = crate::ui::inbox::ask_card(desk, p)?;
+    let s = &p.space;
+    let card = col()
+        .key(format!("notice-ask-{id}"))
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .items_center()
+        .child(card)
+        .transition(crate::ui::motion::phone_toast(p));
+    Some(
+        col()
+            .key("phone-question")
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .gap(s.s2)
+            .items_center()
+            .px(s.s3)
+            .pt(s.s2)
+            .pb(s.s2)
+            .children(overlay::phone_toast::front(desk, p))
+            .child(card),
+    )
 }
 
 /// The confirm bar and the notification stack, over whatever the stage

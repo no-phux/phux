@@ -18,9 +18,10 @@ use crate::ui::tokens::{Paint, Tier, Tokens};
 use crate::ui::{CloseAt, close_button};
 
 /// Every notification there is now, stacked as one (see the module). A
-/// phone reads one notice at a time with the question under it inside the
-/// stage (`phone_toast`). The inbox's footer says the front toast instead
-/// while the drawer is open, and the question waits in the drawer.
+/// phone reads one notice at a time inside the stage (`phone_toast`), and
+/// its question stands above the terminal (the phone stage's question). The inbox's
+/// footer says the front toast instead while the drawer is open, and the
+/// question waits in the drawer.
 pub(in crate::ui) fn notices(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     if desk.phone.is_some() {

@@ -15,6 +15,7 @@ use crate::test_support::{QUESTION_TIME, assert_no_typing};
 
 mod delivery;
 mod grid;
+mod layout;
 mod scene;
 mod unanswerable;
 

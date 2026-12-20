@@ -147,7 +147,7 @@ fn a_toast_arriving_under_a_question_lifts_it_rather_than_covering_it() -> Resul
 }
 
 #[test]
-fn a_phone_stacks_its_notice_over_the_question_at_the_stage_top() -> Result {
+fn a_phone_stands_its_notice_and_question_above_the_terminal() -> Result {
     let mut rt = window(true, None, false);
     rt.set_viewport((320.0, 568.0), 2.0);
     let id = shown(&rt)?;
@@ -162,17 +162,20 @@ fn a_phone_stacks_its_notice_over_the_question_at_the_stage_top() -> Result {
     let toast = rect(&rt, "toast");
     let ask = rect(&rt, &format!("ask-{id}"));
     assert!(bottom(toast) <= ask[1] + EPS, "{toast:?} over {ask:?}");
-    assert!(
-        toast[1] < h / 3.0,
-        "the stack hangs from the top: {toast:?}"
-    );
+    assert!(toast[1] < h / 3.0, "the notice is at the top: {toast:?}");
     assert!((ask[0] - toast[0]).abs() < EPS && (ask[2] - toast[2]).abs() < EPS);
     assert!(ask[0] >= 0.0 && ask[0] + ask[2] <= w);
-    let region = crate::ui::element(&rt, "toast-region");
-    let card = crate::ui::element(&rt, &format!("ask-{id}"));
+    // Both stand above the terminal, which moves down (phux-cf5ww.13,
+    // option A): neither covers the prompt the agent asks with.
+    let host = format!("{}{id}", crate::ui::questions::PANE_HOST);
+    let terminal = rect(&rt, &host);
     assert!(
-        card.path.starts_with(&region.path),
-        "one stack on a phone too"
+        bottom(ask) <= terminal[1] + EPS,
+        "{ask:?} over {terminal:?}"
+    );
+    assert!(
+        rt.find("toast-region").is_none(),
+        "no notice floats over the stage meanwhile"
     );
     Ok(())
 }
