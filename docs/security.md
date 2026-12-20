@@ -10,6 +10,9 @@ read-only keys, share grants, agent provider endpoints, held actions, the
 audit log, 1Password credentials, organization-managed credentials, and
 the machine policy an administrator sets.
 
+Every connection phux opens on its own, and how to turn each off, is in
+[Privacy](./privacy.md).
+
 Two rules hold everywhere. **The local socket gives full access to any
 program running as the server's user**; phux cannot tell those programs
 apart, and nothing here is a sandbox against them. **A remote connection

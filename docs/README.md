@@ -44,6 +44,7 @@ the version you have.
 - [SSH](./ssh.md): sign-in, host keys, and port and agent forwarding.
 - [Clients](./clients.md): the terminal UI, desktop app, native windows, and phones.
 - [Security](./security.md): the audit log, held actions, credentials, and organizations.
+- [Privacy](./privacy.md): every connection phux makes, and how to turn each off.
 
 ## Build on phux
 
@@ -89,7 +90,6 @@ Generated from the code: the `phux` binary, and the desktop app's command table.
 - [Decisions](./decisions.md): the constraints the code keeps.
 - [Organization](./organization.md): how the server owns sessions.
 - [Organization store](./organization-store.md): durability, and how sessions are restored after a restart.
-- [Substrate](./substrate.md): people, hosts, and agents.
 - [Authority](./authority.md): who may watch or control pages, windows, and displays.
 - [libghostty](./libghostty.md): the terminal engine.
 - [Design language](./design-language.md): tokens, themes, and brand assets.

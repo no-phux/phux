@@ -31,7 +31,7 @@ been written yet, use `phux plugin enable NAME` to publish it first.
 | `continuum` | off | [continuum](../plugins/continuum/README.md) |
 | `usage` | off | [usage](../plugins/usage/README.md) |
 
-phux materializes its bundle into an immutable snapshot under
+phux writes its bundle to a read-only copy under
 `~/.local/share/phux/plugins/revisions/` when the server starts or
 `phux plugin enable` runs, and loads each switched-on plugin from there.
 A built-in appears in `phux plugin list` as an ordinary plugin. If a
