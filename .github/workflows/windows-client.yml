@@ -14,6 +14,7 @@ on:
       - crates/phux-client-runtime/**
       - crates/phux-client-core/**
       - crates/phux-config-core/**
+      - crates/phux-config/**
       - crates/phux-core/**
       - crates/phux-dial/**
       - crates/phux-git/**
