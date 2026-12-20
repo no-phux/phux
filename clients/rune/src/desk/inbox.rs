@@ -196,7 +196,7 @@ impl Desk {
                 tx.blur();
             }
             Key::Enter if chord => self.decide_picked(Decision::Approve),
-            Key::Backspace if chord => self.deny_or_dismiss_picked(),
+            Key::Backspace if chord => return self.deny_or_dismiss_picked(),
             Key::Enter if event.mods.cmd || event.mods.shift => {}
             Key::Enter => self.submit_picked(tx),
             Key::Command(c) => {
@@ -302,14 +302,19 @@ impl Desk {
     }
 
     /// The picked row's way out: deny a held action, clear anything else.
-    fn deny_or_dismiss_picked(&mut self) {
+    /// While a reply is being typed the chord edits it instead (⌘⌫ deletes
+    /// to the line's start), and clearing would throw the draft away. False
+    /// when the key is the field's.
+    fn deny_or_dismiss_picked(&mut self) -> bool {
         match self.picked_item() {
             Some(Item::Approval(approval)) => self.decide(&approval.id, Decision::Deny),
+            Some(_) if !self.inbox.reply.text.is_empty() => return false,
             Some(item) => {
                 self.dismiss_item(&item.key());
             }
             None => {}
         }
+        true
     }
 
     fn decide_picked(&mut self, decision: Decision) {

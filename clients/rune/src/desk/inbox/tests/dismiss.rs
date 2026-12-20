@@ -98,6 +98,10 @@ fn the_deny_chord_clears_a_picked_question() {
             key: Key::Backspace,
             mods,
         };
+        d.inbox.reply.insert("half an answer");
+        assert!(!d.inbox_key(&event, tx), "a draft keeps the chord");
+        assert_eq!(d.inbox_items().len(), 1);
+        d.inbox.reply.clear();
         assert!(d.inbox_key(&event, tx));
     });
     assert!(rt.state.inbox_items().is_empty());
