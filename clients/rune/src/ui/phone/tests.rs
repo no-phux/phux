@@ -131,7 +131,7 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
             id: [i; 16],
             name: format!("a tab with a long name {i}"),
             resources: Vec::new(),
-            active: i == 5,
+            active: i == 0,
         })
         .collect();
     desk.phone.as_mut().expect("a phone").keyboard = false;
@@ -154,7 +154,11 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
         before[0] + before[2] > strip[0] + strip[2],
         "six tabs overflow the strip"
     );
-    rt.update(crate::desk::Desk::reveal_active_tab);
+    rt.update(|desk, tx| {
+        desk.connection.tabs.list[0].active = false;
+        desk.connection.tabs.list[5].active = true;
+        desk.reveal_active_tab(tx);
+    });
     for frame in 1..120 {
         rt.frame(f64::from(frame) / 60.0);
     }

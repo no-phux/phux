@@ -1,9 +1,7 @@
-//! The bottom action Sessions keeps under the thumb: New session, or
-//! Open or create while a search names one. Native Liquid Glass on the iOS
-//! host and an opaque raised capsule elsewhere; at large text sizes a
-//! wrapping card that scrolls with the list.
+//! One raised surface for session creation. Rune paints the entire dock;
+//! each action keeps its own native touch and accessibility target.
 
-use rune::{Color, El, row};
+use rune::{El, col, el, row};
 
 use super::{Desk, Look};
 use crate::mobile::Control;
@@ -44,11 +42,11 @@ pub(super) fn footer(
         // Nothing can run it until a connection can.
         enabled: desk.connection.client.is_some(),
     };
-    let terminal = capsule(desk, &dock, p, |d, _| {
+    let terminal = button(desk, &dock, p, |d, _| {
         d.phone_create_session();
     });
     let Some(starter) = starter else {
-        return terminal;
+        return surface(row().child(terminal), p);
     };
     let other = Dock {
         key: starter.key,
@@ -56,11 +54,23 @@ pub(super) fn footer(
         title: starter.title,
         enabled: starter.enabled,
     };
-    let agent = capsule(desk, &other, p, move |d, _| {
+    let agent = button(desk, &other, p, move |d, _| {
         (starter.start)(d);
     });
-    let pair = if large_text { rune::col() } else { row() };
-    let context = rune::col()
+    let divider = el().fill(p.roles.border.control.paint()).a11y_hidden();
+    let pair = if large_text {
+        col().w_full().child(terminal).child(
+            el().w_full()
+                .px(p.space.s3)
+                .child(divider.w_full().h(p.space.hairline)),
+        )
+    } else {
+        row()
+            .items_center()
+            .child(terminal)
+            .child(divider.w(p.space.hairline).h(p.phone.label.line_px()))
+    };
+    let context = col()
         .w_full()
         .children(crate::features::session_actions(desk, p));
     // An unusually long folder must not push the buttons off a small phone.
@@ -74,21 +84,24 @@ pub(super) fn footer(
                 stick_bottom: false,
             })
     };
-    rune::col()
+    col()
         .w_full()
         .items_center()
-        .gap(p.space.s2)
+        .gap(p.space.s1)
         .child(context)
-        .child(
-            pair.center()
-                .gap(p.space.s2)
-                .child(terminal)
-                .child(agent)
-                .w_full(),
-        )
+        .child(surface(pair.child(agent), p))
 }
 
-fn capsule(
+fn surface(group: El, p: &Look) -> El {
+    let group = if p.large_text() {
+        group.w_full().radius(p.radius.lg)
+    } else {
+        group.radius(p.radius.full)
+    };
+    phone::surface(group.key("phone-session-dock"), p)
+}
+
+fn button(
     desk: &Desk,
     dock: &Dock,
     p: &Look,
@@ -98,7 +111,7 @@ fn capsule(
     let button = Button::new(
         dock.key,
         dock.title,
-        ButtonVariant::Neutral,
+        ButtonVariant::Ghost,
         Size::LARGE.touch(true),
     )
     .icon(&icons::PLUS)
@@ -106,41 +119,24 @@ fn capsule(
     .disabled(!dock.enabled)
     .wrapping(format!("{}-label", dock.key));
     // The shared button reads its title; the whole action is its name.
-    let capsule = button.build(p).label(dock.label.clone());
-    let capsule = if large_text {
-        capsule.w_full().radius(p.radius.lg)
+    let button = button.build(p).label(dock.label.clone());
+    let button = if large_text {
+        button.w_full().radius(p.radius.lg)
     } else {
-        capsule
+        button
+    };
+    let button = if dock.enabled {
+        super::activate(button, action)
+    } else {
+        button.inert()
     };
     if large_text || !phone::native_glass(desk, p) {
-        return if dock.enabled {
-            capsule.on_press(move |d: &mut Desk, tx: &mut rune::Tx| action(d, tx))
-        } else {
-            capsule.inert()
-        };
+        return button;
     }
     let control = Control {
         title: Some(dock.title.to_owned()),
-        enabled: dock.enabled,
-        ..Control::glass(
-            dock.key,
-            &dock.label,
-            "plus",
-            p.dark(),
-            p.roles.text.text.paint(),
-        )
+        symbol: "plus",
+        ..Control::painted(dock.key, &dock.label, dock.enabled)
     };
-    // UIKit draws the face: Rune keeps the shared button's measure, unseen,
-    // inside the keyed hit target the native control sits on.
-    let hit = super::control(dock.key, &dock.label, p, action)
-        .px(0.0)
-        .center()
-        .radius(p.radius.full)
-        .child(capsule.inert().opacity(Color::TRANSPARENT.a));
-    let hit = if dock.enabled {
-        hit
-    } else {
-        hit.disabled(true).focusable(false).inert()
-    };
-    phone::hosted(desk, hit, control)
+    phone::hosted(desk, button, control)
 }

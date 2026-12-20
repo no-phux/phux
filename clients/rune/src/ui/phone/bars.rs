@@ -251,6 +251,28 @@ fn focused_tone(desk: &Desk, p: &Look) -> Color {
     }
 }
 
+/// Keep the row name and action in place while the choices scroll.
+fn choices(key: &'static str, p: &Look) -> El {
+    row()
+        .key(key)
+        .w(0.0)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .items_center()
+        .scroll_x()
+        .scroll_edge_fade(p.space.s5)
+        .scroll_margin(p.space.s5)
+}
+
+fn row_name(name: &'static str, p: &Look) -> El {
+    text(name)
+        .font(p.phone.caption.semibold())
+        .color(p.roles.text.dim.paint())
+        .min_w(p.space.touch_min)
+        .a11y_hidden()
+}
+
 /// A compact tab switcher and add action under the thumb. While typing,
 /// those rows go to the terminal.
 pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
@@ -264,23 +286,12 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         return None;
     }
     let s = &p.space;
-    // No track: the active tab's chip is the strip's one surface.
-    let mut pills = row()
-        .key("phone-tabs")
-        .shrink()
-        .min_w(0.0)
-        .items_center()
-        .scroll_x()
-        // A tab past the edge fades out instead of being cut square,
-        // and one scrolled to stops clear of the fade.
-        .scroll_edge_fade(s.s5)
-        .scroll_margin(s.s5);
+    let mut pills = choices("phone-tabs", p);
     let resources = desk.addressable();
     let all = resources.iter().map(|r| (&r.id, r)).collect();
     for (index, tab) in desk.connection.tabs.list.iter().enumerate() {
         pills = pills.child(tab_pill(desk, index, tab, &all, p));
     }
-    // New tab sits with the labels; the active tab owns the strip's fill.
     let (key, label) = if several {
         ("phone-tab-new", "New tab")
     } else {
@@ -302,7 +313,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
             .child(glyph(
                 &icons::PLUS,
                 p.icon.size.md,
-                p.roles.text.dim.paint(),
+                p.roles.accent.accent_text.paint(),
             )),
         p,
     );
@@ -315,6 +326,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         .px(s.s3)
         .gap(s.s1)
         .center()
+        .children(several.then(|| row_name("Tabs", p)))
         .children(several.then_some(pills))
         .child(new);
     // A modal owns the current group until it closes; with the link down
@@ -326,50 +338,68 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
     })
 }
 
-/// A split tab's panes, one chip each, and + for another beside the one
+/// A split tab's panes, one chip each, and a split action beside the one
 /// shown: the phone shows one pane at a time and this is how to change it.
 pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
     let panes = desk.phone_split_panes();
     if panes.is_empty() || desk.phone_panes_tucked() {
         return None;
     }
+    Some(pane_strip(desk, panes, p))
+}
+
+fn pane_strip(desk: &Desk, panes: Vec<phux_protocol::ids::ResourceId>, p: &Look) -> El {
     let s = &p.space;
     let shown = desk.shown_resource();
     let count = panes.len();
-    let mut strip = row()
-        .key("phone-panes")
-        .w_full()
-        .px(s.s3)
-        .gap(s.s1)
-        .center();
+    let mut pills = choices("phone-panes", p);
     for (index, id) in panes.into_iter().enumerate() {
         let active = Some(&id) == shown;
         let name = desk.addressable_of(&id).map_or_default(|r| r.label);
-        let label = format!("Pane {} of {count}, {name}", index + 1);
+        let mut label = format!("Pane {} of {count}", index + 1);
+        if !name.trim().is_empty() {
+            label.push_str(", ");
+            label.push_str(&name);
+        }
         let (ink, font) = if active {
-            (p.roles.text.text, p.phone.caption.semibold())
+            (p.roles.accent.on_accent, p.phone.label.semibold())
         } else {
-            (p.roles.text.dim, p.phone.caption.medium())
+            (p.roles.text.dim, p.phone.label.medium())
         };
         let chip = row()
-            .h(s.s6)
-            .min_w(s.s6)
-            .px(s.s3)
-            .radius(p.radius.full)
+            .h(s.s8)
+            .min_w(s.s8)
+            .px(s.s1)
+            .radius(p.radius.md)
+            .continuous_corners()
             .center()
             .child(text((index + 1).to_string()).font(font).color(ink.paint()));
-        let chip = if active { surface(chip, p) } else { chip };
+        // Mount only on selection changes or returning from the keyboard.
+        // A manual scroll can then explore other panes without snapping back.
+        let chip = if active {
+            chip.fill(p.roles.accent.accent.paint())
+                .key(format!("phone-selected-pane-{index}"))
+                .on_mount(move |_: &mut Desk, tx: &mut rune::Tx| {
+                    tx.scroll_into_view_in(
+                        "phone-panes",
+                        crate::ui::element_keys::phone_pane_chip(index),
+                    );
+                })
+        } else {
+            surface(chip, p)
+        };
         let pill = el()
             .key(crate::ui::element_keys::phone_pane_chip(index))
             .h(s.touch_min)
             .min_w(s.touch_min)
-            .radius(p.radius.full)
+            .radius(p.radius.md)
             .center()
             .role("tab")
+            .focus_selected(active)
             .label(label)
             .on_press(move |d: &mut Desk| d.phone_pick(&id))
             .child(chip);
-        strip = strip.child(touchable(pill, p));
+        pills = pills.child(touchable(pill, p));
     }
     let (key, label) = ("phone-pane-new", "Split pane");
     let new = touchable(
@@ -382,22 +412,30 @@ pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
                 d.phone_action(crate::keys::Shortcut::SplitRight, tx);
             })
             .child(glyph(
-                &icons::PLUS,
+                &icons::SPLIT_RIGHT,
                 p.icon.size.md,
-                p.roles.text.dim.paint(),
+                p.roles.accent.accent_text.paint(),
             )),
         p,
     );
-    let strip = strip.child(hosted(
-        desk,
-        new,
-        crate::mobile::Control::painted(key, label, !desk.offline()),
-    ));
-    Some(if desk.offline() || desk.modal().is_some() {
+    let strip = row()
+        .key("phone-pane-strip")
+        .w_full()
+        .px(s.s3)
+        .gap(s.s1)
+        .items_center()
+        .child(row_name("Panes", p))
+        .child(pills)
+        .child(hosted(
+            desk,
+            new,
+            crate::mobile::Control::painted(key, label, !desk.offline()),
+        ));
+    if desk.offline() || desk.modal().is_some() {
         strip.inert()
     } else {
         strip
-    })
+    }
 }
 
 /// One tab: a 44-point pill, selected the one way, named and marked as
@@ -418,14 +456,14 @@ fn tab_pill(
     let face = loud.map(|mark| face(mark, p));
     let label = crate::ui::tabs::navigation_label(desk, tab, all);
     let (ink, title) = if tab.active {
-        (p.roles.text.text, p.phone.caption.semibold())
+        (p.roles.text.text, p.phone.label.semibold())
     } else {
-        (p.roles.text.dim, p.phone.caption.medium())
+        (p.roles.text.dim, p.phone.label.medium())
     };
     // The chip is the size iOS draws a segment; the touch target around it
     // stays 44 points, so the strip reads light without shrinking a tap.
     let chip = row()
-        .h(s.s6)
+        .h(s.s8)
         .min_w(0.0)
         // Two of the grid's largest steps: a long name truncates.
         .max_w(PHONE.tab_max_w)
@@ -441,6 +479,8 @@ fn tab_pill(
         }))
         .child(
             text(label.clone())
+                .min_w(0.0)
+                .shrink()
                 .font(title)
                 .color(ink.paint())
                 .truncate(),
@@ -450,6 +490,16 @@ fn tab_pill(
         (true, false) => surface(chip, p),
         (false, _) => chip,
     };
+    // A selection made while typing had no mounted strip to scroll.
+    let chip = if tab.active {
+        chip.key(format!("phone-selected-tab-{index}")).on_mount(
+            move |_: &mut Desk, tx: &mut rune::Tx| {
+                tx.scroll_into_view_in("phone-tabs", crate::ui::element_keys::phone_tab(index));
+            },
+        )
+    } else {
+        chip
+    };
     let pill = el()
         .key(crate::ui::element_keys::phone_tab(index))
         .h(s.touch_min)
@@ -457,6 +507,7 @@ fn tab_pill(
         .radius(p.radius.full)
         .center()
         .role("tab")
+        .focus_selected(tab.active)
         .label(label)
         .description(face.and_then(|f| f.word).unwrap_or_default())
         .on_press(move |d: &mut Desk| d.select_tab(index))

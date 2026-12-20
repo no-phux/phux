@@ -178,8 +178,7 @@ fn control(
     p: &Look,
     action: impl Fn(&mut Desk, &mut Tx) + Clone + 'static,
 ) -> El {
-    let pressed = action.clone();
-    pressable(key, p)
+    let target = pressable(key, p)
         .min_h(p.space.touch_min)
         .min_w(p.space.touch_min)
         .px(p.space.s3)
@@ -187,7 +186,14 @@ fn control(
         .continuous_corners()
         .items_center()
         .label(label.to_owned())
-        .focusable(true)
+        .focusable(true);
+    activate(target, action)
+}
+
+/// Inline controls and the dock share the same keyboard and touch actions.
+fn activate(target: El, action: impl Fn(&mut Desk, &mut Tx) + Clone + 'static) -> El {
+    let pressed = action.clone();
+    target
         .on_press(move |d: &mut Desk, tx: &mut Tx| pressed(d, tx))
         .on_key(move |d: &mut Desk, event, tx| {
             if event.key == Key::Enter || event.key == Key::Text(" ".into()) {

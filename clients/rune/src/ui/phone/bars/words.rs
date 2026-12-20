@@ -25,26 +25,23 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
     };
     // No session yet: no line about one, only whether the computer is
     // still being reached, or reached again under a stale terminal.
-    let detail = session.as_ref().map_or_else(
-        || reaching(desk).map(str::to_owned),
-        |session| Some(place_detail(desk, session)),
+    let parts = session.as_ref().map_or_else(
+        || reaching(desk).into_iter().map(str::to_owned).collect(),
+        |session| place_detail(desk, session),
     );
     // A terminal can arrive before either its title or session. Use the
     // same two lines as before the first frame, rather than promoting
     // "Connecting… · computer" to one large, easily clipped title.
-    let detail = match (detail, native_machine(desk)) {
-        (detail, Some(machine)) if session.is_none() && title.trim().is_empty() => {
-            return (machine.to_owned(), detail, false);
+    let machine = match native_machine(desk) {
+        Some(machine) if session.is_none() && title.trim().is_empty() => {
+            return (machine.to_owned(), subtitle(machine, parts, None), false);
         }
         // Naming both the tab and the pane leaves no room for the
         // computer; it is back once the keyboard goes down.
-        (Some(detail), Some(machine))
-            if session.as_deref() != Some(machine) && !both_places(desk) =>
-        {
-            Some(format!("{detail} · {machine}"))
-        }
-        (detail, _) => detail,
+        Some(_) if both_places(desk) => None,
+        other => other,
     };
+    let detail = subtitle(&title, parts, machine);
     (title, detail, session.is_some())
 }
 
@@ -77,11 +74,26 @@ fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
         Some(pane) => (pane, session),
         None => (session, "Opening…".to_owned()),
     };
-    let detail = match native_machine(desk) {
-        Some(machine) if detail != machine && title != machine => format!("{detail} · {machine}"),
-        _ => detail,
-    };
-    Some((title, Some(detail), true))
+    let detail = subtitle(&title, vec![detail], native_machine(desk));
+    Some((title, detail, true))
+}
+
+pub(super) fn subtitle(
+    title: &str,
+    mut parts: Vec<String>,
+    machine: Option<&str>,
+) -> Option<String> {
+    if let Some(machine) = machine
+        && !parts.iter().any(|part| part.trim() == machine.trim())
+    {
+        parts.push(machine.to_owned());
+    }
+    // Shell titles often include their project: “zsh · phux”. Don't
+    // repeat that entire component below it, or drop a partial match.
+    parts.retain(|part| {
+        !part.trim().is_empty() && !title.split(" · ").any(|word| word.trim() == part.trim())
+    });
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// What the pane on screen asks now, while it asks: an agent's own title
@@ -107,7 +119,7 @@ pub(in crate::ui::phone) fn pane_title(desk: &Desk) -> String {
         .to_owned()
 }
 
-fn place_detail(desk: &Desk, session: &str) -> String {
+fn place_detail(desk: &Desk, session: &str) -> Vec<String> {
     let state = desk
         .connection
         .shown
@@ -119,29 +131,30 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     } else {
         state
     };
-    let mut detail = state
-        .filter(|word| !word.is_empty())
-        .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
+    let mut parts = vec![session.to_owned()];
+    if let Some(word) = state.filter(|word| !word.is_empty()) {
+        parts.push(word.to_owned());
+    }
     // "session 1 of 1" says nothing, and the line has no room to spare.
     if desk.settings.session_indicators
         && desk.ordered_sessions().len() > 1
         && let Some(position) = session_position(desk, session)
     {
-        detail = format!("{detail} · {position}");
+        parts.push(position);
     }
     // With the strip tucked away the title says which tab this is; a
     // sideways swipe still pages between them.
     if let Some((at, of)) = tucked_tab(desk) {
-        detail = format!("{detail} · tab {at}/{of}");
+        parts.push(format!("tab {at}/{of}"));
     }
     // A split tab shows one pane at a time: with its chips tucked away,
     // the title says which.
     if desk.phone_panes_tucked()
         && let Some((at, of)) = desk.phone_pane_place()
     {
-        detail = format!("{detail} · pane {at}/{of}");
+        parts.push(format!("pane {at}/{of}"));
     }
-    detail
+    parts
 }
 
 /// Whether the line names both the tab and the pane: the on-screen
@@ -153,7 +166,7 @@ fn both_places(desk: &Desk) -> bool {
 pub(super) fn session_position(desk: &Desk, session: &str) -> Option<String> {
     let sessions = desk.ordered_sessions();
     let at = sessions.iter().position(|s| s.name == session)?;
-    Some(format!("session {} of {}", at + 1, sessions.len()))
+    Some(format!("session {}/{}", at + 1, sessions.len()))
 }
 
 /// The tab strip steps aside while a keyboard is up: typing wants the

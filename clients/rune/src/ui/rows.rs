@@ -104,12 +104,6 @@ pub(crate) fn inset_ring(e: El, t: &Tokens) -> El {
     e.focus_ring(width, -width, t.roles.border.focus.paint())
 }
 
-/// The face of a key that is on (the phone's keyboard toggle, the
-/// composer's): a toggle, not a selection, so it takes no selection cue.
-pub(crate) fn toggled(t: &Tokens) -> Color {
-    t.roles.wash.selected.paint()
-}
-
 /// A key cap's face on the drawn keyboard: a raised key, not a selection.
 pub(crate) fn key_face(t: &Tokens) -> Color {
     t.roles.wash.selected.paint()

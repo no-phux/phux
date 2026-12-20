@@ -8,7 +8,7 @@ use super::{Desk, Look, card, control, grid, resource_row};
 use crate::addressable::Addressable;
 use crate::desk::phone::navigation::Held;
 use crate::ui::tokens::Paint;
-use crate::ui::{element_keys, icons};
+use crate::ui::{element_keys, icons, motion};
 
 /// A local session as its section heads it: what the header names, counts
 /// and folds. The counts are the panes', as the sidebar's header counts them.
@@ -22,6 +22,7 @@ pub(super) struct Heading<'a> {
     /// A linked worktree of its project.
     pub(super) linked: bool,
     pub(super) panes: usize,
+    pub(super) tabs: usize,
     pub(super) working: usize,
     pub(super) waiting: usize,
     /// Its fold path and whether it is folded; `None` while searching
@@ -29,17 +30,95 @@ pub(super) struct Heading<'a> {
     pub(super) fold: Option<(String, bool)>,
 }
 
-/// A session's header over `body`, the cards of its panes.
+/// The header and tabs share one surface. Only the body folds away, so
+/// the title and the count stay put as the following sessions move up.
 pub(super) fn session_section(desk: &Desk, heading: &Heading<'_>, body: Vec<El>, p: &Look) -> El {
-    // Its panes listed (open, or every match of a search) or not: the
-    // disclosure says which, whatever the fold store holds.
     let listed = !body.is_empty();
-    col()
-        .key(element_keys::phone_session_section(heading.id))
+    let id = heading.id;
+    let contents = listed.then(|| {
+        let rows = col()
+            .key(format!("phone-session-contents-{id}"))
+            .w_full()
+            .fold_glide(motion::fold(p))
+            .child(super::separator_at(grid::inset(p), p).pr(grid::inset(p)))
+            .children(body);
+        motion::list_row(rows, p)
+    });
+    let section = col()
+        .key(element_keys::phone_session_section(id))
         .w_full()
-        .gap(p.space.s1)
-        .child(session_header(desk, heading, listed, p))
-        .children(body)
+        .child(
+            col()
+                .key(format!("phone-session-surface-{id}"))
+                .w_full()
+                .radius(p.radius.lg)
+                .continuous_corners()
+                .fill(grid::card_fill(p))
+                .child(session_header(desk, heading, listed, p))
+                .child(col().w_full().growth(motion::rows(p)).children(contents)),
+        );
+    if heading.current {
+        section.on_layout_tx(|d: &mut Desk, rect, tx| d.reveal_phone_section(rect[1], tx))
+    } else {
+        section
+    }
+}
+
+/// The tab is a label, never a second tap competing with its panes.
+pub(super) fn tab_rows(
+    tab: &crate::desk::Tab,
+    index: usize,
+    count: usize,
+    rows: Vec<El>,
+    p: &Look,
+) -> El {
+    let mut label = format!("Tab {}", index + 1);
+    if let Some(name) = tab.given_name() {
+        label.push_str(" · ");
+        label.push_str(name);
+    }
+    if count > 1 {
+        label.push_str(" · ");
+        label.push_str(&phux_design::plural("count.panes", count as u64).unwrap_or_default());
+    }
+    let caption = text(label.clone())
+        .font(p.phone.caption.semibold())
+        .color(p.roles.text.dim.paint())
+        .wrap_anywhere()
+        .a11y_hidden();
+    let key = format!("phone-session-tab-{}", crate::num::hex(&tab.id));
+    let title = row()
+        .key(format!("{key}-heading"))
+        .w_full()
+        .px(grid::inset(p))
+        .pt(p.space.s2)
+        .role("heading")
+        .label(label)
+        .child(if p.large_text() {
+            caption
+        } else {
+            caption.max_lines(2)
+        });
+    let panes = col().w_full().children(rows);
+    let panes = if count > 1 {
+        panes.pl(p.space.s3).child(
+            rune::el()
+                .pin(
+                    Some(grid::inset(p)),
+                    Some(p.space.s1),
+                    None,
+                    Some(p.space.s2),
+                )
+                .w(p.space.s0_5)
+                .radius(p.radius.full)
+                .fill(p.roles.border.base.paint())
+                .inert()
+                .a11y_hidden(),
+        )
+    } else {
+        panes
+    };
+    col().key(key).w_full().child(title).child(panes)
 }
 
 /// Panes as one grouped card, an inset hairline between rows.
@@ -54,27 +133,36 @@ pub(super) fn rows(desk: &Desk, resources: &[&Addressable], place: Place, p: &Lo
 
 /// One summary line: where you are, how big it is, what is moving.
 /// Attention has its own mark and count, so it is not repeated here.
-fn summary(heading: &Heading<'_>, panes: &str) -> String {
+fn summary(heading: &Heading<'_>, inventory: &str) -> String {
     let mut summary = Vec::new();
     if heading.current {
         summary.push("Current".to_owned());
     }
-    summary.push(panes.to_owned());
+    summary.push(inventory.to_owned());
     if heading.working > 0 {
         summary.push(format!("{} working", heading.working));
     }
     summary.join(" · ")
 }
 
+fn inventory(heading: &Heading<'_>) -> String {
+    let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();
+    if heading.tabs == 0 {
+        return panes;
+    }
+    let tabs = phux_design::plural("count.tabs", heading.tabs as u64).unwrap_or_default();
+    format!("{tabs} · {panes}")
+}
+
 fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) -> El {
     let s = &p.space;
     let id = heading.id;
-    let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();
+    let inventory = inventory(heading);
     let current = heading.current;
     let attention =
         phux_design::plural("count.needs_you", heading.waiting as u64).unwrap_or_default();
     let label = format!(
-        "{} · {panes}{} · {attention}",
+        "{} · {inventory}{} · {attention}",
         heading.name,
         if current { " · current session" } else { "" },
     );
@@ -82,7 +170,7 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
         None,
         heading.color,
         heading.linked,
-        p.roles.layer.ground.paint(),
+        grid::card_fill(p),
         p,
     );
     let mut title =
@@ -109,7 +197,7 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
             .children(marks),
         // These totals describe the whole session, not the matching rows.
         // At AX sizes they can push the first match off the screen entirely.
-        (!heading.searching).then(|| summary(heading, &panes)),
+        (!heading.searching).then(|| summary(heading, &inventory)),
         p,
     );
     // The disclosure takes the trailing column every heading's does, with
@@ -144,10 +232,11 @@ fn header_actions(desk: &Desk, heading: &Heading<'_>, header: El, disclosure: El
         .w_full()
         .items_center()
         .pr(grid::clear_inset(p));
-    let add = desk
-        .settings
-        .session_actions
-        .then(|| new_pane(desk, id, heading.name, p));
+    // A folded session keeps the menu (including New pane) and gives
+    // the extra column back to the name. Open sessions keep quick add.
+    let folded = heading.fold.as_ref().is_some_and(|(_, folded)| *folded);
+    let add =
+        (desk.settings.session_actions && !folded).then(|| new_pane(desk, id, heading.name, p));
     // At accessibility sizes three adjacent buttons can leave less than
     // half a phone for the name. Give actions their own trailing line.
     if p.large_text() {
@@ -191,30 +280,19 @@ fn disclosure(
 /// Creation is a separate target: it neither folds the heading nor needs
 /// a long press. Reuse the correlated session verb and its cwd policy.
 fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
-    super::super::inline_button(
+    let button = super::super::inline_button(
         desk,
         &format!("phone-session-add-{id}"),
         &format!("New pane in {name}"),
         &icons::PLUS,
         p,
     )
-    .focusable(true)
-    .on_press(move |d: &mut Desk| {
+    .focusable(true);
+    super::activate(button, move |d, _| {
         d.phone_held_pick(
             Held::Session(id),
             crate::desk::phone::navigation::Verb::NewPane,
         );
-    })
-    .on_key(move |d: &mut Desk, event, _| {
-        if event.key == rune::Key::Enter || event.key == rune::Key::Text(" ".into()) {
-            d.phone_held_pick(
-                Held::Session(id),
-                crate::desk::phone::navigation::Verb::NewPane,
-            );
-            true
-        } else {
-            false
-        }
     })
 }
 

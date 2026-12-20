@@ -107,7 +107,7 @@ pub(super) const SESSION_INDICATORS: Spec = Spec {
 
 const fn session_actions_detail(desk: &Desk) -> &'static str {
     if desk.phone.is_some() {
-        "Keep New pane beside each session. Turn off for quieter chrome; menus still offer every action."
+        "Show New pane beside expanded sessions. The session menu always includes it."
     } else {
         "Keep New pane and Close session visible in the sidebar. Turn off to show them on hover; menus still offer every action."
     }

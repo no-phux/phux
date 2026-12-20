@@ -4,6 +4,114 @@ use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 
 #[test]
+fn header_names_each_place_once_and_keeps_state_and_positions() {
+    use super::words::subtitle;
+    assert_eq!(subtitle("work", vec!["work".into()], Some("work")), None);
+    assert_eq!(
+        subtitle(
+            "zsh · phux",
+            vec!["phux".into(), "tab 2/5".into()],
+            Some("mini")
+        )
+        .as_deref(),
+        Some("tab 2/5 · mini")
+    );
+    let parts = ["work", "reconnecting", "tab 2/3", "pane 1/2"].map(String::from);
+    assert_eq!(
+        subtitle("work", parts.into(), Some("mini")).as_deref(),
+        Some("reconnecting · tab 2/3 · pane 1/2 · mini")
+    );
+    assert_eq!(
+        subtitle("shell", vec!["mini".into()], Some("mini")).as_deref(),
+        Some("mini")
+    );
+}
+
+#[test]
+fn remounting_after_typing_reveals_a_distant_active_tab() {
+    let mut desk = crate::test_support::window().with_phone(true);
+    let replica = crate::test_support::terminal::Replica::new(80, 24, 12);
+    replica.show(&mut desk);
+    desk.phone.as_mut().unwrap().keyboard = true;
+    desk.connection.tabs.list = (1_u8..=12)
+        .map(|n| crate::desk::Tab {
+            id: [n; 16],
+            name: format!("Build {n}"),
+            resources: vec![ResourceId::local(u32::from(n))],
+            active: n == 12,
+            locked: false,
+        })
+        .collect();
+    let mut rt = crate::test_support::runtime(
+        desk,
+        |desk, _| {
+            col()
+                .w_full()
+                .children(tab_pills(desk, &super::super::page_look(desk)))
+        },
+        (320.0, 568.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(rt.find("phone-tabs").is_none());
+    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    crate::test_support::play(&mut rt, 2.0);
+    let strip = rt.presented("phone-tabs").unwrap().0;
+    let last = rt
+        .presented(&crate::ui::element_keys::phone_tab(11))
+        .unwrap()
+        .0;
+    assert!(last[0] >= strip[0] && last[0] + last[2] <= strip[0] + strip[2] + 0.5);
+}
+
+#[test]
+fn overflow_reveals_the_shown_pane_and_keeps_split_in_reach() {
+    use phux_client_core::layout::{LayoutNode, SplitDir};
+
+    let mut desk = crate::test_support::window().with_phone(true);
+    let replica = crate::test_support::terminal::Replica::new(80, 24, 12);
+    replica.show(&mut desk);
+    desk.phone.as_mut().unwrap().keyboard = false;
+    let mut tree = LayoutNode::Leaf(replica.terminal.clone());
+    for n in 2..=12 {
+        tree = LayoutNode::Split {
+            dir: SplitDir::Horizontal,
+            ratio: 0.5,
+            left: Box::new(LayoutNode::Leaf(ResourceId::local(n))),
+            right: Box::new(tree),
+        };
+    }
+    desk.connection.layout = Some(tree);
+    let mut rt = crate::test_support::runtime(
+        desk,
+        |desk, _| {
+            col()
+                .w_full()
+                .children(pane_pills(desk, &super::super::page_look(desk)))
+        },
+        (320.0, 568.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    crate::test_support::play(&mut rt, 2.0);
+    let strip = rt.presented("phone-panes").unwrap().0;
+    let last = rt.presented("phone-pane-chip-11").unwrap().0;
+    let split = rt.presented("phone-pane-new").unwrap().0;
+    assert!(strip[2] < 12.0 * 44.0);
+    assert!(last[2] >= 44.0 && last[3] >= 44.0);
+    assert!(last[0] >= strip[0] && last[0] + last[2] <= strip[0] + strip[2] + 0.5);
+    assert!(split[0] >= strip[0] + strip[2] && split[0] + split[2] <= 320.0);
+
+    rt.update(|desk, _| {
+        desk.connection.shown.as_mut().unwrap().resource = ResourceId::local(12);
+    });
+    crate::test_support::play(&mut rt, 2.0);
+    let first = rt.presented("phone-pane-chip-0").unwrap().0;
+    assert!(first[0] >= strip[0] - 0.5 && first[0] + first[2] <= strip[0] + strip[2]);
+    assert_eq!(rt.presented("phone-pane-new").unwrap().0, split);
+}
+
+#[test]
 fn ergonomics_session_position_uses_visible_session_order() {
     let mut desk = crate::test_support::window();
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
@@ -16,7 +124,7 @@ fn ergonomics_session_position_uses_visible_session_order() {
     ));
     assert_eq!(
         session_position(&desk, "work"),
-        Some("session 1 of 1".to_owned())
+        Some("session 1/1".to_owned())
     );
     assert_eq!(session_position(&desk, "quick"), None);
 }
