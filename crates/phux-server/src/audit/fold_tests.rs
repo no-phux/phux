@@ -1,7 +1,20 @@
 use super::*;
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// A literal timestamp; a typo reads as the epoch and fails the asserts.
 fn ts(rfc3339: &str) -> jiff::Timestamp {
-    rfc3339.parse().expect("valid test timestamp")
+    rfc3339.parse().unwrap_or_default()
+}
+
+/// Every record in `dir`, failing on a line that does not parse.
+fn records(dir: &std::path::Path) -> Result<Vec<AuditRecord>, Box<dyn std::error::Error>> {
+    read_records(dir)?
+        .into_iter()
+        .map(|r| {
+            r.map_err(|e| format!("unreadable line {} of {}", e.line, e.file.display()).into())
+        })
+        .collect()
 }
 
 fn local_read(action: &str, target: Option<&str>, client_id: u64) -> Entry {
@@ -134,42 +147,37 @@ fn record_classes_separate_security_change_and_read() {
     );
 }
 
-fn append_polling_burst(log: &mut AuditLog, client_id: u64, t: jiff::Timestamp) {
+fn append_polling_burst(log: &mut AuditLog, client_id: u64, t: jiff::Timestamp) -> TestResult {
     let rune = Some("phux-rune/0.1.99".to_owned());
     let cli = Some("phux-cli/0.181.0".to_owned());
-    log.append_at(local_conn(Kind::ConnectionOpen, client_id), None, true, t)
-        .unwrap();
+    log.append_at(local_conn(Kind::ConnectionOpen, client_id), None, true, t)?;
     log.append_at(
         local_read("ARRANGEMENT_GET", None, client_id),
         rune.clone(),
         true,
         t,
-    )
-    .unwrap();
+    )?;
     log.append_at(
         local_read("GET_ORGANIZATION", None, client_id),
         cli.clone(),
         true,
         t,
-    )
-    .unwrap();
+    )?;
     log.append_at(
         local_read("GET_STATE", None, client_id),
         cli.clone(),
         true,
         t,
-    )
-    .unwrap();
-    log.append_at(local_read("MIRROR_PROVIDE", None, client_id), rune, true, t)
-        .unwrap();
-    log.append_at(local_conn(Kind::ConnectionClose, client_id), cli, true, t)
-        .unwrap();
+    )?;
+    log.append_at(local_read("MIRROR_PROVIDE", None, client_id), rune, true, t)?;
+    log.append_at(local_conn(Kind::ConnectionClose, client_id), cli, true, t)?;
+    Ok(())
 }
 
 #[test]
-fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut log = AuditLog::open_with_reads(dir.path(), AuditReads::Summary).unwrap();
+fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut log = AuditLog::open_with_reads(dir.path(), AuditReads::Summary)?;
 
     let m0_start = ts("2026-12-20T18:00:01.000Z");
     let m0_mid = ts("2026-12-20T18:00:30.500Z");
@@ -183,7 +191,7 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
             99 => m0_end,
             _ => m0_mid,
         };
-        append_polling_burst(&mut log, i + 1, t);
+        append_polling_burst(&mut log, i + 1, t)?;
     }
     // Change and security records in the same minute are written immediately.
     log.append_at(
@@ -191,8 +199,7 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
         Some("phux-cli/0.181.0".to_owned()),
         true,
         m0_mid,
-    )
-    .unwrap();
+    )?;
     log.append_at(
         Entry {
             kind: Kind::CommandRefused,
@@ -205,8 +212,7 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
         Some("phux-cli/0.181.0".to_owned()),
         true,
         m0_mid,
-    )
-    .unwrap();
+    )?;
 
     // Crossing the minute boundary flushes minute 0's summaries.
     log.append_at(
@@ -214,18 +220,12 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
         Some("phux-mcp/0.181.0".to_owned()),
         true,
         m1_start,
-    )
-    .unwrap();
+    )?;
     // Shutdown flushes minute 1's summary.
-    log.flush_summaries_at(ts("2026-12-20T18:01:15.000Z"))
-        .unwrap();
+    log.flush_summaries_at(ts("2026-12-20T18:01:15.000Z"))?;
     drop(log);
 
-    let records: Vec<AuditRecord> = read_records(dir.path())
-        .unwrap()
-        .into_iter()
-        .map(Result::unwrap)
-        .collect();
+    let records: Vec<AuditRecord> = records(dir.path())?;
 
     // 600 local read/connection events + 2 non-read + 1 next-minute read => 9 records total!
     assert_eq!(records.len(), 9, "expected >98% reduction: {records:#?}");
@@ -242,7 +242,7 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
     let arr = m0_summaries
         .iter()
         .find(|r| r.action == "ARRANGEMENT_GET")
-        .unwrap();
+        .ok_or("no ARRANGEMENT_GET summary")?;
     assert_eq!(arr.detail["client"], "phux-rune/0.1.99");
     assert_eq!(arr.detail["count"], 100);
     assert_eq!(arr.detail["first_ts"], "2026-12-20T18:00:01.000Z");
@@ -251,7 +251,7 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
     let open = m0_summaries
         .iter()
         .find(|r| r.action == "connection.open")
-        .unwrap();
+        .ok_or("no connection.open summary")?;
     assert!(open.detail["client"].is_null());
     assert_eq!(open.detail["count"], 100);
 
@@ -262,16 +262,17 @@ fn local_reads_fold_per_minute_cut_volume_over_90_percent_and_verify() {
     assert_eq!(last.detail["client"], "phux-mcp/0.181.0");
     assert_eq!(last.detail["count"], 1);
 
-    let report = verify_dir(dir.path()).unwrap();
+    let report = verify_dir(dir.path())?;
     assert_eq!(report.failure, None);
     assert_eq!(report.records, 9);
     assert!(report.from_genesis);
+    Ok(())
 }
 
 #[test]
-fn remote_and_delegated_reads_never_fold() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut log = AuditLog::open_with_reads(dir.path(), AuditReads::Summary).unwrap();
+fn remote_and_delegated_reads_never_fold() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut log = AuditLog::open_with_reads(dir.path(), AuditReads::Summary)?;
     let now = ts("2026-12-20T18:05:00.000Z");
 
     let actors = [
@@ -300,8 +301,7 @@ fn remote_and_delegated_reads_never_fold() {
             Some("phux-cli/0.181.0".to_owned()),
             true,
             now,
-        )
-        .unwrap();
+        )?;
     }
     // Mutating GET_PERF (foldable = false) also never folds.
     log.append_at(
@@ -309,63 +309,56 @@ fn remote_and_delegated_reads_never_fold() {
         Some("phux-cli/0.181.0".to_owned()),
         false,
         now,
-    )
-    .unwrap();
+    )?;
     drop(log);
 
-    let records: Vec<AuditRecord> = read_records(dir.path())
-        .unwrap()
-        .into_iter()
-        .map(Result::unwrap)
-        .collect();
+    let records: Vec<AuditRecord> = records(dir.path())?;
     assert_eq!(records.len(), 6);
     assert!(records.iter().all(|r| r.kind == Kind::Command));
-    assert_eq!(verify_dir(dir.path()).unwrap().failure, None);
+    assert_eq!(verify_dir(dir.path())?.failure, None);
+    Ok(())
 }
 
 #[test]
-fn full_mode_writes_every_local_read_with_original_wire_shape() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut log = AuditLog::open_with_reads(dir.path(), AuditReads::Full).unwrap();
+fn full_mode_writes_every_local_read_with_original_wire_shape() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut log = AuditLog::open_with_reads(dir.path(), AuditReads::Full)?;
     let now = ts("2026-12-20T18:10:00.000Z");
 
-    log.append_at(local_conn(Kind::ConnectionOpen, 1), None, true, now)
-        .unwrap();
+    log.append_at(local_conn(Kind::ConnectionOpen, 1), None, true, now)?;
     log.append_at(
         local_read("GET_STATE", None, 1),
         Some("phux-cli/0.181.0".to_owned()),
         true,
         now,
-    )
-    .unwrap();
+    )?;
     log.append_at(
         local_read("GET_STATE", None, 1),
         Some("phux-cli/0.181.0".to_owned()),
         true,
         now,
-    )
-    .unwrap();
+    )?;
     log.append_at(
         local_conn(Kind::ConnectionClose, 1),
         Some("phux-cli/0.181.0".to_owned()),
         true,
         now,
-    )
-    .unwrap();
+    )?;
     drop(log);
 
-    let raw = std::fs::read_to_string(dir.path().join(LOG_FILE)).unwrap();
+    let raw = std::fs::read_to_string(dir.path().join(LOG_FILE))?;
     let lines: Vec<&str> = raw.lines().collect();
     assert_eq!(lines.len(), 4);
     assert!(lines[1].starts_with(r#"{"v":1,"seq":1,"ts":"2026-12-20T18:10:00.000Z""#));
     assert!(lines[1].contains(r#""kind":"command","actor":{"credential":null,"principal":null,"subject":null,"on_behalf_of":null,"transport":"local"},"action":"GET_STATE","target":null,"outcome":"allowed","detail":{"client":1},"prev":""#));
     assert!(!raw.contains("command.summary"));
-    assert_eq!(verify_dir(dir.path()).unwrap().failure, None);
+    assert_eq!(verify_dir(dir.path())?.failure, None);
+    Ok(())
 }
 
 #[test]
-fn sink_release_flushes_summaries_and_full_sink_mode_does_not_fold() {
-    let summary_dir = tempfile::tempdir().unwrap();
+fn sink_release_flushes_summaries_and_full_sink_mode_does_not_fold() -> TestResult {
+    let summary_dir = tempfile::tempdir()?;
     capture_for_test_with_reads(summary_dir.path(), ROTATE_BYTES, AuditReads::Summary);
     for client_id in 1..=5_u64 {
         emit_for_client(
@@ -380,17 +373,13 @@ fn sink_release_flushes_summaries_and_full_sink_mode_does_not_fold() {
         );
     }
     release_test_capture();
-    let summary_records: Vec<AuditRecord> = read_records(summary_dir.path())
-        .unwrap()
-        .into_iter()
-        .map(Result::unwrap)
-        .collect();
+    let summary_records: Vec<AuditRecord> = records(summary_dir.path())?;
     assert_eq!(summary_records.len(), 1);
     assert_eq!(summary_records[0].kind, Kind::CommandSummary);
     assert_eq!(summary_records[0].detail["count"], 5);
-    assert_eq!(verify_dir(summary_dir.path()).unwrap().failure, None);
+    assert_eq!(verify_dir(summary_dir.path())?.failure, None);
 
-    let full_dir = tempfile::tempdir().unwrap();
+    let full_dir = tempfile::tempdir()?;
     capture_for_test_with_reads(full_dir.path(), ROTATE_BYTES, AuditReads::Full);
     for client_id in 1..=5_u64 {
         emit_for_client(
@@ -405,12 +394,9 @@ fn sink_release_flushes_summaries_and_full_sink_mode_does_not_fold() {
         );
     }
     release_test_capture();
-    let full_records: Vec<AuditRecord> = read_records(full_dir.path())
-        .unwrap()
-        .into_iter()
-        .map(Result::unwrap)
-        .collect();
+    let full_records: Vec<AuditRecord> = records(full_dir.path())?;
     assert_eq!(full_records.len(), 5);
     assert!(full_records.iter().all(|r| r.kind == Kind::Command));
-    assert_eq!(verify_dir(full_dir.path()).unwrap().failure, None);
+    assert_eq!(verify_dir(full_dir.path())?.failure, None);
+    Ok(())
 }

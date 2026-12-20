@@ -260,7 +260,7 @@ pub fn emit(
 
 /// Shorthand for recording with a local folding client label and explicit
 /// foldability flag (mutating `GET_*` commands pass `foldable = false`).
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "internal audit sink mirroring Entry fields plus client folding key"
 )]
