@@ -70,7 +70,7 @@ impl ReferenceCursorMode {
     /// Capture the fields whose change forces an epilogue re-emit.
     pub(crate) fn capture(
         snapshot: &Snapshot<'_, '_>,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
     ) -> Result<Self, SynthesisError> {
         let (cursor_x, cursor_y) = snapshot
             .cursor_viewport()?

@@ -8,13 +8,13 @@ use phux_terminal::grid::{ConsumerReference, SnapshotSynthesizer};
 
 use super::common::render_grid;
 
-fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
+fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(cols, rows).unwrap();
     terminal.set_scrollback_max_lines(Some(100)).unwrap();
     terminal
 }
 
-fn full_snapshot(t: &GhosttyTerminal<'_, '_>) -> Vec<u8> {
+fn full_snapshot(t: &GhosttyTerminal<'_>) -> Vec<u8> {
     SnapshotSynthesizer::new()
         .unwrap()
         .synthesize(t)
@@ -24,8 +24,8 @@ fn full_snapshot(t: &GhosttyTerminal<'_, '_>) -> Vec<u8> {
 
 /// A canonical terminal plus a state-sync mirror driven one tick at a time.
 struct Ticker {
-    canonical: GhosttyTerminal<'static, 'static>,
-    mirror: GhosttyTerminal<'static, 'static>,
+    canonical: GhosttyTerminal<'static>,
+    mirror: GhosttyTerminal<'static>,
     synth: SnapshotSynthesizer<'static>,
     reference: ConsumerReference,
 }

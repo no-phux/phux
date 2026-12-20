@@ -1,7 +1,7 @@
 use super::{
-    Extras, Format, Formatter, GhosttyTerminal, GridRef, Point, PointCoordinate,
-    RENDER_BUDGET_BYTES, RENDERED_FORMAT_HTML, RENDERED_FORMAT_VT, ROW_WINDOW_MAX, RenderedScreen,
-    SCROLLBACK_ALL, Screen, Selection, SnapshotSynthesizer, SynthesisError, history_window_start,
+    Extras, Format, GhosttyTerminal, GridRef, Point, PointCoordinate, RENDER_BUDGET_BYTES,
+    RENDERED_FORMAT_HTML, RENDERED_FORMAT_VT, ROW_WINDOW_MAX, RenderedScreen, SCROLLBACK_ALL,
+    Screen, Selection, SnapshotSynthesizer, SynthesisError, history_window_start,
 };
 use base64::Engine as _;
 
@@ -24,7 +24,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     )]
     pub(crate) fn render_screen(
         &self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         scrollback: Option<u32>,
         format: u8,
     ) -> Result<Option<RenderedScreen>, SynthesisError> {
@@ -33,7 +33,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
 
     /// [`Self::render_screen`] with an explicit budget (a test seam).
     pub(super) fn render_screen_with_budget(
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         scrollback: Option<u32>,
         format: u8,
         budget: usize,
@@ -46,7 +46,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             _ => return Ok(None),
         };
         let selection = Self::render_selection(terminal, scrollback)?;
-        let mut formatter = Formatter::new_with_selection(terminal, &selection)?;
+        let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
         formatter
             .set_format(target)?
             .set_trim(true)?
@@ -77,7 +77,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// soft-wrapped rows joined, at most `max_bytes`: the oldest history goes
     /// first. `None` on the alternate screen.
     pub(crate) fn kept_text(
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         lines: u32,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, SynthesisError> {
@@ -87,7 +87,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         let mut want = Some(lines);
         loop {
             let selection = Self::render_selection(terminal, want)?;
-            let mut formatter = Formatter::new_with_selection(terminal, &selection)?;
+            let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
             formatter
                 .set_format(Format::Vt)?
                 .set_trim(true)?
@@ -114,7 +114,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// as `scrollback` asks (else the viewport's top-left) to the viewport's
     /// bottom-right.
     fn render_selection<'t>(
-        terminal: &'t GhosttyTerminal<'alloc, '_>,
+        terminal: &'t GhosttyTerminal<'alloc>,
         scrollback: Option<u32>,
     ) -> Result<Selection<'t>, SynthesisError> {
         let cols = terminal.cols()?;
@@ -124,14 +124,14 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             y: u32::from(rows.saturating_sub(1)),
         }))?;
         let start = Self::render_selection_start(terminal, scrollback)?;
-        Ok(Selection::new(start, end, false))
+        Ok(Selection::new(terminal, start, end, false))
     }
 
     /// The start endpoint for [`Self::render_selection`], clamped to
     /// [`ROW_WINDOW_MAX`] history rows so `Some(0)` cannot hand the
     /// Formatter the whole scrollback on the single-threaded runtime.
     fn render_selection_start<'t>(
-        terminal: &'t GhosttyTerminal<'alloc, '_>,
+        terminal: &'t GhosttyTerminal<'alloc>,
         scrollback: Option<u32>,
     ) -> Result<GridRef<'t>, SynthesisError> {
         let viewport_origin = Point::Viewport(PointCoordinate { x: 0, y: 0 });

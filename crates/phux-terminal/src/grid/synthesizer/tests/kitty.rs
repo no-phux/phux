@@ -14,10 +14,7 @@ fn snapshot_replays_kitty_graphics_placements() {
         .expect("replica kitty config");
     replica.resize(10, 5, 8, 16).expect("replica cell geometry");
     replica.vt_write(&snap.bytes);
-    let graphics = replica
-        .kitty_graphics()
-        .expect("graphics")
-        .expect("Kitty graphics enabled");
+    let graphics = replica.kitty_graphics().expect("Kitty graphics enabled");
     let image = graphics.image(9).expect("snapshot image");
     assert_eq!(image.data().unwrap().unwrap(), &[0, 1, 2, 3]);
     let mut iter = libghostty_vt::kitty::graphics::PlacementIterator::new().unwrap();
@@ -41,7 +38,6 @@ fn repeated_snapshots_remove_deleted_classic_and_virtual_images() {
     assert!(
         replica
             .kitty_graphics()
-            .unwrap()
             .expect("Kitty graphics enabled")
             .image(9)
             .is_some()
@@ -52,16 +48,12 @@ fn repeated_snapshots_remove_deleted_classic_and_virtual_images() {
     assert!(
         replica
             .kitty_graphics()
-            .unwrap()
             .expect("Kitty graphics enabled")
             .image(9)
             .is_none()
     );
     let mut iter = libghostty_vt::kitty::graphics::PlacementIterator::new().unwrap();
-    let graphics = replica
-        .kitty_graphics()
-        .unwrap()
-        .expect("Kitty graphics enabled");
+    let graphics = replica.kitty_graphics().expect("Kitty graphics enabled");
     assert!(iter.update(&graphics).unwrap().next().is_none());
 }
 
@@ -122,10 +114,7 @@ fn text_only_snapshot_omits_unplaced_images_before_charging_budget() {
         })
         .collect();
     source.vt_write(format!("\x1b_Ga=t,f=32,s=16,v=12,i=9,q=2;{payload}\x1b\\").as_bytes());
-    let graphics = source
-        .kitty_graphics()
-        .unwrap()
-        .expect("Kitty graphics enabled");
+    let graphics = source.kitty_graphics().expect("Kitty graphics enabled");
     assert_eq!(
         graphics.image(9).unwrap().data().unwrap().unwrap().len(),
         768
@@ -147,7 +136,6 @@ fn text_only_snapshot_omits_unplaced_images_before_charging_budget() {
     assert_eq!(
         image_receiver
             .kitty_graphics()
-            .unwrap()
             .expect("Kitty graphics enabled")
             .image(9)
             .unwrap()
@@ -156,7 +144,6 @@ fn text_only_snapshot_omits_unplaced_images_before_charging_budget() {
             .unwrap(),
         source
             .kitty_graphics()
-            .unwrap()
             .expect("Kitty graphics enabled")
             .image(9)
             .unwrap()

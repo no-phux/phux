@@ -147,7 +147,7 @@ toml_edit = "0.25"
 # Report the full config key path, not an ambiguous leaf name.
 serde_path_to_error = "0.1"
 # Pinned terminal engine; protocol's default features stay pure Rust.
-libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "21c4944a929cc5fbb1b12aa7651736925fa1f895", default-features = false }
+libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "2187a6574fbf572c2ff7783e288a37cb47917503", default-features = false, features = ["vendored"] }
 # Kitty graphics replay decodes f=100 PNG images.
 png = "0.18"
 # Ring backs QUIC packet protection. Omit log to avoid tracing/log unification.

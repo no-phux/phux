@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use libghostty_vt::Terminal as GhosttyTerminal;
-use libghostty_vt::screen::{Cell, CellWide};
+use libghostty_vt::screen::CellWide;
 use libghostty_vt::{
     point::{Coordinate as PointCoordinate, Point},
     terminal::ScrollViewport,
@@ -29,7 +29,7 @@ pub enum ScreenError {
 
 /// A self-contained VT oracle (`!Send`: owns a libghostty `Terminal`).
 pub struct Screen {
-    terminal: GhosttyTerminal<'static, 'static>,
+    terminal: GhosttyTerminal<'static>,
     pool: RenderPool<'static>,
     cols: u16,
     n_rows: u16,
@@ -97,12 +97,20 @@ impl Screen {
 
     /// Scroll the viewport to the oldest retained row.
     pub fn scroll_to_top(&mut self) {
-        self.terminal.scroll_viewport(ScrollViewport::Top);
+        assert!(
+            self.terminal.scroll_viewport(ScrollViewport::Top).is_ok(),
+            "scroll viewport"
+        );
     }
 
     /// Scroll the viewport back to the live screen.
     pub fn scroll_to_bottom(&mut self) {
-        self.terminal.scroll_viewport(ScrollViewport::Bottom);
+        assert!(
+            self.terminal
+                .scroll_viewport(ScrollViewport::Bottom)
+                .is_ok(),
+            "scroll viewport"
+        );
     }
 
     /// Whether the viewport cell at `(col, row)` carries styling.
@@ -113,7 +121,7 @@ impl Screen {
                 y: u32::from(row),
             }))
             .and_then(|grid_ref| grid_ref.cell())
-            .and_then(Cell::has_styling)
+            .and_then(|cell| cell.has_styling())
             .unwrap_or(false)
     }
 
@@ -154,7 +162,7 @@ impl Screen {
                 // Skip wide-cell tails so a wide glyph is not glyph-plus-space.
                 let wide = cell
                     .raw_cell()
-                    .and_then(libghostty_vt::screen::Cell::wide)
+                    .and_then(|cell| cell.wide())
                     .unwrap_or(CellWide::Narrow);
                 if matches!(wide, CellWide::SpacerTail) {
                     continue;

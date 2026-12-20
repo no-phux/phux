@@ -7,7 +7,7 @@ use tracing::warn;
 impl TerminalProcess {
     pub(in crate::actor) fn publish_input_snapshot(
         &self,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         cell_px: (u16, u16),
     ) {
         match InputEncoderSnapshot::capture(
@@ -30,7 +30,7 @@ impl TerminalProcess {
     pub(in crate::actor) fn encode_input(
         &self,
         input: &TerminalInput,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         cell_px: (u16, u16),
     ) -> Result<Option<Vec<u8>>, libghostty_vt::Error> {
         match input {

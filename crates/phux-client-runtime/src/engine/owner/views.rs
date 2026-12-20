@@ -272,7 +272,7 @@ impl Owner {
             terminal
                 .grid_ref(Point::History(Coordinate { x: 0, y }))
                 .and_then(|cell| cell.row())
-                .and_then(libghostty_vt::screen::Row::semantic_prompt)
+                .and_then(|row| row.semantic_prompt())
                 .map(|prompt| prompt == RowSemanticPrompt::Prompt)
                 .map_err(|error| engine_error(error.to_string()))
         })?;

@@ -79,7 +79,7 @@ fn cell_flag_bits_and_color_kinds_are_pinned() {
     assert_eq!(COLOR_KIND_RGB, 2);
 }
 
-fn seeded_terminal(cols: u16, rows: u16, bytes: &[u8]) -> Terminal<'static, 'static> {
+fn seeded_terminal(cols: u16, rows: u16, bytes: &[u8]) -> Terminal<'static> {
     let mut terminal = Terminal::new(cols, rows).expect("terminal");
     terminal.vt_write(bytes);
     terminal
@@ -279,7 +279,11 @@ fn a_scrolled_back_projection_carries_the_row_below_the_viewport() {
         lines.push_str("\r\n");
     }
     let mut terminal = seeded_terminal(6, 3, lines.as_bytes());
-    terminal.scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-3));
+    assert!(
+        terminal
+            .scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-3))
+            .is_ok()
+    );
     let bar = terminal.scrollbar().expect("scrollbar");
     let below = u32::try_from(bar.offset + bar.len).expect("row");
     let mut projector = GridProjector::new().expect("projector");

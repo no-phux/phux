@@ -7,8 +7,9 @@ use super::{
 use std::io::Write as _;
 
 use libghostty_vt::{
-    screen::{CellContentTag, cell},
+    screen::{CellContentTag, keys as cell},
     style::StyleColor,
+    value::MultiSource as _,
 };
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
@@ -17,7 +18,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// scrollback. Reads via `Point::History`, which never mutates the
     /// terminal.
     pub(super) fn scrollback_styled_bytes_bounded(
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         want: u32,
         viewport_rows: u16,
         max_bytes: usize,
@@ -62,7 +63,7 @@ pub(super) fn full_paint_hint(cols: u16, rows_n: u16, max_bytes: usize) -> usize
 /// must precede any cell bytes (see [`emit_screen_mode`]).
 pub(super) fn write_full_paint_prologue(
     out: &mut BoundedSnapshotBytes,
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
 ) -> Result<(), SynthesisError> {
     out.write_all(b"\x1b[!p\x1b[2J\x1b[H")
         .map_err(|_| SynthesisError::LimitExceeded)?;
@@ -92,7 +93,7 @@ pub(super) fn paint_all_rows_bounded<'alloc>(
 
 /// Replay supported Kitty state without charging unsupported payloads.
 pub(super) fn replay_kitty_graphics_bounded(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     out: &mut BoundedSnapshotBytes,
     image_protocols: phux_protocol::caps::ImageProtocolSet,
 ) -> Result<(), SynthesisError> {
@@ -117,7 +118,7 @@ pub(super) fn replay_kitty_graphics_bounded(
 
 /// Emit one history row as styled VT. The pen restarts every row.
 fn emit_history_row_styled(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     cols: u16,
     y: usize,
     out: &mut BoundedSnapshotBytes,
@@ -130,7 +131,11 @@ fn emit_history_row_styled(
         let point = Point::History(PointCoordinate { x, y });
         let grid_ref = terminal.grid_ref(point)?;
         let raw_cell = grid_ref.cell()?;
-        let (wide, content) = raw_cell.get_multi((cell::Wide, cell::ContentTag))?;
+        let (Some(wide), Some(content)) =
+            raw_cell.get_multi::<(cell::Wide, cell::ContentTag)>(Default::default())?
+        else {
+            return Err(libghostty_vt::Error::InvalidValue.into());
+        };
         if matches!(wide, CellWide::SpacerTail) {
             continue;
         }
@@ -138,7 +143,7 @@ fn emit_history_row_styled(
         // Erasure stores the background directly on blank cells.
         style.bg_color = match content {
             CellContentTag::BgColorPalette => StyleColor::Palette(raw_cell.bg_color_palette()?),
-            CellContentTag::BgColorRgb => StyleColor::Rgb(raw_cell.bg_color_rgb()?),
+            CellContentTag::BgColorRgb => StyleColor::Rgb(raw_cell.bg_rgb_color()?),
             CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => style.bg_color,
         };
         if prev_style.as_ref() != Some(&style) {

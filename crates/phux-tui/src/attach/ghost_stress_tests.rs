@@ -33,7 +33,7 @@ struct Rig {
     mirror: SessionMirror,
     sidebar: Option<SidebarReservation>,
     overlay_active: bool,
-    glass: GhosttyTerminal<'static, 'static>,
+    glass: GhosttyTerminal<'static>,
     viewport: (u16, u16),
     seq: HashMap<ResourceId, u64>,
     bootstraps: HashMap<ResourceId, BootstrapId>,

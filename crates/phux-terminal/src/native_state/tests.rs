@@ -2,7 +2,7 @@ use super::*;
 
 use phux_protocol::caps::BootstrapProfileKind;
 
-fn terminal(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
+fn terminal(cols: u16, rows: u16) -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(cols, rows).expect("canonical terminal");
     terminal
         .set_scrollback_max_lines(Some(1000))
@@ -13,7 +13,7 @@ fn terminal(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
     terminal
 }
 
-fn history_terminal() -> GhosttyTerminal<'static, 'static> {
+fn history_terminal() -> GhosttyTerminal<'static> {
     let mut terminal = terminal(20, 4);
     for row in 0..300 {
         terminal.vt_write(format!("history-{row:03}\r\n").as_bytes());
@@ -23,7 +23,7 @@ fn history_terminal() -> GhosttyTerminal<'static, 'static> {
 
 /// Wide enough that retained scrollback is a HISTORY suffix, not only
 /// the READY active-area pages a 20x4 grid can fold into the prefix.
-fn paged_history_terminal() -> GhosttyTerminal<'static, 'static> {
+fn paged_history_terminal() -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(80, 24).expect("paged history terminal");
     terminal
         .set_scrollback_max_lines(Some(100_000))
@@ -83,7 +83,7 @@ fn next_record(
 }
 
 /// A 200x50 terminal of styled full rows, pruned to `history_bytes`.
-fn deep_terminal(history_bytes: usize) -> GhosttyTerminal<'static, 'static> {
+fn deep_terminal(history_bytes: usize) -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(200, 50).expect("deep terminal");
     terminal
         .set_scrollback_max_lines(Some(10_000_000))

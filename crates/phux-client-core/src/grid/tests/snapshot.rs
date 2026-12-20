@@ -22,7 +22,7 @@ fn failed_snapshot_inspection_forces_a_full_retry() {
 #[test]
 fn overscan_is_visible_to_the_hook_but_not_the_dense_viewport() {
     let mut terminal = seeded_terminal(4, 2, b"0\r\n1\r\n2\r\n3");
-    terminal.scroll_viewport(ScrollViewport::Top);
+    assert!(terminal.scroll_viewport(ScrollViewport::Top).is_ok());
     let mut projector = GridProjector::new().unwrap();
     let mut rows = RowIterator::new().unwrap();
     // A changed generation rebuilds the render state; the overscan request

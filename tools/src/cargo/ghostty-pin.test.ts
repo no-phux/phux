@@ -26,7 +26,7 @@ function put(path: string, content: string): void {
 /** What the fake network serves; each test starts from a passing pin. */
 interface World {
   buildRs: string;
-  downloadRs: string;
+  prebuiltRs: string;
   zon: string;
   offline: boolean;
   sourceHttp: number;
@@ -56,7 +56,7 @@ beforeEach(() => {
   put("nix/package.nix", `  ghosttyRev = "${REV}";\n`);
   world = {
     buildRs: `const GHOSTTY_REPO: &str = "https://github.com/example/engine.git";\nconst GHOSTTY_COMMIT: &str = "${REV}";\n`,
-    downloadRs: archives(""),
+    prebuiltRs: archives(""),
     zon: `.minimum_zig_version = "${ZIG}",\n`,
     offline: false,
     sourceHttp: 200,
@@ -70,7 +70,7 @@ const fakeFetch: Fetch = (url) => {
   const reply = (body: string | null, status = 200) =>
     Promise.resolve(new Response(body, { status }));
   if (url.endsWith("/build.rs")) return reply(world.buildRs);
-  if (url.endsWith("/download.rs")) return reply(world.downloadRs);
+  if (url.endsWith("/prebuilt.rs")) return reply(world.prebuiltRs);
   if (url.endsWith("/build.zig.zon")) return reply(world.zon, world.sourceHttp);
   if (/\/libghostty-vt-[^/]*\.tar\.gz$/.test(url)) return reply(null, world.assetHttp);
   if (url.startsWith("https://api.github.com/") && world.assets !== undefined) {
@@ -151,31 +151,31 @@ test("a branch name is not an immutable engine revision", async () => {
 });
 
 test("a missing coverage table fails", async () => {
-  world.downloadRs = world.downloadRs.replace(/^const PREBUILT_ARCHIVES:.*\n/m, "");
+  world.prebuiltRs = world.prebuiltRs.replace(/^const PREBUILT_ARCHIVES:.*\n/m, "");
   await fails("prebuilt coverage table is missing");
 });
 
 test("a declared prebuilt needs a full checksum", async () => {
-  world.downloadRs = archives('("aarch64-apple-darwin", "bad")');
+  world.prebuiltRs = archives('("aarch64-apple-darwin", "bad")');
   await fails("malformed prebuilt checksum");
 });
 
 test("a declared prebuilt counts only when its release serves it", async () => {
-  world.downloadRs = archives(`("aarch64-apple-darwin", "${DIGEST}")`);
+  world.prebuiltRs = archives(`("aarch64-apple-darwin", "${DIGEST}")`);
   await passes("1 prebuilt, 3 source-only targets");
   world.assetHttp = 404;
   await fails("is not served");
 });
 
 test("rustfmt may split a table entry over lines", async () => {
-  world.downloadRs = archives(
+  world.prebuiltRs = archives(
     `\n    (\n        "aarch64-apple-darwin",\n        "${DIGEST}",\n    ),\n`,
   );
   await passes("1 prebuilt, 3 source-only targets");
 });
 
 test("a 5xx asset falls back to the release listing", async () => {
-  world.downloadRs = archives(`("aarch64-apple-darwin", "${DIGEST}")`);
+  world.prebuiltRs = archives(`("aarch64-apple-darwin", "${DIGEST}")`);
   world.assetHttp = 502;
   world.assets = ["libghostty-vt-aarch64-apple-darwin.tar.gz"];
   await passes("1 prebuilt, 3 source-only targets");

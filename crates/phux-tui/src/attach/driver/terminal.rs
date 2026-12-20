@@ -197,7 +197,7 @@ const RESET_CURSOR_COLOR: &[u8] = b"\x1b]112\x07";
 /// The cursor colour a pane's program set (OSC 12), or `None` when it set
 /// none or reset it. A theme's default cursor colour is not the program's,
 /// so it reads as `None`.
-pub(super) fn program_cursor_color(terminal: &libghostty_vt::Terminal<'_, '_>) -> Option<Rgb> {
+pub(super) fn program_cursor_color(terminal: &libghostty_vt::Terminal<'_>) -> Option<Rgb> {
     let effective = terminal.cursor_color().ok().flatten()?;
     let default = terminal.default_cursor_color().ok().flatten();
     (default != Some(effective)).then_some(effective)

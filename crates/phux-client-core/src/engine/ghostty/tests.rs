@@ -206,10 +206,9 @@ fn native_snapshot_restores_kitty_metadata_then_deferred_pixels() {
     );
 }
 
-fn kitty_pixels(terminal: &GhosttyTerminal<'_, '_>, id: u32) -> Option<Vec<u8>> {
+fn kitty_pixels(terminal: &GhosttyTerminal<'_>, id: u32) -> Option<Vec<u8>> {
     terminal
         .kitty_graphics()
-        .unwrap()
         .expect("Kitty graphics enabled")
         .image(id)
         .expect("image metadata")

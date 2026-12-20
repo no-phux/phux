@@ -11,9 +11,10 @@ use std::io::{self, Write};
 use libghostty_vt::{
     Terminal as GhosttyTerminal,
     color::Rgb,
-    render::{CellIterator, CursorVisualStyle, Dirty, RowIteration, Snapshot},
+    render::{CellIterator, Dirty, RowIteration, Snapshot},
     screen::CellWide,
     style::{Style, Underline},
+    terminal::CursorStyle,
 };
 use phux_core::screen::{CursorState, RenderedFrame};
 use phux_vt::{
@@ -199,17 +200,17 @@ use marks::{apply_mark, cell_mark};
 /// (built only by `pane_state::published_replica`) makes a mismatch
 /// unrepresentable.
 #[derive(Debug, Clone, Copy)]
-pub struct ReplicaWalk<'a, 'alloc, 'cb> {
-    pub(super) terminal: &'a GhosttyTerminal<'alloc, 'cb>,
+pub struct ReplicaWalk<'a, 'alloc> {
+    pub(super) terminal: &'a GhosttyTerminal<'alloc>,
     pub(super) generation: TerminalGeneration,
 }
 
 #[cfg(any(test, feature = "testkit"))]
-impl<'a, 'alloc, 'cb> ReplicaWalk<'a, 'alloc, 'cb> {
+impl<'a, 'alloc> ReplicaWalk<'a, 'alloc> {
     /// Pair a test-owned terminal with a fixed token ("a generation that never
     /// changes").
     #[must_use]
-    pub const fn for_test(terminal: &'a GhosttyTerminal<'alloc, 'cb>) -> Self {
+    pub const fn for_test(terminal: &'a GhosttyTerminal<'alloc>) -> Self {
         Self {
             terminal,
             generation: 1,
@@ -435,7 +436,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// out-of-range cell (a space yields `Some(' ')`). Takes a fresh snapshot.
     pub fn read_grapheme_at(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         row: u16,
         col: u16,
     ) -> Result<Option<char>, RenderError> {
@@ -449,7 +450,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// kept), or `None` for a blank, wide-tail, or out-of-range cell.
     pub fn read_grapheme_string_at(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         row: u16,
         col: u16,
     ) -> Result<Option<String>, RenderError> {
@@ -467,7 +468,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// libghostty's `RowIterator` has no `select`.
     fn read_cell_cluster(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         row: u16,
         col: u16,
     ) -> Result<bool, RenderError> {
@@ -503,7 +504,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     #[cfg(test)]
     pub fn render(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         out: &mut impl Write,
     ) -> Result<Dirty, RenderError> {
         // No pane rect to clip against; the terminal's own grid defines the
@@ -516,7 +517,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// never spills. [`Self::last_cursor`] is outer-absolute.
     pub fn render_at(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         out: &mut impl Write,
         origin: (u16, u16),
         clip: (u16, u16),
@@ -529,7 +530,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// dirty bits clean, which would leave that pane blank.
     pub fn render_at_full(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         out: &mut impl Write,
         origin: (u16, u16),
         clip: (u16, u16),
@@ -542,7 +543,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// applied. Returns the frame cursor, `None` when clipped.
     pub fn render_at_cells(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         frame: &mut RenderedFrame,
         origin: (u16, u16),
         clip: (u16, u16),
@@ -576,7 +577,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
     /// [`Self::render_at_full`].
     pub fn render_at_letterboxed(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         out: &mut impl Write,
         rect_origin: (u16, u16),
         rect_clip: (u16, u16),
@@ -602,7 +603,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
 
     fn render_at_inner(
         &mut self,
-        walk: ReplicaWalk<'_, 'alloc, '_>,
+        walk: ReplicaWalk<'_, 'alloc>,
         out: &mut impl Write,
         origin: (u16, u16),
         clip: (u16, u16),
@@ -1482,17 +1483,13 @@ fn emit_sgr_set(out: &mut Vec<u8>, style: &Style, fg: Option<Rgb>, bg: Option<Rg
     write_reset_and_sgr(out, style, fg, bg);
 }
 
-fn emit_cursor_style(
-    out: &mut impl Write,
-    style: CursorVisualStyle,
-    blinking: bool,
-) -> io::Result<()> {
+fn emit_cursor_style(out: &mut impl Write, style: CursorStyle, blinking: bool) -> io::Result<()> {
     let code: u8 = match (style, blinking) {
-        (CursorVisualStyle::Block, true) => 1,
-        (CursorVisualStyle::Underline, true) => 3,
-        (CursorVisualStyle::Underline, false) => 4,
-        (CursorVisualStyle::Bar, true) => 5,
-        (CursorVisualStyle::Bar, false) => 6,
+        (CursorStyle::Block, true) => 1,
+        (CursorStyle::Underline, true) => 3,
+        (CursorStyle::Underline, false) => 4,
+        (CursorStyle::Bar, true) => 5,
+        (CursorStyle::Bar, false) => 6,
         _ => 2,
     };
     write!(out, "\x1b[{code} q")
@@ -1507,7 +1504,7 @@ mod tests {
         style::StyleColor,
     };
 
-    type Pane = GhosttyTerminal<'static, 'static>;
+    type Pane = GhosttyTerminal<'static>;
 
     fn fresh(cols: u16, rows: u16) -> Pane {
         let mut terminal = GhosttyTerminal::new(cols, rows).expect("Terminal::new");
@@ -1840,7 +1837,10 @@ mod tests {
         let mut r = renderer();
         let (_, first) = paint(&mut r, &t);
         assert!(String::from_utf8_lossy(&first).contains("line11"));
-        t.scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-3));
+        assert!(
+            t.scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-3))
+                .is_ok()
+        );
         let (dirty, buf) = paint(&mut r, &t);
         let s = String::from_utf8_lossy(&buf);
         assert!(
@@ -2281,7 +2281,7 @@ mod tests {
 
     /// Read the `extent` region of `terminal` whose top-left is `origin`.
     fn read_seen(
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         origin: (u16, u16),
         extent: (u16, u16),
     ) -> Vec<Seen> {
@@ -2374,7 +2374,7 @@ mod tests {
         }
     }
 
-    fn pane_extent(pane: &GhosttyTerminal<'_, '_>) -> (u16, u16) {
+    fn pane_extent(pane: &GhosttyTerminal<'_>) -> (u16, u16) {
         (pane.cols().expect("cols"), pane.rows().expect("rows"))
     }
 

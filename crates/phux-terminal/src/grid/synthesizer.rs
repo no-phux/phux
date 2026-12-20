@@ -21,16 +21,15 @@ use phux_vt::{
 use libghostty_vt::{
     RenderState, Terminal as GhosttyTerminal,
     color::Rgb as RgbColor,
-    fmt::{Extras, Format, Formatter},
+    fmt::{Extras, Format},
     grid_ref::GridRef,
     mode::Mode,
     point::{Coordinate as PointCoordinate, Point},
-    render::{
-        CellIteration, CellIterator, CursorVisualStyle, Dirty, RowIteration, RowIterator, Snapshot,
-    },
+    render::{CellIteration, CellIterator, Dirty, RowIteration, RowIterator, Snapshot},
     screen::{CellSemanticContent, CellWide, Screen},
     selection::Selection,
     style::Style,
+    terminal::CursorStyle as CursorVisualStyle,
 };
 
 use super::reference::{ConsumerReference, ReferenceCursorMode};
@@ -234,7 +233,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// it marks the tick's pool for a rebuild.
     pub fn synthesize(
         &self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
     ) -> Result<SnapshotBytes, SynthesisError> {
         self.note_foreign_walk();
         Self::synthesize_bounded(
@@ -246,7 +245,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
 
     /// Synthesize supported image protocols without exceeding `max_bytes`.
     pub(crate) fn synthesize_bounded(
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         max_bytes: usize,
         image_protocols: phux_protocol::caps::ImageProtocolSet,
     ) -> Result<SnapshotBytes, SynthesisError> {
@@ -285,7 +284,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// erase it. The client applies `scrollback` then `bytes`.
     pub fn synthesize_with_scrollback(
         &self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         scrollback: Option<u32>,
     ) -> Result<SnapshotBytes, SynthesisError> {
         self.synthesize_with_scrollback_bounded(
@@ -300,7 +299,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// omitting unsupported image protocols before allocating replay payloads.
     pub(crate) fn synthesize_with_scrollback_bounded(
         &self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         scrollback: Option<u32>,
         max_bytes: usize,
         image_protocols: phux_protocol::caps::ImageProtocolSet,
@@ -321,7 +320,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
 
 /// One-shot synthesis; per-pane hot loops should reuse a
 /// [`SnapshotSynthesizer`].
-pub fn synthesize(terminal: &GhosttyTerminal<'_, '_>) -> Result<SnapshotBytes, SynthesisError> {
+pub fn synthesize(terminal: &GhosttyTerminal<'_>) -> Result<SnapshotBytes, SynthesisError> {
     SnapshotSynthesizer::new()?.synthesize(terminal)
 }
 

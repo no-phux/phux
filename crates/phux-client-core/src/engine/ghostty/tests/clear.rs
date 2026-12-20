@@ -24,18 +24,20 @@ fn pending_replica(
 }
 
 fn first_codepoint(replica: &GhosttyReplica) -> u32 {
-    replica
-        .terminal()
-        .unwrap()
-        .grid_ref(libghostty_vt::point::Point::Active(PointCoordinate {
-            x: 0,
-            y: 0,
-        }))
-        .unwrap()
-        .cell()
-        .unwrap()
-        .codepoint()
-        .unwrap()
+    u32::from(
+        replica
+            .terminal()
+            .unwrap()
+            .grid_ref(libghostty_vt::point::Point::Active(PointCoordinate {
+                x: 0,
+                y: 0,
+            }))
+            .unwrap()
+            .cell()
+            .unwrap()
+            .codepoint()
+            .unwrap(),
+    )
 }
 
 #[test]

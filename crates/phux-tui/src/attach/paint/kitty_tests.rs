@@ -29,15 +29,14 @@ fn paint_in_place(
 }
 
 /// The outer terminal the frames land on.
-fn outer_terminal() -> GhosttyTerminal<'static, 'static> {
+fn outer_terminal() -> GhosttyTerminal<'static> {
     fixture_terminal(VIEWPORT.0, VIEWPORT.1).expect("outer terminal")
 }
 
-fn outer_images(outer: &GhosttyTerminal<'_, '_>) -> Vec<u32> {
+fn outer_images(outer: &GhosttyTerminal<'_>) -> Vec<u32> {
     let mut ids = Vec::new();
     outer
         .kitty_graphics()
-        .unwrap()
         .expect("Kitty graphics enabled")
         .image_ids_into(&mut ids)
         .unwrap();

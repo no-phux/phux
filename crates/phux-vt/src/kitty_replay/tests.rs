@@ -5,18 +5,14 @@ mod heal;
 mod residency;
 mod shared;
 
-fn terminal() -> GhosttyTerminal<'static, 'static> {
+fn terminal() -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(10, 5).expect("terminal");
     configure_terminal_for_kitty_graphics(&mut terminal).expect("kitty config");
     terminal.resize(10, 5, 8, 16).expect("cell geometry");
     terminal
 }
 
-fn replay(
-    source: &GhosttyTerminal<'_, '_>,
-    target: &mut GhosttyTerminal<'_, '_>,
-    origin: (u16, u16),
-) {
+fn replay(source: &GhosttyTerminal<'_>, target: &mut GhosttyTerminal<'_>, origin: (u16, u16)) {
     // A fresh residency: the outer terminal is assumed to hold nothing.
     let out = replay_with(source, &mut KittyResidency::default(), origin);
     assert!(!out.is_empty());
@@ -24,7 +20,7 @@ fn replay(
 }
 
 fn replay_with(
-    source: &GhosttyTerminal<'_, '_>,
+    source: &GhosttyTerminal<'_>,
     residency: &mut KittyResidency,
     origin: (u16, u16),
 ) -> Vec<u8> {
@@ -33,7 +29,7 @@ fn replay_with(
 
 /// One replay pass: whether it touched cells, and the bytes it wrote.
 fn replay_touched(
-    source: &GhosttyTerminal<'_, '_>,
+    source: &GhosttyTerminal<'_>,
     residency: &mut KittyResidency,
     origin: (u16, u16),
 ) -> (bool, Vec<u8>) {
@@ -46,17 +42,14 @@ fn replay_touched(
 }
 
 /// The terminal's Kitty graphics state, which `terminal()` enables.
-fn kitty<'t>(terminal: &'t GhosttyTerminal<'_, '_>) -> graphics::Graphics<'t> {
-    terminal
-        .kitty_graphics()
-        .expect("graphics")
-        .expect("Kitty graphics enabled")
+fn kitty<'t>(terminal: &'t GhosttyTerminal<'_>) -> graphics::Graphics<'t> {
+    terminal.kitty_graphics().expect("Kitty graphics enabled")
 }
 
 type ObservedPlacement = (u32, u32, bool, [u32; 8], i32, Option<(i32, i32)>);
 
 // Read the receiver's parsed placements, not the spelling of generated APCs.
-fn placements(terminal: &GhosttyTerminal<'_, '_>) -> Vec<ObservedPlacement> {
+fn placements(terminal: &GhosttyTerminal<'_>) -> Vec<ObservedPlacement> {
     let graphics = kitty(terminal);
     let mut iter = PlacementIterator::new().expect("iterator");
     let mut items = iter.update(&graphics).expect("placements");
@@ -94,7 +87,7 @@ fn placements(terminal: &GhosttyTerminal<'_, '_>) -> Vec<ObservedPlacement> {
     result
 }
 
-fn transmit(terminal: &mut GhosttyTerminal<'_, '_>, id: u32, width: u32, height: u32) {
+fn transmit(terminal: &mut GhosttyTerminal<'_>, id: u32, width: u32, height: u32) {
     let mut command = format!("\x1b_Ga=t,f=32,s={width},v={height},i={id},q=2;").into_bytes();
     write_base64(&mut command, &vec![127; (width * height * 4) as usize]).expect("pixels");
     command.extend_from_slice(b"\x1b\\");
@@ -138,7 +131,7 @@ fn replay_preserves_every_virtual_placement_and_natural_size() {
 
 #[test]
 fn replay_keeps_anonymous_and_external_namespaces_and_default_selection() {
-    fn default_columns(terminal: &GhosttyTerminal<'_, '_>) -> u32 {
+    fn default_columns(terminal: &GhosttyTerminal<'_>) -> u32 {
         let graphics = kitty(terminal);
         let mut iter = PlacementIterator::new().unwrap();
         let mut items = iter.update(&graphics).unwrap();
@@ -198,7 +191,7 @@ fn viewport_replay_omits_unplaced_and_fully_clipped_payloads() {
     let mut iter = PlacementIterator::new().unwrap();
     let mut residency = KittyResidency::default();
     let mut out = Vec::new();
-    let mut emit = |source: &GhosttyTerminal<'_, '_>, out: &mut Vec<u8>| {
+    let mut emit = |source: &GhosttyTerminal<'_>, out: &mut Vec<u8>| {
         emit_kitty_graphics_replay(source, &mut iter, &mut residency, out, (0, 0), (5, 3)).unwrap()
     };
     assert!(!emit(&source, &mut out));
@@ -281,14 +274,8 @@ fn replay_keeps_clipped_native_images_at_native_pixel_size() {
 #[test]
 fn enabling_graphics_does_not_enable_external_image_media() {
     let terminal = terminal();
-    assert_eq!(
-        terminal.is_kitty_image_from_file_allowed().unwrap(),
-        Some(false)
-    );
-    assert_eq!(
-        terminal.is_kitty_image_from_shared_mem_allowed().unwrap(),
-        Some(false)
-    );
+    assert!(!terminal.is_kitty_image_from_file_allowed().unwrap());
+    assert!(!terminal.is_kitty_image_from_shared_mem_allowed().unwrap());
     assert!(terminal.kitty_image_temp_file_dir().unwrap().is_none());
 }
 
@@ -380,7 +367,7 @@ fn gradient(len: usize) -> Vec<u8> {
         .collect()
 }
 
-fn transmit_pixels(terminal: &mut GhosttyTerminal<'_, '_>, id: u32, format: u32, size: u32) {
+fn transmit_pixels(terminal: &mut GhosttyTerminal<'_>, id: u32, format: u32, size: u32) {
     let bytes_per_pixel = format as usize / 8;
     let pixels = gradient(size as usize * size as usize * bytes_per_pixel);
     let mut command = format!("\x1b_Ga=t,f={format},s={size},v={size},i={id},q=2;").into_bytes();
@@ -393,7 +380,7 @@ fn contains(hay: &[u8], needle: &[u8]) -> usize {
     hay.windows(needle.len()).filter(|w| *w == needle).count()
 }
 
-fn pixels(terminal: &GhosttyTerminal<'_, '_>, id: u32) -> Option<Vec<u8>> {
+fn pixels(terminal: &GhosttyTerminal<'_>, id: u32) -> Option<Vec<u8>> {
     let graphics = kitty(terminal);
     Some(graphics.image(id)?.data().unwrap()?.to_vec())
 }

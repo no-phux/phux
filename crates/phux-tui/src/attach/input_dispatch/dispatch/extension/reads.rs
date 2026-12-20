@@ -137,11 +137,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 }
 
-fn committed_row(
-    terminal: &libghostty_vt::Terminal<'_, '_>,
-    row: u16,
-    cols: u16,
-) -> Option<String> {
+fn committed_row(terminal: &libghostty_vt::Terminal<'_>, row: u16, cols: u16) -> Option<String> {
     crate::attach::copy::extract_selection_text(
         terminal,
         crate::render::overlay::CopyRequest {

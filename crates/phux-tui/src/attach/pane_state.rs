@@ -30,7 +30,7 @@ pub(super) const FALLBACK_CELL_PX: (u32, u32) = (8, 16);
 pub(super) fn fixture_terminal(
     cols: u16,
     rows: u16,
-) -> Result<GhosttyTerminal<'static, 'static>, AttachError> {
+) -> Result<GhosttyTerminal<'static>, AttachError> {
     let mut terminal = GhosttyTerminal::new(cols.max(1), rows.max(1))?;
     terminal.set_scrollback_max_lines(Some(10_000))?;
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
@@ -69,7 +69,7 @@ pub(super) type AttachKernel = SessionKernel<GhosttyAdapter>;
 pub(super) fn published_terminal<'a>(
     kernel: &'a AttachKernel,
     terminal_id: &ResourceId,
-) -> Option<&'a GhosttyTerminal<'static, 'static>> {
+) -> Option<&'a GhosttyTerminal<'static>> {
     kernel.published_engine(terminal_id)?.terminal()
 }
 
@@ -78,7 +78,7 @@ pub(super) fn published_terminal<'a>(
 pub(super) fn published_replica<'a>(
     kernel: &'a AttachKernel,
     terminal_id: &ResourceId,
-) -> Option<ReplicaWalk<'a, 'static, 'static>> {
+) -> Option<ReplicaWalk<'a, 'static>> {
     let replica = kernel.published(terminal_id)?;
     let terminal = replica.engine().terminal()?;
     Some(ReplicaWalk {
@@ -271,7 +271,7 @@ impl PaneSlot {
     }
 
     /// Update the cached title after a terminal mutation.
-    pub(super) fn title_changed(&mut self, terminal: &GhosttyTerminal<'_, '_>) -> bool {
+    pub(super) fn title_changed(&mut self, terminal: &GhosttyTerminal<'_>) -> bool {
         let current = String::from_utf8_lossy(terminal.title().unwrap_or_default());
         if self.last_title == current {
             return false;
@@ -283,7 +283,7 @@ impl PaneSlot {
     /// Refresh synchronized-output bookkeeping after a terminal mutation.
     pub(super) fn update_sync_output(
         &mut self,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
         now: tokio::time::Instant,
     ) -> bool {
         let active = terminal.mode(Mode::SYNC_OUTPUT).unwrap_or(false);
@@ -329,7 +329,7 @@ pub(super) fn pane_label<'a>(
 
 /// Rows between the viewport's bottom and the live tail, `None` while the
 /// viewport follows the tail (or at it).
-fn rows_scrolled_back(terminal: &GhosttyTerminal<'_, '_>) -> Option<u64> {
+fn rows_scrolled_back(terminal: &GhosttyTerminal<'_>) -> Option<u64> {
     if terminal.viewport_active().unwrap_or(true) {
         return None;
     }

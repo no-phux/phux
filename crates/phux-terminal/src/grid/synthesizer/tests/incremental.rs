@@ -69,7 +69,7 @@ fn reference_diff_empty_when_unchanged() {
 /// next tick must rebuild the pool rather than serve its cached rows.
 #[test]
 fn prepare_tick_serves_rows_a_foreign_walk_drained() {
-    type ForeignWalk = fn(&mut SnapshotSynthesizer<'static>, &GhosttyTerminal<'static, 'static>);
+    type ForeignWalk = fn(&mut SnapshotSynthesizer<'static>, &GhosttyTerminal<'static>);
     let walks: [(&str, ForeignWalk); 3] = [
         ("synthesize", |s, t| drop(s.synthesize(t).expect("walk"))),
         ("synthesize_with_scrollback", |s, t| {

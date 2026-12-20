@@ -16,7 +16,7 @@ fn theme() -> TerminalTheme {
     }
 }
 
-fn entry(terminal: &GhosttyTerminal<'_, '_>, index: u8) -> RgbColor {
+fn entry(terminal: &GhosttyTerminal<'_>, index: u8) -> RgbColor {
     terminal
         .color_palette()
         .expect("palette")

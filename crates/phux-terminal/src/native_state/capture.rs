@@ -44,7 +44,7 @@ impl NativeManagedCapture {
         self,
     ) -> Result<
         (
-            GhosttyTerminal<'static, 'static>,
+            GhosttyTerminal<'static>,
             OpaqueHistoryCursor,
             NativeGenerationSeed,
         ),
@@ -70,7 +70,7 @@ impl NativeManagedCapture {
         ))
     }
 
-    pub(crate) fn into_terminal(self) -> GhosttyTerminal<'static, 'static> {
+    pub(crate) fn into_terminal(self) -> GhosttyTerminal<'static> {
         self.terminal
     }
 }

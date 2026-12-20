@@ -11,7 +11,7 @@ use super::{MAX_NATIVE_PREFIX_BYTES, MAX_NATIVE_PREFIX_CHUNKS};
 
 impl NativeTerminalManager {
     pub(crate) fn new(
-        mut terminal: GhosttyTerminal<'static, 'static>,
+        mut terminal: GhosttyTerminal<'static>,
         capacity: usize,
     ) -> Result<Self, NativeManagerInitFailure> {
         if !official_snapshot_available() {
@@ -60,7 +60,7 @@ impl NativeTerminalManager {
     /// The canonical terminal, or `None` while a capture holds it. Readers
     /// degrade (skip a paint, refuse a read) rather than abort the server
     /// holding every session.
-    pub(crate) const fn try_terminal(&self) -> Option<&GhosttyTerminal<'static, 'static>> {
+    pub(crate) const fn try_terminal(&self) -> Option<&GhosttyTerminal<'static>> {
         self.terminal.as_ref()
     }
 

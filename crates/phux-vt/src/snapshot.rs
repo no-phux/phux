@@ -82,7 +82,7 @@ impl EncodedSnapshot {
     ///
     /// # Errors
     /// Returns an engine, allocation, framing, or budget error before publication.
-    pub fn capture(terminal: &mut Terminal<'_, '_>, limits: SnapshotCaptureLimits) -> Result<Self> {
+    pub fn capture(terminal: &mut Terminal<'_>, limits: SnapshotCaptureLimits) -> Result<Self> {
         let mut sink = BoundedWriter {
             bytes: Vec::new(),
             max_bytes: limits.max_bytes,

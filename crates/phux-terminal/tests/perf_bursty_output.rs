@@ -114,7 +114,7 @@ fn one_row_tick_costs_a_fraction_of_a_full_tick() {
 
 /// One terminal, synthesizer, and primed consumer reference.
 struct Churn {
-    terminal: GhosttyTerminal<'static, 'static>,
+    terminal: GhosttyTerminal<'static>,
     synth: SnapshotSynthesizer<'static>,
     reference: ConsumerReference,
 }
@@ -156,7 +156,7 @@ impl Churn {
             .bytes
     }
 
-    fn measure(mut self, write: fn(&mut GhosttyTerminal<'_, '_>, usize)) -> Cost {
+    fn measure(mut self, write: fn(&mut GhosttyTerminal<'_>, usize)) -> Cost {
         let mut allocs = 0;
         let mut time = Duration::ZERO;
         for i in 0..TICKS {
@@ -177,7 +177,7 @@ impl Churn {
 }
 
 /// Rewrite every row with a distinct 256-color foreground and a per-tick marker.
-fn write_burst(t: &mut GhosttyTerminal<'_, '_>, iter: usize) {
+fn write_burst(t: &mut GhosttyTerminal<'_>, iter: usize) {
     t.vt_write(b"\x1b[H");
     for r in 0..ROWS {
         let fg = 16 + (u32::from(r) % 200);
@@ -192,7 +192,7 @@ fn write_burst(t: &mut GhosttyTerminal<'_, '_>, iter: usize) {
 }
 
 /// Rewrite one mid-grid row the same way, leaving the cursor on it.
-fn write_one_row(t: &mut GhosttyTerminal<'_, '_>, iter: usize) {
+fn write_one_row(t: &mut GhosttyTerminal<'_>, iter: usize) {
     let fg = 16 + iter % 200;
     t.vt_write(format!("\x1b[{};1H\x1b[38;5;{fg}mrow g{iter} ", ROWS / 2).as_bytes());
     for _ in 0..6 {

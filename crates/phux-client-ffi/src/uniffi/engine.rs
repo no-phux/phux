@@ -92,7 +92,7 @@ pub struct GridProjection {
 }
 
 struct EngineInner {
-    terminal: Terminal<'static, 'static>,
+    terminal: Terminal<'static>,
     projector: GridProjector,
     predictor: Predictor,
     generation: u64,
@@ -267,17 +267,20 @@ impl EngineInner {
             }
             EngineMutation::Predict(text) => self.predict(&text),
             EngineMutation::ClearPredictions => self.predictor.clear(),
-            EngineMutation::Scroll(delta) => self.terminal.scroll_viewport(ScrollViewport::Delta(
-                isize::try_from(delta).unwrap_or_else(|_| {
-                    if delta.is_negative() {
-                        isize::MIN
-                    } else {
-                        isize::MAX
-                    }
-                }),
-            )),
+            EngineMutation::Scroll(delta) => {
+                // An unscrollable viewport leaves nothing to do.
+                let _ = self.terminal.scroll_viewport(ScrollViewport::Delta(
+                    isize::try_from(delta).unwrap_or_else(|_| {
+                        if delta.is_negative() {
+                            isize::MIN
+                        } else {
+                            isize::MAX
+                        }
+                    }),
+                ));
+            }
             EngineMutation::ScrollToBottom => {
-                self.terminal.scroll_viewport(ScrollViewport::Bottom);
+                let _ = self.terminal.scroll_viewport(ScrollViewport::Bottom);
             }
         }
     }
@@ -439,7 +442,7 @@ pub struct ScrollbarState {
     pub len: u64,
 }
 
-fn is_alt_screen(terminal: &Terminal<'static, 'static>) -> bool {
+fn is_alt_screen(terminal: &Terminal<'static>) -> bool {
     matches!(terminal.active_screen(), Ok(Screen::Alternate))
 }
 
@@ -451,7 +454,7 @@ fn monotonic_ms() -> u64 {
     u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-fn scrollbar(terminal: &Terminal<'static, 'static>) -> Result<ScrollbarState, EngineError> {
+fn scrollbar(terminal: &Terminal<'static>) -> Result<ScrollbarState, EngineError> {
     terminal
         .scrollbar()
         .map(|bar| ScrollbarState {

@@ -36,12 +36,16 @@ impl Images {
 
     pub(super) fn project(
         &mut self,
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         snapshot: &Snapshot<'static, '_>,
     ) -> Result<Vec<ImagePlacement>, libghostty_vt::Error> {
-        let Some(graphics) = terminal.kitty_graphics()? else {
-            self.pixels.clear();
-            return Ok(Vec::new());
+        let graphics = match terminal.kitty_graphics() {
+            Ok(graphics) => graphics,
+            Err(libghostty_vt::Error::Unsupported) => {
+                self.pixels.clear();
+                return Ok(Vec::new());
+            }
+            Err(error) => return Err(error),
         };
         let cell = cell_pixels(terminal)?;
         self.read_crops(&graphics)?;
@@ -125,7 +129,7 @@ fn paint_order(
     ))
 }
 
-fn cell_pixels(terminal: &Terminal<'_, '_>) -> Result<(f64, f64), libghostty_vt::Error> {
+fn cell_pixels(terminal: &Terminal<'_>) -> Result<(f64, f64), libghostty_vt::Error> {
     Ok((
         f64::from((terminal.width_px()? / u32::from(terminal.cols()?.max(1))).max(1)),
         f64::from((terminal.height_px()? / u32::from(terminal.rows()?.max(1))).max(1)),

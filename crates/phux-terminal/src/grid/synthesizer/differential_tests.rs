@@ -172,8 +172,8 @@ struct Consumer {
 }
 
 struct Pair {
-    a: GhosttyTerminal<'static, 'static>,
-    b: GhosttyTerminal<'static, 'static>,
+    a: GhosttyTerminal<'static>,
+    b: GhosttyTerminal<'static>,
     synth_a: SnapshotSynthesizer<'static>,
     synth_b: SnapshotSynthesizer<'static>,
     consumers: Vec<Consumer>,
@@ -294,8 +294,8 @@ fn run(seed: u64, (cols, rows): (u16, u16)) -> (usize, usize) {
                     ScrollViewport::Top,
                     ScrollViewport::Bottom,
                 ]);
-                pair.a.scroll_viewport(scroll);
-                pair.b.scroll_viewport(scroll);
+                assert!(pair.a.scroll_viewport(scroll).is_ok());
+                assert!(pair.b.scroll_viewport(scroll).is_ok());
             }
             5 => pair.join(rng.chance(50)),
             // The actor's other readers of `a`, between ticks: the

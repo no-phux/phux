@@ -113,10 +113,7 @@ impl StatusBarPaint {
 
 /// The mirror grid a pane is letterboxed with; every paint path must use
 /// these dims, or an undersized mirror paints twice.
-pub(super) fn mirror_dims(
-    terminal: &GhosttyTerminal<'_, '_>,
-    rect: crate::layout::Rect,
-) -> (u16, u16) {
+pub(super) fn mirror_dims(terminal: &GhosttyTerminal<'_>, rect: crate::layout::Rect) -> (u16, u16) {
     let cols = terminal.cols().unwrap_or(rect.w);
     let rows = terminal.rows().unwrap_or(rect.h);
     (cols, rows)

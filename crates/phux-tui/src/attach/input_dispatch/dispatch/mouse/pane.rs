@@ -194,7 +194,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     }))
                     .ok()?;
                 terminal
-                    .point_from_grid_ref(&cell, PointSpace::Screen)
+                    .point_from_grid_ref(cell, PointSpace::Screen)
                     .ok()?
             })
             .map(|point| ScreenSelectionPoint {

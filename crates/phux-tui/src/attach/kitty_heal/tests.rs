@@ -11,10 +11,7 @@ const PANE: fn() -> ResourceId = || ResourceId::local(1);
 fn pane_with_images(
     count: u32,
     side: u32,
-) -> (
-    HashMap<ResourceId, PaneSlot>,
-    GhosttyTerminal<'static, 'static>,
-) {
+) -> (HashMap<ResourceId, PaneSlot>, GhosttyTerminal<'static>) {
     let slot = PaneSlot::new_with_size(10, 5).expect("slot");
     let mut terminal = fixture_terminal(10, 5).expect("terminal");
     let mut seed = 0x2545_f491_u32;
@@ -59,7 +56,7 @@ fn base64(bytes: &[u8]) -> String {
 
 fn paint(
     panes: &mut HashMap<ResourceId, PaneSlot>,
-    terminal: &GhosttyTerminal<'static, 'static>,
+    terminal: &GhosttyTerminal<'static>,
 ) -> Vec<u8> {
     let slot = panes.get_mut(&PANE()).expect("slot");
     let mut out = Vec::new();

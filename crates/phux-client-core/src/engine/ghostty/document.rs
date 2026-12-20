@@ -2,7 +2,7 @@
 
 use super::{
     CellWide, DocumentAnchorId, DocumentPoint, DocumentSpace, EngineDocumentAdapter,
-    EngineDocumentSelection, EngineSearchMatch, Formatter, GhosttyAdapter, GhosttyEngineError,
+    EngineDocumentSelection, EngineSearchMatch, GhosttyAdapter, GhosttyEngineError,
     GhosttyTerminal, Point, PointCoordinate, VecDeque, grid_ref_graphemes, to_ghostty_point,
     to_ghostty_space,
 };
@@ -76,7 +76,7 @@ impl EngineDocumentAdapter for GhosttyAdapter {
         else {
             return Ok(None);
         };
-        let mut formatter = Formatter::new_with_selection(terminal, &selection)?;
+        let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
         formatter.set_unwrap(true)?;
         let bytes = formatter.format_alloc(None)?;
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
@@ -158,7 +158,7 @@ pub(super) const fn history_point(x: u16, y: u32) -> DocumentPoint {
 
 /// Read one history row's soft-wrap flag, or `None` once history runs out.
 pub(super) fn history_row_wrapped_at(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     y: u32,
 ) -> Result<Option<bool>, GhosttyEngineError> {
     let first = match terminal.grid_ref(Point::History(PointCoordinate { x: 0, y })) {
@@ -171,7 +171,7 @@ pub(super) fn history_row_wrapped_at(
 
 /// Feed every scalar of one history row to the scan; reports whether it filled.
 fn scan_history_row(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     scan: &mut NeedleScan<'_>,
     cols: u16,
     y: u32,
@@ -230,7 +230,7 @@ fn search_cell_graphemes(
 /// A row that is not soft-wrapped ends a logical line, so a newline scalar is fed
 /// at its end; the needle therefore matches across the engine's own row wrapping.
 pub(super) fn scan_history_for_needle(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     needle: &str,
     max_matches: usize,
     case_sensitive: bool,

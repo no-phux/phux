@@ -23,8 +23,8 @@ use super::{
 const NO_HYPERLINK: (u32, u32) = (0, 0);
 
 /// Inputs that stay fixed for every cell of one projection.
-pub(super) struct CellContext<'a, 'cb> {
-    pub terminal: &'a Terminal<'static, 'cb>,
+pub(super) struct CellContext<'a> {
+    pub terminal: &'a Terminal<'static>,
     pub colors: &'a Colors,
 }
 
@@ -52,7 +52,7 @@ pub(super) fn fill_grid_cells(
     rows: &mut RowIterator<'static>,
     cells: &mut CellIterator<'static>,
     snapshot: &Snapshot<'static, '_>,
-    context: &CellContext<'_, '_>,
+    context: &CellContext<'_>,
     buffer: &mut GridBuffer,
     scratch: &mut CellScratch,
 ) -> Result<(), GridError> {
@@ -72,7 +72,7 @@ fn fill_viewport_row(
     row: &RowIteration<'static, '_>,
     cells: &mut CellIterator<'static>,
     y: u32,
-    context: &CellContext<'_, '_>,
+    context: &CellContext<'_>,
     buffer: &mut GridBuffer,
     scratch: &mut CellScratch,
 ) -> Result<(), GridError> {
@@ -96,7 +96,7 @@ fn fill_viewport_row(
 fn push_flattened_cell(
     cell: &CellIteration<'static, '_>,
     at: PointCoordinate,
-    context: &CellContext<'_, '_>,
+    context: &CellContext<'_>,
     scratch: &mut CellScratch,
     buffer: &mut GridBuffer,
 ) -> Result<(), GridError> {
@@ -183,7 +183,7 @@ fn cell_record(
 /// only the viewport, so this walks grid references; selection is not
 /// reported for the row.
 pub(super) fn fill_fringe_row(
-    context: &CellContext<'_, '_>,
+    context: &CellContext<'_>,
     y: u32,
     cols: u16,
     scratch: &mut CellScratch,
@@ -199,9 +199,8 @@ pub(super) fn fill_fringe_row(
         let start = buffer.utf8.len();
         match content_tag {
             CellContentTag::Codepoint => {
-                let cp = raw.codepoint()?;
-                if cp != 0 {
-                    let ch = char::from_u32(cp).ok_or(GridError::InvalidCodepoint(cp))?;
+                let ch = raw.codepoint()?;
+                if ch != '\0' {
                     let mut encoded = [0_u8; 4];
                     buffer
                         .utf8
@@ -261,9 +260,8 @@ fn append_cell_text(
 ) -> Result<(), GridError> {
     match content_tag {
         CellContentTag::Codepoint => {
-            let cp = raw.codepoint()?;
-            if cp != 0 {
-                let ch = char::from_u32(cp).ok_or(GridError::InvalidCodepoint(cp))?;
+            let ch = raw.codepoint()?;
+            if ch != '\0' {
                 let mut encoded = [0_u8; 4];
                 utf8.extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
             }
@@ -314,7 +312,7 @@ fn cell_background(
 ) -> Result<RgbColor, GridError> {
     Ok(match content_tag {
         CellContentTag::BgColorPalette => colors.palette[usize::from(raw.bg_color_palette()?.0)],
-        CellContentTag::BgColorRgb => raw.bg_color_rgb()?,
+        CellContentTag::BgColorRgb => raw.bg_rgb_color()?,
         CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => {
             resolve_color(style.bg_color, colors.background, &colors.palette)
         }

@@ -1,7 +1,7 @@
 use super::*;
 use libghostty_vt::{Terminal as GhosttyTerminal, terminal::ScrollViewport};
 
-fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
+fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static> {
     {
         let mut terminal = GhosttyTerminal::new(cols, rows).expect("Terminal::new");
         terminal
@@ -71,15 +71,15 @@ fn mouse_drag_copy_keeps_its_first_cell_after_scrolling() {
 
     // The first click lands on an older visible row, then the user
     // scrolls back to the live end before releasing on line07.
-    t.scroll_viewport(ScrollViewport::Delta(-3));
+    assert!(t.scroll_viewport(ScrollViewport::Delta(-3)).is_ok());
     let first = t
         .grid_ref(Point::Viewport(PointCoordinate { x: 0, y: 0 }))
         .expect("first visible cell");
     let anchor = t
-        .point_from_grid_ref(&first, PointSpace::Screen)
+        .point_from_grid_ref(first, PointSpace::Screen)
         .expect("screen conversion")
         .expect("screen point");
-    t.scroll_viewport(ScrollViewport::Bottom);
+    assert!(t.scroll_viewport(ScrollViewport::Bottom).is_ok());
 
     let mut req = rect_req(0, 0, 2, 5);
     req.mouse_anchor_screen = Some(ScreenSelectionPoint {
@@ -269,9 +269,9 @@ fn viewport_top_tracks_the_scrolled_viewport() {
         terminal.vt_write(format!("row{n:02}\r\n").as_bytes());
     }
     assert_eq!(viewport_top(&terminal), Some(17));
-    terminal.scroll_viewport(ScrollViewport::Delta(-5));
+    assert!(terminal.scroll_viewport(ScrollViewport::Delta(-5)).is_ok());
     assert_eq!(viewport_top(&terminal), Some(12));
-    terminal.scroll_viewport(ScrollViewport::Top);
+    assert!(terminal.scroll_viewport(ScrollViewport::Top).is_ok());
     assert_eq!(viewport_top(&terminal), Some(0));
 }
 
@@ -291,7 +291,10 @@ fn pinned_anchor_below_a_scrolled_cursor_copies_the_span_between() {
         row: top + 1,
     };
     // `g`'s scroll reaches the oldest line without overflowing.
-    t.scroll_viewport(ScrollViewport::Delta(-(i32::MAX as isize)));
+    assert!(
+        t.scroll_viewport(ScrollViewport::Delta(-(i32::MAX as isize)))
+            .is_ok()
+    );
     assert_eq!(viewport_screen_top(&t), Some(0));
 
     let mut req = rect_req(0, 0, 0, 0);

@@ -144,7 +144,7 @@ fn encode_graphemes(out: &mut Vec<u8>, graphemes: &[char]) {
 pub(super) fn emit_epilogue(
     out: &mut Vec<u8>,
     snapshot: &Snapshot<'_, '_>,
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
 ) -> Result<(), SynthesisError> {
     // Reset SGR before cursor placement so the cursor's visual style
     // isn't tainted by the last cell's attributes.
@@ -184,7 +184,7 @@ pub(super) fn emit_epilogue(
 /// mouse-tracking TUIs into arrow keys.
 fn emit_mouse_modes(
     out: &mut Vec<u8>,
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
 ) -> Result<(), SynthesisError> {
     for (mode, code) in MOUSE_MODES {
         emit_mode(out, terminal, mode, code)?;
@@ -198,7 +198,7 @@ fn emit_mouse_modes(
 /// buffer and saves the cursor on entry.
 pub(super) fn emit_screen_mode(
     out: &mut Vec<u8>,
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
 ) -> Result<(), SynthesisError> {
     emit_mode(out, terminal, Mode::ALT_SCREEN_LEGACY, b"47")?;
     emit_mode(out, terminal, Mode::ALT_SCREEN, b"1047")?;
@@ -268,7 +268,7 @@ fn emit_cursor_style(out: &mut Vec<u8>, style: CursorVisualStyle, blinking: bool
 /// Query `mode` on `terminal`; emit `CSI ? <code> h/l` accordingly.
 fn emit_mode(
     out: &mut Vec<u8>,
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     mode: Mode,
     code: &[u8],
 ) -> Result<(), SynthesisError> {

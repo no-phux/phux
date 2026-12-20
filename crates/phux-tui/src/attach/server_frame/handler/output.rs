@@ -240,7 +240,7 @@ fn paint_background_interior<W: crate::attach::RenderSink>(
     rect: Rect,
     panes: &mut HashMap<ResourceId, PaneSlot>,
     terminal_id: &ResourceId,
-    walk: ReplicaWalk<'_, 'static, 'static>,
+    walk: ReplicaWalk<'_, 'static>,
 ) {
     let Some(slot) = panes.get_mut(terminal_id) else {
         return;

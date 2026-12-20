@@ -163,7 +163,7 @@ pub(super) fn wide_bootstrap_limits() -> phux_protocol::caps::BootstrapLimits {
 }
 
 /// The viewport as right-trimmed rows, skipping wide-cell tails.
-pub(super) fn render_viewport(t: &GhosttyTerminal<'_, '_>) -> Vec<String> {
+pub(super) fn render_viewport(t: &GhosttyTerminal<'_>) -> Vec<String> {
     let mut synth = SnapshotSynthesizer::new().expect("synthesizer");
     synth.screen_state(t, 0).expect("screen_state").lines
 }

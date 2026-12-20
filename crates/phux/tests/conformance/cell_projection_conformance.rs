@@ -13,7 +13,7 @@ use corpus::{CORPUS, Case, MAX_SCROLLBACK};
 
 /// A fresh terminal with `case`'s bytes written in; every caller gets its own
 /// (see the dirty-bit rule in the module docs).
-fn fed_terminal(case: &Case) -> GhosttyTerminal<'static, 'static> {
+fn fed_terminal(case: &Case) -> GhosttyTerminal<'static> {
     let mut term = {
         let mut terminal =
             GhosttyTerminal::new(case.cols, case.rows).expect("terminal construction");

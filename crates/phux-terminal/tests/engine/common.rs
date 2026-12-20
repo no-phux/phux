@@ -29,14 +29,14 @@ pub(crate) const fn named_key(key: PhysicalKey) -> KeyEvent {
 }
 
 /// A 200-line-scrollback terminal.
-pub(crate) fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
+pub(crate) fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(cols, rows).unwrap();
     terminal.set_scrollback_max_lines(Some(200)).unwrap();
     terminal
 }
 
 /// Viewport rows as right-trimmed text, skipping wide-cell tails.
-pub(crate) fn render_grid(t: &GhosttyTerminal<'_, '_>) -> Vec<String> {
+pub(crate) fn render_grid(t: &GhosttyTerminal<'_>) -> Vec<String> {
     let mut synth = phux_terminal::grid::SnapshotSynthesizer::new().unwrap();
     synth.screen_state(t, 0).unwrap().lines
 }

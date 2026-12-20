@@ -40,7 +40,7 @@ pub(crate) struct FanoutMeasurement {
     pub(crate) peak_retained_bytes: usize,
 }
 
-pub(crate) fn build_terminal(corpus: Corpus) -> GhosttyTerminal<'static, 'static> {
+pub(crate) fn build_terminal(corpus: Corpus) -> GhosttyTerminal<'static> {
     let (cols, rows) = corpus.geometry();
     let max_scrollback = corpus.history_lines().max(1_000);
     let mut terminal = {
@@ -85,7 +85,7 @@ pub(crate) fn build_terminal(corpus: Corpus) -> GhosttyTerminal<'static, 'static
     terminal
 }
 
-pub(crate) fn synthesized_measurement(terminal: &GhosttyTerminal<'_, '_>) -> CaptureMeasurement {
+pub(crate) fn synthesized_measurement(terminal: &GhosttyTerminal<'_>) -> CaptureMeasurement {
     let synth = SnapshotSynthesizer::new().expect("snapshot synthesizer");
     let ready_start = Instant::now();
     let ready = synth
@@ -116,7 +116,7 @@ pub(crate) fn synthesized_measurement(terminal: &GhosttyTerminal<'_, '_>) -> Cap
 
 /// Measure synchronous stock capture and zero-copy history unit publication.
 pub(crate) fn native_progressive_measurement(
-    terminal: &mut GhosttyTerminal<'_, '_>,
+    terminal: &mut GhosttyTerminal<'_>,
 ) -> CaptureMeasurement {
     let record_bytes = usize::try_from(phux_protocol::DEFAULT_HISTORY_PAGE_BYTES)
         .expect("default history page bound");

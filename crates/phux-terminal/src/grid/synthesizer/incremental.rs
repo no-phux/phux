@@ -17,7 +17,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// empty body means the viewport is byte-identical to the reference.
     pub fn synthesize_against_reference(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         reference: &mut ConsumerReference,
     ) -> Result<SnapshotBytes, SynthesisError> {
         // Single-consumer wrapper; `tick_emit` calls `prepare_tick` +
@@ -52,7 +52,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// terminal-wide change), or a previous tick that failed midway.
     pub(crate) fn prepare_tick(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
     ) -> Result<(u16, u16, ReferenceCursorMode), SynthesisError> {
         let span = tracing::debug_span!(
             "prepare_tick",
@@ -233,7 +233,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     )]
     pub fn prime_reference(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         reference: &mut ConsumerReference,
     ) -> Result<(), SynthesisError> {
         // The attach snapshot just walked with a fresh render state and

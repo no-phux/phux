@@ -28,8 +28,8 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
-revision=ce42b4c3df8d206092d55d7add0a4f15ac29a0a2
-archive_sha256=a3904b78d08bed22364ba16a12d24fbbf2e9ddfcb9adb4d7aba7a1793f4f9894
+revision=c477621ed16b86de5ea497f98c6f8b1c5704216d
+archive_sha256=ac4ecab6a38d2e9dc28aacd3e4e643a24c4971ee4f437c223311b21b93f6d140
 mode="${1:-build}"
 [[ $# -le 1 && ( "$mode" = build || "$mode" = --check ) ]] || {
   echo 'usage: bash clients/phux-web/scripts/build-vt-wasm.sh [--check]' >&2; exit 2;

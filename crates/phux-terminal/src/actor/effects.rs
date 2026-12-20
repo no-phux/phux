@@ -53,48 +53,48 @@ pub(super) type PendingEffects = Rc<RefCell<Vec<Effect>>>;
 
 /// Register the callbacks that queue [`Effect`]s on `pending`.
 pub(super) fn install(
-    terminal: &mut GhosttyTerminal<'static, 'static>,
+    terminal: &mut GhosttyTerminal<'static>,
     pending: &PendingEffects,
 ) -> Result<(), libghostty_vt::Error> {
-    terminal
-        .on_semantic_prompt({
+    phux_vt::effects::update(terminal, |h| {
+        h.semantic_prompt = Some(Box::new({
             let pending = Rc::clone(pending);
-            move |_term, event| {
+            move |event| {
                 if let Some(effect) = semantic_prompt(event) {
                     pending.borrow_mut().push(effect);
                 }
             }
-        })?
-        .on_progress_report({
+        }));
+        h.progress_report = Some(Box::new({
             let pending = Rc::clone(pending);
-            move |_term, report| {
+            move |report| {
                 if let Some(effect) = progress(report) {
                     pending.borrow_mut().push(effect);
                 }
             }
-        })?
-        .on_program_status({
+        }));
+        h.program_status = Some(Box::new({
             let pending = Rc::clone(pending);
-            move |_term, report| {
+            move |report| {
                 if let Some(update) = program_status(report) {
                     pending.borrow_mut().push(Effect::ProgramStatus(update));
                 }
             }
-        })?
-        .on_desktop_notification({
+        }));
+        h.desktop_notification = Some(Box::new({
             let pending = Rc::clone(pending);
-            move |_term, note| {
+            move |note| {
                 pending.borrow_mut().push(Effect::Note(ProgramNote {
                     title: String::from_utf8_lossy(note.title()).into_owned(),
                     body: String::from_utf8_lossy(note.body()).into_owned(),
                 }));
             }
-        })?
-        .on_bell({
+        }));
+        h.bell = Some(Box::new({
             let pending = Rc::clone(pending);
-            move |_term| pending.borrow_mut().push(Effect::Bell)
-        })?;
-    Ok(())
+            move || pending.borrow_mut().push(Effect::Bell)
+        }));
+    })
 }
 
 fn semantic_prompt(event: SemanticPrompt<'_>) -> Option<Effect> {
@@ -188,12 +188,13 @@ pub(super) fn observe(chunks: &[&[u8]]) -> (Vec<Effect>, Vec<u8>) {
     let replies = Rc::new(RefCell::new(Vec::new()));
     let mut terminal = GhosttyTerminal::new(80, 24).expect("terminal");
     install(&mut terminal, &pending).expect("effects");
-    terminal
-        .on_pty_write({
-            let replies = Rc::clone(&replies);
-            move |_term, bytes| replies.borrow_mut().extend_from_slice(bytes)
-        })
-        .expect("pty writer");
+    phux_vt::effects::update(&mut terminal, |h| {
+        let replies = Rc::clone(&replies);
+        h.pty_write = Some(Box::new(move |bytes| {
+            replies.borrow_mut().extend_from_slice(bytes);
+        }));
+    })
+    .expect("pty writer");
     for chunk in chunks {
         terminal.vt_write(chunk);
     }

@@ -310,7 +310,7 @@ pub(super) fn scale_to_surface_pixels(mut mouse: MouseEvent, cell_px: (u16, u16)
     mouse.y *= f64::from(cell_px.1.max(1));
     mouse
 }
-pub(super) fn terminal_wants_mouse_tracking(terminal: &libghostty_vt::Terminal<'_, '_>) -> bool {
+pub(super) fn terminal_wants_mouse_tracking(terminal: &libghostty_vt::Terminal<'_>) -> bool {
     // The encoder's own reading; `TrackingMode` is non-exhaustive, so a
     // hand-kept DECSET list would miss modes.
     libghostty_vt::mouse::EncoderOptions::from_terminal(terminal)
@@ -318,9 +318,7 @@ pub(super) fn terminal_wants_mouse_tracking(terminal: &libghostty_vt::Terminal<'
 }
 
 /// Whether the pane is on the alternate screen (`?1049h`, `?1047h`, `?47h`).
-pub(in crate::attach) fn terminal_in_alt_screen(
-    terminal: &libghostty_vt::Terminal<'_, '_>,
-) -> bool {
+pub(in crate::attach) fn terminal_in_alt_screen(terminal: &libghostty_vt::Terminal<'_>) -> bool {
     [
         Mode::ALT_SCREEN_SAVE,
         Mode::ALT_SCREEN,

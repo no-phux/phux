@@ -25,7 +25,7 @@ impl PerTerminalFocusEncoder {
     pub fn encode(
         &mut self,
         event: FocusEvent,
-        terminal: &GhosttyTerminal<'_, '_>,
+        terminal: &GhosttyTerminal<'_>,
     ) -> Result<Option<&[u8]>, Error> {
         self.encode_with_mode(event, terminal.mode(Mode::FOCUS_EVENT)?)
     }

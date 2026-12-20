@@ -4,7 +4,7 @@ use super::*;
 type StyledCell = (char, Option<RgbColor>, Option<RgbColor>, bool, bool);
 
 /// Per-cell styled view of the first row, for color round-trip asserts.
-fn row0_styled(t: &GhosttyTerminal<'_, '_>) -> Vec<StyledCell> {
+fn row0_styled(t: &GhosttyTerminal<'_>) -> Vec<StyledCell> {
     let mut rs = RenderState::new().expect("RenderState::new");
     let snap = rs.update(t).expect("update");
     let mut row_iter_storage = RowIterator::new().expect("RowIterator::new");

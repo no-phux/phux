@@ -57,7 +57,8 @@ flavors, offline builds and failed downloads build from source with Zig
 0.17.1, cached outside `target/`. `bun tools/main.ts ghostty-pin`
 validates the pin and reports prebuilt coverage. `LIBGHOSTTY_VT_SYS_FROM_SOURCE=1`
 forces a source build, `GHOSTTY_SOURCE_DIR` builds a local Ghostty checkout,
-and `LIBGHOSTTY_VT_SYS_LIB_DIR` links a library you built.
+and `GHOSTTY_DIR` (an install prefix with `lib/` and `include/`) links a
+library you built.
 
 ## Build cache (mbx)
 

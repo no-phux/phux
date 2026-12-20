@@ -5,7 +5,7 @@
 # Nix sandbox allows neither. So the engine is built here, the way its
 # build.rs builds it, from the commit build.rs pins, with that commit's own Zig
 # package set and the pinned Zig release, and handed over through
-# LIBGHOSTTY_VT_SYS_LIB_DIR. `bun tools/main.ts ghostty-pin` fails when
+# GHOSTTY_DIR. `bun tools/main.ts ghostty-pin` fails when
 # ghosttyRev drifts from build.rs.
 {
   lib,
@@ -19,7 +19,7 @@
   zigPinned,
 }:
 let
-  ghosttyRev = "ce42b4c3df8d206092d55d7add0a4f15ac29a0a2";
+  ghosttyRev = "c477621ed16b86de5ea497f98c6f8b1c5704216d";
   # Fetched at evaluation (no import-from-derivation) so deps/packages.nix
   # can be imported from it.
   ghosttySrc = builtins.fetchTree {
@@ -27,7 +27,7 @@ let
     owner = "phall1";
     repo = "ghostty";
     rev = ghosttyRev;
-    narHash = "sha256-eEVJxWGtbHd1D+ZjIg3ZpuYFvXMK8zipIHm3VmZu9Xc=";
+    narHash = "sha256-669n8tlPZwLD3gZZ0sFTcxdSD6/ld+oQXB5GCHycWTg=";
   };
   ghosttyZigDeps = callPackage "${ghosttySrc}/deps/packages.nix" { zig_0_17 = zigPinned; };
   libghosttyVt = stdenv.mkDerivation {
@@ -88,7 +88,7 @@ rustPlatform.buildRustPackage {
   # .cargo/config.toml links Linux targets with mold.
   nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
 
-  env.LIBGHOSTTY_VT_SYS_LIB_DIR = "${libghosttyVt}/lib";
+  env.GHOSTTY_DIR = "${libghosttyVt}";
 
   # The suite needs PTYs, sockets and the test runner; CI runs it.
   doCheck = false;

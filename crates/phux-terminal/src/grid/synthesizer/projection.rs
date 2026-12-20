@@ -1,9 +1,9 @@
 use super::{
     CellColor, CellInfo, CellIteration, CellIterator, CellSemanticContent, CellStyle, CellWide,
-    CursorState, Extras, Formatter, GhosttyTerminal, Point, PointCoordinate, RenderWalk,
-    RowIteration, SCHEMA_VERSION, SCROLLBACK_ALL, ScreenState, ScrollbackWindow, Selection,
-    SemanticContent, SnapshotSynthesizer, SoftWrap, SynthesisError, TRUNCATED_ROW_WINDOW,
-    ViewportProjection, grid_dims, viewport_row_is_wrapped, walk_viewport_rows,
+    CursorState, Extras, GhosttyTerminal, Point, PointCoordinate, RenderWalk, RowIteration,
+    SCHEMA_VERSION, SCROLLBACK_ALL, ScreenState, ScrollbackWindow, Selection, SemanticContent,
+    SnapshotSynthesizer, SoftWrap, SynthesisError, TRUNCATED_ROW_WINDOW, ViewportProjection,
+    grid_dims, viewport_row_is_wrapped, walk_viewport_rows,
 };
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
@@ -11,7 +11,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// for agents: text rows and cursor, no VT bytes, no side effects.
     pub fn screen_state(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         pane: u32,
     ) -> Result<ScreenState, SynthesisError> {
         self.screen_state_with_scrollback(terminal, pane, None, false)
@@ -30,7 +30,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// incremental.
     pub fn screen_state_with_scrollback(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         pane: u32,
         scrollback: Option<u32>,
         cells: bool,
@@ -77,7 +77,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// agent detector's scan never turns the next tick into a full render.
     fn project_viewport(
         &mut self,
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         cells: bool,
     ) -> Result<ViewportProjection, SynthesisError> {
         let generation = self.pool_walk_generation();
@@ -135,7 +135,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// `truncated` is true exactly when older retained rows fell outside the
     /// window; it says nothing about rows libghostty already evicted.
     fn scrollback_window(
-        terminal: &GhosttyTerminal<'alloc, '_>,
+        terminal: &GhosttyTerminal<'alloc>,
         want: u32,
     ) -> Result<ScrollbackWindow, SynthesisError> {
         let total = terminal.scrollback_rows()?;
@@ -163,7 +163,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
 }
 
 /// The pane's OSC 0/2 title, or `None` when unset (never `Some("")`).
-fn pane_title(terminal: &GhosttyTerminal<'_, '_>) -> Option<String> {
+fn pane_title(terminal: &GhosttyTerminal<'_>) -> Option<String> {
     terminal
         .title()
         .ok()
@@ -226,17 +226,14 @@ pub(super) fn history_window_start(total: usize, want: u32) -> usize {
 }
 
 /// Soft-wrap bit of one history row: true when it continues onto the next.
-fn history_row_is_wrapped(
-    terminal: &GhosttyTerminal<'_, '_>,
-    y: u32,
-) -> Result<bool, SynthesisError> {
+fn history_row_is_wrapped(terminal: &GhosttyTerminal<'_>, y: u32) -> Result<bool, SynthesisError> {
     let head = Point::History(PointCoordinate { x: 0, y });
     Ok(terminal.grid_ref(head)?.row()?.is_wrapped()?)
 }
 
 /// Format physical rows in batches to bound scratch space on long histories.
 fn history_text(
-    terminal: &GhosttyTerminal<'_, '_>,
+    terminal: &GhosttyTerminal<'_>,
     cols: u16,
     start: usize,
     total: usize,
@@ -251,8 +248,13 @@ fn history_text(
     let mut lines = Vec::with_capacity(total - start);
     for first in (start..total).step_by(BATCH) {
         let end = first.saturating_add(BATCH).min(total);
-        let selection = Selection::new(at(0, first)?, at(cols.saturating_sub(1), end - 1)?, false);
-        let mut formatter = Formatter::new_with_selection(terminal, &selection)?;
+        let selection = Selection::new(
+            terminal,
+            at(0, first)?,
+            at(cols.saturating_sub(1), end - 1)?,
+            false,
+        );
+        let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
         // Default plain, unjoined rows. Trim in Rust: the formatter can
         // discard clusters based on a space.
         formatter.set_trim(false)?.set_extras(Extras::NONE)?;

@@ -50,7 +50,6 @@ fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
             .unwrap()
             .kitty_graphics()
             .unwrap()
-            .unwrap()
             .image(u32::try_from(count).unwrap())
             .is_some()
     );
@@ -73,7 +72,6 @@ fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
             .try_terminal()
             .unwrap()
             .kitty_graphics()
-            .unwrap()
             .unwrap()
             .image(42)
             .is_some()

@@ -4,7 +4,7 @@ use super::*;
 
 /// A pane renderer over its own isolated terminal, outside the kernel.
 struct Pane {
-    terminal: GhosttyTerminal<'static, 'static>,
+    terminal: GhosttyTerminal<'static>,
     renderer: TerminalRenderer<'static>,
     geometry: (u16, u16),
 }
@@ -55,7 +55,6 @@ fn pixels(slot: &Pane, id: u32) -> Option<Vec<u8>> {
     let graphics = slot
         .terminal
         .kitty_graphics()
-        .unwrap()
         .expect("Kitty graphics enabled");
     Some(graphics.image(id)?.data().unwrap()?.to_vec())
 }
@@ -64,7 +63,6 @@ fn placed_ids(slot: &Pane) -> Vec<(u32, bool)> {
     let graphics = slot
         .terminal
         .kitty_graphics()
-        .unwrap()
         .expect("Kitty graphics enabled");
     let mut iter = libghostty_vt::kitty::graphics::PlacementIterator::new().unwrap();
     let mut placements = iter.update(&graphics).unwrap();
@@ -91,7 +89,6 @@ fn first_live_kitty_render_restores_a_visible_image() {
     let graphics = receiver
         .terminal
         .kitty_graphics()
-        .unwrap()
         .expect("Kitty graphics enabled");
     let image = graphics.image(id).expect("replayed image");
     let mut iter = libghostty_vt::kitty::graphics::PlacementIterator::new().unwrap();
