@@ -137,6 +137,29 @@ fn the_screen_verbs_dispatch_on_the_target_kind() {
             assert!(remedy.contains(instead), "{tool} {id:?}: {remedy}");
         }
 
+        // Through the adapter, as a client calls: `resource_id` becomes
+        // `target` and the ledger takes `idempotency_key`, so the strict
+        // handlers never see either and the kind check still decides.
+        let adapter = crate::operations::dispatcher();
+        let call = |tool: &str, id: &ResourceId, mut args: Value| {
+            args["resource_id"] = json!(phux_client::selector::format_terminal_id(id));
+            args["socket"] = json!(socket);
+            adapter(tool.to_owned(), args)
+        };
+        let screen = call("phux_snapshot", &pane, json!({ "tail": 5 })).await;
+        assert!(screen.is_ok_and(|screen| screen["cols"].is_u64()));
+        let key = json!({ "keys": ["x"], "idempotency_key": "0123456789abcdef0123456789abcdef" });
+        for (tool, extra, instead) in [
+            ("phux_wait", until.clone(), "phux_tree_wait"),
+            ("phux_send_keys", key, "phux_document_key"),
+        ] {
+            let Err(err) = call(tool, &tree_id, extra).await else {
+                panic!("{tool} took a tree");
+            };
+            let remedy = err.document()["remedy"].to_string();
+            assert!(remedy.contains(instead), "{tool}: {remedy}");
+        }
+
         // The other Terminal tools: exact IDs too, so each one's Terminal
         // command goes first and the server's refusal names the kind.
         let file = dir.path().join("upload.txt");

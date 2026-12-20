@@ -21,6 +21,29 @@ use crate::attach::connection::Connection;
 use crate::attach::input::StdinParser;
 use crate::native_agent::{ClientError, questions};
 
+/// `phux_ask`'s arguments. The bounds are the server's, so a call it would
+/// refuse is refused before the dial.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskRequest {
+    /// Target selector.
+    pub target: String,
+    /// Stable question id for answer correlation.
+    #[schemars(length(max = 128))]
+    pub id: String,
+    /// Human-facing question text.
+    #[schemars(length(max = 4096))]
+    pub question: String,
+    /// Suggested answers in display order.
+    #[serde(default)]
+    #[schemars(length(max = 16), inner(length(max = 512)))]
+    pub suggestions: Vec<String>,
+    /// Seconds the agent has already been waiting.
+    pub elapsed_seconds: Option<u64>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
 /// The `phux ask --json` document and `phux_ask`'s output: the `asked`
 /// event as reported.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
