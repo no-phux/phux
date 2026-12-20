@@ -20,6 +20,13 @@ it: OpenCode never updates plugins on its own, so run `opencode plugin check`
 and `opencode plugin update` (or the TUI's Plugins dialog) to move to the
 newest release.
 
+Allow a few seconds for OpenCode to reload, then use `opencode plugin list`
+to verify installation or removal. To update only phux,
+run `opencode plugin update @phux/opencode`. To remove it, run
+`opencode plugin remove @phux/opencode` and remove the optional zsh
+block below if you installed it. Running phux shells survive removal.
+See the [OpenCode guide](https://docs.phux.sh/opencode) for a reconnect test.
+
 ## OpenCode Desktop
 
 On Desktop 2.6.3, enter `/phux` or run **Phux: Open terminal** to create

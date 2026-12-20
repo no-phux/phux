@@ -40,6 +40,7 @@ These pages track `main`; `phux --help` describes your installed version.
 ## Agents and automation
 
 - [Using phux as an agent](./agent-quickstart.md): drive sessions and panes from code.
+- [OpenCode](./opencode.md): install the plugin, reconnect to a shell and remove the integration.
 - [Scripting](./scripting.md): snapshot, send keys, run, wait, JSON output.
 - [Coding agents](./agents.md): agent state, setup, the MCP server, and mail.
 - [ACP sessions](./acp.md): run an agent over the Agent Client Protocol.

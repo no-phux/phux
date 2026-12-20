@@ -72,16 +72,15 @@ pane after installing.
 | Codex | `codex plugin marketplace add .`, then `codex plugin add phux@phux` from a phux checkout. See [phux for Codex](../integrations/codex/README.md). |
 | pi | `pi install npm:@phux/pi` |
 | Oh My Pi | `omp plugin install @phux/omp` |
-| OpenCode | `opencode plugin add @phux/opencode` (2.2+), `opencode plugin @phux/opencode` (1.x); see [its README](../integrations/opencode-v2/README.md) |
+| OpenCode | `opencode plugin add @phux/opencode` (2.2+), `opencode plugin @phux/opencode` (1.x). [Open a terminal tab, verify it, or remove the plugin](./opencode.md). |
 | Grok | `grok plugin marketplace add no-phux/phux`, then `grok plugin install phux@phux --trust` |
 | fx | the built-in `fx acp` profile ([ACP sessions](./acp.md)), or register [MCP](#mcp) |
 | Anything else | [MCP](#mcp), or [report state yourself](#agents-without-an-integration) |
 
-The OpenCode (Rune) desktop app takes a
-[plugin](../integrations/opencode-rune/README.md) that works the other way:
+The separate [OpenCode Rune fleet plugin](../integrations/opencode-rune/README.md)
+is optional:
 it puts the phux fleet in a panel of that app, where you answer questions,
-decide held actions, and open phux sessions. The app has no plugin registry
-or in-app install: from a phux checkout,
+decide held actions, and open phux sessions. From a phux checkout,
 `sh integrations/opencode-rune/scripts/install.sh` copies it into the app's
 data folder (`plugins/phux`), and the app asks before it first runs it.
 
