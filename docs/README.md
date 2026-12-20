@@ -12,10 +12,12 @@ These pages track `main`; `phux --help` describes your installed version.
 
 ## Get started
 
+- [Overview](https://docs.phux.sh/overview): start a shell, detach, and return to it.
 - [Install](./install.md): install, update, and remove phux and the desktop app.
 - [Getting started](./getting-started.md): the first ten minutes, in the desktop app or a terminal.
 - [Concepts](./concepts.md): server, sessions, panes, targets, and what survives a restart.
 - [phux vs tmux, Herdr, cmux, and OpenCode (Rune)](./compare.md): which one fits the job.
+- [Performance](https://docs.phux.sh/performance): compare measurements for phux, tmux, Herdr, and cmux.
 
 ## Workflow guides
 
