@@ -149,8 +149,8 @@ By hand:
 
 1. On a branch, set `version` in `clients/rune/Cargo.toml`, run
    `cargo update --workspace` in `clients/rune`, and rewrite
-   `clients/rune/RELEASE_NOTES.md`, keeping the header format of its first line with the new
-   version, and add
+   `clients/rune/RELEASE_NOTES.md`, starting with `**Phux app VERSION**` (the feed check requires
+   it), and add
    the bell's notes to the top of `clients/rune/news.json`. Merge it.
 2. Once `bun tools/main.ts ci-green <sha>` passes, push `rune-vVERSION`.
 3. `rune-client.yml` refuses a tag that clients cannot read, disagrees with

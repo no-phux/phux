@@ -114,8 +114,8 @@ resolve_rune() {
 }
 
 # The bundle is Phux.app; archives from before the rename hold "Phux Rune.app".
-# Either is accepted, alone, and keeps its name when installed: a release
-# replaces itself only from the path it was built to expect.
+# Either is accepted, alone. A bundle from before the rename keeps its name
+# when installed: it replaces itself only from the path it was built to expect.
 unpack_rune_macos() {
   app_name=""
   unzip -Z1 "${work}/${asset_name}" > "${work}/members" || die "could not read the archive"
@@ -141,22 +141,26 @@ unpack_rune_macos() {
   [ "$(plist "$app" CFBundleShortVersionString)" = "$build_id" ] || die "the bundle is not version ${build_id}"
   minimum_macos="$(plist "$app" LSMinimumSystemVersion)" || die "the bundle has no minimum macOS version"
   macos_at_least "$(sw_vers -productVersion)" "$minimum_macos" || die "Phux requires macOS ${minimum_macos}"
+  # A build named Phux updates itself from either path, and its archive keeps
+  # the former directory name only so older installs can unpack it.
+  install_name="$app_name"
+  [ "$(plist "$app" CFBundleName || true)" != Phux ] || install_name="Phux.app"
 }
 
 publish_rune_macos() {
-  installed="${applications_dir}/${app_name}"
+  installed="${applications_dir}/${install_name}"
   if [ -e "$installed" ] && [ "$(plist "$installed" CFBundleIdentifier || true)" != sh.phux.rune ]; then
     die "refusing to replace an unrelated ${installed}"
   fi
   app_publish="$(mktemp -d "${applications_dir}/.phux-desktop-install.XXXXXX")"
-  ditto "$app" "${app_publish}/${app_name}"
+  ditto "$app" "${app_publish}/${install_name}"
   app_publishing=1
   if [ -e "$installed" ]; then mv "$installed" "${app_publish}/previous.app"; fi
   app_published=1
-  mv "${app_publish}/${app_name}" "$installed"
+  mv "${app_publish}/${install_name}" "$installed"
   app_publishing=0
   xattr -d com.apple.quarantine "$installed" 2>/dev/null || true
-  [ "$app_name" != Phux.app ] || retire_renamed_app
+  [ "$install_name" != Phux.app ] || retire_renamed_app
 }
 
 # Installs from before the rename left "Phux Rune.app" here. It goes once a

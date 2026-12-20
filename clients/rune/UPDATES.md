@@ -91,7 +91,9 @@ a directory named `Phux Rune.app` and installs over its own path, so:
   a directory of that name (`cargo xtask package` leaves it so in `APP_DIR`),
   and the signing script names the zip's member after that directory. The DMG
   holds `Phux.app`: the script names it by the bundle's `CFBundleName`. The
-  install script accepts the zip under either name.
+  install script accepts the zip under either name and installs a bundle named
+  Phux as `Phux.app`, removing an earlier `Phux Rune.app` beside it; a bundle
+  from before the rename keeps its directory name.
 - After that first update the Mac still shows one app, in the same place,
   named Phux Rune in Finder and the Dock and Phux in the menu bar.
 - The next update the app installs lands as `Phux.app` in the same folder and

@@ -170,6 +170,21 @@ release Phux.app fifth
 installer >/dev/null 2>"$TMP/err" || fail "the renamed release: $(cat "$TMP/err")"
 [[ $(apps) == Phux.app && $(marker "$APPS/Phux.app") == fifth ]] || fail "the renamed release: $(apps)"
 
+# The release that carries the rename: its archive keeps the earlier directory
+# name so older installs can unpack it, and the bundle inside is named Phux. It
+# is installed as Phux.app and retires the earlier install, leaving one app.
+rm -rf "$APPS/Phux.app"
+make_app "$APPS" "Phux Rune.app" sh.phux.rune earlier
+rm -rf "$TMP/pack"; mkdir -p "$TMP/pack"
+make_app "$TMP/pack" "Phux Rune.app" sh.phux.rune carried
+/usr/libexec/PlistBuddy -c 'Add :CFBundleName string Phux' "$TMP/pack/Phux Rune.app/Contents/Info.plist"
+codesign --force --sign - "$TMP/pack/Phux Rune.app" 2>/dev/null || fail "could not reseal the carried bundle"
+serve "Phux Rune.app"
+installer >/dev/null 2>"$TMP/err" || fail "the release carrying the rename: $(cat "$TMP/err")"
+[[ $(apps) == Phux.app && $(marker "$APPS/Phux.app") == carried ]] || fail "the carried release: $(apps)"
+codesign --verify --deep --strict "$APPS/Phux.app" || fail "the carried bundle's seal broke"
+make_app "$APPS" Phux.app sh.phux.rune fifth
+
 # --- refusals, with the install untouched ------------------------------------
 release Phux.app sixth
 make_app "$TMP/pack" "Phux Rune.app" sh.phux.rune sixth
