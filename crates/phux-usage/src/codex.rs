@@ -12,6 +12,7 @@ use std::time::UNIX_EPOCH;
 
 use serde_json::Value;
 
+use crate::http::USER_AGENT;
 use crate::model::{Plan, Status, Window};
 use crate::state::{STALE_AFTER_MS, SourceState};
 use crate::util::{fingerprint, iso_ms, jwt_claims, number, seconds, text};
@@ -20,7 +21,6 @@ use crate::{Failure, Request, Sources, identity, polled};
 /// State key for the live endpoint.
 pub(crate) const WHAM_SOURCE: &str = "codex-wham";
 const WHAM_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
-const USER_AGENT: &str = "codex_cli_rs/0.142.0";
 /// A rollout reading this recent is used as is.
 const ROLLOUT_FRESH_MS: i64 = 10 * 60_000;
 /// Day directories and files examined per pass, newest first.

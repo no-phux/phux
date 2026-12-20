@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::http::USER_AGENT;
 use crate::model::{Plan, Window};
 use crate::state::{CREDENTIAL_COOLDOWN_MS, SourceState};
 use crate::util::{fingerprint, iso_ms, number, text};
@@ -18,9 +19,6 @@ use crate::{Failure, Request, Sources, cached, identity, polled, remembered};
 pub(crate) const SOURCE: &str = "claude";
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const BETA: &str = "oauth-2025-04-20";
-/// The endpoint answers unknown agents with sticky 429s; keep this a
-/// plausible Claude Code version.
-const USER_AGENT: &str = "claude-code/2.1.205";
 const KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 
 /// The known windows, in display order: `(field, id, label, minutes)`.
@@ -300,6 +298,27 @@ mod tests {
         assert_eq!(plan.fetched_at_ms, Some(1_000));
         let json = serde_json::to_string(&plan).unwrap();
         assert!(!json.contains("sk-ant") && !json.contains("x@y"));
+    }
+
+    #[test]
+    fn a_refused_request_is_unavailable_with_the_reason() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let sources = sources(dir.path());
+        std::fs::create_dir_all(&sources.claude_dir)?;
+        std::fs::write(sources.claude_dir.join(".credentials.json"), CREDS)?;
+        let script = Script::default().reply(USAGE_URL, 403, "{}");
+        let mut state = SourceState::default();
+        let plan = collect(&sources, &mut state, request(&script, 1_000));
+        assert_eq!(
+            script.header("User-Agent").as_deref(),
+            Some(concat!("phux-usage/", env!("CARGO_PKG_VERSION")))
+        );
+        assert_eq!(plan.as_ref().map(|p| p.status), Some(Status::Unavailable));
+        assert_eq!(
+            plan.and_then(|p| p.error).as_deref(),
+            Some("Anthropic refused the request (HTTP 403)")
+        );
+        Ok(())
     }
 
     #[test]

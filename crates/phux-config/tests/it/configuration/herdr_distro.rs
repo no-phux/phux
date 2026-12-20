@@ -64,7 +64,7 @@ fn plugin_manifests_absolutize_and_load() {
         .collect();
     assert!(manifests[0].ends_with("plugins/continuum/phux-plugin.toml"));
     assert!(manifests[1].ends_with("plugins/agent-tools/phux-plugin.toml"));
-    assert!(manifests[2].ends_with("plugins/usage/phux-plugin.toml"));
+    assert_eq!(manifests.len(), 2, "usage is opt-in, not in starter");
     for manifest in &manifests {
         assert!(manifest.is_absolute(), "{manifest:?}");
         assert!(

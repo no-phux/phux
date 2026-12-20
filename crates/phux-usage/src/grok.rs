@@ -5,6 +5,7 @@
 
 use serde_json::Value;
 
+use crate::http::USER_AGENT;
 use crate::model::{Plan, Status, Window};
 use crate::state::SourceState;
 use crate::util::{fingerprint, iso_ms, jwt_claims, number, text};
@@ -153,6 +154,7 @@ pub(crate) fn collect(
             ("Authorization", format!("Bearer {}", session.key)),
             ("X-XAI-Token-Auth", TOKEN_AUTH.to_owned()),
             ("x-grok-client-version", CLIENT_VERSION.to_owned()),
+            ("User-Agent", USER_AGENT.to_owned()),
             ("Accept", "application/json".to_owned()),
         ];
         if let Some(user) = &session.user_id {

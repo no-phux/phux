@@ -132,7 +132,8 @@ pub fn collect(sources: &Sources, state: &mut State, request: Request<'_>) -> Sn
 enum Failure {
     /// HTTP 429.
     Throttled,
-    /// HTTP 401/403: the stored credential is no longer accepted.
+    /// HTTP 400/401/403: the vendor refused the request or the stored
+    /// credential.
     Rejected(String),
     /// Anything else.
     Failed(String),
@@ -142,7 +143,8 @@ impl Failure {
     fn from_status(status: u16, vendor: &str) -> Self {
         match status {
             429 => Self::Throttled,
-            401 | 403 => Self::Rejected(format!("{vendor} rejected the stored sign-in")),
+            401 => Self::Rejected(format!("{vendor} rejected the stored sign-in")),
+            400 | 403 => Self::Rejected(format!("{vendor} refused the request (HTTP {status})")),
             other => Self::Failed(format!("{vendor} answered HTTP {other}")),
         }
     }
@@ -480,6 +482,25 @@ mod tests {
             remembered.error.as_deref(),
             Some("xAI rejected the stored sign-in")
         );
+    }
+
+    #[test]
+    fn refusals_are_rejections_with_the_status_and_429_is_a_backoff() {
+        let why = |status| match Failure::from_status(status, "xAI") {
+            Failure::Rejected(why) => why,
+            other => format!("{other:?}"),
+        };
+        assert_eq!(why(400), "xAI refused the request (HTTP 400)");
+        assert_eq!(why(401), "xAI rejected the stored sign-in");
+        assert_eq!(why(403), "xAI refused the request (HTTP 403)");
+        assert!(matches!(
+            Failure::from_status(429, "xAI"),
+            Failure::Throttled
+        ));
+        assert!(matches!(
+            Failure::from_status(500, "xAI"),
+            Failure::Failed(_)
+        ));
     }
 
     #[test]
