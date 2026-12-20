@@ -70,6 +70,10 @@ pub struct ControlOptions {
     pub clipboard_requests: bool,
     /// How predictive echo is drawn. Applied to every engine this plane starts.
     pub prediction_style: PredictionStyle,
+    /// Offer `HELLO.LAG_SCREENS`: while this consumer lags behind a flood, a
+    /// native stream may switch to row diffs paced by its acks, and back once
+    /// the pane is quiet.
+    pub lag_screens: bool,
 }
 
 /// How a guess at what the server will echo is drawn.
@@ -111,6 +115,7 @@ impl Default for ControlOptions {
             open_urls: false,
             clipboard_requests: false,
             prediction_style: PredictionStyle::Underline,
+            lag_screens: false,
         }
     }
 }
@@ -138,6 +143,7 @@ impl ControlOptions {
             .with_credential_approvals(true)
             .with_open_url(self.open_urls)
             .with_clipboard(self.clipboard_requests)
+            .with_lag_screens(self.lag_screens)
             .with_bootstrap(self.bootstrap_caps())
             .with_resource_kinds(phux_client_core::session::KERNEL_RESOURCE_KINDS)
     }

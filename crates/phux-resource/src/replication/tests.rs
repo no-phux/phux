@@ -172,7 +172,7 @@ fn the_window_holds_deltas_past_two_bandwidth_delay_products() {
     emit(&mut sync);
     assert!(!sync.may_send());
     // Acking all of it empties the window whatever the rate.
-    sync.ack(66).expect("ack");
+    assert!(sync.ack(66).is_ok());
     assert_eq!((sync.in_flight(), sync.delivered), (0, 66_000));
     assert!(sync.may_send());
     assert!(sync.min_rtt.is_some() && sync.delivery_rate > 0);

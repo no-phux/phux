@@ -53,10 +53,11 @@ impl LaneKind {
     pub(super) const fn admit_begin<X>(
         self,
         selected: BootstrapProfile,
+        lag_screens: bool,
         frame: &BeginFrame,
     ) -> Result<(), KernelError<X>> {
         match self {
-            Self::Terminal => super::terminal_lane::admit_begin(selected, frame),
+            Self::Terminal => super::terminal_lane::admit_begin(selected, lag_screens, frame),
             Self::Agent | Self::Document(_) => Ok(()),
         }
     }

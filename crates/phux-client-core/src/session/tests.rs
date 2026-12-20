@@ -1142,6 +1142,20 @@ fn two_pane_attach_barrier_accepts_one_ready_and_one_close() {
 }
 
 #[test]
+fn only_a_lag_screens_kernel_admits_state_sync_on_a_native_stream() {
+    for lag_screens in [false, true] {
+        let g = gen_of(80, 81, 82);
+        let kernel =
+            kernel_with_profile(ReadyMode::ChunkFirst, NATIVE).with_lag_screens(lag_screens);
+        let mut rig = Rig::of(kernel);
+        rig.ok(attach_started(83, std::slice::from_ref(&g.id)));
+        let begun = rig.up(g.begin_as(BootstrapStreamProfile::SynthesizedVtStateSync, 100));
+        assert_eq!(begun.is_ok(), lag_screens, "lag_screens={lag_screens}");
+        assert_eq!(rig.k.staging(&g.id).is_some(), lag_screens);
+    }
+}
+
+#[test]
 fn host_boundary_rejects_profile_and_pre_ready_data_with_typed_errors() {
     let g = gen_of(70, 71, 72);
     let mut rig = Rig::new(ReadyMode::ChunkFirst);

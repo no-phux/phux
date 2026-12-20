@@ -149,6 +149,9 @@ impl OutputPumpContext {
         if !generation.takes_resync(audience, self.resync_target(generation)) {
             return ControlFlow::Continue(());
         }
+        if generation.in_screens() {
+            return self.leave_screens(generation, output_rx).await;
+        }
         self.republish_generation(generation, output_rx, resync)
             .await
     }

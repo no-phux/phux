@@ -9,7 +9,8 @@
 //!
 //! The flood starts 2 s in. `FLOOD_RATE` (bytes/s, default 3000000),
 //! `FLOOD_DELAY_MS` (one way, default 0), `FLOOD_SECS` (default 5) and
-//! `FLOOD_CMD` (default `seq 1 999999999`).
+//! `FLOOD_CMD` (default `seq 1 999999999`). `FLOOD_SCREENS=1` offers
+//! `HELLO.LAG_SCREENS`.
 #![allow(
     clippy::print_stdout,
     clippy::cast_precision_loss,
@@ -119,7 +120,7 @@ fn pipe(
 type Tally = Arc<std::sync::Mutex<std::collections::BTreeMap<u8, (u64, u64)>>>;
 
 /// This process's server counters whose names start with `pump.`.
-fn pump_counters() -> Vec<(String, u64)> {
+pub(super) fn pump_counters() -> Vec<(String, u64)> {
     let report = phux_perf::snapshot("server", phux_server::perf::TABLE, Duration::ZERO);
     let json = serde_json::to_value(&report).expect("perf report");
     json["metrics"]
@@ -149,6 +150,7 @@ fn flood_probe() {
         phone.control.viewport = (44, 46);
         // Rune's scrollback request (clients/rune/src/desk/sessions.rs).
         phone.control.scrollback_lines = 16_384;
+        phone.control.lag_screens = env("FLOOD_SCREENS", 0) == 1;
         let client = Runtime::connect(Target::uds(&relay), phone).expect("connect");
         wait_for_status(&client, Status::Attached).await;
         let script = format!("sleep 2; timeout {secs} {command} | cat; sleep 60");
@@ -200,7 +202,13 @@ fn flood_probe() {
             .filter(|t| *t >= 1.9)
             .collect();
         let (first, last) = (flood[0], flood[flood.len() - 1]);
-        let gap = flood.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+        // Freezes while output flows; a screen-mode stream's native return
+        // after the flood republishes the same screen.
+        let gap = flood
+            .windows(2)
+            .filter(|w| w[1] <= first + secs as f64)
+            .map(|w| w[1] - w[0])
+            .fold(0.0, f64::max);
         // What a 60 Hz screen can show: changes in distinct 1/60 s slots.
         let mut slots: Vec<u64> = flood.iter().map(|t| (t * 60.0) as u64).collect();
         slots.dedup();

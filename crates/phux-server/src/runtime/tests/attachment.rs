@@ -225,6 +225,7 @@ async fn native_resync_capture_failure_closes_connection_and_rolls_back_consumer
             .send(Ok(ConsumerAttachOutcome {
                 tick_managed: false,
                 state_sync_bootstrap: None,
+                replaced_last_seq: None,
             }))
             .expect("consumer registration reply");
 

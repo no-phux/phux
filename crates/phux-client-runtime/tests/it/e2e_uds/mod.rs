@@ -33,6 +33,8 @@ mod geometry_live;
 mod idle_history;
 mod roster_live;
 mod scoped_live;
+#[cfg(feature = "engine")]
+mod screens_live;
 mod websocket;
 
 mod organize_live;

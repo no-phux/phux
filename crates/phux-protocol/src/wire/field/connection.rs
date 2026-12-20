@@ -46,6 +46,9 @@ tlv_body! {
         /// The dropped connection's 16-byte `HELLO_OK.TYPED_STREAM` token,
         /// whose typed-input count the client asks for; absent = none.
         pub const TYPED_RESUME: u32 = 16;
+        /// Client admits a `SynthesizedVtStateSync` generation on a native
+        /// stream while it lags (`u8` boolean); absent = false.
+        pub const LAG_SCREENS: u32 = 17;
     }
 }
 

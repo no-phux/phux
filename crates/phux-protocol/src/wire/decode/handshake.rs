@@ -51,6 +51,7 @@ impl Decoder<'_> {
         let mut credential_approvals = false;
         let mut open_url = false;
         let mut clipboard = false;
+        let mut lag_screens = false;
         let mut typed_resume = None;
         for_each_field!(self, value, {
             f::CLIENT_NAME => client_name = Some(utf8_value(value)?),
@@ -71,6 +72,7 @@ impl Decoder<'_> {
             }
             f::OPEN_URL => open_url = sub!(value, Decoder::read_u8) == 1,
             f::CLIPBOARD => clipboard = sub!(value, Decoder::read_u8) == 1,
+            f::LAG_SCREENS => lag_screens = sub!(value, Decoder::read_u8) == 1,
             // Any other length names no token this server could have issued.
             f::TYPED_RESUME => typed_resume = <[u8; 16]>::try_from(value).ok(),
             f::RESOURCE_KINDS => {
@@ -100,6 +102,7 @@ impl Decoder<'_> {
             .with_credential_approvals(credential_approvals)
             .with_open_url(open_url)
             .with_clipboard(clipboard)
+            .with_lag_screens(lag_screens)
             .with_typed_resume(typed_resume);
         Ok(FrameKind::Hello {
             client_name: req(client_name)?,

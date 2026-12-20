@@ -135,6 +135,12 @@ impl TerminalActor {
                 return Err(ConsumerAttachError::Cancelled);
             }
             let base_seq = self.core.seq();
+            let replaced_last_seq = self
+                .publication
+                .consumers
+                .get(&client_id)
+                .filter(|prior| prior.wants_state_sync)
+                .map(|prior| prior.sync.next_seq.saturating_sub(1));
             let next_seq = if tick_managed {
                 base_seq
                     .checked_add(1)
@@ -173,6 +179,7 @@ impl TerminalActor {
             Ok(ConsumerAttachOutcome {
                 tick_managed,
                 state_sync_bootstrap,
+                replaced_last_seq,
             })
         })();
         if let Err(err) = &result {

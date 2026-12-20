@@ -141,8 +141,8 @@
   },
   "phux-terminal": {
     "allow": 41,
-    "unwrap": 303,
-    "expect": 868
+    "unwrap": 298,
+    "expect": 866
   },
   "phux-tui": {
     "allow": 40,

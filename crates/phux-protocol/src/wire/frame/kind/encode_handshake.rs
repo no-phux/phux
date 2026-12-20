@@ -157,6 +157,9 @@ fn encode_hello_caps(enc: &mut Encoder<'_>, caps: &ClientCapabilities) {
     if caps.clipboard {
         enc.write_u8_field(field::hello::CLIPBOARD, 1);
     }
+    if caps.lag_screens {
+        enc.write_u8_field(field::hello::LAG_SCREENS, 1);
+    }
     if let Some(token) = &caps.typed_resume {
         enc.write_field(field::hello::TYPED_RESUME, token);
     }
