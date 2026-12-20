@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::tree::replies::DocumentSentDocument;
 use phux_client::tree::{self, DocumentInput, DocumentKey};
 
 use super::surface::{FrameFormat, FrameOpts};
@@ -254,13 +255,7 @@ fn run_send(target: &str, input: DocumentInput, json: bool, socket: Option<PathB
     run_on_target(target, verb, json, socket, async move |conn, resource| {
         tree::send_input(conn, resource, input).await?;
         if json {
-            outln!(
-                "{}",
-                serde_json::json!({
-                    "schema_version": SCHEMA_VERSION,
-                    "sent": phux_client::selector::format_terminal_id(resource),
-                })
-            );
+            outln!("{}", serde_json::json!(DocumentSentDocument::new(resource)));
         }
         Ok(ExitCode::SUCCESS)
     })

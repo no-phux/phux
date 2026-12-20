@@ -1,6 +1,8 @@
 //! MCP-specific contracts layered over the canonical CLI documents.
 use crate::tools::ToolError;
 use phux_client::agent::document as agent;
+use phux_client::app;
+use phux_client::tree::replies as tree;
 use serde_json::{Map, Value, json};
 
 /// Object-valued structured content and its equivalent JSON text fallback,
@@ -177,14 +179,11 @@ pub(crate) fn output_schemas() -> Value {
         schema["properties"]["resource_id"] = fragments["resource_id"].clone();
         schemas.insert(name.into(), schema);
     }
-    schemas.insert(
-        "phux_terminal_operation".into(),
-        phux_protocol::api::terminal_created_schema(),
-    );
-    schemas.insert(
-        "phux_terminal_create".into(),
-        phux_protocol::api::terminal_created_schema(),
-    );
+    document_schemas(&mut schemas, &fragments["resource_id"]);
+    for name in ["phux_terminal_operation", "phux_terminal_create"] {
+        let schema = phux_protocol::api::terminal_created_schema();
+        schemas.insert(name.into(), schema);
+    }
     schemas.insert(
         "phux_execution_result".into(),
         phux_protocol::api::execution_result_schema(),
@@ -210,6 +209,38 @@ pub(crate) fn output_schemas() -> Value {
     }
     schemas.insert("phux_resource_show".into(), show);
     Value::Object(schemas)
+}
+
+/// The document and app tools' schemas: their typed documents', and
+/// `phux_kill`'s for `phux_app_close`, which kills the app's pane.
+fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
+    for (name, schema) in [
+        (
+            "phux_documents",
+            typed::<app::DocumentListDocument<'static>>(),
+        ),
+        ("phux_tree_snapshot", typed::<tree::TreeSnapshotDocument>()),
+        ("phux_tree_wait", typed::<tree::TreeWaitDocument>()),
+        (
+            "phux_surface_snapshot",
+            typed::<tree::SurfaceSnapshotDocument>(),
+        ),
+        (
+            "phux_click_element",
+            typed::<tree::ElementClickedDocument>(),
+        ),
+        ("phux_app_open", typed::<app::AppOpenDocument>()),
+    ] {
+        schemas.insert(name.into(), schema);
+    }
+    for name in ["navigate", "click", "type", "key", "scroll"] {
+        let schema = typed::<tree::DocumentSentDocument>();
+        schemas.insert(format!("phux_document_{name}"), schema);
+    }
+    // `result_document` adds it: the reply names the pane's `terminal_id`.
+    schemas["phux_app_open"]["properties"]["resource_id"] = resource_id.clone();
+    let kill = schemas["phux_kill"].clone();
+    schemas.insert("phux_app_close".into(), kill);
 }
 
 /// The schema of a document a tool returns by serializing `T`, so the

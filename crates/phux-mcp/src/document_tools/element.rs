@@ -2,8 +2,8 @@
 //! id or name instead of a pixel, as `phux agent tree click` does; both run
 //! `phux_client::tree::element::click`.
 
-use phux_client::selector::format_terminal_id;
-use phux_client::tree::element::{self, ClickError, Clicked, FindError, Selector};
+use phux_client::tree::element::{self, ClickError, FindError, Selector};
+use phux_client::tree::replies::ElementClickedDocument;
 use phux_protocol::wire::frame::MAX_DOCUMENT_INPUT_TEXT;
 use serde_json::{Value, json};
 
@@ -54,19 +54,7 @@ pub(super) async fn call(args: &Value) -> Result<Value, ToolError> {
     let (node, how) = element::click(&socket, &id, selector, pixel)
         .await
         .map_err(|err| click_error(&err))?;
-    let mut out = json!({
-        "schema_version": SCHEMA_VERSION,
-        "node": node.id,
-        "role": node.role,
-        "name": node.name,
-        "path": "semantic",
-    });
-    if let Clicked::Pixel { surface, x, y } = how {
-        out["path"] = json!("pixel");
-        out["surface"] = json!(format_terminal_id(&surface));
-        out["pixel"] = json!([x, y]);
-    }
-    Ok(out)
+    Ok(json!(ElementClickedDocument::new(node, &how)))
 }
 
 fn click_error(err: &ClickError) -> ToolError {
@@ -87,6 +75,8 @@ fn click_error(err: &ClickError) -> ToolError {
 
 #[cfg(test)]
 mod tests {
+    use phux_client::selector::format_terminal_id;
+
     use super::*;
 
     #[test]

@@ -8,10 +8,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::tree::Kind;
-use phux_client::tree::element::{self, ClickError, Clicked, FindError, Selector};
+use phux_client::tree::element::{self, ClickError, FindError, Selector};
+use phux_client::tree::replies::ElementClickedDocument;
 use phux_config::socket::default_socket_path;
 
-use super::{SCHEMA_VERSION, Sink, report, resolve};
+use super::{Sink, report, resolve};
 use crate::commands::{cli_runtime, json_err};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -80,33 +81,16 @@ pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {
         Ok(done) => done,
         Err(code) => return code,
     };
-    let (path, surface, pixel) = match &how {
-        Clicked::Semantic => ("semantic", None, None),
-        Clicked::Pixel { surface, x, y } => (
-            "pixel",
-            Some(phux_client::selector::format_terminal_id(surface)),
-            Some([*x, *y]),
-        ),
-    };
+    let clicked = ElementClickedDocument::new(node, &how);
     if json {
-        outln!(
-            "{}",
-            serde_json::json!({
-                "schema_version": SCHEMA_VERSION,
-                "node": node.id,
-                "role": node.role,
-                "name": node.name,
-                "path": path,
-                "surface": surface,
-                "pixel": pixel,
-            })
-        );
+        outln!("{}", serde_json::json!(clicked));
     } else {
         outln!(
-            "clicked [{}] {} {} ({path})",
-            node.id,
-            node.role,
-            crate::output::quoted(&node.name)
+            "clicked [{}] {} {} ({})",
+            clicked.node,
+            clicked.role,
+            crate::output::quoted(&clicked.name),
+            clicked.path
         );
     }
     args.wait_until

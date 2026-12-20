@@ -8,9 +8,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::ControlClass;
 use phux_protocol::wire::info::ResourceInfo;
-use serde_json::{Value, json};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::Serialize;
 
+use crate::agent::document::V1;
 use crate::attach::AttachError;
 use crate::selector::format_terminal_id;
 
@@ -63,16 +66,78 @@ pub fn pane_refusal(spec: &AppSpec<'_>) -> Option<String> {
 }
 
 /// One document as `phux_documents` lists it.
-#[must_use]
-pub fn document_entry(info: &ResourceInfo) -> Value {
-    json!({
-        "id": format_terminal_id(&info.id),
-        "kind": crate::resource::kind_name(info.kind),
-        "parent": info.parent.as_ref().map(format_terminal_id),
-        "name": info.title,
-        "producer": crate::resource::producer_name(info),
-        "control": info.control.map(phux_protocol::wire::frame::ControlClass::name),
-    })
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct ListedDocument {
+    /// Its resource id (`@N`).
+    pub id: String,
+    /// Its resource kind.
+    #[schemars(schema_with = "document_kind")]
+    pub kind: &'static str,
+    /// The pane it sits under.
+    pub parent: Option<String>,
+    /// Its name.
+    pub name: Option<String>,
+    /// `connected`, or `gone` once the process feeding it disconnected.
+    #[schemars(schema_with = "producer")]
+    pub producer: Option<&'static str>,
+    /// What input to it controls: `page`, `window` or `display`.
+    #[schemars(schema_with = "control")]
+    pub control: Option<&'static str>,
+}
+
+impl From<&ResourceInfo> for ListedDocument {
+    fn from(info: &ResourceInfo) -> Self {
+        Self {
+            id: format_terminal_id(&info.id),
+            kind: crate::resource::kind_name(info.kind),
+            parent: info.parent.as_ref().map(format_terminal_id),
+            name: info.title.clone(),
+            producer: crate::resource::producer_name(info),
+            control: info.control.map(ControlClass::name),
+        }
+    }
+}
+
+fn document_kind(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["accessibility_tree", "pixel_surface", "document"] })
+}
+
+fn producer(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": ["string", "null"], "enum": ["connected", "gone", null] })
+}
+
+fn control(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": ["string", "null"], "enum": ["page", "window", "display", null] })
+}
+
+/// `phux_documents`: the live document resources.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DocumentListDocument<'a> {
+    /// Document version.
+    pub schema_version: V1,
+    /// One entry per document.
+    pub documents: Vec<ListedDocument>,
+    /// Notices for hosts that did not answer, whose documents are missing.
+    pub unreachable: &'a [String],
+}
+
+/// `phux_app_open`: the app's pane and the documents its helper opened.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AppOpenDocument {
+    /// Document version.
+    pub schema_version: V1,
+    /// The pane's terminal id.
+    pub terminal_id: u32,
+    /// The satellite host the pane runs on; null for a local pane.
+    pub satellite: Option<String>,
+    /// Whether an earlier spawn with the same key made the pane.
+    pub replayed: bool,
+    /// The app's pane, `@N`; close it with `phux_app_close`.
+    pub pane: String,
+    /// The documents the app's helper opened under the pane within the
+    /// wait; fewer than two when a producer failed or was slow, so list
+    /// again with `phux_documents`.
+    pub documents: Vec<ListedDocument>,
 }
 
 /// Whether `info` is a document resource: a tree, a surface or a typed document.
@@ -92,7 +157,7 @@ pub async fn documents_under(
     pane: &ResourceId,
     want: usize,
     timeout: Duration,
-) -> Result<Option<Vec<Value>>, AttachError> {
+) -> Result<Option<Vec<ListedDocument>>, AttachError> {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
         let view = crate::state::get_state(socket).await?;
@@ -100,10 +165,10 @@ pub async fn documents_under(
         if !resources.iter().any(|info| info.id == *pane) {
             return Ok(None);
         }
-        let documents: Vec<Value> = resources
+        let documents: Vec<ListedDocument> = resources
             .iter()
             .filter(|info| is_document(info) && info.parent.as_ref() == Some(pane))
-            .map(document_entry)
+            .map(ListedDocument::from)
             .collect();
         if documents.len() >= want || tokio::time::Instant::now() >= deadline {
             return Ok(Some(documents));

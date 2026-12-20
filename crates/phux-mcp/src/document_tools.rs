@@ -14,7 +14,10 @@ pub(crate) mod apps;
 use std::time::Duration;
 
 use base64::Engine as _;
+use phux_client::agent::document::V1;
+use phux_client::app::{DocumentListDocument, ListedDocument};
 use phux_client::attach::connection::Connection;
+use phux_client::tree::replies::{SurfaceSnapshotDocument, TreeSnapshotDocument, TreeWaitDocument};
 use phux_client::tree::{self, Document, FollowEnd, TreeError, image_size};
 use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
@@ -115,7 +118,7 @@ async fn tree_snapshot(args: &Value) -> Result<Value, ToolError> {
     let document = tree::snapshot(&mut conn, &id)
         .await
         .map_err(|err| tree_error(&err))?;
-    Ok(tree_json(&document))
+    Ok(json!(TreeSnapshotDocument::from(&document)))
 }
 
 async fn surface_snapshot(args: &Value) -> Result<Value, ToolError> {
@@ -132,16 +135,15 @@ async fn documents(args: &Value) -> Result<Value, ToolError> {
     let (snapshot, degradation) = phux_client::state::get_state(&socket_arg(args)?)
         .await?
         .into_parts();
-    let documents: Vec<Value> = snapshot
-        .resources
-        .iter()
-        .filter(|info| phux_client::app::is_document(info))
-        .map(phux_client::app::document_entry)
-        .collect();
-    Ok(json!({
-        "schema_version": SCHEMA_VERSION,
-        "documents": documents,
-        "unreachable": degradation.notices(),
+    Ok(json!(DocumentListDocument {
+        schema_version: V1,
+        documents: snapshot
+            .resources
+            .iter()
+            .filter(|info| phux_client::app::is_document(info))
+            .map(ListedDocument::from)
+            .collect(),
+        unreachable: degradation.notices(),
     }))
 }
 
@@ -167,17 +169,11 @@ async fn tree_wait(args: &Value) -> Result<Value, ToolError> {
     });
     let end = match tokio::time::timeout(Duration::from_secs(secs), follow).await {
         Ok(end) => end.map_err(|err| tree_error(&err))?,
-        Err(_) => return Ok(json!({ "schema_version": SCHEMA_VERSION, "outcome": "timed_out" })),
+        Err(_) => return Ok(json!(TreeWaitDocument::unmatched("timed_out"))),
     };
     match (matched, end) {
-        (Some(document), _) => {
-            let mut doc = tree_json(&document);
-            doc["outcome"] = json!("matched");
-            Ok(doc)
-        }
-        (None, FollowEnd::Closed) => {
-            Ok(json!({ "schema_version": SCHEMA_VERSION, "outcome": "closed" }))
-        }
+        (Some(document), _) => Ok(json!(TreeWaitDocument::matched(&document))),
+        (None, FollowEnd::Closed) => Ok(json!(TreeWaitDocument::unmatched("closed"))),
         (None, end) => {
             let why = match end {
                 FollowEnd::Stopped => "it was stopped",
@@ -191,25 +187,11 @@ async fn tree_wait(args: &Value) -> Result<Value, ToolError> {
     }
 }
 
-/// `{ schema_version, seq, document }`, as the CLI prints a tree.
-fn tree_json(document: &Document) -> Value {
-    let value = serde_json::from_slice(&document.bytes).unwrap_or(Value::Null);
-    json!({ "schema_version": SCHEMA_VERSION, "seq": document.seq, "document": value })
-}
-
 /// The surface facts, plus the frame (PNG or JPEG) as an MCP image block
 /// when there is one.
 fn surface_json(document: &Document) -> Value {
-    let image = image_size(&document.bytes).ok();
-    let mut doc = json!({
-        "schema_version": SCHEMA_VERSION,
-        "seq": document.seq,
-        "bytes": document.bytes.len(),
-        "format": image.map(|(format, _, _)| format.name()),
-        "width": image.map(|(_, w, _)| w),
-        "height": image.map(|(_, _, h)| h),
-    });
-    if let Some((format, _, _)) = image {
+    let mut doc = json!(SurfaceSnapshotDocument::new(document, None));
+    if let Ok((format, _, _)) = image_size(&document.bytes) {
         doc[IMAGE_CONTENT_KEY] = json!({
             "type": "image",
             "data": base64::engine::general_purpose::STANDARD.encode(&document.bytes),
@@ -274,6 +256,43 @@ mod tests {
             result[IMAGE_CONTENT_KEY] = image;
         }
         result
+    }
+
+    /// The replies the live tests below do not reach still match their
+    /// published schemas.
+    #[test]
+    fn unreached_replies_match_their_published_schemas() {
+        let listed = |kind, control| ListedDocument {
+            id: "@8".into(),
+            kind,
+            parent: Some("@7".into()),
+            name: Some("page".into()),
+            producer: Some("connected"),
+            control,
+        };
+        let documents = vec![
+            listed("accessibility_tree", None),
+            listed("pixel_surface", Some("page")),
+            listed("document", None),
+        ];
+        let listing = json!(DocumentListDocument {
+            schema_version: V1,
+            documents: documents.clone(),
+            unreachable: &["edge: connection refused".into()],
+        });
+        crate::contract_tests::validate_output("phux_documents", &listing);
+        let opened = crate::contracts::result_document(json!(phux_client::app::AppOpenDocument {
+            schema_version: V1,
+            terminal_id: 7,
+            satellite: None,
+            replayed: false,
+            pane: "@7".into(),
+            documents,
+        }));
+        assert_eq!(opened["resource_id"], "@7");
+        crate::contract_tests::validate_output("phux_app_open", &opened);
+        let closed = json!(TreeWaitDocument::unmatched("closed"));
+        crate::contract_tests::validate_output("phux_tree_wait", &closed);
     }
 
     #[test]
