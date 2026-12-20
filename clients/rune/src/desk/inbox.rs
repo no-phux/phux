@@ -56,6 +56,8 @@ pub struct Inbox {
     pub questions: super::questions::Questions,
     /// Panes whose `phux.notify/v1` mode is not `on`.
     pub muted: HashMap<ResourceId, PaneNotify>,
+    /// What the person cleared without visiting (`dismiss`).
+    pub dismissed: dismiss::Dismissed,
 }
 
 /// A receipt can retire only the untouched draft submitted for this question.
@@ -86,7 +88,15 @@ impl Inbox {
 }
 
 impl Desk {
+    /// Everything waiting on you, less what you cleared.
     pub fn inbox_items(&self) -> Vec<Item> {
+        let mut items = self.listed_items();
+        items.retain(|item| !self.item_dismissed(&item.key()));
+        items
+    }
+
+    /// Everything waiting on you, cleared or not.
+    fn listed_items(&self) -> Vec<Item> {
         let mut items = inbox::items(
             self.connection.topology.as_ref(),
             &self.activities,
@@ -186,7 +196,7 @@ impl Desk {
                 tx.blur();
             }
             Key::Enter if chord => self.decide_picked(Decision::Approve),
-            Key::Backspace if chord => self.decide_picked(Decision::Deny),
+            Key::Backspace if chord => self.deny_or_dismiss_picked(),
             Key::Enter if event.mods.cmd || event.mods.shift => {}
             Key::Enter => self.submit_picked(tx),
             Key::Command(c) => {
@@ -289,6 +299,17 @@ impl Desk {
 
     pub fn answering(&self, terminal: &ResourceId) -> bool {
         self.inbox.answers.values().any(|a| &a.terminal == terminal)
+    }
+
+    /// The picked row's way out: deny a held action, clear anything else.
+    fn deny_or_dismiss_picked(&mut self) {
+        match self.picked_item() {
+            Some(Item::Approval(approval)) => self.decide(&approval.id, Decision::Deny),
+            Some(item) => {
+                self.dismiss_item(&item.key());
+            }
+            None => {}
+        }
     }
 
     fn decide_picked(&mut self, decision: Decision) {
@@ -496,6 +517,7 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
     }
 }
 
+mod dismiss;
 mod notify;
 #[cfg(test)]
 mod tests;

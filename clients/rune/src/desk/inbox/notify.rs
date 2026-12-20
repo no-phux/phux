@@ -23,6 +23,8 @@ impl Desk {
         if self.inbox.synced.as_ref() == Some(&inputs) && !self.inbox.alerts.clicked() {
             return relisted;
         }
+        let listed = self.listed_items();
+        self.inbox.dismissed.keep_listed(&listed);
         let items = self.inbox_items();
         self.keep_pick(&items);
         if !self.posts_alerts() {
