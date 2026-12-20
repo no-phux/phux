@@ -34,6 +34,9 @@ pub struct Resources {
     decodes: surface::Decodes,
     pub(super) dismissed: HashSet<ResourceKey>,
     pub(super) returning: Option<ResourceKey>,
+    /// The pane on screen when the server came back as a new incarnation
+    /// (an in-place upgrade): its ids are new, its key is not (phux-ed8lq).
+    pub(super) returning_pane: Option<ResourceKey>,
     pub(super) starting: HashMap<u32, Source>,
     pub(super) producers: HashMap<ResourceId, Source>,
     server: Option<Vec<u8>>,

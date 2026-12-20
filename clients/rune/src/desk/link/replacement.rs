@@ -33,6 +33,7 @@ impl Desk {
                 .and_then(|shown| self.connection.resources.entries.get(&shown.resource))
                 .map(|document| document.record.key)
         });
+        let pane = self.shown_pane_key();
         // The picture stays on screen until the new connection's own lands.
         let held = self.hold_picture(policy == Replacement::Machine);
         // Releases must target the old views/client, never their replacements.
@@ -50,6 +51,7 @@ impl Desk {
         old.resources.carry_images(&mut self.connection.resources);
         if policy == Replacement::Retry {
             self.connection.resources.returning = returning;
+            self.connection.resources.returning_pane = pane.or(old.resources.returning_pane);
             self.connection.resources.dismissed = old.resources.dismissed;
             self.retire_answers();
         } else {
