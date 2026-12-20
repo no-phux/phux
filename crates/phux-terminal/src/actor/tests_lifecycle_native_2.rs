@@ -378,7 +378,9 @@ async fn eof_returns_a_loan_before_final_output_and_resumes_queued_capture() {
 /// (`land_native_cuts`) still drops backlogged waiters.
 #[tokio::test(flavor = "current_thread")]
 async fn resize_invalidates_backlogged_native_bootstrap_waiters_instead_of_dropping_them() {
-    let bundle = TerminalActor::new(40, 8).expect("native actor");
+    let Ok(bundle) = TerminalActor::new(40, 8) else {
+        panic!("native actor");
+    };
     let mut actor = bundle.actor;
     let enqueue = |actor: &mut TerminalActor| {
         let (first_reply, first) = oneshot::channel();
@@ -395,10 +397,13 @@ async fn resize_invalidates_backlogged_native_bootstrap_waiters_instead_of_dropp
                 queued_reply,
             ),
         ] {
-            let ids = (
-                phux_protocol::ids::StreamId::new(owner).expect("stream"),
-                phux_protocol::ids::BootstrapId::new(1).expect("bootstrap"),
-            );
+            let (Some(stream), Some(bootstrap)) = (
+                phux_protocol::ids::StreamId::new(owner),
+                phux_protocol::ids::BootstrapId::new(1),
+            ) else {
+                panic!("test ids");
+            };
+            let ids = (stream, bootstrap);
             let local = phux_protocol::ids::ResourceId::local(1);
             actor.handle_native_bootstrap(NativeBootstrapRequest {
                 max_bytes,
@@ -411,14 +416,14 @@ async fn resize_invalidates_backlogged_native_bootstrap_waiters_instead_of_dropp
     };
 
     let (mut first, mut queued) = enqueue(&mut actor);
-    bundle
-        .handle
-        .terminal()
-        .expect("terminal facet")
-        .resize
-        .send(grid_resize(60, 12))
-        .await
-        .expect("queue a resize behind the active and backlogged captures");
+    let Ok(terminal) = bundle.handle.terminal() else {
+        panic!("terminal facet");
+    };
+    let queued_resize = terminal.resize.send(grid_resize(60, 12)).await;
+    assert!(
+        queued_resize.is_ok(),
+        "queue a resize behind the active and backlogged captures"
+    );
     actor.flush_final_gap_resync(&mut super::super::run_loop::ResyncDebounce::idle());
     assert!(actor.publication.pending_native_bootstrap.is_none());
     assert!(actor.publication.native_bootstrap_backlog.is_empty());
