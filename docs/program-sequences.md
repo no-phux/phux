@@ -161,8 +161,8 @@ directly. It records what a program claims, not who it is.
 
 ### Precedence
 
-1. A state declared by `phux agent set --state` or MCP `phux_agent_set`,
-   kept until cleared.
+1. `idle`, `working`, `blocked`, or `done` declared by `phux agent set
+   --state` or MCP `phux_agent_set`.
 2. A live agent session fed by `phux agent emit`.
 3. [OSC 7501 program status](./program-protocol.md#how-phux-shows-program-status).
 4. Hook reports from `phux agent report-state`.
@@ -182,9 +182,10 @@ phux agent clear "@$PHUX_TERMINAL_ID"
 ```
 
 - `set` replaces the whole record (last writer wins) but keeps `kind`
-  when `--kind` is omitted. Without `--state`, weaker evidence may fill the
-  state. A declared state outlives the program, so a program MUST clear it
-  before exiting. `set` and `clear` read the record back and exit 1
+  when `--kind` is omitted. Omitting the state or setting it to `unknown`
+  allows detection. Clear a declaration before exiting. If phux confirms
+  the agent is gone, it can reset the state to `unknown` and keep the
+  other fields. `set` and `clear` read the record back and exit 1
   (`agent_record_unconfirmed`) when the write did not land.
 - `phux agent report-state` is for hooks; `phux agent session open` plus
   `phux agent emit` feeds a session

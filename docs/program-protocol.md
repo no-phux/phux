@@ -174,8 +174,8 @@ understand.
 Records rank by state (`blocked`, `error`, `done`, `working`, `idle`), then
 most recent update, except that a `working` child ranks below an `idle`
 root: background work does not make a program waiting for its user read as
-running. The first is the **active record**, projected onto the
-pane's [agent record](./program-sequences.md#the-agent-record):
+running. The first is the **active record**. It supplies these defaults
+for the pane's [agent record](./program-sequences.md#the-agent-record):
 
 | Agent record field | From |
 | --- | --- |
@@ -184,7 +184,9 @@ pane's [agent record](./program-sequences.md#the-agent-record):
 | `state` | Active `state`; `error` becomes `done`. |
 | `attention` | `high` for `error`; otherwise derived from `state`. |
 
-A declared `phux agent set --state` and a live agent session outrank OSC
+An explicit name or kind takes precedence over the corresponding default.
+An explicit name can also preserve its attention setting across updates.
+A declared state and a live agent session outrank OSC
 7501; while a pane has any record, phux ignores its screen rules and
 `phux agent report-state` ([Precedence](./program-sequences.md#precedence)).
 When the last record goes, the projection is removed, or set to `unknown` if
