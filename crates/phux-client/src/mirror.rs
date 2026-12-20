@@ -1,4 +1,4 @@
-//! `MIRROR` over a one-shot connection: a host's capture targets and its
+//! `MIRROR` and `MIRROR_PROVIDE`: a host's capture targets and its
 //! on-demand mirrors (`docs/resource-kinds.md#standing-mirrors`).
 
 use phux_protocol::caps::ServerFeatureExt;
@@ -20,9 +20,25 @@ pub async fn mirror(
     send(conn, Command::Mirror { host, op }).await
 }
 
+/// Report this host's capture targets (a JSON array) over an existing owner
+/// connection `conn`; the answer names the mirrors to run.
+///
+/// # Errors
+/// A server without `MIRRORS`, the transport, a refusal, or a non-JSON
+/// answer.
+pub async fn provide_on(
+    conn: &mut Connection,
+    targets: String,
+) -> Result<serde_json::Value, OrgError> {
+    send(conn, Command::MirrorProvide { targets }).await
+}
+
 /// Report this host's capture targets (a JSON array) as Rune's macOS
 /// runner, over the owner socket at `socket`; the answer names the mirrors
 /// to run.
+///
+/// # Errors
+/// Connect failures, or any [`provide_on`] error.
 pub async fn provide(
     socket: &std::path::Path,
     targets: String,
@@ -30,7 +46,7 @@ pub async fn provide(
     let mut conn = Connection::connect(socket)
         .await
         .map_err(OrgError::Attach)?;
-    send(&mut conn, Command::MirrorProvide { targets }).await
+    provide_on(&mut conn, targets).await
 }
 
 async fn send(conn: &mut Connection, command: Command) -> Result<serde_json::Value, OrgError> {
