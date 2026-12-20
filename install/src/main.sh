@@ -39,11 +39,8 @@ while [ "$#" -gt 0 ]; do
     --applications-dir) applications_dir="$2" ;;
     --os) os="$2" repo=0 ;;
     --arch) arch="$2" repo=0 ;;
-    --desktop)
-      phux_message info "the GPUI desktop is retired; installing Phux Rune"
-      rune=1
-      ;;
-    --rune) rune=1 ;;
+    # --rune is the app's earlier flag; scripts and bookmarks still pass it.
+    --app | --desktop | --rune) rune=1 ;;
     --dry-run) dry_run=1 ;;
     --verbose) verbose=1 ;;
     --no-modify-path) modify_path=0 ;;
@@ -53,12 +50,12 @@ while [ "$#" -gt 0 ]; do
     --help | -h) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
-  case "$1" in --desktop | --rune | --dry-run | --verbose | --no-modify-path | --no-repo | --service | --no-service) shift ;; *) shift 2 ;; esac
+  case "$1" in --app | --desktop | --rune | --dry-run | --verbose | --no-modify-path | --no-repo | --service | --no-service) shift ;; *) shift 2 ;; esac
 done
 
 if [ "$rune" -eq 1 ]; then
   [ "$channel" != next ] && [ -z "$pin" ] \
-    || die "--channel next and pins do not combine with --rune"
+    || die "--channel next and pins do not combine with --app"
 fi
 case "$channel" in
   latest) channel=stable ;;

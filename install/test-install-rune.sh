@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# scripts/install.sh --rune, through dash where the host has it: reading the
+# scripts/install.sh --app, through dash where the host has it: reading the
 # update feed, the Linux install transaction, the menu entry, and what must be
-# refused. The network is a fake curl. A macOS install needs a real signed
-# bundle, so this covers that path only as a dry run.
+# refused. The network is a fake curl. A macOS install needs macOS, so this
+# covers that path only as a dry run; test-install-app-macos.sh installs there.
 set -euo pipefail
 # Never offer the host's systemd a service.
 export PHUX_NO_SERVICE=1 PHUX_NO_REPO=1
@@ -39,7 +39,7 @@ done
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
   PATH="${TEST_PATH:-$TMP/bin:/usr/bin:/bin}" "$SH" "${TEST_SCRIPT:-$ROOT/scripts/install.sh}" \
-    --os linux --arch x86_64 --rune "$@"
+    --os linux --arch x86_64 --app "$@"
 }
 refused() {
   local message="$1"
@@ -110,6 +110,7 @@ printf '#!/bin/sh\n' > "$HOME/.local/bin/phux"
 chmod 755 "$HOME/.local/bin/phux"
 
 # --- a plan -------------------------------------------------------------------
+# --rune, the flag's earlier name, is the same request.
 pack first
 serve
 out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --dry-run --os darwin --arch arm64 --rune)"
@@ -133,13 +134,15 @@ done
 [[ "$("$bundle/tmd" --version)" == "tmd 0.2.0" ]] || fail "bundled viewer does not run"
 # One plain line; the SHA-256-only check is a detail for --verbose.
 [[ ! -s $TMP/err ]] || fail "a default install said more: $(cat "$TMP/err")"
-grep -Fxq 'Phux Rune is installed. Open Phux Rune from your apps (or run `phux-rune`).' "$TMP/out" \
+grep -Fxq 'Phux is installed. Open Phux from your apps (or run `phux-rune`).' "$TMP/out" \
   || fail "last line: $(cat "$TMP/out")"
 [[ -L "$HOME/.local/bin/phux-rune" ]] || fail "no launcher"
 [[ "$("$HOME/.local/bin/phux-rune")" == "phux-rune $VERSION" ]] || fail "launcher does not run"
 entry="$XDG_DATA_HOME/applications/sh.phux.rune.desktop"
 real="$(cd "$bundle" && pwd -P)"
 grep -Fxq "Exec=\"$real/phux-rune\" %u" "$entry" || fail "Exec: $(cat "$entry")"
+grep -Fxq "Name=Phux" "$entry" || fail "Name: $(cat "$entry")"
+[[ $(grep -c '^Name=' "$entry") == 1 ]] || fail "one Name: $(cat "$entry")"
 grep -Fxq "MimeType=x-scheme-handler/phux;" "$entry" || fail "MimeType: $(cat "$entry")"
 grep -Fxq "update-desktop-database $XDG_DATA_HOME/applications" "$SERVED/handler" \
   || fail "desktop database: $(cat "$SERVED/handler")"
@@ -155,11 +158,10 @@ grep -Fq 'without its release signature' "$TMP/err" || fail "--verbose must say 
 grep -q second "$bundle/phux-rune" || fail "not updated"
 [[ -z "$(find "$XDG_DATA_HOME" -name '.phux-desktop-install*')" ]] || fail "install litter"
 
-# --desktop, the retired GPUI desktop's flag, installs Phux Rune.
+# --desktop is the same request.
 PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch x86_64 --desktop --verbose \
   >/dev/null 2>"$TMP/err" || fail "--desktop: $(cat "$TMP/err")"
-grep -Fq 'installing Phux Rune' "$TMP/err" || fail "--desktop notice: $(cat "$TMP/err")"
-grep -Fq 'installed Phux Rune' "$TMP/err" || fail "--desktop did not install Phux Rune"
+grep -Fq "installed Phux $VERSION" "$TMP/err" || fail "--desktop did not install the app: $(cat "$TMP/err")"
 
 # A launcher outside PATH or shadowed by a different binary is not a bare command.
 for path in "$TMP/bin:/usr/bin:/bin" "$TMP/bin:$HOME/.local/bin:/usr/bin:/bin"; do
@@ -190,7 +192,7 @@ serve
 refused 'not links'
 pack third
 serve 0.1.0-beta.1
-refused 'invalid Phux Rune version'
+refused 'invalid Phux app version'
 
 # --- signatures ---------------------------------------------------------------
 
@@ -252,15 +254,15 @@ mkdir -p "$TMP/other/phux-rune"
 pack third
 serve
 refused 'unrelated' --applications-dir "$TMP/other"
-refused 'combine with --rune' --desktop --channel next
-refused 'combine with --rune' --channel next
-refused 'combine with --rune' --version 1.2.3
+refused 'combine with --app' --desktop --channel next
+refused 'combine with --app' --channel next
+refused 'combine with --app' --version 1.2.3
 # A feed from before arm64 Linux builds names no digest for it.
 feed "$(printf 'c%.0s' {1..64})" "$VERSION" none
 if PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --os linux --arch arm64 --rune >/dev/null 2>"$TMP/err"; then
   fail "installed for arm64 Linux"
 fi
-grep -Fq 'no Phux Rune digest for aarch64-unknown-linux-gnu' "$TMP/err" || fail "arm64: $(cat "$TMP/err")"
+grep -Fq 'no Phux app digest for aarch64-unknown-linux-gnu' "$TMP/err" || fail "arm64: $(cat "$TMP/err")"
 
 # With no CLI anywhere the plan installs one first. The installer also looks
 # at fixed host paths (has_cli), so a machine with a Homebrew or system phux
@@ -274,6 +276,6 @@ if [ -z "$host_cli" ]; then
   cp "$ROOT/packaging/release-manifest/stable.json" "$SERVED/stable.json"
   out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install.sh" --dry-run --os linux --arch x86_64 --rune 2>/dev/null)"
   grep -Fxq 'product: phux' <<<"$out" || fail "no CLI plan: $out"
-  grep -Fxq 'product: rune' <<<"$out" || fail "no Rune plan: $out"
+  grep -Fxq 'product: rune' <<<"$out" || fail "no app plan: $out"
 fi
-echo "install --rune checks passed"
+echo "install --app checks passed"

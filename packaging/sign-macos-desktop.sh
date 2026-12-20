@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stable macOS distribution of Phux Rune: Developer ID sign, notarize and
+# Stable macOS distribution of the Phux app: Developer ID sign, notarize and
 # staple the app into OUTPUT.zip (the updater's archive) and, when named,
 # OUTPUT.dmg (the drag-to-Applications download). Signs only with the
 # temporary identity.

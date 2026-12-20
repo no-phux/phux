@@ -1,5 +1,5 @@
 
-# --- Phux Rune ---------------------------------------------------------------
+# --- the Phux app ------------------------------------------------------------
 
 plist() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null
@@ -58,10 +58,12 @@ register_desktop_entry() {
   mkdir -p "$entries" || return 1
   [ ! -d "${entries}/$2.desktop" ] || return 1
   entry="$(mktemp "${entries}/.phux-desktop.XXXXXX")" || return 1
-  # The executable is replaced; the field codes after it (`%u`) stay.
+  # The executable is replaced; the field codes after it (`%u`) stay. The
+  # name is set here because older archives still carry the previous one.
   if PHUX_DESKTOP_EXEC="\"${executable}\"" PHUX_DESKTOP_ICON="$icon" awk '
     /^Exec=/ { codes = $0; sub(/^Exec=[^ ]*/, "", codes); print "Exec=" ENVIRON["PHUX_DESKTOP_EXEC"] codes; next }
     /^Icon=/ { print "Icon=" ENVIRON["PHUX_DESKTOP_ICON"]; next }
+    /^Name=/ { print "Name=Phux"; next }
     { print }
   ' "$desktop_source" > "$entry" && chmod 644 "$entry" && mv -f "$entry" "${entries}/$2.desktop"; then
     register_scheme_handler "$entries" "$2.desktop"
@@ -80,7 +82,7 @@ register_scheme_handler() {
   fi
   if command -v xdg-mime >/dev/null 2>&1; then
     xdg-mime default "$2" x-scheme-handler/phux >/dev/null 2>&1 \
-      || phux_message warn "could not make Phux Rune open phux:// links; run: xdg-mime default $2 x-scheme-handler/phux"
+      || phux_message warn "could not make Phux open phux:// links; run: xdg-mime default $2 x-scheme-handler/phux"
   fi
 }
 
@@ -95,13 +97,13 @@ register_bundle_macos() {
 # build_sha256 and the asset names; versions keep their -alpha.N here.
 resolve_rune() {
   [ -s "${work}/rune" ] || fetch_manifest rune "${work}/rune" \
-    || die "the Phux Rune feed is malformed"
+    || die "the Phux app feed is malformed"
   [ "$(manifest_value "${work}/rune" schema)" = 1 ] \
-    || die "the Phux Rune feed has an unsupported schema; update this installer"
+    || die "the Phux app feed has an unsupported schema; update this installer"
   build_id="$(manifest_value "${work}/rune" version)"
-  matches "$build_id" "${SEMVER}(-alpha\\.(0|[1-9][0-9]*))?" || die "the feed names an invalid Phux Rune version"
+  matches "$build_id" "${SEMVER}(-alpha\\.(0|[1-9][0-9]*))?" || die "the feed names an invalid Phux app version"
   build_sha256="$(manifest_value "${work}/rune" "targets.${target}.sha256")"
-  matches "$build_sha256" '[0-9a-f]{64}' || die "the feed publishes no Phux Rune digest for ${target}"
+  matches "$build_sha256" '[0-9a-f]{64}' || die "the feed publishes no Phux app digest for ${target}"
   case "$target" in
     aarch64-apple-darwin) asset_name="phux-rune-${build_id}-macos-arm64.zip" ;;
     aarch64-unknown-linux-gnu) asset_name="phux-rune-${build_id}-linux-aarch64.tar.gz" ;;
@@ -111,54 +113,74 @@ resolve_rune() {
   sidecar_url="${asset_url}.sha256"
 }
 
+# The bundle is Phux.app; archives from before the rename hold "Phux Rune.app".
+# Either is accepted, alone, and installed as Phux.app.
 unpack_rune_macos() {
+  app_name=""
   unzip -Z1 "${work}/${asset_name}" > "${work}/members" || die "could not read the archive"
   unzip -Z -l "${work}/${asset_name}" | awk '$1 ~ /^l/ { found = 1 } END { exit found }' \
     || die "the archive contains symlinks"
   while IFS= read -r member; do
     case "$member" in
       */../* | */..) die "unsafe archive member path: $member" ;;
-      "Phux Rune.app/"*) ;;
+      "Phux.app/"*) top="Phux.app" ;;
+      "Phux Rune.app/"*) top="Phux Rune.app" ;;
       *) die "unexpected archive member: $member" ;;
     esac
+    [ -z "$app_name" ] || [ "$app_name" = "$top" ] || die "the archive holds more than one app"
+    app_name="$top"
   done < "${work}/members"
   mkdir "${work}/rune-app"
   unzip -q "${work}/${asset_name}" -d "${work}/rune-app"
-  app="${work}/rune-app/Phux Rune.app"
-  [ -x "${app}/Contents/MacOS/phux-rune" ] || die "the archive has no Phux Rune executable"
-  codesign --verify --deep --strict "$app" || die "the Phux Rune signature does not verify"
-  [ "$(plist "$app" CFBundleIdentifier)" = sh.phux.rune ] || die "the archive is not Phux Rune"
+  app="${work}/rune-app/${app_name:-Phux.app}"
+  [ -x "${app}/Contents/MacOS/phux-rune" ] || die "the archive has no Phux executable"
+  codesign --verify --deep --strict "$app" || die "the Phux signature does not verify"
+  [ "$(plist "$app" CFBundleIdentifier)" = sh.phux.rune ] || die "the archive is not Phux"
   [ "$(plist "$app" CFBundleShortVersionString)" = "$build_id" ] || die "the bundle is not version ${build_id}"
   minimum_macos="$(plist "$app" LSMinimumSystemVersion)" || die "the bundle has no minimum macOS version"
-  macos_at_least "$(sw_vers -productVersion)" "$minimum_macos" || die "Phux Rune requires macOS ${minimum_macos}"
+  macos_at_least "$(sw_vers -productVersion)" "$minimum_macos" || die "Phux requires macOS ${minimum_macos}"
 }
 
 publish_rune_macos() {
-  installed="${applications_dir}/Phux Rune.app"
+  installed="${applications_dir}/Phux.app"
   if [ -e "$installed" ] && [ "$(plist "$installed" CFBundleIdentifier || true)" != sh.phux.rune ]; then
     die "refusing to replace an unrelated ${installed}"
   fi
   app_publish="$(mktemp -d "${applications_dir}/.phux-desktop-install.XXXXXX")"
-  ditto "$app" "${app_publish}/Phux Rune.app"
+  ditto "$app" "${app_publish}/Phux.app"
   app_publishing=1
   if [ -e "$installed" ]; then mv "$installed" "${app_publish}/previous.app"; fi
   app_published=1
-  mv "${app_publish}/Phux Rune.app" "$installed"
+  mv "${app_publish}/Phux.app" "$installed"
   app_publishing=0
   xattr -d com.apple.quarantine "$installed" 2>/dev/null || true
+  retire_renamed_app
+}
+
+# Installs from before the rename left "Phux Rune.app" here. It goes once
+# Phux.app is in place, and only when its identifier says it is this app.
+retire_renamed_app() {
+  renamed="${applications_dir}/Phux Rune.app"
+  [ -d "$renamed" ] && [ ! -L "$renamed" ] || return 0
+  [ "$(plist "$renamed" CFBundleIdentifier || true)" = sh.phux.rune ] || return 0
+  if mv "$renamed" "${app_publish}/renamed.app"; then
+    detail info "removed ${renamed}; Phux.app replaces it"
+  else
+    phux_message warn "could not remove ${renamed}; Phux.app replaces it"
+  fi
 }
 
 install_rune_macos() {
   for tool in unzip ditto codesign lockf; do
-    command -v "$tool" >/dev/null 2>&1 || die "$tool is required to install Phux Rune"
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is required to install Phux"
   done
   fetch_verified
   unpack_rune_macos
   lock_applications
   publish_rune_macos
   register_bundle_macos "$installed"
-  detail ok "installed Phux Rune ${build_id} to ${applications_dir}"
-  rune_installed="Phux Rune is installed. Open Phux Rune from $(pretty_path "$(cd "$applications_dir" && pwd -P)")."
+  detail ok "installed Phux ${build_id} to ${applications_dir}"
+  rune_installed="Phux is installed. Open Phux from $(pretty_path "$(cd "$applications_dir" && pwd -P)")."
 }
 
 rune_member() {
@@ -178,7 +200,7 @@ unpack_rune_linux() {
   tar -tzf "${work}/${asset_name}" > "${work}/members" || die "could not read the archive"
   tar -tvzf "${work}/${asset_name}" > "${work}/types" || die "could not read archive types"
   LC_ALL=C awk 'substr($0,1,1) !~ /[-d]/ { bad=1 } END { exit bad }' "${work}/types" \
-    || die "Phux Rune archive members must be regular files or directories, not links"
+    || die "Phux archive members must be regular files or directories, not links"
   while IFS= read -r member; do
     case "$member" in
       "$stem" | "$stem/") continue ;;
@@ -189,8 +211,8 @@ unpack_rune_linux() {
   mkdir "${work}/rune-app"
   tar -xzf "${work}/${asset_name}" -C "${work}/rune-app" --no-same-owner
   app="${work}/rune-app/${stem}"
-  [ -x "${app}/phux-rune" ] || die "the archive has no Phux Rune executable"
-  [ -f "${app}/phux-rune.release" ] || die "the archive is not a Phux Rune release"
+  [ -x "${app}/phux-rune" ] || die "the archive has no Phux executable"
+  [ -f "${app}/phux-rune.release" ] || die "the archive is not a Phux release"
   [ "$("${app}/phux-rune" --version 2>/dev/null)" = "phux-rune ${build_id}" ] \
     || die "the binary does not run here, or is not version ${build_id}; nothing was installed"
 }
@@ -227,13 +249,13 @@ install_rune_linux() {
   fi
   register_desktop_entry "${installed}/sh.phux.rune.desktop" sh.phux.rune phux-rune sh.phux.rune.png \
     || phux_message warn "could not register the menu entry; run ${bundle}/phux-rune"
-  detail ok "installed Phux Rune ${build_id} to ${installed}"
+  detail ok "installed Phux ${build_id} to ${installed}"
   run="$(shell_quote "${bundle}/phux-rune")"
   if [ "$(command -v phux-rune 2>/dev/null || true)" = "${install_dir}/phux-rune" ] \
     && [ "$(readlink "${install_dir}/phux-rune" 2>/dev/null || true)" = "${bundle}/phux-rune" ]; then
     run='phux-rune'
   fi
-  rune_installed="Phux Rune is installed. Open Phux Rune from your apps (or run \`${run}\`)."
+  rune_installed="Phux is installed. Open Phux from your apps (or run \`${run}\`)."
 }
 
 # On its own feed: there is no channel to pick and nothing to pin, and the
@@ -241,10 +263,10 @@ install_rune_linux() {
 install_rune() {
   case "$target" in
     aarch64-apple-darwin | x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu) ;;
-    *) die "no Phux Rune build for ${target}" ;;
+    *) die "no Phux app build for ${target}" ;;
   esac
   [ "$target" != aarch64-apple-darwin ] || [ "$dry_run" -eq 1 ] || [ "$(uname -s)" = Darwin ] \
-    || die "the macOS build of Phux Rune installs only on macOS"
+    || die "the macOS build of Phux installs only on macOS"
   if ! has_cli; then
     detail info "phux CLI not found; installing it first"
     install_cli "" ""

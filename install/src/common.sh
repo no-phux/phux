@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install phux, and with --rune Phux Rune, from a verified release
+# Install phux, and with --app the Phux desktop app, from a verified release
 # (ADR-0176). Served verbatim at https://phux.sh/install. POSIX sh: Debian and
 # Ubuntu pipe it to dash, which rejects `set -o pipefail` and `printf %q`.
 set -eu
@@ -33,7 +33,7 @@ usage() {
   cat <<'EOF'
 Usage: curl -fsSL https://phux.sh/install | sh -s -- [options]
 
-Installs phux and phux-mcp. With --rune, installs Phux Rune, the desktop
+Installs phux and phux-mcp. With --app, installs Phux, the desktop
 app (Apple silicon macOS 14+, or x86_64 or arm64 GNU/Linux), and the CLI
 only when none is found.
 
@@ -54,8 +54,9 @@ only when none is found.
                                   asking: a systemd user unit plus linger, so sessions
                                   survive logout and reboot. Default: ask on a terminal,
                                   install otherwise (also $PHUX_NO_SERVICE=1).
-  --rune                          Install Phux Rune from its own feed; takes no channel or pin.
-  --desktop                       The same as --rune (the GPUI desktop is retired).
+  --app                           Install the Phux desktop app from its own feed; takes no
+                                  channel or pin.
+  --desktop                       The same as --app.
   --applications-dir <dir>        Desktop destination (default: /Applications if writable,
                                   else ~/Applications on macOS; $XDG_DATA_HOME or
                                   ~/.local/share on Linux; also $PHUX_DESKTOP_APPLICATIONS_DIR).
