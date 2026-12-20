@@ -153,8 +153,11 @@ final class NativeBridge {
     func dictate(_ words: String, to session: String) {
         session.withCString { s in words.withCString { phux_rune_ios_dictate(pointer, s, $0) } }
     }
-    /// A task Start Agent heard, for a new Claude Code session.
-    func startAgent(_ task: String) { task.withCString { phux_rune_ios_start_agent(pointer, $0) } }
+    /// Talk to Phux's words and where they go, as JSON.
+    func talk(_ request: String) { request.withCString { phux_rune_ios_talk(pointer, $0) } }
+    /// Talk to Phux's menus: hosts, their folders, and the sessions.
+    func talkMenu() throws -> [String: Any] { try Self.object(phux_rune_ios_talk_menu(pointer)) }
+    func setTalkHost(_ name: String) { name.withCString { phux_rune_ios_set_talk_host(pointer, $0) } }
     /// Where the phone's computers post its agent counts while it is closed.
     func setLive(device: String, gateway: String, grant: String) {
         device.withCString { d in gateway.withCString { g in grant.withCString { phux_rune_ios_set_live(pointer, d, g, $0) } } }

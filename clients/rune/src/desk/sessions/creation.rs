@@ -115,7 +115,7 @@ impl Desk {
         self.create_session_with_lifetime(name, command, SessionLifetime::Persistent, cwd);
     }
 
-    fn create_session_with_lifetime(
+    pub(in crate::desk) fn create_session_with_lifetime(
         &mut self,
         name: String,
         command: Option<Vec<String>>,

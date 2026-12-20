@@ -71,8 +71,13 @@ bool phux_rune_ios_open_link(void *host, const char *url);
 // Words the Action Button heard for session `session`: sent to its
 // terminal once that session shows, never to another.
 void phux_rune_ios_dictate(void *host, const char *session, const char *words);
-// A task for a new Claude Code session, heard by Start Agent.
-void phux_rune_ios_start_agent(void *host, const char *task);
+// Talk to Phux: JSON {words, session?, host?, folder?}. A session gets the
+// words as dictation; otherwise Claude Code starts on them in a new session.
+void phux_rune_ios_talk(void *host, const char *request);
+// The sheet's menus as JSON {host, hosts: [{name, here, folders}], sessions}.
+char *phux_rune_ios_talk_menu(void *host);
+// Make `name` the host Talk to Phux starts agents on.
+void phux_rune_ios_set_talk_host(void *host, const char *name);
 // Where the phone's Live Activity gateway takes agent counts, and its grant
 // there: written to every computer it attaches to.
 void phux_rune_ios_set_live(void *host, const char *device, const char *gateway, const char *grant);

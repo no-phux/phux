@@ -433,8 +433,8 @@ use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, valida
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
     pinch, press, scroll, secondary_click, set_accessibility, set_active, set_assistive,
-    set_display_hz, set_hardware_keyboard, set_live, start_agent, take_requests, touch,
-    viewport_changed, wants_frames,
+    set_display_hz, set_hardware_keyboard, set_live, set_talk_host, take_requests, talk, talk_menu,
+    touch, viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;
 pub use report::{report, trace_input_ready};

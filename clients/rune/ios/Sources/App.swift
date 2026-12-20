@@ -325,17 +325,14 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     }
 
     /// The Action Button: listen for `target`, or send if already listening.
-    private func dictate(to target: DictationTarget) {
+    private func dictate(to target: TalkRequest) {
         // Over whatever is in front (an alert, the attachment picker), not instead of it.
         var top: UIViewController = self
         while let next = top.presentedViewController { top = next }
-        let sheet = DictationSheet(target: target)
-        sheet.send = { [weak self] words in
-            switch target {
-            case .session(let session): self?.surface?.dictate(words, to: session)
-            case .newAgent: self?.surface?.startAgent(words)
-            }
-        }
+        let chips = TalkChips(request: target, menu: { [weak self] in self?.surface?.talkMenu() },
+                              makeDefault: { [weak self] in self?.surface?.setTalkHost($0) })
+        let sheet = DictationSheet(target: target, chips: chips)
+        sheet.send = { [weak self] request, words in self?.surface?.talk(request, words) }
         if let open = top as? DictationSheet, let under = open.presentingViewController {
             if open.target == target { open.pressedAgain(); return }
             // One microphone: another target's sheet replaces this one.

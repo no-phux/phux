@@ -28,6 +28,7 @@ pub(crate) mod spatial;
 pub(crate) mod stamps;
 pub(crate) mod swipe;
 mod switcher;
+pub(crate) mod talk;
 pub(crate) mod touch;
 
 /// The phone's line pitch at its default: 13 pt text on 15 pt lines.
@@ -74,7 +75,7 @@ pub struct Phone {
     /// Words heard for a session, waiting for it to show.
     pub dictation: Option<dictation::Dictation>,
     /// A task heard for a new agent, waiting for the computer.
-    pub agent: Option<dictation::Agent>,
+    pub agent: Option<talk::Agent>,
     /// The long-press menu over a Sessions row.
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.

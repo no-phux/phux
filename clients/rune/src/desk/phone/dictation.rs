@@ -3,10 +3,6 @@
 //! sends, one acknowledged paste and Enter. The session may not be on
 //! screen yet, or the computer not attached, so the words wait until it is.
 //! They are never typed into whatever else happens to be showing.
-//!
-//! Start Agent's words go nowhere existing: they become a new session
-//! running Claude Code on them, beside the terminal on screen.
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use phux_protocol::text::quoted;
@@ -15,7 +11,7 @@ use rune::TextEdit;
 use super::super::{Desk, NoticeKind};
 
 /// How long dictated words wait for their session before they are given up.
-const WAIT: Duration = Duration::from_secs(30);
+pub(super) const WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub struct Dictation {
@@ -26,63 +22,7 @@ pub struct Dictation {
     shown: bool,
 }
 
-/// A task for a new agent, waiting for the computer to attach.
-#[derive(Debug, Clone)]
-pub struct Agent {
-    task: String,
-    since: Instant,
-}
-
-/// `claude` on `task`, as one line for a login shell: single quotes, which
-/// POSIX shells and fish read alike.
-fn claude_line(task: &str) -> String {
-    format!("claude '{}'", task.replace('\'', r"'\''"))
-}
-
 impl Desk {
-    /// Start Claude Code on `task` in a session of its own once attached.
-    pub fn start_agent_on(&mut self, task: &str) {
-        let task = task.trim();
-        let Some(phone) = self.phone.as_mut().filter(|_| !task.is_empty()) else {
-            return;
-        };
-        phone.agent = Some(Agent {
-            task: task.to_owned(),
-            since: Instant::now(),
-        });
-        self.follow_dictation();
-    }
-
-    /// The waiting agent, started once attached. True while it waits.
-    fn follow_agent(&mut self) -> bool {
-        let Some(agent) = self.phone.as_mut().and_then(|p| p.agent.take()) else {
-            return false;
-        };
-        if agent.since.elapsed() > WAIT {
-            let why = format!(
-                "Agent not started: the computer didn't answer in time. It was for: {}",
-                agent.task
-            );
-            self.say(NoticeKind::Error, why);
-            return false;
-        }
-        let Some(topology) = &self.connection.topology else {
-            if let Some(phone) = self.phone.as_mut() {
-                phone.agent = Some(agent);
-            }
-            return true;
-        };
-        let taken: Vec<String> = topology.sessions.iter().map(|s| s.name.clone()).collect();
-        let folder = self.focused_cwd().unwrap_or_default();
-        let name = crate::onboarding::session_name(Path::new(&folder), &taken);
-        let argv = crate::onboarding::agent_argv(&claude_line(&agent.task));
-        self.close_inbox();
-        self.close_phone_navigation();
-        self.close_settings();
-        self.create_persistent_session_running(name, Some(argv));
-        false
-    }
-
     /// Send `text` to session `session`'s focused terminal once it shows.
     pub fn dictate(&mut self, session: &str, text: &str) {
         let (session, text) = (session.trim(), text.trim());
