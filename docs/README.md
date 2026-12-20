@@ -50,6 +50,7 @@ compares them.
 - [MCP tools](./mcp-tools.md): look up required and optional parameters.
 - [JSON results](./json-results.md): interpret command output and decide when to retry.
 - [CLI results](./cli-results.md): read pane, session, execution and diagnostic fields.
+- [Configuration results](./config-results.md): read `phux config` reports, provenance and effective limits.
 - [OpenCode](./opencode.md): install the plugin, reconnect to a shell and remove the integration.
 - [Agent waiting](https://docs.phux.sh/agent-waiting): find panes that need a response.
 - [MCP for agents](https://docs.phux.sh/terminal-mcp): connect an agent to terminals or the read-only docs server.

@@ -91,7 +91,7 @@ each setting's timing.
 
 `phux config check [PATH]` reports the key path and source layer for each
 finding. A missing default file is clean. An explicit path must exist.
-For CI, see the [JSON report, exit codes and integer limits](./json-results.md#configuration-inputs-and-provenance).
+For CI, see the [JSON report, exit codes and integer limits](./config-results.md#configuration-inputs-and-provenance).
 
 ```text
 $ phux config check
@@ -165,7 +165,7 @@ undoes. A value set in an extended file names that file instead.
 At launch, `[rune]` overrides saved preferences. Enable Settings › Developer ›
 Developer mode to use **Copy Settings as TOML** in the palette.
 See [`RuneCfg`](./spec/config.schema.json) for types and
-[effective limits](./json-results.md#effective-limits) for numeric settings.
+[effective limits](./config-results.md#effective-limits) for numeric settings.
 
 Boolean defaults without saved preferences or file overrides:
 
