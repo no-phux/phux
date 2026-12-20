@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use phux_client::agent::document::V1;
 use phux_client::attach::connection::Connection;
 use phux_client::layout::SplitDir;
 use phux_client::selector::format_terminal_id;
@@ -24,6 +25,7 @@ use crate::tools::{
     transport_error, warn_partial_view,
 };
 
+pub(crate) mod document;
 mod signal;
 pub(crate) use signal::signal;
 
@@ -226,10 +228,10 @@ pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
     }
     let socket = socket_arg(args)?;
     let selector = parse_selector(&target)?;
-    let (op, action) = match action {
-        TagAction::Ls => (phux_client::tags::TagOp::List, "ls"),
-        TagAction::Add => (phux_client::tags::TagOp::Add(&tags), "add"),
-        TagAction::Rm => (phux_client::tags::TagOp::Remove(&tags), "rm"),
+    let op = match action {
+        TagAction::Ls => phux_client::tags::TagOp::List,
+        TagAction::Add => phux_client::tags::TagOp::Add(&tags),
+        TagAction::Rm => phux_client::tags::TagOp::Remove(&tags),
     };
     let outcome = match phux_client::tags::apply(&socket, &selector, op).await {
         Ok(outcome) => outcome,
@@ -251,12 +253,19 @@ pub(crate) async fn tag(args: &Value) -> Result<Value, ToolError> {
         Err(phux_client::tags::TagError::Attach(err)) => return Err(err.into()),
     };
     crate::tools::warn_partial_view("tag", outcome.view.notices());
-    let terminals: Vec<Value> = outcome
+    let terminals = outcome
         .rows
         .iter()
-        .map(|(id, tags)| json!({ "terminal": format_terminal_id(id), "tags": tags }))
+        .map(|(id, tags)| document::TagRow {
+            terminal: format_terminal_id(id),
+            tags: tags.clone(),
+        })
         .collect();
-    Ok(json!({ "schema_version": 1, "action": action, "terminals": terminals }))
+    Ok(json!(document::TagDocument {
+        schema_version: V1,
+        action,
+        terminals,
+    }))
 }
 
 // -----------------------------------------------------------------------------
@@ -279,9 +288,12 @@ pub(crate) async fn rename(args: &Value) -> Result<Value, ToolError> {
     match renamed {
         Ok(()) => {
             conn.shutdown().await;
-            Ok(json!({
-                "schema_version": 1,
-                "renamed": { "from": session, "to": new_name },
+            Ok(json!(document::RenameDocument {
+                schema_version: V1,
+                renamed: document::Renamed {
+                    from: session,
+                    to: new_name,
+                },
             }))
         }
         Err(phux_client::session::RenameError::Attach(err)) => {

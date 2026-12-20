@@ -8,7 +8,7 @@
 //! (1..=4096 bytes, at most 64 items).
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::spatial::Direction;
 
@@ -65,7 +65,7 @@ pub struct SignalRequest {
 }
 
 /// What `phux_tag` does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TagAction {
     /// List each pane's tags.

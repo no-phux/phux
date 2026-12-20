@@ -170,7 +170,7 @@
     "expect": 205
   },
   "phux": {
-    "allow": 64,
+    "allow": 63,
     "unwrap": 867,
     "expect": 778
   }

@@ -17,9 +17,12 @@ use crate::layout::SplitDir;
 use crate::layout_ops::LayoutMutation;
 use crate::pane_move;
 
+mod document;
 mod plan;
 mod refusal;
 mod slot;
+
+pub use document::{InsertPaneDocument, MovePaneDocument, SwapPaneDocument};
 
 use plan::{build_plan, read_snapshot, validate_ratio};
 use refusal::{layout_error, move_error};

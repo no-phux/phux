@@ -158,23 +158,34 @@ pub fn parse_idempotency_key(text: &str) -> Result<IdempotencyKey, InvalidIdempo
     IdempotencyKey::new(bytes).ok_or(InvalidIdempotencyKey)
 }
 
-/// The `phux spawn --json` result document for `terminal_id`.
-///
-/// `terminal_id` is the satellite-local id when `satellite` is non-null
-/// (address it through the hub as `satellite` + `terminal_id`), and
-/// `replayed` is `true` when a keyed retry answered an earlier spawn's pane.
-/// One builder for the CLI and the MCP `phux_spawn` tool.
+/// The `phux spawn --json` result document, which the MCP `phux_spawn` tool
+/// also returns.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct SpawnedDocument<'a> {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// The new pane's id: satellite-local when `satellite` is set (address it
+    /// through the hub as `satellite` + `terminal_id`).
+    pub terminal_id: u32,
+    /// The satellite host the pane runs on; null for this server.
+    pub satellite: Option<&'a str>,
+    /// Whether a keyed retry answered an earlier spawn's pane.
+    pub replayed: bool,
+}
+
+/// The [`SpawnedDocument`] for `terminal_id`. One builder for the CLI and
+/// the MCP `phux_spawn` tool.
 #[must_use]
 pub fn spawned_document(terminal_id: &ResourceId, replayed: bool) -> serde_json::Value {
-    let (id, host) = match terminal_id {
+    let (terminal_id, satellite) = match terminal_id {
         ResourceId::Local { id } => (*id, None),
         ResourceId::Satellite { host, id } => (*id, Some(host.as_str())),
     };
-    serde_json::json!({
-        "schema_version": 1,
-        "terminal_id": id,
-        "satellite": host,
-        "replayed": replayed,
+    serde_json::json!(SpawnedDocument {
+        schema_version: crate::agent::document::V1,
+        terminal_id,
+        satellite,
+        replayed,
     })
 }
 
