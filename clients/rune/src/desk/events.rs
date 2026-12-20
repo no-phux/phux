@@ -88,13 +88,18 @@ impl Desk {
         // Qualify this observation's handles without sampling a newer HELLO
         // for an old batch. The epoch and identity are read under one lock.
         let scope = client.with_control(|control| {
-            (control.connection_epoch() == observation.connection_epoch)
-                .then(|| control.server().map(|server| server.id.clone()))
+            (control.connection_epoch() == observation.connection_epoch).then(|| {
+                (
+                    control.server().map(|server| server.id.clone()),
+                    control.attached_client_id(),
+                )
+            })
         });
-        let Some(scope) = scope else {
+        let Some((scope, own_client)) = scope else {
             return Observed::default();
         };
-        let mut changed = false;
+        let mut changed = self.connection.own_client != own_client;
+        self.connection.own_client = own_client;
         if observation.topology.is_some()
             && observation.status == phux_client_runtime::control::Status::Attached
         {

@@ -62,6 +62,7 @@ pub(crate) fn bare_pane(id: u32, session_id: u32, session_name: &str) -> PaneDes
         unseen: None,
         ports: None,
         password: false,
+        sized_by: None,
     }
 }
 

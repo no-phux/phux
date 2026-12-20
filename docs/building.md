@@ -328,8 +328,8 @@ the pane's size, with the same `client`, `client_name` and `platform` as
 
 It is `null` once that connection closes. A client subscribes to the
 Terminal-scoped `phux.sized-by/v1` key to say who made a pane smaller; the
-terminal UI writes it in the letterbox margin, and Lock view size takes the
-size back.
+terminal UI and desktop app write it in the letterbox margin, and Lock view
+size takes the size back.
 
 ## Which ports a pane listens on
 

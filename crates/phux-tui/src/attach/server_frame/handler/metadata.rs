@@ -107,31 +107,9 @@ fn apply_sized_by<W: crate::attach::RenderSink>(
 /// "Sized by NAME's phone · Lock view size takes it back"; `None` when the
 /// record names this client or does not parse.
 fn sized_by_note(bytes: &[u8], own: Option<phux_protocol::ids::ClientId>) -> Option<String> {
-    let record: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let client = record["client"].as_u64()?;
-    if own.is_some_and(|own| u64::from(own.get()) == client) {
-        return None;
-    }
-    // `phux-rune/1.2.0` reads as `phux-rune`.
-    let name = record["client_name"]
-        .as_str()
-        .map(|name| name.rsplit_once('/').map_or(name, |(app, _)| app));
-    let device = record["platform"].as_str().map(|word| match word {
-        "ios" | "android" => "phone",
-        "ipados" => "tablet",
-        "macos" => "Mac",
-        "windows" => "PC",
-        "linux" => "Linux machine",
-        "web" => "browser",
-        other => other,
-    });
-    let who = match (name, device) {
-        (Some(name), Some(device)) => format!("{name}'s {device}"),
-        (Some(name), None) => name.to_owned(),
-        (None, Some(device)) => format!("a {device}"),
-        (None, None) => "another client".to_owned(),
-    };
-    Some(format!("Sized by {who} · Lock view size takes it back"))
+    phux_client_core::sized_by::SizedBy::parse(bytes)
+        .filter(|sizer| !sizer.is_own(own))
+        .map(|sizer| sizer.letterbox_note())
 }
 
 /// The pane's foreground, program-set icon and background work from its

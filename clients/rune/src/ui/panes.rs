@@ -19,6 +19,7 @@ mod header;
 mod held;
 mod input;
 mod name;
+mod sized_by;
 pub(super) use card::{Lit, card};
 use card::{keyed, pane_card, phone_document_card, rim};
 use divider::divider;
@@ -398,6 +399,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let host = host
         .child(padding)
         .child(grid_layer)
+        .children(sized_by::note(desk, id, &frame, area, held, pad, ink))
         .children(overlay::history(desk, id, &frame, area, ink))
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));

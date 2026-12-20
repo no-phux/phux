@@ -25,6 +25,7 @@
 //! - [`ask`] — the ADR-0035 ask-sentinel reader every answer path guards
 //!   with.
 //! - [`pane_label`] — what a list calls a pane, shared by every client.
+//! - [`sized_by`] — the one `phux.sized-by/v1` record reader.
 //! - [`document_view`] — what a document publication draws as, by its
 //!   content type.
 //!
@@ -64,3 +65,4 @@ pub mod perf;
 pub mod predict;
 pub mod rename;
 pub mod session;
+pub mod sized_by;

@@ -93,6 +93,9 @@ pub struct Connection {
     pub(super) in_view: HashSet<ResourceId>,
     /// This window holds the view size lock; claimed again on each attach.
     pub size_locked: bool,
+    /// This connection's wire client id from `ATTACHED`, for comparing
+    /// server-owned records (`phux.sized-by/v1`).
+    pub(crate) own_client: Option<phux_protocol::ids::ClientId>,
     /// A screenshot being taken for a terminal on this client. Replacing the
     /// connection drops it, which cancels the picker and reaps its worker.
     pub(super) capture: Option<screenshot::Capture>,

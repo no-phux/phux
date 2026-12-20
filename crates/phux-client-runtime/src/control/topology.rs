@@ -107,6 +107,10 @@ pub struct PaneDescriptor {
     /// `phux.pane-occupant/v1` record's `password`; `false` until read, from
     /// an older server, and for a satellite pane.
     pub password: bool,
+    /// Which client's view last set this pane's grid size (`phux.sized-by/v1`);
+    /// `None` until read, when the sizing client left, for a satellite pane,
+    /// or on an older server.
+    pub sized_by: Option<phux_client_core::sized_by::SizedBy>,
 }
 
 /// One `AgentSession` resource: a record stream bound to a Terminal.
@@ -245,6 +249,7 @@ impl Topology {
                     unseen: None,
                     ports: None,
                     password: false,
+                    sized_by: None,
                 }
             })
             .collect();

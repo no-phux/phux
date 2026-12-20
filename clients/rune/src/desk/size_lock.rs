@@ -4,6 +4,8 @@
 //! The server ends the lock with the attachment, so a held lock is claimed
 //! again on every `ATTACHED`.
 
+use phux_client_runtime::control::SizedBy;
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{Scope, VIEW_SIZE_LOCK_KEY};
 
 use super::{Desk, NoticeKind};
@@ -28,8 +30,20 @@ pub(super) fn item(locked: bool) -> Item {
 }
 
 impl Desk {
+    /// Who sized `terminal`, when another client's view set its grid size.
+    pub(crate) fn sized_by(&self, terminal: &ResourceId) -> Option<&SizedBy> {
+        let sizer = self
+            .connection
+            .topology
+            .as_ref()?
+            .pane(terminal)?
+            .sized_by
+            .as_ref()?;
+        (!sizer.is_own(self.connection.own_client)).then_some(sizer)
+    }
+
     /// Claim or release the view size lock.
-    pub(super) fn set_size_lock(&mut self, locked: bool) {
+    pub(crate) fn set_size_lock(&mut self, locked: bool) {
         if self.connection.client.is_none() {
             self.say_not_connected();
             return;
