@@ -13,6 +13,7 @@ pub(crate) mod files;
 pub(crate) mod hooks;
 pub(crate) mod keys;
 pub(crate) mod kinds;
+pub(crate) mod mcp_inputs;
 pub(crate) mod parity;
 pub(crate) mod widgets;
 

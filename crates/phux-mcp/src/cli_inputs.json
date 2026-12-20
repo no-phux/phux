@@ -1,0 +1,432 @@
+{
+  "agent answer": {
+    "properties": {
+      "allow-unlisted": {
+        "description": "Permit a `--text` answer outside the ask's published suggestions.",
+        "type": "boolean"
+      },
+      "choice": {
+        "description": "Send the Nth published suggestion, 1-based, verbatim.",
+        "type": "string"
+      },
+      "id": {
+        "description": "The id of the ask being answered, as carried by the `asked` event. Required: answering \"whatever is being asked right now\" is a level read, and a level read cannot tell one question from the next.",
+        "type": "string"
+      },
+      "target": {
+        "description": "Target selector (resolves to one pane).",
+        "type": "string"
+      },
+      "text": {
+        "description": "Send exactly this text. Refused when the ask published a suggestion set and this is not in it (see `--allow-unlisted`).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "target"
+    ]
+  },
+  "agent emit": {
+    "properties": {
+      "data": {
+        "description": "Record payload: a JSON object inline, or `-` to read it from stdin. `{}` when omitted.",
+        "type": "string"
+      },
+      "target": {
+        "description": "The session: its resource id, the pane hosting it, or `%name`.",
+        "type": "string"
+      },
+      "type": {
+        "description": "Record type, one of the closed `AgentEventsJsonlV1` set. A type outside it is refused as `record_invalid`, with nothing written.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "type",
+      "target"
+    ]
+  },
+  "agent log": {
+    "properties": {
+      "follow": {
+        "description": "Keep streaming live records after the retained ones.",
+        "type": "boolean"
+      },
+      "tail": {
+        "description": "Return only the last N retained records.",
+        "type": "string"
+      },
+      "target": {
+        "description": "The session: its resource id, the pane hosting it, or `%name`.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target"
+    ]
+  },
+  "agent prompt": {
+    "properties": {
+      "expect-agent": {
+        "description": "Require the pane's declared agent name to be this one.",
+        "type": "string"
+      },
+      "expect-kind": {
+        "description": "Require the pane's declared agent kind slug to be this one.",
+        "type": "string"
+      },
+      "target": {
+        "description": "Target selector (resolves to one pane).",
+        "type": "string"
+      },
+      "text": {
+        "description": "The prompt text. Single-line: a raw newline is refused.",
+        "type": "string"
+      },
+      "timeout": {
+        "description": "Give up waiting after this long and exit 124. A bare number is seconds. The prompt was still delivered. Requires `--wait` or `--when-quiet`; with `--when-quiet` it also caps the hold for a quiet pane (default 60s), and running out of that sends nothing.",
+        "type": "string"
+      },
+      "until": {
+        "description": "Lifecycle state to wait for; repeat to OR several. Defaults to `idle`, `blocked`, `done`. Requires `--wait`.",
+        "items": {
+          "enum": [
+            "idle",
+            "working",
+            "blocked",
+            "done"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "wait": {
+        "description": "After delivering, block until the agent transitions into a lifecycle state.",
+        "type": "boolean"
+      },
+      "when-quiet": {
+        "description": "Hold the prompt until no attached client has typed into the pane for this long and no typed line is left unsubmitted, then send it whole. A bare number is seconds. Use it when a person may be typing in the pane.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target",
+      "text"
+    ]
+  },
+  "agent send-keys": {
+    "properties": {
+      "expect-agent": {
+        "description": "Require the pane's declared agent name to be this one.",
+        "type": "string"
+      },
+      "expect-kind": {
+        "description": "Require the pane's declared agent kind slug to be this one.",
+        "type": "string"
+      },
+      "keys": {
+        "description": "Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal text. A literal run immediately before `Enter` is sent as one submission-safe paste.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "target": {
+        "description": "Target selector (resolves to one pane).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target",
+      "keys"
+    ]
+  },
+  "agent session close": {
+    "properties": {
+      "target": {
+        "description": "The session: its resource id, the pane hosting it, or `%name`.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target"
+    ]
+  },
+  "agent session open": {
+    "properties": {
+      "native-id": {
+        "description": "The provider's own opaque session id, when it has one.",
+        "type": "string"
+      },
+      "provider": {
+        "description": "Agent provider slug, e.g. `claude`.",
+        "type": "string"
+      },
+      "target": {
+        "description": "The parent pane: a selector resolving to one pane (`@N`, `%name`, `session:tab.pane`).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "provider",
+      "target"
+    ]
+  },
+  "agent start": {
+    "properties": {
+      "args": {
+        "description": "Extra arguments appended to the integration's launch command.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "force": {
+        "description": "Skip the available-shell precondition. Types the launch command into the pane whatever is running there.",
+        "type": "boolean"
+      },
+      "integration": {
+        "description": "Launch integration id. Defaults to the unique enabled integration whose `[agent_identity] kind` matches `--kind` (so `--kind claude` resolves `claude-code`), else the kind slug itself; two claimants are refused by name.",
+        "type": "string"
+      },
+      "kind": {
+        "description": "Detection-manifest kind the started agent must identify as (`claude`, `codex`, ...). `phux agent explain --file` lists the loaded roster.",
+        "type": "string"
+      },
+      "name": {
+        "description": "Human-facing agent name to bind to the pane. Must match `^[a-z][a-z0-9_-]{0,31}$`.",
+        "type": "string"
+      },
+      "no-wait": {
+        "description": "Submit and return without claiming readiness (exit 0, `ready: false`).",
+        "type": "boolean"
+      },
+      "target": {
+        "description": "Existing pane to start into. Never created, split, or moved.",
+        "type": "string"
+      },
+      "timeout": {
+        "description": "Give up waiting for readiness after this long and exit 124. A bare number is seconds. The command was still typed.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "target",
+      "name"
+    ]
+  },
+  "agent wait": {
+    "properties": {
+      "any": {
+        "description": "Wait for the first matching transition from any local agent in the fleet instead of resolving one pane.",
+        "type": "boolean"
+      },
+      "target": {
+        "description": "Target selector (resolves to one pane). Omit for the focused pane.",
+        "type": "string"
+      },
+      "timeout": {
+        "description": "Give up after this long and exit 124. A bare number is seconds. Unbounded when omitted, matching `phux wait` — always pass one in a script.",
+        "type": "string"
+      },
+      "until": {
+        "description": "Lifecycle state to wait for; repeat to OR several. Defaults to `idle`, `blocked`, `done` — the three ways a turn ends. `unknown` is not spellable: it is departure, not a state.",
+        "items": {
+          "enum": [
+            "idle",
+            "working",
+            "blocked",
+            "done"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": []
+  },
+  "archive": {
+    "properties": {},
+    "required": []
+  },
+  "doctor": {
+    "properties": {
+      "reboot": {
+        "description": "Check automatic recovery of live and waiting local panes. Read-only; exits 1 if anything needs attention. Does not reboot the machine.",
+        "type": "boolean"
+      },
+      "remote": {
+        "description": "Use the server on another machine (`phux help remote`).",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "launch": {
+    "properties": {
+      "acp": {
+        "description": "Use the integration's declared ACP agent, never terminal input.",
+        "type": "boolean"
+      },
+      "cwd": {
+        "description": "Working directory for a `working_directory = \"workspace\"` template. Defaults to the current directory.",
+        "type": "string"
+      },
+      "extra": {
+        "description": "Extra arguments appended to the agent command, after `--`.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "integration": {
+        "description": "Integration id to launch (from `phux launch --list`).",
+        "type": "string"
+      },
+      "list": {
+        "description": "List launchable integrations from enabled plugins and exit.",
+        "type": "boolean"
+      },
+      "print": {
+        "description": "Resolve and print the launch argv (and cwd) without spawning a pane.",
+        "type": "boolean"
+      },
+      "ratio": {
+        "description": "Fraction of the split retained by TARGET (requires `--target`).",
+        "type": "string"
+      },
+      "session": {
+        "description": "Existing session that owns a native agent and its guardian.",
+        "type": "string"
+      },
+      "split": {
+        "description": "Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `--target`).",
+        "enum": [
+          "horizontal",
+          "vertical"
+        ],
+        "type": "string"
+      },
+      "target": {
+        "description": "Existing local pane beside which to place the launched pane.",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "new": {
+    "properties": {
+      "command": {
+        "description": "Command (and arguments) to run in the seed pane instead of the default shell. Must follow `--`: `phux new work -- htop`.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "cwd": {
+        "description": "Working directory for the seed pane.",
+        "type": "string"
+      },
+      "empty": {
+        "description": "Create the session with no process. Without `--json` the new session is attached and shows an empty state.",
+        "type": "boolean"
+      },
+      "env": {
+        "description": "Environment assignment for the seed process. Repeat for multiple variables. Headless `--json` mode only.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "ephemeral": {
+        "description": "Make the session ephemeral: it ends when its last process exits.",
+        "type": "boolean"
+      },
+      "idempotency-key": {
+        "description": "Make the create safe to retry: a repeat with the same key (32 hex digits) answers the first create's result instead of failing on the name. Headless `--json` mode only.",
+        "type": "string"
+      },
+      "name": {
+        "description": "Session name. Omitted: the `session-name-template` (default: the cwd basename), disambiguated with a numeric suffix.",
+        "type": "string"
+      },
+      "remote": {
+        "description": "Use the server on another machine (`phux help remote`).",
+        "type": "string"
+      },
+      "session": {
+        "description": "Session name in flag form, required by `--json`. An error if it conflicts with NAME.",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "perf": {
+    "properties": {
+      "reset": {
+        "description": "Zero the server's metrics after each snapshot.",
+        "type": "boolean"
+      },
+      "watch": {
+        "description": "Poll this often and print each interval as a delta. A bare number is seconds.",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "perf trace": {
+    "properties": {
+      "out": {
+        "description": "Copy the trace here as well.",
+        "type": "string"
+      },
+      "seconds": {
+        "description": "How long to record. A bare number is seconds.",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "project inspect": {
+    "properties": {
+      "path": {
+        "description": "Path inside the repository or worktree to inspect.",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "run": {
+    "properties": {
+      "command": {
+        "description": "The command line: all trailing args, joined with spaces.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "force": {
+        "description": "Skip the available-shell precondition. Types the command line into the pane whatever is running there.",
+        "type": "boolean"
+      },
+      "target": {
+        "description": "Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless commands.",
+        "type": "string"
+      },
+      "timeout": {
+        "description": "Give up after this long (exit 125), counted from the start of the command. A bare number is seconds. Default: 10m. Pass 0 to wait indefinitely.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target",
+      "command"
+    ]
+  },
+  "status": {
+    "properties": {},
+    "required": []
+  }
+}

@@ -1,0 +1,147 @@
+//! The CLI half of the MCP residue tools' input schemas, rendered from the
+//! usage spec into `crates/phux-mcp/src/cli_inputs.json`.
+//!
+//! The adapter does not link this crate, so it reads the generated file:
+//! each residue verb's flags and positionals as JSON Schema properties,
+//! keyed by their CLI names. The adapter renames them, bounds them, and
+//! adds what only MCP has (`crates/phux-mcp/src/cli_inputs.rs`). A test
+//! byte-compares the file with this rendering; remedy: `just docs-gen`.
+
+use serde_json::{Map, Value, json};
+use usage::spec::CommandMeta;
+
+use super::parity::tool_table::{Exec, Surface, TOOLS};
+use crate::Cli;
+
+/// Where `just docs-gen` writes the file, relative to the checkout root.
+pub(crate) const FILE: &str = "crates/phux-mcp/src/cli_inputs.json";
+
+/// Render the file: one entry per residue verb, keys sorted at every level
+/// so the bytes do not depend on `serde_json`'s `preserve_order`.
+pub(crate) fn render() -> String {
+    let mut verbs = Map::new();
+    for row in TOOLS {
+        if let (Surface::Cli(verb), Exec::Cli(_)) = (row.surface, row.exec)
+            && let Some(meta) = command(verb)
+        {
+            verbs.insert(verb.to_owned(), verb_inputs(meta));
+        }
+    }
+    let mut out = serde_json::to_string_pretty(&sorted(Value::Object(verbs)))
+        .unwrap_or_else(|err| format!("{{\"error\": \"{err}\"}}"));
+    out.push('\n');
+    out
+}
+
+/// The command `verb` (`agent wait`) names in the usage spec. The parity
+/// tests hold every mirrored verb to the spec, so a miss is caught there.
+fn command(verb: &str) -> Option<&'static CommandMeta<'static>> {
+    verb.split(' ').try_fold(Cli::spec().root, |meta, word| {
+        meta.subcommands
+            .iter()
+            .copied()
+            .find(|sub| sub.cmd.name == word)
+    })
+}
+
+/// `meta`'s visible flags (but `--json`, which every residue tool passes
+/// itself) and positionals, and which of them the CLI requires.
+fn verb_inputs(meta: &CommandMeta<'_>) -> Value {
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    for flag in meta.flags.iter().filter(|flag| !flag.hide && !flag.builtin) {
+        let Some(name) = flag.flag.longs.first().copied() else {
+            continue;
+        };
+        if name == "json" {
+            continue;
+        }
+        let schema = if flag.flag.takes_value {
+            value_schema(
+                flag.flag.variadic || flag.repeatable,
+                &canonical(flag.choices, flag.extra.choice_aliases),
+                flag.help,
+            )
+        } else {
+            described(json!({ "type": "boolean" }), flag.help)
+        };
+        properties.insert(name.to_owned(), schema);
+        if flag.required {
+            required.push(name.to_owned());
+        }
+    }
+    for arg in meta.args.iter().filter(|arg| !arg.hide) {
+        let name = arg.arg.name.to_lowercase();
+        let schema = value_schema(
+            arg.arg.var,
+            &canonical(arg.choices, arg.choice_aliases),
+            arg.help,
+        );
+        if arg.required {
+            required.push(name.clone());
+        }
+        properties.insert(name, schema);
+    }
+    json!({ "properties": properties, "required": required })
+}
+
+/// `choices` without the aliases the parser also accepts (`h` for
+/// `horizontal`).
+fn canonical<'a>(choices: &[&'a str], aliases: &[(&str, &str)]) -> Vec<&'a str> {
+    choices
+        .iter()
+        .copied()
+        .filter(|choice| !aliases.iter().any(|(_, alias)| alias == choice))
+        .collect()
+}
+
+/// A string, or an array of them, limited to `choices` when it has any.
+fn value_schema(many: bool, choices: &[&str], help: Option<&str>) -> Value {
+    let mut item = json!({ "type": "string" });
+    if !choices.is_empty() {
+        item["enum"] = json!(choices);
+    }
+    let schema = if many {
+        json!({ "type": "array", "items": item })
+    } else {
+        item
+    };
+    described(schema, help)
+}
+
+fn described(mut schema: Value, help: Option<&str>) -> Value {
+    if let Some(help) = help {
+        schema["description"] = json!(help);
+    }
+    schema
+}
+
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(object) => {
+            let mut entries: Vec<_> = object.into_iter().collect();
+            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    /// The checked-in file is this rendering. Remedy: `just docs-gen`.
+    #[test]
+    fn checked_in_cli_inputs_match_the_usage_spec() {
+        let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
+        let on_disk =
+            std::fs::read_to_string(root.join("../..").join(super::FILE)).unwrap_or_default();
+        assert!(
+            on_disk == super::render(),
+            "{} is stale; run `just docs-gen` and commit it",
+            super::FILE
+        );
+    }
+}

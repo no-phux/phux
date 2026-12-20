@@ -1,11 +1,11 @@
 use serde_json::{Value, json};
 
-use super::target_schema;
 use crate::cli_adapter::{
     CliAdapter, DEFAULT_CALL_TIMEOUT, bounded_string, enum_string, push_socket,
 };
-use crate::cli_tools::{push_option, schema, string_schema};
-use crate::tools::{ToolError, strict_object};
+use crate::cli_inputs::{schema, strict};
+use crate::cli_tools::push_option;
+use crate::tools::ToolError;
 
 // -----------------------------------------------------------------------------
 // session open / close, emit, log — the AgentSession resource.
@@ -29,11 +29,6 @@ const EVENT_TYPES: &[&str] = &[
 /// Largest `tail` `phux_agent_log` forwards: a tool result is one text block.
 const LOG_MAX_TAIL: u64 = 10_000;
 
-/// Shared `target` description for the session verbs.
-const SESSION_TARGET_DESC: &str = "Target selector: the pane hosting the agent (`@N`, `%name`, \
-    `session:group.pane`) resolves to its unique live AgentSession child; an AgentSession \
-    resource id (`@N`) names itself. Required.";
-
 pub(super) fn session_open_schema() -> Value {
     schema(
         "phux_agent_session_open",
@@ -44,13 +39,8 @@ pub(super) fn session_open_schema() -> Value {
          `unsupported_server` on a server that does not advertise `resource_kinds` (check \
          phux_status's `features`). Returns {schema_version, resource, parent, provider, \
          native_id}.",
-        json!({
-            "target": target_schema("The parent pane: a selector resolving to one pane. Required."),
-            "provider": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Agent provider slug, e.g. `claude`." },
-            "native_id": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Opaque provider-native session id, when the provider has one." },
-            "socket": string_schema(),
-        }),
-        &["target", "provider"],
+        &["target", "provider", "native_id", "socket"],
+        &Value::Null,
     )
 }
 
@@ -59,11 +49,8 @@ pub(super) fn session_close_schema() -> Value {
         "phux_agent_session_close",
         "Close a pane's AgentSession resource. Closing a child never affects the parent pane. \
          Returns {schema_version, resource, closed}.",
-        json!({
-            "target": target_schema(SESSION_TARGET_DESC),
-            "socket": string_schema(),
-        }),
-        &["target"],
+        &["target", "socket"],
+        &Value::Null,
     )
 }
 
@@ -76,13 +63,12 @@ pub(super) fn emit_schema() -> Value {
          stream (`prompt`/`tool_start` -> working, `ask` -> blocked, `stop` -> done, \
          `session_end` -> retract). Returns the stamped header {schema_version, resource, \
          seq, ts_ms, type}.",
-        json!({
-            "target": target_schema(SESSION_TARGET_DESC),
-            "type": { "type": "string", "enum": EVENT_TYPES, "description": "Record type." },
+        &["target", "type", "data", "socket"],
+        &json!({
+            // The adapter refuses an unknown type itself, before `record_invalid`.
+            "type": { "enum": EVENT_TYPES, "description": "Record type." },
             "data": { "type": "object", "description": "Record payload, a JSON object. Omit for `{}`." },
-            "socket": string_schema(),
         }),
-        &["target", "type"],
     )
 }
 
@@ -94,21 +80,13 @@ pub(super) fn log_schema() -> Value {
          the CLI's `phux agent log --follow` is the streaming form). Returns \
          {schema_version, resource, parent, provider, native_id, records: [{seq, ts_ms, \
          type, data}]}.",
-        json!({
-            "target": target_schema(SESSION_TARGET_DESC),
-            "tail": { "type": "number", "minimum": 1, "maximum": LOG_MAX_TAIL, "description": "Return only the last N records. Omit for every retained record." },
-            "socket": string_schema(),
-        }),
-        &["target"],
+        &["target", "tail", "socket"],
+        &json!({ "tail": { "type": "number", "minimum": 1, "maximum": LOG_MAX_TAIL } }),
     )
 }
 
 pub(super) async fn session_open(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "provider", "native_id", "socket"],
-        &["target", "provider"],
-    )?;
+    strict(args, &session_open_schema())?;
     let target = bounded_string(args, "target", true)?.unwrap_or_default();
     let provider = bounded_string(args, "provider", true)?.unwrap_or_default();
     let mut argv = vec![
@@ -130,7 +108,7 @@ pub(super) async fn session_open(args: &Value, adapter: &CliAdapter) -> Result<V
 }
 
 pub(super) async fn session_close(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "socket"], &["target"])?;
+    strict(args, &session_close_schema())?;
     let target = bounded_string(args, "target", true)?.unwrap_or_default();
     let mut argv = vec!["agent".to_owned(), "session".to_owned(), "close".to_owned()];
     push_socket(&mut argv, args)?;
@@ -156,11 +134,7 @@ fn parse_closed_line(stdout: &str) -> Result<Value, ToolError> {
 }
 
 pub(super) async fn emit(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "type", "data", "socket"],
-        &["target", "type"],
-    )?;
+    strict(args, &emit_schema())?;
     let target = bounded_string(args, "target", true)?.unwrap_or_default();
     let event_type = enum_string(args, "type", EVENT_TYPES, None)?;
     let data = match args.get("data") {
@@ -185,7 +159,7 @@ pub(super) async fn emit(args: &Value, adapter: &CliAdapter) -> Result<Value, To
 }
 
 pub(super) async fn log(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "tail", "socket"], &["target"])?;
+    strict(args, &log_schema())?;
     let target = bounded_string(args, "target", true)?.unwrap_or_default();
     let tail = match args.get("tail") {
         None => None,

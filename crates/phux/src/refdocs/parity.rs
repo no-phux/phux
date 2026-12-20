@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use super::Page;
 
 #[path = "../../../phux-mcp/src/tool_table/mod.rs"]
-mod tool_table;
+pub(super) mod tool_table;
 
 use tool_table::{CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
 
