@@ -266,14 +266,16 @@ async fn accept_raw_registration(
         phux_terminal::actor::ConsumerAttachRequest,
     >,
 ) {
-    let registration = consumer_attach_rx.recv().await.expect("registration");
-    registration
+    let Some(registration) = consumer_attach_rx.recv().await else {
+        panic!("registration");
+    };
+    let reply = registration
         .reply
         .send(Ok(phux_terminal::actor::ConsumerAttachOutcome {
             tick_managed: false,
             state_sync_bootstrap: None,
-        }))
-        .expect("registration reply");
+        }));
+    assert!(reply.is_ok(), "registration reply");
 }
 
 /// A mid-capture resize during aggregate session `ATTACH` asks the actor again
@@ -288,10 +290,9 @@ async fn a_resize_during_session_attach_native_capture_is_asked_again() {
         let (handle, mut consumer_attach_rx, mut native_bootstrap_rx, mut native_publication_rx) =
             native_attach_handle();
         let output = handle.output.clone();
-        state.with_mut(|s| {
-            s.register_resource_handle(terminal, handle, CancellationToken::new())
-                .unwrap();
-        });
+        let registered = state
+            .with_mut(|s| s.register_resource_handle(terminal, handle, CancellationToken::new()));
+        assert!(registered.is_ok(), "register the pane");
         let client_id = state.with_mut(|s| s.clients_mut().new_client_id());
         let (out_tx, mut out_rx) = tokio::sync::mpsc::channel(crate::state::DEFAULT_CLIENT_MAILBOX);
         let connection_token = CancellationToken::new();
@@ -299,38 +300,33 @@ async fn a_resize_during_session_attach_native_capture_is_asked_again() {
 
         let answer = async {
             accept_raw_registration(&mut consumer_attach_rx).await;
-            let invalidated = native_bootstrap_rx
-                .recv()
-                .await
-                .expect("initial native capture");
-            invalidated
-                .reply
-                .send(Err(NativeStateError::Resize))
-                .expect("resize invalidation reply");
-            let retried = native_bootstrap_rx
-                .recv()
-                .await
-                .expect("retried native capture after resize");
+            let Some(invalidated) = native_bootstrap_rx.recv().await else {
+                panic!("initial native capture");
+            };
+            let sent = invalidated.reply.send(Err(NativeStateError::Resize));
+            assert!(sent.is_ok(), "resize invalidation reply");
+            let Some(retried) = native_bootstrap_rx.recv().await else {
+                panic!("retried native capture after resize");
+            };
             let reply = empty_native_checkpoint(&retried);
-            retried
-                .reply
-                .send(Ok(reply))
-                .expect("retried native capture reply");
-            let publication = native_publication_rx
-                .recv()
-                .await
-                .expect("native publication");
-            publication
+            assert!(
+                retried.reply.send(Ok(reply)).is_ok(),
+                "retried native capture reply"
+            );
+            let Some(publication) = native_publication_rx.recv().await else {
+                panic!("native publication");
+            };
+            let sent = publication
                 .reply
                 .send(Ok(phux_terminal::actor::NativePublicationReply {
                     interest: phux_terminal_api::actor::NativeCaptureInterest::default(),
                     replay: Vec::new(),
                     live: output.subscribe(),
-                }))
-                .expect("native publication reply");
+                }));
+            assert!(sent.is_ok(), "native publication reply");
         };
 
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let attached = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(
                 attach(
                     &state,
@@ -347,17 +343,21 @@ async fn a_resize_during_session_attach_native_capture_is_asked_again() {
                 answer
             )
         })
-        .await
-        .expect("session attach must retry after resize invalidation");
+        .await;
+        assert!(
+            attached.is_ok(),
+            "session attach must retry after resize invalidation"
+        );
 
         let mut kinds = Vec::new();
         for _ in 0..4 {
-            match out_rx.recv().await.expect("attach publication frame") {
-                Outbound::Frame(FrameKind::Attached { .. }) => kinds.push("ATTACHED"),
-                Outbound::Frame(FrameKind::BootstrapBegin { .. }) => kinds.push("BEGIN"),
-                Outbound::Frame(FrameKind::BootstrapReady { .. }) => kinds.push("READY"),
-                Outbound::Frame(FrameKind::AttachReady { .. }) => kinds.push("ATTACH_READY"),
-                other => panic!("unexpected frame during resized attach: {other:?}"),
+            match out_rx.recv().await {
+                None => panic!("attach publication frame"),
+                Some(Outbound::Frame(FrameKind::Attached { .. })) => kinds.push("ATTACHED"),
+                Some(Outbound::Frame(FrameKind::BootstrapBegin { .. })) => kinds.push("BEGIN"),
+                Some(Outbound::Frame(FrameKind::BootstrapReady { .. })) => kinds.push("READY"),
+                Some(Outbound::Frame(FrameKind::AttachReady { .. })) => kinds.push("ATTACH_READY"),
+                Some(other) => panic!("unexpected frame during resized attach: {other:?}"),
             }
         }
         assert_eq!(kinds, ["ATTACHED", "BEGIN", "READY", "ATTACH_READY"]);
@@ -381,10 +381,9 @@ async fn a_refusal_after_session_attach_resize_invalidation_still_closes() {
         let (_session, terminal) = state.with_mut(|s| s.seed_session("resize-refuse"));
         let (handle, mut consumer_attach_rx, mut native_bootstrap_rx, _native_publication_rx) =
             native_attach_handle();
-        state.with_mut(|s| {
-            s.register_resource_handle(terminal, handle, CancellationToken::new())
-                .unwrap();
-        });
+        let registered = state
+            .with_mut(|s| s.register_resource_handle(terminal, handle, CancellationToken::new()));
+        assert!(registered.is_ok(), "register the pane");
         let client_id = state.with_mut(|s| s.clients_mut().new_client_id());
         let (out_tx, mut out_rx) = tokio::sync::mpsc::channel(crate::state::DEFAULT_CLIENT_MAILBOX);
         let connection_token = CancellationToken::new();
@@ -393,14 +392,13 @@ async fn a_refusal_after_session_attach_resize_invalidation_still_closes() {
         let refuse = async {
             accept_raw_registration(&mut consumer_attach_rx).await;
             for refusal in [NativeStateError::Resize, NativeStateError::OutOfMemory] {
-                let request = native_bootstrap_rx
-                    .recv()
-                    .await
-                    .expect("native capture request");
-                request.reply.send(Err(refusal)).expect("refusal reply");
+                let Some(request) = native_bootstrap_rx.recv().await else {
+                    panic!("native capture request");
+                };
+                assert!(request.reply.send(Err(refusal)).is_ok(), "refusal reply");
             }
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let attached = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(
                 attach(
                     &state,
@@ -417,8 +415,11 @@ async fn a_refusal_after_session_attach_resize_invalidation_still_closes() {
                 refuse
             )
         })
-        .await
-        .expect("session attach must retry after resize before stopping on refusal");
+        .await;
+        assert!(
+            attached.is_ok(),
+            "session attach must retry after resize before stopping on refusal"
+        );
 
         assert!(matches!(
             out_rx.recv().await,
