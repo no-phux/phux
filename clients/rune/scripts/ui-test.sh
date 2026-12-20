@@ -71,7 +71,7 @@ cases=(
     ui::overlay::tests::help::find_pointer_help_waits_for_the_upstream_six_hundred_milliseconds
     ui::overlay::tests::stack::the_question_and_the_update_stack_over_the_toasts_bottom_left
     ui::overlay::tests::stack::a_toast_arriving_under_a_question_lifts_it_rather_than_covering_it
-    ui::overlay::tests::stack::a_phone_stacks_its_notice_over_the_question_at_the_stage_top
+    ui::overlay::tests::stack::a_phone_stands_its_notice_and_question_above_the_terminal
     ui::overlay::tests::stack::the_stack_keeps_to_the_corner_settings_names
     ui::overlay::tests::the_toast_is_a_region_and_an_error_carries_its_mark
     ui::overlay::tests::phone_toast_actions_are_separate_full_touch_targets
