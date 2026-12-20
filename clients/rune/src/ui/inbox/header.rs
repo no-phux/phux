@@ -23,7 +23,21 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             .font(t.ty.readout)
             .color(r.text.dim.paint())
     });
-    if desk.phone.is_none() {
+    let phone = desk.phone.is_some();
+    let clear_all = (!phone && desk.can_dismiss_any()).then(|| {
+        crate::ui::Button::new(
+            "inbox-clear-all",
+            "Clear all",
+            rune_kit::ButtonVariant::Ghost,
+            crate::ui::Size::SMALL.touch(phone),
+        )
+        .build(t)
+        .help("Clear every item but the held actions, which need a decision")
+        .on_press(|d: &mut Desk| {
+            d.dismiss_all();
+        })
+    });
+    if !phone {
         return row()
             .w_full()
             .h(s.s12)
@@ -31,7 +45,9 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             .items_center()
             .gap(s.s2)
             .child(heading)
-            .children(count);
+            .children(count)
+            .child(rune::el().grow(1.0))
+            .children(clear_all);
     }
     let close = crate::ui::phone::close_button(desk, "inbox-close", "Close Inbox", t)
         .role("button")
@@ -64,7 +80,8 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
         .items_center()
         .child(heading)
         .children(count)
-        .children(receipt);
+        .children(receipt)
+        .children(clear_all);
     // Clear of the sheet's grabber even while a typed reply hides it, so
     // the title stays put as it comes and goes.
     page_header(None, below_grabber(leading, t), close, t).key("inbox-header")

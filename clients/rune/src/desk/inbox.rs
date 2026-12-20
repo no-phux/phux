@@ -412,9 +412,13 @@ impl Desk {
                     phux_client_core::ask::QUESTION_CLOSED => "the program that asked has finished",
                     message => message,
                 };
-                self.say(NoticeKind::Error, format!("Answer not sent: {why}"));
+                let target = self.pane_target(&answer.terminal);
+                self.say_about(NoticeKind::Error, format!("Answer not sent: {why}"), target);
             }
-            DeliveryOutcome::Unknown => self.say(NoticeKind::Error, UNKNOWN_ANSWER),
+            DeliveryOutcome::Unknown => {
+                let target = self.pane_target(&answer.terminal);
+                self.say_about(NoticeKind::Error, UNKNOWN_ANSWER, target);
+            }
         }
         true
     }
