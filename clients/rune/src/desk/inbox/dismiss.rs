@@ -26,7 +26,8 @@ impl Dismissed {
     /// (an agent blocked again) shows again. True when one went.
     pub(super) fn keep_listed(&mut self, listed: &[Item]) -> bool {
         let before = self.0.len();
-        self.0.retain(|key| listed.iter().any(|item| &item.key() == key));
+        self.0
+            .retain(|key| listed.iter().any(|item| &item.key() == key));
         self.0.len() != before
     }
 }

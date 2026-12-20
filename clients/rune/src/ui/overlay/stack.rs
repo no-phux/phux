@@ -5,13 +5,13 @@
 //! and makes room for the others on the toast's slot transition, and holds
 //! its place by its key; nothing else floats in a corner.
 
-use rune::{El, Transition, col, row};
+use rune::{El, col, row};
 use rune_kit::toast_stack::{PEEK, ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, ToastRegion};
 
-use super::{EXTENTS, Glass, keep_from_pane, marked, named_machine, notice_card, notice_text};
+use super::{EXTENTS, Glass, keep_from_pane, named_machine, notice_card, notice_text};
 use crate::desk::notice::ToastInput;
-use crate::desk::{Desk, Notice};
+use crate::desk::{Desk, Notice, NoticeKind};
 use crate::host_color::dot;
 use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::{Paint, Tier, Tokens};
@@ -211,11 +211,12 @@ fn peeked(card: El, behind: usize, below: bool, t: &Tokens) -> El {
         .child(card)
 }
 
-/// One toast: an error's mark, the machine's dot when it names one, its
-/// headline over its detail, its offer and its close. Collapsed, the
-/// detail is one line; open, it wraps whole. A click pins the stack open,
-/// or lets it go. The front toast keeps the plain keys (`toast`,
-/// `toast-offer`, `toast-close`); those behind it add their id.
+/// One toast, a [`notice_card::Card`] like every member: the machine's
+/// dot and an error's mark, its headline, its close; its detail under
+/// them, one line collapsed and whole open; its offer at the foot. A
+/// click pins the stack open, or lets it go. The front toast keeps the
+/// plain keys (`toast`, `toast-offer`, `toast-close`); those behind it add
+/// their id.
 fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, t: &Tokens) -> El {
     let notice = &entry.options;
     let id = entry.id;
@@ -249,9 +250,18 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, 
         t,
         move |d: &mut Desk| d.dismiss_toast(id),
     );
-    let dot = named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground.paint()));
-    let toast = notice_card::header(dot, toast_words(notice, open, t), offer.into_iter().chain([close]), t)
-        .key(key("toast"))
+    let (title, detail) = toast_words(notice, open, t);
+    let mut card = notice_card::Card::new(key("toast"), title, close);
+    card.lead
+        .extend(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground.paint())));
+    // Never colour alone: an error carries its mark.
+    card.lead
+        .extend((notice.kind == NoticeKind::Error).then(|| {
+            crate::ui::badge::mark(t, phux_design::State::Failed, t.icon.size.sm).a11y_hidden()
+        }));
+    card.body.extend(detail);
+    card.actions.extend(offer);
+    notice_card::card(card, false, false, t)
         .on_drag(keep_from_pane)
         .on_press(|d: &mut Desk| d.pin_toasts())
         .cursor(rune::Cursor::Pointer)
@@ -260,33 +270,22 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, 
         } else {
             "Click to keep open"
         })
-        .max_w(EXTENTS.toast_w)
-        .min_h(s.row_h + s.s2)
-        .pl(s.s3)
-        .pr(s.s1)
-        .py(s.s2)
-        // Its slot moves it; becoming the front swaps only its keys.
-        .transition(Transition::none());
-    notice_card::dress(toast, false, false, t)
 }
 
-/// A toast's headline over its detail, an error's mark beside them (never
-/// colour alone). The headline is the voice, so a reader hears the words
-/// instead: the detail carries the announcement, or the headline when the
-/// words are brief enough to be their own.
-fn toast_words(notice: &Notice, open: bool, t: &Tokens) -> El {
+/// A toast's headline and the detail under it. The headline is the voice,
+/// so a reader hears the words instead: the detail carries the
+/// announcement, or the headline when the words are brief enough to be
+/// their own.
+fn toast_words(notice: &Notice, open: bool, t: &Tokens) -> (El, Option<El>) {
     let headline = notice_card::title(notice.headline().to_owned(), t);
-    let words = match notice.detail() {
-        Some(_) => {
-            let detail = notice_text(notice, t).color(t.roles.text.dim.paint());
-            let detail = if open {
-                detail
-            } else {
-                detail.max_lines(1).truncate()
-            };
-            col().min_w(0.0).child(headline.a11y_hidden()).child(detail)
-        }
-        None => col().min_w(0.0).child(headline.role("status")),
+    if notice.detail().is_none() {
+        return (headline.role("status"), None);
+    }
+    let detail = notice_text(notice, t).color(t.roles.text.dim.paint());
+    let detail = if open {
+        detail
+    } else {
+        detail.max_lines(1).truncate()
     };
-    marked(notice, words, t.icon.size.md, t)
+    (headline.a11y_hidden(), Some(detail))
 }

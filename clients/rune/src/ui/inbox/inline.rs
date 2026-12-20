@@ -2,15 +2,15 @@
 //! in place, a member of the one notification stack (`overlay::stack`).
 
 use phux_protocol::ids::ResourceId;
-use rune::{El, Transition, text};
+use rune::{El, text};
 
 use super::{chips, header, mark_icon, words_font};
 use crate::activity::{Ask, Mark};
 use crate::desk::Desk;
 use crate::inbox;
-use crate::ui::MOD;
 use crate::ui::overlay::notice_card;
 use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::{CloseAt, MOD, close_button};
 
 /// The question the focused pane's agent is asking, while neither find nor
 /// the inbox covers it, and while that pane holds the keyboard (not a
@@ -22,7 +22,9 @@ fn shown(desk: &Desk) -> Option<(ResourceId, Ask)> {
     let (id, _) = desk.keyboard()?;
     let pane = desk.connection.topology.as_ref()?.pane(id)?;
     let ask = inbox::question(pane, &desk.activities).or_else(|| desk.inbox.questions.ask(id))?;
-    Some((id.clone(), ask))
+    // Put away with its close, until the agent asks something else.
+    let key = inbox::Key::Terminal(id.clone(), Some(ask.id.clone()));
+    (!desk.item_dismissed(&key)).then(|| (id.clone(), ask))
 }
 
 /// Whether the focused pane's question card shows.
@@ -52,44 +54,64 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
         .unwrap_or("Question")
         .to_owned();
     let hint = ask_hint(busy, &ask, phone);
-    let head = if phone {
-        header(Mark::Blocked, who, hint, busy, phone, t)
+    let close = dismiss(&id, &ask, phone, t);
+    let mut card = if phone {
+        // The phone's header wraps its name and hint rather than cut them.
+        notice_card::Card::new(
+            format!("ask-{id}"),
+            header(Mark::Blocked, who, hint, busy, phone, t),
+            close,
+        )
     } else {
         let spinner =
             busy.then(|| crate::ui::delay::indicator(t.icon.size.sm, t.roles.text.dim.paint(), t));
         let hint = notice_card::detail(hint, t).truncate().shrink().min_w(0.0);
-        notice_card::header(
-            [mark_icon(Mark::Blocked, t)],
-            notice_card::title(who, t),
-            spinner.into_iter().chain([hint]),
-            t,
-        )
+        let mut card =
+            notice_card::Card::new(format!("ask-{id}"), notice_card::title(who, t), close);
+        card.lead.push(mark_icon(Mark::Blocked, t));
+        card.trail.extend(spinner.into_iter().chain([hint]));
+        card
     };
-    let words = text(ask.text.clone())
-        .font(words_font(t, phone))
-        .color(t.roles.text.text.paint())
-        .wrap();
-    let mut card = notice_card::column(format!("ask-{id}"), t)
-        .gap(t.space.s2)
+    card.body.push(
+        text(ask.text.clone())
+            .font(words_font(t, phone))
+            .color(t.roles.text.text.paint())
+            .wrap(),
+    );
+    card.body.extend(answers(desk, &id, &ask, t));
+    let card = notice_card::card(card, phone, false, t)
         .role("group")
-        .label("Agent question")
-        // Its slot moves it, as a toast's does.
-        .transition(Transition::none())
-        .child(notice_card::body(head, t))
-        .child(notice_card::body(words, t))
-        .children(answers(desk, &id, &ask, t).map(|answers| notice_card::body(answers, t)));
-    if phone {
-        card = card
-            .shrink()
-            .min_h(0.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            // Keep background and text presses here, so Rune can pan this
-            // scroll viewport.
-            .on_background_press(|_: &mut Desk| {});
+        .label("Agent question");
+    if !phone {
+        return Some((id, card));
     }
-    Some((id, notice_card::dress(card, phone, false, t)))
+    let card = card
+        .shrink()
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        // Keep background and text presses here, so Rune can pan this
+        // scroll viewport.
+        .on_background_press(|_: &mut Desk| {});
+    Some((id, card))
+}
+
+/// The question card's close, keyed `ask-dismiss-{id}`: it puts the
+/// question away, as the inbox's clear does, until the agent asks again.
+/// A whole touch target on a phone.
+fn dismiss(id: &ResourceId, ask: &Ask, phone: bool, t: &Tokens) -> El {
+    let place = if phone { CloseAt::Touch } else { CloseAt::Card };
+    let key = inbox::Key::Terminal(id.clone(), Some(ask.id.clone()));
+    close_button(
+        format!("ask-dismiss-{id}"),
+        "Dismiss",
+        place,
+        t,
+        move |d: &mut Desk| {
+            d.dismiss_item(&key);
+        },
+    )
 }
 
 /// What answers it: an ACP ask's controls, or a typed ask's suggestions.

@@ -219,3 +219,89 @@ fn the_stack_keeps_to_the_corner_settings_names() -> Result {
     }
     Ok(())
 }
+
+/// Every member is one card: the title row ends in its close, and what
+/// it offers sits in a row of its own at the foot, under the words.
+#[test]
+fn every_card_ends_its_header_in_a_close_and_keeps_its_actions_at_the_foot() -> Result {
+    let mut rt = window(true, None, false);
+    let id = shown(&rt)?;
+    let asked = id.clone();
+    rt.update(move |d, _| {
+        ask(d, &asked);
+        update(d);
+        d.offer("A new phux is ready to install.", "Show me", |_| {});
+    });
+    settle(&mut rt);
+    let dismiss = format!("ask-dismiss-{id}");
+    for (card, close, act) in [
+        ("toast", "toast-close", Some("toast-offer")),
+        ("update-card", "update-dismiss", Some("update-act")),
+        (&format!("ask-{id}"), dismiss.as_str(), None),
+    ] {
+        let [x, y, w, _] = rect(&rt, card);
+        let [cx, cy, cw, ch] = rect(&rt, close);
+        assert_eq!(
+            crate::ui::element(&rt, close).label.as_deref(),
+            Some("Dismiss")
+        );
+        assert!(cy - y < 16.0, "{close} in the header: {cy} vs {y}");
+        assert!(x + w - (cx + cw) < 16.0, "{close} is rightmost");
+        if let Some(act) = act {
+            let [_, ay, _, _] = rect(&rt, act);
+            assert!(ay >= cy + ch - EPS, "{act} at the foot, under {close}");
+        }
+    }
+    Ok(())
+}
+
+/// The question card can be put away: its close clears the question as
+/// the inbox does, until the agent asks something else.
+#[test]
+fn the_question_card_closes_until_the_agent_asks_again() -> Result {
+    let mut rt = window(true, None, false);
+    let id = shown(&rt)?;
+    let asked = id.clone();
+    rt.update(move |d, _| ask(d, &asked));
+    settle(&mut rt);
+    let card = format!("ask-{id}");
+    let dismiss = format!("ask-dismiss-{id}");
+    assert!(crate::ui::element(&rt, &dismiss).focusable);
+    assert!(rt.accessibility_action(&dismiss, rune::accesskit::Action::Click, None));
+    settle(&mut rt);
+    assert!(rt.find(&card).is_none(), "the dismissed question leaves");
+    assert!(!crate::ui::inbox::asking(&rt.state));
+    let again = id;
+    rt.update(move |d, _| {
+        d.activities.apply(
+            &Event::AgentAsked {
+                terminal_id: again,
+                question_id: "release-publish".into(),
+                text: "Publish the phone update now?".into(),
+                suggestions: vec!["Publish".into()],
+                waiting_seconds: None,
+            },
+            &[],
+        );
+    });
+    settle(&mut rt);
+    assert!(rt.find(&card).is_some(), "a new question shows again");
+    Ok(())
+}
+
+/// A phone's question card closes with a whole touch target.
+#[test]
+fn a_phone_question_card_closes_with_a_touch_target() -> Result {
+    let mut rt = window(true, None, false);
+    rt.set_viewport((320.0, 568.0), 2.0);
+    let id = shown(&rt)?;
+    let asked = id.clone();
+    rt.update(move |d, _| {
+        d.phone = Some(crate::desk::phone::Phone::default());
+        ask(d, &asked);
+    });
+    settle(&mut rt);
+    let [_, _, w, h] = rect(&rt, &format!("ask-dismiss-{id}"));
+    assert!(w >= 44.0 - EPS && h >= 44.0 - EPS, "{w}x{h}");
+    Ok(())
+}

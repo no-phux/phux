@@ -9,7 +9,7 @@ mod checking_tests;
 
 use super::overlay::notice_card;
 use crate::ui::tokens::Voice;
-use rune::{El, TextStyle, Transition, col, row, text};
+use rune::{El, TextStyle, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
 
 use super::settings::{Toggle, primary, secondary, toggle};
@@ -125,23 +125,16 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
         |d: &mut Desk| d.updater.dismiss(),
     );
     let headline = notice_card::title(headline(updater, false), t).wrap();
-    let action = updater
-        .action()
-        .map(|action| act_button(action, "update-act", Size::SMALL, t));
-    let card = notice_card::column("update-card", t)
-        // Its slot moves it, as a toast's does.
-        .transition(Transition::none())
-        .child(notice_card::header(None::<El>, headline, [close], t))
-        .children(
-            // No empty row of detail to hold the action off its headline.
-            (!detail(updater, desk.machines.current.as_deref()).is_empty())
-                .then(|| notice_card::body(lines(desk, t, t.ty.caption), t)),
-        )
-        .children(percent.map(|percent| {
-            notice_card::body(progress(percent, t).key("update-card-progress"), t)
-        }))
-        .children(action.map(|action| notice_card::body(notice_card::actions([action], t), t)));
-    Some(notice_card::dress(card, false, false, t))
+    let mut card = notice_card::Card::new("update-card", headline, close);
+    // No empty row of detail to hold the action off its headline.
+    if !detail(updater, desk.machines.current.as_deref()).is_empty() {
+        card.body.push(lines(desk, t, t.ty.caption));
+    }
+    card.body
+        .extend(percent.map(|percent| progress(percent, t).key("update-card-progress")));
+    card.actions
+        .extend((updater.action()).map(|action| act_button(action, "update-act", Size::SMALL, t)));
+    Some(notice_card::card(card, false, false, t))
 }
 
 /// Check now, always in its place: held while any update work runs, and

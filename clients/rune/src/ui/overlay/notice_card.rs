@@ -1,13 +1,71 @@
 //! The one card every notification is made of: a toast, a pane's
 //! question and an update all float on the same liquid glass, at the same
 //! width, corners, padding and type, so the stack they share reads as one
-//! family. A phone's card is the same shape drawn opaque.
+//! family. A phone's card is the same shape drawn opaque. Every producer
+//! fills in a [`Card`] and [`card`] lays it out the one way: the header
+//! (what leads it, its title, what trails, its close always rightmost),
+//! the body's lines, and the actions at the foot.
 
-use rune::{El, col, row, text};
+use rune::{El, Transition, col, row, text};
 
 use super::{EXTENTS, Glass};
 use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::{Paint, Tier, Tokens, Voice};
+
+/// One notification, before it is laid out. Its close is required: every
+/// card can be put away.
+pub(crate) struct Card {
+    /// The card's key, which its slot and its tests find it by.
+    pub key: String,
+    /// What leads the header: a mark, a machine's dot.
+    pub lead: Vec<El>,
+    /// The header's title, which takes the room the rest leave.
+    pub title: El,
+    /// What trails the title, before the close: a hint, a spinner.
+    pub trail: Vec<El>,
+    /// The close, rightmost in the header.
+    pub close: El,
+    /// The lines under the header.
+    pub body: Vec<El>,
+    /// The card's actions, in one trailing row at its foot; no row without.
+    pub actions: Vec<El>,
+}
+
+impl Card {
+    /// A card keyed `key` with only its title and its close.
+    pub(crate) fn new(key: impl Into<String>, title: El, close: El) -> Self {
+        Self {
+            key: key.into(),
+            lead: Vec::new(),
+            title,
+            trail: Vec::new(),
+            close,
+            body: Vec::new(),
+            actions: Vec::new(),
+        }
+    }
+}
+
+/// `c` laid out and dressed: the header, the body's lines, then the
+/// actions. Its slot moves it, so the card itself never transitions.
+pub(crate) fn card(c: Card, phone: bool, alert: bool, t: &Tokens) -> El {
+    let Card {
+        key,
+        lead,
+        title,
+        trail,
+        close,
+        body: lines,
+        actions: buttons,
+    } = c;
+    let foot = (!buttons.is_empty()).then(|| body(actions(buttons, t), t));
+    let column = column(key, t)
+        .transition(Transition::none())
+        .child(header(lead, title, trail.into_iter().chain([close]), t))
+        .children(lines.into_iter().map(|line| body(line, t)))
+        .children(foot);
+    dress(column, phone, alert, t)
+}
 
 /// `card` dressed as a notification: the toast's glass on the floating
 /// tier, the large radius and the sheen. On a phone the ground is opaque
@@ -34,7 +92,7 @@ pub(crate) fn dress(card: El, phone: bool, alert: bool, t: &Tokens) -> El {
 /// A card's column, as wide as every other member of the stack: inset
 /// like a toast, a little tighter on the trailing side where its close
 /// button brings its own room.
-pub(crate) fn column(key: impl Into<String>, t: &Tokens) -> El {
+fn column(key: impl Into<String>, t: &Tokens) -> El {
     let s = &t.space;
     col()
         .key(key.into())
@@ -49,13 +107,13 @@ pub(crate) fn column(key: impl Into<String>, t: &Tokens) -> El {
 
 /// A line of the body, held off the trailing edge as far as the leading
 /// one, since only the header's close sits in the tighter inset.
-pub(crate) fn body(line: El, t: &Tokens) -> El {
+fn body(line: El, t: &Tokens) -> El {
     line.pr(t.space.s2)
 }
 
 /// The card's first line: what leads it (a mark or a machine's dot), its
-/// title, then whatever trails (a hint, a spinner, its close).
-pub(crate) fn header(
+/// title, then whatever trails (a hint, a spinner) and its close.
+fn header(
     lead: impl IntoIterator<Item = El>,
     title: El,
     trail: impl IntoIterator<Item = El>,
@@ -88,7 +146,7 @@ pub(crate) fn detail(words: impl Into<String>, t: &Tokens) -> El {
 }
 
 /// A card's actions, trailing, in one wrapping row.
-pub(crate) fn actions(buttons: impl IntoIterator<Item = El>, t: &Tokens) -> El {
+fn actions(buttons: impl IntoIterator<Item = El>, t: &Tokens) -> El {
     row()
         .w_full()
         .gap(t.space.s2)
