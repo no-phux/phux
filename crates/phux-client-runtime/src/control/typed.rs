@@ -113,7 +113,9 @@ impl ControlPlane {
             self.outbound.push(OutboundFrame::Ordinary(bytes));
             return;
         };
-        self.flush_typed_resend();
+        // Only a transport drain can end a wait successfully. A new key
+        // must not move the waiting prefix into the undated outbound queue.
+        self.expire_typed();
         let typed = Typed {
             terminal: terminal.clone(),
             bytes,
@@ -261,12 +263,12 @@ impl ControlPlane {
     }
 
     /// When resent keys stop waiting for their terminal.
-    pub(super) const fn typed_deadline(&self) -> Option<Instant> {
+    pub(crate) const fn typed_deadline(&self) -> Option<Instant> {
         self.typed.resend_by
     }
 
     /// Report resent keys whose terminal never took input again.
-    pub(crate) fn expire_typed(&mut self) -> bool {
+    pub(super) fn expire_typed(&mut self) -> bool {
         let now = self.observed_time();
         if self.typed_deadline().is_none_or(|by| now < by) {
             return false;

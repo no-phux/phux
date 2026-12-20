@@ -141,6 +141,11 @@ fn new_keys_follow_the_waiting_tail_even_after_a_prefix_retries() -> Result<(), 
 
 #[test]
 fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), String> {
+    check_late_drain(false)?;
+    check_late_drain(true)
+}
+
+fn check_late_drain(with_suffix: bool) -> Result<(), String> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
@@ -180,12 +185,20 @@ fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), St
     plane.observe_time(start + Duration::from_millis(9_999));
     finish_reconnected_attach(&mut plane);
     assert!(plane.input_ready(&terminal()));
+    if with_suffix {
+        assert!(plane.send_text(&terminal(), "b"));
+    }
 
     let client = Runtime::embedded(ControlOptions::default());
     client.with_control(|control| *control = plane);
     let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
     client.set_listener(wakes.clone());
     let _ = client.take_events();
+    if with_suffix {
+        let _ = client.organization();
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
+        assert!(client.take_events().is_empty());
+    }
     let sent: Vec<_> = client
         .take_outbound()
         .iter()
@@ -193,8 +206,9 @@ fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), St
         .collect();
     assert_eq!(typed(&sent), "");
     assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    let expected = 1 + usize::from(with_suffix);
     assert!(
-        matches!(client.take_events().as_slice(), [Event::TypedInputLost(loss)] if loss.frames == 1)
+        matches!(client.take_events().as_slice(), [Event::TypedInputLost(loss)] if loss.frames == expected)
     );
     assert!(client.take_outbound().is_empty());
     assert_eq!(wakes.0.load(Ordering::Relaxed), 2);

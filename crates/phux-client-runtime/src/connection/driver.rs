@@ -519,7 +519,8 @@ impl<'a> Pump<'a> {
         // replays a snapshot per terminal, and holding it through that
         // apply stalled every reader, a consumer's UI thread included.
         let fed = frames::feed_shared_unlocked(self.shared, frames);
-        self.flush_outbound().await?;
+        let outbound = frames::with_plane(self.shared, crate::control::ControlPlane::take_outbound);
+        self.write_all(outbound).await?;
         // Edge-triggered: a frame flood costs one callback, not one per
         // frame, and the callback runs with no lock held.
         (self.wake)();
