@@ -25,18 +25,12 @@ mod turn_driving;
 #[cfg(test)]
 mod tests;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::cli_adapter::{CliAdapter, bounded_strings};
 #[cfg(test)]
 use crate::tools::call_with_adapter;
 use crate::tools::{ToolError, ToolSpec};
-
-/// Lifecycle states a `phux.agent/v1` record can declare.
-const DECLARED_STATES: &[&str] = &["unknown", "idle", "working", "blocked", "done"];
-
-/// Attention levels a record can declare.
-const ATTENTION_LEVELS: &[&str] = &["none", "low", "normal", "high"];
 
 /// States `agent wait` accepts. `unknown` is absent on purpose: withdrawing
 /// a record is a *departure*, reported as an error, not a state to wait for.
@@ -56,16 +50,6 @@ const WAIT_DEADLINE_GRACE_SECS: u64 = 5;
 /// `phux agent wait`'s "no transition observed" exit; its document still
 /// rides on stdout, so it is a result, not a failure.
 const EXIT_WAIT_TIMEOUT: i32 = 124;
-
-/// Shared `target` description for the agent tools.
-const TARGET_DESC: &str = "Target selector resolving to one pane \
-    (`@N`, `host/@N`, `session:group.pane`, `#tag`, or `.`). Omit for the \
-    focused pane.";
-
-/// A bounded string `target` property carrying `description`.
-fn target_schema(description: &str) -> Value {
-    json!({ "type": "string", "minLength": 1, "maxLength": 4096, "description": description })
-}
 
 /// The agent tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
