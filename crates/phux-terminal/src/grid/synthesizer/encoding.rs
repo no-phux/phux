@@ -1,6 +1,7 @@
 use super::{
     BoundedSnapshotBytes, CellIteration, CellWide, CursorVisualStyle, GRAPHEME_INLINE,
-    GhosttyTerminal, MOUSE_MODES, Mode, Pen, Snapshot, SynthesisError, write_reset_and_sgr,
+    GhosttyTerminal, MOUSE_MODES, Mode, Pen, Snapshot, SynthesisError,
+    write_reset_and_sgr_unresolved,
 };
 use std::io::Write as _;
 
@@ -24,19 +25,19 @@ pub(super) fn emit_cell_bounded(
     write_cell_graphemes_bounded(cell, out, len)
 }
 
-/// Reproduce the cell's pen (attributes + resolved fg/bg) into `out` whenever
-/// it differs from `prev`, then adopt it as the new active pen.
+/// Reproduce the cell's pen into `out` whenever it differs from `prev`, then
+/// adopt it as the new active pen. Palette colors stay indexed, as in the
+/// history walk and a native checkpoint, so the client draws them in its own
+/// theme rather than the server's palette.
 fn apply_pen_bounded(
     cell: &CellIteration<'_, '_>,
     out: &mut BoundedSnapshotBytes,
     prev: &mut Option<Pen>,
 ) -> Result<(), SynthesisError> {
     let style = cell.style()?;
-    let fg = cell.fg_color()?;
-    let bg = cell.bg_color()?;
-    let pen = (style, fg, bg);
+    let pen = (style, None, None);
     if prev.as_ref() != Some(&pen) {
-        write_reset_and_sgr(&mut out.bytes, &style, fg, bg);
+        write_reset_and_sgr_unresolved(&mut out.bytes, &style);
         out.check()?;
         *prev = Some(pen);
     }
@@ -98,12 +99,11 @@ pub(super) fn emit_cell(
 
     // Pen before glyph, blank cells included: a colored blank cell must keep
     // its background.
+    // Palette colors stay indexed (see `apply_pen_bounded`).
     let style = cell.style()?;
-    let fg = cell.fg_color()?;
-    let bg = cell.bg_color()?;
-    let pen = (style, fg, bg);
+    let pen = (style, None, None);
     if prev.as_ref() != Some(&pen) {
-        write_reset_and_sgr(out, &style, fg, bg);
+        write_reset_and_sgr_unresolved(out, &style);
         *prev = Some(pen);
     }
 

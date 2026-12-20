@@ -15,7 +15,7 @@ use phux_core::screen::{
 use phux_vt::{
     kitty_replay,
     render_pool::{RenderPool, RenderWalk, TerminalGeneration},
-    sgr::{write_reset_and_sgr, write_reset_and_sgr_unresolved},
+    sgr::write_reset_and_sgr_unresolved,
 };
 
 use libghostty_vt::{

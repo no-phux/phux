@@ -82,3 +82,16 @@ fn snapshot_preserves_underline_and_overline() {
     let o = cells.iter().find(|x| x.0 == 'O').expect("O cell");
     assert!(o.4, "overline must reconstruct");
 }
+
+/// Palette colors stay indexed, so a client draws them in its own theme; a
+/// truecolor run stays truecolor.
+#[test]
+fn snapshot_keeps_palette_indexes() {
+    let mut source = fresh(40, 4);
+    source.vt_write(b"\x1b[31;44mA\x1b[38;2;1;2;3mB\x1b[0m");
+    let bytes = synthesize(&source)
+        .map(|snap| String::from_utf8_lossy(&snap.bytes).into_owned())
+        .unwrap_or_default();
+    assert!(bytes.contains("38;5;1;48;5;4m"), "{bytes:?}");
+    assert!(bytes.contains("38;2;1;2;3"), "{bytes:?}");
+}

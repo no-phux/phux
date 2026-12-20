@@ -86,6 +86,7 @@ impl OutputPumpContext {
             Err(_) => None,
         };
         let Some(bootstrap) = bootstrap else {
+            debug!(terminal_id = ?self.wire_terminal_id, "screen mode refused; recutting natively");
             return Ok(false);
         };
         let snapshot = bootstrap.snapshot;
@@ -116,6 +117,7 @@ impl OutputPumpContext {
         generation.set_bootstrap_id(bootstrap_id);
         generation.enter_screens();
         crate::perf::PUMP_SCREENS.incr();
+        debug!(terminal_id = ?self.wire_terminal_id, ?bootstrap_id, "screen mode on");
         Ok(true)
     }
 
@@ -153,6 +155,7 @@ impl OutputPumpContext {
             .await
             .map_err(|_| PumpFault::TombstoneNotQueued)?;
         generation.leave_screens();
+        debug!(terminal_id = ?self.wire_terminal_id, last_valid_seq, "screen mode off");
         Ok(())
     }
 
