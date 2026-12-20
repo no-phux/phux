@@ -31,8 +31,9 @@ printf 'ready\n' | phux share write notes status.txt --if-absent
 phux share read notes status.txt
 ```
 
-The last command should print `ready`. If the write says the file exists,
-choose a new name. A share root cannot be your home directory, an ancestor
+The last command should print `ready`. If you see `the write was refused`,
+check `phux share ls notes` first. If `status.txt` exists, choose a new
+name for both commands. A share root cannot be your home directory, an ancestor
 of it, a system directory or a directory inside `.git`.
 
 ## Remote access
@@ -40,7 +41,7 @@ of it, a system directory or a directory inside `.git`.
 The hub checks [share grants](./security.md#share-grants) on each request.
 Remote `read`, `write`, `edit`, `grep` and `changes` can return
 `not_yet_available` even with a valid grant. Broadening the grant won't
-help. `forbidden` means the path or operation is outside the grant.
+help. A path or operation outside the grant returns `forbidden`.
 Remote `pull` and `push` cannot transfer files in this build.
 
 A `[share]` table lists the folders. `enabled` defaults to on;
@@ -61,9 +62,9 @@ empty paths. Upgrade Rune 0.1.71–0.1.74 before editing settings with a
 
 A path in a command is relative to that share's folder. `a//b`, `a/./b`,
 a trailing `/`, `..`, a leading `/`, NUL, and other control characters are
-refused. So are the names the store uses itself, after ASCII case folding
-and the characters HFS+ ignores: `.phux-share` and anything starting with
-`.phux-tmp-`. `.PHUX-SHARE` is the same name on APFS.
+refused. `src/.` returns `invalid_path`. The store reserves `.phux-share`
+and names starting with `.phux-tmp-`. It checks them after folding ASCII
+case and dropping characters HFS+ ignores, so `.PHUX-SHARE` is reserved too.
 
 A grant is compared one component at a time, as exact bytes, not as a
 string prefix and not after case folding. A grant on `a` covers `a/b` and
@@ -110,57 +111,40 @@ exclusive rename; the share's lock is what keeps two writers apart. A file
 with more than one name (`nlink > 1`), a symlink, or a fifo is not
 replaced.
 
-A path component `.` is `invalid_path`. `src/.` is not rewritten to `src`.
+Each request carries up to 64 KiB of file data. The CLI splits larger
+files into chunks. The file limit is 8 MiB; `max-file-bytes` can lower it.
 
-One request carries at most 64 KiB. A file is at most 8 MiB, which is also
-`max-file-bytes` when that key is omitted. Raising it further waits on
-append-only staging, because a staged upload rewrites one SQLite blob per
-chunk. A write with
-`end: false` stages bytes and does not publish them. The next write
-continues at `offset`. All chunks of a multipart write must carry the same
-`upload_id`; the CLI generates a fresh one per upload. Stages are separate
-for each caller, share, and path. Each chunk is written at the end of that
-upload's temporary file. The bytes already there are not read back or copied.
-An offset-zero write with `end: true` (the default) needs no upload ID.
-
-Each published file has a revision. The share has one sequence number in
-`<state>/share/<name>.db`, increased on each publish and each removal.
-The database tables are `files` (path, revision, sha256, size, mtime,
-inode), `meta` (the sequence), `changes` (the journal below), plus
-`staged_uploads` and `write_receipts`. A repeated write with the same
-`--idempotency-key` by the same caller to the same share and path returns
-the first published answer without appending another journal row. The
-idempotency key is independent of the upload ID.
+For a multipart write, keep the same `upload_id` and set `offset` to the
+number of bytes already sent. The server appends each chunk to a temporary
+file for that caller, share, path and upload ID. Set `end: false` until
+the last chunk, then `end: true` to publish. A single request at offset
+zero with `end: true` needs no upload ID.
 
 ## Revisions
 
-Each published file has a revision, starting at 1. A missing file is
-revision 0. The share has one sequence number in
-`<state>/share/<name>.db`. The sequence bump and the file-row change
-commit in one transaction, on each publish, edit, removal, move, and
-external change. The server holds one directory descriptor and one
-database connection per share; a command does not open the folder again.
+Use the file's revision to guard a write and the share's sequence number
+to follow the [change feed](#change-feed). Publishing a new path gives it
+revision 1. The server records the file change and advances the sequence
+in one transaction in `<state>/share/<name>.db`.
 
-The tables are `files` (path, revision, sha256, size, mtime, mtime
-nanoseconds, inode, and `write` or `external`), `meta` (the sequence),
-and `idem` (credential, share, key, request hash, answer).
+An untracked path has revision 0 even if a file exists there. A tracked
+path can keep its revision after the file disappears. Use `--if-absent`
+when creating a file to avoid overwriting one.
+
+After an outside edit, a read can return the new bytes with the old
+revision. A write with `--base-rev` checks the contents and rejects the
+old revision if the bytes changed.
 
 `--base-rev N` publishes, edits, or removes only when the file's revision
-is `N`. `--if-absent` publishes only when the file is absent. A mismatch
-answers `stale_revision` with `current_rev` and `current_sha`, and the
-file is unchanged. `mv` checks the source when `--from-rev` is set. The
-destination must be absent unless `--to-rev` is its current revision. A
-mismatch leaves both paths unchanged.
+is `N`. On a mismatch, `--json` reports `stale_revision` with `current_rev`
+and `current_sha`. The file stays unchanged. Read it again before
+retrying. For `mv`, use `--from-rev` to check the source. To replace an
+existing destination, supply its current revision with `--to-rev`.
 
-`--idempotency-key` is stored with the caller's credential and the path.
-`phux share write` sends the key on the publishing chunk. The same key
-returns the first answer and does not publish a second revision, including
-when a retry uses another upload id.
-
-On access the server compares the file's size, modification time, and
-inode with the stored row. When any of them differ, it hashes the file
-again and increases the revision. That revision is an external change, so
-a later `--base-rev` sees it.
+If you lose a reply, retry `phux share write` with the original
+`--idempotency-key`. For the same caller, share and path, the server
+returns the recorded answer even if the retry uses a new upload ID.
+Use a fresh key for each new write.
 
 ## Grep
 
@@ -185,10 +169,13 @@ includes `oldest` and exits 1. Pass `cursor` as `--after` even on an
 empty page. It moves past rows the feed withheld.
 
 A row is `seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`,
-and `ts`. `ts` is Unix time in milliseconds. `op` is `create` (the path
-was not tracked yet), `write` (a publish replaced a tracked file), `rm`
-(a removal through phux), or `external` (the scanner noticed a change).
-`edit` and `mv` are reserved and this version does not emit them.
+and `ts`. `ts` is Unix time in milliseconds. A publish emits `create`
+for a new path or `write` for a tracked path, including an edit. A removal
+emits `rm`. The background scanner reports changes as `external`.
+
+A move emits one `mv` row with the destination path. The row omits the
+old name. If you cache paths, refresh the listing after a move.
+
 `actor_credential` is the caller's credential id. It is empty for the
 owner on the local socket, and empty for a row the scanner appended. A
 credential with a share grant sees only paths that grant covers. A read
@@ -203,18 +190,14 @@ as `--after`. This skips the first retained row, already covered by the
 refresh. To replay that row too, use `oldest - 1` only when rows remain.
 In an empty journal, `oldest` is the current sequence, possibly zero.
 
-When at least one share is configured, the server walks it every 30
-seconds and compares each file with the table. No shares means that timer
-does not start. One pass journals its rows together. A tracked file whose
-bytes changed, a file that appears after
-the first walk, and a tracked file that disappeared are `external`. The
-first complete walk records files phux did not write and does not journal
-them. The walk does not follow a symlink. `.git` and `.phux-share` are
-not reported. A path in the feed is a share-relative path; a row that is
-not one is dropped. A credential that cannot call `SHARE` gets no rows. The owner principal
-on the local socket is the only reader that sees every path and every
-credential id. Any other principal, including a missing or unknown one,
-sees only paths its grant covers, and nothing when it has no grant.
+The server scans configured shares every 30 seconds. The first complete
+scan records untracked files without adding them to the feed. Later scans
+report new files, changed contents and removals. A scan can commit in
+several batches. The scanner skips symlinks, `.git` and `.phux-share`.
+
+The feed drops paths that aren't relative to the share. Only the owner on
+the local socket sees every path and credential ID. A credential that
+cannot call `SHARE` gets no rows.
 
 Dropping the connection abandons a wait. The wait does not remove rows.
 
