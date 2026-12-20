@@ -243,9 +243,10 @@ fn config_reload_replaces_live_hook_owner_and_disabling_removes_future_events() 
         let tmp = TempDir::new().unwrap();
         let config = tmp.path().join("config.toml");
         let path = tmp.path().join("phux-plugin.toml");
+        // `hook.pid` last, so waiting for it also waits for a whole `hook.state`.
         manifest(
             &path,
-            "[[events]]\nid = 'notify'\non = 'after-new-pane'\ncommand = ['/bin/sh', '-c', 'echo old >> calls; echo $$ > hook.pid; echo \"$PHUX_PLUGIN_STATE\" > hook.state; exec /bin/sleep 30']\n",
+            "[[events]]\nid = 'notify'\non = 'after-new-pane'\ncommand = ['/bin/sh', '-c', 'echo old >> calls; echo \"$PHUX_PLUGIN_STATE\" > hook.state; echo $$ > hook.pid; exec /bin/sleep 30']\n",
         );
         write_source(&config, &path, true);
         let entries = phux_config::loader::load_from(&config).unwrap().plugins;
