@@ -56,6 +56,8 @@ pub struct Inbox {
     pub questions: super::questions::Questions,
     /// Panes whose `phux.notify/v1` mode is not `on`.
     pub muted: HashMap<ResourceId, PaneNotify>,
+    /// What the person cleared without visiting (`dismiss`).
+    pub dismissed: dismiss::Dismissed,
 }
 
 /// A receipt can retire only the untouched draft submitted for this question.
@@ -86,7 +88,15 @@ impl Inbox {
 }
 
 impl Desk {
+    /// Everything waiting on you, less what you cleared.
     pub fn inbox_items(&self) -> Vec<Item> {
+        let mut items = self.listed_items();
+        items.retain(|item| !self.item_dismissed(&item.key()));
+        items
+    }
+
+    /// Everything waiting on you, cleared or not.
+    fn listed_items(&self) -> Vec<Item> {
         let mut items = inbox::items(
             self.connection.topology.as_ref(),
             &self.activities,
@@ -186,7 +196,7 @@ impl Desk {
                 tx.blur();
             }
             Key::Enter if chord => self.decide_picked(Decision::Approve),
-            Key::Backspace if chord => self.decide_picked(Decision::Deny),
+            Key::Backspace if chord => return self.deny_or_dismiss_picked(),
             Key::Enter if event.mods.cmd || event.mods.shift => {}
             Key::Enter => self.submit_picked(tx),
             Key::Command(c) => {
@@ -291,6 +301,22 @@ impl Desk {
         self.inbox.answers.values().any(|a| &a.terminal == terminal)
     }
 
+    /// The picked row's way out: deny a held action, clear anything else.
+    /// While a reply is being typed the chord edits it instead (⌘⌫ deletes
+    /// to the line's start), and clearing would throw the draft away. False
+    /// when the key is the field's.
+    fn deny_or_dismiss_picked(&mut self) -> bool {
+        match self.picked_item() {
+            Some(Item::Approval(approval)) => self.decide(&approval.id, Decision::Deny),
+            Some(_) if !self.inbox.reply.text.is_empty() => return false,
+            Some(item) => {
+                self.dismiss_item(&item.key());
+            }
+            None => {}
+        }
+        true
+    }
+
     fn decide_picked(&mut self, decision: Decision) {
         if let Some(Item::Approval(approval)) = self.picked_item() {
             self.decide(&approval.id, decision);
@@ -391,9 +417,13 @@ impl Desk {
                     phux_client_core::ask::QUESTION_CLOSED => "the program that asked has finished",
                     message => message,
                 };
-                self.say(NoticeKind::Error, format!("Answer not sent: {why}"));
+                let target = self.pane_target(&answer.terminal);
+                self.say_about(NoticeKind::Error, format!("Answer not sent: {why}"), target);
             }
-            DeliveryOutcome::Unknown => self.say(NoticeKind::Error, UNKNOWN_ANSWER),
+            DeliveryOutcome::Unknown => {
+                let target = self.pane_target(&answer.terminal);
+                self.say_about(NoticeKind::Error, UNKNOWN_ANSWER, target);
+            }
         }
         true
     }
@@ -496,6 +526,7 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
     }
 }
 
+mod dismiss;
 mod notify;
 #[cfg(test)]
 mod tests;

@@ -6,15 +6,17 @@
 //! - `phux skill setup|status --json`: per agent
 //!   `{agent, detected, skill:{path, state}, hook:{state, reason?}}`.
 //! - `phux agent install-shim --all --json`: per agent `{agent, state}`.
-//! - `phux server permissions --json`: `{bundle, responsible_path, permissions:[{service,
-//!   status}]}`, or the bare array.
-//! - `phux server permissions --open SERVICE`: prints the server's bundle.
+//! - `phux server permissions [--open SERVICE] --json`: see `permissions`.
 //! - `phux migrate --json --agent ID`: `{sources, agent, config_path,
 //!   launched:{session?, pane?}|null, prompt_bytes}`.
 
 use std::path::Path;
 
 use serde_json::Value;
+
+mod permissions;
+pub(crate) use permissions::{Do, Grant, Pass, Permissions, Seat, Service};
+pub(crate) use permissions::{is_app, parse_opened, parse_permissions, target_name};
 
 /// The steps, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,137 +268,6 @@ pub(crate) fn parse_shims(bytes: &[u8]) -> Result<Vec<String>, String> {
 /// The agents found on this computer that can bring a setup over.
 pub(crate) fn migrators(skills: &[AgentSkill]) -> Vec<&'static str> {
     found(&MIGRATORS, skills)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Service {
-    FullDiskAccess,
-    ScreenRecording,
-    Accessibility,
-}
-
-impl Service {
-    pub const ALL: [Self; 3] = [
-        Self::FullDiskAccess,
-        Self::ScreenRecording,
-        Self::Accessibility,
-    ];
-
-    /// What `phux server permissions` calls it.
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::FullDiskAccess => "full_disk_access",
-            Self::ScreenRecording => "screen_recording",
-            Self::Accessibility => "accessibility",
-        }
-    }
-
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::FullDiskAccess => "Full Disk Access",
-            Self::ScreenRecording => "Screen Recording",
-            Self::Accessibility => "Accessibility",
-        }
-    }
-
-    pub const fn why(self) -> &'static str {
-        match self {
-            Self::FullDiskAccess => {
-                "Lets the shells and agents in phux open files in protected folders."
-            }
-            Self::ScreenRecording => {
-                "Lets agents in phux capture a window or the screen when you ask them to."
-            }
-            Self::Accessibility => {
-                "Lets agents in phux read and drive other apps' controls for you."
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Grant {
-    Granted,
-    Denied,
-    NotDetermined,
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Permissions {
-    /// The app macOS holds responsible for the server: what to drag into a list.
-    pub responsible_path: Option<String>,
-    pub services: Vec<(Service, Grant)>,
-}
-
-impl Permissions {
-    pub fn grant(&self, service: Service) -> Grant {
-        self.services
-            .iter()
-            .find(|(s, _)| *s == service)
-            .map_or(Grant::Unknown, |(_, g)| *g)
-    }
-
-    pub fn granted(&self) -> usize {
-        Service::ALL
-            .into_iter()
-            .filter(|s| self.grant(*s) == Grant::Granted)
-            .count()
-    }
-
-    /// The first permission still to grant, in the sheet's order.
-    pub fn missing(&self) -> Option<Service> {
-        Service::ALL
-            .into_iter()
-            .find(|s| self.grant(*s) != Grant::Granted)
-    }
-
-    /// Whether Grant… asks macOS's own prompt rather than opening Settings:
-    /// the service has one, it was never asked, and the grant lands on the
-    /// app running as `exe` (the one the server is charged to). The prompt
-    /// adds that app to the list, so nothing needs dragging in.
-    pub fn prompts_here(&self, service: Service, exe: &Path) -> bool {
-        service != Service::FullDiskAccess
-            && self.grant(service) == Grant::NotDetermined
-            && self.responsible_path.as_deref().is_some_and(|app| {
-                Path::new(app).extension().is_some_and(|ext| ext == "app") && exe.starts_with(app)
-            })
-    }
-}
-
-pub(crate) fn parse_permissions(bytes: &[u8]) -> Result<Permissions, String> {
-    let value = json(bytes)?;
-    let services = list(&value, &["permissions", "services"])
-        .iter()
-        .filter_map(|row| {
-            let id = row["service"].as_str()?;
-            let service = Service::ALL.into_iter().find(|s| s.id() == id)?;
-            let grant = match row["status"].as_str() {
-                Some("granted") => Grant::Granted,
-                Some("denied") => Grant::Denied,
-                Some("not_determined") => Grant::NotDetermined,
-                _ => Grant::Unknown,
-            };
-            Some((service, grant))
-        })
-        .collect();
-    Ok(Permissions {
-        responsible_path: string(&value, "bundle").or_else(|| string(&value, "responsible_path")),
-        services,
-    })
-}
-
-/// The bundle `--open` printed: a JSON field when it printed JSON, else its
-/// last line when that is a path.
-pub(crate) fn parse_opened(bytes: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(bytes);
-    if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
-        return ["bundle_path", "bundle", "responsible_path", "path"]
-            .iter()
-            .find_map(|key| string(&value, key));
-    }
-    let line = text.lines().map(str::trim).rfind(|l| !l.is_empty())?;
-    line.starts_with('/').then(|| line.to_owned())
 }
 
 /// Where `phux migrate` started its agent.

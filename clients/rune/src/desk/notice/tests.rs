@@ -170,3 +170,50 @@ fn an_info_toast_waits_out_an_upload_then_goes() {
     assert!(tick(&mut desk, 100.1), "the upload is over");
     assert!(desk.toasts().is_empty());
 }
+
+#[test]
+fn a_note_from_a_pane_out_of_sight_offers_to_show_it() {
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.state.connection.topology = client.topology();
+    let desk = &mut rt.state;
+    desk.settings.notifications = false;
+    let Some(terminal) = desk.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        panic!("a pane is shown");
+    };
+    let note = Note {
+        level: NoteLevel::Info,
+        title: "tests passed".to_owned(),
+        body: None,
+        at: 1,
+        notify: false,
+    };
+    desk.focused = true;
+    desk.note_posted(&terminal, &note);
+    let in_view = desk.notice.clone();
+    assert_eq!(
+        in_view.and_then(|n| n.target),
+        None,
+        "in view: nothing to show"
+    );
+    desk.clear_notices();
+    desk.focused = false;
+    desk.note_posted(&terminal, &note);
+    let notice = desk.notice.clone();
+    assert_eq!(
+        notice.as_ref().and_then(|n| n.action).map(|(l, _)| l),
+        Some("Show")
+    );
+    assert!(matches!(
+        notice.and_then(|n| n.target),
+        Some(Target::Terminal { id, .. }) if id == terminal
+    ));
+    let Some(id) = desk.toasts().front().map(|e| e.id) else {
+        panic!("a toast");
+    };
+    desk.take_offer_of(id);
+    assert!(desk.toasts().is_empty(), "Show takes the toast with it");
+    assert_eq!(
+        desk.toasts.taken, None,
+        "nothing left over for the next offer"
+    );
+}

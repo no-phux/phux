@@ -8,15 +8,15 @@
 //! one Terminal and then to the record executing as it.
 
 use phux_client::attach::connection::Connection;
-use phux_client::org::{self, KeyMatch, KeyNames, OrgError, OrgInventory};
+use phux_client::org::{
+    self, KeyMatch, KeyNames, OrgError, OrgInventory, OrganizeRequest, RelaunchRequest, RmRequest,
+};
 use phux_client::selector::Selector;
 use phux_protocol::wire::frame::{Committed, OrgFilter, ResourceRecord, SessionRecord};
 use serde_json::{Value, json};
 
-use crate::cli_tools::{schema, string_schema};
-use crate::tools::{
-    ToolError, ToolSpec, parse_selector, socket_arg, strict_bool_arg, strict_object,
-};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::{ToolError, ToolSpec, parse_selector, socket_arg};
 
 /// The organization tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
@@ -30,35 +30,24 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 ];
 
 fn rm_schema() -> Value {
-    schema(
+    typed_schema::<RmRequest>(
         "phux_rm",
         "Remove a pane whose process has ended, or delete a session with no panes. A pane \
          that still runs, or a session that still has panes, is refused: stop it with \
          phux_kill first. Requires confirm=true.",
-        json!({
-            "target": { "type": "string", "description": "Pane selector, session name, or key `^ab23cd`." },
-            "confirm": { "type": "boolean", "const": true, "description": "Required explicit confirmation." },
-            "socket": string_schema(),
-        }),
-        &["target", "confirm"],
     )
 }
 
 fn relaunch_schema() -> Value {
-    schema(
+    typed_schema::<RelaunchRequest>(
         "phux_relaunch",
         "Start a stopped pane again, with the command, directory, and environment it was \
          launched with, in the same session. Refused while it runs.",
-        json!({
-            "target": { "type": "string", "description": "Pane selector or key `^ab23cd`." },
-            "socket": string_schema(),
-        }),
-        &["target"],
     )
 }
 
 fn organize_schema() -> Value {
-    schema(
+    typed_schema::<OrganizeRequest>(
         "phux_organize",
         "Put every pane in the session it belongs in: panes join the session for their \
          repository, a repository with no session gets one, and a numbered session holding one \
@@ -67,61 +56,26 @@ fn organize_schema() -> Value {
          and repository (never screen contents); otherwise repository matching decides. \
          Returns the plan without changing anything unless apply=true; `phux organize --undo` \
          reverses an applied run.",
-        json!({
-            "session": { "type": "string", "description": "Only this session's panes may move." },
-            "apply": { "type": "boolean", "description": "Carry the plan out. Default false: return the plan only." },
-            "offline": { "type": "boolean", "description": "Repository matching only; send nothing off the machine." },
-            "min_confidence": { "type": "number", "minimum": 0, "maximum": 1, "description": "Confidence a judgment needs to move a pane (default 0.6)." },
-            "socket": string_schema(),
-        }),
-        &[],
     )
-}
-
-/// `phux_organize`'s arguments, validated before any dial.
-struct OrganizeArgs {
-    session: Option<String>,
-    apply: bool,
-    offline: bool,
-    min_confidence: f64,
-}
-
-fn organize_args(args: &Value) -> Result<OrganizeArgs, ToolError> {
-    strict_object(
-        args,
-        &["session", "apply", "offline", "min_confidence", "socket"],
-        &[],
-    )?;
-    let min_confidence = match args.get("min_confidence") {
-        None => phux_client::organize::DEFAULT_MIN_CONFIDENCE,
-        Some(value) => value
-            .as_f64()
-            .filter(|p| (0.0..=1.0).contains(p))
-            .ok_or_else(|| ToolError::new("`min_confidence` must be a number from 0 to 1"))?,
-    };
-    Ok(OrganizeArgs {
-        session: crate::cli_adapter::bounded_string(args, "session", false)?,
-        apply: strict_bool_arg(args, "apply")?,
-        offline: strict_bool_arg(args, "offline")?,
-        min_confidence,
-    })
 }
 
 /// `phux_organize`: what `phux organize --json` prints.
 async fn organize(args: &Value) -> Result<Value, ToolError> {
     use phux_client::organize::{self, Options};
-    let parsed = organize_args(args)?;
+    let request = typed_args::<OrganizeRequest>(args)?;
     let socket = socket_arg(args)?;
     let mut conn = Connection::connect(&socket).await?;
-    let (judge, key_error) = organize::request_judge(parsed.offline).await;
+    let (judge, key_error) = organize::request_judge(request.offline).await;
     let options = Options {
-        session: parsed.session,
+        session: request.session,
         judge,
-        min_confidence: parsed.min_confidence,
+        min_confidence: request
+            .min_confidence
+            .unwrap_or(organize::DEFAULT_MIN_CONFIDENCE),
         jev_timeout: organize::JEV_TIMEOUT,
     };
     let host = phux_config::instance::local_host_name();
-    let dry_run = !parsed.apply;
+    let dry_run = !request.apply;
     let mut outcome = organize::run(&mut conn, Some(&host), &options, dry_run)
         .await
         .map_err(|err| ToolError::new(format!("organize: {err} ({})", err.code())))?;
@@ -213,12 +167,7 @@ fn document(verb: &str, target: &str, key: &str, committed: &Committed) -> Value
 
 /// `phux_rm`: what `phux rm --json` prints.
 async fn rm(args: &Value) -> Result<Value, ToolError> {
-    strict_object(
-        args,
-        &["target", "confirm", "socket"],
-        &["target", "confirm"],
-    )?;
-    let target = crate::cli_adapter::bounded_string(args, "target", true)?.unwrap_or_default();
+    let RmRequest { target, .. } = typed_args(args)?;
     let socket = socket_arg(args)?;
     let mut conn = Connection::connect(&socket).await?;
     let inventory = records(&mut conn, "rm").await?;
@@ -239,8 +188,7 @@ async fn rm(args: &Value) -> Result<Value, ToolError> {
 
 /// `phux_relaunch`: what `phux relaunch --json` prints.
 async fn relaunch(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["target", "socket"], &["target"])?;
-    let target = crate::cli_adapter::bounded_string(args, "target", true)?.unwrap_or_default();
+    let RelaunchRequest { target, .. } = typed_args(args)?;
     let socket = socket_arg(args)?;
     let mut conn = Connection::connect(&socket).await?;
     let inventory = records(&mut conn, "relaunch").await?;
@@ -277,6 +225,8 @@ mod tests {
             ("phux_organize", json!({ "min_confidence": 2 })),
             ("phux_organize", json!({ "extra": 1 })),
             ("phux_relaunch", json!({ "target": 3 })),
+            ("phux_rm", json!({ "target": "", "confirm": true })),
+            ("phux_organize", json!({ "session": null })),
         ] {
             assert!(
                 crate::tools::call_registered(name, &args).await.is_err(),

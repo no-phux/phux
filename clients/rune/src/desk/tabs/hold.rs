@@ -50,6 +50,20 @@ impl Desk {
             .then(|| Duration::from_secs(u64::from(secs)))
     }
 
+    /// The terminals of `key` in the current topology, in listing order.
+    pub(crate) fn session_panes(&self, key: SessionKey) -> Vec<ResourceId> {
+        let Some(topology) = self.connection.topology.as_ref() else {
+            return Vec::new();
+        };
+        let Some(session) = topology.session_keyed(&key) else {
+            return Vec::new();
+        };
+        (topology.panes.iter())
+            .filter(|pane| pane.session_id == session.id)
+            .map(|pane| pane.terminal_id.clone())
+            .collect()
+    }
+
     /// How long a close of `ids` could be undone, in seconds; `None` when
     /// it would end them at once.
     pub(crate) fn undo_secs(&self, ids: &[ResourceId]) -> Option<u32> {
@@ -120,17 +134,13 @@ impl Desk {
         else {
             return false;
         };
-        let Some(topology) = self.connection.topology.as_ref() else {
+        let Some(name) = (self.connection.topology.as_ref())
+            .and_then(|topology| topology.session_keyed(&key))
+            .map(|session| session.name.clone())
+        else {
             return false;
         };
-        let Some(session) = topology.session_keyed(&key) else {
-            return false;
-        };
-        let name = session.name.clone();
-        let ids: Vec<_> = (topology.panes.iter())
-            .filter(|pane| pane.session_id == session.id)
-            .map(|pane| pane.terminal_id.clone())
-            .collect();
+        let ids = self.session_panes(key);
         if ids.is_empty()
             || !ids.iter().all(ResourceId::is_local)
             || client

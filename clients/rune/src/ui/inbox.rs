@@ -16,6 +16,7 @@ use super::{
     Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, form_type, icons,
     lifted,
 };
+use super::{CloseAt, close_button};
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
@@ -199,18 +200,26 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
     } else {
         ""
     };
+    let head = header(
+        waiting.mark,
+        who,
+        format!("{word}{background}{age}"),
+        busy,
+        phone,
+        t,
+    );
     let mut body = col()
         .busy(busy && !phone)
         .w_full()
         .gap(t.space.s2)
-        .child(header(
-            waiting.mark,
-            who,
-            format!("{word}{background}{age}"),
-            busy,
-            phone,
-            t,
-        ))
+        .child(
+            row()
+                .w_full()
+                .gap(t.space.s2)
+                .items_center()
+                .child(head.grow(1.0).min_w(0.0))
+                .children((!phone).then(|| clear_button(waiting, t))),
+        )
         .child(
             text(place)
                 .font(t.ty.caption)
@@ -252,6 +261,18 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         body = body.child(reply::reply(desk, t));
     }
     body
+}
+
+/// A desktop waiting row's clear: the item goes without a visit to its
+/// pane (the pointer's; the keyboard clears the picked row with the deny
+/// chord). A phone clears from its header's Clear all.
+fn clear_button(waiting: &Waiting, t: &Tokens) -> El {
+    let item = Item::Terminal(waiting.clone());
+    let key = item.key();
+    let name = format!("{}-clear", item_key(&item));
+    close_button(name, "Clear", CloseAt::Row, t, move |d: &mut Desk| {
+        d.dismiss_item(&key);
+    })
 }
 
 /// An approval's subject: one truncated line on the desktop; on a phone,
@@ -394,6 +415,13 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .child(body.role("group"))
 }
 
+/// The chord that clears the picked row, or denies a held action.
+const CLEAR_CHORD: &str = if cfg!(any(target_os = "macos", target_os = "ios")) {
+    "⌘⌫"
+} else {
+    "Ctrl+Shift+⌫"
+};
+
 /// What the empty Inbox says lands in it, on every form.
 const EMPTY_DETAIL: &str = "Questions, approvals and finished agents land here.";
 
@@ -410,7 +438,12 @@ fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
         // Only the hints that apply: nothing to move to or open when empty.
         None if empty => Some(foot.child(footer_hints(&[("esc", "close")], t))),
         None => Some(foot.child(footer_hints(
-            &[("↑↓", "move"), ("↩", "send or open"), ("esc", "close")],
+            &[
+                ("↑↓", "move"),
+                ("↩", "send or open"),
+                (CLEAR_CHORD, "clear"),
+                ("esc", "close"),
+            ],
             t,
         ))),
     }

@@ -40,6 +40,17 @@ export function assetName(channel: Channel, id: string, target: string): string 
   return `phux-${identity}-${target}.tar.gz`;
 }
 
+/** The one target `phux Server.app` is built for. */
+export const SERVER_TARGET = "aarch64-apple-darwin";
+
+/**
+ * `phux Server.app`'s archive beside the CLI's (docs/install.md#macos-permissions).
+ * No manifest names it: the installer and `phux update` derive it.
+ */
+export function serverAssetName(channel: Channel, id: string): string {
+  return assetName(channel, id, SERVER_TARGET).replace("phux-", "phux-server-");
+}
+
 /**
  * The CLI release entry. `release`, `name` and `url` are derived, and current
  * clients ignore them; v0.87.0 checks them (ADR-0176 decision 8).

@@ -210,9 +210,12 @@ Release binaries use rustup and pinned Zig, never Nix. Only
 
 ### macOS desktop signing
 
-Rune's macOS app and the CLI's macOS binaries are Developer ID signed with
-the hardened runtime and notarized; `next`, pull-request and local builds are
-ad hoc. The secrets are `APPLE_DEVELOPER_ID_P12` (base64 Developer ID
+Rune's macOS app, the CLI's macOS binaries and `phux Server.app` are
+Developer ID signed with the hardened runtime and notarized, on `stable` and
+`next` alike, so an install keeps one privacy identity across channels;
+pull-request and local builds are ad hoc. `next.yml` publishes
+`phux-server-next.<sha>-aarch64-apple-darwin.tar.gz` with its `.sha256` and
+`.minisig` beside the CLI archives and refuses a build without it. The secrets are `APPLE_DEVELOPER_ID_P12` (base64 Developer ID
 **Application** certificate with its private key), `APPLE_DEVELOPER_ID_PASSWORD`,
 and a notarization-capable App Store Connect API key (`APPLE_NOTARY_KEY_P8`
 base64, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`). Set them with

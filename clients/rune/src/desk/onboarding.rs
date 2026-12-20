@@ -16,11 +16,12 @@ use super::{Desk, NoticeKind};
 
 mod fox;
 use crate::onboarding::{
-    self as words, AgentSkill, Grant, Migration, Permissions, Service, Step, unsupported,
+    self as words, AgentSkill, Migration, Pass, Permissions, Step, unsupported,
 };
-use crate::system_settings;
 
 mod dock;
+mod grant;
+pub(crate) use grant::Busy;
 mod migration;
 mod start;
 
@@ -67,8 +68,6 @@ const fn from_shared(step: phux_config::onboarding::OnboardingStep) -> Step {
     }
 }
 
-/// How often the grant sheet asks again, in seconds.
-const POLL_EVERY: f64 = 1.0;
 const QUICK: Duration = Duration::from_secs(10);
 const SLOW: Duration = Duration::from_secs(60);
 
@@ -117,6 +116,10 @@ enum Done {
     Shimmed(Result<Vec<String>, String>),
     Permissions(Result<Permissions, String>),
     Opened(Result<Option<String>, String>),
+    /// `phux upgrade` came back.
+    Moved(Result<(), String>),
+    /// `phux server restart` came back.
+    Restarted(Result<(), String>),
     Prompt(Result<String, String>),
     Migrated(migration::Reply),
     Service(Result<Vec<u8>, String>),
@@ -137,10 +140,16 @@ pub struct Onboarding {
     pub shims: Option<Probe<Vec<String>>>,
     pub permissions: Probe<Permissions>,
     pub grant_sheet: bool,
-    /// The permission Grant… was last pressed for, until it comes through.
-    pending: Option<Service>,
-    /// The server's app, to drag into a privacy list.
+    /// The guided pass through System Settings, from Grant to the last one.
+    pub pass: Option<Pass>,
+    /// The move or restart under way.
+    pub busy: Option<Busy>,
+    /// The program the server's access goes to, to drag into a privacy list.
     pub bundle: Option<PathBuf>,
+    /// The server moved or restarted: the next answer names that program.
+    retarget: bool,
+    /// The server and installed app the move was last tried for.
+    moved: Option<crate::onboarding::Seat>,
     pub migrate: Migrate,
     migration_scope: Option<migration::Scope>,
     migration_choice: Option<u64>,
@@ -170,8 +179,11 @@ impl Default for Onboarding {
             shims: None,
             permissions: Probe::Asking,
             grant_sheet: false,
-            pending: None,
+            pass: None,
+            busy: None,
             bundle: None,
+            retarget: false,
+            moved: None,
             migrate: Migrate::Choosing,
             migration_scope: None,
             migration_choice: None,
@@ -335,7 +347,7 @@ impl Desk {
     /// closes the grant sheet when it is open). True when taken.
     pub(super) fn onboarding_key(&mut self, event: &KeyEvent) -> bool {
         match event.key {
-            Key::Escape if self.onboarding.grant_sheet => self.onboarding.grant_sheet = false,
+            Key::Escape if self.onboarding.grant_sheet => self.close_grant_sheet(),
             Key::Escape if self.onboarding.step == Step::Welcome => self.skip_onboarding(),
             Key::Escape => self.onboarding_back(),
             Key::Enter if !self.onboarding.grant_sheet => self.onboarding_continue(),
@@ -390,52 +402,13 @@ impl Desk {
         });
     }
 
-    fn ask_permissions(&mut self) {
-        self.onboarding.asking = true;
-        self.onboarding.asked_at = self.clock;
-        self.ask(&["server", "permissions", "--json"], QUICK, |out| {
-            Done::Permissions(out.and_then(|b| words::parse_permissions(&b)))
-        });
-    }
-
-    pub const fn open_grant_sheet(&mut self) {
-        self.onboarding.grant_sheet = true;
-    }
-
-    pub const fn close_grant_sheet(&mut self) {
-        self.onboarding.grant_sheet = false;
-    }
-
-    /// macOS's own prompt for `service` when it has one and would name the
-    /// right app, else its System Settings pane; the server's app shows
-    /// beside the list to drag in, and the sheet moves out from under
-    /// Settings. Once it comes through, this window comes back.
-    pub fn grant(&mut self, service: Service) {
-        self.onboarding.pending = Some(service);
-        self.start_dock();
-        let prompt = std::env::current_exe().is_ok_and(|exe| {
-            self.onboarding
-                .permissions
-                .ready()
-                .is_some_and(|p| p.prompts_here(service, &exe))
-        });
-        if prompt && system_settings::request(service) {
-            return;
-        }
-        self.ask(
-            &["server", "permissions", "--open", service.id(), "--json"],
-            QUICK,
-            |out| Done::Opened(out.map(|b| words::parse_opened(&b))),
-        );
-    }
-
     pub fn copy_migration_prompt(&mut self) {
         self.ask(&["migrate", "--print"], QUICK, |out| {
             Done::Prompt(out.map(|b| String::from_utf8_lossy(&b).into_owned()))
         });
     }
 
-    /// Answers from the CLI, and the grant sheet's next ask. True when
+    /// Answers from the CLI, and the permissions' next ask. True when
     /// anything on screen changed.
     pub(crate) fn pump_onboarding(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
@@ -452,24 +425,9 @@ impl Desk {
                     self.launch_agent();
                 }
                 Done::Shimmed(result) => self.onboarding.shims = Some(Probe::from(result)),
-                Done::Permissions(result) => {
-                    self.onboarding.asking = false;
-                    let probe = Probe::from(result);
-                    if let Some(perms) = probe.ready() {
-                        if let Some(path) = perms.responsible_path.clone() {
-                            self.onboarding
-                                .bundle
-                                .get_or_insert_with(|| PathBuf::from(path));
-                        }
-                        self.came_through(perms, tx);
-                    }
-                    self.onboarding.permissions = probe;
-                }
-                Done::Opened(Ok(path)) => {
-                    if let Some(path) = path {
-                        self.onboarding.bundle = Some(PathBuf::from(path));
-                    }
-                }
+                Done::Permissions(result) => self.permissions_answered(result, tx),
+                Done::Opened(Ok(path)) => self.pane_opened(path),
+                Done::Moved(result) | Done::Restarted(result) => self.server_changed(result),
                 Done::Service(Ok(_)) => self.say(
                     NoticeKind::Info,
                     "phux keeps your sessions running after logout and reboot.",
@@ -489,37 +447,8 @@ impl Desk {
                 Done::Migrated(reply) => self.finish_migration(reply),
             }
         }
-        if self.onboarding.open && self.onboarding.grant_sheet {
-            let due = self.onboarding.asked_at + POLL_EVERY - self.clock;
-            if due <= 0.0 && !self.onboarding.asking {
-                self.ask_permissions();
-            }
-            self.tick_dock(tx);
-            tx.wake_after(Duration::from_secs_f64(due.clamp(0.1, POLL_EVERY)));
-        } else {
-            self.onboarding.pending = None;
-            self.undock();
-        }
+        self.tick_grant(tx);
         changed | self.tick_fox(tx)
-    }
-
-    /// The permission Grant… was pressed for is granted: this window goes
-    /// back where it was, in front, with the next one to grant focused.
-    fn came_through(&mut self, perms: &Permissions, tx: &mut Tx) {
-        let Some(service) = self.onboarding.pending else {
-            return;
-        };
-        if perms.grant(service) != Grant::Granted {
-            return;
-        }
-        self.onboarding.pending = None;
-        self.undock();
-        if let Some(window) = &self.onboarding.dock.window {
-            window.focus();
-        }
-        if let Some(next) = perms.missing() {
-            tx.focus(format!("grant-{}", next.id()), true);
-        }
     }
 }
 

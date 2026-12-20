@@ -63,6 +63,7 @@ mod tests {
             text: text.to_owned(),
             action: None,
             chord: None,
+            target: None,
         };
         let failed = notice(NoticeKind::Error, "Couldn't reach the host.");
         assert!(PHUXED.contains(&failed.headline()));

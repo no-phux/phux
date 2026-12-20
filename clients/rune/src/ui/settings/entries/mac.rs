@@ -3,6 +3,25 @@
 //! login.
 use super::{Category, Desk, QUICK_ALIASES, Row, Spec, controls, desktop_only, never, quick};
 
+/// The permissions sheet on its own: Get started's sibling.
+pub(super) const PERMISSIONS: Spec = Spec {
+    category: Category::About,
+    title: "Permissions",
+    detail: |_| {
+        "Full Disk Access, Screen Recording and Accessibility for the shells and agents in \
+         phux. Grant them in one pass."
+    },
+    aliases: "manage permissions privacy security system settings access grant",
+    shown: |d| crate::onboarding::PERMISSIONS && desktop_only(d),
+    managed: never,
+    row: Row::Link {
+        key: "settings-permissions",
+        value: |_| String::new(),
+        press: Desk::manage_permissions,
+        opens: true,
+    },
+};
+
 /// Only a Mac keeps windows out of captures and has a menu bar.
 const fn mac(desk: &Desk) -> bool {
     cfg!(target_os = "macos") && desktop_only(desk)

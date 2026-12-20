@@ -1,6 +1,7 @@
 use super::*;
 
 mod delivery;
+mod dismiss;
 
 #[test]
 fn a_decision_takes_the_platforms_exact_chord() {

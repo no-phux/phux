@@ -32,6 +32,8 @@ mod edit;
 mod inventory;
 mod relaunch_approval;
 pub use relaunch_approval::{approve_relaunch, prepare_relaunch};
+mod requests;
+pub use requests::{OrganizeRequest, RelaunchRequest, RmRequest};
 mod session_workflows;
 mod verbs;
 

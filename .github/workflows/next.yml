@@ -67,6 +67,13 @@ jobs:
       ref: ${{ needs.plan.outputs.sha }}
       id: next.${{ needs.plan.outputs.sha }}
       channel: next
+    # The same Developer ID as stable: one macOS privacy identity per install.
+    secrets:
+      APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+      APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
 
   publish:
     name: publish next
@@ -88,12 +95,14 @@ jobs:
           pattern: cli-*
           path: dist
           merge-multiple: true
-      # `release-manifest next` refuses an unsigned build (ADR-0178).
+      # `release-manifest next` refuses an unsigned build (ADR-0178), and one
+      # without phux Server.app for macOS.
       - name: Sign the checksums
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: bash packaging/sign-release.sh dist/*.sha256
-      # next.json is signed with the same key.
+      # next.json is signed with the same key. The server bundle is uploaded
+      # beside the CLI archives, as on a stable release.
       - name: Publish phux
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}

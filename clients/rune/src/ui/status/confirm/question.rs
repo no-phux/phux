@@ -1,7 +1,7 @@
 //! What a held action asks: a short question, then what it would end, as a
 //! Mac alert puts its message over its informative text.
 
-use phux_protocol::ids::ResourceId;
+use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::text::quoted;
 
 use crate::desk::{Desk, Pending};
@@ -43,6 +43,10 @@ pub(in crate::ui) trait Names {
     fn undo_secs(&self, _panes: &[ResourceId]) -> Option<u32> {
         None
     }
+    /// The terminals of `session` that closing it would hold or end.
+    fn session_panes(&self, _session: SessionKey) -> Vec<ResourceId> {
+        Vec::new()
+    }
 }
 
 impl<F: Fn(&ResourceId) -> String> Names for F {
@@ -78,6 +82,10 @@ impl Names for On<'_> {
 
     fn undo_secs(&self, panes: &[ResourceId]) -> Option<u32> {
         self.0.undo_secs(panes)
+    }
+
+    fn session_panes(&self, session: SessionKey) -> Vec<ResourceId> {
+        self.0.session_panes(session)
     }
 }
 
@@ -191,12 +199,30 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
             "Open",
         ),
         Pending::SshSign(text) => ask(text.clone(), "Sign"),
-        Pending::CloseSession(_, name) => Question::new(
+        Pending::CloseSession(key, name) => Question::new(
             format!("Close session {}?", quoted(name)),
-            Some("Everything running in it ends.".to_owned()),
+            Some(close_session_body(*key, names)),
             "Close session",
         ),
     }
+}
+
+/// Closing a session's body: everything ends, unless Undo keeps its
+/// terminals running for the time limit (`Desk::hold_session`).
+fn close_session_body(session: SessionKey, names: &dyn Names) -> String {
+    let panes = names.session_panes(session);
+    let Some(secs) = (!panes.is_empty())
+        .then(|| names.undo_secs(&panes))
+        .flatten()
+    else {
+        return "Everything running in it ends.".to_owned();
+    };
+    let who = if panes.len() == 1 {
+        "Its program keeps running"
+    } else {
+        "Its programs keep running"
+    };
+    kept(who, secs)
 }
 
 /// Closing a tab names it, then what is running in it that would end: at

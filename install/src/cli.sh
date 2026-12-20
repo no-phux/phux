@@ -256,7 +256,7 @@ install_cli() {
   install_man_page
   install_completions
   detail ok "installed phux ${build_id} for ${target} to ${install_dir}"
-  if [ "$target" = aarch64-apple-darwin ] && [ "$channel" != next ]; then
+  if [ "$target" = aarch64-apple-darwin ]; then
     # Best effort, in a subshell so a failure cannot undo the CLI install.
     (install_server_app) || phux_message warn "phux Server.app was not installed; the server runs from ${install_dir}/phux"
   fi
@@ -265,16 +265,21 @@ install_cli() {
 # --- phux Server.app (macOS) -------------------------------------------------
 
 # Install the release's signed phux Server.app beside the CLI, into
-# ~/Library/Application Support/sh.phux/Server/Versions/v<version>, point
-# Versions/Current at it, and keep only the release Current named before.
-# The server starts through Versions/Current so macOS privacy grants survive
-# updates (docs/install.md#macos-permissions); phux update does the same.
+# ~/Library/Application Support/sh.phux/Server/Versions/<release>
+# (v<version>, or next.<commit> on next), point Versions/Current at it, and
+# keep only the release Current named before. The server starts through
+# Versions/Current so macOS privacy grants survive updates
+# (docs/install.md#macos-permissions); phux update does the same.
 install_server_app() {
   [ -n "${HOME:-}" ] || die "HOME is not set"
-  release="v${build_id}"
+  # After name_asset: the CLI's stem is phux-<release>-<target>, and the
+  # bundle's archive sits beside it.
+  asset_url="${asset_url%/*}"
+  release="${asset_stem#phux-}"
+  release="${release%"-${target}"}"
   asset_stem="phux-server-${release}-${target}"
   asset_name="${asset_stem}.tar.gz"
-  asset_url="${RELEASES}/${release}/${asset_name}"
+  asset_url="${asset_url}/${asset_name}"
   sidecar_url="${asset_url}.sha256"
   build_sha256=""
   fetch_verified

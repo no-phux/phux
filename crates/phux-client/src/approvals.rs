@@ -13,7 +13,7 @@ use phux_protocol::ids::ApprovalId;
 use phux_protocol::wire::frame::{APPROVAL_KEY_PREFIX, FrameKind, Scope};
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::agent::document::V1;
 use crate::attach::AttachError;
@@ -45,6 +45,30 @@ pub struct ApprovalDecidedDocument {
     /// `approve` or `deny`.
     #[schemars(schema_with = "decision")]
     pub decision: &'static str,
+}
+
+/// `phux_approvals`: list the held actions.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalsRequest {
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
+/// `phux_approve`: decide one held action.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveRequest {
+    /// The approval id `phux_approvals` lists.
+    #[schemars(length(min = 32, max = 32), pattern(r"^[0-9a-f]{32}$"))]
+    pub id: String,
+    /// `approve` releases the held action; `deny` refuses it.
+    #[schemars(schema_with = "decision")]
+    pub decision: String,
+    /// Required true to approve: it releases a held destructive action.
+    pub confirm: Option<bool>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
 }
 
 fn decision(_: &mut SchemaGenerator) -> Schema {

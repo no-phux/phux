@@ -1,12 +1,15 @@
 //! The documents `phux resource show|wait|methods --json` print and the
 //! `phux_resource_*` MCP tools return. Each type's JSON Schema is that
 //! tool's published output schema, so the two cannot drift.
+//!
+//! The request types are those tools' arguments, and their schemas the
+//! input schemas.
 
 use phux_core::process::TerminalProcessState;
 use phux_protocol::ids::{ClientId, ResourceKind};
 use phux_protocol::wire::frame::PaneNotify;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::methods::{MethodAvailability, ResourceMethods, Unavailable, verb_label};
@@ -244,6 +247,33 @@ pub struct ResourceMethodsDocument {
     pub kind: &'static str,
     /// Every substrate and facet method, judged.
     pub methods: Vec<MethodEntry>,
+}
+
+/// `phux_resource_show` and `phux_resource_methods`: one resource.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceRequest {
+    /// Resource selector. A direct id (`@N`, `host/@N`) is used as given, so a resource that
+    /// already exited can still be named.
+    pub target: String,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
+/// `phux_resource_wait`: a bounded wait on one resource's exit.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceWaitRequest {
+    /// Resource selector, as `phux_resource_show` takes.
+    pub target: String,
+    /// Give up after this many seconds, 1..=3600.
+    #[schemars(range(min = 1, max = 3600))]
+    pub timeout_secs: u64,
+    /// The `cursor` a previous `phux_resource_wait` (or `phux watch`) returned.
+    #[schemars(length(min = 3, max = 4096))]
+    pub after: Option<String>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
 }
 
 #[cfg(test)]

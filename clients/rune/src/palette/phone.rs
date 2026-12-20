@@ -25,13 +25,14 @@ const FIRST: [Shortcut; 12] = [
 ];
 
 /// What needs a desktop's window, sidebar, updater or keyboard.
-const DESKTOP: [Shortcut; 11] = [
+const DESKTOP: [Shortcut; 12] = [
     Shortcut::Popup,
     Shortcut::ToggleSidebar,
     Shortcut::ToggleFullScreen,
     Shortcut::KeyboardShortcuts,
     Shortcut::EssentialShortcuts,
     Shortcut::GetStarted,
+    Shortcut::ManagePermissions,
     Shortcut::CheckForUpdates,
     Shortcut::InstallUpdate,
     Shortcut::InsertPath,

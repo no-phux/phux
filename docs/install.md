@@ -100,24 +100,29 @@ the Full Disk Access, Screen Recording, and Accessibility grants for
 everything you run in phux. phux itself needs none of them, and every grant
 is optional.
 
-The install script and `phux update` keep a signed **phux Server** app at
-`~/Library/Application Support/sh.phux/Server/Versions/Current`, so System
-Settings lists one row and a grant survives updates. Homebrew, Nix, and
-source builds install no bundle. `next` builds are signed ad hoc, so macOS
-treats each one as a new app.
+The install script and `phux update` keep a signed, notarized
+**phux Server** app at
+`~/Library/Application Support/sh.phux/Server/Versions/Current` on every
+channel (`stable`, `lts`, `next`), so System Settings lists one row and a
+grant survives updates and channel switches. Grant once. Homebrew, Nix, and
+source builds install no bundle, so macOS treats each of their builds as a
+new program.
 
 ```sh
 phux server permissions                          # what the server holds, and which app it is charged to
 phux server permissions --open full-disk-access  # open that Settings pane and print what to add
 ```
 
-A server auto-started from Terminal.app or Ghostty is charged to that terminal.
-To have **phux Server** hold the grants itself, run it under
-`phux service install`. Run `phux server restart` after granting: it
-restarts the server (through its service unit, when one is installed) and
-relaunches the programs in panes. macOS gives the server, and everything in its panes,
-the answers it had when it started, so `phux upgrade` does not apply a new
-grant; `phux doctor` says when one is waiting for a restart.
+A server phux starts for you (the first `phux` or Rune, or
+`phux service install`) is charged to **phux Server** itself, whichever
+terminal or app asked for it. Only a server you run in the foreground with
+`phux server` is charged to the terminal it runs in.
+
+Run `phux server restart` after granting: it restarts the server (through
+its service unit, when one is installed) and relaunches the programs in
+panes. macOS gives the server, and everything in its panes, the answers it
+had when it started, so `phux upgrade` does not apply a new grant;
+`phux doctor` says when one is waiting for a restart.
 
 ## Windows (WSL)
 

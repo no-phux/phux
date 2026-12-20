@@ -38,6 +38,14 @@ impl<T: PartialEq> Edge<T> {
         self.pending.take()
     }
 
+    /// Offer the last sent value again: what the receiver derives from it
+    /// changed.
+    pub(crate) fn resend(&mut self) {
+        if self.pending.is_none() {
+            self.pending = self.sent.take();
+        }
+    }
+
     /// The actor enqueued `value`: it is now the one to differ from.
     pub(crate) fn sent(&mut self, value: T) {
         self.sent = Some(value);
@@ -67,5 +75,7 @@ mod tests {
         edge.observe(2);
         edge.observe(1);
         assert_eq!(edge.take(), None, "changed back before it was sent");
+        edge.resend();
+        assert_eq!(edge.take(), Some(1), "offered again on request");
     }
 }

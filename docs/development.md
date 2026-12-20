@@ -229,6 +229,15 @@ A development build uses the `dev` profile, with its own socket, state and
 server. Never replace the installed `phux` or `phux upgrade` the production
 server.
 
+On macOS, `install-dev` signs the two binaries before it installs them
+(`packaging/sign-dev-macos.sh`), as `sh.phux.server.dev` and `sh.phux.mcp.dev`
+with the first "Apple Development" identity in your keychain, or the one
+`PHUX_DEV_CODESIGN_IDENTITY` names. macOS keys a privacy grant (Full Disk
+Access, Screen Recording, Accessibility) to that signature, so a grant given
+to the development server once survives every rebuild. Without an identity the
+build keeps its ad hoc signature, and each rebuild loses the grants and adds a
+row to System Settings.
+
 ## Plugin examples
 
 `just extension-examples` tests the

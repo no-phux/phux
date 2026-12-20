@@ -1,8 +1,8 @@
-//! Install the macOS `phux Server.app` a stable release publishes beside
-//! the CLI (`phux-server-<release>-<target>.tar.gz`) into the stable layout
+//! Install the macOS `phux Server.app` every channel publishes beside the
+//! CLI (`phux-server-<release>-<target>.tar.gz`) into the stable layout
 //! `phux_config::server_bundle` reads: `Versions/<release>/phux Server.app`
 //! plus `Versions/Current -> <release>`, keeping the previous release for
-//! rollback.
+//! rollback. `<release>` is the build's tag: `vX.Y.Z`, or `next.<sha>`.
 //! The same gate as the CLI applies: a release key signed the digest and
 //! the bytes match it.
 
@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use phux_client_runtime::release::Asset;
+use phux_client_runtime::release::{self as shared, Asset, Build};
 use phux_config::server_bundle::APP_NAME;
 
 use super::apply::{self, Staging};
@@ -30,15 +30,27 @@ pub(crate) fn asset_beside(cli: &Asset) -> Asset {
     }
 }
 
-/// Download, verify and install the bundle for `release` (`vX.Y.Z`) under
-/// `root`.
+/// The version directory of `build`: its tag. `None` for a next commit that
+/// is not 40 lowercase hex digits, so a string read from a backup or a
+/// manifest is never a path component unchecked.
+pub(super) fn version_dir(build: &Build) -> Option<String> {
+    match build {
+        Build::Next(sha) if !shared::is_lower_hex(sha, 40) => None,
+        Build::Stable(_) | Build::Next(_) => Some(build.tag()),
+    }
+}
+
+/// Download, verify and install the bundle for `build` under `root`.
 pub(super) fn install(
     releases: &dyn ReleaseSource,
     release_keys: &[&str],
     cli: &Asset,
-    release: &str,
+    build: &Build,
     root: &Path,
 ) -> Result<(), UpdateError> {
+    let release = version_dir(build).ok_or_else(|| {
+        UpdateError::Install(format!("{} names no release directory", build.tag()))
+    })?;
     let asset = asset_beside(cli);
     fs::create_dir_all(root).map_err(|err| {
         UpdateError::Install(format!("could not create {}: {err}", root.display()))
@@ -78,7 +90,7 @@ pub(super) fn install(
             asset.name
         )));
     }
-    publish(root, &app, release)
+    publish(root, &app, &release)
         .map_err(|err| UpdateError::Install(format!("could not install {APP_NAME}: {err}")))
 }
 
@@ -160,6 +172,7 @@ pub(crate) fn prune(root: &Path, keep: &[std::ffi::OsString]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phux_client_runtime::release::Version;
 
     fn app_in(dir: &Path, marker: &str) -> PathBuf {
         let app = dir.join(APP_NAME);
@@ -193,6 +206,37 @@ mod tests {
         point_current(&root, "v1.1.0").unwrap();
         let exe = phux_config::server_bundle::current_executable(&root);
         assert_eq!(fs::read_to_string(exe).unwrap(), "v1.1.0");
+    }
+
+    #[test]
+    fn a_version_directory_is_the_build_tag_and_never_an_unchecked_sha() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            version_dir(&Build::Next(sha.to_owned())),
+            Some(format!("next.{sha}"))
+        );
+        assert_eq!(
+            Version::parse("1.2.3").and_then(|version| version_dir(&Build::Stable(version))),
+            Some("v1.2.3".to_owned())
+        );
+        for bad in ["../../etc", "ABCDEF", ""] {
+            assert_eq!(version_dir(&Build::Next(bad.to_owned())), None, "{bad}");
+        }
+        let next = shared::asset(
+            shared::Product::Phux,
+            &Build::Next(sha.to_owned()),
+            "aarch64-apple-darwin",
+        );
+        let server = asset_beside(&next);
+        assert_eq!(
+            server.name,
+            format!("phux-server-next.{sha}-aarch64-apple-darwin.tar.gz")
+        );
+        assert!(
+            server.url.ends_with(&format!("/next/{}", server.name)),
+            "{}",
+            server.url
+        );
     }
 
     #[test]

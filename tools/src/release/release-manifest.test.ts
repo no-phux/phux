@@ -13,14 +13,18 @@ import {
   fixture,
   fixtures,
   render,
+  serverAssetName,
   TARGETS,
 } from "./manifest.ts";
 import {
   assetDigests,
   ltsRefusal,
   newestStable,
+  recordedDigest,
   releaseManifest,
   soakPassed,
+  staleNext,
+  verifiedAsset,
   verifiedDist,
 } from "./release-manifest.ts";
 
@@ -162,6 +166,36 @@ describe("next", () => {
     expect(() => verifiedDist(sha, dist)).toThrow("does not match");
     unlinkSync(asset);
     expect(() => verifiedDist(sha, dist)).toThrow();
+  });
+
+  test("phux Server.app is published beside the CLI, signed, and pruned with it", () => {
+    const [sha, old, older] = ["c".repeat(40), "d".repeat(40), "e".repeat(40)];
+    const name = serverAssetName("next", sha);
+    expect(name).toBe(`phux-server-next.${sha}-aarch64-apple-darwin.tar.gz`);
+    expect(serverAssetName("stable", "1.2.3")).toBe(
+      "phux-server-v1.2.3-aarch64-apple-darwin.tar.gz",
+    );
+
+    const dist = mkdtempSync(join(tmpdir(), "release-manifest-server-"));
+    expect(() => verifiedAsset(dist, name)).toThrow(`${name} was not built`);
+    const digest = new Bun.CryptoHasher("sha256").update("bundle").digest("hex");
+    writeFileSync(join(dist, name), "bundle");
+    writeFileSync(join(dist, `${name}.sha256`), `${digest}  ${name}\n`);
+    expect(() => verifiedAsset(dist, name)).toThrow("not signed");
+    writeFileSync(join(dist, `${name}.sha256.minisig`), "signature\n");
+    expect(verifiedAsset(dist, name)).toBe(digest);
+
+    const assets = [{ name, digest: `sha256:${digest}` }];
+    expect(recordedDigest(assets, name)).toBe(digest);
+    expect(() => recordedDigest(assets, "other")).toThrow("other is not published");
+
+    const stale = [serverAssetName("next", older), `${serverAssetName("next", older)}.sha256`];
+    const kept = [name, serverAssetName("next", old), assetName("next", old, TARGETS[1])];
+    const cli = assetName("next", older, TARGETS[0]);
+    expect(staleNext([...kept, ...stale, cli, "channel.json"], [sha, old])).toEqual([
+      ...stale,
+      cli,
+    ]);
   });
 
   test("bridge records keep the pre-manifest shape", () => {

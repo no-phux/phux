@@ -38,6 +38,8 @@ build-release: worktree-claim
 # Build the current checkout and atomically install its developer binaries.
 # Cargo's bin dir only. The curl installer owns `$HOME/.local/bin`; a debug
 # build already uses the `dev` profile so it cannot steal that server.
+# On macOS the binaries are signed with a local identity under a fixed
+# identifier (packaging/sign-dev-macos.sh), so privacy grants survive rebuilds.
 [group('build')]
 [doc('Build and atomically install the developer binaries into Cargo bin dir.')]
 install-dev: worktree-claim
@@ -48,6 +50,9 @@ install-dev: worktree-claim
     mkdir -p "$install_dir"
     install -m 755 target/debug/phux "$install_dir/.phux.new"
     install -m 755 target/debug/phux-mcp "$install_dir/.phux-mcp.new"
+    # macOS: one privacy identity across rebuilds. Sign the staged copies, never
+    # the installed files a running server is using.
+    bash packaging/sign-dev-macos.sh "$install_dir/.phux.new" "$install_dir/.phux-mcp.new"
     mv -f "$install_dir/.phux.new" "$install_dir/phux"
     mv -f "$install_dir/.phux-mcp.new" "$install_dir/phux-mcp"
     echo "installed development binaries to $install_dir"

@@ -52,7 +52,7 @@ pub(crate) fn question(pane: &PaneDescriptor, activities: &Activities) -> Option
 }
 
 /// What makes a row the same row: the question, not its position.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
     Approval(String),
     Terminal(ResourceId, Option<String>),

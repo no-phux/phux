@@ -164,6 +164,7 @@ fn pane_occupant(
         password: false,
         line_mode: false,
         icon: None,
+        host: !is_pane_shell && is_runtime_wrapper(leader),
     }
 }
 

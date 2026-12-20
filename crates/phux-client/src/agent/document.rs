@@ -3,11 +3,14 @@
 //! output schema, so the two cannot drift.
 //!
 //! Nested objects publish as a bare `object`, as they always have.
+//!
+//! The request types are the in-process tools' arguments, and their
+//! schemas the input schemas.
 
 use std::borrow::Cow;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::agent::detect::AgentStateReport;
 use crate::agent_meta::AgentRecord;
@@ -406,4 +409,64 @@ pub struct AgentLogDocument {
     /// Retained records, oldest first.
     #[schemars(schema_with = "objects")]
     pub records: Vec<AgentEventRecord>,
+}
+
+/// Lifecycle states a `phux.agent/v1` record can declare.
+const DECLARED_STATES: &[&str] = &["unknown", "idle", "working", "blocked", "done"];
+
+fn declared_states(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "array",
+        "maxItems": 64,
+        "items": { "type": "string", "enum": DECLARED_STATES },
+    })
+}
+
+/// `phux_agent_list`: every pane, optionally filtered.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentListRequest {
+    /// Include only these current states; omit or empty for all.
+    #[serde(default)]
+    #[schemars(schema_with = "declared_states")]
+    pub states: Vec<String>,
+    /// Case-insensitive words across pane address, session, agent kind/name, title and cwd.
+    pub query: Option<String>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
+/// `phux_agent_show`, `phux_agent_explain` and `phux_agent_clear`: one pane.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTargetRequest {
+    /// Target selector resolving to one pane (`@N`, `host/@N`, `session:group.pane`, `#tag`, or
+    /// `.`). Omit for the focused pane.
+    pub target: Option<String>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
+/// `phux_agent_set`: the whole `phux.agent/v1` record to declare.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSetRequest {
+    /// Target selector resolving to one pane (`@N`, `host/@N`, `session:group.pane`, `#tag`, or
+    /// `.`). Omit for the focused pane.
+    pub target: Option<String>,
+    /// Human-facing agent name; must not be blank.
+    pub name: String,
+    /// Open-vocabulary kind slug, e.g. `claude` or `codex`. Omitted, the pane keeps its current
+    /// kind.
+    pub kind: Option<String>,
+    /// Declared lifecycle state.
+    #[schemars(extend("enum" = DECLARED_STATES))]
+    pub state: Option<String>,
+    /// Declared attention priority (defaults derive from state).
+    #[schemars(extend("enum" = ["none", "low", "normal", "high"]))]
+    pub attention: Option<String>,
+    /// Free-form association label (fleet/job name).
+    pub session: Option<String>,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
 }

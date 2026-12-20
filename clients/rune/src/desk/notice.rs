@@ -62,6 +62,8 @@ pub struct Notice {
     /// The command a chord also reaches the action by: the button shows
     /// that chord, as the window's keymap has it.
     pub chord: Option<crate::keys::Shortcut>,
+    /// What the notice is about, whoever posted it: its Show goes there.
+    pub target: Option<Target>,
 }
 
 /// What the toast region tells the stack. The stack reads the window's
@@ -96,6 +98,8 @@ pub struct Toasts {
     stack: ToastStack<Notice>,
     /// The toast whose offer is running, while it runs.
     taking: Option<u64>,
+    /// What that toast was about: the toast itself is already gone.
+    taken: Option<Target>,
     /// A click holds the stack open after the pointer leaves.
     pinned: bool,
 }
@@ -150,6 +154,39 @@ impl Desk {
     /// Put a line in front of the user.
     pub fn say(&mut self, kind: NoticeKind, text: impl Into<String>) {
         self.post(kind, text.into(), None, None);
+    }
+
+    /// A line about `target` (a pane, the inbox), with Show to go there.
+    /// Without a target it is a plain line.
+    pub(crate) fn say_about(
+        &mut self,
+        kind: NoticeKind,
+        text: impl Into<String>,
+        target: Option<Target>,
+    ) {
+        let offer = target
+            .is_some()
+            .then_some(("Show", Self::show_noticed as fn(&mut Self)));
+        let secs = kind.lasts();
+        self.post_target(secs, kind, text.into(), offer, None, target);
+    }
+
+    /// Show's press: go where the toast pointed.
+    fn show_noticed(&mut self) {
+        match self.toasts.taken.take() {
+            Some(Target::Terminal { id, session }) => self.show(&id, &session),
+            Some(Target::Inbox) if !self.inbox.open => self.toggle_inbox(),
+            Some(Target::Inbox) | None => {}
+        }
+    }
+
+    /// Where a pane's notice points, while the server lists the pane.
+    pub(crate) fn pane_target(&self, terminal: &ResourceId) -> Option<Target> {
+        let pane = self.connection.topology.as_ref()?.pane(terminal)?;
+        Some(Target::Terminal {
+            id: terminal.clone(),
+            session: pane.session_name.clone(),
+        })
     }
 
     /// A tip with a way to act on it: `label` is the button, `action` what
@@ -244,14 +281,19 @@ impl Desk {
 
     /// Toast `id`'s offer: the toast goes, then its action runs.
     pub fn take_offer_of(&mut self, id: u64) {
-        let action = (self.toasts.entries().iter())
+        let Some(notice) = (self.toasts.entries().iter())
             .find(|e| e.id == id)
-            .and_then(|e| e.options.action);
+            .map(|e| e.options.clone())
+        else {
+            return;
+        };
         self.dismiss_toast(id);
-        if let Some((_, action)) = action {
+        if let Some((_, action)) = notice.action {
             self.toasts.taking = Some(id);
+            self.toasts.taken = notice.target;
             action(self);
             self.toasts.taking = None;
+            self.toasts.taken = None;
         }
     }
 
@@ -302,11 +344,24 @@ impl Desk {
         action: Option<Offer>,
         chord: Option<crate::keys::Shortcut>,
     ) {
+        self.post_target(secs, kind, text, action, chord, None);
+    }
+
+    fn post_target(
+        &mut self,
+        secs: f64,
+        kind: NoticeKind,
+        text: String,
+        action: Option<Offer>,
+        chord: Option<crate::keys::Shortcut>,
+        target: Option<Target>,
+    ) {
         let options = Notice {
             kind,
             text,
             action,
             chord,
+            target,
         };
         let effects = self.toasts.stack.step(ToastEvent::Shown {
             key: key_of(&options),
@@ -345,7 +400,11 @@ impl Desk {
             NoteLevel::Error => NoticeKind::Error,
             NoteLevel::Warn | NoteLevel::Info => NoticeKind::Info,
         };
-        self.say(kind, text);
+        // Show only reaches a pane out of sight; one in view is already shown.
+        let target = (!self.visible_panes().contains(terminal))
+            .then(|| self.pane_target(terminal))
+            .flatten();
+        self.say_about(kind, text, target);
         if self.posts_note(terminal, note) {
             self.inbox.alerts.post_now(&Alert {
                 // One per pane, so a newer note replaces the last.

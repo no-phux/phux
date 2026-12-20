@@ -1,8 +1,6 @@
-//! The Agents step (and permissions, on macOS) and its grant sheet.
+//! The Agents step (and permissions, on macOS); the grant sheet is `grant`.
 
 use super::*;
-use crate::ui::tokens::SheetWidth;
-use crate::ui::{ListRow, Rhythm, Rule, Sheet};
 
 /// One of the Agents step's cards: the shared normal card, a fixed width.
 fn agent_card(
@@ -122,21 +120,23 @@ fn permissions_card(desk: &Desk, t: &Tokens) -> El {
         "System permissions",
         t,
     );
-    let card = match &desk.onboarding.permissions {
+    let ob = &desk.onboarding;
+    // Granted, but not in the panes until the server restarts.
+    let apply = (ob.permissions.ready()).is_some_and(crate::onboarding::Permissions::needs_apply);
+    let card = match &ob.permissions {
         Probe::Asking => card.child(tone_badge(t, State::Working, Some("Checking…".to_owned()))),
+        Probe::Ready(perms) if apply => card.child(tone_badge(
+            t,
+            State::NeedsYou,
+            Some(format!("{} · restart to apply", perms.progress())),
+        )),
         Probe::Ready(perms) => {
-            let granted = perms.granted();
-            let all = Service::ALL.len();
-            let state = if granted == all {
+            let state = if perms.missing().is_none() {
                 State::Done
             } else {
                 State::NeedsYou
             };
-            card.child(tone_badge(
-                t,
-                state,
-                Some(format!("{granted} of {all} granted")),
-            ))
+            card.child(tone_badge(t, state, Some(perms.progress())))
         }
         Probe::Unsupported | Probe::Failed(_) => card,
     };
@@ -147,13 +147,14 @@ fn permissions_card(desk: &Desk, t: &Tokens) -> El {
             t,
         ))
         .child(el().grow(1.0));
-    match &desk.onboarding.permissions {
+    match &ob.permissions {
         Probe::Unsupported => card.child(note(UPDATE, Align::Center, t)),
         Probe::Failed(why) => card.child(note(why.clone(), Align::Center, t)),
-        Probe::Ready(perms) if perms.granted() == Service::ALL.len() => {
-            card.child(good("All granted", t))
+        Probe::Ready(_) if apply => {
+            card.child(quiet("onboarding-grant", "Apply…", t).on_press(Desk::open_grant_sheet))
         }
-        _ => card.child(quiet("onboarding-grant", "Grant…", t).on_press(Desk::open_grant_sheet)),
+        Probe::Ready(perms) if perms.missing().is_none() => card.child(good("All granted", t)),
+        _ => card.child(quiet("onboarding-grant", "Grant…", t).on_press(Desk::grant_all)),
     }
 }
 
@@ -177,101 +178,4 @@ pub(super) fn agents(desk: &Desk, t: &Tokens) -> El {
                 .child(shim_card(desk, t))
                 .children(PERMISSIONS.then(|| permissions_card(desk, t))),
         )
-}
-
-/// The sheet over the Agents step: each permission, why, and its pane.
-/// The window docks System Settings beside this panel, so the panel
-/// reports where it lies.
-pub(super) fn grant_sheet(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
-    let perms = desk.onboarding.permissions.ready();
-    let mut body = col().w_full().gap(s.s4);
-    let mut rows = col().w_full();
-    for (at, service) in Service::ALL.into_iter().enumerate() {
-        if at > 0 {
-            rows = rows.child(Rule::Strong.line(t));
-        }
-        let granted = perms.is_some_and(|perms| perms.grant(service) == Grant::Granted);
-        rows = rows.child(permission(service, granted, t));
-    }
-    body = body.child(rows).children(bundle(desk, t));
-    Sheet::new(
-        "grant",
-        "Manage permissions",
-        SheetWidth::Compact,
-        Desk::close_grant_sheet,
-    )
-    .dress(|panel| {
-        panel
-            .on_screen_layout(|d: &mut Desk, at| d.onboarding.dock.sheet_at = at)
-            .on_layout(|d: &mut Desk, at| d.onboarding.dock.sheet_in_window = at)
-    })
-    .build(desk, body, t)
-}
-
-/// One permission: what it is, why, and Grant or its granted word.
-fn permission(service: Service, granted: bool, t: &Tokens) -> El {
-    let decided = if granted {
-        good("Granted", t)
-    } else {
-        quiet(format!("grant-{}", service.id()), "Grant…", t)
-            .on_press(move |d: &mut Desk| d.grant(service))
-    };
-    ListRow::new(
-        format!("permission-{}", service.id()),
-        service.title(),
-        Rhythm::Form,
-    )
-    .flush()
-    .detail(service.why(), t)
-    .description(service.why())
-    .trailing(decided)
-    .build(t)
-}
-
-/// The app's badge to drag into System Settings' list, for when phux
-/// isn't in it.
-fn bundle(desk: &Desk, t: &Tokens) -> Option<El> {
-    let s = &t.space;
-    let path = desk.onboarding.bundle.as_ref()?;
-    let name = path.file_stem().map_or_else(
-        || "phux Server".to_owned(),
-        |s| s.to_string_lossy().into_owned(),
-    );
-    Some(
-        row()
-            .w_full()
-            .gap(s.s3)
-            .items_center()
-            .child(
-                col()
-                    .key("grant-drag")
-                    .gap(s.s1)
-                    .padding(s.icon_gap)
-                    .radius(t.radius.md)
-                    .items_center()
-                    .cursor(rune::Cursor::Grab)
-                    .label(format!("{name}, drag into the list"))
-                    .drag_out(|d: &Desk| {
-                        d.onboarding
-                            .bundle
-                            .as_ref()
-                            .map(|b| DragItem::new().file(b))
-                    })
-                    .child(art(desk.badge_image(), GEOMETRY.badge).radius(t.radius.md))
-                    .child(
-                        text(name)
-                            .font(t.ty.caption)
-                            .color(t.roles.text.text.paint()),
-                    ),
-            )
-            .child(
-                note(
-                    "If phux isn't in the list, drag it in from here. The list updates on its own.",
-                    Align::Start,
-                    t,
-                )
-                .grow(1.0),
-            ),
-    )
 }

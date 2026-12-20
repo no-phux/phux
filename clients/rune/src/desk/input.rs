@@ -131,6 +131,7 @@ impl Desk {
             Modal::ContextMenu => self.close_menu(),
             Modal::Rename => self.cancel_rename(),
             Modal::News => self.close_news(),
+            Modal::Grant => self.close_grant_sheet(),
             Modal::Chief => self.close_chief(),
             Modal::Machines => self.close_machines(),
             Modal::RawRelaunch => self.cancel_raw_relaunch(),

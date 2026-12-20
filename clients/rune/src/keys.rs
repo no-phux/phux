@@ -159,6 +159,8 @@ shortcuts! {
     EssentialShortcuts,
     /// First-run onboarding, from the top.
     GetStarted,
+    /// The macOS permissions sheet, on its own.
+    ManagePermissions,
     SelectAll,
     PromptUp,
     PromptDown,

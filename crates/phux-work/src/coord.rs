@@ -37,6 +37,7 @@ mod claims;
 mod document;
 pub mod federation;
 mod mail;
+mod requests;
 pub use claims::{
     Claim, ClaimFilter, ClaimOutcome, MAX_CLAIM_SECS, ReleaseClaim, RenewClaim, TakeClaim,
 };
@@ -46,6 +47,10 @@ pub use document::{
 };
 pub use mail::{
     AckMail, MAX_WAIT_MS, Mail, ReadMail, ReleaseMail, SendMail, Sent, SettleMail, WaitMail,
+};
+pub use requests::{
+    ClaimListRequest, ClaimReleaseRequest, ClaimRenewRequest, ClaimTakeRequest, MailAckRequest,
+    MailReadRequest, MailSendRequest,
 };
 
 /// Tables this module owns. Additive: they do not change `user_version`, so
