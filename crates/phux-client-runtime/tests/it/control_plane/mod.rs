@@ -486,7 +486,8 @@ fn finish_reconnected_attach(plane: &mut ControlPlane) {
             initial_client_id: ClientId::new(2),
         })
         .unwrap();
-    empty_bootstrap(plane, &terminal(), [2, 2]);
+    let generation = plane.connection_epoch();
+    empty_bootstrap(plane, &terminal(), [generation; 2]);
     plane
         .feed(FrameKind::AttachReady {
             attach_id: next_attach,

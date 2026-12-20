@@ -86,6 +86,30 @@ fn keys_a_drop_lost_arrive_once_after_the_same_server_takes_the_link_back() -> R
 }
 
 #[test]
+fn a_second_drop_keeps_the_retried_prefix_ahead_of_the_waiting_tail() -> Result<(), String> {
+    let mut plane = typing_plane()?;
+    let other = ResourceId::local(8);
+    assert!(plane.send_text(&terminal(), "ab"));
+    assert!(plane.send_text(&other, "c"));
+    assert!(plane.send_text(&terminal(), "d"));
+    assert_eq!(typed(&outbound(&mut plane)), "abcd");
+
+    // Only the first terminal returns. The other one holds up "cd".
+    // Reinsert the unconfirmed prefix in order, even after a partial receipt.
+    for (token, received, expected) in [(1, 0, "ab"), (2, 0, "ab"), (3, 1, "b")] {
+        assert_eq!(redial(&mut plane), Some([token; 16]));
+        plane
+            .feed(hello_ok_typed(SERVER, token + 1, Some(received)))
+            .map_err(|error| error.to_string())?;
+        finish_reconnected_attach(&mut plane);
+        assert_eq!(typed(&outbound(&mut plane)), expected);
+        assert!(typed(&outbound(&mut plane)).is_empty());
+        assert!(lost(&mut plane).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_restarted_server_gets_none_of_them_and_the_user_is_told() -> Result<(), String> {
     let mut plane = typing_plane()?;
     assert!(plane.send_text(&terminal(), "ab"));
