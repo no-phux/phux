@@ -34,7 +34,8 @@ The home defaults to `rune-upstream` beside the primary checkout:
 | `STEERING.md` | Standing orders, read first on every run |
 | `JOURNAL.md` | The agent's memory between runs, and the first place a `BLOCKED:` line shows up |
 | `rune.git` | A mirror of upstream for reading ranges |
-| `scratch/` | Snapshots and logs a run makes. Each tick deletes entries untouched for `RUNE_UPSTREAM_SCRATCH_KEEP_HOURS` (24) that no process holds open, read-only or not |
+| `scratch/` | Retained evidence, logs and audit inputs. Later runs may rely on their exact bytes. |
+| `scratch/.disposable-builds/RUN/` | Rebuildable caches only. Each tick removes idle run directories after `RUNE_UPSTREAM_SCRATCH_KEEP_HOURS` (24 by default) if no process holds files open. |
 | `tick.log` | What each tick did |
 
 Rerun `install.sh` after `tick.sh` changes; it keeps the worktree, journal and

@@ -106,15 +106,15 @@ impl UdsReader {
 }
 
 impl FrameReader for UdsReader {
-    async fn during_attach<T>(&mut self, attach: impl Future<Output = T>) -> T {
+    async fn during_dispatch<T>(&mut self, request: impl Future<Output = T>) -> T {
         // macOS local sockets can fill in both directions at just 8 KiB:
         // Rune flushes requests before reading, while publication waits for
         // the writer to drain. Allow one normal read chunk of lookahead.
-        tokio::pin!(attach);
+        tokio::pin!(request);
         tokio::select! {
             biased;
-            result = &mut attach => result,
-            () = self.read_ahead() => attach.await,
+            result = &mut request => result,
+            () = self.read_ahead() => request.await,
         }
     }
 

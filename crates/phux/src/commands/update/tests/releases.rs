@@ -291,9 +291,9 @@ fn a_next_update_installs_and_persists_the_channel() {
 }
 
 #[test]
-fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() {
+fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() -> Result<(), UpdateError> {
     let installed = Build::Next("a".repeat(40));
-    let mut plan = plan_for(&installed, Channel::Next, "0.13.0", NEXT_SHA, None).unwrap();
+    let mut plan = plan_for(&installed, Channel::Next, "0.13.0", NEXT_SHA, None)?;
     let ancestors = format!("{}\n{NEXT_SHA}\n{}", "b".repeat(40), "c".repeat(40));
     plan.change = outcome::classify_change(&installed, &plan.target, &ancestors);
     assert!(plan.changes_version() && !plan.update_available());
@@ -306,6 +306,7 @@ fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() {
         outcome::classify_change(&installed, &unseen, &ancestors),
         VersionChange::Upgrade
     );
+    Ok(())
 }
 
 #[test]

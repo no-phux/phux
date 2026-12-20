@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.15.4](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.3...opencode-plugin-v0.15.4) (2026-12-20)
+
+
+### Documentation
+
+* **opencode:** specify the exact package name for pinned plugin removal ([b78e2c8](https://github.com/no-phux/phux/commit/b78e2c8eece17bd79de97895befb3237162fc997))
+
+## [0.15.3](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.2...opencode-plugin-v0.15.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **opencode:** register first tabs through the native terminal service ([715384e](https://github.com/no-phux/phux/commit/715384ed3969d15bd340e7df0455dac58a1b090c))
+* **opencode:** reveal the exact native terminal tab after Desktop lists it ([9fef850](https://github.com/no-phux/phux/commit/9fef85015336fcd2e419bce3b09eac087417d60d))
+
+
+### Documentation
+
+* **opencode:** explain installation, reconnect, updates and removal ([3f4092b](https://github.com/no-phux/phux/commit/3f4092b1abe580422da20f83081ecec09293b40f))
+
 ## [0.15.2](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.1...opencode-plugin-v0.15.2) (2026-12-18)
 
 

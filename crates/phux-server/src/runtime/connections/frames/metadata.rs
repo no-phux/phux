@@ -1,6 +1,6 @@
 //! L3 metadata dispatch on an admitted connection.
 
-use super::{FrameDispatch, FrameFlow, FrameKind, FrameReader, direction_invalid};
+use super::{FrameDispatch, FrameFlow, FrameKind, direction_invalid};
 use crate::runtime::connections::metadata_mutation::{
     handle_delete_metadata, handle_list_metadata, handle_set_metadata,
 };
@@ -9,7 +9,7 @@ use crate::runtime::connections::metadata_subscriptions::{
     handle_subscribe_events, handle_subscribe_metadata,
 };
 
-impl<R: FrameReader> FrameDispatch<'_, R> {
+impl FrameDispatch<'_> {
     /// L3 metadata frames (see [`super::is_metadata_frame`]).
     pub(super) async fn metadata(self, frame: FrameKind) -> FrameFlow {
         let (state, client_id, out_tx) = (self.state, self.client_id, &self.plumbing.out_tx);

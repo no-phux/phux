@@ -46,7 +46,7 @@ async fn attach_drains_pipelined_requests_without_dispatching_them() -> io::Resu
         client.shutdown().await
     };
     tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::try_join!(peer, reader.during_attach(writer.write_all(&response)))?;
+        tokio::try_join!(peer, reader.during_dispatch(writer.write_all(&response)))?;
         for frame in &requests {
             assert_eq!(
                 reader.read_frame().await?.as_deref(),

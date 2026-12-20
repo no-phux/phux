@@ -1,6 +1,6 @@
 {
   "name": "@phux/opencode",
-  "version": "0.15.2",
+  "version": "0.15.4",
   "description": "phux integration for OpenCode: terminal tools and agent status.",
   "homepage": "https://docs.phux.sh/",
   "type": "module",

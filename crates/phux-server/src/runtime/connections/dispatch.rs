@@ -25,7 +25,7 @@ use tracing::{debug, warn};
     clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::significant_drop_tightening,
-    reason = "one read loop: select, validate, guard, then FrameDispatch; the connection context comes verbatim from the accept loop"
+    reason = "one read loop delegates admission and routing to FrameDispatch; the connection context comes verbatim from the accept loop"
 )]
 pub(in crate::runtime) async fn handle_client<R, W>(
     mut reader: R,
@@ -71,21 +71,22 @@ where
     tokio::pin!(hello_deadline);
 
     let ending = 'conn: loop {
-        let max_frame_len = active_frame_cap(negotiated.is_some());
+        let established = negotiated.is_some();
+        let max_frame_len = active_frame_cap(established);
         // Cancellation preempts a slow read. The frame arm precedes the
         // stream-event arm: a stream pump queues every complete frame before
         // its `Ended`, so this preserves input-before-FIN causality.
-        let (framed, frame_origin) = tokio::select! {
+        let framed = tokio::select! {
             biased;
             () = token.cancelled() => {
                 debug!(?client_id, "client task cancelled");
                 break 'conn ConnectionEnding::Cancelled;
             }
-            () = wait_initial_hello(hello_deadline.as_mut(), negotiated.is_none()) => {
+            () = wait_initial_hello(hello_deadline.as_mut(), !established) => {
                 break 'conn hello_deadline_elapsed(client_id);
             }
             res = reader.read_frame_capped(max_frame_len) => match admit_read(res, client_id) {
-                Ok(framed) => (framed, reader.frame_origin()),
+                Ok(framed) => framed,
                 Err(ending) => break 'conn ending,
             },
             () = command_tasks.stopped() => break 'conn bulk_worker_stopped(client_id),
@@ -105,30 +106,7 @@ where
             }
         };
 
-        // Counted before admission, as the client counted it when it sent
-        // it; held through dispatch so a resume's count is final.
-        let Ok(_typed) = super::typed::admit(&typed, &framed).await else {
-            continue;
-        };
-        // A frame newer than this build is answered `Unsupported` and the
-        // frame guard runs before any routing or handler.
-        let admitted = admit_frame(
-            &state,
-            &framed,
-            negotiated.as_ref(),
-            frame_origin,
-            client_id,
-            &plumbing.out_tx,
-        )
-        .await;
-        let frame = match admitted {
-            Ok(Some(frame)) => frame,
-            Ok(None) => continue,
-            Err(close) => break 'conn ConnectionEnding::Violation(close),
-        };
-
         let dispatch = FrameDispatch {
-            reader: &mut reader,
             state: &state,
             client_id,
             token: &token,
@@ -138,7 +116,6 @@ where
             route_supports_quic_streams,
             plumbing: &mut plumbing,
             negotiated: &mut negotiated,
-            stream_events: &mut stream_events,
             used_attach_ids: &mut used_attach_ids,
             command_tasks: &mut command_tasks,
             input_receipts: &mut input_receipts,
@@ -147,8 +124,12 @@ where
             forwards: &forwards,
             typed: &typed,
         };
-        if let std::ops::ControlFlow::Break(ending) = dispatch.dispatch(frame).await {
+        if let FrameFlow::Break(ending) = dispatch.admit_and_dispatch(&mut reader, &framed).await {
             break 'conn ending;
+        }
+        // Take the receiver only on the transition through a successful HELLO.
+        if !established && negotiated.is_some_and(NegotiatedConnection::quic_streams) {
+            stream_events = reader.take_stream_events();
         }
     };
     // A closing connection withdraws its holds before any await (ADR-0128):
@@ -249,8 +230,7 @@ pub(crate) enum ConnectionEnding {
 /// One decoded client frame's dispatch context: the connection's state,
 /// borrowed from [`handle_client`] for the length of one frame.
 /// `Break` ends the connection with that [`ConnectionEnding`].
-pub(in crate::runtime) struct FrameDispatch<'a, R> {
-    pub(super) reader: &'a mut R,
+pub(in crate::runtime) struct FrameDispatch<'a> {
     pub(in crate::runtime) state: &'a SharedState,
     pub(in crate::runtime) client_id: ClientId,
     pub(in crate::runtime) token: &'a CancellationToken,
@@ -262,7 +242,6 @@ pub(in crate::runtime) struct FrameDispatch<'a, R> {
     pub(super) route_supports_quic_streams: bool,
     pub(in crate::runtime) plumbing: &'a mut ClientPlumbing,
     pub(in crate::runtime) negotiated: &'a mut Option<NegotiatedConnection>,
-    pub(super) stream_events: &'a mut Option<tokio::sync::mpsc::Receiver<QuicStreamEvent>>,
     pub(super) used_attach_ids: &'a mut HashSet<u32>,
     pub(super) command_tasks: &'a mut crate::runtime::command_tasks::CommandTasks,
     pub(super) input_receipts: &'a mut JoinSet<()>,
@@ -274,6 +253,40 @@ pub(in crate::runtime) struct FrameDispatch<'a, R> {
 }
 
 pub(crate) type FrameFlow = std::ops::ControlFlow<ConnectionEnding>;
+
+impl FrameDispatch<'_> {
+    async fn admit_and_dispatch(
+        self,
+        reader: &mut impl FrameReader,
+        framed: &BytesMut,
+    ) -> FrameFlow {
+        let origin = reader.frame_origin();
+        // Count before admission, as the client did when sending. Hold the
+        // guard through dispatch so a resume's count is final.
+        let Ok(_typed) = super::typed::admit(self.typed, framed).await else {
+            return FrameFlow::Continue(());
+        };
+        let admitted = admit_frame(
+            self.state,
+            framed,
+            self.negotiated.as_ref(),
+            origin,
+            self.client_id,
+            &self.plumbing.out_tx,
+        )
+        .await;
+        let frame = match admitted {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return FrameFlow::Continue(()),
+            Err(close) => return FrameFlow::Break(ConnectionEnding::Violation(close)),
+        };
+        // No lookahead until HELLO has authenticated the peer.
+        if self.negotiated.is_none() {
+            return self.dispatch(frame).await;
+        }
+        reader.during_dispatch(self.dispatch(frame)).await
+    }
+}
 
 /// A frame kind a client may not send in the negotiated phase: close.
 pub(in crate::runtime) fn direction_invalid(client_id: ClientId, other: &FrameKind) -> FrameFlow {
