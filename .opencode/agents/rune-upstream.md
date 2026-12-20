@@ -91,8 +91,9 @@ result and cleans up delegated worktrees.
 - All `../` paths are relative to the read-only start checkout. Work in
   `../worktrees/BRANCH` (`/` → `-`); never touch the primary or another
   session's tree.
-- Write output under `../scratch/`; delete owned builds/targets/derived
-  data before exit, keeping only cited captures and logs.
+- Keep evidence and audit inputs under `../scratch/`. Put only rebuildable
+  caches in `../scratch/.disposable-builds/RUN/` with a unique run name.
+  Delete your disposable builds before exit.
 - Isolate every dev `phux`/`phux-rune` command with
   `env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE` and a short
   explicit `--socket` under `/tmp`. Never replace production.

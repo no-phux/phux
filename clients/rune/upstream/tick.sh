@@ -14,8 +14,7 @@ shell="${RUNE_UPSTREAM_SHELL:-${SHELL:-/bin/zsh}}"
 wt="$home/phux"
 changes="$home/worktrees"
 scratch="$home/scratch"
-# Scratch a finished run left behind is deleted once nothing in it has
-# changed for this long.
+# Minimum idle time for a disposable build cache.
 scratch_keep_hours="${RUNE_UPSTREAM_SCRATCH_KEEP_HOURS:-24}"
 run_tag=rune-upstream-run
 hold_tag=hold
@@ -72,29 +71,26 @@ refresh_worktrees() {
     fi
 }
 
-# A run's scratch (builds, packaged apps, captures) once ran to 100 GB a
-# tick and filled the disk. Delete each top-level entry nothing has touched
-# for scratch_keep_hours and no process holds open.
+# A later audit can depend on closed, hash-pinned files in an old tick.
+# Only runs' explicitly disposable build directories may age out.
 prune_scratch() {
-    local dir name minutes=$((scratch_keep_hours * 60))
-    [[ -d "$scratch" ]] || return 0
-    for dir in "$scratch"/*; do
-        [[ -e "$dir" ]] || continue
+    local builds="$scratch/.disposable-builds" dir name recent minutes=$((scratch_keep_hours * 60))
+    [[ ! -L "$scratch" && -d "$builds" && ! -L "$builds" ]] || return 0
+    for dir in "$builds"/*; do
+        [[ -d "$dir" && ! -L "$dir" ]] || continue
         name="${dir##*/}"
-        [[ -z "$(find "$dir" -mmin "-$minutes" -print -quit 2>/dev/null)" ]] || continue
+        recent="$(find "$dir" -mmin "-$minutes" -print -quit)" || continue
+        [[ -z "$recent" ]] || continue
         # lsof exits nonzero on unrelated stat warnings even when it lists
         # holders, so its output, not its status, says "in use".
-        if [[ -n "$(lsof +D "$dir" 2>/dev/null)" ]]; then
-            log "scratch $name is stale but in use; keeping it"
+        if [[ -n "$(lsof +D "$dir" 2>&1)" ]]; then
+            log "cannot confirm build cache $name is idle; keeping it"
             continue
         fi
-        # Runs seal evidence read-only or immutable; it is still theirs to drop.
-        chflags -R nouchg "$dir" 2>/dev/null || true
-        chmod -R u+w "$dir" 2>/dev/null || true
         if rm -rf "$dir"; then
-            log "removed stale scratch $name"
+            log "removed stale build cache $name"
         else
-            log "could not remove stale scratch $name"
+            log "could not remove stale build cache $name"
         fi
     done
 }
@@ -202,4 +198,6 @@ main() {
     launch_run "$any"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
