@@ -140,7 +140,7 @@ mod tests {
         for each in NoticeCorner::ALL {
             assert_eq!(corner(each.id()), each);
         }
-        assert_eq!(corner("middle"), NoticeCorner::BottomLeft);
+        assert_eq!(corner("middle"), NoticeCorner::BottomRight);
     }
 
     #[test]

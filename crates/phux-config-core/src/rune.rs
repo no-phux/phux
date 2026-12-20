@@ -64,7 +64,7 @@ pub struct RuneCfg {
     /// a path to a PNG, JPEG, WebP or GIF; `~/` is your home folder.
     pub ground_image: Option<String>,
     /// The corner of the panes where toasts, an agent's question and update
-    /// notices stack: `"bottom-left"` (the default), `"bottom-right"`,
+    /// notices stack: `"bottom-left"`, `"bottom-right"` (the default),
     /// `"top-left"` or `"top-right"`.
     pub notifications_corner: Option<NoticeCorner>,
     /// With the sidebar folded, a pointer resting on the window's left edge
@@ -325,9 +325,9 @@ pub enum GroundStyle {
 #[serde(rename_all = "kebab-case")]
 pub enum NoticeCorner {
     /// The foot of the panes, on the left.
-    #[default]
     BottomLeft,
     /// The foot of the panes, on the right.
+    #[default]
     BottomRight,
     /// The top of the panes, on the left.
     TopLeft,

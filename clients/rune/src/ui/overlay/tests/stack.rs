@@ -67,6 +67,7 @@ fn the_question_and_the_update_stack_over_the_toasts_bottom_left() -> Result {
     let id = shown(&rt)?;
     let asked = id.clone();
     rt.update(move |d, _| {
+        d.set_notice_corner(phux_config_core::rune::NoticeCorner::BottomLeft);
         ask(d, &asked);
         update(d);
         d.say(NoticeKind::Info, "Copied 3 lines");
@@ -193,10 +194,16 @@ fn the_stack_keeps_to_the_corner_settings_names() -> Result {
         d.say(NoticeKind::Info, "Copied 3 lines");
     });
     settle(&mut rt);
-    let foot = rect(&rt, "toast");
     let stage = rect(&rt, "stage");
     let middle = stage[1] + stage[3] / 2.0;
-    assert!(bottom(foot) > middle, "bottom left by default: {foot:?}");
+    let default = rect(&rt, "toast");
+    assert!(
+        bottom(default) > middle && default[0] + default[2] > stage[0] + stage[2] / 2.0,
+        "bottom right by default: {default:?}"
+    );
+    rt.update(|d, _| d.set_notice_corner(BottomLeft));
+    settle(&mut rt);
+    let foot = rect(&rt, "toast");
     let corners = [BottomLeft, BottomRight, TopLeft, TopRight];
     assert_eq!(NoticeCorner::ALL, corners);
     for corner in NoticeCorner::ALL {

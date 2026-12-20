@@ -2126,7 +2126,7 @@
             }
           ],
           "default": null,
-          "description": "The corner of the panes where toasts, an agent's question and update\nnotices stack: `\"bottom-left\"` (the default), `\"bottom-right\"`,\n`\"top-left\"` or `\"top-right\"`."
+          "description": "The corner of the panes where toasts, an agent's question and update\nnotices stack: `\"bottom-left\"`, `\"bottom-right\"` (the default),\n`\"top-left\"` or `\"top-right\"`."
         },
         "option-as-meta": {
           "anyOf": [
