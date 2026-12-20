@@ -229,9 +229,11 @@ impl ControlPlane {
             match refused {
                 Some(message) => self.typed_lost(old.kept.len(), message),
                 None if !old.kept.is_empty() => {
-                    self.typed
-                        .resend
-                        .extend(old.kept.into_iter().map(|(_, typed)| typed));
+                    // A second drop can strand a prefix we already took
+                    // off the queue. Restore it ahead of the waiting tail.
+                    for (_, typed) in old.kept.into_iter().rev() {
+                        self.typed.resend.push_front(typed);
+                    }
                     self.typed.resend_server = server.to_vec();
                     self.typed.resend_by = Some(now + WAIT_FOR_TERMINAL);
                 }
