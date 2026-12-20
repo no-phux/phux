@@ -77,6 +77,7 @@ keys = "t s"                       # C-a t s; your bindings win
 
 [[events]]
 id = "log-exit"
+title = "Log pane exit"
 on = "pane-exit"                   # a hook event
 command = ["sh", "-c", "echo \"$PHUX_EXIT_CODE\" >> exits.log"]
 
@@ -97,11 +98,11 @@ directory. The tables are `[[actions]]`, `[[events]]`, `[[panes]]`
 
 ### Manifest fields
 
-Use the field names as written, including underscores. The table lists
-required fields per entry. All sections below the root are optional.
-The [manifest schema](./spec/plugin.schema.json) gives the nested types
-and enum values. Run `phux plugin validate` on the directory for runtime
-checks such as compatible versions and paths.
+Use a regular UTF-8 file up to 1 MiB. All sections below the root are
+optional. See the [manifest schema](./spec/plugin.schema.json) for types.
+Use plain array names: the loader rejects `-append` keys even if an editor
+suggests them. `[[workspaces]]` is a legacy alias for `[[profiles]]`.
+Run `phux plugin validate` on the directory to check versions and paths.
 
 For action permissions see [the dialogue protocol](./plugin-dialogue.md).
 For script permissions see [Lua capabilities](./lua.md#plugin-event-scripts).
@@ -127,6 +128,80 @@ Granting a picker to an action does not give a Lua script filesystem access.
 | `[[widgets]]` | `id`, `kind` | `slot` |
 | `[[profiles.panes]]` | `id`, `pane`, `role` | `description` |
 
+### Manifest defaults and limits
+
+- `platforms` accepts `linux`, `macos`, `windows`. Omit it to allow all;
+  an empty array matches none.
+- Actions default to `protocol = "legacy"`. A nonempty `capabilities` list
+  requires `"stdio-v1"` and cannot repeat a capability.
+- Each link handler needs at least one scheme or pattern.
+- Plugin IDs and Lua script names take 1–120 ASCII letters, digits,
+  underscores, hyphens or colons after trimming. Plugin IDs can also
+  contain dots. Dot-only IDs and `server` (any case) are reserved.
+- `command` is a nonempty array of strings. Each part is trimmed and
+  must remain nonempty.
+- Agent `state`: `unknown` (default), `idle`, `working`, `blocked`.
+  `attention`: `none`, `low`, `normal` (default), `high`.
+- Pane `placement`: `overlay` (default), `split`, `tab`, `zoomed`.
+- Sidebar `rows`: 1–8 (default 3). Widget `slot`: `left`, `center`,
+  `right` (default). Options depend on the widget `kind`.
+- If present, `rex_api` must be the integer `1`. Lua script names share
+  the eight-entry limit and ID namespace with `[[startup]]`. Use a
+  relative `/`-separated path to a `.lua` file under the plugin root.
+  Symlinks are refused, including intermediate directories.
+
+### Lua script grants
+
+All [event scripts](./lua.md#plugin-event-scripts) in a plugin share
+`[lua.capabilities]`. Each key defaults to `false`. Scripts can always
+read their own plugin. For the three list grants, `true` allows all
+and `false` is equivalent to `[]`.
+
+| Key | Type | Scope |
+| --- | --- | --- |
+| `exec` | Boolean or string array | Exact program names or paths for `rex.exec` and pane command arrays. `git` and `/usr/bin/git` are distinct. Shell command strings and typing into a terminal (including `initial_input`) require `true`. |
+| `read` | Boolean or string array | Files and directories, including descendants, for reading, loading and `require`. |
+| `write` | Boolean or string array | Files and directories for writing, creating, removing and renaming. |
+| `network` | Boolean | Other servers via `rex.server` and opening URLs via `client.url.open`. |
+
+Relative paths start at the plugin root; `~/` expands to the home directory.
+Native modules and precompiled chunks require all four grants set to `true`.
+
+With restricted grants, `io.open` modes containing `+` require both read and
+write access. `os.rename` needs write access to both paths. On denial,
+`io.open`, `os.rename` and `os.remove` return `nil, message`; `io.lines`,
+`io.input` and `io.output` raise an error. `os.exit` raises an error, and
+only `debug.getinfo` and `debug.traceback` remain in `debug`.
+
+Even with all grants, `io.popen` and `os.execute` raise errors. Use `rex.exec`.
+A `shell` path in launch options must pass the `exec` check, including in
+nested layouts. `pane.send_key` and `com.superlogical.terminal.write` require
+`exec = true`.
+
+### Lua process options
+
+Pass a nonempty argument list to `rex.exec` or `rex.exec.start`. Numbers
+become strings. Both accept an optional second table:
+
+| Key | Meaning |
+| --- | --- |
+| `cwd`, `stdin` | Working directory and input strings. `cwd` expands `~` and `~/`. Only `start` accepts `stdin = true` to keep the pipe open for `process:write`. |
+| `clear_env`, `env` | `clear_env = true` drops inherited variables before applying the `env` table. String or number values set a variable; `false` removes it. |
+| `timeout` | Positive seconds from launch. Checked during waits. Default: none. |
+| `stdout`, `stderr` | Capture by default. `false` discards. Only `start` takes chunk callbacks. Discarded and callback streams return empty strings. |
+| `text`, `detach` | `text` is accepted and ignored. Only `start` accepts `detach` (default false) to skip termination when the runtime exits. |
+
+`rex.exec` and `process:wait()` return `code`, `stdout`, `stderr` and `ok`
+(exit 0 without timeout). A command timeout sets `timed_out = true`.
+On Unix, signal termination sets `code = -1` and `signal`.
+
+`start` exposes `process.pid`. `process:wait(0)` polls. A wait limit
+alone returns `nil, "timeout"` without stopping the child.
+Unix `process:kill()` defaults to `TERM`. Names ignore case and an
+optional `SIG` prefix: `HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `TERM`,
+`STOP`, `CONT`. Accepted numbers: 1, 2, 3, 9, 15. Unsupported signals and
+non-Unix hosts return `false`.
+
 ### What each process gets
 
 All run from the package with `PHUX_PLUGIN_ID`, `PHUX_PLUGIN_ROOT`, and
@@ -138,7 +213,12 @@ persistent `PHUX_PLUGIN_STATE` outside replaceable code.
   Unix `PHUX_SOCKET` is deliberately unusable, so a nested `phux` does not
   silently reach your server.
 - **Event hooks** get a [config hook's environment](./hooks.md#matching)
-  plus `PHUX_PLUGIN_EVENT_ID`.
+  plus `PHUX_PLUGIN_EVENT_ID`. The server queues up to 64 events and
+  runs up to 8 hooks at once. A full queue drops the event; hitting the
+  concurrency limit drops individual runs. Each server hook has 30 seconds.
+  Use a startup sidecar for long-lived processes: phux stops the hook's
+  process group even when the command exits successfully. The CLI handles
+  `worktree-created` separately, before it starts the session.
 - **Panes** are ordinary panes with `PHUX_PLUGIN_PANE_ID`, `PHUX_SOCKET`,
   and `PHUX_TERMINAL_ID`.
 - **Startup sidecars**: see [below](#startup-sidecars).

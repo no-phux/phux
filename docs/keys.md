@@ -128,11 +128,29 @@ exclusive = true
 
 ### Copy-mode keys
 
-Copy mode's keys are vi's, including `iw` `aw` `ip` `ap` after `v`, `%`,
-and <kbd>C-y</kbd>/<kbd>C-e</kbd> to scroll a line. `y` copies and leaves;
-set `copy-mode-stay = true` under `[keybindings]` to stay. A mode named `copy-mode` maps your keys onto the
-built-in ones with `copy-mode-key`, and `clear-selection` drops the
-selection:
+Press the prefix, then `[`. These are the terminal UI defaults.
+
+| Keys | Effect |
+| --- | --- |
+| `h` `j` `k` `l` or arrows | Move left, down, up, right. Shift+arrow extends the selection. |
+| `0` `^` `$` | Row start, first nonblank, row end |
+| `w` `b` `e` | Next word, previous word, word end within the row |
+| `H` `M` `L` | Top, middle, bottom visible row |
+| `g` `G` | Oldest, newest line |
+| `C-y` `C-e`, `C-u` `C-d`, `C-b` `C-f` | Scroll up or down one line, half a page or a page. PageUp and PageDown also scroll a page. |
+| `/` `?` | Search toward newer or older output. Enter submits (empty repeats the last search); Esc cancels. |
+| `n` `N` | Repeat the search in the same or opposite direction |
+| `v` `V` `C-v` | Toggle character, line or rectangle selection. Tab cycles those modes. |
+| `iw` `aw` `ip` `ap` | While selecting, choose inside or around a word or paragraph. Paragraphs use visible rows. |
+| `%` | Match the first bracket at or after the cursor within the visible rows |
+| `y` `Y` | Copy the selection (otherwise the current word) or the logical line, respectively |
+| Enter, `A`, `]` | Copy the selection, all text or command output and leave |
+| Esc, `q` | Esc clears a selection first, then exits. `q` exits immediately. |
+
+By default `y` and `Y` exit. Set `copy-mode-stay = true` under
+`[keybindings]` to clear the selection and stay instead. In the `copy-mode`
+table, `copy-mode-key` maps a chord to a built-in key and `clear-selection`
+drops the selection:
 
 ```toml
 [keybindings.modes.copy-mode]
@@ -148,6 +166,10 @@ are text.
 <a id="rune-shortcuts"></a>
 
 ## Desktop app shortcuts
+
+The [shortcut table](./reference/app-keys.md) includes commands hidden from
+the palette. `copy-config` and `galaxy` appear there only in developer mode.
+Quick Look, Manage Permissions and Toggle Full Screen are listed on macOS.
 
 The desktop app has its own chords in `[rune.keys]`, separate from
 `[keybindings]`. The value is a command, or `"none"` to take a built-in
@@ -169,7 +191,7 @@ names are listed with every default key in
 `tab-1`, `palette`, `settings`, ...); an unknown name is reported as
 `no command named NAME`. The pane and host commands also answer to the
 words they are titled with: `close-pane`, `next-pane`, `previous-pane`,
-`next-pane-in-session`, `previous-pane-in-session` and `hosts`. Menus still show the built-in chords.
+`next-pane-in-session`, `previous-pane-in-session` and `hosts`.
 
 On macOS ⌘N is `new-window` and ⌘⇧N `new-session`, as in other Mac apps.
 To keep ⌘N for sessions, bind `"cmd+n" = "new-session"`.

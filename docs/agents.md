@@ -29,8 +29,8 @@ agents view and sidebar show every agent's state
 
 ## Agent states
 
-Every pane has an agent record: a kind (`claude`, `codex`, `pi`, ...), an
-optional name, and a state.
+Run `phux agent show @7` for the current state. Use `phux agent explain @7`
+to see where it came from.
 
 | State | Means |
 | --- | --- |
@@ -38,13 +38,16 @@ optional name, and a state.
 | `blocked` | Waiting on you: a permission prompt or a question. |
 | `idle` | At its prompt, nothing pending. |
 | `done` | Finished and said so. |
-| `unknown` | No agent found, or the agent left. |
+| `unknown` | No current state available. |
 
-phux uses the strongest evidence it has, in order: what the agent declares
-(its integration or `phux agent set`), integration events, the program's
-[OSC 7501 reports](./program-protocol.md), hooks, the foreground program,
-and finally the screen matched against built-in rules. A screen that matches
-no rule reads as `idle`, never `blocked`. Add or override screen rules in
+`agent prompt` and `agent wait` require a published
+[agent record](./program-sequences.md#the-agent-record). A pane can
+appear in `agent list` without one. If `explain` shows `no_agent_record`,
+check [agent setup](#agent-setup) and start a new agent session.
+
+The server publishes the state. `explain` shows which screen rules match;
+the client can’t infer a turn ended from the screen alone.
+Add or override screen rules in
 `$PHUX_AGENT_RULES_DIR`, else `~/.config/phux/agent-rules/`. A manifest's
 optional `[identity]` table names the kind in `phux agent list --json`
 (`family`, its `agent.kind`; without one the kind reports as `declared`) and
@@ -54,11 +57,6 @@ keeps the built-in one. An optional `[endpoint]` table says where the
 provider registers its own server (`files`, `url-field`, `password-field`,
 `pid-field`, `auth`, `private-flags`), for
 [agent provider endpoints](./protocol-files.md#agent-provider-endpoints).
-
-```sh
-phux agent show @7      # one pane
-phux agent explain @7   # the evidence behind the state
-```
 
 ## Agent setup
 
@@ -160,6 +158,13 @@ adapter. Restarting loses the ledger and can interrupt unfinished work
 after effects have occurred. Keep [mail operation IDs](#mail-and-path-claims)
 separate.
 
+Check `isError` first. Read `structuredContent` or parse the first
+`content` block's JSON text. For `phux_operation_status`, a successful
+lookup can report a failed operation. Check `state`: `pending` offers
+an `approval_check` hint, `completed` carries `result`, and `failed`
+carries `error`. An unknown key fails the lookup with `operation_not_found`.
+The receipt's `operation_id` aliases `adapter_receipt_id`.
+
 See [MCP tools](./mcp-tools.md) for required and optional parameters.
 
 ## Driving an agent in a pane
@@ -180,9 +185,9 @@ phux agent answer --id Q7 --choice 2 %reviewer
 - **`agent prompt` sends one line.** Success means the input was queued.
   If delivery is unknown, read the pane and do not resend. A second
   concurrent prompt to the same pane is refused.
-- **`agent answer` types only an offered answer.** It needs the question's
-  `--id` and refuses once the pane moved on; `--text` with
-  `--allow-unlisted` sends your own.
+- **`agent answer` requires the current question's `--id`.** Use `--choice`
+  for a numbered suggestion or `--text` for your answer. Add `--allow-unlisted`
+  only when your text falls outside a nonempty list of suggestions.
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
@@ -355,6 +360,24 @@ and `phux agent report-state @7 working` reports from a hook.
   lists them ([security](./security.md)).
 - **On macOS, panes share the server's privacy grants**
   (`phux server permissions`, [install](./install.md#macos-permissions)).
+
+## Approval records
+
+`phux approvals --json` returns `schema_version: 1` and `approvals[]`,
+oldest first. An action decided during the scan can disappear from the list.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | 32 lowercase hex digits. Pass this string to `approve` or `deny`. |
+| `requester` | `client` (numeric connection ID), optional `credential_id` and optional untrusted `client_name` |
+| `method`, `subjects[]` | Command name and target selectors. A held signal adds `signal`. |
+| `requested_at_ms`, `expires_at_ms` | Unix milliseconds |
+| `credential` | Only for credential requests. `provider` has the same fields as `requester`. `request` contains the provider name (`provider`), 1–16 ordered `references[]` and untrusted `purpose` text. Values stay out of the record. |
+
+Review credential requests interactively with `phux approve ID`. `--yes`
+cannot release credentials. On success, `approve --json ID` and
+`deny --json ID` return `schema_version: 1`, `approval` (the ID) and
+`decision` (`approve` or `deny`). A malformed ID exits 2 before connection.
 
 ## Plan usage
 

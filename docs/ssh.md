@@ -220,13 +220,12 @@ question ignores both for half a second, and typing never answers it.
 Unanswered, it is refused after 60 s. There is no "always allow". Listing
 keys is not asked about.
 
-The server must set `[forward] agent = true` (restart to apply). It then
-starts every new pane with `SSH_AUTH_SOCK` pointing at an owner-only broker
-socket beside its own, **replacing** any agent the server inherited, whether
-or not a client is serving. Panes started earlier keep their old value. The
-path survives server restarts. The broker passes on only key listing and
-signing; adding, removing, locking, and extensions are refused on both
-sides, and the client refuses a key its agent does not hold.
+On the server, set `agent = true` under `[forward]` and run `phux upgrade`.
+New panes get `SSH_AUTH_SOCK` pointing at the server's owner-only broker
+socket, **replacing** any inherited agent even when no client is serving.
+Existing panes keep their old value. The socket path survives server restarts.
+Both ends allow only key listing and signing. The client refuses signatures
+for keys its agent does not hold.
 
 A request no client answers fails at once when nobody serves, or after 60 s,
 and its pane gets a [note](./scripting.md#notes) saying why, at most every

@@ -5,13 +5,15 @@ order: 3.5
 
 # Machine policy
 
-What an administrator of a machine turns off for every one of its users.
-It overrides every user config, flag and environment variable. The threat
-model around it is in [Security](./security.md).
+On Unix, an administrator can turn features off for every user in
+`/etc/phux/policy.toml`. This policy overrides user configuration, flags
+and environment variables. On other platforms phux reports the file as
+absent. See [Security](./security.md) for the threat model.
 
-An administrator can turn features off for every user of a machine in
-`/etc/phux/policy.toml`. Root must own the file and its directory, no one
-else may write either, and no user config or flag overrides it.
+Use a regular file. Root must own both the file and its parent directory.
+Clear both write bits with `chmod go-w` on each path. phux checks the
+directory first, even if the file is missing, and rejects a symbolic
+link in place of the file.
 
 ```toml
 allow-remote = false      # no network listener, iroh, relay or hub uplink
@@ -47,7 +49,7 @@ every other key means the same as in the file.
 ## File and profile keys
 
 Each source is limited to 65,536 bytes. Use a top-level dictionary in the
-plist. A TOML table maps to a dictionary, a list to an array. Keep the
+XML or binary plist. A TOML table maps to a dictionary, a list to an array. Keep the
 hyphens in key names. Omitted switches below default to `true`.
 
 | Key | Type | Effect |
@@ -55,17 +57,32 @@ hyphens in key names. Omitted switches below default to `true`.
 | `allow-remote` | Boolean | Controls remote access, including pairing and relay. |
 | `allow-pairing`, `allow-relay`, `allow-forwarding` | Boolean | Lock individual features with `false`. |
 | `allow-share` | Boolean | Controls sharing independently of `allow-remote`. Inspect with `--transport share`. |
+| `allow-update-check` | Boolean | `false` suppresses the terminal UI's background release check and notice. `allow-remote` has no effect on this check. |
 | `managed-by` | String | Optional administrator label. The file wins if both supply one. |
 | `min-version` | Version string | One to three dot-separated unsigned decimal integers; omitted components are zero. Both sources' minimums must be met, even if the summary displays only the first. |
 | `websocket-origins` | String array | Optional. Intersect the lists; `[]` blocks all browser origins. |
 | `network` | Table | Optional [transport and address rules](#network-controls). |
 | `ws-dial-plugin`, `ws-listen-plugin` | Table | Optional [providers](./network-plugins.md). Required absolute `path` string, literal `args` string array (default `[]`), optional `sha256` string of 64 hex digits. |
 
-`phux policy --json` reports `path`, `store` (`absent`, `valid` or
-`untrusted`), `reason`, `fix`, `profile`, `managed_by`, `min_version`,
-`websocket_origins`, `version`, `features` and `warnings` in schema v1.
-Each feature has `allowed`, `key`, `cause` and `source` (`file` or
-`profile` for a lock, otherwise `null`).
+`phux policy --json` and `machine_policy` in `phux status --json` use
+the same `schema_version: 1` document.
+
+| Fields | Meaning |
+| --- | --- |
+| `path`, `store`, `reason`, `fix` | File path and state (`absent`, `valid`, `untrusted`). Only an untrusted file has a reason; `fix` is null when no remedy is available. |
+| `profile` | On macOS, the same four fields plus the profile's `managed_by`. Elsewhere, null. |
+| `managed_by`, `min_version` | First valid source supplying each value, file first. Null when absent. |
+| `websocket_origins`, `version`, `warnings` | Effective origin list or null, running CLI version and warning strings. |
+| `features` | `remote`, `pairing`, `relay`, `forwarding`. Each has Boolean `allowed`, its own `key`, and `cause` and `source` (`file` or `profile`), both null when allowed. |
+
+Read `cause` to identify the lock. For example, `features.relay.key` stays
+`allow-relay` even when `allow-remote = false` blocks relays.
+
+Run `phux policy show --explain --json` to read `allow-update-check`
+in each valid `explain.sources[]` entry. An untrusted source or an unmet
+`min-version` also disables the check. Even when policy permits it,
+users can opt out with `check = false` under `[update]` in `config.toml`
+or a nonempty `PHUX_NO_UPDATE_CHECK`.
 
 An untrusted source locks access and makes `phux policy` exit 1.
 For ownership or mode errors, follow the reported `chown` or
@@ -73,9 +90,8 @@ For ownership or mode errors, follow the reported `chown` or
 inside a provider, invalid routes and malformed minimum versions invalidate
 the source. The first lock reason wins, checking the file before the profile.
 
-`phux status` and `phux doctor` also name who manages the machine and what
-its policy turns off (`machine_policy` in `phux status --json`), and
-`phux doctor` never offers a fix the policy refuses.
+`phux doctor` also names the administrator and locked features.
+An unknown transport or policy action makes `phux policy` exit 2.
 
 ## Network controls
 
@@ -115,8 +131,11 @@ anonymous browser listeners and datagram transports. Unix owner access is
 independent; excluding `unix` prevents a new local server from starting.
 `plugin-sha256` permits only routes with a matching configured SHA-256 pin;
 the executable is verified at startup of each provider. A path identifies
-the program, including its name. Two different providers for the same
-direction are a conflict. Keep arguments free of credentials.
+the program, including its name. If the file and profile both select a
+provider for the same direction, their paths, ordered arguments and optional
+`sha256` strings must match. Even a change in hex letter case causes a
+conflict. The `plugin-sha256` list ignores case when matching a pin.
+Keep arguments free of credentials.
 
 Transport names: `unix`, `ws` (including WSS), `quic`, `relay` (also
 requires QUIC), `iroh`, `ssh`, `forward`, `push`, `probe`
@@ -161,11 +180,19 @@ sharing. In [JSON output](./reference/cli.md#phux-policy), read `explain`:
 | `direction`, `host`, `peer` | `dial` or `listen`; omitted host and peer appear as `null`. |
 | `decisions[]` | Each row has `transport` and Boolean `allowed`. A denial adds `reason`; success adds `plugin` (`null` or `{path, sha256}`). |
 
+Each source uses the hyphenated keys [above](#file-and-profile-keys).
+An omitted provider appears as `null`; an unpinned provider has `sha256: null`.
+In `network`, omitted allow lists, `plugin-paths` and `plugin-sha256` are
+`null`, deny lists default to `[]` and `require-plugin` defaults to `false`.
+
 Check `allowed` even on exit 0. Inspection does no DNS, connection,
-provider launch or verification of installed bytes. For a provider dial,
-`--host` takes precedence over `--peer` for the pre-connect IP check:
-supplying both cannot turn a DNS name into a known IP. Reapply changes
-to running servers before relying on listener rules.
+provider launch or verification of installed bytes. `unix` and `share`
+ignore both address flags. For a direct dial, supply `--host` for DNS
+rules and `--peer` for CIDRs. Include the relay port in `--peer` to test
+relay lists. A WebSocket provider dial uses `--host` for both checks if
+present, so a separate `--peer` cannot supply the IP of a DNS name.
+Listeners use the peer IP for ingress rules and ignore `--host`.
+Reapply changes to running servers before relying on listener rules.
 
 ## Web pages
 

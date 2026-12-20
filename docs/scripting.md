@@ -313,20 +313,21 @@ stdout empty and writes one error object on stderr:
 {"error":{"code":"no_such_target","message":"no such target: @99"},"exit_code":1,"remedy":"run `phux ls` to see live sessions and panes","schema_version":1}
 ```
 
-For this envelope, branch on `error.code`, never `message`. See
-`error_codes` in `phux --capabilities --json` for the code list.
-`cli_error` is a failure with no more specific code yet; its `exit_code`
-is still the process's status. Warnings printed on the way to a failure
-are in the document's `warnings` array, not on a line of their own.
+Branch on `error.code` (see `error_codes` in `phux --capabilities --json`).
+`cli_error` is the fallback. `exit_code` is the process status. `error` may
+also contain `auto_start_error`, `cause_code` or `recovery`. Pending warnings
+appear in the top-level `warnings` string array. On success or once stdout
+starts, warnings can appear as plain text on stderr.
 
 See [JSON results](./json-results.md) for command-specific fields, failure
 receipts and retry rules. Keep stdout and stderr separate.
 
 ## Exit codes
 
-[Exit codes](./reference/exit-codes.md) lists them. `run` exits with the
-command's status. `phux agent answer` exiting 3 (`answer_delivery_unknown`)
-means part of the answer may have arrived: read the pane, never resend.
+`run` passes through child [exit codes](./reference/exit-codes.md).
+On 3, retry a partial lookup after reconnect. **Never resend an answer.**
+For `agent answer` (`answer_delivery_unknown`), read the pane. For structured questions,
+use `agent question-receipt` with the original reference and operation ID.
 
 ## Durable terminal creation
 
@@ -403,6 +404,22 @@ again. There is no exactly-once guarantee beyond retained receipts:
 reconcile with `phux resource show --json "^$resource"`, which works after
 exit, restart and receipt eviction, and follows the resource's latest
 activation.
+
+### Headless process refusals
+
+For [process commands](./resource-kinds.md#headless-processes), read
+`error.code` on stderr. These checks run before connecting:
+
+| Request | Exit | Code |
+| --- | --- | --- |
+| `create` with relative program or `--cwd` | 2 | `invalid_launch_argv` |
+| `stop` with invalid operation ID or execution reference | 2 | `cli_error` |
+| `stop` without confirmation (including piped stdin without `--yes`) | 2 | `confirmation_required` |
+
+`create` and `operation` validate session and operation IDs after connecting.
+An absent server can therefore return `no_server` (1) first. Client-side
+identity errors after connection return `cli_error` (1). A failed lookup
+leaves the launch outcome unknown.
 
 ### Exact execution results
 

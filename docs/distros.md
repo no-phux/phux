@@ -10,6 +10,8 @@ A distro sets defaults, plugins and optional agent instructions. Your
 `config.toml` overrides those defaults. If switching distros has no visible
 effect, run `phux config show --layers` to see which file set each key.
 
+<a id="included-distros"></a>
+
 ## Choose and switch
 
 ```sh

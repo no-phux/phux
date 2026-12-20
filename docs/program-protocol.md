@@ -50,11 +50,19 @@ local pane. A program that finds both MAY run `phux` with target
 `TERM_PROGRAM_VERSION` (the server's version). `TERM` is `defaults.term`:
 by default `xterm-phux` once `phux terminfo setup` has installed it, else
 `xterm-256color`. `COLORTERM=truecolor` is always set.
-A pane never inherits the identity of
-the terminal the server was started from (`ITERM_SESSION_ID`, `LC_TERMINAL`,
-`KITTY_WINDOW_ID`, `WEZTERM_PANE` and the like). A program or launch that
-sets `TERM_PROGRAM` itself keeps its value. A program that
-only writes OSC 7501 needs none of this.
+A pane drops the outer terminal's identity (`ITERM_SESSION_ID`, `LC_TERMINAL`,
+`KITTY_WINDOW_ID`, `WEZTERM_PANE`, etc.). An explicit `TERM_PROGRAM` wins.
+Writing OSC 7501 requires none of these variables.
+
+An [ACP worker](./acp.md) gets its parent's `PHUX_TERMINAL_ID`, a delegated
+`PHUX_SOCKET`, `PHUX_BIN` (the phux executable) and `PHUX_AGENT_REPORTING=0`.
+Only two other `PHUX_*` names can pass through: `PHUX_AGENT_TRANSCRIPT` and
+`PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE`. The worker also drops `OSC7577_TOKEN`.
+
+Native launch recipes cannot set `PHUX_SOCKET`, `PHUX_TERMINAL_ID` or any
+`PHUX_NATIVE_*` variable. The host reads `PHUX_NATIVE_HOST_SPEC` (launch JSON),
+`PHUX_NATIVE_AGENT_ID` (resource), `PHUX_NATIVE_ACTIVATION` (activation) and
+`PHUX_NATIVE_BINDING` (private proof). Keep these out of logs.
 
 ## Program status (OSC 7501)
 
@@ -80,13 +88,13 @@ value    := [A-Za-z0-9_.,+/=-]*
   state.
 - A malformed pair (no `=`, or a byte outside the value set) is skipped and
   the rest applies, except a malformed `id`, which discards the report.
-- Unknown keys are ignored. A repeated key: the last value wins.
+- Unknown keys are ignored. The last value from a well-formed pair wins.
 - `title` and `msg` are standard base64 of UTF-8, padding optional. The
   decoded text MUST NOT contain a control character (`U+0000`-`U+001F`,
   `U+007F`, `U+0080`-`U+009F`).
 - A report is discarded whole, silently, when it breaks a [limit](#limits),
-  has a missing or unknown `state`, an invalid `id`, base64 that does not
-  decode, or decoded text that is not UTF-8 or holds a control character.
+  has a missing or unknown `state` or an invalid `id`, or the selected
+  `title` or `msg` fails the base64, UTF-8 or control character checks.
 - CAN (`0x18`) or SUB (`0x1A`) inside the sequence cancels it.
 
 ### Records and ids
@@ -124,9 +132,9 @@ segment := [A-Za-z0-9_.+-]{1,32}
 | `error` | Failed and stopped. | Same as `done`. |
 | `clear` | Not a state. Removes the addressed record and its descendants; with no `id`, every record. | |
 
-Records never expire with time, and phux never drops `done` or `error` on
-its own. After a user interrupt, report `idle`. A program that exits on
-completion SHOULD report `done` or `error` first.
+No record expires with time. At the [record limit](#limits), any state can
+be evicted. After a user interrupt, report `idle`. Before exiting on
+completion, a program SHOULD report `done` or `error`.
 
 ### Keys
 
@@ -143,8 +151,10 @@ completion SHOULD report `done` or `error` first.
 
 ### Limits
 
-Limits count bytes. A report that breaks one is discarded whole, even when a
-later pair would replace the offending one.
+Limits count bytes. phux checks every key length, every `id` and every
+`app`, `title` and `msg` length before choosing values. It decodes only
+the last matching `title` and `msg`. `state=done:msg=AA==:msg=T0s=` gives
+`OK`; swapping the two messages discards the report (decoded NUL).
 
 | Item | Limit |
 | --- | --- |
@@ -154,7 +164,7 @@ later pair would replace the offending one.
 | `title` | 256 encoded, 192 decoded |
 | `app` | 32 |
 | `id` | 128 total, 32 per segment, 8 segments |
-| Records per pane | 256; the 257th evicts the least recently updated. |
+| Records per pane | 256. A new id evicts the least recently updated record at capacity. Repeating an identical valid report refreshes its recency. |
 
 ### Feature detection
 
@@ -172,10 +182,9 @@ understand.
 ### How phux shows program status
 
 Records rank by state (`blocked`, `error`, `done`, `working`, `idle`), then
-most recent update, except that a `working` child ranks below an `idle`
-root: background work does not make a program waiting for its user read as
-running. The first is the **active record**. It supplies these defaults
-for the pane's [agent record](./program-sequences.md#the-agent-record):
+by most recent update. When the root is `idle`, all `working` children rank
+below every `idle` record. The first is the **active record**. It supplies
+these defaults for the pane's [agent record](./program-sequences.md#the-agent-record):
 
 | Agent record field | From |
 | --- | --- |
@@ -192,12 +201,15 @@ A declared state and a live agent session outrank OSC
 When the last record goes, the projection is removed, or set to `unknown` if
 the name or kind was declared.
 
-phux chrome shows only the active record. `phux resource show [--json] @7`
-shows every record. They are server-owned, client-unwritable metadata:
-`phux.program-status/v1` is `{"record_ids": [...], "active": {...}}`, and
-`phux.program-status.record/v1/<id>` (root id empty) is `{"id", "state",
-"kind", "progress", "app", "title", "msg"}`, absent keys omitted, `app`
-resolved.
+`phux resource show --json @7` returns `program_status`: `null` or the
+`phux.program-status/v1` summary. `record_ids` lists all ids in rank order.
+Only `active` contains a full record. Without `--json`, phux omits a null
+status and strips bidirectional controls from the display. Example summary:
+`{"record_ids":["","build"],"active":{"id":"","state":"blocked"}}`.
+
+The server stores each record at `phux.program-status.record/v1/<id>` (root
+id empty). Records contain `id`, `state` and, when present, `kind`, `progress`,
+`app` (after inheritance), `title` and `msg`. Clients cannot write these keys.
 
 ### Resume (legacy)
 
@@ -229,10 +241,8 @@ command = ["notes", "${PHUX_RESUME_TOKEN}"]
   withdraws the token; a report without `resume` changes nothing. Where
   those process queries have no answer (anything other than Linux and
   macOS), the check fails closed and a token is not recorded.
-- phux reads `app` and `resume` apart from the record: the token is taken
-  even from a discarded report, belongs to no `id`, and a pane holds one.
-  While cat, ssh, or less is the foreground job, its output can still set
-  the token. OSC 7577 is what will narrow that; it is not in this rule yet.
+- phux reads the last `app` and `resume` even from a discarded status
+  report. A pane holds one token, independent of the record `id`.
 - phux forgets the token when the report withdraws it, when the job that
   set it exits (a stopped job is still alive and keeps it), and when the
   pane's process exits with a status while the server runs. OSC 133 `A`
@@ -244,8 +254,10 @@ command = ["notes", "${PHUX_RESUME_TOKEN}"]
   directory instead of the recorded command, with no shell: each element
   exactly `${PHUX_RESUME_TOKEN}` becomes the token. No entry: the pane
   starts as before. An agent integration's own resume takes precedence.
-- Config load refuses an entry unless `command` starts with a program name
-  and contains `${PHUX_RESUME_TOKEN}` as a whole element. Each `app` once.
+- Each `app` must be unique and match `[A-Za-z0-9_.+-]{1,32}`.
+  Start `command` with a nonempty program name. Put `${PHUX_RESUME_TOKEN}`
+  in at least one later argument, always as the entire argument. Embedding
+  it in the program name or in an option such as `--id=…` fails validation.
 
 ### Security
 
@@ -329,6 +341,12 @@ command = "nvim"
 ```
 
 `program-resume` is off by default. `[[restore.trust]]` has no built-in rules.
+Each `command` names one executable. Use a bare name such as `nvim` or an
+absolute path such as `/usr/bin/nvim`. These match different first arguments:
+phux compares the strings exactly. Config validation rejects duplicate entries,
+empty names, control characters (C0, DEL and C1), `/`, bare names starting
+with `-` and relative paths containing `/`.
+
 A record runs only when it is trusted, its first argument is listed, its
 working directory still exists, it has not already been tried, and phux is not
 running as root. The command is the reported argv with no shell, as the same

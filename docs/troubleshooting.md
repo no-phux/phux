@@ -91,16 +91,21 @@ with <kbd>C-a</kbd> <kbd>s</kbd>, or set `PHUX_ALLOW_NESTED=1` to nest.
 
 ## Networks
 
-**A VPN other than Tailscale.** Tell phux this machine's address on it, in
-the shell and where the server starts:
+**A VPN other than Tailscale.** Set `PHUX_OVERLAY_ADDRS` to this machine's
+VPN address. It replaces Tailscale discovery; an empty or invalid list
+disables discovery. This example uses the default profile with
+[`paired` mode and automatic listeners](./remote.md#who-can-connect).
+
+For a systemd unit installed by `phux service install`, run
+`systemctl --user edit phux.service` and add
+`Environment=PHUX_OVERLAY_ADDRS=100.92.1.7` under `[Service]`. Use your
+address in both places. **Save your work: restarting ends running jobs.**
+From outside phux:
 
 ```sh
+phux server restart
 PHUX_OVERLAY_ADDRS=100.92.1.7 phux pair
 ```
-
-For a `phux service install` server, run `systemctl --user edit phux.service`,
-add `Environment=PHUX_OVERLAY_ADDRS=100.92.1.7` under `[Service]`, then
-`phux upgrade`.
 
 **A paired device keeps reconnecting.** If `phux doctor` warns
 `remote-replies`, this machine has no route back to the device. Check with
@@ -121,21 +126,15 @@ Settings. Otherwise pair through a
 **Copy doesn't reach the clipboard.** Copy uses OSC 52; allow it in your
 terminal.
 
-**A program on a headless host can't open a browser.** A server with no
-screen (no `DISPLAY` or `WAYLAND_DISPLAY`, not macOS) and no `BROWSER`
-hands panes' links to you by itself; on a Mac you reach from elsewhere, set
-`[defaults] browser-shim = true` and restart its server. The terminal
-UI or the desktop app asks whether to open the link on your machine, forwarding a
-`localhost` port it comes back to; declined, or with neither typing in that
-pane, the link is printed there and copied to your clipboard
-([Opening links](./ssh.md#opening-links)).
+**A remote program can't open a browser.** Try `phux open-url https://phux.sh`
+in the pane. If that works, set `browser-shim = true` under `[defaults]`
+on the host, run `phux upgrade` and open a new pane. See
+[Opening links](./ssh.md#opening-links) for which clients can accept the prompt.
 
-**A pane lacks a variable an ssh login has.** Panes start from the server's
-environment, and a server systemd, launchd or ssh started has little of it.
-Name what panes need under `[defaults.env]` and restart the server. On Linux
-panes also get what `/etc/environment` sets and the server lacks; on macOS, a
-`TMPDIR`. Order, strongest first: a spawn's `--env`, `[defaults.env]`, the
-server's environment, `/etc/environment`.
+**A pane lacks a variable an SSH login has.** Set it under `[defaults.env]`,
+run `phux upgrade` and open a new pane. Existing shells keep their environment.
+Precedence, highest first: `--env` at spawn, `[defaults.env]`, the server's
+environment, then `/etc/environment` on Linux or the user's `TMPDIR` on macOS.
 
 **An agent's state is wrong.** See [Debugging](#debugging). Override screen
 rules in `~/.config/phux/agent-rules/`.
@@ -190,11 +189,10 @@ stays 8 MiB. A removal past the bulk-delete rail does not return
 
 ## After a crash or reboot
 
-A crash, reboot, or server stop ends the programs in your panes. The next
-server start relaunches them in every session; with `restore.on-start =
-false` the sessions come back empty and `phux restore` relaunches them
-([what survives what](./concepts.md#what-survives-what)). A pane it refuses
-stays listed with the reason in `phux restore --dry-run`.
+If panes remain stopped, find the session with `phux ls`. For a session
+named `work`, review `phux restore --dry-run work`, then run `phux restore work`
+to relaunch [eligible programs](./concepts.md#after-a-restart) in that session.
+Omitting the session name targets all sessions.
 
 A pane shown as **lost** may still have a running process that phux no
 longer controls. No command recovers it. Do not kill a guessed PID or edit

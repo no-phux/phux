@@ -250,6 +250,20 @@ and the five functions from `rex.wait` through `rex.every` below.
 | `rex.after` | `fun(seconds: number, callback: fun(ctx: Rex.Context)): Rex.Timer` |
 | `rex.every` | `fun(seconds: number, callback: fun(ctx: Rex.Context)): Rex.Timer` |
 
+### Prompt records
+
+`input` and `pick` require `title`. Optional strings: `placeholder`,
+`value`, `confirm`. `timeout` is seconds in (0, 3600], default 300.
+No answer returns `nil, reason` and optional detail.
+
+`pick` requires `items`: up to 2000 unique IDs indexed from 1 without
+gaps. Supply strings or tables with `id`, optional `title` (defaults
+to ID), `subtitle`, `detail`, `selected` (false) and `icon`. Known icons:
+`document`, `folder`, `branch`, `terminal`, `code`, `server`, `database`,
+`package`, `globe`, `link`, `person`, `tag`, `clock`, `star`, `gear`, `plus`.
+By default `pick` returns one ID. Set `multiple` for an ID list or
+`allow_other` for unmatched `{text = ...}`. Both default off and conflict.
+
 ### Server and client methods
 
 `rex.call("session.list")` and `rex.session.list()` address the same
@@ -274,11 +288,10 @@ For status reporting see [OSC 7501](./program-protocol.md).
 
 ### Script events
 
-Register `rex.on(name, function(ctx, event) ... end)` in a script.
-`ctx` carries `origin` and, when available, `session_id`, `block_id`,
-`client_id` and `server`. The session creation and destruction events
-pass through session filters. Server [config hooks](./reference/hooks.md)
-have their own names and context keys.
+For `rex.on(name, function(ctx, event) ... end)` and `rex.wait`, `ctx.origin`
+is `"event"`. `session_id` and `block_id` are optional; `client_id` and
+`server` are nil. Session creation and destruction bypass session filters.
+Server [config hooks](./reference/hooks.md) use separate names and keys.
 
 | Event | Payload fields |
 | --- | --- |
@@ -290,9 +303,39 @@ have their own names and context keys.
 | `window_closed` | `window_id` |
 | `block_created`, `block_closed` | `block_id` |
 | `terminal.title_changed`, `terminal.pwd_changed` | `title` or `pwd`, respectively |
-| `terminal.process_changed` | `foreground.name` |
+| `terminal.process_changed` | `foreground.name`. The first name sets a baseline. Only a different name triggers the event. |
 | `terminal.child_exited` | `exit_code`, plus `error` for nonzero status. Sent before `block_closed` when status is known. |
 | `terminal.bell` | No additional fields |
+
+Register handlers at load time. `rex.on` dispatches exact names in registration
+order. Successful `session.attach` and `session.detach` update a session filter.
+
+`rex.wait(name, seconds)` returns `event, ctx` or `nil, "timeout"`.
+Omit seconds to wait indefinitely; zero or less times out immediately.
+Use `rex.wait(name, filter, seconds)` to narrow the match:
+
+- A table requires equality for every listed field. When the payload
+  omits `session_id` or `block_id`, matching uses the context ID.
+- A function receives `(event, ctx)` and must return Boolean `true`.
+  The argument order is reversed from an `on` handler.
+
+```lua
+local event, ctx = rex.wait("terminal.title_changed", {title = "ready"}, 5)
+if not event then return ctx end  -- "timeout"
+return ctx.block_id
+```
+
+### Script timers
+
+`rex.after` schedules one callback; `rex.every` repeats it. Use
+nonnegative seconds. A repeating interval must stay positive after
+rounding to the clock duration. A script may have 1024 timers at
+once. Scheduling a 1025th stops the script with code 1.
+
+```lua
+local timer = rex.after(5, function(ctx) rex.stop(1) end)
+if timer:active() then timer:cancel() end
+```
 
 ## What differs from Rex
 
@@ -357,7 +400,6 @@ and [handlers](../examples/plugins/lua-journal/lua/journal.lua). They need no gr
   most 64 MiB. An error at the top
   of the file, or the process dying, is a failure and restarts it. A script
   with no handlers, or one that calls `rex.stop(0)`, stops.
-- It reaches only what `[lua.capabilities]` grants: `exec`, `read`, and
-  `write` take a list or `true`, and `network` takes `true` or `false`.
-  The default is nothing, except reading the plugin's own folder. What is
-  refused fails with `capability denied: ...`.
+- See [script grants](./plugins.md#lua-script-grants) and
+  [process options](./plugins.md#lua-process-options). A refused operation
+  reports `capability denied: ...`.

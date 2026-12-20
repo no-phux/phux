@@ -27,16 +27,27 @@ path = "/usr/bin/python3"
 args = ["-I", "-S", "-B", "/opt/phux/net/direct.py"]
 ```
 
-For direct dials use the listener's arguments in both tables. The proxy
-example uses HTTP CONNECT without proxy credentials. Use WSS: the proxy
-sees the hostname and port. TLS verification, client certificates and the
-WebSocket upgrade still run in phux. For production give each provider a
-dedicated absolute executable path; EDR can deny it by path or hash.
-Optional `sha256` (64 hexadecimal digits) checks the executable before
-spawn. It covers neither interpreter inputs nor replacement between check
-and exec. Keep the deployment immutable to users. Never put secrets in
-arguments. A plugin runs with the invoking user's permissions and a
-cleared environment; it is trusted code with network access.
+`direct.py` handles dials and listeners. For direct dials copy the listener's
+arguments into `[ws-dial-plugin]`. `connect.py` only dials. It sends the
+hostname and port to the proxy in a plain HTTP CONNECT request without
+credentials. Use WSS. The example accepts HTTP/1.0 or HTTP/1.1 status 200
+with at most 16,384 bytes through the final blank line. Both scripts pass
+an eight-second timeout to `socket.create_connection`.
+
+phux verifies TLS and handles client certificates and the WebSocket upgrade.
+Both provider tables accept only these fields:
+
+| Field | Type | If omitted |
+| --- | --- | --- |
+| `path` | Absolute executable path (string) | Required |
+| `args` | Array of literal strings, in order, without shell expansion | `[]` |
+| `sha256` | 64 hexadecimal digits (string) | No launcher digest check |
+
+Give each provider a dedicated path so EDR can deny it by path or hash.
+The digest covers the executable at check time. It excludes interpreter inputs
+and cannot prevent replacement before exec. Keep the deployment immutable to
+users. Never put secrets in arguments. The plugin runs with the invoking
+user's permissions, a cleared environment and network access.
 
 ## Protocol v1
 
@@ -106,12 +117,26 @@ To decline a request, send a diagnostic without credentials:
 
 ## Failure handling
 
-Setup has a ten-second deadline, including provider startup and the
-first handoff or bind. Waiting for an incoming connection has no deadline;
-sending its requested acknowledgement has a ten-second deadline. A digest
-mismatch prevents launch. Truncated datagrams, extra descriptors, a wrong
-reply for the current step and exit without a handoff fail the operation.
+The ten-second setup deadline covers digest verification, startup and
+bind or dial, including any dial acknowledgement. A listener waits indefinitely
+for each handoff, then has ten seconds to send a requested acknowledgement.
+A digest mismatch prevents launch. Truncation, extra descriptors, an unexpected
+reply or exit without a handoff fails the operation.
 There is no fallback to a direct connection. Check
 [the policy decision](./machine-policy.md#inspect-a-decision) first;
 `received` confirms descriptor installation only. TLS and WebSocket setup
 can still fail.
+
+| Failure | Rust I/O error |
+| --- | --- |
+| Setup or acknowledgement deadline expires | `TimedOut` |
+| Provider replies `refused` | `PermissionDenied` with the quoted reason |
+| Digest, bound address or peer mismatch | `Other` |
+| Oversized or truncated datagram, extra descriptor, missing socket on `connected` | `Other` |
+
+After `bound`, a refusal fails one accept. The provider can send another
+handoff. A malformed JSON packet instead stops the listener: the current
+accept returns the error and subsequent accepts remain pending. Restart
+the listener to recover. If the provider exits, phux checks for queued
+datagrams before reporting the exit. Once it reports the exit, later
+accepts also remain pending.

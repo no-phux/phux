@@ -41,8 +41,8 @@ device, configure [remote access](./remote.md).
   `phux` starts, and one from `phux new --ephemeral`, ends with its last
   program.
 
-`phux lock NAME:G` stops every client from closing a tab until
-`phux unlock`.
+`phux lock api:0` blocks tab closure until `phux unlock api:0`.
+Killing the session still closes its locked tabs.
 
 `phux new NAME` refuses an existing name, even with `--ephemeral`.
 `phux attach NAME` requires an existing session. With `defaults.attach-session`
@@ -100,7 +100,7 @@ full grammar (tabs, tags, agents, keys, linked machines); for example:
 | `name:G.P` | pane `P` of tab `G` (numbers from 0)    | `phux send-keys work:1.0 C-c` |
 | `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests`    |
 | `@N`       | a pane by id                            | `phux run @7 'cargo test'`    |
-| `%name`    | the pane a named agent runs in          | `phux wait %reviewer`         |
+| `%name`    | the pane a named agent runs in          | `phux snapshot %reviewer`     |
 
 Use `phux rename @N LABEL` to label a pane. A unique label works on its
 own, or with a session prefix. Existing session and tab names take
@@ -127,10 +127,9 @@ key, new process.
 
 | Event                                        | Programs     | Sessions, tabs, panes | Scrollback |
 | -------------------------------------------- | ------------ | --------------------- | ---------- |
-| detach, close the terminal, lose SSH         | keep running | kept                  | kept       |
-| a client crashes                             | keep running | kept                  | kept       |
+| detach, close the terminal, lose SSH, client crash | keep running | kept           | kept       |
 | `phux update` or `phux upgrade`              | keep running | kept                  | kept       |
-| server crash, `phux kill --server`, reboot   | end          | come back             | lost, unless [`restore.scrollback`](#kept-scrollback) |
+| `phux server restart`, server crash, `phux kill --server`, reboot | end | restored on startup | lost, unless [`restore.scrollback`](#kept-scrollback) |
 
 ### Before a reboot
 
@@ -141,26 +140,23 @@ in a pane. `--json` gives a verdict, resource keys, live pane ids, actions and
 issues without printing the commands or conversation ids. Exit 1 means the
 check could not verify recovery or something needs attention.
 
-A shell returning does not save the build, editor or agent you launched in it.
-Finish that work or save a checkpoint first. A fresh agent is not a resumed
-conversation. A refused command needs review, not a blanket approval. Run the
-check again after changes. An older server without a plan cannot give a pass.
+Save buffers, finish jobs and checkpoint agent conversations. A fresh shell
+cannot recover a running job. Review refused commands individually and rerun
+the check after changes. Without a valid server plan, the check fails.
 
-This is a snapshot of local recipes, not a guarantee. It cannot check unsaved
-buffers, background jobs, credentials, external session files, remote hosts or
-whether the machine will be reachable. Arrange disk unlock and login access
-before rebooting a remote machine (especially a Mac with FileVault).
+The check covers local launch recipes. Verify credentials, external session
+files and remote access separately. Before rebooting a remote machine,
+arrange disk unlock and login access, especially on a Mac with FileVault.
 
 ### After a restart
 
-When the server stops, its programs stop. The next server brings back
-sessions, tabs, panes, and each pane's directory, and starts every pane
-again in every session, as `phux restore` would. With
-[`restore.on-start`](./reference/config.md) set to `false` they come back
-with nothing running until you ask:
+The next server restores sessions, tabs, panes and working directories.
+By default it relaunches programs under the rules below. With
+[`restore.on-start`](./reference/config.md) off, a reboot leaves panes
+stopped, but `phux server restart` still runs `phux restore`. For stopped panes:
 
 ```sh
-phux restore       # start every pane a server stop ended; resumes supported agents
+phux restore       # relaunch eligible panes in all sessions
 phux relaunch @4   # start one pane again
 phux rm @4         # forget it instead
 ```
@@ -208,7 +204,7 @@ A pane that starts again then has its last lines in its history, above a
 `-- before the restart, … --` divider. A crash loses the last few seconds of
 output, and only the main screen is kept, never a full-screen program's.
 Read [what is on disk](./security.md#kept-scrollback) before turning it on.
-Restart the server after changing it.
+Run `phux upgrade` to apply the change without closing panes.
 
 ## Agents
 

@@ -10,15 +10,12 @@ Open the same session on your desktop and phone. Both clients use the
 same [server](./concepts.md#clients), so input from either can reach the
 running program.
 
-phux is one server and its clients: the terminal UI, the desktop app (macOS,
-Linux), the mobile app (iPhone, Android) and a browser client.
-
 ## Which client
 
 | Client | How you get it | Best for | Docs |
 | --- | --- | --- | --- |
 | Terminal UI | `phux`, in any terminal; ships with every release | keyboard-first work, SSH, tmux habits | [Terminal UI](#terminal-ui), [Getting started](./getting-started.md#in-a-terminal) |
-| Desktop app | `curl -fsSL https://phux.sh/install \| sh -s -- --rune` (macOS 14+ on Apple silicon, Linux) | a native app: mouse, palette, Inbox, notifications | [Desktop](#desktop), [Getting started](./getting-started.md#in-the-desktop-app) |
+| Desktop app | `curl -fsSL https://phux.sh/install \| sh -s -- --app` (macOS 14+ on Apple silicon, Linux) | a native app: mouse, palette, Inbox, notifications | [Desktop](#desktop), [Getting started](./getting-started.md#in-the-desktop-app) |
 | Your phone | the iPhone beta on TestFlight; Android in closed testing | checking on agents and answering them away from the desk | [Phones](#phones) |
 | Native terminal windows | `phux native create`, one pane per terminal window | a tiling window manager that does its own layout | [Native terminal windows](#native-terminal-windows) |
 | Coding agents | `phux mcp`, registered with your agent | an agent that reads panes, types into them and waits | [MCP](./agents.md#mcp) |
@@ -101,6 +98,8 @@ Limits: local sockets only, VT output rendered by the emulator (image and
 scrollback fidelity follow the compatibility emitter), and no automatic
 reconnect: reattach after a connection failure.
 
+<a id="phux-rune"></a>
+
 ## Desktop
 
 The [desktop app](../clients/rune/README.md) runs on
@@ -108,17 +107,23 @@ macOS 14+ (Apple silicon) and x86_64 or arm64 Linux with Vulkan and
 glibc 2.39:
 
 ```sh
-curl -fsSL https://phux.sh/install | sh -s -- --rune
+curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-It installs the CLI if missing, starts or reuses the server, and updates
-itself. It never creates sessions or stops the server on its own; quitting
-detaches. It shows every session and agent state on this machine and every
-added machine, draws documents, trees, and pixel surfaces, sends input to
-mirrors, and has a command palette, the server-stored splits, find, Git
-changes, and popups. It ships as signed `rune-v*` releases. The same app has
-a [phone form](../clients/rune/MOBILE.md). On Windows, run the CLI and
-server in WSL 2.
+The app installs the CLI if missing, starts or reuses the server and updates
+itself. Quitting detaches. It ships as signed `rune-v*` releases. On Windows,
+run the CLI and server in WSL 2.
+
+Find sessions and agents across hosts in the sidebar. It also shows Git
+changes, popups and [mirrored windows](./resource-kinds.md) you can control.
+
+**Inbox.** Press <kbd>⌘I</kbd> on macOS or <kbd>Ctrl+Shift+I</kbd> on Linux.
+Use **Clear** on one row or **Clear all** in the header. Clearing a question
+hides it without answering. **Clear all** skips pending approvals.
+
+**macOS permissions.** Choose **Manage Permissions** in the command palette.
+Select **Grant…** beside a permission and follow the prompts in System Settings.
+Save work in every pane before choosing [**Restart server to apply**](./install.md#macos-permissions).
 
 ### Two hosts in one app window
 
@@ -151,7 +156,15 @@ client certificate to reach a paired server.**
 4. Open an existing session and check the host and pane before typing.
    In [the mobile app](../clients/rune/MOBILE.md), swipe between splits.
    In the iPhone composer, Return inserts a line break. Tap the up arrow
-   to send. If delivery is uncertain, inspect the pane before retrying.
+   to send.
+
+On iPhone, scroll inside the card above the terminal to read the question.
+Tapping a permission option sends it immediately. For a form, fill in the
+fields and tap **Submit response**.
+
+During reconnect, you may see the last screen. Wait for live output and
+check what arrived. If you see **Outcome unknown** or **The answer may
+not have landed**, read the pane. Don’t resend the answer.
 
 To retire a phone, find its ID with `phux pair ls` on the computer and run
 `phux pair revoke ID` to block new connections.

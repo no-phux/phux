@@ -64,9 +64,8 @@ phux host discover --login    # sign in to or reconnect Tailscale first
 phux host add mini.tail1234.ts.net --name mini --install
 ```
 
-Check the SSH host key on first use. Your own devices can skip pairing
-([tailnet owner devices](./config.md#tailnet-owner-devices)). The desktop
-app's **Add a host** does the same.
+Check the SSH host key on first use. In the desktop app, use **Add a host**.
+For access without pairing, see [Who can connect](#who-can-connect).
 
 ## Using a machine
 
@@ -113,26 +112,33 @@ the digest the destination verified.
 
 ## Who can connect
 
-`[policy] mode` decides:
+`[policy] mode` sets the default admission rules:
 
 | Mode | Lets in |
 | --- | --- |
 | unset or `local` | The local socket only. A configured network listener or relay makes the server refuse to start. |
 | `paired` | The local socket, plus network connections with an enrolled client certificate and a token. |
 
-Under `paired`, the server also listens on the private network address it
-detects (Tailscale, or `PHUX_OVERLAY_ADDRS`) on TCP 8787 and UDP 8788
-without `--listen` or `--quic`. `PHUX_NO_AUTO_LISTEN` in the server's
-environment keeps it to the listeners you configure.
+Under `paired`, only the default profile automatically listens on the
+private network address it detects (Tailscale or `PHUX_OVERLAY_ADDRS`).
+It tries TCP 8787 for WSS and UDP 8788 for QUIC. Configuring an address
+for one transport leaves the other automatic. Set `PHUX_NO_AUTO_LISTEN`
+in the server's environment to use only the listeners you configure.
 
 An administrator can lock remote access off for every user of a machine
 ([machine policy](./machine-policy.md)).
 
-The certificate is issued by the server's own certificate authority, which
-the client pins at pairing and checks on every connection. A token alone
-never gets anyone in. Certificates from `phux host add` last 90 days;
-`phux doctor` warns two weeks before expiry and `phux host renew mini`
-replaces one.
+At pairing, the client pins the server's certificate authority and checks
+it on every connection. A token alone never grants access. `phux host add`
+certificates last 90 days. `phux doctor` warns two weeks before expiry;
+`phux host renew mini` replaces the certificate.
+
+Two exceptions in `paired` mode:
+
+- [Organization-managed credentials](./security.md#managed-by-an-organization)
+  use a registered certificate without a pairing token.
+- If you enable [tailnet owner access](./config.md#tailnet-owner-devices),
+  your own Tailscale devices can connect over QUIC without either.
 
 Network connections, including both relay hops, prefer X25519MLKEM768.
 Peers without that support fall back to X25519.

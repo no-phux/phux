@@ -37,6 +37,8 @@ GitHub releases; the file name names your OS and CPU.
 | Plugin and theme installs | The Git URL you give; `owner/repo` means `github.com/owner/repo` | `phux plugin install`, `phux plugin update`, `phux theme install` | Git's own requests | Install from a local folder |
 | Tailscale | Nothing from phux; it runs your local `tailscale` command | `phux pair`, `phux doctor`, `phux host discover` | — | Policy `deny-transports = ["overlay"]` |
 
+<a id="phux-rune-on-iphone"></a>
+
 ## The mobile app on iPhone
 
 - **Find your computer** starts a Tailscale node inside the app while that

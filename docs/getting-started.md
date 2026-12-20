@@ -82,10 +82,9 @@ Choose **Get started** in the palette to replay setup. See
 
 ## Run an agent
 
-Start an installed coding agent in one pane. Run `phux agent list` in
-another. When the agent needs an answer, `C-a q` jumps to it and `C-a Q`
-returns. See [agent setup](./agents.md#agent-setup) or
-[coordinate two agents](./agent-quickstart.md).
+[Set up your agent](./agents.md#agent-setup), then start it in one pane.
+Run `phux agent list` in another. When an agent needs you, `C-a q` jumps
+to it and `C-a Q` returns. [Coordinate two agents](./agent-quickstart.md).
 
 ## Scroll and copy
 

@@ -36,34 +36,41 @@ The install script needs `curl` or `wget`, `tar`, and `sha256sum` or
 curl -fsSL https://phux.sh/install | sh -s -- --help
 ```
 
-`--help` lists every option (channel, version pin, install directory,
-`--rune`, `--dry-run`). The script checks the SHA-256 before unpacking, and
-the release signature too when `minisign` is on `PATH`;
-`PHUX_REQUIRE_SIGNATURE=1` refuses to install without it.
+Use `--dry-run` to see the source and destination.
 
-- Debian, Ubuntu, Fedora, RHEL: it adds the
-  [apt or dnf repository](#linux-package-repositories) with sudo, so phux
-  updates with the system. `--no-repo` installs the archive instead.
-- Elsewhere: `phux` and `phux-mcp` go in `~/.local/bin`, added to your
-  shell profile unless `--no-modify-path`.
+- On Debian, Ubuntu, Fedora and RHEL, an unpinned stable install tries the
+  [signed package repository](#linux-package-repositories) as root or
+  with sudo. If unavailable, it falls back to the archive.
+- `--no-repo` or a version pin selects the archive. The installer puts
+  `phux` and `phux-mcp` in `~/.local/bin` by default and tries to add
+  that directory to `PATH` unless you pass `--no-modify-path`.
+  The installer checks the archive’s SHA-256 and, if `minisign` is on
+  `PATH`, the checksum’s signature. Set `PHUX_REQUIRE_SIGNATURE=1` to
+  require that signature for archive installs.
 - Linux: it offers `phux service install --adopt` (a systemd user unit plus
   linger) to run after logout and start again at boot. A reboot ends live
   processes; check [recovery](./concepts.md#before-a-reboot) first.
   `--no-service` skips the offer.
-- macOS: a stable release also installs [phux Server](#macos-permissions).
+- macOS: all channels include [phux Server](#macos-permissions).
 
 ## Linux package repositories
 
-Signed apt and dnf repositories carry the stable channel. By hand:
+To install stable manually, choose your distribution.
+
+**Debian or Ubuntu**
 
 ```sh
 R=https://github.com/no-phux/phux/releases/download
-# Debian, Ubuntu
+sudo install -d -m 755 /etc/apt/keyrings
 sudo curl -fsSLo /etc/apt/keyrings/phux.asc $R/repodata/phux.asc
 echo "deb [signed-by=/etc/apt/keyrings/phux.asc] $R repodata/" | sudo tee /etc/apt/sources.list.d/phux.list
 sudo apt update && sudo apt install phux
-# Fedora, RHEL
-sudo curl -fsSLo /etc/yum.repos.d/phux.repo $R/repodata/phux.repo
+```
+
+**Fedora or RHEL**
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/phux.repo https://github.com/no-phux/phux/releases/download/repodata/phux.repo
 sudo dnf install phux
 ```
 
@@ -95,34 +102,27 @@ alone; update with `nix profile upgrade phux`.
 
 ## macOS permissions
 
-macOS charges every program in a pane to the server, so the server holds
-the Full Disk Access, Screen Recording, and Accessibility grants for
-everything you run in phux. phux itself needs none of them, and every grant
-is optional.
-
-The install script and `phux update` keep a signed, notarized
-**phux Server** app at
-`~/Library/Application Support/sh.phux/Server/Versions/Current` on every
-channel (`stable`, `lts`, `next`), so System Settings lists one row and a
-grant survives updates and channel switches. Grant once. Homebrew, Nix, and
-source builds install no bundle, so macOS treats each of their builds as a
-new program.
+Full Disk Access, Screen Recording and Accessibility are optional. Each
+grant applies to **every program in every pane** on that server. Check
+which app macOS lists before granting access:
 
 ```sh
 phux server permissions                          # what the server holds, and which app it is charged to
 phux server permissions --open full-disk-access  # open that Settings pane and print what to add
 ```
 
-A server phux starts for you (the first `phux` or the desktop app, or
-`phux service install`) is charged to **phux Server** itself, whichever
-terminal or app asked for it. Only a server you run in the foreground with
-`phux server` is charged to the terminal it runs in.
+The install script and `phux update` keep the signed, notarized **phux Server**
+app under `~/Library/Application Support/sh.phux/Server/Versions/Current`.
+Grants survive updates and switches between `stable`, `lts` and `next`.
+Homebrew, Nix and source builds omit the bundle.
 
-Run `phux server restart` after granting: it restarts the server (through
-its service unit, when one is installed) and relaunches the programs in
-panes. macOS gives the server, and everything in its panes, the answers it
-had when it started, so `phux upgrade` does not apply a new grant;
-`phux doctor` says when one is waiting for a restart.
+When the CLI, the desktop app or `phux service install` starts the bundled server, grant
+access to **phux Server**. If you run `phux server` in the foreground,
+macOS attributes access to your terminal instead.
+
+`phux doctor` reports pending grants. `phux upgrade` keeps the old permissions.
+**Save your work first:** `phux server restart` applies the grants and
+[ends running jobs](./concepts.md#what-survives-what). Run it from outside phux.
 
 ## Windows (WSL)
 
@@ -140,20 +140,21 @@ Then, in Ubuntu:
 
 ```sh
 sudo apt-get install -y curl ca-certificates
-curl -fsSL https://phux.sh/install | sh
 ```
 
-The distribution needs an initialized non-root default user. To also run
-`phux` and `phux-mcp` from PowerShell:
+As the default non-root user, choose one:
+
+- Ubuntu only: run `curl -fsSL https://phux.sh/install | sh` in Ubuntu.
+- Ubuntu and PowerShell: run this in PowerShell:
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/no-phux/phux/main/scripts/install-windows.ps1 -OutFile install-windows.ps1
 .\install-windows.ps1 -Distribution Ubuntu   # a name from wsl --list --quiet
 ```
 
- It writes launchers to
-`%LOCALAPPDATA%\phux\bin` and adds that to your user `PATH`. Arguments are
-Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
+This installs both binaries in `~/.local/bin` in Ubuntu and adds the
+launcher directory `%LOCALAPPDATA%\phux\bin` to your Windows `PATH`.
+Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ```json
 {
@@ -169,11 +170,13 @@ macOS 14 on Apple silicon, or Linux with glibc 2.39, Vulkan, and
 `libxkbcommon-x11`. It updates itself.
 
 ```sh
-curl -fsSL https://phux.sh/install | sh -s -- --rune
+curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-It installs the CLI only when none is found. [Clients](./clients.md#desktop)
-says what it does.
+The installer adds the CLI only if missing. On macOS, the [desktop app](./clients.md#desktop)
+goes in `/Applications` if writable, otherwise `~/Applications`.
+On Linux it uses the data directory: an absolute `$XDG_DATA_HOME` or `~/.local/share`.
+Override the app directory with `--applications-dir` or `PHUX_DESKTOP_APPLICATIONS_DIR`.
 
 ## Containers
 
@@ -187,8 +190,8 @@ docker run -d --init --name phux -v phux-state:/home/phux/.local/state/phux \
 docker exec -it phux phux
 ```
 
-`--init` reaps pane processes. The two volumes keep sessions and config, so
-after a restart the server starts their programs again.
+`--init` reaps pane processes. The volumes preserve sessions and config.
+Restarting ends running jobs; [restore rules](./concepts.md#after-a-restart) determine what relaunches.
 
 ## Which version do I need?
 
@@ -238,17 +241,17 @@ is updated on its own machine.
 
 ## Shell completion
 
-The apt, dnf and AUR packages install completions for bash, zsh and fish
-system-wide, and the install script runs `phux completion <shell>
---install` for your login shell. When zsh needs a line in `.zshrc` to
-find it, the installer prints that line; it never edits the file. Tab then
-offers live sessions and panes for a TARGET, registered hosts for
-`--remote`, and theme names, asking the local server with a 300 ms
-budget, and never starting one. To install or refresh by hand:
+The apt, dnf and AUR packages install bash, zsh and fish completions
+system-wide. For archives, the script checks `$SHELL` and tries to install
+completions for that shell only. If prompted, add the printed line to
+`.zshrc`. The script may separately update `PATH` there.
+
+Tab suggests registered hosts for `--remote` and theme names. For local
+targets it waits up to 300 ms for a running server to list sessions and
+panes. To install or refresh completions by hand:
 
 ```sh
 phux completion zsh --install          # also bash, fish, elvish, nu, powershell
-phux completion zsh > ~/.zfunc/_phux   # or print it and place it yourself
 phux man | man -l -
 ```
 
@@ -262,26 +265,28 @@ cargo install --locked --path crates/phux
 cargo install --locked --path crates/phux-mcp
 ```
 
-A binary run from a checkout uses a separate `dev` profile with its own
-socket and state, so it never touches your installed server's sessions.
-[Development](./development.md) covers the full setup.
+`cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
+Debug builds and binaries under `target/` default to `dev`. Check the
+active profile with `phux doctor`. See [Development](./development.md).
 
 ## Uninstall
 
-```sh
-phux skill remove          # if you ran phux skill setup
-phux agent uninstall-shim  # remove agent shims before deleting their records
-phux service uninstall     # if you ran phux service install
-phux kill --server         # ends every session
-rm ~/.local/bin/phux ~/.local/bin/phux-mcp
-rm -rf ~/.config/phux ~/.local/state/phux ~/.local/share/phux
-rm -rf ~/Library/Application\ Support/sh.phux   # macOS: phux Server
-```
+Save work in **every session** and run these steps from outside phux.
+Undo `phux skill setup` with `phux skill remove`. Remove any agent shims
+with `phux agent uninstall-shim` and any service with `phux service uninstall`.
+If the server is still running, `phux kill --server` ends all sessions.
 
+For an archive install, remove `phux` and `phux-mcp` from the install
+directory (default `~/.local/bin`). Keep config and state for a reinstall.
+Before deleting data, back up the [files](./reference/files.md) you need.
+On macOS the server bundle lives in `~/Library/Application Support/sh.phux/Server`.
 Use `brew uninstall phux`, `sudo apt remove phux`, or `sudo dnf remove phux`
-for a package install. Remove `/Applications/Phux.app` for the desktop app; on
-Linux remove `~/.local/bin/phux-rune`, `~/.local/share/phux-rune` and
-`~/.local/share/applications/sh.phux.rune.desktop`. On Windows, delete
+for a package install. On macOS, remove `Phux.app` from its
+[install directory](#desktop-app) (`Phux Rune.app` for older releases).
+On Linux, remove the `phux-rune` launcher from `~/.local/bin` or your `--install-dir` and the
+`phux-rune` folder from the app directory. Remove `applications/sh.phux.rune.desktop`
+from the Linux data directory even if you chose a custom app directory.
+On Windows, delete
 `phux.ps1` and `phux-mcp.ps1` from `%LOCALAPPDATA%\phux\bin` and take it off
 `PATH`. [File locations](./reference/files.md) lists the rest.
 

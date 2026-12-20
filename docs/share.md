@@ -13,15 +13,17 @@ operations.
 
 ## Owner-socket store
 
-On the host that owns the files, create an empty directory:
+Choose an unused path on the host. `create` reuses an existing directory
+and leaves its files in place.
 
 ```sh
 phux share create notes --path ~/phux-shares/notes
 ```
 
-Copy the printed entry into `config.toml`. Before saving, set
-`joined = "none"` in that entry if fully joined machines should have no
-implicit access. Otherwise they get read-write access by default.
+Copy the output into `config.toml`. If `[share]` exists, check that it’s
+enabled and append only the `[[share.entries]]` block. Fully joined
+machines get read-write access by default. To prevent that, add
+`joined = "none"` to the new entry before saving.
 Check the config, then write and read back a new file:
 
 ```sh

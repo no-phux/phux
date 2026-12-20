@@ -12,8 +12,8 @@ and the [defaults](./reference/config.md).
 
 ## Coming from another multiplexer
 
-Preview the translation for your source. `--print` shows the prompt and
-starts no agent. Check for conflicts with keys your editor uses.
+`--print` shows the prompt without starting an agent. Replace `C-b`
+with the prefix you want in phux, even if tmux uses a different one.
 
 ```sh
 phux migrate --source tmux --prefix C-b --print
@@ -23,15 +23,14 @@ phux migrate --source zellij --print
 To apply a translation, run the chosen command without `--print`.
 [`phux migrate`](./reference/cli.md#phux-migrate) asks your coding agent
 to edit the file, check it, reload it and report skipped bindings. Review
-the diff and run `phux config keys`. For Zellij layouts, recreate the
-splits in a [project recipe](./projects.md). For Rex scripts, see
-[Lua setup](./lua.md). Ghostty, Herdr and Rex are also migration sources.
+the diff and run `phux config keys`. Recreate Zellij layouts in a
+[project recipe](./projects.md). Ghostty, Herdr and [Rex](./lua.md) also work.
 
-Without an agent, [`phux config import-tmux`](./reference/cli.md#phux-config-import-tmux)
-reads a running tmux. Preview and validate the output:
+To [import from a running tmux](./reference/cli.md#phux-config-import-tmux)
+without an agent, save a preview. `--output` refuses to overwrite files.
 
 ```sh
-phux config import-tmux > tmux-preview.toml && phux config check tmux-preview.toml
+phux config import-tmux --output tmux-preview.toml && phux config check tmux-preview.toml
 ```
 
 `phux config import-tmux --apply` writes `tmux-import.toml` beside your config and
@@ -63,19 +62,26 @@ phux config keys        # every key binding and where it came from
 
 ## When a change takes effect
 
-phux never watches the file. `phux config reload` (or the `reload-config`
-action) validates it first and signals nothing if it is invalid. A client
-whose own re-read fails keeps its previous settings and shows a toast. If the
-server refuses its own re-read, it keeps its running settings and the command
-exits non-zero with the reason.
+phux doesn’t watch the file. Run `phux config reload` or use `reload-config`.
+If validation fails, the command sends nothing. A client that can’t reload
+keeps its settings and shows a toast. If the server reports a refusal, it
+keeps its settings and the command exits nonzero with the reason.
+On older servers, “reload signalled” confirms only that the request was sent.
 
 | Settings | Take effect |
 | --- | --- |
 | Key bindings, which-key, theme, status bar, `[chrome]`, `[notifications]`, clipboard policy, `[[sessions]]` colours, plugin actions, panes and sidebar sections | On `phux config reload` |
 | `[builtin-plugins]` | On `phux plugin enable` or `disable`; [reload after manual edits](./builtin-plugins.md) |
-| `[[hooks]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On `phux config reload`, by the server |
+| `[[hooks.<event>]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On server reload |
 | `[sidebar]`, `mouse` | On the next attach |
+| [`update.check`](./privacy.md#on-by-default) | The terminal UI checks on attach. Reloading with `check = false` also suppresses pending notices. |
 | The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
+
+When the server replaces its [hooks](./reference/hooks.md), it cancels running
+hooks and discards queued events even if the rules are unchanged. Events
+during replacement are dropped. `worktree-created` runs separately: the CLI
+reads the file and runs the first matching config action, if executable,
+then each matching plugin hook in sequence (30 seconds each).
 
 `phux upgrade` restarts the server in place without closing panes, which is
 how a running server picks up start-time settings. The Settings page shows
@@ -156,11 +162,19 @@ undoes. A value set in an extended file names that file instead.
 
 ## Desktop app
 
-The desktop app reads `[rune]` at launch. A key set here wins over the
-choice the app saved; a key left out stays the app's. With Settings › Developer ›
-Developer mode on, **Copy Settings as TOML** in the app's palette copies your
-current choices as this table. Key names and
-values are in the [config schema](./spec/config.schema.json) (`RuneCfg`).
+At launch, `[rune]` overrides saved preferences. Enable Settings › Developer ›
+Developer mode to use **Copy Settings as TOML** in the palette.
+See [`RuneCfg`](./spec/config.schema.json) for types and
+[effective limits](./json-results.md#effective-limits) for numeric settings.
+
+Boolean defaults without saved preferences or file overrides:
+
+| Value | `[rune]` keys |
+| --- | --- |
+| `true` | `extended-palette`, `key-defaults`, `notifications`, `quick-terminal-private`, `secure-input`, `sidebar-hover-peek`, `smooth-scroll`, `tab-previews`, `trackpad-gestures`, `wheel-arrows` |
+| `false` | `bold-is-bright`, `confirm-close`, `copy-on-select`, `cursor-rounded`, `cursor-smooth`, `display-p3`, `menu-bar-icon`, `recent-first`, `system-accent` |
+
+For example, to override selected defaults:
 
 ```toml
 [rune]
@@ -368,4 +382,4 @@ never over WebSocket. Tagged devices, devices shared in from another tailnet,
 other users, and any device presenting a client certificate still need `phux
 pair`. If Tailscale can't answer, or this machine is tagged, nobody gets in
 this way. Each connection is audited as `tailnet:<login>`
-([Security](./security.md)). Restart the server after changing it.
+([Security](./security.md)). Run `phux upgrade` to apply the change.

@@ -57,6 +57,65 @@ Install/configure/bind/invoke/reload/update/diagnose/disable instructions and th
 [plugins](./plugin-dialogue.md). The shared contract is committed;
 that alone is not a claim that every installed client implements it.
 
+## Session inventory
+
+`phux ls --json` returns `schema_version: 4`. Check `unreachable[]` for
+satellite diagnostics even on exit 0. An empty array alone cannot prove
+complete coverage: `hosts_complete` says whether the server could enumerate
+all hosts. A `SESSION` argument scopes the inventory to that session,
+keeps only the local host group and sets `hosts_complete` to false.
+
+`phux ls --all --json` (`schema_version: 1`) lists `hosts[]` in registry order after
+`kind: "local"` (`name: "local"`, hostname as `label`). Each `kind: "remote"`
+adds `endpoint` and uses its registry name for `name` and `label`.
+Concurrent probes have 3 s each. `reachable: true` gives name-sorted
+`sessions[]` as below; `false` gives `[]` and `error` (exit 0).
+Registry read failure exits 1 (`remote_unresolved`).
+The table describes v4.
+
+| Path | Fields |
+| --- | --- |
+| `sessions[]` | `name`, `windows`, `attached`, `attached_clients`, `keep_empty`, `empty`, `lifetime` (`persistent`, `ephemeral` or null), `members`, nullable `key` and `project_link`, optional `touched` (higher means more recent) |
+| `sessions[].exec` | Member counts: `dormant`, `starting`, `running`, `stopping`, `completed`, `failed`, `lost`, `abandoned` |
+| `sessions[].project` | Null or `id`, `name`, `checkout`, `linked_worktree`, nullable `branch` and `host`. Group by `project_link` first, then project `id`. |
+| `sessions[].panes[]` | With `SESSION` or `--detail`: `status` and nullable `id`, `key`, `title`, `cwd`. Stopped records can lack a live ID. |
+| `terminals[]` | Selector strings such as `@7` or `mini/@7` |
+| `resources[]` | `id`, `kind`, `lifecycle`, nullable `parent`, `key` and `exit`. Optional `name`, `producer`, `control`, `unseen` and `process`. |
+| `resources[].exit` | `exited_at_ms`, `retained_until_ms`, nullable `status`, `signal` and `reason` |
+| `hosts[]` | `local`, `reachable`, nullable `host` and `unreachable` (diagnostic) |
+| `hosts[].sessions[]` | `name`, host-local `id`, `windows`, `panes` (count), `attached`, `attached_clients`, nullable `active_terminal` |
+
+`attached` means `attached_clients > 0`. With a known lifetime, `keep_empty`
+means persistent and `empty` means zero members. Older servers can report
+an empty session by window count instead. A newer execution state can count
+toward `members` without incrementing any `exec` counter.
+
+Pane `status` is display text. Values include `not started`, `starting`,
+`running`, `waiting`, `stopping`, `stopped by restart`, `failed to start`,
+`lost`, `abandoned`, `unknown`, `exited` and `done`. A nonzero exit shows
+`failed (exit N)`. A signal shows `failed (signal N)` except for signals
+1, 2, 9 and 15, which count as `done` on completion. Read the resource's
+`exit` for the numeric outcome.
+
+`terminals[]` includes only `terminal` IDs. Resource `kind` can also be
+`agent_session`, `accessibility_tree`, `pixel_surface`, `document`, `process`
+or `unknown`. Resource `exit.reason` is `exited`, `killed`, `parent_closed`,
+`server_shutdown` or null for an unrecognized reason.
+
+`lifecycle` is `running`, `frozen` or `exited`. Document `producer` is
+`connected` or `gone`; `control` can be `page`, `window` or `display`.
+A terminal's `unseen` can be `output`, `bell` or `finished`.
+
+`--process` adds `process` to terminal rows. Distinguish a missing field
+from null (read failed). The object contains:
+
+- `child`: null or `pid` and nullable `start_ms`.
+- `foreground`: null or `pgid`, nullable `start_ms` and nullable `name`.
+- `cwd`: path or null.
+- `prompt`: `state` (`unknown`, `at_prompt`, `running`) and nullable `last_exit_code`.
+- `exit`: null or `reason` and nullable `status`, `signal`, `exited_at_ms`.
+  Resource exit reasons, `"unknown"` or future strings. Only resource `exit` has a retention deadline.
+
 ## Companion terminal panes
 
 A companion such as [bypane](https://github.com/vladzima/bypane) can run
@@ -157,6 +216,14 @@ or `phux ask`. Every watcher of the pane gets:
 {"event":"asked","terminal":"@1","id":"deploy-7","question":"Deploy to staging?","suggestions":["yes","no"],"elapsed_seconds":null,"seq":12,"ts_ms":1794690502155}
 ```
 
+`phux ask --json` acknowledges a report. Its receipt has `schema_version: 1`
+and the question fields above, without the event's `seq` or `ts_ms`.
+An omitted or empty `--id` becomes `ask-<pid>`. Keep the ID within 128
+UTF-8 bytes and the question within 4096. Supply at most 16 `--suggest`
+values of up to 512 bytes each, in display order. Questions and suggestions
+must contain non-whitespace text. SDK-owned panes require their native
+controller.
+
 While a title question is open, the row's `title` is the `phux-ask` line,
 so a client can read it without waiting. A `phux ask` question sets no
 title; read it with `phux agent questions @1`. Answer either with:
@@ -178,21 +245,35 @@ phux agent answer --id deploy-7 --choice 1 --json @1
 }
 ```
 
-`--text TEXT` must match a suggestion unless `--allow-unlisted`. phux checks
-the pane still asks that `id` right before typing the answer as one paste
-plus Enter, and that the asker has not gone: when the pane's own shell has
-its foreground again, the question is closed and withdrawn instead, so the
-answer never runs as a command. A delivered answer withdraws its question.
-In `phux attach`, `C-a q` goes to the asking pane and opens its question,
-including one asked before you attached: picking a choice answers it the
-same way, and typing in the pane leaves the question open. On refusal nothing is typed; branch on `error.code`:
+The receipt records the answer's `source`:
+
+| `source` | Input |
+| --- | --- |
+| `choice` | `--choice N` sends suggestion N verbatim, counting from 1. |
+| `text` | `--text` accepts free text when there are no suggestions. Otherwise it matches ignoring outer whitespace and ASCII case. It sends the original text. |
+| `unlisted` | `--text TEXT --allow-unlisted` sends text outside a nonempty list. |
+
+Answers must contain non-whitespace text, fit in 4096 UTF-8 bytes and
+contain neither CR nor LF. phux checks the live question ID. It refuses
+if the foreground process is the pane's own shell outside line mode.
+Missing occupant data alone does not block delivery. phux sends one
+paste plus Enter and tries to withdraw the question after acknowledgment.
+
+In `phux attach`, `C-a q` opens the question even if it predates the
+attach. Picking a choice answers it; typing leaves it open.
+Branch on `error.code` (exit 2 unless marked):
 
 | Code | Do |
 | --- | --- |
-| `ask_stale`, `no_active_ask` | The agent moved on or left. Read the pane again. |
-| `unlisted_answer`, `choice_out_of_range`, `no_suggestions` | Pick from `suggestions`, or pass `--allow-unlisted`. |
-| `answer_refused` | Safe to retry. |
-| `answer_delivery_unknown` (exit 3) | Part may have arrived. Do not resend; read the pane. |
+| `satellite_target` | Run on the satellite's own server. |
+| `no_such_target` (exit 1) | Resolve the pane again. |
+| `ask_unidentified` | Ask the publisher to include an ID. |
+| `ask_stale`, `no_active_ask` | Read the pane again. |
+| `no_answer`, `invalid_answer` | Supply a choice or valid text. |
+| `no_suggestions` | Use `--text` alone. |
+| `unlisted_answer`, `choice_out_of_range` | Pick a listed choice or allow unlisted text. |
+| `answer_refused` | Nothing written. Back off if busy (exit 1); correct the request on exit 2. |
+| `answer_delivery_unknown` (exit 3) | Read the pane. Do not resend. |
 
 ## Follow events
 

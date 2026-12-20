@@ -169,15 +169,26 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
   older server ignores it and writes at once.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure,
   with no per-frame receipts. Never split one logical command into pastes.
-- Typed input survives a drop by count. `HELLO_OK.TYPED_STREAM` (field 10)
-  names the connection's `INPUT_KEY` and `INPUT_PASTE` frames, counted as the
-  read loop takes them. After a drop the next `HELLO` names the token in
-  `TYPED_RESUME` (field 16); `HELLO_OK.TYPED_RESUMED` (field 11) is how many
-  of that connection's typed frames arrived, and the old connection takes no
-  more, so resending the frames past the count writes each once. Only the
-  issuing incarnation knows a token (kept a minute after its connection
-  closes); without the field, don't resend, and tell the user. A `PONG` to a
-  `PING` written after a frame proves it arrived, so a client can let it go.
+- To confirm ordered input, send a protocol `PING` after the frames. Only a
+  `PONG` with that probe's nonce confirms receipt. A WebSocket pong or a
+  delayed reply to an earlier probe cannot confirm those frames.
+
+**Resuming typed input**
+
+`HELLO_OK.TYPED_STREAM` (field 10) identifies a connection's input stream.
+After a drop, send its token in `HELLO.TYPED_RESUME` (field 16). The issuing
+server incarnation keeps it for one minute after disconnect. It stops taking
+input on the old connection and returns the final count of `INPUT_KEY` and
+`INPUT_PASTE` frames in `HELLO_OK.TYPED_RESUMED` (field 11). Replay only
+retained frames beyond that count, in order. If the count is absent, warn
+the user and skip replay.
+
+The phux client counts a private image path sent as `INPUT_PASTE` but never
+retains the path for replay. The upload itself consumes no input position.
+The client retains up to 1 MiB per connection and skips replay if the
+count requires an evicted frame or the drop lasted over 30 seconds.
+After reconnecting, it allows 10 seconds for terminals to accept input
+before reporting the remaining queued frames as lost.
 
 Events are bounded wakeups over level state; after a journal gap, reread
 state. For delayed cleanup use `KILL_RESOURCE_IF`, bound to the allocation

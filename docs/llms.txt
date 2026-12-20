@@ -9,8 +9,9 @@
 - [All docs](./README.md), [first session](./getting-started.md), [troubleshooting](./troubleshooting.md).
 - [Generated reference](./reference/README.md): [settings](./reference/config.md), [keys](./reference/keys.md), [hooks](./reference/hooks.md), [environment](./reference/environment.md), [exit codes](./reference/exit-codes.md).
 - [Remote access](./remote.md), [clients](./clients.md), [shares](./share.md).
-- [Managed deployments](./enterprise-security.md), [device policy and MDM](./machine-policy.md), [network plugins](./network-plugins.md).
-- [MCP parameters](./mcp-tools.md), [JSON results](./json-results.md), [Lua signatures](./lua.md#lua-api-signatures), [manifest fields](./plugins.md#manifest-fields), [snapshot JSON](./scripting.md#snapshot-json).
+- [OpenCode terminal tabs](./opencode.md): install the plugin, reconnect to a shell or remove the integration.
+- [Managed deployments](./enterprise-security.md), [device policy and MDM](./machine-policy.md), [network defaults and opt-outs](./privacy.md#on-by-default), [network plugins](./network-plugins.md).
+- [MCP parameters](./mcp-tools.md), [JSON results](./json-results.md), [CLI results](./cli-results.md), [Lua signatures](./lua.md#lua-api-signatures), [manifest fields](./plugins.md#manifest-fields), [snapshot JSON](./scripting.md#snapshot-json).
 
 ## Entry points
 

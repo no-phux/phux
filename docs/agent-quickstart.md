@@ -6,9 +6,9 @@ nav: Coordinate agents
 
 # Coordinate agents in panes
 
-Use one pane per agent. Give each a separate checkout if both will edit
-files. The example uses [phux](./install.md), an installed `claude` CLI
-and two existing directories. Substitute your own paths and agent.
+Install [phux](./install.md) and [set up the Claude Code integration](./agents.md#agent-setup)
+before starting `claude`. The integration registers each agent with phux.
+Use two existing directories. Give each agent its own checkout if both edit files.
 
 ```sh
 phux new --json -s api -c "$HOME/src/api" -- claude
@@ -23,8 +23,7 @@ for the web client. **Replace both with your own IDs.**
 
 ## Drive a pane
 
-Inspect the screen and state first. Finish any sign-in or trust prompts
-yourself. Once each agent is idle at its prompt, give it one task:
+Check both screens. Handle sign-in and trust prompts yourself.
 
 ```sh
 phux agent show @7
@@ -33,18 +32,21 @@ phux agent show @8
 phux snapshot --tail 20 @8
 ```
 
+For `unknown`, run `phux agent explain @7` with the affected pane’s ID.
+If you see `no_agent_record`, check the integration and start a fresh
+agent session. When both agents are idle, send each a task. The commands
+check that each pane still reports `claude` before sending.
+
 ```sh
-phux agent prompt @7 'List the fields returned by the login endpoint.'
-phux agent prompt @8 'List the login response fields the client reads.'
-phux agent list --state blocked --state done
+phux agent prompt --expect-kind claude @7 'List the fields returned by the login endpoint.'
+phux agent prompt --expect-kind claude @8 'List the login response fields the client reads.'
+phux agent list --json
 ```
 
 A receipt means the input was queued. If delivery is uncertain, inspect
-the pane before doing anything else. Never replay a prompt blindly.
-`phux agent wait --any --until blocked --timeout 600` waits for a **new**
-transition anywhere on the server. Check current state first and recheck
-after a timeout. Read each result with `phux snapshot --tail 50 @7` or
-`phux snapshot --tail 50 @8` and compare the fields.
+the pane and don’t resend. If `@7` is working, `phux agent wait --timeout 600 @7`
+waits for its next transition to `idle`, `blocked` or `done`. Recheck after
+a timeout. Compare `phux snapshot --tail 50 @7` and `phux snapshot --tail 50 @8`.
 
 ## Hand off a result
 

@@ -5,20 +5,15 @@ order: 6
 
 # Resource kinds beyond terminals
 
-How phux hosts resources that are not terminals (an accessibility tree, a
-window's pixels, a browser page, a typed document) and how to produce one.
-The kind catalog, with each kind's methods and grants, is
-[kinds](./reference/kinds.md).
+Run headless processes and publish trees, frames and typed documents.
+See [methods and grants](./reference/kinds.md).
 
 ## Headless processes
 
-`Process` runs a program in a session without allocating a terminal, a
-PTY, or a pane. You can use it directly from a harness or script. The
-caller chooses the command and decides what to do with the result.
-
-For a fresh server, `phux server --no-seed` skips the initial shell.
-Use a separate socket and clean state if you don't want previous sessions
-restored. In another shell on the same local owner socket:
+`Process` runs a program in a session without a terminal, PTY or pane.
+`phux server --no-seed` skips the initial shell. To avoid restoring
+sessions, use a separate socket and clean state. In another shell on
+the same local owner socket:
 
 ```sh
 phux new --empty --json -s jobs
@@ -30,12 +25,11 @@ phux resource execution --request-json \
   "$(jq -c '{execution:.execution_ref,timeout_secs:10}' created.json)"
 ```
 
-The server requires an absolute program and working directory. It runs
-the supplied arguments directly, with standard input, output and error
-on `/dev/null` and no inherited environment. Use an explicit output file
-if the program needs to save data. The program runs as the server user,
-with that user's filesystem and network access. This provides no sandbox.
-Creation and lookup require the local owner connection without delegation.
+Use absolute paths for the program and working directory. The server
+runs argv directly with no inherited environment and all three standard
+streams on `/dev/null`. Save output to a file. The program has the server
+user's filesystem and network access, with no sandbox. Creation and
+lookup require the local owner connection without delegation.
 
 Success from `create` means the server recorded the launch request.
 Inspect the [exact execution result](./scripting.md#exact-execution-results)
@@ -45,6 +39,12 @@ for the actual outcome. If the reply was lost, look up the original request:
 phux process operation --session "$session" --operation "$op"
 phux resource list --session "$session"
 ```
+
+`process create` and `process operation` print JSON with `authority`,
+`session`, `resource`, `idempotency_key`, `execution_ref` and `replayed`.
+If the original activation is unavailable, `execution_ref` is null.
+`process stop` returns `accepted: true`, the stop's `idempotency_key`
+and the supplied `execution_ref`. These receipts omit `schema_version`.
 
 `resource list` includes durable members without live pane handles. `ls`
 counts them in session membership but omits them from its live pane list.
@@ -69,6 +69,25 @@ up to 24 hours or 10,000 newer operations. After eviction, reusing an ID can
 run the command again. Reconcile unknown outcomes before retrying. A server
 crash can leave a surviving process or an unobserved exit. Active processes
 block live server upgrades. A cold start does not rerun a saved process.
+
+### Execution observations
+
+`resource execution` takes an `execution` object: full `authority` and
+`resource` keys, a positive `activation` and a nonzero 32-hex `instance`.
+Only `timeout_secs` (1–3600) may accompany it. Omit it for one read.
+Invalid input exits 2 with `error.code: "invalid_argument"` on stderr.
+
+The nullable `observation` repeats `activation` and `instance` and adds:
+
+| Field | Values |
+| --- | --- |
+| `state` | `starting`, `running`, `stopping`, `completed`, `failed`, `lost`, `abandoned`, `unknown` |
+| `outcome` | Null or an object with `type`: `exited` adds `code`, `signaled` adds `signal`, `unobserved` has neither. Handle unknown types. |
+| `diagnostic` | Null or `stage` and nullable `errno`. Only `pty`, `spawn`, `cwd`, `exec` establish failure before the requested program ran. `handshake` and `engine` leave that uncertain. |
+| `persistence_pending` | While true the reported state is the last committed state. A wait continues even if that state looks final. |
+
+A `lost` execution may still run. Check the [result status](./scripting.md#exact-execution-results)
+before acting on an observation.
 
 ## Document resources
 
@@ -151,11 +170,11 @@ notifications` (the host's recent desktop notifications; Linux only).
 
 ## Standing producers
 
-`[[producers]]` in `config.toml` keeps a command running as a producer.
-Each entry has a `name` and a `command` argv; a first word `phux` is the
-server's own binary. It runs in its own session, `producer-<name>`,
-restarts with backoff (1 s doubling to 60 s), survives `phux upgrade`, and
-follows `phux config reload`. Do not name your own sessions `producer-*`.
+Each `[[producers]]` in `config.toml` requires `name` and `command`
+(argv; initial `phux` uses the server binary). To extend a layer, use
+`[[producers-append]]` with `command`. `command-append` is invalid.
+Reserve `producer-<name>` sessions. Producers restart with backoff (1 s
+doubling to 60 s), survive `phux upgrade` and follow `phux config reload`.
 
 ```toml
 [[producers]]
@@ -200,25 +219,47 @@ applies.
 
 ## Standing mirrors
 
-`[[mirrors]]` in `config.toml` keeps displays and windows mirrored. Each
-entry names a `phux agent surface mirror` target (`display`,
-`display:OUTPUT`, `App`, `App:title`) and runs in a pane of its own session,
-`mirror-<target>`, restarted with backoff like a standing producer and
-reconciled by `phux config reload`. Do not name your own sessions
-`mirror-*`. On macOS a server's children cannot hold Screen Recording, so
-the desktop app, while open, runs the mirrors into those panes (`phux agent surface
-standing`).
+Each `[[mirrors]]` in `config.toml` requires a `target` string for
+`phux agent surface mirror`: `display`, `display:OUTPUT`, `App` or
+`App:title`. Reserve `mirror-*` for these sessions. Like `producer-*`,
+names use lowercase ASCII letters and digits, collapse other runs to `-`
+and drop trailing hyphens: `display:HDMI-A-1` → `mirror-display-hdmi-a-1`.
+
+`phux config reload` updates mirrors. Exited mirrors restart with backoff.
+On macOS keep the desktop app open: it runs `phux agent surface standing` with Screen
+Recording access. One provider per server reuses its connection, waits 2 s
+between checks and retries a dropped connection once. A failed check keeps
+the last mirror list. The mirror command validates these optional settings:
+
+| Key | Type | Default and limits |
+| --- | --- | --- |
+| `format` | String | `"png"` or `"jpeg"`; defaults to `"png"` |
+| `quality` | Integer | JPEG only, 1–100, default 70 |
+| `max-width` | Integer | 1–4294967295 pixels; omitted leaves width uncapped |
+| `interval-ms` | Integer | Nonnegative; idle interval defaults to 1000 ms, with a 100 ms floor |
+
+```toml
+[[mirrors]]
+target = "display"
+format = "jpeg"
+quality = 70
+max-width = 1280
+interval-ms = 1000
+```
 
 ## Picking a screen or window
 
-The `MIRROR` command lists what a host can mirror (`Targets`) and starts or
-stops a mirror on demand (`Start`, `Stop`) in the same `mirror-<target>`
-session. The app's palette and the phone apps use it; `phux agent surface
-targets` prints the same list. `Start` waits up to 20 s for the first frame.
-Listing, and starting or stopping any non-display target, needs
-`observe@window`; a `display` target needs `observe@display` (append
-`:HOST` for a satellite). On macOS it needs the app
-open on that host, else `UNAVAILABLE`.
+The desktop and phone apps use `MIRROR`:
+
+- `Targets` → `{targets}`; same list as `phux agent surface targets`.
+- `Start` → `{session, surface}`; reuses `mirror-<target>`. Without a live
+  surface after 20 s, `surface` is null.
+- `Stop` → `{session}` or error 214 if absent. For a configured mirror
+  (212), remove the `[[mirrors]]` entry and reload.
+
+Listing and window operations need `observe@window`; display operations
+need `observe@display` (append `:HOST` for satellites). On macOS, `Targets`
+and `Start` need the app open on that host or return `UNAVAILABLE` (215).
 
 ## Mirror formats and platforms
 
@@ -258,6 +299,61 @@ A server restart ends producers. A mirror run as a pane has a recorded
 command, so `phux restore` relaunches it into fresh documents; old document
 records are listed as refused, and `phux rm ^KEY` forgets one. `--parent-pid
 PID` on a mirror exits within a second of `PID` ending.
+
+## Watch events
+
+[`phux watch --json`](./reference/cli.md#phux-watch) prints one object
+per line. Dispatch on `event`. A pane event can include `terminal` (`@N`).
+Stamped events add `seq`, `ts_ms` and optionally `actor` (`client`,
+`credential_id`, `client_name`). The stream has no schema version.
+
+| `event` | Additional fields |
+| --- | --- |
+| `bell`, `command_started`, `dirty`, `idle`, `document_input` | None |
+| `command_finished` | `exit_code` or null |
+| `pane_spawned` | `kind`, `parent` (`@N` or null) |
+| `pane_closed` | `exit_status` or null |
+| `title_changed`, `cwd_changed`, `input_activity` | Respectively `title`, `cwd`, `origin` |
+| `asked` | `id`, `question`, `suggestions[]`, nullable `elapsed_seconds` |
+| `terminal_control` | `lifecycle`, `action`, nullable `exit_status`, `input_holder`, `actor_client` |
+| `approval_requested`, `approval_decided` | `id`; the decision adds `outcome` |
+| `agent_request`, `open_url` | `id`; the latter adds `url` |
+| `native_agent_result` | `agent_session`, `operation_id`, `disposition`, `detail` |
+| `lease_changed` | `resource`, `epoch`, `holder` (actor or null) |
+| `journal_gap` | `first_missing`, `last_missing` (inclusive) |
+| `source_gap` | `dropped` |
+| `unknown` | `tag` |
+
+Record changes use the same stream:
+
+| `event` | Additional fields |
+| --- | --- |
+| `agent_state` | `state` (null on removal), `name` and `kind` when known, `from` if previously observed. A current record adds `attention` and optionally `session`. |
+| `controller_changed` | `terminal`, [controller](./building.md#who-is-typing) or null |
+| `ports_changed` | `terminal`, `ports` (null or an array of `port`, `address`, `family`, `pid` records) |
+
+These `--until` names require `--all`. Using one on a pane or supplying
+an unrecognized event name exits 2.
+
+| `event` | Additional fields |
+| --- | --- |
+| `session_created` | `session`, `name`, `lifetime`, `revision` |
+| `session_renamed`, `session_deleted` | `session`, `name`, `revision` |
+| `session_project_set` | `session`, nullable `project`, `revision` |
+| `session_lifetime_changed` | `session`, `lifetime`, `revision` |
+| `intake_changed` | `session`, `awaiting_organization`, `revision` |
+| `membership_changed` | `resource`, `from`, `to`, `from_revision`, `to_revision` |
+| `resource_created`, `resource_removed` | `resource`, `session`, `kind` |
+| `resource_renamed` | `resource`, nullable `name`, `revision` |
+| `activation_changed` | `resource`, `activation`, `state`, `outcome` (null, `{exited: code}`, `{signaled: signal}`, `"unobserved"` or `"unknown"`) |
+| `arrangement_changed` | `arrangement`, `owner_kind`, `owner`, nullable `revision` |
+| `forward_accepted`, `forward_stopped` | `listener`; acceptance adds `forward` |
+
+For compatibility, `--until unknown` also matches every event added
+after the original set: `agent_state`, `asked`, `bell`, `command_finished`,
+`command_started`, `dirty`, `idle`, `pane_closed`, `pane_spawned`,
+`title_changed`, `unknown`. Check the actual `event` on stdout.
+Read the optional [resume cursor](./building.md#follow-events) on stderr.
 
 ## Authority
 

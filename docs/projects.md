@@ -6,17 +6,18 @@ nav: Open a project
 
 # Projects
 
-Use `.phux/project.toml` to open an editor, test runner and shell together.
-Start in a checkout without a recipe. If the repository already has one,
-[review its commands](#trust) before opening it.
+Start outside phux in a checkout without `.phux/project.toml`. If the file
+exists, skip `init` and [review its commands](#trust) before opening it.
 
 ```sh
-phux project init     # write a starter recipe (and trust it)
-phux project status   # check trust after any edits
-phux project open     # build the session, or attach to it
+phux project init
+phux project status   # expect trusted
+phux project open
 ```
 
 ## Writing a recipe
+
+The starter opens your editor beside a shell and adds a second shell tab:
 
 ```toml
 [[tabs]]
@@ -41,49 +42,48 @@ use one spelling per file.
 | `id` | tab, pane | Name for `focus` and `split`: letters, digits, `-`, `_` |
 | `command` | pane | Argv to run; omit for a shell |
 | `exec` | pane | `true` closes the pane when `command` exits |
-| `cwd` | tab, pane | Directory relative to the checkout |
+| `cwd` | tab, pane | Absolute or relative to the checkout; the pane overrides its tab |
 | `env` | top, tab, pane | Variables; inner tables add to outer ones; no `PHUX_*` |
 | `focus` | top | `"TAB.PANE"` to focus; default the first |
 
-Commands are argv lists and never pass through a shell unless you run one.
-phux validates the whole recipe first: an unknown key, a missing split
-target or directory, or more than 64 panes refuses it with the tab and
-pane named.
+phux passes arguments literally. Use `sh -c` for expansion, as the editor
+example does. By default a shell wrapper starts your shell when the command
+exits. phux rejects unknown keys, missing split targets or directories,
+and recipes with more than 64 panes before starting any pane.
 
 ## Opening
 
 ```sh
-phux project open                # this checkout's root
 phux project open ~/code/site    # another checkout
-phux project open phux           # a named project
+phux project open site           # named project configured below
 ```
 
-A running session is attached as it is; a recipe only builds new sessions,
-so close the session to rebuild it after an edit. `--json` builds without
-attaching and prints the session and first pane.
+Reopening a running session skips the recipe. Edits take effect the next
+time you create the session. `--json` prints the session and first pane
+without attaching.
 
 ## Trust
 
-A recipe runs programs and arrives with the repository, so phux runs one
-only after you approve its exact bytes, per repository and machine (shared
-by its worktrees). **Changing one byte withdraws the approval.**
+`init` approves the starter. Review edits before approving them. Approval
+covers those exact bytes across this repository's worktrees on this machine.
 
 ```sh
-phux project trust      # validate and approve the current bytes
-phux project untrust
-phux project status     # trusted / untrusted / absent; exits 0 trusted, 1 untrusted or absent, 2 when it cannot tell
+phux project trust
+phux project status   # 0 trusted, 1 untrusted or absent, 2 unknown
 ```
 
-Opening an unapproved recipe prints it and asks. Without a terminal, or with
-`--json`, it refuses.
+`phux project untrust` revokes approval. Before running an unapproved recipe,
+`open` shows it and asks. Without a terminal or with `--json`, it refuses.
 
 ## Named projects
+
+Add this to [config.toml](./config.md). An explicit `recipe` path bypasses
+approval, so use a file you control. Omit it to use the checkout's recipe.
 
 ```toml
 [[projects]]
 name = "site"
 path = "~/code/site"                           # absolute or ~/; phux never scans
-recipe = "~/.config/phux/recipes/site.toml"    # optional; needs no approval
 ```
 
 `phux project list` shows each project as `open`, `-`, `missing`, or `?`

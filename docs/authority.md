@@ -93,6 +93,8 @@ trailing byte on `SEND_DOCUMENT_INPUT`, after the `DocumentInput` record, bit
 `1 << class` per allowed class (`0xff` for all), followed by the relayed
 credential and name, each at most 255 bytes. An older peer ignores them.
 
+<a id="in-rune"></a>
+
 ## In the desktop app
 
 A surface whose document declares a class takes clicks at the frame pixel

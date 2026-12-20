@@ -90,3 +90,30 @@ policy and ledger. Never clear a reservation or issue a replacement just
 because lookup failed. Rolling back, duplicating or replacing the ledger
 defeats its protection. This is local admission, without cross-host failover
 or a distributed exactly-once guarantee.
+
+## Fleet JSON results
+
+Each successful `phux fleet` command writes one JSON line without a
+`--json` flag. Exit 0 means success. Exit 1 still returns a partial report
+or aggregate. Exit 2 indicates an error.
+
+| Command | Fields |
+| --- | --- |
+| `keygen` | `public_key` |
+| `assign` | `assignment` (`schema: "phux.assignment/v1"`, `issuer`, `target`, `profile`, `operation`, `issued`, `expires`) and `signature` |
+| `apply`, `recover` | `schema: "phux.assignment.receipt/v1"`, `operation`, `target`, `session`, `idempotency_key`, `lookup`, `receipt` (terminal or process). `lookup: true` means the request used an existing reservation. |
+| `report`, `combine` | `report` (`schema: "phux.fleet/v1"`, `source`, `round`, `oldest_unix`, `newest_unix`, `leaves`, `partial`, `counts`) and `signature` |
+| `verify` | `schema: "phux.fleet.verified/v1"`, `round`, `oldest_unix`, `newest_unix`, `leaves`, `partial`, `missing[]`, `degraded[]`, `counts` |
+
+Times are Unix seconds. `expires` must exceed `issued` by 1–86,400 seconds.
+Use 1–80 ASCII letters, digits, dots, underscores or hyphens for `source`,
+`issuer` and `profile`. A `round` has 32 hex digits. An `operation` must
+also be lowercase and nonzero.
+
+For [signed reports](./remote.md#signed-fleet-reports), `counts` lists
+`working`, `blocked`, `idle`, `done` and `unknown`. A local report counts
+as one leaf. `missing` names absent children and `degraded` names children
+that reported partial coverage. Both lists are sorted. No observations,
+a future timestamp or an observation older than `max_age_seconds` fails
+verification. Limit the reporting policy to 1 MiB and each input record
+to 4,096 bytes including its required newline.

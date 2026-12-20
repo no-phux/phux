@@ -6,8 +6,13 @@ nav: JSON results
 
 # JSON results
 
-Keep stdout and stderr separate. See [JSON output and errors](./scripting.md#json-output-and-errors)
-for the common error format. Check the command before decoding stdout:
+Read JSON from agents, shares and configuration.
+
+For sessions, panes, durable terminals, diagnostics and hosts, see
+[CLI results](./cli-results.md).
+
+Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
+and these exceptions before decoding stdout:
 
 - `phux share create --json` currently prints a TOML configuration
   snippet on success, including the share name and directory.
@@ -20,9 +25,8 @@ for the common error format. Check the command before decoding stdout:
   read the top-level `code` and optional `detail`, `current_rev` and
   `current_sha`.
 
-Setup verbs whose answer is a few sentences (`service install`,
-`config init`, `theme set`, `project trust`) print one document on
-success:
+`service install`, `config init`, `theme set` and `project trust` print one
+success document:
 
 ```json
 {"schema_version":1,"command":"config init","ok":true,"lines":["wrote /home/me/.config/phux/config.toml"]}
@@ -51,28 +55,28 @@ Do not parse identities out of messages. Mail has its own
 
 ## Agent and mail results
 
-These v1 success documents include `schema_version`. For input commands,
-save `operation_id` before interpreting the receipt. A state change and
-delivery are separate observations.
+These v1 results include `schema_version`. `?` marks nullable fields.
+For input receipts, save `operation_id` first. A state change alone cannot prove delivery.
 
 | Command with `--json` | Fields to read |
 | --- | --- |
 | [agent list](./reference/cli.md#phux-agent-list), live `show`, live `explain` | `agents[]` even for a single target. Reports include `terminal`, `session`, `window`, `agent` (`id`, `label`, `kind`), `state`, `confidence`, `attention`, `title`, `cwd`, `sources`, `explanation`, `agent_session`, `address` and `address_refusal`. |
 | `agent explain --file` | Offline `capture` metadata and `explain` evidence. |
-| `agent set`, `agent clear` | `action`, `terminal`, `record`. |
+| `agent set`, `agent clear` | `action`, `terminal`, `record` (null on clear). |
 | `agent fork` | `terminal_id`, `parent`, `placement`, `integration`, `plugin`, `argv`. |
-| `agent session open` | `resource`, `parent`, `provider`, `native_id`. |
-| `agent session close`, `agent report-state`, `agent install-claude`, `agent uninstall-claude` | `command`, `ok`, `lines[]` as in the setup example above. |
+| `agent session open` | `resource`, `parent`, `provider`, `native_id?`. |
+| `agent session close` | `resource`, `closed: true`. No session: `no_agent_session`, exit 2. |
+| `agent report-state`, `agent install-claude`, `agent uninstall-claude` | `command`, `ok`, `lines[]`. |
 | `agent native-command` | `agent_session_id`, `activation`, `result` (`operation_id`, `disposition`, nullable `detail`). |
-| `agent emit` | `resource`, `seq`, `ts_ms`, `type`. |
+| `agent emit` | `resource`, `type`, `seq?`, `ts_ms?` (Unix ms). |
 | `notify` | `terminal`, `note`. |
 | `notify-mode`, `seen` | `terminals[]`; `notify-mode` also returns `mode`. |
-| `agent log` without `--follow` | `resource`, `parent`, `provider`, `native_id`, `records[]`. |
-| [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness` (nullable). A ready result includes `state` and `shell_check`. |
-| [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal`, `baseline`, `state`, `edge` (`from`, `to`, `via`), `agent`, `observations`, `detection`. |
-| [agent prompt](./reference/cli.md#phux-agent-prompt) | `terminal`, `delivery`, `operation_id`, `agent`, `pre_submit_state`, `submit_ms`, `attempts`, `transition_observed`, `matched_by`, `edge`, `waited_ms`, `degraded_to_polling`, `staleness_bound_ms`. |
+| `agent log` without `--follow` | `resource`, `records[]`; `parent?`, `provider?`, `native_id?`. |
+| [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness?`. `--no-wait` sets `readiness?` to null and omits `state` and `shell_check`. |
+| [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal?`, `baseline?`, `state?`, `edge?` (`from`, `to`, `via`), `agent?`, `observations`, `detection?`. |
+| [agent prompt](./reference/cli.md#phux-agent-prompt) | `terminal`, `delivery`, `operation_id`, `agent`, `pre_submit_state`, `submit_ms`, `attempts`, `transition_observed`, `matched_by?`, `edge?`, `waited_ms?`, `degraded_to_polling`, `staleness_bound_ms: null`. |
 | [agent send-keys](./reference/cli.md#phux-agent-send-keys) | `terminal`, `agent`, `keys`, `verified`, `delivery`, `operation_id`, `attempts`. |
-| [agent answer](./reference/cli.md#phux-agent-answer) | `terminal`, `ask` (`id`, `question`, `suggestions`), `answer`, `source`, `operation_id`, `delivered`. |
+| [agent answer](./reference/cli.md#phux-agent-answer) | `terminal`, `ask` (`id`, `question`, `suggestions`), `answer`, `source`, `operation_id` (UUID), `delivered: true`. |
 | [mail send](./reference/cli.md#phux-mail-send) | `mail` object, `operation_id`, `scope`, `replayed`. |
 | `mail read`, `mail wait` | `reader`, `mail[]`. Wait adds `text` and, for a nonempty leased batch, `receipt`. |
 | `mail ack` | One `mail` object. |
@@ -145,9 +149,8 @@ update leaves the file untouched. Check stderr for write failures:
 
 ## Configuration inputs and provenance
 
-Use the [configuration schema](./spec/config.schema.json) for types and
-enum choices and the [annotated defaults](./reference/config.md) for a
-complete example. Validate a candidate before reloading:
+See [types and enums](./spec/config.schema.json) and [annotated defaults](./reference/config.md).
+Validate before reloading:
 
 ```sh
 phux config check candidate.toml
@@ -189,6 +192,36 @@ the JSON schema only specifies an unsigned type.
 See also [bindings](./reference/keys.md), [desktop shortcuts](./reference/app-keys.md)
 and [environment variables](./reference/environment.md).
 
+### Effective limits
+
+The values below can parse successfully and still change at runtime.
+`defaults.retain-on-exit-max-secs` (86400) caps both the default
+`retain-on-exit-secs` (600) and explicit retention requests.
+`sidebar.hosts-refresh-secs` defaults to 10 and has a floor of 2.
+`sidebar.agents-share` (50) accepts 0–255. Zero hides the panel.
+When the sidebar has content and at least two rows left after plugins
+and the footer, a positive percentage gives each panel at least one row.
+
+The desktop app clamps these `[rune]` values on load.
+Defaults assume no saved preference. A file value wins at startup.
+
+| Key | Default | Effective range |
+| --- | --- | --- |
+| `font-size` | 13 | 8–32 points |
+| `interface-size` | 100 | 80–200% |
+| `glass` | 0 | 0–100% |
+| `sidebar-width` | Auto (208–264) | 160–480 points when set |
+| `quick-terminal-size` | 0.4 | 0.2–0.9 of display height |
+| `line-height` | 1.3 | 1–2 times text size |
+| `cell-width` | 0 | −0.2–0.5 times text size added per cell |
+| `font-weight` | 400 | 100–900 |
+| `minimum-contrast` | 1 (off) | 1–21 |
+| `cursor-thickness` | 2 pixels | 0.5–4 points when set |
+| `cursor-blink` | `"program"` | 100–2000 ms per phase for integers |
+
+Blink speeds: `"fast"` 350 ms, `"normal"` and `"program"` 600 ms,
+`"slow"` 900 ms, `"off"` disables blinking.
+
 ### Configuration reports
 
 These reports use `schema_version: 1` except `config agents`, which uses 2.
@@ -198,7 +231,7 @@ These reports use `schema_version: 1` except `config agents`, which uses 2.
 | `config path` | `path`, `exists`. |
 | `config show` | Requires `--layers`. See [configuration inputs and provenance](#configuration-inputs-and-provenance) for `config_path`, `layers[]` and `keys[]`. |
 | `config init` | `command`, `ok`, `lines[]`. |
-| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` once the server reports it applied the change, `null` from a server too old to say). A refusal is an error document and a non-zero exit. |
+| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` on confirmation, `null` for older servers). Server refusal keeps the running config and returns an error document (exit 1). |
 | `config keys` | `prefix` (`keys`, `source`), `bindings[]` (`table`, `keys`, `action`, `args`, `source`), `skipped[]` (`binding`, `error`). |
 | `config agents` | `live`, `agents[]` (see below). |
 | `config plugins` | `plugins[]` with `id`, `name`, `version`, `min_phux_version`, `description`, `manifest_path`, `plugin_root`, `enabled`, `platforms`, `build`, `agents`, `actions`, `events`, `panes`, `links`, `profiles`. |
@@ -229,7 +262,7 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | Command with `--json` | Fields |
 | --- | --- |
 | `plugin list`, `plugin inspect` | `plugins[]`, `health`, `package_observer` (`available`, `source`, `reason`, `diagnostics`). |
-| `plugin validate` | On success, `valid: true` and `plugins[]`. |
+| `plugin validate` | Success: `valid: true`, `plugins[]`. Invalid explicit manifest: exit 1, `error.code: "registry"` on stderr. |
 | `plugin link`, `plugin unlink` | Registry entry under `plugin` for link or `removed` for unlink. |
 | `plugin enable`, `plugin disable` | `plugin` for a registry entry or `builtin` (`name`, `enabled`) for a built-in. |
 | `plugin new` | `created` (`id`, `name`, `version`, `min_phux_version`, `dir`). |
