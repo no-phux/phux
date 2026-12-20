@@ -5843,12 +5843,12 @@ Examples:
 ```text
 Put every pane in the session it belongs in
 
-Sorts panes into sessions by repository and task. The Jev model judges each pane
-when `TYPESAFE_API_KEY` is set or `organize.jev-key-command` prints a key
-(names, titles, directories, and repositories are sent, never screen contents);
-otherwise, or with `--offline`, repository matching decides. A move changes only
-which session a pane is in; every process keeps running. `--undo` reverses the
-last run.
+Sorts panes into sessions by repository and task. Repository matching decides
+unless `organize.jev = true`; then the Jev model judges each pane with the key
+from `TYPESAFE_API_KEY` or `organize.jev-key-command` (names, titles,
+directories, and repositories are sent, never screen contents). `--offline`
+keeps it local either way. A move changes only which session a pane is in; every
+process keeps running. `--undo` reverses the last run.
 
 Usage: phux organize [FLAGS] [SESSION]
 

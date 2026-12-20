@@ -214,7 +214,7 @@ const SECTIONS: &[Section] = &[
         key: "organize",
         header: "[organize]",
         summary: "Who judges where panes belong for `phux organize`: \
-                  `TypeSafe`'s Jev with a key, else repository matching.",
+                  repository matching, or `TypeSafe`'s Jev with `jev = true`.",
     },
     Section {
         key: "update",
@@ -338,7 +338,7 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
     (
         "organize.jev-key-command",
         "unset — `TYPESAFE_API_KEY` only. An argv whose trimmed stdout is \
-         the key, run when the variable is unset",
+         the key, run when `jev = true` and the variable is unset",
     ),
 ];
 

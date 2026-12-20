@@ -3,7 +3,7 @@
 //!
 //! [`gather`] reads the organization records, the snapshot, and the agent
 //! records into planner facts; [`plan_or_fallback`] asks the judge
-//! ([`phux_client_runtime::organize`]: `TypeSafe`'s Jev with a key, else
+//! ([`phux_client_runtime::organize`]: `TypeSafe`'s Jev when `[organize]` selects it, else
 //! repository matching) and gates its verdicts in
 //! [`phux_client_core::organize`]; [`apply`] creates sessions, moves
 //! members, and renames sessions through the typed organization commands,
