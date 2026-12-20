@@ -11,17 +11,22 @@ use std::time::Duration;
 use bytes::{Bytes, BytesMut};
 use phux_dial::DialError;
 use phux_dial::ws::{WsActivity, WsReader, WsWriter, recv_activity_alive};
-use phux_protocol::wire::frame::FrameKind;
-use phux_protocol::wire::framing::FramingError;
+use phux_protocol::wire::frame::{FrameKind, TYPE_PONG};
+use phux_protocol::wire::framing::{FramingError, LENGTH_PREFIX_LEN};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
-use crate::control::encode;
 use crate::dial::dial_message;
 
 const MAX_INBOUND_BATCH: usize = 256;
 
-/// The nonce a liveness probe's PING carries and its PONG echoes.
-pub(crate) const PROBE_NONCE: u64 = 1;
+/// Only decode a PONG candidate when looking for an ordered barrier.
+pub(crate) fn is_pong(frame: &[u8], nonce: u64) -> bool {
+    frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PONG)
+        && matches!(
+            FrameKind::decode(frame),
+            Ok((FrameKind::Pong { nonce: got }, [])) if got == nonce
+        )
+}
 
 /// How long a send may go without the kernel accepting another chunk.
 ///
@@ -366,20 +371,6 @@ impl Io {
             self.write_frame(frame).await?;
         }
         Ok(())
-    }
-
-    /// A liveness probe: a WebSocket ping, or a protocol `PING` the server
-    /// answers with `PONG` on the byte-stream lanes.
-    pub(crate) async fn probe(&mut self) -> Result<(), LinkError> {
-        match self {
-            Self::Stream { .. } => {
-                self.write_frame(&encode(&FrameKind::Ping { nonce: PROBE_NONCE }))
-                    .await
-            }
-            Self::Ws { writer, .. } => {
-                budgeted(SEND_BUDGET, writer.send_ping(), LinkError::Ws).await
-            }
-        }
     }
 
     /// Move a QUIC connection onto a fresh UDP socket of the same family:

@@ -336,6 +336,7 @@ struct Pump<'a> {
     signals: &'a mut Signals,
     wake: &'a Wake,
     probe_deadline: Option<Pin<Box<tokio::time::Sleep>>>,
+    probe_nonce: u64,
     /// When the in-flight probe went out.
     probe_sent: Instant,
     /// When a quiet attached session should send its next liveness probe.
@@ -359,6 +360,7 @@ impl<'a> Pump<'a> {
             signals,
             wake,
             probe_deadline: None,
+            probe_nonce: 0,
             probe_sent: Instant::now(),
             quiet_probe_at: Instant::now() + QUIET_PROBE,
         }

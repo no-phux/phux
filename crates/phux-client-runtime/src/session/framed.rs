@@ -5,11 +5,12 @@ use bytes::Bytes;
 use futures_util::FutureExt;
 use phux_client_core::newer_server::read_undecodable_frame;
 use phux_protocol::caps::BootstrapLimits;
-use phux_protocol::wire::frame::{FrameKind, TYPE_PONG};
-use phux_protocol::wire::framing::{self, FramingError, LENGTH_PREFIX_LEN};
+use phux_protocol::wire::frame::FrameKind;
+use phux_protocol::wire::framing::{self, FramingError};
 
 use super::multistream::{self, MUX_FRAME_BYTES, MUX_FRAME_CHANNEL, TERMINAL_FRAME_DEADLINE};
 use super::{Session, SessionError};
+use crate::connection::io::is_pong;
 use crate::control::encode;
 
 impl Session {
@@ -244,16 +245,6 @@ pub(super) fn decode_frame(
         tracing::warn!("skipping a server frame this build cannot read");
     }
     Ok(fallback)
-}
-
-/// Whether `frame` is the `PONG` answering `nonce`; only a `PONG`-typed
-/// frame is decoded.
-pub(super) fn is_pong(frame: &[u8], nonce: u64) -> bool {
-    frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PONG)
-        && matches!(
-            FrameKind::decode(frame),
-            Ok((FrameKind::Pong { nonce: got }, [])) if got == nonce
-        )
 }
 
 /// The viewport barrier holds at most [`MUX_FRAME_CHANNEL`] control frames

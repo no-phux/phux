@@ -2,6 +2,7 @@
 
 use super::read::take_complete_frames;
 use super::*;
+use crate::control::encode;
 use tokio::io::AsyncReadExt;
 
 #[test]

@@ -37,10 +37,8 @@ pub use requests::METADATA_WINDOW;
 use framed::decode_frame;
 #[cfg(all(test, unix))]
 use {
-    crate::control::encode,
-    framed::{check_barrier_bound, is_pong},
-    multistream::MUX_FRAME_CHANNEL,
-    phux_protocol::wire::framing,
+    crate::connection::io::is_pong, crate::control::encode, framed::check_barrier_bound,
+    multistream::MUX_FRAME_CHANNEL, phux_protocol::wire::framing,
 };
 
 /// The control-plane offer a verb negotiates by default: L3 metadata and

@@ -2,31 +2,32 @@
 //! follows it.
 
 use bytes::Bytes;
-use phux_protocol::wire::frame::{FrameKind, TYPE_PONG};
-use phux_protocol::wire::framing::LENGTH_PREFIX_LEN;
+use phux_protocol::wire::frame::FrameKind;
 use tokio::time::Instant;
 
 use super::{ConnectionEnd, Pump, lock};
-use crate::connection::io::PROBE_NONCE;
+use crate::connection::io::is_pong;
+use crate::control::encode;
 
 impl Pump<'_> {
     /// Write a probe and arm its deadline unless one is already in flight.
     pub(super) async fn start_probe(&mut self) -> Result<(), ConnectionEnd> {
         // Everything queued goes out ahead of the PING, so its PONG proves
         // the typed frames written before it arrived.
-        let frames = {
+        let mut frames = {
             let mut control = lock(self.shared);
             let frames = control.take_outbound();
             if self.probe_deadline.is_none() {
+                // Nudges during this probe share its original input boundary.
+                self.probe_nonce = self.probe_nonce.wrapping_add(1);
                 control.typed_probe_sent();
             }
             frames
         };
+        frames.push(encode(&FrameKind::Ping {
+            nonce: self.probe_nonce,
+        }));
         self.write_all(frames).await?;
-        self.io
-            .probe()
-            .await
-            .map_err(|error| self.dropped(&error))?;
         if self.probe_deadline.is_none() {
             self.probe_sent = Instant::now();
             self.probe_deadline = Some(Box::pin(tokio::time::sleep(self.options.probe_timeout)));
@@ -34,17 +35,14 @@ impl Pump<'_> {
         Ok(())
     }
 
-    /// Only the probe's PONG answers it, or an empty frame (a WebSocket
-    /// control frame, the lane's pong). Frames the peer sent before the
+    /// Only the matching protocol PONG confirms ordered input. WebSocket
+    /// controls show activity alone. Frames the peer sent before the
     /// probe can still land after it on a link that just died, so other
     /// traffic only pushes the deadline out: a live link draining a backlog
     /// ahead of the PONG stays up, and a dead one drops a timeout after its
     /// last stale frame (phux-kjoap).
     pub(super) fn settle_probe(&mut self, frames: &[Bytes]) {
-        let answered = frames
-            .iter()
-            .any(|frame| frame.is_empty() || is_probe_pong(frame));
-        if answered {
+        if frames.iter().any(|frame| is_pong(frame, self.probe_nonce)) {
             self.answer_probe();
         } else if let Some(deadline) = self.probe_deadline.as_mut() {
             deadline
@@ -67,13 +65,4 @@ impl Pump<'_> {
         control.note_round_trip(measured);
         control.typed_probe_answered();
     }
-}
-
-/// Whether `frame` is the probe's `PONG`; only a `PONG`-typed frame is decoded.
-fn is_probe_pong(frame: &[u8]) -> bool {
-    frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PONG)
-        && matches!(
-            FrameKind::decode(frame),
-            Ok((FrameKind::Pong { nonce: PROBE_NONCE }, []))
-        )
 }
