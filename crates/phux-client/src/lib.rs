@@ -49,6 +49,7 @@ pub mod note;
 pub mod org;
 pub mod organize;
 pub mod pane_move;
+pub mod pane_requests;
 pub mod perf;
 pub mod ports;
 pub mod privacy;

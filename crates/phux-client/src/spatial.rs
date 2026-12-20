@@ -39,7 +39,8 @@ pub mod codes {
 }
 
 /// The user-facing divider direction of a split.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum Direction {
     /// A horizontal divider: the panes stack.
     Horizontal,

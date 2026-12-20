@@ -132,7 +132,7 @@ fn instance_is_dangerous(method: &str, payload: Payload, args: &Value) -> bool {
 }
 
 fn signal_arg(args: &Value) -> Option<TerminalSignal> {
-    crate::tools::signals::signal_named(args.get("signal").and_then(Value::as_str)?)
+    phux_client::signal::signal_named(args.get("signal").and_then(Value::as_str)?)
 }
 
 /// The decision frame a `phux_approve` call sends, on a placeholder id.

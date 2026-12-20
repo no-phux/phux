@@ -14,6 +14,31 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::selector::{self, Selector};
 use crate::state::Degradation;
+/// Every signal `phux_signal` accepts, by its argument name: the one table
+/// the input schema, the validator and both name lookups read.
+const SIGNALS: [(&str, TerminalSignal); 5] = [
+    ("interrupt", TerminalSignal::Interrupt),
+    ("freeze", TerminalSignal::Freeze),
+    ("resume", TerminalSignal::Resume),
+    ("terminate", TerminalSignal::Terminate),
+    ("kill", TerminalSignal::Kill),
+];
+
+/// The accepted signal names, in schema order.
+#[must_use]
+pub fn signal_names() -> [&'static str; SIGNALS.len()] {
+    SIGNALS.map(|(name, _)| name)
+}
+
+/// The wire signal an argument name selects, if it is one.
+#[must_use]
+pub fn signal_named(name: &str) -> Option<TerminalSignal> {
+    SIGNALS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|&(_, signal)| signal)
+}
+
 /// Whether delivering `signal` is dangerous (ADR-0128): the catalog's
 /// payload rule for `SIGNAL_TERMINAL`, so `freeze` and `resume`, the
 /// reversible brake, are not.

@@ -10,7 +10,14 @@
     reason = "argv and parsed args are deliberately adjacent in thin CLI wrappers"
 )]
 
-use serde_json::{Map, Value, json};
+use phux_client::pane_requests::{
+    InsertPaneRequest, MovePaneRequest, RenameRequest, SignalRequest, SpawnRequest,
+    SwapPaneRequest, TagRequest,
+};
+use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 
 use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
 use crate::cli_inputs::{argv, strict};
@@ -74,6 +81,77 @@ pub(crate) fn schema(name: &str, description: &str, properties: Value, required:
     })
 }
 
+/// A tool's `tools/list` entry, its `inputSchema` generated from the
+/// request struct `T` the handler deserializes, so the two cannot drift.
+pub(crate) fn typed_schema<T: JsonSchema>(name: &str, description: &str) -> Value {
+    let mut root = SchemaSettings::draft2020_12()
+        .with(|settings| settings.inline_subschemas = true)
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value();
+    let required: Vec<String> = serde_json::from_value(root["required"].take()).unwrap_or_default();
+    let required: Vec<&str> = required.iter().map(String::as_str).collect();
+    let mut properties = root["properties"].take();
+    properties
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|properties| properties.values_mut())
+        .for_each(|property| {
+            plain(property);
+            crate::cli_inputs::bound(property);
+        });
+    crate::contracts::drop_numeric_formats(&mut properties);
+    schema(name, description, properties, &required)
+}
+
+/// One generated property as the catalog spells it: an `Option` without
+/// its `null` (absent is how a caller omits it; `null` stays refused), a
+/// unit enum as a string `enum`, no `default`, and one-line descriptions.
+fn plain(property: &mut Value) {
+    let Some(object) = property.as_object_mut() else {
+        return;
+    };
+    object.remove("default");
+    // A doc comment's line breaks are source wrapping, not text.
+    if let Some(Value::String(text)) = object.get_mut("description") {
+        *text = text.replace('\n', " ");
+    }
+    if let Some(Value::Array(types)) = object.get("type")
+        && let [kind, null] = types.as_slice()
+        && null == "null"
+    {
+        object.insert("type".to_owned(), kind.clone());
+    }
+    // `Option<Enum>` is `anyOf: [Enum, null]`.
+    if let Some(Value::Array(mut variants)) = object.remove("anyOf")
+        && let Some(Value::Object(inner)) = variants.first_mut().map(Value::take)
+    {
+        for (key, value) in inner {
+            object.entry(key).or_insert(value);
+        }
+    }
+    // A unit enum with documented variants is `oneOf` its `const`s.
+    if let Some(Value::Array(variants)) = object.remove("oneOf") {
+        let names: Vec<Value> = variants
+            .into_iter()
+            .map(|variant| variant["const"].clone())
+            .collect();
+        object.insert("type".to_owned(), json!("string"));
+        object.insert("enum".to_owned(), Value::Array(names));
+    }
+}
+
+/// `args` as the request `T`, after [`strict`] refused anything `T`'s
+/// schema does not admit with a message naming the argument.
+///
+/// # Errors
+///
+/// An unknown or missing argument, or a value outside its schema.
+pub(crate) fn typed_args<T: JsonSchema + DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
+    strict(args, &typed_schema::<T>("", ""))?;
+    T::deserialize(args).map_err(|err| ToolError::new(format!("invalid arguments: {err}")))
+}
+
 fn launch_schema() -> Value {
     crate::cli_inputs::schema(
         "phux_launch",
@@ -95,138 +173,48 @@ fn launch_schema() -> Value {
 }
 
 fn spawn_schema() -> Value {
-    schema(
+    typed_schema::<SpawnRequest>(
         "phux_spawn",
         "Spawn a pane without attaching; target/split/ratio atomically creates it beside a split leaf in the shared arrangement.",
-        json!({
-            "target": string_schema(),
-            "satellite": string_schema(),
-            "split": placement_split_schema(),
-            "ratio": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
-            "cwd": string_schema(),
-            "command": { "type": "array", "maxItems": 64, "items": string_schema() },
-            "retain_secs": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 86400,
-                "description": "Unplaced spawn only. Keep the pane inspectable this many seconds after its process exits (0: the server's default).",
-            },
-            "idempotency_key": {
-                "type": "string",
-                "minLength": 32,
-                "maxLength": 32,
-                "pattern": "^[0-9a-fA-F]{32}$",
-                "description": "Deduplicate an identical spawn. For an unknown placed spawn result, read the receipt with phux_terminal_operation rather than resolving the selector again.",
-            },
-            "socket": string_schema(),
-        }),
-        &[],
     )
 }
 
 fn signal_schema() -> Value {
-    schema(
+    typed_schema::<SignalRequest>(
         "phux_signal",
         "Send a process-group signal to exactly one target. terminate/kill/interrupt require confirm=true.",
-        json!({
-            "target": string_schema(),
-            "signal": { "type": "string", "enum": crate::tools::signals::signal_names() },
-            "confirm": { "type": "boolean", "description": "Required true for interrupt, terminate, and kill." },
-            "idempotency_key": {
-                "type": "string",
-                "minLength": 32,
-                "maxLength": 32,
-                "pattern": "^[0-9a-fA-F]{32}$",
-                "description": "Make the signal safe to retry: a repeat with the same key answers the first signal's result and delivers nothing. Refused with unsupported_server when the server does not advertise keyed_signal.",
-            },
-            "socket": string_schema(),
-        }),
-        &["target", "signal"],
     )
 }
 
 fn tag_schema() -> Value {
-    schema(
+    typed_schema::<TagRequest>(
         "phux_tag",
         "List, add, or remove pane tags through the canonical phux tag command.",
-        json!({
-            "action": { "type": "string", "enum": ["ls", "add", "rm"] },
-            "target": string_schema(),
-            "tags": { "type": "array", "maxItems": 64, "items": string_schema() },
-            "socket": string_schema(),
-        }),
-        &["action", "target"],
     )
 }
 
 fn rename_schema() -> Value {
-    schema(
-        "phux_rename",
-        "Rename an existing session.",
-        json!({ "session": string_schema(), "new_name": string_schema(), "socket": string_schema() }),
-        &["session", "new_name"],
-    )
-}
-
-/// `split` for a pane created beside `target`: the divider, as `direction`
-/// in [`spatial_schema`] and `--split` on the CLI.
-fn placement_split_schema() -> Value {
-    json!({
-        "type": "string",
-        "enum": ["horizontal", "vertical"],
-        "description": "Where the new pane goes beside `target`: `horizontal` (default) stacks \
-                        it below, `vertical` places it to the right.",
-    })
-}
-
-fn spatial_schema(name: &str, description: &str, roles: &[&str], geometry: bool) -> Value {
-    let mut properties = Map::new();
-    for role in roles {
-        properties.insert((*role).to_owned(), string_schema());
-    }
-    if geometry {
-        properties.insert(
-            "direction".to_owned(),
-            json!({
-                "type": "string",
-                "enum": ["horizontal", "vertical"],
-                "description": "The divider: `horizontal` stacks the panes, `vertical` places them \
-                                side by side, as phux_spawn's `split`.",
-            }),
-        );
-        properties.insert(
-            "ratio".to_owned(),
-            json!({ "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }),
-        );
-    }
-    properties.insert("socket".to_owned(), string_schema());
-    schema(name, description, Value::Object(properties), roles)
+    typed_schema::<RenameRequest>("phux_rename", "Rename an existing session.")
 }
 
 fn insert_schema() -> Value {
-    spatial_schema(
+    typed_schema::<InsertPaneRequest>(
         "phux_insert_pane",
         "Insert an already-created local pane beside an exact same-session target; never spawns.",
-        &["target", "new_pane"],
-        true,
     )
 }
 
 fn move_schema() -> Value {
-    spatial_schema(
+    typed_schema::<MovePaneRequest>(
         "phux_move_pane",
         "Move one exact local pane beside another, including across sessions.",
-        &["source", "target"],
-        true,
     )
 }
 
 fn swap_schema() -> Value {
-    spatial_schema(
+    typed_schema::<SwapPaneRequest>(
         "phux_swap_pane",
         "Swap two exact local pane leaves in the same session without changing focus.",
-        &["first", "second"],
-        false,
     )
 }
 
