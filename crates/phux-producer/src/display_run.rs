@@ -2,11 +2,11 @@
 //! display that starts only when a GUI app first connects
 //! (`docs/private-displays.md`).
 //!
-//! CMD gets `WAYLAND_DISPLAY` set to a socket this helper listens on, and
-//! no `DISPLAY` or Hyprland variables, so nothing it starts can reach the
+//! CMD gets `WAYLAND_DISPLAY` and `DISPLAY` set to sockets this helper
+//! listens on, and no Hyprland variables, so nothing it starts can reach the
 //! user's screen. The first connection starts a private headless sway and
-//! mirrors it under this pane; every connection is then relayed to sway,
-//! file descriptors included. CMD keeps the terminal: its exit is the
+//! mirrors it under this pane; every connection is then relayed to sway (X11
+//! ones to its Xwayland), file descriptors included. CMD keeps the terminal: its exit is the
 //! helper's, and the display ends with it.
 
 use std::io::{IoSlice, IoSliceMut};
@@ -50,13 +50,30 @@ pub struct DisplayRun<'a> {
 struct Display {
     sway: Child,
     dir: PathBuf,
-    /// The sway socket every relayed connection dials.
+    /// The sockets relayed connections dial: sway's, and its Xwayland's.
+    targets: Targets,
+}
+
+#[derive(Clone)]
+struct Targets {
     wayland: PathBuf,
+    x11: Option<PathBuf>,
+}
+
+/// Which of the helper's sockets a connection came in on.
+#[derive(Clone, Copy)]
+enum Protocol {
+    Wayland,
+    X11,
 }
 
 static DISPLAY: Mutex<Option<Display>> = Mutex::new(None);
 static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static CHILD_PID: Mutex<Option<u32>> = Mutex::new(None);
+/// The mirror to start with the display; taken by the first connection.
+static MIRROR: Mutex<Option<Mirror>> = Mutex::new(None);
+/// The X display number this helper holds a lock and socket for.
+static X11_NUMBER: Mutex<Option<u32>> = Mutex::new(None);
 
 /// Run the command with a lazily started private display until it exits.
 pub fn run(run: DisplayRun<'_>) -> ExitCode {
@@ -84,6 +101,10 @@ pub fn run(run: DisplayRun<'_>) -> ExitCode {
             );
         }
     };
+    // ponytail: X11 is optional; without a free number CMD gets Wayland only.
+    let x11 = claim_x11()
+        .inspect_err(|message| warn!("no X11 display for this pane: {message}"))
+        .ok();
     if let Err(message) = end_on_hangup() {
         teardown();
         return fail(&message, "retry", EXIT_FAILURE);
@@ -94,7 +115,7 @@ pub fn run(run: DisplayRun<'_>) -> ExitCode {
     } else {
         run.command
     };
-    let mut child = match command(argv, &path).spawn() {
+    let mut child = match command(argv, &path, x11.as_ref().map(|x| x.0)).spawn() {
         Ok(child) => child,
         Err(err) => {
             teardown();
@@ -106,12 +127,17 @@ pub fn run(run: DisplayRun<'_>) -> ExitCode {
         }
     };
     *CHILD_PID.lock().unwrap_or_else(PoisonError::into_inner) = Some(child.id());
-    let mirror = Mirror {
+    *MIRROR.lock().unwrap_or_else(PoisonError::into_inner) = Some(Mirror {
         interval: run.interval,
         frames: run.frames,
         socket: run.socket,
-    };
-    std::thread::spawn(move || serve(&listener, &dir.join("sway"), mirror));
+    });
+    let sway_dir = dir.join("sway");
+    if let Some((_, x_listener)) = x11 {
+        let sway_dir = sway_dir.clone();
+        std::thread::spawn(move || serve(&x_listener, &sway_dir, Protocol::X11));
+    }
+    std::thread::spawn(move || serve(&listener, &sway_dir, Protocol::Wayland));
     let status = child.wait();
     teardown();
     match status.ok().and_then(|status| status.code()) {
@@ -122,7 +148,7 @@ pub fn run(run: DisplayRun<'_>) -> ExitCode {
 }
 
 /// CMD, aimed at the private display and away from the user's session.
-pub(super) fn command(argv: &[String], wayland: &Path) -> Command {
+pub(super) fn command(argv: &[String], wayland: &Path, x11: Option<u32>) -> Command {
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]);
     for key in USER_SESSION {
@@ -131,9 +157,54 @@ pub(super) fn command(argv: &[String], wayland: &Path) -> Command {
     command
         .env("WAYLAND_DISPLAY", wayland)
         .env("XDG_SESSION_TYPE", "wayland")
-        // Electron picks X11 unless told; there is no X display here.
+        // Electron picks X11 unless told; Wayland skips the Xwayland hop.
         .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland");
+    if let Some(number) = x11 {
+        command.env("DISPLAY", format!(":{number}"));
+    }
     command
+}
+
+/// Hold a free X display number: its lock file, and a listener on its
+/// socket that only this user may connect to.
+fn claim_x11() -> Result<(u32, UnixListener), String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    // Above the numbers sessions and their Xwayland usually take.
+    for number in 20..100 {
+        let lock = PathBuf::from(format!("/tmp/.X{number}-lock"));
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock)
+        else {
+            continue;
+        };
+        let _ = writeln!(file, "{:>10}", std::process::id());
+        let path = x11_socket(number);
+        match UnixListener::bind(&path) {
+            Ok(listener) => {
+                // ponytail: bind then chmod leaves a moment of default mode.
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+                *X11_NUMBER.lock().unwrap_or_else(PoisonError::into_inner) = Some(number);
+                return Ok((number, listener));
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&lock);
+            }
+        }
+    }
+    Err("every X display number from :20 to :99 is taken".to_owned())
+}
+
+fn x11_socket(number: u32) -> PathBuf {
+    PathBuf::from(format!("/tmp/.X11-unix/X{number}"))
+}
+
+/// The socket of an X `DISPLAY` such as `:3` or `:3.0`.
+fn x11_target(display: &str) -> Option<PathBuf> {
+    let number = display.strip_prefix(':')?.split('.').next()?.parse().ok()?;
+    Some(x11_socket(number))
 }
 
 /// What the display's mirror shares.
@@ -144,38 +215,54 @@ struct Mirror {
 }
 
 /// Accept GUI connections; start the display on the first, then relay each.
-fn serve(listener: &UnixListener, sway_dir: &Path, mirror: Mirror) {
-    let mut mirror = Some(mirror);
+fn serve(listener: &UnixListener, sway_dir: &Path, protocol: Protocol) {
     for client in listener.incoming() {
         let Ok(client) = client else { continue };
-        let wayland = match ensure_display(sway_dir, &mut mirror) {
-            Ok(wayland) => wayland,
+        let targets = match ensure_display(sway_dir) {
+            Ok(targets) => targets,
             Err(message) => {
                 warn!("{message}");
                 continue;
             }
         };
-        match UnixStream::connect(&wayland) {
+        let target = match protocol {
+            Protocol::Wayland => targets.wayland,
+            Protocol::X11 => {
+                let Some(x11) = targets.x11 else {
+                    warn!("the private display has no Xwayland");
+                    continue;
+                };
+                x11
+            }
+        };
+        match UnixStream::connect(&target) {
             Ok(server) => relay(client, server),
             Err(err) => warn!("the private display did not answer: {err}"),
         }
     }
 }
 
-/// The running display's socket, starting it (and its mirror) first if needed.
-fn ensure_display(sway_dir: &Path, mirror: &mut Option<Mirror>) -> Result<PathBuf, String> {
+/// The running display's sockets, starting it (and its mirror) first if needed.
+fn ensure_display(sway_dir: &Path) -> Result<Targets, String> {
     let mut guard = DISPLAY.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(display) = guard.as_ref() {
-        return Ok(display.wayland.clone());
+        return Ok(display.targets.clone());
     }
     let (sway, env) = start_sway(sway_dir, STARTUP)?;
-    let wayland = env
-        .iter()
-        .find_map(|(k, v)| (*k == "WAYLAND_DISPLAY").then(|| PathBuf::from(v)))
-        .ok_or("the private display has no socket")?;
+    let var = |key: &str| {
+        env.iter()
+            .find_map(|(k, v)| (*k == key).then_some(v.as_str()))
+    };
+    let targets = Targets {
+        wayland: var("WAYLAND_DISPLAY")
+            .map(PathBuf::from)
+            .ok_or("the private display has no socket")?,
+        x11: var("DISPLAY").and_then(x11_target),
+    };
     outln!("a GUI app connected: started a private display");
     super::surface_grim::pin_session_env(env);
-    if let Some(m) = mirror.take() {
+    let mirror = MIRROR.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(m) = mirror {
         std::thread::spawn(move || {
             surface_mirror::run_mirror(surface_mirror::MirrorArgs {
                 window: "display",
@@ -192,10 +279,10 @@ fn ensure_display(sway_dir: &Path, mirror: &mut Option<Mirror>) -> Result<PathBu
     *guard = Some(Display {
         sway,
         dir: sway_dir.to_owned(),
-        wayland: wayland.clone(),
+        targets: targets.clone(),
     });
     drop(guard);
-    Ok(wayland)
+    Ok(targets)
 }
 
 /// Copy both ways between a client and the display until either closes.
@@ -276,6 +363,14 @@ fn teardown() {
     let dir = DIR.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(dir) = dir {
         let _ = std::fs::remove_dir_all(dir);
+    }
+    let x11 = X11_NUMBER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(number) = x11 {
+        let _ = std::fs::remove_file(x11_socket(number));
+        let _ = std::fs::remove_file(format!("/tmp/.X{number}-lock"));
     }
 }
 
@@ -381,7 +476,7 @@ mod tests {
 
     #[test]
     fn the_command_sees_only_the_private_display() {
-        let command = command(&["env".into()], Path::new("/tmp/d/wayland-phux"));
+        let command = command(&["env".into()], Path::new("/tmp/d/wayland-phux"), Some(42));
         let envs: Vec<_> = command
             .get_envs()
             .map(|(k, v)| {
@@ -391,12 +486,27 @@ mod tests {
                 )
             })
             .collect();
-        for key in USER_SESSION.iter().filter(|k| **k != "WAYLAND_DISPLAY") {
+        for key in USER_SESSION
+            .iter()
+            .filter(|k| !matches!(**k, "WAYLAND_DISPLAY" | "DISPLAY"))
+        {
             assert!(
                 envs.contains(&((*key).to_owned(), None)),
                 "{key} not removed"
             );
         }
         assert!(envs.contains(&("WAYLAND_DISPLAY".into(), Some("/tmp/d/wayland-phux".into()))));
+        assert!(envs.contains(&("DISPLAY".into(), Some(":42".into()))));
+    }
+
+    #[test]
+    fn an_x_display_names_its_socket() {
+        assert_eq!(x11_target(":3"), Some(PathBuf::from("/tmp/.X11-unix/X3")));
+        assert_eq!(
+            x11_target(":12.0"),
+            Some(PathBuf::from("/tmp/.X11-unix/X12"))
+        );
+        assert_eq!(x11_target("host:3"), None);
+        assert_eq!(x11_target(""), None);
     }
 }
