@@ -63,10 +63,12 @@ pub(super) fn reload_local_hub() -> HubReload {
         return HubReload::Failed("could not build a runtime".to_owned());
     };
     match rt.block_on(ring_config_reload(&socket_path)) {
-        Ok(()) => HubReload::Signalled,
+        Ok(_) => HubReload::Signalled,
         Err(ReloadRingError::NoServer(err)) if err.is_no_server() => HubReload::NoServer,
         Err(ReloadRingError::NoServer(err)) => HubReload::Failed(err.to_string()),
-        Err(ReloadRingError::Unconfirmed(refusal)) => HubReload::Failed(refusal),
+        Err(ReloadRingError::Unconfirmed(refusal) | ReloadRingError::Refused(refusal)) => {
+            HubReload::Failed(refusal)
+        }
     }
 }
 

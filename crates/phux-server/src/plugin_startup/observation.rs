@@ -235,7 +235,7 @@ const fn empty_snapshot() -> CatalogSnapshot {
     }
 }
 
-pub(super) fn bounded_reason(reason: &str) -> String {
+pub(crate) fn bounded_reason(reason: &str) -> String {
     reason
         .chars()
         .scan(0usize, |bytes, ch| {

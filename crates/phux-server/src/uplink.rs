@@ -216,10 +216,11 @@ impl Uplinks {
 }
 
 /// Re-read `[[uplink]]` and apply it (the config-reload doorbell). A source
-/// that fails to read or validate keeps the running uplinks.
-pub(crate) fn reload_uplinks(state: &crate::state::SharedState) {
+/// that fails to read or validate keeps the running uplinks, and is the
+/// `Err`.
+pub(crate) fn reload_uplinks(state: &crate::state::SharedState) -> Result<(), String> {
     let Some(source) = state.with(|s| s.uplinks().source.clone()) else {
-        return;
+        return Ok(());
     };
     let planned =
         (source.0)().and_then(|entries| plan_uplinks(&entries).map_err(|err| err.to_string()));
@@ -229,8 +230,12 @@ pub(crate) fn reload_uplinks(state: &crate::state::SharedState) {
             if started + stopped > 0 {
                 info!(started, stopped, "uplinks reloaded");
             }
+            Ok(())
         }
-        Err(error) => warn!(%error, "uplink reload failed; keeping the running uplinks"),
+        Err(error) => {
+            warn!(%error, "uplink reload failed; keeping the running uplinks");
+            Err(error)
+        }
     }
 }
 

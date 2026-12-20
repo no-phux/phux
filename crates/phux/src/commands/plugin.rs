@@ -354,7 +354,7 @@ fn signal_startup_reload(json: bool, socket: Option<PathBuf>) {
         return;
     };
     match rt.block_on(super::config::ring_config_reload(&socket_path)) {
-        Ok(()) => {
+        Ok(_) => {
             if !json {
                 outln!("signalled the running server");
             }
@@ -362,6 +362,9 @@ fn signal_startup_reload(json: bool, socket: Option<PathBuf>) {
         Err(super::config::ReloadRingError::NoServer(_)) => {}
         Err(super::config::ReloadRingError::Unconfirmed(refusal)) => {
             error!("config reload could not be confirmed: {refusal}");
+        }
+        Err(super::config::ReloadRingError::Refused(reason)) => {
+            error!("the server refused the config and kept the running one: {reason}");
         }
     }
 }

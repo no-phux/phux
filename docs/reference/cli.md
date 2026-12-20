@@ -3137,8 +3137,10 @@ error, and nothing is signalled), then rings the `phux.config.reload/v1`
 doorbell on the server. The server re-reads hooks, plugins and the machines it
 links to, and every attached client re-reads its own config file and rebuilds
 keybindings, theme, and status bar, without restarting. Clients whose re-read
-fails keep their previous config. Deliberately explicit — the config file is
-never watched.
+fails keep their previous config. If the server refuses its re-read (for example
+a bad `[[satellites]]` entry) it keeps its running config, and this exits
+non-zero with the reason. Deliberately explicit — the config file is never
+watched.
 
 Usage: phux config reload [--json]
 

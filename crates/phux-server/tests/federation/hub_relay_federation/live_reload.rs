@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
+use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, ConfigReloadOutcome};
 use phux_server::SatelliteSource;
 
 type Registry = Arc<Mutex<Vec<SatelliteConfigEntry>>>;
@@ -30,8 +30,9 @@ fn spawn_reloading_hub(
 }
 
 /// Ring the doorbell, then read the key back: the hub handles one
-/// connection's frames in order, so the reply proves the reload ran.
-async fn ring_reload(hub: &mut UnixStream, request_id: u32, nonce: &str) {
+/// connection's frames in order, so the reply proves the reload ran and
+/// carries its outcome.
+async fn ring_reload(hub: &mut UnixStream, request_id: u32, nonce: &str) -> ConfigReloadOutcome {
     send_frame(
         hub,
         &phux_server_testkit::set_metadata(
@@ -47,12 +48,15 @@ async fn ring_reload(hub: &mut UnixStream, request_id: u32, nonce: &str) {
     let deadline = tokio::time::Instant::now() + STEP_DEADLINE;
     recv_until_deadline(hub, deadline, |_, frame| match frame {
         FrameKind::MetadataValue {
-            request_id: got, ..
-        } if got == request_id + 1 => Some(()),
+            request_id: got,
+            value,
+        } if got == request_id + 1 => Some(value),
         _ => None,
     })
     .await
-    .expect("doorbell read-back never answered");
+    .flatten()
+    .and_then(|value| serde_json::from_slice(&value).ok())
+    .expect("doorbell read-back carries the outcome")
 }
 
 /// The hub's own seeded pane, which every reload must leave alone.
@@ -166,18 +170,33 @@ fn reload_with_a_broken_registry_keeps_the_running_links() {
             .lock()
             .unwrap()
             .push(satellite_entry("sat", ws_port));
-        ring_reload(&mut hub, 1, "enroll-1").await;
+        let applied = ring_reload(&mut hub, 1, "enroll-1").await;
+        assert_eq!(
+            applied,
+            ConfigReloadOutcome {
+                nonce: "enroll-1".to_owned(),
+                refused: None,
+            }
+        );
         assert!(matches!(
             get_screen_until_ok(&mut hub, seed).await,
             CommandResult::OkWith(_)
         ));
 
-        // A duplicate name fails validation: the table is kept whole.
+        // A duplicate name fails validation: the table is kept whole, and
+        // the read-back says so.
         registry
             .lock()
             .unwrap()
             .push(satellite_entry("sat", ws_port));
-        ring_reload(&mut hub, 10, "broken-2").await;
+        let refused = ring_reload(&mut hub, 10, "broken-2").await;
+        assert_eq!(refused.nonce, "broken-2");
+        assert!(
+            refused
+                .refused
+                .is_some_and(|reason| reason.contains("duplicate satellite name")),
+            "the refusal names the duplicate"
+        );
         assert!(matches!(
             get_screen_via_hub(&mut hub, 20, ResourceId::satellite("sat", seed)).await,
             CommandResult::OkWith(_)

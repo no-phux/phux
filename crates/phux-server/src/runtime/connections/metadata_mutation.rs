@@ -292,17 +292,30 @@ pub(super) fn handle_set_metadata(
     if !register_push_grant(state, client_id, request_id, scope, key, &value) {
         return;
     }
-    let config_reload =
-        key == phux_protocol::wire::frame::CONFIG_RELOAD_KEY && matches!(scope, Scope::Global);
+    // A hub is a doorbell consumer too: it re-reads its own `[[satellites]]`
+    // before any later frame on this connection is handled, and stores the
+    // outcome in place of the nonce (`features_ext2.CONFIG_RELOAD_OUTCOME`),
+    // so a writer's read-back barrier also reports the reload.
+    let value =
+        if key == phux_protocol::wire::frame::CONFIG_RELOAD_KEY && matches!(scope, Scope::Global) {
+            config_reload_outcome(state, &value)
+        } else {
+            value
+        };
     notify_mode::persist(state, scope, key, Some(&value));
     parent::persist(state, scope, key, Some(&value));
     store_metadata_value(state, client_id, request_id, scope, key, value);
-    // A hub is a doorbell consumer too: it re-reads its own `[[satellites]]`
-    //, before any later frame on this connection is handled, so a
-    // writer's read-back barrier also covers the reload.
-    if config_reload {
-        crate::runtime::services::reload_config(state);
-    }
+}
+
+/// Run the server's reload and encode what it did for the doorbell key.
+fn config_reload_outcome(state: &SharedState, nonce: &[u8]) -> Vec<u8> {
+    let outcome = phux_protocol::wire::frame::ConfigReloadOutcome {
+        nonce: String::from_utf8_lossy(nonce).into_owned(),
+        refused: crate::runtime::services::reload_config(state)
+            .err()
+            .map(|reason| crate::plugin_startup::bounded_reason(&reason)),
+    };
+    serde_json::to_vec(&outcome).unwrap_or_else(|_| nonce.to_vec())
 }
 
 /// Register the writer of a valid push grant before publishing that grant.

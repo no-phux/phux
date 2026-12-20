@@ -372,8 +372,23 @@ pub const MAX_AGENT_SESSION_RECORD_BYTES: usize = 4 * 1024;
 /// The value is a fresh nonce (so SET dedup
 /// does not swallow it); subscribers re-read their own local config on each
 /// non-tombstone change and MUST keep the previous config if the re-read
-/// fails. Config never crosses the wire.
+/// fails. Config never crosses the wire. A server with
+/// `features_ext2.CONFIG_RELOAD_OUTCOME` re-reads its own config first and
+/// stores a JSON [`ConfigReloadOutcome`] instead of the nonce.
 pub const CONFIG_RELOAD_KEY: &str = "phux.config.reload/v1";
+
+/// What a server with `features_ext2.CONFIG_RELOAD_OUTCOME` stores under
+/// [`CONFIG_RELOAD_KEY`] after it handled the doorbell.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ConfigReloadOutcome {
+    /// The nonce the writer set, lossily decoded, so a writer can tell its
+    /// own reload from a later one.
+    pub nonce: String,
+    /// Why the server kept its running config, absent when it applied the
+    /// re-read one. Attached clients judge their own config separately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
 
 /// `Global`-scope key family of the server-owned approval records.
 ///

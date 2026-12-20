@@ -64,9 +64,7 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
         ConfigAction::Plugins { json } => run_config_plugins(*json),
         ConfigAction::Labs { action } => labs::run(action),
         ConfigAction::Agents { json } => run_config_agents(*json, socket),
-        ConfigAction::Reload { json } => {
-            crate::output::prose_as_json(json.json, "config reload", || run_config_reload(socket))
-        }
+        ConfigAction::Reload { json } => run_config_reload(socket, json.json),
         ConfigAction::Run {
             plugin,
             action,
@@ -322,8 +320,9 @@ fn reload_refusal(path: &Path) -> Option<String> {
 
 /// `phux config reload`: validate the config locally (a broken file fails
 /// here and signals nothing), then ring the `phux.config.reload/v1` doorbell
-/// with a fresh nonce; each client re-reads its own file.
-fn run_config_reload(socket: Option<PathBuf>) -> ExitCode {
+/// with a fresh nonce; each client re-reads its own file, and a server that
+/// can say so reports whether it applied its own re-read.
+fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode {
     // 1. Validate locally with the build the clients run on reload.
     let config_path = config_loader::config_path();
     if let Some(err) = reload_refusal(&config_path) {
@@ -339,10 +338,7 @@ fn run_config_reload(socket: Option<PathBuf>) -> ExitCode {
         Err(code) => return code,
     };
     match rt.block_on(ring_config_reload(&socket_path)) {
-        Ok(()) => {
-            outln!("config OK; reload signalled to the server and attached clients");
-            ExitCode::SUCCESS
-        }
+        Ok(applied) => print_reload_applied(applied, json),
         Err(ReloadRingError::NoServer(err)) => {
             super::report_no_server(&err, &socket_path, "config reload")
         }
@@ -350,7 +346,31 @@ fn run_config_reload(socket: Option<PathBuf>) -> ExitCode {
             error!("config reload could not be confirmed: {refusal}");
             ExitCode::FAILURE
         }
+        Err(ReloadRingError::Refused(reason)) => {
+            error!("the server refused the config and kept the running one: {reason}");
+            ExitCode::FAILURE
+        }
     }
+}
+
+/// `applied` is `false` only for a server too old to say.
+fn print_reload_applied(applied: bool, json: bool) -> ExitCode {
+    let line = if applied {
+        "config OK; the server applied it and attached clients are reloading"
+    } else {
+        "config OK; reload signalled to the server and attached clients"
+    };
+    if json {
+        return crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "command": "config reload",
+            "ok": true,
+            "applied": applied.then_some(true),
+            "lines": [line],
+        }));
+    }
+    outln!("{line}");
+    ExitCode::SUCCESS
 }
 
 /// Why [`ring_config_reload`] did not confirm the doorbell.
@@ -360,14 +380,18 @@ pub(crate) enum ReloadRingError {
     NoServer(phux_client::attach::AttachError),
     /// The server answered the read-back with a refusal.
     Unconfirmed(String),
+    /// The server re-read its config, refused it, and kept the running one.
+    Refused(String),
 }
 
 /// Ring the `phux.config.reload/v1` doorbell on the server at `socket_path`
 /// with a fresh nonce and wait for the read-back. The server handles a
 /// connection's frames in order, so `Ok` also means a hub has already
-/// re-read its `[[satellites]]`.
-pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<(), ReloadRingError> {
+/// re-read its `[[satellites]]`: `Ok(true)` when the server reports it
+/// applied that re-read, `Ok(false)` when it predates the report.
+pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<bool, ReloadRingError> {
     use phux_client::attach::connection::Connection;
+    use phux_protocol::caps::ServerFeatureExt2;
     use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, FrameKind, Scope};
 
     let mut conn = Connection::connect(socket_path)
@@ -386,7 +410,7 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<(), ReloadR
         request_id: 1,
         scope: Scope::Global,
         key: CONFIG_RELOAD_KEY.to_owned(),
-        value: nonce.into_bytes(),
+        value: nonce.clone().into_bytes(),
     })
     .await
     .map_err(ReloadRingError::NoServer)?;
@@ -396,15 +420,34 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<(), ReloadR
         .request_metadata(2, Scope::Global, CONFIG_RELOAD_KEY.to_owned())
         .await
         .map_err(ReloadRingError::NoServer)?;
+    let reports = conn
+        .server_features_ext2()
+        .contains(ServerFeatureExt2::ConfigReloadOutcome);
     drop(conn);
     // `handle_get_metadata` (`crates/phux-server/src/runtime/client.rs`)
     // answers with METADATA_VALUE and pushes nothing of its own, and this
     // connection is a fresh one-shot that never attached or subscribed —
     // nothing can fan out onto it. A non-empty discard is logged.
-    reply
+    let value = reply
         .into_result_ignoring_interleaved()
-        .map(drop)
-        .map_err(|refusal| ReloadRingError::Unconfirmed(refusal.to_string()))
+        .map_err(|refusal| ReloadRingError::Unconfirmed(refusal.to_string()))?;
+    if !reports {
+        return Ok(false);
+    }
+    reload_outcome(value.as_deref(), &nonce)
+}
+
+/// Read a `CONFIG_RELOAD_OUTCOME` server's stored outcome. Another nonce
+/// means the write was not stored yet (held for approval, or a later ring
+/// won), so it says nothing about this one.
+fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<bool, ReloadRingError> {
+    use phux_protocol::wire::frame::ConfigReloadOutcome;
+    match value.and_then(|value| serde_json::from_slice::<ConfigReloadOutcome>(value).ok()) {
+        Some(outcome) if outcome.nonce == nonce => outcome
+            .refused
+            .map_or(Ok(true), |reason| Err(ReloadRingError::Refused(reason))),
+        _ => Ok(false),
+    }
 }
 
 pub(super) struct LoadedPlugin {
@@ -545,5 +588,22 @@ mod tests {
         std::fs::write(&path, "[keybindings.prefix-table]\nc = \"new-window\"\n")
             .expect("write config");
         assert_eq!(super::reload_refusal(&path), None);
+    }
+
+    /// The read-back of a server that reports its reload: applied, refused
+    /// with the reason, or another ring's outcome (says nothing about ours).
+    #[test]
+    fn reload_outcome_reports_applied_or_refused_for_this_nonce() {
+        use super::{ReloadRingError, reload_outcome};
+        let applied = br#"{"nonce":"n1"}"#;
+        let refused = br#"{"nonce":"n1","refused":"duplicate satellite `sat`"}"#;
+        assert!(matches!(reload_outcome(Some(applied), "n1"), Ok(true)));
+        assert!(matches!(
+            reload_outcome(Some(refused), "n1"),
+            Err(ReloadRingError::Refused(reason)) if reason == "duplicate satellite `sat`"
+        ));
+        assert!(matches!(reload_outcome(Some(refused), "n2"), Ok(false)));
+        assert!(matches!(reload_outcome(Some(b"n1"), "n1"), Ok(false)));
+        assert!(matches!(reload_outcome(None, "n1"), Ok(false)));
     }
 }

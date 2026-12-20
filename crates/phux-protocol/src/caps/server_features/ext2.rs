@@ -48,6 +48,12 @@ define_server_feature_word! {
         /// placement. `PROCESS_STOP` stops an exact activation for the owner.
         /// Clients must see both this bit and `features_ext.ORGANIZATION`.
         Process = PROCESS = 0x0000_0400,
+        /// The server answers the `phux.config.reload/v1` doorbell by storing
+        /// a [`ConfigReloadOutcome`](crate::wire::frame::ConfigReloadOutcome)
+        /// in place of the nonce: whether it applied its re-read config. A
+        /// client reads it back only after seeing the bit; an older server
+        /// stores the bare nonce.
+        ConfigReloadOutcome = CONFIG_RELOAD_OUTCOME = 0x0000_0800,
     }
 }
 
