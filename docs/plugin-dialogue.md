@@ -102,6 +102,8 @@ trusted programs, not a sandbox.
 `protocol_failure` are not success. Never fabricate a receipt or retry unknown
 paste delivery: it may already have arrived.
 
+<a id="standalone-examples-and-qualification"></a>
+
 ## Standalone examples
 
 - [External picker](../examples/plugins/external-picker/README.md): captured-host
