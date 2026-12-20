@@ -61,8 +61,11 @@ fn over_cap_image_snapshot_refuses_capture_without_poisoning_the_terminal() {
     manager.abort_generation_capture(capture);
 }
 
+/// An image wider than the negotiated page is left out of the capture, so one
+/// picture cannot make its pane, and the session around it, unattachable. A
+/// viewer that negotiates wide enough pages still gets it.
 #[test]
-fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
+fn oversized_image_unit_is_left_out_without_losing_the_source() {
     let mut terminal = GhosttyTerminal::new(20, 4).unwrap();
     phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
     let pixels = "A".repeat(4 * 1024 * 1024);
@@ -78,11 +81,26 @@ fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
             .image(42)
             .is_some()
     );
-    assert_eq!(
-        manager.capture(BootstrapLimits::default()).unwrap_err(),
-        NativeStateError::LimitExceeded
+    let (cursor, max_bytes, max_rows) =
+        install_leased_generation(&mut manager, BootstrapLimits::default());
+    let only = history_at(&manager, &cursor, 0, max_bytes, max_rows).unwrap();
+    assert!(
+        only.finish,
+        "the image is the only history unit, and is absent"
     );
-    assert!(manager.try_terminal().is_some());
+    drop(only);
+    manager.release_generation(&cursor).unwrap();
+    assert!(
+        manager
+            .try_terminal()
+            .unwrap()
+            .kitty_graphics()
+            .unwrap()
+            .unwrap()
+            .image(42)
+            .is_some(),
+        "the source keeps its image"
+    );
     let limits = BootstrapLimits::clamped(
         phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
         phux_protocol::MAX_HISTORY_PAGE_BYTES,
@@ -101,7 +119,7 @@ fn oversized_image_unit_is_refused_before_ready_without_losing_the_source() {
     );
     drop(image);
     manager.release_generation(&cursor).unwrap();
-    manager.vt_write(b"\x1b_Ga=d,d=A,q=2;\x1b\\live-after-refusal");
+    manager.vt_write(b"\x1b_Ga=d,d=A,q=2;\x1b\\live-after-capture");
     let capture = manager.capture(BootstrapLimits::default()).unwrap();
     manager.abort_generation_capture(capture);
 }

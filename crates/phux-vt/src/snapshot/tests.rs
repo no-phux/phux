@@ -97,6 +97,54 @@ fn stock_bytes_are_unchanged_with_images_both_screens_and_continuation() {
     }
 }
 
+/// One image too large for a transport unit must not make its pane impossible
+/// to attach: the real decoder still restores the text and the other image.
+#[test]
+fn an_oversized_image_is_left_out_and_the_rest_still_decodes() {
+    let mut terminal = Terminal::new(80, 24).unwrap();
+    terminal.set_scrollback_max_lines(Some(5000)).unwrap();
+    terminal
+        .set_continuation_max_bytes(64 * 1024 * 1024)
+        .unwrap();
+    crate::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
+    terminal.resize(80, 24, 8, 16).unwrap();
+    terminal.vt_write(&b"history\r\n".repeat(3000));
+    terminal.vt_write(b"\x1b_Ga=T,f=32,s=1,v=1,i=7,q=2;/wAA/w==\x1b\\");
+    let pixels = "A".repeat(4 * 1024 * 1024);
+    terminal.vt_write(format!("\x1b_Ga=T,f=24,s=1024,v=1024,i=42,q=2;{pixels}\x1b\\").as_bytes());
+    terminal.vt_write(b"after");
+
+    let snapshot = EncodedSnapshot::capture(&mut terminal, limits()).unwrap();
+    assert!(snapshot.bytes.len() < limits().max_record_bytes);
+
+    let mut decoder = FeedDecoder::new(limits().max_bytes).unwrap();
+    for range in &snapshot.prefix_records {
+        decoder.feed(&snapshot.bytes[range.clone()]).unwrap();
+    }
+    let mut decoder = decoder.ready().unwrap();
+    let mut framing = phux_protocol::snapshot_framing::HistoryFraming::default();
+    let mut rows = 0;
+    for unit in &snapshot.history {
+        let bytes = &snapshot.bytes[unit.range.clone()];
+        let (_, suffix) = framing.prepare(bytes).unwrap();
+        decoder
+            .feed_parts(bytes, suffix.as_ref().map_or(&[][..], |bytes| &bytes[..]))
+            .unwrap();
+        assert_eq!(decoder.next().unwrap().is_none(), unit.finish);
+        rows += unit.rows;
+    }
+    assert!(rows > 0, "history survives");
+    let mut restored = decoder.into_terminal();
+    let graphics = restored.kitty_graphics().unwrap().unwrap();
+    assert!(graphics.image(7).is_some(), "the small image survives");
+    let oversized = graphics.image(42).expect("its manifest entry remains");
+    assert!(
+        oversized.data().unwrap().is_none(),
+        "the oversized image stays pending, which renderers skip"
+    );
+    restored.vt_write(b"still live");
+}
+
 #[test]
 fn unknown_records_and_page_placements_follow_staged_grammar() {
     let bytes = framed(&[
