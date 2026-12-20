@@ -46,9 +46,11 @@ fn greet(client: &Client) {
 /// [`greet`] from server incarnation `server`.
 fn greet_as(client: &Client, server: u8) {
     assert_no_typing(client);
-    client
-        .feed(crate::wire_fixture::hello(server, false))
-        .expect("hello");
+    inventory(client, crate::wire_fixture::hello(server, false));
+}
+
+fn inventory(client: &Client, hello: FrameKind) {
+    client.feed(hello).expect("hello");
     let read = |frame: &FrameKind| match frame {
         FrameKind::Command {
             request_id,
