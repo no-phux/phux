@@ -129,9 +129,7 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
                 socket,
             ),
             resource_session::SessionAction::Close { target, json } => {
-                crate::output::prose_as_json(*json, "agent session close", || {
-                    resource_session::run_session_close(target, socket)
-                })
+                resource_session::run_session_close(target, *json, socket)
             }
         },
         AgentAction::Emit { target, flags } => resource_session::run_emit(target, flags, socket),

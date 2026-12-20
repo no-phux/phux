@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::agent::document::{
-    AgentEmitDocument, AgentLogDocument, AgentSessionOpenDocument, V1,
+    AgentEmitDocument, AgentLogDocument, AgentSessionCloseDocument, AgentSessionOpenDocument, V1,
 };
 use phux_client::agent_session::{
     self, AgentEventRecord, AgentSessionError, EmitRecord, LogEnd, LogOptions,
@@ -120,24 +120,30 @@ pub(super) fn run_session_open(
     with_scope(target, verb, Bind::Parent, json, socket, open)
 }
 
-/// `phux agent session close TARGET`.
-pub(super) fn run_session_close(target: &str, socket: Option<PathBuf>) -> ExitCode {
+/// `phux agent session close TARGET [--json]`.
+pub(super) fn run_session_close(target: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
     let verb = "agent session close";
     let close = async |mut scope: Scope, session: ResourceId, socket_path: &Path| {
         let outcome = agent_session::close(&mut scope.conn, &session).await;
         drop(scope);
         match outcome {
             Ok(()) => {
-                outln!(
-                    "{}\tclosed",
-                    phux_client::selector::format_terminal_id(&session)
-                );
-                ExitCode::SUCCESS
+                let resource = phux_client::selector::format_terminal_id(&session);
+                if json {
+                    crate::output::json(&AgentSessionCloseDocument {
+                        schema_version: V1,
+                        resource,
+                        closed: true,
+                    })
+                } else {
+                    outln!("{resource}\tclosed");
+                    ExitCode::SUCCESS
+                }
             }
-            Err(err) => report_session_error(false, &err, socket_path, verb),
+            Err(err) => report_session_error(json, &err, socket_path, verb),
         }
     };
-    with_scope(target, verb, Bind::Session, false, socket, close)
+    with_scope(target, verb, Bind::Session, json, socket, close)
 }
 
 /// `phux agent emit TARGET --type T [--data JSON | -] [--json]`.

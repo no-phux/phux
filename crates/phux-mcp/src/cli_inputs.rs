@@ -35,10 +35,9 @@ const RENAMES: &[(&str, &str, &str)] = &[
     ("phux_new", "lifetime", "ephemeral"),
 ];
 
-/// Tools that run their verb without `--json`: `agent session close` has
-/// none, `archive export` prints the archive itself, and `archive import`
-/// already prints a JSON summary, which `--json` would wrap as prose lines.
-const PLAIN: &[&str] = &["phux_agent_session_close", "phux_archive"];
+/// Tools that run their verb without `--json`: `archive export` prints the
+/// archive itself and has no `--json`.
+const PLAIN: &[&str] = &["phux_archive"];
 
 static CLI: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("cli_inputs.json")).unwrap_or_default());

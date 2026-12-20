@@ -41,6 +41,29 @@ fn api_lookup_dial_failure_preserves_unknown_outcome() {
 }
 
 #[test]
+fn api_list_reports_a_dial_failure_as_text_unless_json() {
+    let temp = tempfile::tempdir().unwrap();
+    let socket = temp.path().join("missing.sock");
+    let list = |json: bool| {
+        let mut cmd = common::phux_cmd(runner::phux_bin());
+        cmd.args(["api", "--socket"]).arg(&socket).arg("list");
+        if json {
+            cmd.arg("--json");
+        }
+        cmd.output().unwrap()
+    };
+    let text = list(false);
+    assert_eq!(text.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert!(
+        stderr.starts_with("phux: error: no server running"),
+        "{stderr}"
+    );
+    let error: Value = serde_json::from_slice(&list(true).stderr).unwrap();
+    assert_eq!(error["error"]["code"], "transport");
+}
+
+#[test]
 fn cli_describes_creates_and_recovers_without_caller_rollback() {
     let server = common::ServerGuard::start("terminal-api");
     let description: Value =

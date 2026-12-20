@@ -89,6 +89,24 @@ fn import_keeps_edge_host_src_api_directory_phux_project_and_link() {
         "plan must print the archived organization: {plan}"
     );
     import(&archive, &socket, "api", None);
+    // `--json` prints the same summary document, not prose lines around it.
+    let again = ok(
+        &[
+            "archive",
+            "import",
+            archive_arg,
+            "--socket",
+            &socket,
+            "--json",
+        ],
+        None,
+    );
+    let again: Value = serde_json::from_str(&again).expect("import --json summary");
+    assert_eq!(
+        again["skipped_existing"],
+        serde_json::json!(["api"]),
+        "{again}"
+    );
 
     assert_attrs(
         &socket,
