@@ -125,6 +125,7 @@ pub(super) const MENUS: &[Menu] = &[
         after: None,
         rows: &[
             Do(S::GetStarted),
+            Do(S::ManagePermissions),
             Line,
             Do(S::KeyboardShortcuts),
             Do(S::EssentialShortcuts),

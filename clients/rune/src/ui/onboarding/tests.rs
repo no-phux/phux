@@ -8,7 +8,7 @@ use crate::test_support::drive::settle;
 use crate::test_support::{SCALE, SIZE};
 
 use super::*;
-use crate::onboarding::{AgentSkill, KEEP_ALIVE, Permissions};
+use crate::onboarding::{AgentSkill, Grant, KEEP_ALIVE, Permissions, Service};
 
 fn skill(agent: &str, state: &str) -> AgentSkill {
     AgentSkill {
@@ -21,7 +21,7 @@ fn skill(agent: &str, state: &str) -> AgentSkill {
 
 /// The real window on `step`, as a first run with Claude Code and Codex
 /// found and one permission granted would show it.
-fn window(step: Step) -> Runtime<Desk> {
+pub(super) fn window(step: Step) -> Runtime<Desk> {
     let mut desk = crate::test_support::settings_window();
     desk.connection.resources.images = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
     desk.settings_open = false;
@@ -40,6 +40,7 @@ fn window(step: Step) -> Runtime<Desk> {
         ob.permissions = Probe::Ready(Permissions {
             responsible_path: Some("/Applications/phux Server.app".into()),
             services: vec![(Service::FullDiskAccess, Grant::Granted)],
+            ..Permissions::default()
         });
         ob.bundle = Some("/Applications/phux Server.app".into());
         ob.step = step;
@@ -48,7 +49,7 @@ fn window(step: Step) -> Runtime<Desk> {
     rt
 }
 
-fn has(rt: &Runtime<Desk>, key: &str) -> bool {
+pub(super) fn has(rt: &Runtime<Desk>, key: &str) -> bool {
     rt.find(key).is_some()
 }
 
@@ -82,7 +83,7 @@ fn onboarding_snapshots_wait_for_decoded_brand_art() {
 }
 
 /// Painted, as `onboarding/<name>.png`, only under `RUNE_SNAP_DIR`.
-fn snap(rt: &mut Runtime<Desk>, name: &str) {
+pub(super) fn snap(rt: &mut Runtime<Desk>, name: &str) {
     if crate::test_support::snap::dir("onboarding").is_none() {
         return;
     }
@@ -188,22 +189,8 @@ fn agents_frames() {
     );
     snap(&mut rt, "3-agents");
     if PERMISSIONS {
-        grant_sheet_frame();
+        super::grant::tests::frames();
     }
-}
-
-fn grant_sheet_frame() {
-    // One frame per runtime: a snapshot takes the glyph atlas's uploads.
-    let mut rt = window(Step::Agents);
-    assert!(rt.accessibility_action("onboarding-grant", Action::Click, None));
-    settle(&mut rt);
-    assert!(!has(&rt, "grant-full_disk_access"), "granted shows Granted");
-    assert!(has(&rt, "grant-screen_recording") && has(&rt, "grant-accessibility"));
-    assert!(has(&rt, "grant-drag"), "the server's app to drag in");
-    let badge = rt.state.badge_image().expect("the app badge").clone();
-    assert!(badge.wait().is_ok(), "the pinned app icon decodes");
-    settle(&mut rt);
-    snap(&mut rt, "3b-grant-sheet");
 }
 
 fn migrate_frames() {

@@ -409,6 +409,7 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
         Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),
         Surface::Machines => machines::sheet(desk, p),
         Surface::News => Some(news::view(desk, p)),
+        Surface::Grant => Some(onboarding::grant_sheet(desk, p)),
         Surface::FeatureSheet => crate::features::sheet(desk, p),
         Surface::Popup => popup::view(desk, p),
         Surface::Rename => tabs::rename_sheet(desk, p),

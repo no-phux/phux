@@ -15,9 +15,16 @@ session (or `--session NAME`). It never creates a session on its own.
   five steps in the terminal area: **Welcome**; **Look** (colour scheme,
   sidebar, themes and, on macOS, a Glass slider from solid to Liquid Glass
   behind the window chrome, all applied live); **Agents** (`phux skill
-  setup --json`; on macOS also permissions, with a sheet that opens each privacy pane with
-  `phux server permissions --open SERVICE`, offers the server's app to drag
-  in, and polls until it is granted); **Bring your setup**, shown only with
+  setup --json`; on macOS also permissions, granted in one pass: **Grant**
+  opens the first missing privacy pane with `phux server permissions --open
+  SERVICE`, and as each is granted the next pane opens by itself, the window
+  staying beside System Settings until the last. The sheet offers the
+  program the server's access goes to, to drag in, and says so when that is
+  a bare file rather than the signed phux Server; a server outside an
+  installed phux Server is moved into it first (`phux upgrade`). A grant made
+  while the server ran reaches its panes after **Restart server to apply**
+  (`phux server restart`), which the pass does itself when nothing is
+  running); **Bring your setup**, shown only with
   Claude Code, Codex or OpenCode installed (`phux migrate --json --agent ID`
   opens the agent's pane beside it; key bindings move, themes and fonts
   don't); and **All set**, which starts an agent it found (**Start Claude
@@ -27,6 +34,8 @@ session (or `--session NAME`). It never creates a session on its own.
   continues; Escape goes back. A quit resumes at the same step. An older
   phux reads **Update phux to enable this**. **Get Started** in the palette
   or Settings reopens it; runs aimed at a server never open it on their own.
+  On macOS **Manage Permissions**, in the palette, the Help menu and
+  Settings, opens the permissions sheet by itself.
 - **Hosts.** The switcher under the sidebar's title moves the window to
   any host in the CLI's registry; the choice is remembered, and sessions
   keep running wherever they are. On desktop, automatic refreshes of expanded

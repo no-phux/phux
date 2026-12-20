@@ -6,7 +6,7 @@
 //! choices kit checkboxes, status the OWN `tone_badge`.
 
 use phux_design::State;
-use rune::{Align, Color, Cx, DragItem, El, TextStyle, col, el, row, text};
+use rune::{Align, Color, Cx, El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
 use super::badge::{neutral_badge, tone_badge};
@@ -15,11 +15,15 @@ use super::{CardSize, Level, Size, button, card, heading as level_heading, icons
 use crate::desk::Desk;
 use crate::desk::onboarding::{Migrate, Probe};
 use crate::keys::{self, Shortcut};
-use crate::onboarding::{self as words, Grant, PERMISSIONS, Service, Step};
+use crate::onboarding::{self as words, PERMISSIONS, Service, Step};
 use crate::theme::{self, Theme};
 
 mod agents;
 mod done;
+mod grant;
+pub(super) use grant::grant_sheet;
+#[cfg(test)]
+pub(super) use grant::tests::{Shown as GrantShown, show as show_grant};
 // style-literals: illustration. The Look step's little windows are art.
 #[allow(clippy::disallowed_methods)]
 mod look;
@@ -156,11 +160,7 @@ fn page(desk: &Desk, t: &Tokens) -> El {
         .child(content)
         .children(nav)
         .child(el().grow(1.0))
-        .children(
-            desk.onboarding
-                .grant_sheet
-                .then(|| agents::grant_sheet(desk, t)),
-        )
+        .children(desk.onboarding.grant_sheet.then(|| grant_sheet(desk, t)))
 }
 
 fn heading(glyph: &'static rune::Icon, title: &'static str, lead: &'static str, t: &Tokens) -> El {

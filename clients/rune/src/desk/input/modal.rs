@@ -13,6 +13,8 @@ pub enum Modal {
     Galaxy,
     Machines,
     News,
+    /// The macOS permissions sheet over the panes.
+    Grant,
     /// A feature's sheet over the panes (Changes): it takes its own keys.
     FeatureSheet,
     Settings,
@@ -62,6 +64,7 @@ impl Modal {
             Self::ContextMenu
             | Self::Machines
             | Self::News
+            | Self::Grant
             | Self::FeatureSheet
             | Self::Rename
             | Self::Chief

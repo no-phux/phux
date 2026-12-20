@@ -194,6 +194,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         []
     ),
     row!(Shortcut::GetStarted, "Get Started", [], []),
+    row!(mac Shortcut::ManagePermissions, "Manage Permissions", []),
     row!(Shortcut::CheckForUpdates, "Check for Updates", [], []),
     row!(Shortcut::InstallUpdate, "Update Now", [], []),
     row!(Shortcut::Machines, "Switch or Add Host", [], []),

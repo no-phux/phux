@@ -82,6 +82,7 @@ impl Desk {
             Shortcut::KeyboardShortcuts => self.show_shortcuts(),
             Shortcut::EssentialShortcuts => self.show_essentials(),
             Shortcut::GetStarted => self.open_onboarding(),
+            Shortcut::ManagePermissions => self.manage_permissions(),
             Shortcut::JumpToAttention => self.jump_to_attention(),
             Shortcut::SplitRight => self.split(SplitDir::Horizontal),
             Shortcut::SplitDown => self.split(SplitDir::Vertical),

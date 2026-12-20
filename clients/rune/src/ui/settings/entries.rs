@@ -31,7 +31,7 @@ use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
-use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE, SECURE_INPUT};
+use mac::{LOGIN_ITEM, MENU_BAR_ICON, PERMISSIONS, QUICK_PRIVATE, SECURE_INPUT};
 pub(crate) use palette::{palette_aliases, palette_items, palette_run};
 use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
 use reading::READ_OUTPUT;
@@ -468,7 +468,7 @@ static GROUPS: &[(Option<&str>, &[&Spec])] = &[
     ),
     (None, &[&HOSTS, &PAIR_PHONE]),
     (None, &[&DEVELOPER_MODE, &DIAGNOSTICS]),
-    (None, &[&GET_STARTED, &UPDATES]),
+    (None, &[&GET_STARTED, &PERMISSIONS, &UPDATES]),
 ];
 
 fn grouped_specs() -> impl Iterator<Item = (&'static Spec, Option<&'static str>)> {

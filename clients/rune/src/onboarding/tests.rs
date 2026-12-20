@@ -88,8 +88,11 @@ fn permissions_count_what_is_granted() {
     assert_eq!(perms.grant(Service::ScreenRecording), Grant::Granted);
     assert_eq!(
         perms.responsible_path.as_deref(),
-        Some("/S/Current/phux Server.app")
+        Some("/Apps/phux Server.app"),
+        "what the server is charged to, not what is installed"
     );
+    assert_eq!(perms.bundle.as_deref(), Some("/S/Current/phux Server.app"));
+    assert_eq!(perms.executable.as_deref(), Some("/x/phux"));
     let bare = br#"[{"service":"accessibility","status":"granted"}]"#;
     let perms = parse_permissions(bare).unwrap();
     assert_eq!(perms.granted(), 1);
@@ -218,4 +221,196 @@ fn the_last_step_starts_agents_found_here_through_the_login_shell() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("started"));
+}
+
+const SERVER: &str = "/U/Library/Application Support/sh.phux/Server/Versions";
+
+/// What `phux server permissions --json` says for a server at `exe`, charged
+/// to `charged`, with phux Server installed or not, and each service's
+/// `(status, at_start)`.
+fn report(exe: &str, charged: &str, installed: bool, rows: [(&str, &str); 3]) -> Permissions {
+    let bundle = if installed {
+        format!("\"{SERVER}/Current/phux Server.app\"")
+    } else {
+        "null".to_owned()
+    };
+    let rows: Vec<String> = Service::ALL
+        .iter()
+        .zip(rows)
+        .map(|(service, (status, at_start))| {
+            format!(
+                r#"{{"service":"{}","status":"{status}","at_start":"{at_start}"}}"#,
+                service.id()
+            )
+        })
+        .collect();
+    let json = format!(
+        r#"{{"executable":"{exe}","responsible_path":"{charged}","bundle":{bundle},
+            "permissions":[{}]}}"#,
+        rows.join(",")
+    );
+    parse_permissions(json.as_bytes()).unwrap_or_default()
+}
+
+const NONE: [(&str, &str); 3] = [("denied", "denied"); 3];
+
+#[test]
+fn the_move_into_the_app_is_only_for_a_server_outside_an_installed_one() {
+    let app = format!("{SERVER}/v1.2.3/phux Server.app");
+    let inside = format!("{app}/Contents/MacOS/phux");
+    // Installed, and running from a bare file: move.
+    let outside = report(
+        "/opt/homebrew/bin/phux",
+        "/opt/homebrew/bin/phux",
+        true,
+        NONE,
+    );
+    assert!(outside.needs_move());
+    assert_eq!(
+        outside.target().as_deref(),
+        Some(Path::new("/opt/homebrew/bin/phux")),
+        "until it moves, the file it runs from is what gets the access"
+    );
+    // Installed and running from it, by a release or through Current.
+    let moved = report(&inside, &app, true, NONE);
+    assert!(!moved.needs_move());
+    assert_eq!(
+        moved.target(),
+        Some(format!("{SERVER}/Current/phux Server.app").into()),
+        "by the name that outlives an update"
+    );
+    let current = format!("{SERVER}/Current/phux Server.app/Contents/MacOS/phux");
+    assert!(!report(&current, &app, true, NONE).needs_move());
+    // Not installed: nothing to move into.
+    let bare = report(
+        "/opt/homebrew/bin/phux",
+        "/opt/homebrew/bin/phux",
+        false,
+        NONE,
+    );
+    assert!(!bare.needs_move());
+    assert_eq!(
+        bare.target().as_deref(),
+        Some(Path::new("/opt/homebrew/bin/phux"))
+    );
+    // An older server names no file: it can't tell, so it doesn't move.
+    let old = Permissions {
+        executable: None,
+        ..outside
+    };
+    assert!(!old.needs_move());
+}
+
+#[test]
+fn a_grant_since_the_server_started_needs_applying() {
+    let rows = [
+        ("granted", "granted"),
+        ("granted", "denied"),
+        ("denied", "denied"),
+    ];
+    let perms = report("/x/phux", "/x/phux", false, rows);
+    assert!(!perms.stale(Service::FullDiskAccess), "had it at start");
+    assert!(perms.stale(Service::ScreenRecording));
+    assert!(!perms.stale(Service::Accessibility), "not granted at all");
+    assert!(perms.needs_apply());
+    assert_eq!(perms.progress(), "2 of 3 granted");
+
+    let asked = [("granted", "not_determined"); 3];
+    assert!(report("/x/phux", "/x/phux", false, asked).needs_apply());
+    let live = report("/x/phux", "/x/phux", false, [("granted", "granted"); 3]);
+    assert!(!live.needs_apply());
+    assert_eq!(live.progress(), "All granted");
+    // A server too old to say what it started with has nothing pending.
+    let old = parse_permissions(br#"[{"service":"accessibility","status":"granted"}]"#)
+        .unwrap_or_default();
+    assert_eq!(old.granted(), 1);
+    assert!(!old.needs_apply());
+}
+
+#[test]
+fn only_an_app_is_named_without_its_extension() {
+    let app = Path::new("/Apps/phux Server.app");
+    let file = Path::new("/opt/homebrew/bin/phux");
+    assert!(is_app(app) && !is_app(file));
+    assert_eq!(target_name(app), "phux Server");
+    assert_eq!(target_name(file), "phux");
+}
+
+/// One press starts a pass; each answer after it moves the pass on.
+#[test]
+fn a_pass_opens_each_missing_pane_in_turn_then_ends() {
+    let answer = |granted: usize| {
+        let mut rows = NONE;
+        for row in rows.iter_mut().take(granted) {
+            *row = ("granted", "denied");
+        }
+        report("/x/phux", "/x/phux", false, rows)
+    };
+    let mut pass = Pass::default();
+    let mut did = Vec::new();
+    for granted in [0, 0, 1, 1, 2, 3] {
+        did.push(pass.next(&answer(granted), false));
+    }
+    assert_eq!(
+        did,
+        [
+            Do::Open(Service::FullDiskAccess),
+            Do::Wait,
+            Do::Open(Service::ScreenRecording),
+            Do::Wait,
+            Do::Open(Service::Accessibility),
+            Do::Finish,
+        ]
+    );
+    // With nothing running, the last grant restarts the server by itself.
+    assert_eq!(Pass::default().next(&answer(3), true), Do::Restart);
+    assert_eq!(Pass::default().next(&answer(3), false), Do::Finish);
+    let live = report("/x/phux", "/x/phux", false, [("granted", "granted"); 3]);
+    assert_eq!(Pass::default().next(&live, true), Do::Finish);
+
+    // A row's own button stops at that one.
+    let mut one = Pass {
+        only: Some(Service::Accessibility),
+        ..Pass::default()
+    };
+    assert_eq!(
+        one.next(&answer(0), false),
+        Do::Open(Service::Accessibility)
+    );
+    let rows = [
+        ("denied", "denied"),
+        ("denied", "denied"),
+        ("granted", "denied"),
+    ];
+    assert_eq!(
+        one.next(&report("/x/phux", "/x/phux", false, rows), false),
+        Do::Finish
+    );
+}
+
+#[test]
+fn a_pass_moves_the_server_once_and_first() {
+    let outside = report(
+        "/opt/homebrew/bin/phux",
+        "/opt/homebrew/bin/phux",
+        true,
+        NONE,
+    );
+    let mut pass = Pass::default();
+    assert_eq!(pass.next(&outside, false), Do::Move);
+    assert_eq!(
+        pass.next(&outside, false),
+        Do::Open(Service::FullDiskAccess),
+        "still outside: on with the file it runs from, never a second move"
+    );
+    let bare = report(
+        "/opt/homebrew/bin/phux",
+        "/opt/homebrew/bin/phux",
+        false,
+        NONE,
+    );
+    assert_eq!(
+        Pass::default().next(&bare, false),
+        Do::Open(Service::FullDiskAccess)
+    );
 }

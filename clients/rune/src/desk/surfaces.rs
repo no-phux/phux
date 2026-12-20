@@ -18,6 +18,9 @@ pub enum Surface {
     Settings,
     Machines,
     News,
+    /// macOS permissions, over the panes (Manage Permissions). Onboarding
+    /// draws the same sheet in its own stage.
+    Grant,
     Popup,
     /// A feature's sheet (`features::sheet`), above terminal popups it may control.
     FeatureSheet,
@@ -43,6 +46,7 @@ impl Surface {
             Self::Settings => Modal::Settings,
             Self::Machines => Modal::Machines,
             Self::News => Modal::News,
+            Self::Grant => Modal::Grant,
             Self::FeatureSheet => Modal::FeatureSheet,
             Self::Popup => Modal::Popup,
             Self::Rename => Modal::Rename,
@@ -70,6 +74,7 @@ impl Desk {
             (self.phone.is_none() && self.settings_open).then_some(Surface::Settings),
             self.machines.open.then_some(Surface::Machines),
             self.news.open.then_some(Surface::News),
+            (self.onboarding.grant_sheet && !self.onboarding.open).then_some(Surface::Grant),
             self.connection.popup.command().map(|_| Surface::Popup),
             crate::features::sheet_open(self).then_some(Surface::FeatureSheet),
             self.connection
