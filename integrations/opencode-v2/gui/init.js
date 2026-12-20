@@ -8,7 +8,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const available = () => server.IsLocal() && terminal.Available()
   const error = (detail) => ctx.GetService("Toast").Error("Could not open Phux", detail)
 
-  // The create reply can beat Desktop's persistent-pty.added event. Select alone
+  // Desktop adopts the new terminal on its next UI turn. Select alone
   // cannot reveal a hidden dock, and OpenAsync can spawn a second shell.
   function reveal(sessionId, id, remaining = 40) {
     if (!available() || sessions.Routed()?.id !== sessionId) return
@@ -29,7 +29,7 @@ module.exports = plugin.defineWindow((ctx) => {
     slash: { name: "phux", arguments: true },
     enabled: available,
     requiresSession: true,
-    async run(input) {
+    run(input) {
       const session = sessions.Routed()
       if (!available() || session?.serverId !== "local") return
       const target = (input || "").trim()
@@ -46,12 +46,11 @@ module.exports = plugin.defineWindow((ctx) => {
       if (target) args.push("native", "attach", target)
       else args.push("native", "create", "-s", "opencode", "-c", session.directory)
       try {
-        const response = await server.RequestAsync("POST", `/api/experimental/session/${session.id}/terminal`, {
-          command: executable, args, env: {}, cwd: session.directory, title: target ? `Phux ${target}` : "Phux",
-        }, { server: "local", directory: session.directory })
-        const id = response.json?.data?.id
-        if (!response.ok || !id) return error("Check the workspace directory and Phux executable.")
-        reveal(session.id, id)
+        const pty = terminal.Create({
+          directory: session.directory, cwd: session.directory,
+          command: executable, args, title: target ? `Phux ${target}` : "Phux",
+        })
+        reveal(session.id, pty.Id)
       } catch {
         error("Check the local OpenCode terminal service.")
       }

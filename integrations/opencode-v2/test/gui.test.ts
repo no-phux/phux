@@ -17,15 +17,14 @@ function desktop(options = {}) {
   const services = {
     Toast: { Error: (_: string, detail: string) => errors.push(detail) },
     Sessions: { Routed: () => ({ id: host.id, directory, serverId: "local" }) },
-    Server: {
-      IsLocal: () => host.local,
-      async RequestAsync(...args: any[]) {
-        requests.push(args);
-        return { ok: host.ok, json: { data: { id: "pty_1" } } };
-      },
-    },
+    Server: { IsLocal: () => host.local },
     Layout: { OpenPanel: (...args: any[]) => selections.push(args) },
     Terminal: {
+      Create(spec: any) {
+        requests.push(spec);
+        if (!host.ok) throw new Error("terminal unavailable");
+        return { Id: "pty_1" };
+      },
       List: () => [{ id: "other" }, { id: "pty_1", hidden: !host.listed }],
       Available: () => host.writable,
       Select: (...args: any[]) => selections.push(args),
@@ -39,13 +38,13 @@ function desktop(options = {}) {
 }
 
 test("opens one native terminal in the routed session without a custom panel", async () => {
-  expect(manifest.capabilities).toEqual(["terminal", "server-write"]);
+  expect(manifest.capabilities).toEqual(["terminal"]);
   const { host, requests, selections } = desktop();
   await host.command.run();
-  expect(requests).toEqual([["POST", "/api/experimental/session/ses_one/terminal", {
+  expect(requests).toEqual([{
     command: "phux", args: ["native", "create", "-s", "opencode", "-c", directory],
-    env: {}, cwd: directory, title: "Phux",
-  }, { server: "local", directory }]]);
+    directory, cwd: directory, title: "Phux",
+  }]);
   expect(selections).toEqual([
     ["terminal:main", { sessionId: "ses_one", instance: "pty_1" }],
     ["ses_one", "pty_1", true],
@@ -69,12 +68,14 @@ test("waits for the exact tab and never creates a fallback shell", async () => {
 });
 
 test("exact attach respects socket and does not steal focus after navigation", async () => {
-  const { host, requests, selections } = desktop({ executable: "/bin/phux", socket: "/tmp/a b" });
-  const pending = host.command.run(" @7 ");
+  const { host, requests, selections, timers } = desktop({ executable: "/bin/phux", socket: "/tmp/a b" });
+  host.listed = false;
+  await host.command.run(" @7 ");
   host.id = "ses_two";
-  await pending;
-  expect(requests[0][2].args).toEqual(["--socket", "/tmp/a b", "native", "attach", "@7"]);
-  expect(requests[0][2].command).toBe("/bin/phux");
+  host.listed = true;
+  timers.shift()!();
+  expect(requests[0].args).toEqual(["--socket", "/tmp/a b", "native", "attach", "@7"]);
+  expect(requests[0].command).toBe("/bin/phux");
   expect(selections).toEqual([]);
 });
 

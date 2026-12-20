@@ -30,8 +30,7 @@ then `/phux @7` to open that terminal again. Another client on the same
 server can use `phux native attach @7`. An address alone grants no access.
 
 The command needs a writable local connection, GUI contract 1.20 and
-`terminal` and `server-write` capabilities to create a persistent OpenCode
-terminal. It honors the plugin's `executable` and `socket` options.
+the `terminal` capability. It honors the plugin's `executable` and `socket` options.
 Desktop doesn't expose a default terminal provider. To opt ordinary
 `/terminal` tabs into Phux on macOS with zsh, put this before prompt setup
 in `~/.zshrc` (adjust the binary path if needed):
@@ -40,7 +39,8 @@ in `~/.zshrc` (adjust the binary path if needed):
 if [[ -o interactive && -t 0 && -t 1 && -z $ZSH_EXECUTION_STRING &&
       -z $PHUX_TERMINAL_ID && -x $HOME/.local/bin/phux &&
       $(/bin/ps -p "$PPID" -o comm=) == */opencode-pty ]]; then
-  exec "$HOME/.local/bin/phux" native create -s opencode -c "$PWD" -- /bin/zsh
+  exec "$HOME/.local/bin/phux" native create -s opencode -c "$PWD" -- /bin/zsh -fc \
+    'print -r -- "Phux @${PHUX_TERMINAL_ID}"; exec /bin/zsh'
 fi
 ```
 
