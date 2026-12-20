@@ -11,8 +11,9 @@ credentials.
   that comes within ten seconds of the last, exits at once. Vendor requests
   are spaced two minutes apart and back off on rate limits; the key is
   rewritten only when a number or status changes, or every five minutes.
-- `refresh` (palette: `plugin: Refresh plan usage`) asks every vendor now.
 - `show` prints the current readings without publishing.
+
+`phux agent usage --publish --refresh` asks every vendor now.
 
 ## What it reads, sends, and shows
 

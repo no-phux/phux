@@ -1,5 +1,5 @@
 //! [`CATALOG`](super::CATALOG) rows after `[notifications]`: voice,
-//! organize, limits, developer and labs.
+//! organize, update, limits, developer and labs.
 
 use super::{
     Applies, METADATA_VALUE_BYTES_MIN, SettingKind, SettingSection, SettingSpec, U32_MAX,
@@ -53,6 +53,17 @@ pub(super) const ROWS: &[SettingSpec] = &[
         detail: "true never asks Jev, even with a key: organize places panes by the \
                  repository their directory is in. Only pane names, titles, directories, \
                  and repositories are ever sent, never screen contents.",
+        applies: Applies::NextAttach,
+    },
+    // -- [update] -----------------------------------------------------------
+    SettingSpec {
+        key: "update.check",
+        section: SettingSection::Update,
+        kind: SettingKind::Bool,
+        summary: "Look for a newer phux in the background when you attach",
+        detail: "At most every six hours, the terminal UI asks GitHub for the latest \
+                 release on your channel and toasts a newer one. false sends nothing; \
+                 `phux update` still checks when you run it.",
         applies: Applies::NextAttach,
     },
     // -- [limits] -------------------------------------------------------

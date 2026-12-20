@@ -45,6 +45,8 @@ pub enum SettingSection {
     Voice,
     /// `[organize]`.
     Organize,
+    /// `[update]`.
+    Update,
     /// `[limits]`.
     Limits,
 }
@@ -61,6 +63,7 @@ impl SettingSection {
         Self::Theme,
         Self::Voice,
         Self::Organize,
+        Self::Update,
         Self::Limits,
         Self::Developer,
         Self::Labs,
@@ -81,6 +84,7 @@ impl SettingSection {
             Self::Labs => "Labs",
             Self::Voice => "Voice",
             Self::Organize => "Organize",
+            Self::Update => "Update",
             Self::Limits => "Limits",
         }
     }
@@ -100,6 +104,7 @@ impl SettingSection {
             Self::Labs => "labs",
             Self::Voice => "voice",
             Self::Organize => "organize",
+            Self::Update => "update",
             Self::Limits => "limits",
         }
     }

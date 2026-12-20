@@ -120,6 +120,11 @@ the digest the destination verified.
 | unset or `local` | The local socket only. A configured network listener or relay makes the server refuse to start. |
 | `paired` | The local socket, plus network connections with an enrolled client certificate and a token. |
 
+Under `paired`, the server also listens on the private network address it
+detects (Tailscale, or `PHUX_OVERLAY_ADDRS`) on TCP 8787 and UDP 8788
+without `--listen` or `--quic`. `PHUX_NO_AUTO_LISTEN` in the server's
+environment keeps it to the listeners you configure.
+
 An administrator can lock remote access off for every user of a machine
 ([machine policy](./machine-policy.md)).
 

@@ -106,6 +106,9 @@ pub struct TuiSettings {
     pub(crate) clipboard_read: phux_config::ClipboardRead,
     /// `[notifications]`: agent notification delivery. Live on reload.
     pub(crate) notifications: phux_config::NotificationsCfg,
+    /// `[update] check`, unless the machine policy turns it off: whether
+    /// the background release check runs and its toast shows.
+    pub(crate) update_check: bool,
     /// `[chrome] title`: the outer window title format. Live on reload.
     pub(crate) outer_title: String,
     /// Whether any host names a theme: only then does a focus that crosses
@@ -133,6 +136,7 @@ impl std::fmt::Debug for TuiSettings {
             .field("clipboard_write", &self.clipboard_write)
             .field("clipboard_read", &self.clipboard_read)
             .field("notifications", &self.notifications)
+            .field("update_check", &self.update_check)
             .field("outer_title", &self.outer_title)
             .field("host_themes", &self.host_themes)
             .finish_non_exhaustive()
@@ -193,6 +197,7 @@ impl TuiSettings {
         self.clipboard_write = new.clipboard_write;
         self.clipboard_read = new.clipboard_read;
         self.notifications = new.notifications;
+        self.update_check = new.update_check;
         self.outer_title = new.outer_title;
         self.host_themes = new.host_themes;
         self.theme_watch.follow(new.theme_watch.path());
@@ -375,6 +380,8 @@ impl TuiSettings {
             clipboard_write: cfg.defaults.clipboard_write,
             clipboard_read: cfg.defaults.clipboard_read,
             notifications: cfg.notifications,
+            update_check: cfg.update.check
+                && phux_config::machine_policy::MachinePolicy::read().allows_update_check(),
             outer_title: cfg.chrome.title.clone(),
             host_themes: cfg.any_host_theme(),
             theme_watch,

@@ -44,8 +44,6 @@ async fn run_from_start(
     initial_notice: Option<Notice>,
     input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
 ) -> Result<AttachEnd, AttachError> {
-    // Best-effort release check, off-thread; the bar tick reads its answer.
-    crate::attach::update_notice::spawn_background_refresh();
     let (mut sink, writer) = crate::attach::stdout_writer::spawn_stdout_writer();
     // Cloned BEFORE any wrap: the resync flag belongs to the StdoutSink, not
     // to whatever is layered on top of it.
@@ -60,6 +58,7 @@ async fn run_from_start(
         initial_notice,
         recorder: rec.clone(),
         input_replay,
+        check_for_update: true,
     };
     if let Some(rec) = rec {
         let inner = &mut sink;
@@ -129,6 +128,7 @@ pub async fn run_with_stdout<W: crate::attach::RenderSink>(
         initial_notice: None,
         recorder: None,
         input_replay: None,
+        check_for_update: false,
     };
     attach_session(AttachStart::Dial(&Dial::uds(socket)), target, out, opts).await
 }
@@ -220,6 +220,8 @@ struct AttachOptions<'a> {
     recorder: Option<Rc<RefCell<SessionRecorder>>>,
     /// ADR-0053 replay journal; outlives any one attach attempt.
     input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
+    /// Run the background release check (production only, never a test).
+    check_for_update: bool,
 }
 
 /// The attach session body shared by the production and test entry points.
@@ -253,6 +255,10 @@ async fn attach_session<W: crate::attach::RenderSink>(
     // Drop and the signal arms both restore the terminal.
     // Install mouse tracking from the same snapshot the first frame uses.
     let mut settings = TuiSettings::load_tolerant();
+    // Best-effort release check, off-thread; the bar tick reads its answer.
+    if opts.check_for_update {
+        crate::attach::update_notice::spawn_background_refresh(settings.update_check);
+    }
     // Arm the fatal-signal handler BEFORE raw mode: it snapshots termios at
     // install, so installing it later would "restore" into raw mode.
     phux_crash::install_terminal_restore_only();

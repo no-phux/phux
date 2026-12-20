@@ -249,6 +249,22 @@ fn adopt_reload_leaves_attach_time_settings_alone() {
     assert!(!settings.mouse_capture, "mouse capture is attach-time");
 }
 
+/// `[update] check = false` keeps the background release check and its
+/// toast off, at attach and after a reload.
+#[test]
+fn update_check_false_turns_the_release_check_off() {
+    let off = parse("[update]\ncheck = false\n");
+    assert!(!off.update.check);
+    assert!(!TuiSettings::tolerant_from(&off).update_check);
+    let mut settings = TuiSettings::tolerant_from(&parse(""));
+    settings.adopt_reload(TuiSettings::tolerant_from(&off));
+    assert!(!settings.update_check, "a reload turns it off too");
+    assert!(
+        crate::attach::update_notice::take_pending_notice(settings.update_check).is_none(),
+        "off shows no toast, even from a cached answer"
+    );
+}
+
 /// A config that does not load at all (here a TOML syntax error and an
 /// unknown key) must still leave the shipped keys working, so the user can
 /// at least detach, with the load error held on the bar row.

@@ -11,10 +11,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    IconConfigEntry, OrganizeCfg, RuneCfg, SessionConfigEntry, connector::ConnectorConfigEntry,
-    host_color::LocalHostCfg, mirror::MirrorConfigEntry, plugin::PluginConfigEntry,
-    producer::ProducerConfigEntry, project::ProjectConfigEntry, remote::RemoteConfigEntry,
-    satellite::SatelliteConfigEntry, uplink::UplinkConfigEntry,
+    IconConfigEntry, OrganizeCfg, RuneCfg, SessionConfigEntry, UpdateCfg,
+    connector::ConnectorConfigEntry, host_color::LocalHostCfg, mirror::MirrorConfigEntry,
+    plugin::PluginConfigEntry, producer::ProducerConfigEntry, project::ProjectConfigEntry,
+    remote::RemoteConfigEntry, satellite::SatelliteConfigEntry, uplink::UplinkConfigEntry,
 };
 
 /// Top-level config (`docs/config.md`).
@@ -91,6 +91,8 @@ pub struct Config {
     pub iroh: IrohCfg,
     /// `[organize]`: the judge behind `phux organize`.
     pub organize: OrganizeCfg,
+    /// `[update]`: the terminal UI's background release check.
+    pub update: UpdateCfg,
     /// `[rune]`: settings the Rune desktop app reads; ignored elsewhere.
     pub rune: RuneCfg,
     /// `[limits]`: server-enforced ceilings that are not per-pane defaults.

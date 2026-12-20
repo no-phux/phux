@@ -217,6 +217,12 @@ const SECTIONS: &[Section] = &[
                   `TypeSafe`'s Jev with a key, else repository matching.",
     },
     Section {
+        key: "update",
+        header: "[update]",
+        summary: "The terminal UI's background release check: `check = false` \
+                  stops it looking for a newer phux when a client attaches.",
+    },
+    Section {
         key: "restore",
         header: "[restore]",
         summary: "Whether a starting server relaunches the panes the last \

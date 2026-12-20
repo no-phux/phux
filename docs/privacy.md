@@ -15,7 +15,7 @@ make their own connections; phux does not see or stop those.
 
 | What | Connects to | When | Sends | Turn it off |
 | --- | --- | --- | --- | --- |
-| Update check in the terminal UI | `github.com/no-phux/phux/releases/download/channels/<channel>.json` and its `.minisig`; `api.github.com/repos/no-phux/phux/releases` if that fails | In the background when you attach, at most once every 6 hours (the answer is kept in `update-check.json` in the state directory) | A plain `GET` with curl's or wget's own User-Agent. The path names your channel. | `PHUX_NO_UPDATE_CHECK=1` in the environment that runs `phux`. There is no config or [machine policy](./machine-policy.md) key. |
+| Update check in the terminal UI | `github.com/no-phux/phux/releases/download/channels/<channel>.json` and its `.minisig`; `api.github.com/repos/no-phux/phux/releases` if that fails | In the background when you attach, at most once every 6 hours (the answer is kept in `update-check.json` in the state directory) | A plain `GET` with curl's or wget's own User-Agent. The path names your channel. | `[update] check = false`, or `PHUX_NO_UPDATE_CHECK=1` in the environment that runs `phux`. [Machine policy](./machine-policy.md) `allow-update-check = false` turns it off for every user. |
 | Update check in Phux Rune (desktop) | `github.com/no-phux/phux/releases/download/channels/rune.json`, with the same `api.github.com` fallback; it also runs `phux update --check` for the CLI | At launch and every 6 hours, in an installed app only, never on iPhone | A plain `GET` with curl's User-Agent | Settings → About & Updates: turn off **Check automatically** and **Update phux with Phux Rune** |
 | Linux package repository | `github.com/no-phux/phux/releases/download/repodata/` | Whenever apt or dnf refreshes, on Debian, Ubuntu, Fedora and RHEL hosts where the [install script](./install.md#install-script) added it | What your package manager sends | Install with `--no-repo` (or `PHUX_NO_REPO=1`), or remove the repository file |
 | Hosts in the sidebar | Each machine you added with `phux host add` | Every 10 seconds while the terminal UI is attached; nothing until you add a host | An authenticated request for that machine's sessions | `[sidebar] hosts = false` |
@@ -55,8 +55,8 @@ after it.
 
 ## Turning it off for a machine
 
-An administrator can block remote access, relays, iroh, phone notifications
-and Tailscale lookups for every user with the
-[machine policy](./machine-policy.md). The policy does not cover the update
-check, `phux organize` or Git installs; set `PHUX_NO_UPDATE_CHECK` for
-every user and keep `TYPESAFE_API_KEY` out of their environment.
+An administrator can block remote access, relays, iroh, phone notifications,
+Tailscale lookups and the terminal UI's update check for every user with the
+[machine policy](./machine-policy.md). The policy does not cover Phux Rune's
+update check, `phux organize` or Git installs; keep `TYPESAFE_API_KEY` out
+of users' environment.

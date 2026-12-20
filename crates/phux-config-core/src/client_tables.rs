@@ -1,6 +1,6 @@
 //! Small tables every client reads: `defaults.clipboard-*`
-//! (`docs/program-sequences.md#clipboard-osc-52`), `[experimental]` and
-//! `[organize]`.
+//! (`docs/program-sequences.md#clipboard-osc-52`), `[experimental]`,
+//! `[organize]` and `[update]`.
 
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +69,22 @@ pub struct OrganizeCfg {
     pub jev_key_command: Option<Vec<String>>,
     /// Decide by repository matching only and send nothing off the machine.
     pub offline: bool,
+}
+
+/// `[update]` table: the terminal UI's background release check
+/// (`docs/privacy.md`). `phux update` still checks when run.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct UpdateCfg {
+    /// Look for a newer release in the background when a client attaches
+    /// and say so in a toast. `false` sends nothing.
+    pub check: bool,
+}
+
+impl Default for UpdateCfg {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 /// The `[notifications]` keys the desktop app falls back to where

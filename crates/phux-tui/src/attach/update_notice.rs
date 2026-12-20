@@ -2,8 +2,9 @@
 //! ADR-0074).
 //!
 //! `phux update --check` runs in the background once per attach, silent on
-//! failure, cached for `CACHE_TTL`. `PHUX_NO_UPDATE_CHECK` turns off both the
-//! check and the notice.
+//! failure, cached for `CACHE_TTL`. `PHUX_NO_UPDATE_CHECK`, `[update] check =
+//! false` and the machine policy's `allow-update-check = false` each turn off
+//! both the check and the notice; the caller passes the last two as `enabled`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -147,8 +148,8 @@ fn write_json(path: &Path, value: &serde_json::Value) {
 
 /// Kick the background check, once, from the production attach entry (never
 /// a test).
-pub fn spawn_background_refresh() {
-    if opted_out() {
+pub fn spawn_background_refresh(enabled: bool) {
+    if !enabled || opted_out() {
         return;
     }
     tokio::spawn(async {
@@ -218,7 +219,10 @@ async fn run_check() -> Option<String> {
 /// The notice to show now, once: `None` when opted out, up to date, stale,
 /// or unchecked. Marks the version announced; an opt-out leaves the cache.
 #[must_use]
-pub fn take_pending_notice() -> Option<UpdateNotice> {
+pub fn take_pending_notice(enabled: bool) -> Option<UpdateNotice> {
+    if !enabled {
+        return None;
+    }
     take_pending_notice_at(&cache_path())
 }
 

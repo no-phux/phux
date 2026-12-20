@@ -166,7 +166,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_MISSION_PROJECTOR_DELAY_MS",
             "PHUX_MISSION_SUBSCRIBE_AFTER",
             "PHUX_NO_PANE_SCOPE",
-            "PHUX_NO_UPDATE_CHECK",
             "PHUX_PLUGIN_GIT_TIMEOUT_MS",
             "PHUX_REC_MARK_DIR",
             "PHUX_RENDER_PROF",
