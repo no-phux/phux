@@ -30,6 +30,12 @@ export LIBGHOSTTY_VT_SYS_CPU=baseline
 # stamped server only hot-swaps into another stamped build, so a dev or
 # local build copied over the installed binary can never replace it.
 export PHUX_RELEASE_ARTIFACT=1
+# A locally packaged hotfix can be ahead of the published next feed. Give
+# the CLI recent ancestry without requiring Git on the installed machine.
+if [[ ${PHUX_BUILD_CHANNEL:-} == next ]]; then
+  PHUX_NEXT_ANCESTORS=$(git rev-list --max-count=512 --skip=1 "${PHUX_BUILD_SHA:?missing next commit}")
+  export PHUX_NEXT_ANCESTORS
+fi
 phux_info "release CPU baseline: target=$target rust=$rust_cpu libghostty=baseline"
 receipt=target/release/.phux-cpu-baseline
 rm -f -- "$receipt"

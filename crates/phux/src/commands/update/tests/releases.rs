@@ -1,5 +1,6 @@
 //! Signature, pin, rollback, channel, and handoff refusals.
 
+use super::super::{VersionChange, outcome};
 use super::*;
 
 /// Run a default update against `fake` and return the refusal, checking
@@ -286,6 +287,24 @@ fn a_next_update_installs_and_persists_the_channel() {
             artifact.sidecar_url(),
             artifact.signature_url()
         ]
+    );
+}
+
+#[test]
+fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() {
+    let installed = Build::Next("a".repeat(40));
+    let mut plan = plan_for(&installed, Channel::Next, "0.13.0", NEXT_SHA, None).unwrap();
+    let ancestors = format!("{}\n{NEXT_SHA}\n{}", "b".repeat(40), "c".repeat(40));
+    plan.change = outcome::classify_change(&installed, &plan.target, &ancestors);
+    assert!(plan.changes_version() && !plan.update_available());
+    assert!(matches!(
+        outcome::refuse_unpinned_downgrade(&plan),
+        Err(UpdateError::Downgrade(_))
+    ));
+    let unseen = Build::Next("d".repeat(40));
+    assert_eq!(
+        outcome::classify_change(&installed, &unseen, &ancestors),
+        VersionChange::Upgrade
     );
 }
 

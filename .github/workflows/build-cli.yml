@@ -89,9 +89,15 @@ jobs:
       - name: Check out the source
         env:
           REF: ${{ inputs.ref }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          git fetch --force --tags origin "$REF"
+          # Fetch the ancestors of the build ref, which may trail main.
+          if [[ "$CHANNEL" == next ]]; then
+            git fetch --no-tags --depth=513 origin "$REF"
+          else
+            git fetch --force --tags origin "$REF"
+          fi
           git checkout --detach FETCH_HEAD
 
       - name: Check the release version

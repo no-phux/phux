@@ -419,6 +419,11 @@ pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> 
     if plan.pinned || plan.update_available() {
         return Ok(());
     }
+    if let Build::Next(sha) = &plan.target {
+        return Err(UpdateError::Downgrade(format!(
+            "the next manifest names an older commit ({sha}); keeping the installed build"
+        )));
+    }
     Err(UpdateError::Downgrade(format!(
         "the {} release manifest names {}, which is older than the installed {}; \
          refusing to downgrade without a `--version` pin",
@@ -426,6 +431,17 @@ pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> 
         plan.target.tag(),
         plan.current
     )))
+}
+
+/// A different next SHA alone cannot tell us which commit came first.
+/// Keep accepting unfamiliar builds, but never promote a known ancestor.
+pub(super) fn classify_change(installed: &Build, target: &Build, ancestors: &str) -> VersionChange {
+    if let (Build::Next(_), Build::Next(sha)) = (installed, target)
+        && ancestors.lines().any(|ancestor| ancestor == sha)
+    {
+        return VersionChange::Other;
+    }
+    VersionChange::between(installed != target, shared::is_newer(installed, target))
 }
 
 /// Decide what to install: the manifest's build, or a `--version` pin, set
@@ -459,7 +475,11 @@ pub(super) fn plan(
         pinned: pin.is_some(),
         restored_version: None,
         latest,
-        change: VersionChange::between(*installed != target, shared::is_newer(installed, &target)),
+        change: classify_change(
+            installed,
+            &target,
+            option_env!("PHUX_NEXT_ANCESTORS").unwrap_or_default(),
+        ),
         target,
         host_target,
     })
