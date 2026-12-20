@@ -112,7 +112,7 @@ async fn an_invalid_registry_blocks_a_promoted_hub_upgrade() {
             );
             s.federation_mut().arm_reload(Some(source), cancel.clone());
         });
-        crate::hub::reload_satellites(&state);
+        assert_eq!(crate::hub::reload_satellites(&state), Ok(()));
         assert!(state.with(|s| s.federation().has_links()));
 
         registry.lock().unwrap().extend([

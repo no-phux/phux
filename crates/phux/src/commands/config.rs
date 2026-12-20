@@ -6,6 +6,7 @@ pub(crate) mod import_tmux;
 mod keys;
 mod labs;
 mod live_feed;
+mod reload;
 mod show;
 
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ use live_feed::{
     AgentProjection, LiveAgentFeed, ManifestAgentRow, ProjectionSource, fetch_live_feed,
     merge_agents,
 };
+use reload::run_config_reload;
+pub(crate) use reload::{ReloadRingError, ring_config_reload};
 
 /// `phux config <action>`: mostly client-local. `config agents` best-effort
 /// reads live `phux.agent/v1` state, and `reload` rings the server-relayed
@@ -64,9 +67,7 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
         ConfigAction::Plugins { json } => run_config_plugins(*json),
         ConfigAction::Labs { action } => labs::run(action),
         ConfigAction::Agents { json } => run_config_agents(*json, socket),
-        ConfigAction::Reload { json } => {
-            crate::output::prose_as_json(json.json, "config reload", || run_config_reload(socket))
-        }
+        ConfigAction::Reload { json } => run_config_reload(socket, json.json),
         ConfigAction::Run {
             plugin,
             action,
@@ -312,101 +313,6 @@ fn run_config_init(force: bool, distro: Option<&str>) -> ExitCode {
     }
 }
 
-/// Why an attached TUI would refuse to reload `path`, judged by the same
-/// strict build it runs (layered loader, status-bar widgets, and every
-/// binding), so the CLI never reports "config OK" for a file the clients
-/// then reject.
-fn reload_refusal(path: &Path) -> Option<String> {
-    phux_tui::settings::TuiSettings::load_strict(path).err()
-}
-
-/// `phux config reload`: validate the config locally (a broken file fails
-/// here and signals nothing), then ring the `phux.config.reload/v1` doorbell
-/// with a fresh nonce; each client re-reads its own file.
-fn run_config_reload(socket: Option<PathBuf>) -> ExitCode {
-    // 1. Validate locally with the build the clients run on reload.
-    let config_path = config_loader::config_path();
-    if let Some(err) = reload_refusal(&config_path) {
-        error!("config invalid, not signalling reload: {err}");
-        hint!("check TOML with `phux config check` and Lua with `phux lua check`");
-        return ExitCode::FAILURE;
-    }
-
-    // 2. Ring the doorbell.
-    let socket_path = socket.unwrap_or_else(phux_config::socket::default_socket_path);
-    let rt = match super::cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    match rt.block_on(ring_config_reload(&socket_path)) {
-        Ok(()) => {
-            outln!("config OK; reload signalled to the server and attached clients");
-            ExitCode::SUCCESS
-        }
-        Err(ReloadRingError::NoServer(err)) => {
-            super::report_no_server(&err, &socket_path, "config reload")
-        }
-        Err(ReloadRingError::Unconfirmed(refusal)) => {
-            error!("config reload could not be confirmed: {refusal}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-/// Why [`ring_config_reload`] did not confirm the doorbell.
-#[derive(Debug)]
-pub(crate) enum ReloadRingError {
-    /// No server answered at the socket.
-    NoServer(phux_client::attach::AttachError),
-    /// The server answered the read-back with a refusal.
-    Unconfirmed(String),
-}
-
-/// Ring the `phux.config.reload/v1` doorbell on the server at `socket_path`
-/// with a fresh nonce and wait for the read-back. The server handles a
-/// connection's frames in order, so `Ok` also means a hub has already
-/// re-read its `[[satellites]]`.
-pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<(), ReloadRingError> {
-    use phux_client::attach::connection::Connection;
-    use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, FrameKind, Scope};
-
-    let mut conn = Connection::connect(socket_path)
-        .await
-        .map_err(ReloadRingError::NoServer)?;
-    // The nonce only has to differ from the previous value (the server
-    // dedups equal-bytes SETs).
-    let nonce = format!(
-        "{}-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos()),
-        std::process::id(),
-    );
-    conn.send(&FrameKind::SetMetadata {
-        request_id: 1,
-        scope: Scope::Global,
-        key: CONFIG_RELOAD_KEY.to_owned(),
-        value: nonce.into_bytes(),
-    })
-    .await
-    .map_err(ReloadRingError::NoServer)?;
-    // Read-back as a flush barrier (`SET_METADATA` has no reply), via
-    // `request_metadata` so a correlated ERROR cannot hang it.
-    let reply = conn
-        .request_metadata(2, Scope::Global, CONFIG_RELOAD_KEY.to_owned())
-        .await
-        .map_err(ReloadRingError::NoServer)?;
-    drop(conn);
-    // `handle_get_metadata` (`crates/phux-server/src/runtime/client.rs`)
-    // answers with METADATA_VALUE and pushes nothing of its own, and this
-    // connection is a fresh one-shot that never attached or subscribed —
-    // nothing can fan out onto it. A non-empty discard is logged.
-    reply
-        .into_result_ignoring_interleaved()
-        .map(drop)
-        .map_err(|refusal| ReloadRingError::Unconfirmed(refusal.to_string()))
-}
-
 pub(super) struct LoadedPlugin {
     pub(super) enabled: bool,
     pub(super) manifest: PluginManifest,
@@ -521,29 +427,5 @@ fn provenance_word(row: &AgentProjection) -> String {
     match (&row.source, &row.runtime) {
         (ProjectionSource::Runtime, Some(binding)) => format!("live {}", binding.terminal),
         _ => "declared".to_owned(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    /// `config reload` judges the file the way the attached clients will: a
-    /// binding to a misspelled action parses fine but is refused on reload,
-    /// so the CLI must refuse it too instead of printing "config OK".
-    #[test]
-    fn reload_refusal_matches_the_clients_strict_build() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("config.toml");
-
-        std::fs::write(&path, "[keybindings.prefix-table]\nc = \"new-windoww\"\n")
-            .expect("write config");
-        let refusal = super::reload_refusal(&path).expect("unknown action refused");
-        assert!(
-            refusal.contains("unknown action `new-windoww`"),
-            "{refusal}"
-        );
-
-        std::fs::write(&path, "[keybindings.prefix-table]\nc = \"new-window\"\n")
-            .expect("write config");
-        assert_eq!(super::reload_refusal(&path), None);
     }
 }

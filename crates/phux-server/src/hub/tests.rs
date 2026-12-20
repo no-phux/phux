@@ -14,7 +14,7 @@ async fn a_doorbell_promotes_a_non_hub_and_leaves_an_empty_registry_alone() {
                     idle_cancel.clone(),
                 );
             });
-            reload_satellites(&idle);
+            assert_eq!(reload_satellites(&idle), Ok(()));
             assert!(idle.with(|s| !s.federation().is_hub()));
             assert!(idle.with(|s| {
                 s.metadata()
@@ -33,7 +33,7 @@ async fn a_doorbell_promotes_a_non_hub_and_leaves_an_empty_registry_alone() {
                     cancel.clone(),
                 );
             });
-            reload_satellites(&state);
+            assert_eq!(reload_satellites(&state), Ok(()));
             let host = state.with(|s| {
                 let table = s.federation().table().expect("promoted to a hub");
                 assert_eq!(table.len(), 1);

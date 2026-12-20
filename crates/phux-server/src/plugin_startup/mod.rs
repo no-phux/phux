@@ -12,6 +12,7 @@ mod exit_watch;
 pub(crate) use exit_watch::watch_exit;
 mod gate;
 mod observation;
+pub(crate) use observation::bounded_reason;
 mod plan;
 mod reap;
 mod rotate;

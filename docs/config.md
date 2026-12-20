@@ -65,7 +65,9 @@ phux config keys        # every key binding and where it came from
 
 phux never watches the file. `phux config reload` (or the `reload-config`
 action) validates it first and signals nothing if it is invalid. A client
-whose own re-read fails keeps its previous settings and shows a toast.
+whose own re-read fails keeps its previous settings and shows a toast. If the
+server refuses its own re-read, it keeps its running settings and the command
+exits non-zero with the reason.
 
 | Settings | Take effect |
 | --- | --- |

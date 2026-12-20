@@ -113,12 +113,15 @@ pub(in crate::runtime) fn spawn_shutdown_folder<F>(
 }
 
 /// Everything the config-reload doorbell re-reads: `[[satellites]]`,
-/// uplinks, plugins, and standing mirrors/producers.
-pub(in crate::runtime) fn reload_config(state: &SharedState) {
-    crate::hub::reload_satellites(state);
-    crate::uplink::reload_uplinks(state);
+/// uplinks, plugins, and standing mirrors/producers. `Err` is why the
+/// satellites or uplinks kept running as they were; plugins and mirrors
+/// reconcile later and report on their own.
+pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<(), String> {
+    let satellites = crate::hub::reload_satellites(state);
+    let uplinks = crate::uplink::reload_uplinks(state);
     crate::plugin_startup::request_reload(state);
     state.request_standing_reload();
+    satellites.and(uplinks)
 }
 
 /// Treat SIGHUP as a config reload, never an exit: the default disposition
@@ -144,7 +147,8 @@ pub(in crate::runtime) fn spawn_hangup_reload(state: &SharedState, root_token: &
                         return;
                     }
                     info!("SIGHUP: reloading config (satellites, uplinks, plugins, mirrors)");
-                    reload_config(&state);
+                    // Each refusal is already logged where it happened.
+                    let _ = reload_config(&state);
                 }
             }
         }

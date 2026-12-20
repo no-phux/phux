@@ -174,11 +174,14 @@ async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
                     root.clone(),
                 );
             });
-            reload_uplinks(&state);
+            assert_eq!(reload_uplinks(&state), Ok(()));
             assert_eq!(running(&state), ["a@127.0.0.1:9"]);
 
             *entries.lock().unwrap() = Err("config.toml is unreadable".to_owned());
-            reload_uplinks(&state);
+            assert_eq!(
+                reload_uplinks(&state),
+                Err("config.toml is unreadable".to_owned())
+            );
             assert_eq!(
                 running(&state),
                 ["a@127.0.0.1:9"],
@@ -186,7 +189,10 @@ async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
             );
 
             *entries.lock().unwrap() = Ok(vec![uplink_entry("a", "relative", true)]);
-            reload_uplinks(&state);
+            assert!(
+                reload_uplinks(&state).is_err(),
+                "an invalid entry is refused"
+            );
             assert_eq!(
                 running(&state),
                 ["a@127.0.0.1:9"],
@@ -194,11 +200,11 @@ async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
             );
 
             *entries.lock().unwrap() = Ok(vec![uplink_entry("b", "127.0.0.1:9", true)]);
-            reload_uplinks(&state);
+            assert_eq!(reload_uplinks(&state), Ok(()));
             assert_eq!(running(&state), ["b@127.0.0.1:9"]);
 
             *entries.lock().unwrap() = Ok(Vec::new());
-            reload_uplinks(&state);
+            assert_eq!(reload_uplinks(&state), Ok(()));
             assert!(running(&state).is_empty(), "a removed uplink stops");
             root.cancel();
         })

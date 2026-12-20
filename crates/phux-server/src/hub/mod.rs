@@ -325,10 +325,10 @@ impl core::fmt::Debug for SatelliteSource {
 /// [`SatelliteSource`]. A server that did not boot with `--hub` grows link
 /// supervisors the first time the registry is non-empty, instead of waiting
 /// for a restart. A registry that fails to read or validate keeps the
-/// running table.
-pub(crate) fn reload_satellites(state: &crate::state::SharedState) {
+/// running table, and is the `Err`.
+pub(crate) fn reload_satellites(state: &crate::state::SharedState) -> Result<(), String> {
     let Some(source) = state.with(|s| s.federation().source()) else {
-        return;
+        return Ok(());
     };
     let next = match source
         .read()
@@ -340,18 +340,18 @@ pub(crate) fn reload_satellites(state: &crate::state::SharedState) {
                 %error,
                 "hub: satellite registry reload failed; keeping the running satellites"
             );
-            return;
+            return Err(error);
         }
     };
     if !state.with(|s| s.federation().has_links()) {
         if next.is_empty() {
-            return;
+            return Ok(());
         }
         let ssh = state.with(|s| s.config().server_env.clone().ssh_program());
         let bootstrap = crate::runtime::apps::terminal::bootstrap_capabilities(state);
         if !state.with_mut(|s| s.federation_mut().ensure_links(ssh, bootstrap)) {
             tracing::warn!("hub: satellites are configured but this server cannot start links");
-            return;
+            return Err("satellites are configured but this server cannot start links".to_owned());
         }
         tracing::info!("hub: satellites configured; this server is now a hub");
         publish_hub(state);
@@ -364,6 +364,7 @@ pub(crate) fn reload_satellites(state: &crate::state::SharedState) {
         diff
     });
     log_reload(&diff);
+    Ok(())
 }
 
 fn log_reload(diff: &TableDiff) {

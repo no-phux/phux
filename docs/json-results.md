@@ -197,7 +197,8 @@ These reports use `schema_version: 1` except `config agents`, which uses 2.
 | --- | --- |
 | `config path` | `path`, `exists`. |
 | `config show` | Requires `--layers`. See [configuration inputs and provenance](#configuration-inputs-and-provenance) for `config_path`, `layers[]` and `keys[]`. |
-| `config init`, `config reload` | `command`, `ok`, `lines[]`. |
+| `config init` | `command`, `ok`, `lines[]`. |
+| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` once the server reports it applied the change, `null` from a server too old to say). A refusal is an error document and a non-zero exit. |
 | `config keys` | `prefix` (`keys`, `source`), `bindings[]` (`table`, `keys`, `action`, `args`, `source`), `skipped[]` (`binding`, `error`). |
 | `config agents` | `live`, `agents[]` (see below). |
 | `config plugins` | `plugins[]` with `id`, `name`, `version`, `min_phux_version`, `description`, `manifest_path`, `plugin_root`, `enabled`, `platforms`, `build`, `agents`, `actions`, `events`, `panes`, `links`, `profiles`. |

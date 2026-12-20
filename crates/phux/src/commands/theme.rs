@@ -230,7 +230,7 @@ fn set(
     let socket_path = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let rt = crate::commands::cli_runtime().map_err(|_| "no tokio runtime".to_owned())?;
     match rt.block_on(super::config::ring_config_reload(&socket_path)) {
-        Ok(()) => outln!("reload signalled to attached clients"),
+        Ok(_) => outln!("reload signalled to attached clients"),
         Err(super::config::ReloadRingError::NoServer(_)) => {
             outln!(
                 "no running server at {}; clients pick it up on attach",
@@ -239,6 +239,9 @@ fn set(
         }
         Err(super::config::ReloadRingError::Unconfirmed(refusal)) => {
             error!("config reload could not be confirmed: {refusal}");
+        }
+        Err(super::config::ReloadRingError::Refused(reason)) => {
+            error!("the server refused the config and kept the running one: {reason}");
         }
     }
     Ok(ExitCode::SUCCESS)
