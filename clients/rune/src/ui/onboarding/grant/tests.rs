@@ -201,11 +201,17 @@ fn only_a_bare_file_is_explained_as_one() {
 
 #[test]
 fn manage_permissions_opens_the_sheet_without_onboarding() {
-    let mut rt = over_panes();
     if !PERMISSIONS {
+        // The fixture's `show` opens the sheet itself; here only the command runs.
+        let mut rt = window(Step::Agents);
+        rt.update(|d, tx| {
+            d.skip_onboarding();
+            d.shortcut(Shortcut::ManagePermissions, tx);
+        });
         assert!(!rt.state.onboarding.grant_sheet, "no such panes here");
         return;
     }
+    let mut rt = over_panes();
     assert!(has(&rt, "grant") && has(&rt, "grant-all"));
     assert!(!rt.state.onboarding.open);
     for step in ["onboarding", "onboarding-agents", "onboarding-continue"] {
