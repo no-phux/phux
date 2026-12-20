@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One session's project identity.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct SessionProject {
     /// Grouping key: a normalized remote (`github.com/a/b`) or
     /// `path:<host>:<canonical common git dir>`. Compare it; do not parse it.

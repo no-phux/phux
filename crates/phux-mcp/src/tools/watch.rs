@@ -30,7 +30,7 @@ async fn phux_wait(args: &Value) -> Result<Value, ToolError> {
         WaitOutcome::Met => "met",
         WaitOutcome::TimedOut => "timed_out",
     };
-    Ok(json!({ "outcome": outcome, "polls": result.polls }))
+    Ok(json!(document::WaitDocument { outcome, polls: result.polls }))
 }
 
 /// `phux_watch` — a bounded batch of watch items (events, and `agent_state`,
@@ -50,10 +50,8 @@ async fn phux_watch(args: &Value) -> Result<Value, ToolError> {
     let timeout = num_arg(args, "timeout_secs").map(Duration::from_secs);
 
     let items = collect_watch_items(&socket, terminal, max_items, timeout).await?;
-    let rendered: Vec<Value> = items.iter().map(watch_item_json).collect();
-    // `2`: `events[].event` gained the `agent_state` value. `3`: it gained
-    // `ports_changed` (with `controller_changed` before it).
-    Ok(json!({ "schema_version": 3, "events": rendered, "count": rendered.len() }))
+    let events: Vec<Value> = items.iter().map(watch_item_json).collect();
+    Ok(json!(document::WatchDocument { schema_version: 3, count: events.len(), events }))
 }
 
 /// Bounded collection of both watch item kinds; `timeout` elapsing returns

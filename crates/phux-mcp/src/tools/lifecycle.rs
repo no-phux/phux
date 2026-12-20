@@ -34,16 +34,14 @@ pub(crate) async fn phux_kill(args: &Value) -> Result<Value, ToolError> {
     warn_partial_view("kill", &notices);
     match result {
         Ok(done) => {
-            // `killed` is the frozen 1.x close-ack field, not exit evidence.
-            // State that distinction explicitly without changing its wire type.
-            let mut document = json!({
-                "schema_version": 1, "killed": true, "target": target,
-                "accepted": true, "end_observed": false,
-            });
-            if let Some(members) = done.killed {
-                document["members"] = json!(members);
-            }
-            Ok(document)
+            Ok(json!(document::KillDocument {
+                schema_version: phux_client::agent::document::V1,
+                killed: true,
+                target,
+                accepted: true,
+                end_observed: false,
+                members: done.killed,
+            }))
         }
         Err(err) => Err(kill_error(err, &target)),
     }
@@ -71,7 +69,11 @@ async fn phux_detach(args: &Value) -> Result<Value, ToolError> {
     drop(conn);
     match outcome {
         Ok((DetachOutcome::Detached(detached), _)) => {
-            Ok(json!({ "schema_version": 1, "detached": detached, "session": session }))
+            Ok(json!(phux_client::detach::DetachDocument {
+                schema_version: phux_client::agent::document::V1,
+                session,
+                detached,
+            }))
         }
         Ok((DetachOutcome::NoSuchSession, _)) => Err(ToolError::new(format!(
             "no such session: {}",

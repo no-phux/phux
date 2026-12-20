@@ -205,7 +205,9 @@ pub enum ExitPolicy {
 }
 
 /// Whether a session survives having no members.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, schemars::JsonSchema, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionLifetime {
     /// Survives empty; the default for named sessions.

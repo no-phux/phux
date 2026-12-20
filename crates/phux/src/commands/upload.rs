@@ -143,10 +143,11 @@ pub(super) fn pick_upload_terminal(
 fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {
     let completed = receipt.outcome == UploadOutcome::Completed;
     if json {
-        outln!(
-            "{}",
-            serde_json::json!({"schema_version": 1, "receipt": receipt})
-        );
+        let document = phux_client::upload::UploadDocument {
+            schema_version: phux_client::agent::document::V1,
+            receipt,
+        };
+        outln!("{}", serde_json::json!(document));
     } else if let Some(path) = &receipt.path {
         outln!("{path}");
     }

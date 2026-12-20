@@ -214,10 +214,13 @@ fn not_available_error(
 pub(crate) const RESULT_SCHEMA_VERSION: u8 = 1;
 
 /// The `run --json` document: the result plus its `schema_version`.
-fn result_document(result: &phux_client::run::RunResult) -> serde_json::Value {
-    let mut doc = serde_json::json!(result);
-    doc["schema_version"] = RESULT_SCHEMA_VERSION.into();
-    doc
+const fn result_document(
+    result: &phux_client::run::RunResult,
+) -> phux_client::run::RunDocument<'_> {
+    phux_client::run::RunDocument {
+        result,
+        schema_version: phux_client::agent::document::V1,
+    }
 }
 
 /// The `timed_out` error for a run that gave up, with what the deadline

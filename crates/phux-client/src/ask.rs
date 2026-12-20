@@ -21,6 +21,47 @@ use crate::attach::connection::Connection;
 use crate::attach::input::StdinParser;
 use crate::native_agent::{ClientError, questions};
 
+/// The `phux ask --json` document and `phux_ask`'s output: the `asked`
+/// event as reported.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct AskedDocument<'a> {
+    /// Document version.
+    pub schema_version: crate::agent::document::V1,
+    /// Always `asked`.
+    #[schemars(schema_with = "asked")]
+    pub event: &'static str,
+    /// The asking pane.
+    pub terminal: String,
+    /// Stable question id.
+    pub id: &'a str,
+    /// The question text.
+    pub question: &'a str,
+    /// Suggested answers, in display order.
+    pub suggestions: &'a [String],
+    /// Seconds the agent had already waited.
+    pub elapsed_seconds: Option<u64>,
+}
+
+impl AskedPayload {
+    /// The document reporting this ask from `pane`.
+    #[must_use]
+    pub fn document(&self, pane: &ResourceId) -> AskedDocument<'_> {
+        AskedDocument {
+            schema_version: crate::agent::document::V1,
+            event: "asked",
+            terminal: crate::selector::format_terminal_id(pane),
+            id: &self.id,
+            question: &self.question,
+            suggestions: &self.suggestions,
+            elapsed_seconds: self.elapsed_seconds,
+        }
+    }
+}
+
+fn asked(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "string", "const": "asked" })
+}
+
 /// Payload reported by an opt-in agent ask hook.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskedPayload {

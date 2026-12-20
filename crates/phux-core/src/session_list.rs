@@ -17,7 +17,9 @@ pub const LS_SCHEMA_VERSION: u32 = 4;
 
 /// How many of a session's members are in each execution state, in
 /// [`SessionJson::exec`]. `dormant` counts members that never launched.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize,
+)]
 pub struct ExecCounts {
     /// No activation.
     #[serde(default)]
@@ -63,7 +65,7 @@ impl ExecCounts {
 }
 
 /// One session's entry in the [`SessionListJson`] output.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct SessionJson {
     /// Session name (what `phux attach <name>` matches against).
     pub name: String,
@@ -115,7 +117,7 @@ pub struct SessionJson {
 }
 
 /// One pane in a scoped or detailed session listing, including stopped records.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct PaneJson {
     /// Canonical @id, when one is available on this server.
     pub id: Option<String>,
@@ -131,7 +133,7 @@ pub struct PaneJson {
 
 /// One resource's row in [`SessionListJson::resources`]: canonical selector,
 /// kind, parent, and lifecycle. `terminals` keeps the bare selectors.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct ResourceJson {
     /// Canonical selector (`@N` / `host/@N`).
     pub id: String,
@@ -202,7 +204,7 @@ fn running_lifecycle() -> String {
 
 /// How a retained resource's process ended, in
 /// [`ResourceJson::exit`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct ResourceExitJson {
     /// `_exit(n)` status, or `null` for a signal death or an unknown status.
     #[serde(default)]
@@ -222,7 +224,7 @@ pub struct ResourceExitJson {
 
 /// One host's group in [`SessionListJson::hosts`]: this host first, then
 /// each federation satellite a hub dials.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct HostJson {
     /// The satellite's hub-local name, or `null` for this host.
     pub host: Option<String>,
@@ -239,7 +241,7 @@ pub struct HostJson {
 }
 
 /// One session in a [`HostJson`] group.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct HostSessionJson {
     /// Session name on its own host.
     pub name: String,
@@ -259,7 +261,7 @@ pub struct HostSessionJson {
 }
 
 /// The `phux ls --json` payload, sessions name-sorted like `phux ls`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct SessionListJson {
     /// Contract version; see [`LS_SCHEMA_VERSION`].
     pub schema_version: u32,

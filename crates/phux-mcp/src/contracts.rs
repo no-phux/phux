@@ -43,10 +43,6 @@ fn key_schema() -> Value {
     json!({ "type": "string", "minLength": 32, "maxLength": 32, "pattern": "^[0-9a-fA-F]{32}$", "description": "Nonzero 32-hex-digit retry key. Same tool and arguments replay one invocation during this adapter's lifetime (128 keys, no eviction). Not durable across reconnect/restart. phux_new/spawn/kill/signal additionally forward server-backed keys. Reconcile state before retrying after a disconnect." })
 }
 
-#[allow(
-    clippy::expect_used,
-    reason = "the compiled schema file is validated in contract tests"
-)]
 pub(crate) fn enhance(catalog: &mut Value) {
     let Some(entries) = catalog.as_array_mut() else {
         return;
@@ -106,24 +102,12 @@ pub(crate) fn drop_numeric_formats(schema: &mut Value) {
     }
 }
 
-/// Every tool's output schema, by tool name: typed documents' own schemas,
-/// and hand-kept files for the families not yet typed.
-#[allow(
-    clippy::expect_used,
-    reason = "the compiled schema files are validated in contract tests"
-)]
+/// Every tool's output schema, by tool name: its typed document's own
+/// schema.
 pub(crate) fn output_schemas() -> Value {
-    let mut fragments: Map<String, Value> =
-        serde_json::from_str(include_str!("output_fragments.json"))
-            .expect("compiled output schema fragments");
-    for fragment in fragments.values_mut() {
-        expand_output_fragments(fragment, None);
-    }
-    let mut schemas: Map<String, Value> =
-        serde_json::from_str(include_str!("outputs.json")).expect("compiled output schemas");
-    for schema in schemas.values_mut() {
-        expand_output_fragments(schema, Some(&fragments));
-    }
+    let resource_id = json!({ "type": "string", "description": "Exact reusable resource ID, when this result identifies one resource." });
+    let mut schemas = Map::new();
+    core_schemas(&mut schemas, &resource_id);
     for (name, schema) in [
         ("phux_mail_send", typed::<phux_work::MailSendDocument>()),
         ("phux_mail_read", typed::<phux_work::MailReadDocument>()),
@@ -170,13 +154,13 @@ pub(crate) fn output_schemas() -> Value {
         ("phux_agent_log", typed::<agent::AgentLogDocument>()),
     ] {
         // `result_document` adds it to every reply naming one resource.
-        schema["properties"]["resource_id"] = fragments["resource_id"].clone();
+        schema["properties"]["resource_id"] = resource_id.clone();
         schemas.insert(name.into(), schema);
     }
-    document_schemas(&mut schemas, &fragments["resource_id"]);
-    host_schemas(&mut schemas, &fragments["resource_id"]);
-    workspace_outputs::workspace_schemas(&mut schemas, &fragments["resource_id"]);
-    workspace_outputs::pane_schemas(&mut schemas, &fragments["resource_id"]);
+    document_schemas(&mut schemas, &resource_id);
+    host_schemas(&mut schemas, &resource_id);
+    workspace_outputs::workspace_schemas(&mut schemas, &resource_id);
+    workspace_outputs::pane_schemas(&mut schemas, &resource_id);
     for name in ["phux_terminal_operation", "phux_terminal_create"] {
         let schema = phux_protocol::api::terminal_created_schema();
         schemas.insert(name.into(), schema);
@@ -206,6 +190,49 @@ pub(crate) fn output_schemas() -> Value {
     }
     schemas.insert("phux_resource_show".into(), show);
     Value::Object(schemas)
+}
+
+/// The core pane tools' schemas.
+fn core_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
+    use crate::tools::document as core;
+    use phux_client::{detach, run, session, session_list, snapshot, upload};
+    for (name, schema) in [
+        ("phux_ls", typed::<session_list::SessionListJson>()),
+        ("phux_snapshot", typed::<snapshot::ScreenState>()),
+        ("phux_upload", typed::<upload::UploadDocument<'static>>()),
+        ("phux_run", typed::<run::RunDocument<'static>>()),
+        ("phux_wait", typed::<core::WaitDocument>()),
+        ("phux_kill", typed::<core::KillDocument>()),
+        ("phux_detach", typed::<detach::DetachDocument>()),
+        ("phux_watch", typed::<core::WatchDocument>()),
+    ] {
+        schemas.insert(name.into(), schema);
+    }
+    for (name, mut schema) in [
+        ("phux_send_keys", typed::<core::SentDocument>()),
+        ("phux_paste", typed::<core::PastedDocument>()),
+        ("phux_new", typed::<session::NewSessionDocument<'static>>()),
+        (
+            "phux_ask",
+            typed::<phux_client::ask::AskedDocument<'static>>(),
+        ),
+        ("phux_launch", typed::<LaunchOutput>()),
+    ] {
+        // `result_document` adds it: each names its pane.
+        schema["properties"]["resource_id"] = resource_id.clone();
+        schemas.insert(name.into(), schema);
+    }
+}
+
+/// `phux_launch`: the pane `launch` started, or the integrations `list`
+/// prints.
+// Only its schema is used; the tool returns the CLI's output.
+#[derive(schemars::JsonSchema)]
+#[serde(untagged)]
+#[expect(dead_code, reason = "a schema, never built")]
+enum LaunchOutput {
+    Launched(phux_client::launch::LaunchedDocument<'static>),
+    List(phux_client::launch::LaunchListDocument),
 }
 
 /// The document and app tools' schemas: their typed documents', and
@@ -299,48 +326,6 @@ fn typed<T: schemars::JsonSchema>() -> Value {
         .into_generator()
         .into_root_schema_for::<T>()
         .to_value()
-}
-
-/// A `{"$reuse": "name"}` object stands for one literal fragment from
-/// `output_fragments.json`. Replace it in place to preserve field order.
-/// With no fragment table, require literal JSON Schema without further markers.
-#[allow(
-    clippy::expect_used,
-    reason = "compiled output schemas and fragment names are covered by the catalog golden"
-)]
-fn expand_output_fragments(schema: &mut Value, fragments: Option<&Map<String, Value>>) {
-    match schema {
-        Value::Object(fields) => {
-            if let Some(reference) = fields.get("$reuse") {
-                assert_eq!(fields.len(), 1, "output schema marker must stand alone");
-                let name = reference.as_str().expect("output schema fragment name");
-                *schema = fragments
-                    .expect("output schema fragments must not contain $reuse markers")
-                    .get(name)
-                    .expect("known output schema fragment")
-                    .clone();
-            } else {
-                for field in fields.values_mut() {
-                    expand_output_fragments(field, fragments);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                expand_output_fragments(item, fragments);
-            }
-        }
-        _ => {}
-    }
-}
-
-#[cfg(test)]
-#[test]
-#[should_panic(expected = "output schema fragments must not contain $reuse markers")]
-fn output_fragments_must_be_literal() {
-    let mut fragment =
-        json!({ "items": [{ "properties": { "id": { "$reuse": "resource_id" } } }] });
-    expand_output_fragments(&mut fragment, None);
 }
 
 fn add_resource_id(input: &mut Value) {

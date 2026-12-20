@@ -313,6 +313,7 @@ dependencies = [
 name = "phux-core"
 version = "0.183.0"
 dependencies = [
+ "schemars",
  "serde",
  "sha2",
  "slotmap",

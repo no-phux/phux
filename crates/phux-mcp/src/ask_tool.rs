@@ -2,8 +2,6 @@
 
 use phux_client::ask::AskedPayload;
 use phux_client::read::Verb;
-use phux_client::selector;
-use phux_protocol::ids::ResourceId;
 use serde_json::{Value, json};
 
 use crate::tools::{
@@ -30,7 +28,7 @@ async fn call(args: &Value) -> Result<Value, ToolError> {
     if let Err(err) = phux_client::ask::report(&socket, target.id.clone(), payload.clone()).await {
         return Err(target.refused("phux_ask", Verb::Ask, &socket, err).await);
     }
-    Ok(success_value(&target.id, &payload))
+    Ok(json!(payload.document(&target.id)))
 }
 
 fn schema() -> Value {
@@ -52,20 +50,10 @@ fn schema() -> Value {
     })
 }
 
-fn success_value(pane: &ResourceId, payload: &AskedPayload) -> Value {
-    json!({
-        "schema_version": 1,
-        "event": "asked",
-        "terminal": selector::format_terminal_id(pane),
-        "id": payload.id,
-        "question": payload.question,
-        "suggestions": payload.suggestions,
-        "elapsed_seconds": payload.elapsed_seconds,
-    })
-}
-
 #[cfg(test)]
 mod tests {
+    use phux_protocol::ids::ResourceId;
+
     use super::*;
 
     #[test]
@@ -76,11 +64,12 @@ mod tests {
             suggestions: vec!["yes".to_owned()],
             elapsed_seconds: Some(5),
         };
-        let value = success_value(&ResourceId::satellite("region/@build", 7), &payload);
+        let value = json!(payload.document(&ResourceId::satellite("region/@build", 7)));
         assert_eq!(value["terminal"], json!("region/@build/@7"));
         assert_eq!(value["event"], json!("asked"));
         assert_eq!(value["id"], json!("q1"));
         assert_eq!(value["schema_version"], json!(1));
+        crate::contract_tests::validate_output("phux_ask", &value);
     }
 
     #[test]

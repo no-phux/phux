@@ -51,7 +51,7 @@ impl ExitOutcome {
 
 /// A process identity that survives pid reuse: pid (or pgid) plus kernel
 /// start time. Equal fields name the same process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct ProcessIdentity {
     /// The process id.
     pub pid: i32,
@@ -64,7 +64,7 @@ pub struct ProcessIdentity {
 
 /// The process group that owns the pane's tty right now — what the user is
 /// interacting with, which is not necessarily the shell.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct ForegroundProcess {
     /// Foreground process group id (`tcgetpgrp` on the PTY master).
     pub pgid: i32,
@@ -78,7 +78,9 @@ pub struct ForegroundProcess {
 }
 
 /// The pane's shell-integration state, derived from OSC-133 marks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptState {
     /// No OSC-133 mark has been seen yet (or the shell has no integration).
@@ -92,7 +94,9 @@ pub enum PromptState {
 
 /// The prompt facet: the current [`PromptState`] and the exit code the
 /// most recent `OSC 133 ; D` mark reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, schemars::JsonSchema, Deserialize,
+)]
 pub struct PromptFacet {
     /// Where the shell is in its prompt/command cycle.
     pub state: PromptState,
@@ -105,7 +109,7 @@ pub struct PromptFacet {
 const EXIT_REASON_EXITED: &str = "exited";
 
 /// The exit facet: how the child left and when.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct ProcessExit {
     /// `_exit(n)` code, when the child exited normally.
     #[serde(default)]
@@ -136,7 +140,7 @@ impl ProcessExit {
 
 /// The `process` object of the `GET_TERMINAL_STATE` JSON. Every key is
 /// always present; `foreground` and `cwd` are `null` once the child exited.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, schemars::JsonSchema, Deserialize)]
 pub struct TerminalProcessState {
     /// The PTY's own child (usually the shell), with its start time.
     #[serde(default)]

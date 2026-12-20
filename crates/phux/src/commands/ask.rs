@@ -59,7 +59,7 @@ fn ask_id(given: Option<String>) -> String {
 
 fn print_success(pane: &ResourceId, payload: &AskedPayload, json: bool) -> ExitCode {
     if json {
-        match serde_json::to_string_pretty(&success_json(pane, payload)) {
+        match serde_json::to_string_pretty(&payload.document(pane)) {
             Ok(line) => outln!("{line}"),
             Err(err) => {
                 error!("failed to serialize ask: {err}");
@@ -70,18 +70,6 @@ fn print_success(pane: &ResourceId, payload: &AskedPayload, json: bool) -> ExitC
         outln!("{}", success_text(pane, payload));
     }
     ExitCode::SUCCESS
-}
-
-fn success_json(pane: &ResourceId, payload: &AskedPayload) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": 1,
-        "event": "asked",
-        "terminal": format_terminal_id(pane),
-        "id": payload.id,
-        "question": payload.question,
-        "suggestions": payload.suggestions,
-        "elapsed_seconds": payload.elapsed_seconds,
-    })
 }
 
 fn success_text(pane: &ResourceId, payload: &AskedPayload) -> String {
@@ -105,7 +93,7 @@ mod tests {
             suggestions: vec!["yes".to_owned()],
             elapsed_seconds: Some(5),
         };
-        let doc = success_json(&pane, &payload);
+        let doc = serde_json::json!(payload.document(&pane));
         assert_eq!(doc["schema_version"], 1);
         assert_eq!(doc["terminal"], "region/@build/@7");
         assert_eq!(

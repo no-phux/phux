@@ -29,6 +29,8 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::input::paste::PasteTrust;
 use serde_json::{Value, json};
 
+pub(crate) mod document;
+
 include!("tools/errors.rs");
 include!("tools/catalog.rs");
 include!("tools/dispatch.rs");
