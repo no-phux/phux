@@ -184,8 +184,9 @@ phux agent clear "@$PHUX_TERMINAL_ID"
 - `set` replaces the whole record (last writer wins) but keeps `kind`
   when `--kind` is omitted. Omitting the state or setting it to `unknown`
   allows detection. Clear a declaration before exiting. If phux confirms
-  the agent is gone, it can reset the state to `unknown` and keep the
-  other fields. `set` and `clear` read the record back and exit 1
+  the agent is gone, it can reset `state` to `unknown` and clear `attention`
+  while keeping the other fields, including `name` and `kind`.
+  `set` and `clear` read the record back and exit 1
   (`agent_record_unconfirmed`) when the write did not land.
 - `phux agent report-state` is for hooks; `phux agent session open` plus
   `phux agent emit` feeds a session
