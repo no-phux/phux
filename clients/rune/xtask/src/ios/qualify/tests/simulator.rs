@@ -10,6 +10,7 @@ use serde_json::json;
 use super::super::lane::*;
 use super::super::reports::SESSION;
 use super::super::simulator::*;
+use super::super::supervise;
 use super::lane::args;
 use super::{Fixture, Reply, UDID, alive, error, ok, read};
 
@@ -400,4 +401,90 @@ fn a_dead_server_fails_liveness_and_stops_cleanly() {
     fixture.lane.server = Some(server);
     assert!(error(fixture.lane.require_alive(123)).contains("isolated server exited"));
     fixture.lane.stop_server().unwrap();
+}
+
+#[test]
+fn server_pid_receipt_failure_still_stops_owned_server() {
+    let mut fixture = Fixture::new(|_| |_: &[String]| ok());
+    fs::write(&fixture.lane.phux, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
+    fs::set_permissions(&fixture.lane.phux, fs::Permissions::from_mode(0o700)).unwrap();
+    // Pre-creating a directory makes writing server-pid.txt fail deterministically.
+    fs::create_dir(fixture.out("server-pid.txt")).unwrap();
+    let result = supervise(&mut fixture.lane, |lane| lane.start_server().map(|_| ()));
+    assert!(result.is_err(), "pid receipt failure must not be hidden");
+    let server = fixture
+        .lane
+        .server
+        .as_mut()
+        .expect("spawned server must be owned before writing its PID receipt");
+    assert!(
+        server.try_wait().unwrap().is_some(),
+        "supervisor cleanup must stop the owned server"
+    );
+    assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
+    assert!(fixture.simctl().is_empty());
+}
+
+#[test]
+fn simulator_receipt_failures_still_clean_up_only_the_created_udid() {
+    for receipt in ["command-003.timing.json", "simulator.json"] {
+        let mut fixture = booting(ok, "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\n");
+        // Pre-creating a directory makes writing the receipt fail deterministically.
+        fs::create_dir(fixture.out(receipt)).unwrap();
+        let result = supervise(&mut fixture.lane, Lane::create_simulator);
+        assert!(
+            result.is_err(),
+            "{receipt}: receipt failure must not be hidden"
+        );
+        assert_eq!(fixture.lane.udid.as_deref(), Some(UDID), "{receipt}");
+        let verbs = fixture.verbs();
+        assert!(!verbs.iter().any(|verb| verb == "bootstatus"), "{receipt}");
+        let tail = &verbs[verbs.len().saturating_sub(2)..];
+        assert_eq!(tail, ["shutdown", "delete"], "{receipt}: {verbs:?}");
+        for call in &fixture.simctl()[3..] {
+            assert!(
+                call.iter().any(|arg| arg == UDID),
+                "{receipt}: post-create cleanup must target only {UDID}: {call:?}"
+            );
+        }
+        assert_eq!(
+            read(&fixture.out("cleanup.json")),
+            json!({"errors": []}),
+            "{receipt}"
+        );
+    }
+}
+
+#[test]
+fn nonzero_create_with_uuid_stdout_never_adopts_or_deletes() {
+    use std::io::Write as _;
+    let mut fixture = Fixture::new(|_| |_: &[String]| ok());
+    let (runtimes, types) = lists();
+    let calls = fixture.calls.clone();
+    fixture.lane.host.exec = Box::new(move |argv, _, _, mut out, _| {
+        let recorded = match argv {
+            [xcrun, rest @ ..] if xcrun == XCRUN => rest.to_vec(),
+            _ => argv.to_vec(),
+        };
+        calls.borrow_mut().push(recorded.clone());
+        match recorded.get(1).map(String::as_str) {
+            Some("list") if recorded[2] == "runtimes" => {
+                out.write_all(runtimes.as_bytes())?;
+                Ok(true)
+            }
+            Some("list") => {
+                out.write_all(types.as_bytes())?;
+                Ok(true)
+            }
+            Some("create") => {
+                out.write_all(format!("{UDID}\n").as_bytes())?;
+                Ok(false)
+            }
+            _ => Ok(true),
+        }
+    });
+    let result = supervise(&mut fixture.lane, Lane::create_simulator);
+    assert!(error(result).contains("failed"));
+    assert!(fixture.lane.udid.is_none());
+    assert_eq!(fixture.verbs(), ["list", "list", "create"]);
 }

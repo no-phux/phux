@@ -94,6 +94,48 @@ pub(crate) fn install_link(manifest: &str) -> String {
     )
 }
 
+fn valid_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
+fn valid_hostname(host: &str) -> bool {
+    if host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return host.parse::<std::net::Ipv4Addr>().is_ok();
+    }
+    let trimmed = host.strip_suffix('.').unwrap_or(host);
+    !trimmed.is_empty()
+        && trimmed.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn valid_authority(authority: &str) -> bool {
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((inside, tail)) = bracketed.split_once(']') else {
+            return false;
+        };
+        let port_ok = tail.is_empty() || tail.strip_prefix(':').is_some_and(valid_port);
+        return inside.parse::<std::net::Ipv6Addr>().is_ok() && port_ok;
+    }
+    if authority.contains(['[', ']']) {
+        return false;
+    }
+    match authority.split_once(':') {
+        Some((host, port)) => valid_hostname(host) && valid_port(port),
+        None => valid_hostname(authority),
+    }
+}
+
 /// An HTTPS directory URL without credentials, query or fragment, ending in `/`.
 pub(crate) fn checked_base_url(value: &str) -> Result<String> {
     let refusal =
@@ -102,12 +144,11 @@ pub(crate) fn checked_base_url(value: &str) -> Result<String> {
         .get(..8)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
     let rest = value.get(8..).filter(|_| https).ok_or_else(refusal)?;
+    let valid_chars = rest
+        .bytes()
+        .all(|b| b.is_ascii_graphic() && !matches!(b, b'?' | b'#' | b'\\'));
     let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority.strip_prefix('[').map_or_else(
-        || authority.split(':').next(),
-        |bracketed| bracketed.split(']').next(),
-    );
-    if rest.contains(['?', '#']) || authority.contains('@') || host.is_none_or(str::is_empty) {
+    if !valid_chars || !valid_authority(authority) {
         return Err(refusal());
     }
     Ok(format!("{}/", value.trim_end_matches('/')))

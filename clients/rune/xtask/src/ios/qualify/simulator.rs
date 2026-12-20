@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::lane::{
-    Lane, MARKER, QUERY_ATTEMPTS, Stalled, copy_private, is_uuid, marker_command, text,
+    Lane, MARKER, QUERY_ATTEMPTS, Stalled, XCRUN, copy_private, is_uuid, marker_command, text,
 };
 use super::reports::SESSION;
 
@@ -103,13 +103,24 @@ impl Lane {
         let [runtime, device] = simulator_pair(&runtimes.runtimes, &types.devicetypes)?;
         let suffix = RandomState::new().hash_one(std::process::id()) & 0xffff_ffff_ffff;
         let name = format!("Rune qualification {suffix:012x}");
-        let created = self.simctl(&["create", &name, &device, &runtime])?;
-        let udid = created.trim().to_lowercase();
-        ensure!(is_uuid(&udid), "simctl create returned no simulator UUID");
+        let create = [
+            XCRUN.to_owned(),
+            "simctl".to_owned(),
+            "create".to_owned(),
+            name,
+            device.clone(),
+            runtime.clone(),
+        ];
+        self.run_with(&create, 30, None, |lane, created| {
+            let udid = created.trim().to_lowercase();
+            ensure!(is_uuid(&udid), "simctl create returned no simulator UUID");
+            lane.udid = Some(udid);
+            Ok(())
+        })?;
+        let udid = self.owned()?;
         let record = json!({"udid": udid, "runtime": runtime, "device_type": device});
         let record = serde_json::to_string_pretty(&record)? + "\n";
         fs::write(self.out.join("simulator.json"), record)?;
-        self.udid = Some(udid.clone());
         // -b boots and waits under one 240s deadline, not a boot call's 30s.
         self.simctl_with(&["bootstatus", &udid, "-b"], 240, 1)?;
         // Installation can take tens of seconds and start another burst of

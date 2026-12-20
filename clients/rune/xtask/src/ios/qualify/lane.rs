@@ -212,21 +212,62 @@ impl Lane {
     /// Run `argv`, keeping its argv, stdout, stderr and timing as
     /// `command-NNN.*` evidence; its stdout.
     pub(crate) fn run(&mut self, argv: &[String], secs: u64, env: Option<&Env>) -> Result<String> {
+        self.run_with(argv, secs, env, |_, _| Ok(()))
+    }
+
+    /// Run `argv` as [`Self::run`], calling `on_success` with stdout once the
+    /// child succeeds and before writing the timing receipt.
+    pub(crate) fn run_with(
+        &mut self,
+        argv: &[String],
+        secs: u64,
+        env: Option<&Env>,
+        on_success: impl FnOnce(&mut Self, &str) -> Result<()>,
+    ) -> Result<String> {
         self.sequence += 1;
         let name = format!("command-{:03}", self.sequence);
         let path = |suffix: &str| self.out.join(format!("{name}{suffix}"));
         fs::write(path(".json"), serde_json::to_string(argv)? + "\n")?;
-        let log = File::create(path(".log"))?;
+        let mut log = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path(".log"))?;
         let errors = File::create(path(".stderr.log"))?;
+        let timing_path = path(".timing.json");
         let started = self.host.clock.now();
-        let outcome = (self.host.exec)(argv, env.unwrap_or(&self.env), secs, log, errors);
+        let outcome = (self.host.exec)(
+            argv,
+            env.unwrap_or(&self.env),
+            secs,
+            log.try_clone()?,
+            errors,
+        );
         let elapsed = self.host.clock.now() - started;
         let succeeded = matches!(outcome, Ok(true));
+        let stdout = if succeeded {
+            let mut bytes = Vec::new();
+            let read = log.rewind().and_then(|()| log.read_to_end(&mut bytes));
+            Some(read.map_err(anyhow::Error::from).and_then(|_| {
+                String::from_utf8(bytes).context("command stdout was not valid UTF-8")
+            }))
+        } else {
+            None
+        };
+        let adopted = match stdout.as_ref() {
+            Some(Ok(output)) => Some(on_success(self, output)),
+            _ => None,
+        };
         let timing = json!({"elapsed_seconds": elapsed, "deadline_seconds": secs,
             "succeeded": succeeded});
-        fs::write(path(".timing.json"), timing.to_string() + "\n")?;
+        let timing_written = fs::write(timing_path, timing.to_string() + "\n");
+        if let Some(result) = adopted {
+            result?;
+        }
+        timing_written?;
         ensure!(outcome?, "`{}` failed", argv.join(" "));
-        Ok(fs::read_to_string(path(".log"))?)
+        stdout.transpose().map(Option::unwrap_or_default)
     }
 
     /// Run `argv` keeping no evidence (secrets, liveness): status and stdout.

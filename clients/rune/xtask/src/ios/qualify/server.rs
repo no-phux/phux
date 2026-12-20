@@ -94,12 +94,13 @@ impl Lane {
         command.env_clear().envs(&env).current_dir(cwd);
         command.stdin(Stdio::null());
         command.stdout(log.try_clone()?).stderr(log);
-        let server = command.spawn().context("cannot start the dev server")?;
+        let server = self
+            .server
+            .insert(command.spawn().context("cannot start the dev server")?);
         fs::write(
             self.out.join("server-pid.txt"),
             format!("{}\n", server.id()),
         )?;
-        let server = self.server.insert(server);
         let deadline = self.host.clock.now() + 30.0;
         while !fs::metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
             if server.try_wait()?.is_some() {

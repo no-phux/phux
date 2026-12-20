@@ -213,14 +213,68 @@ fn https_url_without_credentials_or_query_is_required() {
         "https://@host/a",
         "https://host/a?secret=x",
         "https://host/a#fragment",
+        "https://[::1/private/",
+        "https://[::1]extra/private/",
+        "https://[::1]:/private/",
+        "https://[::1]:0/private/",
+        "https://[::1]:65536/private/",
+        "https://[::1]:abc/private/",
+        "https://[::1]:443:80/private/",
+        "https://[]/private/",
+        "https://[not-ipv6]/private/",
+        "https://[127.0.0.1]/private/",
+        "https://::1/private/",
+        "https://2001:db8::1/private/",
+        "https://host]/private/",
+        "https://ho[st]/private/",
+        "https://host:/private/",
+        "https://host:0/private/",
+        "https://host:65536/private/",
+        "https://host:abc/private/",
+        "https://:443/private/",
+        "https://.host/private/",
+        "https://a..b/private/",
+        "https://-bad/private/",
+        "https://bad-/private/",
+        "https://999.0.0.1/private/",
+        "https://host name/private/",
+        "https://host/private\r\nX-Test: 1",
+        "https://host\\@evil.example/private/",
     ];
     for value in refused {
         assert!(checked_base_url(value).is_err(), "{value}");
     }
-    assert_eq!(
-        checked_base_url("https://host/private").unwrap(),
-        "https://host/private/"
-    );
+    for (input, expected) in [
+        ("https://host/private", "https://host/private/"),
+        ("https://host:443/private", "https://host:443/private/"),
+        (
+            "https://private.example./phone",
+            "https://private.example./phone/",
+        ),
+        (
+            "https://127.0.0.1:8443/private",
+            "https://127.0.0.1:8443/private/",
+        ),
+        ("https://[::1]/private", "https://[::1]/private/"),
+        ("https://[::1]:8443/private/", "https://[::1]:8443/private/"),
+        (
+            "https://[fd7a:115c:a1e0::1]/phone",
+            "https://[fd7a:115c:a1e0::1]/phone/",
+        ),
+    ] {
+        assert_eq!(checked_base_url(input).unwrap(), expected, "{input}");
+    }
+}
+
+#[test]
+fn malformed_base_url_fails_package_before_any_signer_or_output() {
+    let (_dir, root) = temporary();
+    let mut args = bundle_fixture(&root);
+    args.base_url = "https://[::1/private/".into();
+    let (result, calls) = recorded(vec![], None, |tool| ota::package(tool, &args));
+    assert!(result.is_err());
+    assert!(calls.is_empty());
+    assert!(!args.out.exists());
 }
 
 #[test]
