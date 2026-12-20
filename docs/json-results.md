@@ -18,6 +18,10 @@ and these exceptions before decoding stdout:
   snippet on success, including the share name and directory.
 - When `phux agent wait --json` times out (124), stdout reports
   `satisfied: false` and `edge: null`; stderr reports `timed_out`.
+- When some sessions fail, `phux archive import --json` still prints
+  its summary on stdout and exits 1. `failed[]` names each session and
+  its reason; stderr repeats them one per line. See
+  [CLI results](./cli-results.md).
 - `phux share changes --json NAME` returns an unversioned object on
   stdout. For `op: "changes"`, pass `cursor` to `--after` even if
   `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the
