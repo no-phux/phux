@@ -167,22 +167,22 @@ phux host color mini auto        # back to the hash
 
 ## Host themes
 
-A whole theme says which machine you are on louder than a colour. Name one
-on a host's entry and Rune and the terminal UI wear it while you view that
-machine (attached to it, or a hub's satellite pane of that name), and go
-back to your own theme when you leave:
+Add `theme` to an existing `[[remote]]` entry. It applies when you attach
+to that host or focus its satellite pane. Choose a theme from
+`phux theme list` or Rune's picker.
 
 ```toml
 [[remote]]
 name = "prod"
-theme = "red-alert"   # as `phux theme list` (terminal UI) or Rune's picker names it
+endpoint = "ssh://prod"
+theme = "red-alert"
 
 [host]
 theme = "nord"        # this machine's own panes
 ```
 
-Each client looks the name up in its own themes; one it does not have
-keeps your theme. Unset, nothing switches.
+For missing themes, Rune keeps your chosen theme. The terminal UI uses
+its default at startup and rejects the change on reload.
 
 ## Pane icons
 
