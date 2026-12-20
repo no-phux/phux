@@ -23,15 +23,25 @@ fn two() -> ResourceId {
 }
 
 fn inventory() -> SessionSnapshot {
+    inventory_at(&one())
+}
+
+/// The inventory, attached to the session holding `at`.
+fn inventory_at(at: &ResourceId) -> SessionSnapshot {
     let (work, other) = (SessionId::new(1), SessionId::new(2));
     let (w1, w2) = (WindowId::new(1), WindowId::new(2));
+    let (session, active) = if *at == two() {
+        (other, w2)
+    } else {
+        (work, w1)
+    };
     let window = |id, session, active| {
         WindowInfo::new(id, session, "shell").with_active_resource(Some(active))
     };
     let terminal = |id: ResourceId, window, session| {
         ResourceInfo::new(id, window, 80, 24).with_session(Some(session))
     };
-    SessionSnapshot::new(work, w1, one())
+    SessionSnapshot::new(session, active, at.clone())
         .with_sessions(vec![
             SessionInfo::new(work, "work"),
             SessionInfo::new(other, "other"),
@@ -66,7 +76,7 @@ fn greet_as(client: &phux_client_runtime::Client, server: u8) {
 fn stream(client: &phux_client_runtime::Client, terminal: &ResourceId, round: u64, says: &str) {
     let frames = sent_without_typing(client);
     if let Some(attach_id) = crate::wire_fixture::attach_id(&frames) {
-        attached(client, attach_id, inventory());
+        attached(client, attach_id, inventory_at(terminal));
         bootstrap(client, terminal, [round; 2], [80, 24], says.as_bytes());
         client
             .feed(FrameKind::AttachReady { attach_id })
@@ -180,4 +190,66 @@ fn replaced_then_reopened(server: u8) -> (rune::Runtime<Desk>, Arc<phux_client_r
     rt.update(|desk, _| desk.show(&one(), "work"));
     poll_at(&mut rt, 1.0);
     (rt, client)
+}
+
+/// Back on the phone after a minute away, the same client redials
+/// (phux-4hqmt.6): every frame until the new stream lands draws the pane's
+/// last screen, and a pane seen before it comes back on its own.
+#[test]
+fn coming_back_after_a_minute_keeps_the_pane_on_screen_through_the_redial() {
+    let client = Arc::new(Runtime::embedded(options()));
+    let mut desk = crate::test_support::window().with_phone(true);
+    desk.link.heard = true;
+    desk.connection.client = Some(Arc::clone(&client));
+    let env = rune::Env::new(true, 2.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (393.0, 852.0), env);
+    client.with_control(ControlPlane::connection_opened);
+    greet(&client);
+    poll_at(&mut rt, 1.0);
+    rt.update(|desk, _| desk.show(&one(), "work"));
+    poll_at(&mut rt, 1.0);
+    stream(&client, &one(), 1, "one");
+    poll_at(&mut rt, 1.0);
+    rt.update(|desk, _| desk.show(&two(), "other"));
+    poll_at(&mut rt, 1.0);
+    stream(&client, &two(), 2, "two");
+    poll_at(&mut rt, 1.0);
+
+    // A slow link: each step takes seconds of app clock.
+    let mut clock = 1.0;
+    let mut keeps = |rt: &mut rune::Runtime<Desk>, step: &str| {
+        for _ in 0..3 {
+            clock += 1.5;
+            poll_at(rt, clock);
+            assert_eq!(
+                drawn(rt, &two()).as_deref(),
+                Some("two"),
+                "{step} at {clock}"
+            );
+            for over in ["pane-opening", "placeholder-refresh"] {
+                assert!(rt.find(over).is_none(), "{over} {step} at {clock}");
+            }
+        }
+    };
+    // The app comes back after 60 s: `resume_link` asks the client to
+    // redial, which its driver does as a lost and a new connection.
+    rt.update(|desk, _| desk.resume_link(Some(std::time::Duration::from_secs(60))));
+    keeps(&mut rt, "on resume");
+    client.with_control(|control| control.connection_lost(None));
+    keeps(&mut rt, "while the link is down");
+    client.with_control(ControlPlane::connection_opened);
+    keeps(&mut rt, "while the hello is out");
+    greet(&client);
+    keeps(&mut rt, "before the stream lands");
+
+    // The new stream takes over.
+    stream(&client, &two(), 3, "\x1b[2J\x1b[Htwo again");
+    poll_at(&mut rt, clock + 0.1);
+    assert_eq!(drawn(&rt, &two()).as_deref(), Some("two again"));
+
+    // The pane seen before the redial comes back on its last screen.
+    rt.update(|desk, _| desk.show(&one(), "work"));
+    poll_at(&mut rt, clock + 0.2);
+    assert_eq!(drawn(&rt, &one()).as_deref(), Some("one"));
+    assert!(rt.find("pane-opening").is_none());
 }
