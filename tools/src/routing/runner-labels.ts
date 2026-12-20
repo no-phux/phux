@@ -1,4 +1,34 @@
-import { isTable, list, table, type Table } from "../lib/value.ts";
+import { isTable, list, str, table, type Table } from "../lib/value.ts";
+
+export type AppleLeg = { job: string; leg?: string; name?: string; runsOn: string };
+
+export function appleLegs(jobId: string, lane: Table): AppleLeg[] {
+  const labels = runnerLabels(lane["runs-on"]);
+  const matrix = table(lane["strategy"])["matrix"];
+  const paths = runnerPaths(labels);
+  const fixed = labels.find(isAppleRunner);
+  if (fixed === undefined && paths.length === 0) return [];
+  return budgetRows(matrix).flatMap((row) => {
+    const runner = fixed ?? matrixLabels(row, paths).find(isAppleRunner);
+    if (runner === undefined) return [];
+    const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
+    return [namedLeg(jobId, lane, runner, leg)];
+  });
+}
+
+function namedLeg(jobId: string, lane: Table, runsOn: string, leg?: string): AppleLeg {
+  const entry: AppleLeg = { job: jobId, runsOn };
+  if (leg !== undefined && leg !== jobId) entry.leg = leg;
+  const name = str(lane["name"]);
+  if (name !== undefined && !name.includes("${{") && !/\s/.test(name) && name !== jobId) {
+    entry.name = name;
+  }
+  return entry;
+}
+
+function isAppleRunner(label: string): boolean {
+  return /^(?:macos|xcode)-/.test(label);
+}
 
 export function runnerLabels(value: unknown): string[] {
   if (typeof value === "string") return [value.trim()];

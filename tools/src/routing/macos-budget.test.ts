@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 import { list, str, strings, table, type Table } from "../lib/value.ts";
 import { job, jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
-import { budgetRows, matrixLabels, runnerLabels, runnerPaths } from "./runner-labels.ts";
+import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
@@ -113,6 +113,13 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
   ).toEqual(["xcode-27", "xcode-27"]);
 });
 
+test("each caller shard schedules the reusable workflow's Apple legs", () => {
+  const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
+  const legs = calledApple("build-cli.yml", { strategy });
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27"]);
+  expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
+});
+
 test("dynamic matrices cannot silently reduce the Apple budget", () => {
   const expression = "${{ fromJSON(needs.plan.outputs.shards) }}";
   for (const matrix of [
@@ -211,10 +218,6 @@ test("pull request ci stays latest-wins", () => {
   expect(cancelsOnPullRequest("${{ github.event_name != 'pull_request' }}")).toBe(false);
 });
 
-const APPLE_RUNNER = /^(?:macos|xcode)-/;
-
-type AppleLeg = { job: string; leg?: string; name?: string; runsOn: string };
-
 type MacBudget = {
   workflow: string;
   job: string;
@@ -234,7 +237,7 @@ function macJobs(): MacBudget[] {
     for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
       const called = calledWorkflow(uses(lane));
       if (called !== undefined) {
-        for (const leg of directApple(called, new Set(), calledHosts(lane), calledIos(lane))) {
+        for (const leg of calledApple(called, lane)) {
           scheduled.push(budgetEntry(file, id, leg, poolTriggers(lane, triggers)));
         }
         continue;
@@ -315,54 +318,28 @@ function poolTriggers(lane: Table, triggers: string[]): string[] {
   return triggers;
 }
 
-function directApple(
+function calledApple(
   file: string,
-  seen: Set<string>,
-  hosts: "all" | "linux" | "macos" = "all",
-  ios = true,
+  caller: Table,
+  ancestors = new Set<string>(),
+  parentIos = true,
 ): Array<AppleLeg & { definedIn: string }> {
   // linux calls of rune-build.yml do not take an Apple runner.
-  if (hosts === "linux" || seen.has(file)) return [];
-  seen.add(file);
+  if (calledHosts(caller) === "linux" || ancestors.has(file)) return [];
+  const seen = new Set(ancestors).add(file);
+  const ios = parentIos && calledIos(caller);
   const legs: Array<AppleLeg & { definedIn: string }> = [];
   for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
     if (!ios && (str(lane["if"]) ?? "").includes("inputs.ios")) continue;
     const called = calledWorkflow(uses(lane));
     if (called !== undefined) {
-      legs.push(...directApple(called, seen, calledHosts(lane), ios && calledIos(lane)));
+      legs.push(...calledApple(called, lane, seen, ios));
       continue;
     }
     for (const leg of appleLegs(id, lane)) legs.push({ ...leg, definedIn: file });
   }
-  return legs;
-}
-
-function appleLegs(jobId: string, lane: Table): AppleLeg[] {
-  const labels = runnerLabels(lane["runs-on"]);
-  const matrix = table(lane["strategy"])["matrix"];
-  const paths = runnerPaths(labels);
-  const fixed = labels.find(isAppleRunner);
-  if (fixed === undefined && paths.length === 0) return [];
-  return budgetRows(matrix).flatMap((row) => {
-    const runner = fixed ?? matrixLabels(row, paths).find(isAppleRunner);
-    if (runner === undefined) return [];
-    const leg = str(row["name"]) ?? str(row["target"]) ?? str(row["lane"]);
-    return [namedLeg(jobId, lane, runner, leg)];
-  });
-}
-
-function namedLeg(jobId: string, lane: Table, runsOn: string, leg?: string): AppleLeg {
-  const entry: AppleLeg = { job: jobId, runsOn };
-  if (leg !== undefined && leg !== jobId) entry.leg = leg;
-  const name = str(lane["name"]);
-  if (name !== undefined && !name.includes("${{") && !/\s/.test(name) && name !== jobId) {
-    entry.name = name;
-  }
-  return entry;
-}
-
-function isAppleRunner(label: string): boolean {
-  return APPLE_RUNNER.test(label);
+  if (legs.length === 0) return [];
+  return budgetRows(table(caller["strategy"])["matrix"]).flatMap(() => legs);
 }
 
 function calledWorkflow(ref: string): string | undefined {
