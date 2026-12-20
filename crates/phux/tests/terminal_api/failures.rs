@@ -92,7 +92,7 @@ fn api_target_refusals_keep_the_request_identity() {
     }
 
     let output = common::phux_cmd(runner::phux_bin())
-        .args(["api", "--remote", "quic://bad:8788", "list"])
+        .args(["api", "--remote", "quic://bad:8788", "list", "--json"])
         .output()
         .unwrap();
     failure(
@@ -101,6 +101,13 @@ fn api_target_refusals_keep_the_request_identity() {
         ErrorCode::InvalidArgument,
         OperationOutcome::NotSent,
     );
+    // Without `--json`, `list` refuses as text.
+    let output = common::phux_cmd(runner::phux_bin())
+        .args(["api", "--remote", "quic://bad:8788", "list"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stderr.starts_with(b"phux: error: "), "{output:?}");
 }
 
 #[test]

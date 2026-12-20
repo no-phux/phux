@@ -47,7 +47,12 @@ pub(crate) fn run(args: ApiArgs, socket: Option<PathBuf>) -> ExitCode {
             },
             Action::Catalog(view) => match server.connect().await {
                 Ok(mut conn) => catalog(&mut conn, view).await,
-                Err(error) => fail(ErrorCode::Transport, error, 1),
+                Err(error) => match (&view, server.socket_path()) {
+                    (Catalog::List { .. }, Some(socket)) => {
+                        super::report_no_server(&error, socket, "api list")
+                    }
+                    _ => view.fail(ErrorCode::Transport, error, 1),
+                },
             },
         }
     })
@@ -107,11 +112,15 @@ impl Action {
             Self::Questions(questions::Request::Receipt(request)) => {
                 questions::receipt_unavailable(request.operation_id, error, status)
             }
+            Self::Catalog(view) => view.fail(code, error, status),
             _ => fail(code, error, status),
         }
     }
 
     fn resolution_error(self, error: super::json_err::Refusal) -> ExitCode {
+        if let Self::Catalog(Catalog::List { .. }) = self {
+            return error.emit(false);
+        }
         let code = if error.exit == 2 {
             ErrorCode::InvalidArgument
         } else {
@@ -136,10 +145,22 @@ enum Catalog {
     Describe(String),
 }
 
+impl Catalog {
+    /// `api list` prints a table, so it reports a failure as text the way
+    /// other text verbs do; the JSON views keep the error document.
+    fn fail(&self, code: ErrorCode, error: impl std::fmt::Display, status: u8) -> ExitCode {
+        if let Self::List { .. } = self {
+            error!("{error}");
+            return ExitCode::from(status);
+        }
+        fail(code, error, status)
+    }
+}
+
 async fn catalog(conn: &mut Connection, view: Catalog) -> ExitCode {
     let document = match terminal::describe(conn).await {
         Ok(document) => document,
-        Err(error) => return fail(error.api_code(), error, 1),
+        Err(error) => return view.fail(error.api_code(), error, 1),
     };
     let name = match view {
         Catalog::Json => return crate::output::json(&document),

@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use common::ServerGuard;
 
+mod close;
+
 const SESSION: &str = "work";
 
 /// Shortened detector timers: the fake `claude` is identifiable at exec.

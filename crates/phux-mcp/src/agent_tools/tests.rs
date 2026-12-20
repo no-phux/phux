@@ -21,7 +21,7 @@ pub(super) fn fake_cli() -> (TempDir, CliAdapter, PathBuf) {
   start) printf '{"schema_version":1,"started":true,"ready":true}\n' ;;
   session) case "$3" in
     open) printf '{"schema_version":1,"resource":"@9","parent":"@7","provider":"claude","native_id":null}\n' ;;
-    close) printf '@9\tclosed\n' ;;
+    close) printf '{"schema_version":1,"resource":"@9","closed":true}\n' ;;
   esac ;;
   emit) printf '{"schema_version":1,"resource":"@9","seq":42,"ts_ms":1757404800123,"type":"prompt"}\n' ;;
   log) printf '{"schema_version":1,"resource":"@9","parent":"@7","provider":"claude","native_id":null,"records":[{"seq":1,"ts_ms":10,"type":"session_start","data":{}},{"seq":2,"ts_ms":20,"type":"prompt","data":{"chars":4}}]}\n' ;;
