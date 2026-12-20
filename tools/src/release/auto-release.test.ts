@@ -145,6 +145,17 @@ test("a draft built before main's lockfile change waits for Release Please to re
   expect(mutations(unreadable.calls)).toEqual([]);
 });
 
+test("an armed PR whose lockfile main has since changed is never merged", () => {
+  const stale = execute({ moved: "Cargo.lock" });
+  expect(stale.code).toBe(0);
+  expect(mutations(stale.calls)).toEqual([]);
+  expect(stale.calls.some(([command]) => command === "bun")).toBe(false);
+  expect(stale.stdout).toContain("predates main's change to Cargo.lock; not merging");
+  const unreadable = execute({ compareError: true });
+  expect(unreadable.code).not.toBe(0);
+  expect(mutations(unreadable.calls)).toEqual([]);
+});
+
 test("guard pending, failed and unreadable outcomes leave the armed head alone", () => {
   for (const guard of [1, 2, 3]) {
     const result = execute({ guard });
@@ -158,7 +169,7 @@ test("guard pending, failed and unreadable outcomes leave the armed head alone",
 test("success is requeried before auto-merge and both commands bind the full head", () => {
   const result = execute({});
   expect(result.code).toBe(0);
-  expect(result.calls.slice(1)).toEqual([
+  expect(result.calls.slice(2)).toEqual([
     ["bun", "tools/main.ts", "pr-ready-ci", "42", HEAD],
     ["gh", "pr", "view", "42", "--json", "state,isDraft,headRefOid"],
     ["gh", "pr", "merge", "42", "--auto", "--squash", "--match-head-commit", HEAD],

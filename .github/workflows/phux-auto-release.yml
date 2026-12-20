@@ -69,6 +69,16 @@ jobs:
           fi
           pr=$(jq -r .number <<<"$pr_json")
           head=$(jq -r .headRefOid <<<"$pr_json")
+          # A ready branch is frozen and its ci runs merged with main: a
+          # release commit whose lockfile bump predates a lock change on
+          # main fails --locked (#3508, v0.182.0). This lists main's manifest
+          # and lockfile changes since the head; the compare lists at most
+          # 300 files, so a list that long counts as moved.
+          lock_moved() {
+            gh api "repos/$GH_REPO/compare/$head...main" --jq '
+              if (.files | length) >= 300 then "more than 300 files"
+              else [.files[].filename | select(test("(^|/)Cargo\\.(lock|toml)$"))] | join(" ") end'
+          }
           if [ "$(jq -r .isDraft <<<"$pr_json")" = true ]; then
             # A draft's own skipped ci never arms it.
             if [ "$EVENT" = workflow_run ] && { [ "$RUN_BRANCH" != main ] \
@@ -87,21 +97,22 @@ jobs:
                 fi
               fi
             fi
-            # Ready freezes the branch, and its ci runs merged with main: a
-            # release commit whose lockfile bump predates a lock change on
-            # main fails --locked (#3508). Arm only a branch Release Please
-            # built after main's last manifest or lockfile change; the next
-            # green main push rebuilds it. The compare lists at most 300 files,
-            # so a list that long counts as moved.
-            moved=$(gh api "repos/$GH_REPO/compare/$head...main" --jq '
-              if (.files | length) >= 300 then "more than 300 files"
-              else [.files[].filename | select(test("(^|/)Cargo\\.(lock|toml)$"))] | join(" ") end')
+            # Arm only a branch Release Please built after main's last
+            # manifest or lockfile change; the next green main push rebuilds it.
+            moved=$(lock_moved)
             if [ -n "$moved" ]; then
               echo "release PR #$pr predates main's change to $moved; waiting for Release Please to rebuild it"
               exit 0
             fi
             gh pr ready "$pr"
             echo "release PR #$pr is armed; waiting for genuine post-ready ci"
+            exit 0
+          fi
+          # Main can move after arming: #3508 merged its stale lock and
+          # v0.182.0 never published. Refuse; a human puts it back to draft.
+          moved=$(lock_moved)
+          if [ -n "$moved" ]; then
+            echo "release PR #$pr predates main's change to $moved; not merging; return it to draft so Release Please rebuilds it"
             exit 0
           fi
           if ! bun tools/main.ts pr-ready-ci "$pr" "$head"; then
