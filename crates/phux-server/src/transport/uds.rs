@@ -2,7 +2,7 @@
 
 use std::io;
 
-use bytes::BytesMut;
+use bytes::{BufMut, BytesMut};
 use phux_protocol::policy::{PeerIdentity, TransportType};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener;
@@ -91,7 +91,33 @@ pub(crate) struct UdsReader {
     pub(super) frames: FrameAssembler,
 }
 
+impl UdsReader {
+    pub(super) async fn read_ahead(&mut self) {
+        let buf = &mut self.frames.buf;
+        while buf.len() < READ_CHUNK {
+            let room = READ_CHUNK - buf.len();
+            buf.reserve(room);
+            let mut limited = (&mut *buf).limit(room);
+            if !matches!(self.reader.read_buf(&mut limited).await, Ok(1..)) {
+                return;
+            }
+        }
+    }
+}
+
 impl FrameReader for UdsReader {
+    async fn during_attach<T>(&mut self, attach: impl Future<Output = T>) -> T {
+        // macOS local sockets can fill in both directions at just 8 KiB:
+        // Rune flushes requests before reading, while publication waits for
+        // the writer to drain. Allow one normal read chunk of lookahead.
+        tokio::pin!(attach);
+        tokio::select! {
+            biased;
+            result = &mut attach => result,
+            () = self.read_ahead() => attach.await,
+        }
+    }
+
     async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
         self.frames
             .read_frame_capped(&mut self.reader, max_len)

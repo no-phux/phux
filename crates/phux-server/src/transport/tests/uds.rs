@@ -1,5 +1,58 @@
 use super::*;
 
+#[tokio::test]
+async fn attach_lookahead_stops_at_one_chunk_and_keeps_frame_checks() -> io::Result<()> {
+    let (mut client, server) = tokio::net::UnixStream::pair()?;
+    let (reader, _writer) = server.into_split();
+    let mut reader = UdsReader {
+        reader,
+        frames: FrameAssembler::default(),
+    };
+    let bound = 64 * 1024;
+    reader.frames.buf.reserve(2 * bound);
+    reader.frames.buf.resize(bound - 1, 0xff);
+    client.write_all(&FRAME).await?;
+    client.shutdown().await?;
+    reader.read_ahead().await;
+    assert_eq!(reader.frames.buf.len(), bound);
+    assert!(reader.read_frame().await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn attach_drains_pipelined_requests_without_dispatching_them() -> io::Result<()> {
+    use nix::sys::socket::{setsockopt, sockopt::SndBuf};
+    use tokio::io::AsyncReadExt as _;
+
+    let (mut client, server) = tokio::net::UnixStream::pair()?;
+    for socket in [&client, &server] {
+        setsockopt(socket, SndBuf, &8192)?;
+    }
+    let (reader, mut writer) = server.into_split();
+    let mut reader = UdsReader {
+        reader,
+        frames: FrameAssembler::default(),
+    };
+    let requests = FRAME.repeat(6000);
+    let response = vec![1; 128 * 1024];
+    let peer = async {
+        client.write_all(&requests).await?;
+        let mut received = vec![0; response.len()];
+        client.read_exact(&mut received).await?;
+        assert_eq!(received, response);
+        client.shutdown().await
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::try_join!(peer, reader.during_attach(writer.write_all(&response)))?;
+        for frame in requests.chunks_exact(FRAME.len()) {
+            assert_eq!(reader.read_frame().await?.as_deref(), Some(frame));
+        }
+        assert!(reader.read_frame().await?.is_none());
+        io::Result::Ok(())
+    })
+    .await?
+}
+
 /// The client loop drops `read_frame` whenever another `select!` arm
 /// wins. A frame split across that drop must still arrive whole, or the
 /// stream desynchronises and payload bytes are parsed as frames.

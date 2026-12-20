@@ -138,7 +138,7 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
         let attach_started = std::time::Instant::now();
         // QUIC multi-stream: content streams start at STREAM_BIND.
         let defer_subscription = selection.quic_streams();
-        let published = handle_attach(
+        let attach = handle_attach(
             self.state,
             self.client_id,
             attach_id,
@@ -155,8 +155,8 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
             &mut self.plumbing.output_pumps,
             self.token,
             defer_subscription,
-        )
-        .await;
+        );
+        let published = self.reader.during_attach(attach).await;
         if published && defer_subscription {
             // A successful aggregate replacement fences its prior pumps. End
             // their exact bindings too, so a fresh STREAM_BIND cannot race an
