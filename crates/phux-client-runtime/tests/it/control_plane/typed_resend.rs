@@ -140,6 +140,68 @@ fn new_keys_follow_the_waiting_tail_even_after_a_prefix_retries() -> Result<(), 
 }
 
 #[test]
+fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    use phux_client_runtime::runtime::{Listener, Runtime};
+
+    struct Wakes(AtomicUsize);
+    impl Listener for Wakes {
+        fn on_activity(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    // Ready at 9,999 ms, but the embedder drains after 10 s without
+    // another inbound frame to advance the control plane's clock.
+    let start = Instant::now()
+        .checked_sub(Duration::from_secs(11))
+        .ok_or("cannot backdate the fixture")?;
+    let options = ControlOptions {
+        attach: Some(AttachTarget::ByName("main".to_owned())),
+        viewport: (20, 4),
+        ..ControlOptions::default()
+    };
+    let mut plane = ControlPlane::new(start, options);
+    plane.connection_opened();
+    let _ = plane.take_outbound();
+    plane
+        .feed(hello_ok_typed(SERVER, 1, None))
+        .map_err(|error| error.to_string())?;
+    finish_reconnected_attach(&mut plane);
+    assert!(plane.send_text(&terminal(), "a"));
+    assert_eq!(typed(&outbound(&mut plane)), "a");
+    assert_eq!(redial(&mut plane), Some([1; 16]));
+    plane
+        .feed(hello_ok_typed(SERVER, 2, Some(0)))
+        .map_err(|error| error.to_string())?;
+    plane.observe_time(start + Duration::from_millis(9_999));
+    finish_reconnected_attach(&mut plane);
+    assert!(plane.input_ready(&terminal()));
+
+    let client = Runtime::embedded(ControlOptions::default());
+    client.with_control(|control| *control = plane);
+    let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
+    client.set_listener(wakes.clone());
+    let _ = client.take_events();
+    let sent: Vec<_> = client
+        .take_outbound()
+        .iter()
+        .map(|frame| decode(frame))
+        .collect();
+    assert_eq!(typed(&sent), "");
+    assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    assert!(
+        matches!(client.take_events().as_slice(), [Event::TypedInputLost(loss)] if loss.frames == 1)
+    );
+    assert!(client.take_outbound().is_empty());
+    assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+    Ok(())
+}
+
+#[test]
 fn a_ready_pane_cannot_replay_expired_keys_before_the_timer_runs() -> Result<(), String> {
     for (millis, expected, losses) in [(9_999, "ab", vec![]), (10_000, "", vec![2])] {
         let mut plane = typing_plane()?;
