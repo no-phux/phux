@@ -31,7 +31,7 @@ impl ControlPlane {
     /// screen comes at that size and no `RESIZE_TERMINAL`, nor a second
     /// screen, follows. A connection's first session `ATTACH` admitting it
     /// sends the size just ahead instead
-    /// ([`Self::size_ahead_of_session_attach`]). Replaces an earlier hint;
+    /// (`size_ahead_of_session_attach`). Replaces an earlier hint;
     /// one terminal at a time.
     pub fn set_attach_size(&mut self, terminal_id: &ResourceId, size: AttachSize) {
         // Already on its way with this size: keep the request that carries it.
