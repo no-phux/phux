@@ -37,8 +37,16 @@ impl Desk {
         let _ = self.prefs.remove("classic_tabs");
     }
 
-    pub(crate) const fn title_bar(&self) -> TitleBar {
-        self.settings.title_bar
+    /// The title bar as it shows now: one that waits for the pointer stays
+    /// out while a folded sidebar leaves the tabs in it, unless Settings
+    /// turned that off.
+    pub(crate) fn title_bar(&self) -> TitleBar {
+        let tabs_up =
+            self.settings.chrome.folded_tabs && self.tabs_folded() && self.tab_bar() == TabBar::Top;
+        match self.settings.title_bar {
+            TitleBar::Hover if tabs_up => TitleBar::Shown,
+            bar => bar,
+        }
     }
 
     pub fn toggle_sidebar(&mut self) {

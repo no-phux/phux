@@ -171,7 +171,7 @@ Boolean defaults without saved preferences or file overrides:
 
 | Value | `[rune]` keys |
 | --- | --- |
-| `true` | `extended-palette`, `key-defaults`, `notifications`, `quick-terminal-private`, `secure-input`, `sidebar-hover-peek`, `smooth-scroll`, `tab-previews`, `trackpad-gestures`, `wheel-arrows` |
+| `true` | `extended-palette`, `folded-tabs-shown`, `key-defaults`, `notifications`, `quick-terminal-private`, `secure-input`, `sidebar-hover-peek`, `smooth-scroll`, `tab-previews`, `trackpad-gestures`, `wheel-arrows` |
 | `false` | `bold-is-bright`, `confirm-close`, `copy-on-select`, `cursor-rounded`, `cursor-smooth`, `display-p3`, `menu-bar-icon`, `recent-first`, `system-accent` |
 
 For example, to override selected defaults:
@@ -198,6 +198,7 @@ ground-image = "~/Pictures/dusk.jpg"
 notifications-corner = "top-right" # where toasts, questions and update notices stack
 sidebar-hover-peek = false        # the folded sidebar stays folded under the pointer
 tab-previews = false              # no card under a tab the pointer rests on
+folded-tabs-shown = false         # a folded sidebar leaves a hover toolbar hidden
 ```
 
 `motion` sets how panes, the sidebar, the palette and sheets move: `snappy`

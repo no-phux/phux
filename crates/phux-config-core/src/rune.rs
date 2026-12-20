@@ -73,6 +73,9 @@ pub struct RuneCfg {
     /// A pointer resting on a tab shows a card of what runs in it. On when
     /// unset.
     pub tab_previews: Option<bool>,
+    /// With the sidebar folded, the title bar stays shown with the tabs in
+    /// it, even with `title-bar = "hover"`. On when unset.
+    pub folded_tabs_shown: Option<bool>,
     /// Ask before closing a terminal or tab with something running.
     pub confirm_close: Option<bool>,
     /// Bold text in ANSI colours 0 to 7 draws in the bright variant, 8 to

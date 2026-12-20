@@ -109,6 +109,7 @@ fn a_hover_toolbar_shows_at_the_top_edge_and_hides_off_it() {
     desk.settings_open = false;
     desk.sidebar_open = false;
     desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.settings.chrome.folded_tabs = false;
     let env = rune::Env::new(false, 1.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
     let at = |rt: &mut rune::Runtime<Desk>, y| {
@@ -396,6 +397,7 @@ fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
             rt.update(|d, _| {
                 d.sidebar_open = false;
                 d.settings.title_bar = mode;
+                d.settings.chrome.folded_tabs = false;
                 d.set_interface_size(Some(zoom));
             });
             crate::test_support::drive::settle(&mut rt);

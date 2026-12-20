@@ -216,6 +216,7 @@ fn hover_bar(reduced: bool) -> Runtime<Desk> {
     desk.settings_open = false;
     desk.sidebar_open = false;
     desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.settings.chrome.folded_tabs = false;
     let env = rune::Env::new(false, 1.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
     rt.set_system_reduced_motion(reduced);

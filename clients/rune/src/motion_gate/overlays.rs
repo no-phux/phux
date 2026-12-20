@@ -185,7 +185,10 @@ fn menu() -> Recording {
 /// With the toolbar on hover, the pointer at the top edge brings the band
 /// down; leaving takes it back up.
 fn titlebar_hover() -> Recording {
-    let mut s = Stage::with(false, |d| d.settings.title_bar = TitleBar::Hover);
+    let mut s = Stage::with(false, |d| {
+        d.settings.title_bar = TitleBar::Hover;
+        d.settings.chrome.folded_tabs = false;
+    });
     s.run
         .act("pointer to the top", |rt| rt.pointer_move(640.0, 2.0));
     s.play(1.0);

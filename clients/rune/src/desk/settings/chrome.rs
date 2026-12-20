@@ -10,6 +10,7 @@ use crate::desk::Desk;
 const CORNER: &str = "notice_corner";
 const HOVER_PEEK: &str = "sidebar_hover_peek";
 const TAB_PREVIEWS: &str = "tab_previews";
+const FOLDED_TABS: &str = "folded_tabs_shown";
 
 /// The corner `id` names; the default for one this build doesn't know.
 pub(crate) fn corner(id: &str) -> NoticeCorner {
@@ -38,6 +39,9 @@ pub struct Chrome {
     pub hover_peek: bool,
     /// Whether a pointer resting on a tab shows its preview.
     pub tab_previews: bool,
+    /// Whether a folded sidebar keeps the title bar, and its tabs, shown
+    /// when the toolbar otherwise waits for the pointer.
+    pub folded_tabs: bool,
 }
 
 impl Default for Chrome {
@@ -46,6 +50,7 @@ impl Default for Chrome {
             notice_corner: NoticeCorner::default(),
             hover_peek: true,
             tab_previews: true,
+            folded_tabs: true,
         }
     }
 }
@@ -57,6 +62,7 @@ impl Chrome {
                 .map_or_else(NoticeCorner::default, |id| corner(&id)),
             hover_peek: prefs.get(HOVER_PEEK).unwrap_or(true),
             tab_previews: prefs.get(TAB_PREVIEWS).unwrap_or(true),
+            folded_tabs: prefs.get(FOLDED_TABS).unwrap_or(true),
         }
     }
 
@@ -65,6 +71,7 @@ impl Chrome {
             notice_corner: file.notifications_corner.unwrap_or(self.notice_corner),
             hover_peek: file.sidebar_hover_peek.unwrap_or(self.hover_peek),
             tab_previews: file.tab_previews.unwrap_or(self.tab_previews),
+            folded_tabs: file.folded_tabs_shown.unwrap_or(self.folded_tabs),
         }
     }
 
@@ -76,6 +83,7 @@ impl Chrome {
             (self.notice_corner != default.notice_corner).then_some(self.notice_corner);
         table.sidebar_hover_peek = (!self.hover_peek).then_some(false);
         table.tab_previews = (!self.tab_previews).then_some(false);
+        table.folded_tabs_shown = (!self.folded_tabs).then_some(false);
     }
 }
 
@@ -111,6 +119,15 @@ impl Desk {
         let on = !self.settings.chrome.tab_previews;
         self.settings.chrome.tab_previews = on;
         let _ = self.prefs.set(TAB_PREVIEWS, &on);
+    }
+
+    pub(crate) fn toggle_folded_tabs(&mut self) {
+        if self.file_managed(self.file.folded_tabs_shown.is_some()) {
+            return;
+        }
+        let on = !self.settings.chrome.folded_tabs;
+        self.settings.chrome.folded_tabs = on;
+        let _ = self.prefs.set(FOLDED_TABS, &on);
     }
 }
 

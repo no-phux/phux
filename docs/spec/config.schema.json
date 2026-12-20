@@ -1926,6 +1926,14 @@
             "null"
           ]
         },
+        "folded-tabs-shown": {
+          "default": null,
+          "description": "With the sidebar folded, the title bar stays shown with the tabs in\nit, even with `title-bar = \"hover\"`. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "font-family": {
           "anyOf": [
             {
@@ -3514,6 +3522,7 @@
         "cursor-thickness": null,
         "display-p3": null,
         "extended-palette": null,
+        "folded-tabs-shown": null,
         "font-family": null,
         "font-features": null,
         "font-size": null,

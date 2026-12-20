@@ -104,12 +104,39 @@ fn a_selection_from_outside_the_strip_reveals_the_new_active_tab() {
 }
 
 #[test]
+fn a_folded_sidebar_keeps_a_hover_toolbar_and_its_tabs_shown() {
+    use crate::test_support::tab;
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = false;
+    desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
+    rt.pointer_move(600.0, 400.0);
+    rt.frame(0.0);
+    rt.frame(1.0);
+    assert!(
+        rt.find("tab-new").is_some(),
+        "tabs shown away from the edge"
+    );
+    rt.update(|d, _| d.toggle_folded_tabs());
+    rt.frame(2.0);
+    rt.frame(3.0);
+    assert!(
+        rt.find("tab-new").is_none(),
+        "the switch hands them back to hover"
+    );
+}
+
+#[test]
 fn compact_hover_toolbar_keeps_both_rows_under_the_pointer() {
     use crate::test_support::{drive::run_frames, tab};
     let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     desk.sidebar_open = false;
     desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
+    desk.settings.chrome.folded_tabs = false;
     desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
     let mut rt = crate::test_support::app(desk, (380.0, 360.0), 1.0);
     rt.set_system_reduced_motion(true);

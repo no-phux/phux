@@ -15,7 +15,7 @@ mod closing;
 mod developer;
 mod ergonomics;
 mod ground;
-use chrome::{HOVER_PEEK, HOVER_TOOLBAR, NOTICE_CORNER, TAB_PREVIEWS};
+use chrome::{FOLDED_TABS, HOVER_PEEK, HOVER_TOOLBAR, NOTICE_CORNER, TAB_PREVIEWS};
 use ground::{GROUND, GROUND_PICTURE};
 mod keyboard;
 mod mac;
@@ -391,6 +391,7 @@ static GROUPS: &[(Option<&str>, &[&Spec])] = &[
         Some("Window and tabs"),
         &[
             &HOVER_TOOLBAR,
+            &FOLDED_TABS,
             &DENSITY,
             &MOTION,
             &GROUND,
