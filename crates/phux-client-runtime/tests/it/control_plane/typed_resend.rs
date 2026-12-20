@@ -146,6 +146,7 @@ fn embedded_drain_expires_waiting_keys_and_wakes_the_listener() -> Result<(), St
     check_late_drain(ExpiryTrigger::NewKey)
 }
 
+#[derive(Clone, Copy)]
 enum ExpiryTrigger {
     Drain,
     DrainWithSuffix,
