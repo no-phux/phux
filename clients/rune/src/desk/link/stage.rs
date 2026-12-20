@@ -110,6 +110,8 @@ pub(crate) struct Stage {
     pub(crate) picture: Live<f32>,
     /// The last connection's picture, until this one's own arrives.
     pub(crate) held: Option<super::Held>,
+    /// The last screens of panes drawn lately, for after a replacement.
+    pub(crate) seen: super::held::Seen,
     /// This connection's panes on their way to their first frame.
     pub(crate) panes: PaneFades,
     /// Changed since the poll last said so.
@@ -139,6 +141,7 @@ impl Default for Stage {
             banner_leaving: None,
             picture: Live::new(1.0),
             held: None,
+            seen: super::held::Seen::default(),
             panes: PaneFades::default(),
             dirty: false,
             hidden: false,

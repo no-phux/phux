@@ -16,6 +16,7 @@ use crate::test_support::drive::poll_at;
 use crate::test_support::{assert_no_typing, sent_without_typing};
 
 mod motion;
+mod returning;
 mod shutdown;
 mod typing;
 

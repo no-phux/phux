@@ -103,6 +103,7 @@ impl Desk {
     pub(in crate::desk) fn tend_opening(&mut self, client: &Client, tx: &mut Tx) -> bool {
         self.note_shown();
         self.tend_held();
+        self.remember_frames(client);
         self.tend_prefetch(tx);
         let missing = self.awaiting_frames(client);
         let opening = &mut self.connection.opening.panes;
