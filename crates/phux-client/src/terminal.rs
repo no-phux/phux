@@ -239,6 +239,14 @@ pub async fn describe(conn: &mut Connection) -> Result<serde_json::Value, OrgErr
     .await
 }
 
+/// `phux_api_describe`: one server's description.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DescribeRequest {
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
+
 /// Read the server's description over a fresh connection.
 pub async fn describe_on(socket: &Path) -> Result<serde_json::Value, OrgError> {
     let mut conn = Connection::connect(socket)

@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use serde_json::json;
 use tempfile::TempDir;
 
 use super::*;
@@ -109,6 +110,22 @@ async fn in_process_tools_reject_malformed_arguments_before_dialing() {
             "phux_agent_set",
             json!({ "name": "b", "attention": "urgent" }),
             "attention",
+        ),
+        // Unknown keys, wrong types, `null`, and missing required arguments.
+        ("phux_agent_set", json!({}), "name"),
+        (
+            "phux_agent_set",
+            json!({ "name": "b", "kind": null }),
+            "kind",
+        ),
+        ("phux_agent_clear", json!({ "bogus": 1 }), "bogus"),
+        ("phux_agent_show", json!({ "target": "" }), "target"),
+        ("phux_agent_explain", json!({ "target": 7 }), "target"),
+        ("phux_agent_questions", json!({}), "target"),
+        (
+            "phux_agent_questions",
+            json!({ "target": "@1", "extra": 1 }),
+            "extra",
         ),
     ] {
         args["socket"] = json!("/nonexistent/phux-mcp-agent-tools.sock");

@@ -338,29 +338,6 @@ pub(crate) fn bounded_strings(
         .collect()
 }
 
-pub(crate) fn enum_string(
-    args: &Value,
-    key: &str,
-    allowed: &[&str],
-    default: Option<&str>,
-) -> Result<String, ToolError> {
-    let value = match args.get(key) {
-        Some(value) => value
-            .as_str()
-            .ok_or_else(|| ToolError::new(format!("`{key}` must be a string")))?,
-        None => {
-            default.ok_or_else(|| ToolError::new(format!("missing required string `{key}`")))?
-        }
-    };
-    if !allowed.contains(&value) {
-        return Err(ToolError::new(format!(
-            "`{key}` must be one of: {}",
-            allowed.join(", ")
-        )));
-    }
-    Ok(value.to_owned())
-}
-
 /// Test-only record of every CLI spawn this thread attempted. Thread-local:
 /// a `#[tokio::test]` runs on its own thread, so parallel tests stay apart.
 #[cfg(test)]

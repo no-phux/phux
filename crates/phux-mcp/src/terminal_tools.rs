@@ -2,7 +2,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::tools::{ToolError, ToolSpec, socket_arg, strict_object};
+use crate::cli_tools::{typed_args, typed_schema};
+use crate::tools::{ToolError, ToolSpec, socket_arg};
+use phux_client::terminal::DescribeRequest;
 use phux_protocol::api::TerminalCreate;
 use serde_json::{Value, json};
 
@@ -32,7 +34,10 @@ fn create_schema() -> Value {
 }
 
 fn describe_schema() -> Value {
-    json!({"name":"phux_api_describe","description":"Read the connected server's supported public workflows, complete nested schemas and retry/completion/authority contracts. Support does not imply authorization.","inputSchema":{"type":"object","properties":{"socket":{"type":"string"}},"additionalProperties":false}})
+    typed_schema::<DescribeRequest>(
+        "phux_api_describe",
+        "Read the connected server's supported public workflows, complete nested schemas and retry/completion/authority contracts. Support does not imply authorization.",
+    )
 }
 
 pub(crate) fn description_schema() -> Value {
@@ -72,7 +77,7 @@ async fn operation(args: &Value) -> Result<Value, ToolError> {
 }
 
 async fn describe(args: &Value) -> Result<Value, ToolError> {
-    strict_object(args, &["socket"], &[])?;
+    typed_args::<DescribeRequest>(args)?;
     let socket = socket_arg(args)?;
     phux_client::terminal::describe_on(&socket)
         .await

@@ -11,12 +11,24 @@ use phux_protocol::native_agent::questions::{
 };
 use phux_protocol::native_agent::{NativeDisposition, NativeRequest, NativeRequestPayload};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::ClientError;
 use crate::attach::connection::{Connection, Dial};
 
 const DEADLINE: Duration = Duration::from_secs(8);
+
+/// `phux_agent_questions`: one exact resource's questions.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionsRequest {
+    /// Exact local @N or AUTHORITY/^RESOURCE.
+    pub target: String,
+    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
+    pub socket: Option<String>,
+}
 
 /// Parse `@N` or `AUTHORITY/^RESOURCE`; never resolve focus or a moving name.
 #[must_use]
