@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use phux_client_runtime::Client;
-use phux_client_runtime::control::AgentSessionDescriptor;
+use phux_client_runtime::control::{AgentSessionDescriptor, Event};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::CommandResult;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker};
@@ -19,6 +19,7 @@ use crate::palette::Item;
 use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
+pub(crate) mod chat;
 pub(crate) mod lua;
 pub(crate) mod opencode;
 pub(crate) mod opened;
@@ -43,6 +44,7 @@ const ALL: &[&dyn Feature] = &[
     &lua::Hooks,
     &secure_input::Hooks,
     &scenes::Hooks,
+    &chat::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -70,6 +72,19 @@ pub(crate) trait Feature {
     /// Once a poll while connected, after the shown resource is settled.
     /// True when anything drawn may have changed.
     fn poll(&self, _desk: &mut Desk, _clock: f64, _tx: &mut Tx) -> bool {
+        false
+    }
+
+    /// One event from the client, as the window applies it. True when
+    /// anything drawn may have changed.
+    fn event(&self, _desk: &mut Desk, _event: &Event) -> bool {
+        false
+    }
+
+    /// Whether this feature draws the terminal `id` as a conversation,
+    /// which reads down to the pane's question: the phone puts the
+    /// question's card under it rather than above.
+    fn conversation(&self, _desk: &Desk, _id: &ResourceId) -> bool {
         false
     }
 
@@ -451,6 +466,17 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     })
 }
 
+/// Every feature sees every event, whatever an earlier one answered.
+pub(crate) fn event(desk: &mut Desk, event: &Event) -> bool {
+    ALL.iter().fold(false, |changed, feature| {
+        feature.event(desk, event) | changed
+    })
+}
+
+pub(crate) fn conversation(desk: &Desk, id: &ResourceId) -> bool {
+    ALL.iter().any(|feature| feature.conversation(desk, id))
+}
+
 pub(crate) fn lists(agent: &AgentSessionDescriptor) -> bool {
     ALL.iter().any(|feature| feature.lists(agent))
 }
@@ -612,4 +638,6 @@ pub(crate) struct Features {
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
     pub(crate) scenes: scenes::Scenes,
+    /// Agent transcripts the phone can read as a conversation.
+    pub(crate) chat: chat::Chat,
 }

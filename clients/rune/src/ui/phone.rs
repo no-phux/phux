@@ -408,13 +408,23 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
             )
         }
     };
+    // A conversation reads down to its question, as a chat does.
+    let below = desk
+        .shown_resource()
+        .is_some_and(|id| crate::features::conversation(desk, id));
+    let (above, below) = if below {
+        (None, question)
+    } else {
+        (question, None)
+    };
     stage
         .grow(1.0)
         .w_full()
         .min_h(0.0)
         .min_w(0.0)
-        .children(question)
+        .children(above)
         .child(terminal)
+        .children(below)
         .children(status::confirm_bar(desk, p).map(|e| notice_ride(desk, e)))
         .children(stack.map(|e| notice_ride(desk, e)))
 }

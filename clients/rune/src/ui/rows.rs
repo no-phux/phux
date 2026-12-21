@@ -143,7 +143,7 @@ pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
 /// elsewhere, turned a quarter down while open, on the select spring. One
 /// glyph and one ink, the tertiary ink a system list gives its chevrons,
 /// on every surface; each form sizes it to its own grid.
-pub(in crate::ui) fn disclosure(folded: bool, size: f32, t: &Tokens) -> El {
+pub(crate) fn disclosure(folded: bool, size: f32, t: &Tokens) -> El {
     let turn = if folded {
         0.0
     } else {
