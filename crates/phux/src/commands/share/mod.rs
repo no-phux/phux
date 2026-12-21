@@ -287,7 +287,7 @@ pub(crate) enum ShareAction {
         ttl: link::LinkTtl,
         /// The `HOST:PORT` or `wss://` URL browsers dial, instead of the
         /// listener's own address.
-        #[usage(long)]
+        #[usage(long, value_name = "HOST:PORT")]
         host: Option<crate::commands::pair::PairHost>,
     },
 }

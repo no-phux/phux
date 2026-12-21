@@ -29,7 +29,7 @@ const SHARE_LINK_VERBS: Verbs = Verbs::of(&[Verb::Inventory, Verb::Observe]);
 ///
 /// # Errors
 ///
-/// As [`mint_credential`]: the store could not be read, locked or written.
+/// As for any minted credential: the store could not be read, locked or written.
 pub fn mint_share_link(
     path: &Path,
     key: &SessionKey,

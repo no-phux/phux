@@ -8432,22 +8432,22 @@ or reach another session. It ends at `--ttl` or on `phux pair revoke ID`; `phux
 pair ls` lists it. Needs a WebSocket listener (`[policy] mode = "paired"`). The
 link is a secret.
 
-Usage: phux share link [--ttl <DURATION>] [--host <HOST>] <SESSION>
+Usage: phux share link [--ttl <DURATION>] [--host <HOST:PORT>] <SESSION>
 
 Arguments:
   <SESSION>  Session name.
 
 Flags:
-      --ttl <DURATION>  Lifetime, at most 1d. A bare number is seconds.
-                        (default: 1h)
-      --host <HOST>     The `HOST:PORT` or `wss://` URL browsers dial, instead
-                        of the listener's own address.
-  -h, --help            Print help
+      --ttl <DURATION>    Lifetime, at most 1d. A bare number is seconds.
+                          (default: 1h)
+      --host <HOST:PORT>  The `HOST:PORT` or `wss://` URL browsers dial, instead
+                          of the listener's own address.
+  -h, --help              Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
-      --json            Print JSON instead of text (`phux help json`).
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
+      --json              Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux share ls`
