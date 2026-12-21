@@ -16,6 +16,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.9.1](https://github.com/no-phux/phux/compare/omp-extension-v0.9.0...omp-extension-v0.9.1) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
+
 ## [0.9.0](https://github.com/no-phux/phux/compare/omp-extension-v0.8.0...omp-extension-v0.9.0) (2026-12-20)
 
 
