@@ -17,7 +17,6 @@ pub(crate) const SOURCE: &str = "grok";
 pub(crate) const DEFAULT_PROXY: &str = "https://cli-chat-proxy.grok.com/v1";
 /// The value Grok Build sends in `X-XAI-Token-Auth`.
 const TOKEN_AUTH: &str = "xai-grok-cli";
-const CLIENT_VERSION: &str = "0.1.0";
 
 #[derive(PartialEq, Eq)]
 struct Session {
@@ -153,7 +152,6 @@ pub(crate) fn collect(
         let mut headers = vec![
             ("Authorization", format!("Bearer {}", session.key)),
             ("X-XAI-Token-Auth", TOKEN_AUTH.to_owned()),
-            ("x-grok-client-version", CLIENT_VERSION.to_owned()),
             ("User-Agent", USER_AGENT.to_owned()),
             ("Accept", "application/json".to_owned()),
         ];
@@ -261,6 +259,12 @@ mod tests {
         let plan = collect(&sources, &mut SourceState::default(), request(&script, 0)).unwrap();
         assert_eq!(script.requests(), [url]);
         assert_eq!(script.header("x-userid").as_deref(), Some("u-1"));
+        assert_eq!(
+            script.header("X-XAI-Token-Auth").as_deref(),
+            Some(TOKEN_AUTH)
+        );
+        // phux is not Grok Build, so it does not claim a Grok client version.
+        assert_eq!(script.header("x-grok-client-version"), None);
         assert_eq!(plan.label.as_deref(), Some("SuperGrok Heavy"));
         assert_eq!(plan.account, fingerprint("u-1"));
         assert_eq!(plan.status, Status::Ok);
