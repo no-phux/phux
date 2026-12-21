@@ -15,10 +15,8 @@ examples. `phux mcp` is the installed stdio entry point;
 registration does not start a phux server.
 
 Native OMP, OpenCode, and Pi integrations also register `phux` tools, a narrower
-set that is not the MCP contract; use `using-phux-tools` for those. OMP and
-OpenCode use MCP's names. Pi uses older tool names (`phux_list` is MCP's
-`phux_ls`; `using-phux-tools` lists the rest) and older argument names
-(`timeout_seconds`, `retain_seconds` for `timeout_secs`, `retain_secs`).
+set that is not the MCP contract; use `using-phux-tools` for those. They use
+MCP's tool and argument names.
 
 ## Workflow
 

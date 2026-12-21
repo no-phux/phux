@@ -4,6 +4,13 @@
 
 ### Features
 
+- **Renamed tools and arguments.** Use the phux MCP server's names: `phux_ls`
+  (was `phux_list`), `phux_agent_list` (was `phux_panes`), `phux_new` (was
+  `phux_create`), `phux_watch` (was `phux_watch_events`), `timeout_secs` (was
+  `timeout_seconds`) and `retain_secs` (was `retain_seconds`); `phux_watch` takes
+  `timeout_secs` in place of `duration_ms`. Old argument names are still accepted,
+  but no longer advertised. Old tool names are gone: update any `--tools` list or
+  `defaultTools` setting that names them.
 - Add native paste, acknowledged agent prompt, agent/resource wait, server status,
   and runtime-info tools while preserving branch-local aliases and lifecycle metadata.
 - Expose snapshot tail/unwrap, wait regex/output-only/tail, and retained spawn output.
