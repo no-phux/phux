@@ -39,6 +39,7 @@ notifications-corner = "top-right" # where toasts, questions and update notices 
 sidebar-hover-peek = false        # the folded sidebar stays folded under the pointer
 tab-previews = false              # no card under a tab the pointer rests on
 folded-tabs-shown = false         # a folded sidebar leaves a hover toolbar hidden
+answer-hold-ms = 3000             # an answer waits this long, with Undo; 0 sends at once
 ```
 
 `motion`: `snappy` runs the springs a fifth quicker, `off` lands changes at

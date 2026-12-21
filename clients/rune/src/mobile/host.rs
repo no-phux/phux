@@ -20,6 +20,7 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
             // A finger still down will not be heard lifting.
             state.phone_interrupted();
             state.flush_closed_tabs();
+            state.send_held_answer();
             state.publish_native_focus_loss();
         }
         tx.instant();

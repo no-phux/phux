@@ -95,6 +95,7 @@ pub(crate) mod windows;
 mod worker;
 mod worktree;
 
+pub(crate) use inbox::hold::Send as HeldSend;
 pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
 #[cfg(test)]
