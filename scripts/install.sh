@@ -709,7 +709,7 @@ install_completions() {
   shell="${shell##*/}"
   case "$shell" in bash | zsh | fish) ;; *) return 0 ;; esac
   said="$("${install_dir}/phux" completion "$shell" --install 2>&1 >/dev/null)" || return 0
-  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said#*add this}" ;; esac
+  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said##*add this}" ;; esac
 }
 
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
