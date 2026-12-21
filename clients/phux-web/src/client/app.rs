@@ -177,16 +177,15 @@ impl App {
         // working. Painted before the kernel is failed.
         self.paint_badges();
         let pane_pending = self.session.pane_pending();
-        self.session.stop_input_delivery(
-            self.reconnect.borrow().is_some() && !self.session.is_version_refused(),
-        );
+        self.session
+            .stop_input_delivery(self.reconnect.borrow().is_some() && !self.session.is_refused());
         self.publish_input_reports();
         self.session.fail_protocol(message);
         if pane_pending && !self.session.pane_pending() {
             self.publish_panes();
         }
         super::approvals::retain_uncertainty(&self.canvas, self.session.approval_status());
-        let refused = self.session.is_version_refused();
+        let refused = self.session.is_refused();
         if refused {
             mark_incompatible(&self.canvas, message);
         } else {
