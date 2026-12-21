@@ -1,11 +1,11 @@
 //! `phux pair` — mint, rotate, or revoke remote credentials.
 //!
 //! The token authenticates a device that attaches over `wss://` or QUIC; the
-//! server reads the same token store at `PHUX_WS_TOKENS`. Minting first asks
+//! server reads the token store at `PHUX_WS_TOKENS`. Minting first asks
 //! the running server which remote listeners it has bound (`GET_STATE`'s
 //! listener report) and refuses when none would accept the credential, so a
-//! token, link, or QR is only ever printed for a door that is open, and the
-//! link names the address that door is actually bound to. When
+//! token, link, or QR is only printed for a door that is open, and the
+//! link names the address that door is bound to. When
 //! nothing is bound because `[policy] mode` is unset, a terminal offers to
 //! write `paired` and restart the server (`--enable` does that without
 //! asking; `--json` does not ask). `ls`, `prune`, `rotate`, and `revoke` only edit the store and
@@ -241,11 +241,13 @@ fn resolve_quic_endpoint(
 }
 
 mod listener_endpoint;
-pub(crate) use listener_endpoint::{advertised_quic_endpoint, bound_quic_listener};
+pub(crate) use listener_endpoint::{
+    advertised_quic_endpoint, advertised_wss_url, bound_quic_listener,
+};
 
 /// The words of the refusal when the server has no remote listener bound.
 /// `phux host add` recognizes them to restart a server that disabled its
-/// listeners at boot, so they are a contract with that caller.
+/// listeners at boot: a contract with that caller.
 pub(crate) const NO_BOUND_LISTENER: &str = "has no remote listener bound";
 
 mod live;

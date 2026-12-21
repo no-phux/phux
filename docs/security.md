@@ -13,6 +13,7 @@ Use separate OS accounts when programs must be isolated from each other.
 | --- | --- |
 | Your own device | [Pair it](./remote.md#pairing-with-a-link). Treat the credential as full access. |
 | A script or collaborator | Issue a [read-only key](#read-only-keys). Grant only the actions needed. |
+| A browser viewer | A [share link](#share-links); it expires. |
 | Someone exchanging files or messages | Use a [share grant](#share-grants) or [chat](./chat.md). |
 | Managed devices | Check `phux policy --json` on a [pilot machine](./enterprise-security.md). |
 
@@ -80,6 +81,15 @@ certificate per runner. The client still needs a pairing token
 scopes and `--expires-in`. Require `replaced: true` in the output: an unknown
 id is accepted with `replaced: false` and revokes nothing. The predecessor and
 its live connections end at once, with no overlap.
+
+## Share links
+
+A [share link](./remote.md#sharing-a-session-read-only) is a pairing-store
+bearer granting only `inventory,observe@session:KEY`, rebuilt from the key
+at each connection. Only WSS admits it, with no certificate. Each attach
+becomes a `VIEWER` with no viewport; the server refuses input, leases,
+resize, other sessions, forwards and files. Expiry and `phux pair revoke`
+end open views. Its holder sees all the session shows.
 
 ## Pages, windows, and displays
 

@@ -100,10 +100,11 @@ Under `paired`, only the default profile auto-listens on its detected private ad
 
 At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews.
 
-Two `paired` exceptions:
+Three `paired` exceptions:
 
 - [Organization-managed credentials](./security.md#managed-by-an-organization): registered certificate, no pairing token.
 - [Tailnet owner access](./config.md#tailnet-owner-devices): your own Tailscale devices connect over QUIC without either.
+- [Share links](#sharing-a-session-read-only): a browser watches one session over WSS with the link's token alone.
 
 Network connections (including relay hops) prefer X25519MLKEM768, falling back to X25519.
 
@@ -122,6 +123,18 @@ Network connections (including relay hops) prefer X25519MLKEM768, falling back t
 On a server already accepting remote connections, run `phux pair` in a private terminal. Scan the phone code or follow the **Computer** steps. Keep links out of shell history, logs and screenshots; regenerate if expired or used.
 
 **The link is a secret.** It works once and expires unused after ten minutes; paired devices persist until revoked. Token and ticket follow `#`, so browsers never send them to phux.sh. `phux pair --qr` prints only the phone QR; `--json` one script document.
+
+## Sharing a session read-only
+
+`phux share link` prints a link anyone can open in a browser to watch one session live, with nothing to install:
+
+```sh
+phux share link api --ttl 30m    # default 1h, at most 1d
+phux pair ls                     # the link is listed with your credentials
+phux pair revoke ID              # ends it now, open views included
+```
+
+The viewer cannot type, paste, resize, take input, kill, open another session, forward a port, or read a file; the server refuses each, whatever the page sends. The link follows the session through a rename and dies at expiry or on revoke; the server keeps only its SHA-256 hash, in the owner-only token store. It needs a WebSocket listener (`[policy] mode = "paired"`), and the browser must trust that listener's certificate (`--host` names the address browsers dial). **The link is a secret**: anyone holding it can watch until it ends. [Security](./security.md#share-links) has the details.
 
 ## Relays
 

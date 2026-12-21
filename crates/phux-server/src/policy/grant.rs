@@ -66,6 +66,9 @@ pub struct ConnectionGrant {
     /// Whether the principal is a person, an agent, or an automation: what
     /// input-lease precedence turns on (ADR-0163 §6).
     kind: PrincipalKind,
+    /// A share link's grant: it attaches with `OBSERVE` alone, always as a
+    /// `VIEWER` that sizes nothing (`docs/remote.md#sharing-a-session-read-only`).
+    view_only: bool,
 }
 
 impl ConnectionGrant {
@@ -83,6 +86,7 @@ impl ConnectionGrant {
             principal: PrincipalId::Owner,
             on_behalf_of: None,
             kind: PrincipalKind::Human,
+            view_only: false,
         }
     }
 
@@ -116,7 +120,21 @@ impl ConnectionGrant {
             principal,
             on_behalf_of: None,
             kind: PrincipalKind::Automation,
+            view_only: false,
         })
+    }
+
+    /// This grant, view-only: a share link's.
+    #[must_use]
+    pub(crate) const fn view_only(mut self) -> Self {
+        self.view_only = true;
+        self
+    }
+
+    /// Whether this is a share link's view-only grant.
+    #[must_use]
+    pub(crate) const fn is_view_only(&self) -> bool {
+        self.view_only
     }
 
     /// This grant, attributed to `principal`: a tailnet owner device's

@@ -275,14 +275,16 @@ pub fn acceptor_from_pem(cert_path: &Path, key_path: &Path) -> Result<TlsAccepto
     acceptor_from_pem_with_client_ca(cert_path, key_path, None)
 }
 
-/// A WebSocket TLS acceptor that, with `client_ca`, verifies client
-/// certificates against those roots and requires one in the handshake.
+/// A WebSocket TLS acceptor that, with `client_ca`, asks for a client
+/// certificate and verifies any presented against those roots. The upgrade
+/// refuses a certificate-less peer unless its bearer is a share link, which
+/// a browser holds without a certificate (`docs/remote.md#who-can-connect`).
 pub(crate) fn acceptor_from_pem_with_client_ca(
     cert_path: &Path,
     key_path: &Path,
     client_ca: Option<&ClientRoots>,
 ) -> Result<TlsAcceptor, TlsError> {
-    let auth = client_ca.map_or(ClientAuth::None, ClientAuth::Required);
+    let auth = client_ca.map_or(ClientAuth::None, ClientAuth::Requested);
     Ok(TlsAcceptor::from(Arc::new(server_config(
         cert_path,
         key_path,
@@ -348,8 +350,6 @@ pub(crate) fn inner_server_config(
 enum ClientAuth<'a> {
     /// No `CertificateRequest`.
     None,
-    /// Asked for, verified when presented, and required by the handshake.
-    Required(&'a ClientRoots),
     /// Asked for and verified when presented; the listener decides after the
     /// handshake what a certificate-less connection may do.
     Requested(&'a ClientRoots),
@@ -371,9 +371,6 @@ fn server_config(
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(TlsError::Rustls)?;
     let mut config = match client_auth {
-        ClientAuth::Required(roots) => builder
-            .with_client_cert_verifier(WorkloadVerifier::new(roots, false)?)
-            .with_single_cert(certs, key)?,
         ClientAuth::Requested(roots) => builder
             .with_client_cert_verifier(WorkloadVerifier::new(roots, true)?)
             .with_single_cert(certs, key)?,
