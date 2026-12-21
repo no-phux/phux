@@ -401,7 +401,7 @@ fn spawn_app_takes_a_name_an_optional_browser_url_and_headless() {
         (Some("chrome".into()), Some("https://phux.sh".into()), false)
     );
     assert!(crate::parse_cli(["phux", "spawn", "--browser"]).is_err());
-    assert!(crate::parse_cli(["phux", "spawn", "--app", "x", "--satellite", "h"]).is_err());
+    assert!(crate::parse_cli(["phux", "spawn", "--app", "x", "--satellite", "h"]).is_ok());
 }
 
 fn spawn_frame() -> FrameKind {

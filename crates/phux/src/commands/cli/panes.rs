@@ -82,8 +82,8 @@ pub(crate) struct SpawnArgs {
 
     /// Run an application in the new pane instead of a command, mirrored
     /// into documents under the pane and quit when the pane is killed (as
-    /// `phux agent app run NAME`).
-    #[usage(long, value_name = "NAME", conflicts("--satellite"))]
+    /// `phux agent app run NAME`). With `--satellite`, on that machine.
+    #[usage(long, value_name = "NAME")]
     pub(crate) app: Option<String>,
 
     /// With `--app`, launch that browser on URL (default `about:blank`) with

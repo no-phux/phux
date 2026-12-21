@@ -185,8 +185,10 @@ app run NAME`, launching and mirroring the app with tied lifetimes:
 
 App quit closes pane and documents. Killing the pane quits only the app the
 helper launched (browser profile removed). A pane holds no macOS capture grant,
-so on macOS `phux spawn --app` refuses a non-browser app: run `phux agent app
-run NAME --pane @N` from a terminal holding Screen Recording and Accessibility.
+so on macOS `phux spawn --app` refuses a non-browser app here: run `phux agent
+app run NAME --pane @N` from a terminal holding Screen Recording and
+Accessibility, or `--satellite` a [macOS lease](./macos-leases.md), whose
+server holds them.
 
 ## Agents clicking elements
 
