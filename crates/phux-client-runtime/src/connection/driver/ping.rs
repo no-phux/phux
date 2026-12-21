@@ -1,11 +1,15 @@
 //! Send a liveness probe, and settle it from the inbound traffic that
 //! follows it.
 
+use std::pin::Pin;
+use std::time::Duration;
+
 use bytes::Bytes;
 use phux_protocol::wire::frame::FrameKind;
 use tokio::time::Instant;
 
-use super::{ConnectionEnd, Pump, lock};
+use super::super::{Shared, lock};
+use super::{ConnectionEnd, Pump};
 use crate::connection::io::is_pong;
 use crate::control::encode;
 
@@ -41,27 +45,37 @@ impl Pump<'_> {
     /// ahead of the PONG stays up, and a dead one drops a timeout after its
     /// last stale frame (phux-kjoap).
     pub(super) fn settle_probe(&mut self, frames: &[Bytes]) {
-        if frames.iter().any(|frame| is_pong(frame, self.probe_nonce)) {
-            self.answer_probe();
-        } else if let Some(deadline) = self.probe_deadline.as_mut() {
-            deadline
-                .as_mut()
-                .reset(Instant::now() + self.options.probe_timeout);
-        }
+        settle_probe_frames(
+            frames,
+            self.probe_nonce,
+            &mut self.probe_deadline,
+            self.options.probe_timeout,
+            self.probe_sent,
+            self.io.round_trip(),
+            self.shared,
+        );
     }
+}
 
-    /// Clear the probe's deadline and publish the round trip, QUIC's own
-    /// estimate or else the time since the probe went out.
-    fn answer_probe(&mut self) {
-        if self.probe_deadline.take().is_none() {
+/// Settle a probe from one inbound batch, including during a duplex write.
+pub(super) fn settle_probe_frames(
+    frames: &[Bytes],
+    probe_nonce: u64,
+    probe_deadline: &mut Option<Pin<Box<tokio::time::Sleep>>>,
+    probe_timeout: Duration,
+    probe_sent: Instant,
+    round_trip: Option<Duration>,
+    shared: &Shared,
+) {
+    if frames.iter().any(|frame| is_pong(frame, probe_nonce)) {
+        if probe_deadline.take().is_none() {
             return;
         }
-        let measured = self
-            .io
-            .round_trip()
-            .unwrap_or_else(|| self.probe_sent.elapsed());
-        let mut control = lock(self.shared);
+        let measured = round_trip.unwrap_or_else(|| probe_sent.elapsed());
+        let mut control = lock(shared);
         control.note_round_trip(measured);
         control.typed_probe_answered();
+    } else if let Some(deadline) = probe_deadline.as_mut() {
+        deadline.as_mut().reset(Instant::now() + probe_timeout);
     }
 }
