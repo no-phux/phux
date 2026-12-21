@@ -416,13 +416,16 @@
             ;
         };
 
-        # Browser CI gets a browser matched to chromedriver without making
-        # every native Linux lane download Chromium. Darwin uses host Chrome
-        # and an explicitly matching driver (see docs/development.md).
-        devShells.browser = self.devShells.${system}.default.overrideAttrs (old: {
-          nativeBuildInputs =
-            old.nativeBuildInputs ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.chromium ];
-        });
+        devShells.browser = import ./nix/browser.nix {
+          inherit pkgs;
+          base = self.devShells.${system}.default;
+        };
+
+        # Cache-only tools for jdix x. Resolve through flake.lock, including
+        # the nixpkgs NAR hash, without building a shell or running its hook.
+        legacyPackages = {
+          inherit (pkgs) actionlint shellcheck just nodejs_26 python3 jq minisign;
+        };
 
         packages = rec {
           phux = pkgs.callPackage ./nix/package.nix {

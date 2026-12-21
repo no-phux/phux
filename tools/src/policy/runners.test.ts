@@ -8,6 +8,7 @@ import {
   job,
   jobs,
   needs,
+  run,
   steps,
   uses,
   withInput,
@@ -40,6 +41,18 @@ test("all runner selectors are standard public capacity", () => {
       expect([name, selector, allowed]).toEqual([name, selector, true]);
     }
   }
+});
+
+test.each(["guards", "integrations"])("%s uses cached jdix tools on Linux x64", (id) => {
+  const lane = job(workflow("ci.yml"), id);
+  expect(lane["runs-on"]).toBe("ubuntu-24.04");
+  const all = steps(lane);
+  const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-jdix");
+  expect(setup).toBeGreaterThanOrEqual(0);
+  const command = all.findIndex((step) => run(step).startsWith("jdix x --no-build "));
+  expect(command).toBeGreaterThan(setup);
+  expect(all[command]?.["if"]).toBe(all[setup]?.["if"]);
+  expect(run(all[command] ?? {})).toContain(".#just ");
 });
 
 test("Rune qualifies and releases on macOS and Linux", () => {

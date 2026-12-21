@@ -70,6 +70,7 @@ const ROUTES: Record<string, Surface[]> = {
   ".github/actions/rune-xtask/**": ["rune"],
   // Also used by release workflows outside the lane model.
   ".github/actions/setup-bun/**": [...SURFACES],
+  ".github/actions/setup-jdix/**": ["integrations"],
   "packaging/setup-linux-release-userspace.sh": [],
   // The separate Windows WSL workflow exercises PowerShell and real WSL;
   // these distribution scripts do not change the Unix Rust build.
@@ -125,7 +126,7 @@ const ROUTES: Record<string, Surface[]> = {
   "{Cargo.toml,rust-toolchain.toml}": [...SHARED, "rune"],
   ".cargo/**": [...SHARED, "rune"],
   "Cargo.lock": SHARED,
-  "flake.{nix,lock}": ["phux", "web"],
+  "flake.{nix,lock}": ["phux", "web", "integrations"],
   // The native lane; the Rune lane provisions with setup-rust and
   // install-zig too, and the web engine build installs Zig the same way.
   "just/setup.just": ["native"],

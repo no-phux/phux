@@ -30,6 +30,27 @@ inside the other. Mise has no `cargo-nextest`: install the
 [prebuilt binary](https://nexte.st/docs/installation/pre-built-binaries/).
 `just toolchain-check` fails when the version pins disagree anywhere.
 
+### Run guards without installing Nix
+
+CI uses [jdix](https://github.com/jdx/jdix) for guards and agent integrations.
+From the repo root with the pinned Bun on PATH, run:
+
+```sh
+mise exec github:jdx/jdix@1.1.0 -- jdix x --no-build \
+  .#actionlint .#shellcheck .#just .#nodejs_26 .#python3 .#jq .#minisign -- just guards
+```
+
+For integrations, keep Node 26, npm and Bun on PATH and run:
+
+```sh
+mise exec github:jdx/jdix@1.1.0 -- jdix x --no-build .#just -- just agent-integrations-check
+```
+
+These commands use `flake.lock` and jdix's private store. A cache miss stops
+the command. Warnings about ignored Cachix settings are expected; these tools
+come from the default NixOS cache. Full dev shells still use Nix: jdix 1.1.0
+lacks macOS dev shells and requires Bubblewrap with user namespaces on Linux.
+
 ## Platform packages
 
 Mise and Nix install compilers, not the host SDK or linker. Inside Nix none
