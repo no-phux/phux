@@ -168,10 +168,11 @@ fn missing_legacy_file_is_normal_but_source_io_failures_are_not_hidden() {
     assert!(configure_sources(root).is_err(), "unwritable");
 }
 
-/// Run the rune-host action's dependency step with `sudo`, `cargo` and
-/// `find` faked; the commands it ran.
+/// Run the dependency step with stub tools and grep a fixture in place of
+/// the runner's Ubuntu sources. Return its exit status and command log.
 fn run_dependency_step(
     configure_status: i32,
+    sources: &str,
     qualify: bool,
 ) -> (std::process::Output, Vec<String>) {
     let action =
@@ -203,6 +204,10 @@ fn run_dependency_step(
         "printf '%s\\n' \"$*\" >> \"$CALLS\"\nif [[ \"$1\" == */xtask ]]; then exit \"$CONFIGURE_STATUS\"; fi\n[[ \"$1\" == apt-get ]]\n",
     );
     fake("cargo", "printf 'cargo %s\\n' \"$*\" >> \"$CALLS\"\n");
+    fake(
+        "grep",
+        "printf 'grep %s\\n' \"$*\" >> \"$CALLS\"\n/usr/bin/grep \"$1\" \"$2\" <<< \"$SOURCES\"\n",
+    );
     fake("find", "echo /fixture/lvp_icd.json\n");
     let path = format!("{}:{}", root.display(), std::env::var("PATH").unwrap());
     let output = std::process::Command::new("bash")
@@ -211,6 +216,7 @@ fn run_dependency_step(
         .env("CALLS", root.join("calls"))
         .env("GITHUB_ENV", root.join("env"))
         .env("CONFIGURE_STATUS", configure_status.to_string())
+        .env("SOURCES", sources)
         .env("QUALIFY", if qualify { "true" } else { "false" })
         .output()
         .unwrap();
@@ -221,36 +227,49 @@ fn run_dependency_step(
 const BUILD: &str =
     "cargo build --locked --quiet --manifest-path clients/rune/Cargo.toml --package xtask";
 const CONFIGURE: &str = "clients/rune/target/debug/xtask configure-ubuntu-archive";
-const BASE: &str = "apt-get install -y build-essential pkg-config mold libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 mesa-vulkan-drivers";
+const SOURCE: &str =
+    "grep -qi ^URIs:[[:space:]]*[^[:space:]] /etc/apt/sources.list.d/ubuntu.sources";
+const APT: &str =
+    "apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-";
+const BASE: &str = "build-essential pkg-config mold libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 mesa-vulkan-drivers";
 
 #[test]
 fn action_normalizes_before_update_and_keeps_every_install_argument() {
-    let (result, calls) = run_dependency_step(0, true);
+    let (result, calls) =
+        run_dependency_step(0, "URIs: mirror+file:/etc/apt/apt-mirrors.txt", true);
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
     let install = format!(
-        "{BASE} xvfb xauth weston sway wtype wl-clipboard grim jq fcitx5 fcitx5-chinese-addons dbus"
+        "{APT} install -y {BASE} xvfb xauth weston sway wtype wl-clipboard grim jq fcitx5 fcitx5-chinese-addons dbus"
     );
-    assert_eq!(calls, [BUILD, CONFIGURE, "apt-get update", &install]);
+    let update = format!("{APT} update --error-on=any");
+    assert_eq!(calls, [BUILD, CONFIGURE, SOURCE, &update, &install]);
 }
 
 #[test]
 fn action_stops_before_apt_if_normalization_fails() {
-    let (result, calls) = run_dependency_step(1, true);
+    let (result, calls) = run_dependency_step(1, "", true);
     assert!(!result.status.success());
     assert_eq!(calls, [BUILD, CONFIGURE]);
+
+    let (result, calls) = run_dependency_step(0, "# URIs: disabled\nURIs:   ", true);
+    assert!(!result.status.success());
+    assert_eq!(calls, [BUILD, CONFIGURE, SOURCE]);
 }
 
 #[test]
 fn fast_path_installs_no_compositor_or_ime() {
-    let (result, calls) = run_dependency_step(0, false);
+    let (result, calls) =
+        run_dependency_step(0, "URIs: http://ports.ubuntu.com/ubuntu-ports", false);
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert_eq!(calls, [BUILD, CONFIGURE, "apt-get update", BASE]);
+    let update = format!("{APT} update --error-on=any");
+    let install = format!("{APT} install -y {BASE}");
+    assert_eq!(calls, [BUILD, CONFIGURE, SOURCE, &update, &install]);
 }
