@@ -179,7 +179,12 @@ mod tests {
             (
                 "phux_send_keys",
                 json!({ "target": "@1", "keys": [] }),
-                "`keys` must be a list of 1 to 4096 items, each a string of at most 1048576 bytes",
+                "`keys` must be a list of 1 to 4096 items, each a string of 1 to 1048576 bytes",
+            ),
+            (
+                "phux_send_keys",
+                json!({ "target": "@1", "keys": ["x", ""] }),
+                "`keys` must be a list of 1 to 4096 items, each a string of 1 to 1048576 bytes",
             ),
             ("phux_wait", json!({ "target": "@1", "until_text": "x" }), "unknown argument `until_text`"),
             ("phux_wait", json!({ "timeout_secs": 2.5 }), "`timeout_secs` must be an integer at least 0"),
