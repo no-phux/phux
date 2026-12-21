@@ -16,6 +16,26 @@ export type AgentSessionCloseDocument = {
   readonly schema_version: 1;
 };
 
+export type AgentSessionOpenDocument = {
+  readonly native_id: string | null;
+  readonly parent: string;
+  readonly provider: string;
+  readonly resource: string;
+  readonly resource_id?: string;
+  readonly schema_version: 1;
+};
+
+export type AskedDocument = {
+  readonly elapsed_seconds: number | null;
+  readonly event: "asked";
+  readonly id: string;
+  readonly question: string;
+  readonly resource_id?: string;
+  readonly schema_version: 1;
+  readonly suggestions: readonly string[];
+  readonly terminal: string;
+};
+
 export type CellColor = {
   readonly kind: "default";
 } | {
@@ -55,6 +75,12 @@ export type CursorState = {
   readonly y: number;
 };
 
+export type DocumentListDocument = {
+  readonly documents: readonly ListedDocument[];
+  readonly schema_version: 1;
+  readonly unreachable: readonly string[];
+};
+
 export type ExecCounts = {
   readonly abandoned: number;
   readonly completed: number;
@@ -64,6 +90,13 @@ export type ExecCounts = {
   readonly running: number;
   readonly starting: number;
   readonly stopping: number;
+};
+
+export type ExitReport = {
+  readonly exited_at_ms: number | null;
+  readonly reason: string | null;
+  readonly signal: number | null;
+  readonly status: number | null;
 };
 
 export type ForegroundProcess = {
@@ -88,6 +121,70 @@ export type HostSessionJson = {
   readonly name: string;
   readonly panes: number;
   readonly windows: number;
+};
+
+export type InsertPaneDocument = {
+  readonly direction: string;
+  readonly new_terminal_id: number;
+  readonly operation: string;
+  readonly ratio: number;
+  readonly schema_version: 1;
+  readonly session_id: number;
+  readonly target_terminal_id: number;
+};
+
+export type LaunchListDocument = {
+  readonly integrations: readonly LaunchableDocument[];
+  readonly schema_version: 1;
+};
+
+export type LaunchOutput = LaunchedDocument | LaunchListDocument;
+
+export type LaunchableDocument = {
+  readonly agent_kind: string | null;
+  readonly display_name: string | null;
+  readonly integration: string;
+  readonly kind: string | null;
+  readonly native: boolean;
+  readonly native_available: boolean;
+  readonly native_detail: string | null;
+  readonly plugin: string;
+};
+
+export type LaunchedDocument = {
+  readonly argv: readonly string[];
+  readonly integration: string;
+  readonly plugin: string;
+  readonly schema_version: 1;
+  readonly terminal_id: number;
+};
+
+export type ListedDocument = {
+  readonly control: "page" | "window" | "display" | null;
+  readonly id: string;
+  readonly kind: "accessibility_tree" | "pixel_surface" | "document";
+  readonly name: string | null;
+  readonly parent: string | null;
+  readonly producer: "connected" | "gone" | null;
+};
+
+export type MovePaneDocument = {
+  readonly cross_session?: boolean;
+  readonly direction: string;
+  readonly operation: string;
+  readonly ratio: number;
+  readonly schema_version: 1;
+  readonly session_id: number;
+  readonly source_session_id?: number | null;
+  readonly source_terminal_id: number;
+  readonly target_terminal_id: number;
+};
+
+export type NewSessionDocument = {
+  readonly resource_id?: string;
+  readonly schema_version: 1;
+  readonly session: string;
+  readonly terminal_id: number;
 };
 
 export type PaneJson = {
@@ -142,6 +239,27 @@ export type ResourceJson = {
   readonly process?: TerminalProcessState | null;
   readonly producer?: string | null;
   readonly unseen?: string | null;
+};
+
+export type ResourceWaitDocument = {
+  readonly cursor: string | null;
+  readonly evidence_lost: boolean;
+  readonly exit: ExitReport | null;
+  readonly outcome: "exited" | "gone" | "timed_out";
+  readonly resource: string;
+  readonly resource_id?: string;
+  readonly retained: boolean;
+  readonly schema_version: 1;
+  readonly waited_ms: number;
+};
+
+export type RunDocument = {
+  readonly command: string;
+  readonly duration_ms: number;
+  readonly exit_code: number;
+  readonly output: string;
+  readonly schema_version: 1;
+  readonly truncated: boolean;
 };
 
 export type ScreenState = {
@@ -206,10 +324,50 @@ export type SoftWrap = {
   readonly scrollback: readonly number[];
 };
 
+export type SpawnedDocument = {
+  readonly replayed: boolean;
+  readonly resource_id?: string;
+  readonly satellite: string | null;
+  readonly schema_version: 1;
+  readonly terminal_id: number;
+};
+
+export type SurfaceSnapshotDocument = {
+  readonly bytes: number;
+  readonly content_type: string | null;
+  readonly format: "png" | "jpeg" | null;
+  readonly height: number | null;
+  readonly out: string | null;
+  readonly schema_version: 1;
+  readonly seq: number;
+  readonly width: number | null;
+};
+
+export type SwapPaneDocument = {
+  readonly first_terminal_id: number;
+  readonly operation: string;
+  readonly schema_version: 1;
+  readonly second_terminal_id: number;
+  readonly session_id: number;
+};
+
 export type TerminalProcessState = {
   readonly child: ProcessIdentity | null;
   readonly cwd: string | null;
   readonly exit: ProcessExit | null;
   readonly foreground: ForegroundProcess | null;
   readonly prompt: PromptFacet;
+};
+
+export type TreeSnapshotDocument = {
+  readonly document: unknown;
+  readonly schema_version: 1;
+  readonly seq: number;
+};
+
+export type TreeWaitDocument = {
+  readonly document?: unknown;
+  readonly outcome: "matched" | "closed" | "timed_out";
+  readonly schema_version: 1;
+  readonly seq?: number;
 };

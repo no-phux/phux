@@ -589,15 +589,6 @@ export function parseAgentWaitResult(value: unknown): Record<string, unknown> {
   return root;
 }
 
-export function parseResourceWaitResult(value: unknown): Record<string, unknown> {
-  const root = parseVersionedDocument(value);
-  string(root.resource, "$.resource");
-  oneOf(root.outcome, "$.outcome", ["exited", "gone", "timed_out"] as const);
-  nullableString(root.cursor, "$.cursor");
-  boolean(root.evidence_lost, "$.evidence_lost");
-  return root;
-}
-
 export function parseStatusResult(value: unknown): Record<string, unknown> {
   const root = parseVersionedDocument(value);
   boolean(root.running, "$.running");
