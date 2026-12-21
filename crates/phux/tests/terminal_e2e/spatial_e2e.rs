@@ -476,9 +476,12 @@ fn json_created_sessions_are_immediately_layout_ready_for_cross_session_move() {
 fn last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell() {
     let server = IsolatedServer::start();
     let pane = json_created_pane(&server, "tiny-headless");
-    let mut attached = AttachedClient::start_named_at_size(&server, "tiny-headless", 1, 1);
+    // The smallest terminal whose view still sizes a pane: one row goes
+    // to the status line, and under the tiler's floor of 2 columns by 1
+    // row the terminal UI sends no size at all.
+    let mut attached = AttachedClient::start_named_at_size(&server, "tiny-headless", 3, 2);
     server.wait_for_attached("tiny-headless", true);
-    server.wait_for_pane_size(&pane, (1, 1));
+    server.wait_for_pane_size(&pane, (3, 1));
 
     attached.detach();
     server.wait_for_attached("tiny-headless", false);
