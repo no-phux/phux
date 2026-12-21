@@ -9036,7 +9036,8 @@ Flags:
       --app <NAME>               Run an application in the new pane instead of a
                                  command, mirrored into documents under the pane
                                  and quit when the pane is killed (as `phux
-                                 agent app run NAME`).
+                                 agent app run NAME`). With `--satellite`, on
+                                 that machine.
       --browser [URL]            With `--app`, launch that browser on URL
                                  (default `about:blank`) with a fresh profile
                                  and mirror the page.
