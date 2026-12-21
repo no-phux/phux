@@ -263,6 +263,30 @@ fn identity_arguments_reject_malformed_values() {
     );
 }
 
+#[test]
+fn associated_domains_reach_the_plist_signing_reads() {
+    let plain = bundle_plist(&identity(&[], "1.0.0"), false, &[], Dictionary::new()).unwrap();
+    assert!(!plain.contains_key("PhuxAssociatedDomains"));
+    let linked = identity(&["--associated-domain", "applinks:phux.sh"], "1.0.0");
+    let info = bundle_plist(&linked, false, &[], Dictionary::new()).unwrap();
+    assert_eq!(
+        info.get("PhuxAssociatedDomains"),
+        Some(&Value::Array(vec!["applinks:phux.sh".into()]))
+    );
+    for bad in [
+        "phux.sh",
+        "applinks:",
+        "applinks:phux",
+        "webcredentials:phux.sh",
+    ] {
+        let error = parse(&["--associated-domain", bad]).unwrap_err();
+        assert!(
+            error.to_string().contains("not a valid associated domain"),
+            "{bad}: {error}"
+        );
+    }
+}
+
 /// A checkout under `root` with a stale staticlib, and a host whose Rust
 /// step replaces it and whose Apple tools answer as Xcode's.
 fn linking_host(root: &Path) -> Fake {
