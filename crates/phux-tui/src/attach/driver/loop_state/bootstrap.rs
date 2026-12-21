@@ -2,7 +2,7 @@
 
 use super::{
     AttachClaim, AttachEnd, AttachError, AttachMoment, AttachTarget, Connection, FrameKind,
-    FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, SidebarReservation,
+    FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, SidebarReservation, Sizing,
     ToastOverlay, apply_initial_notice, attach_participants, detached_loop_exit,
     emit_bootstrap_workspace_reflow, finish_onboarding_claim, send_attach, send_unless_peer_gone,
     undelivered_notices,
@@ -84,13 +84,15 @@ impl super::SessionLoop {
     }
 
     /// Size every workspace pane to its current chrome-inset layout. Used
-    /// after bootstrap, late stream binding, and every outer resize.
+    /// once the attach knows its arrangement, after a late stream binding,
+    /// and on every outer resize. Windows that are not shown are sized too,
+    /// so that selecting one is a paint and never a resize.
     pub(super) async fn size_workspace_panes(
-        &self,
+        &mut self,
         conn: &mut Connection,
         sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
-        emit_bootstrap_workspace_reflow(
+        let sizing = emit_bootstrap_workspace_reflow(
             conn,
             self.mirror.surface_leaves(),
             &self.mirror.geometry.project(&self.mirror.workspace),
@@ -99,7 +101,35 @@ impl super::SessionLoop {
             self.resize_cell_px,
         )
         .await?;
+        self.note_workspace_sizing(sizing);
         self.size_floating_pane(conn, sidebar).await
+    }
+
+    /// Record a pass over every window. One withheld for a viewport under
+    /// the layout's minimum is owed again when the layout or viewport next
+    /// changes (see `sizing_withheld`).
+    fn note_workspace_sizing(&mut self, sizing: Sizing) {
+        let withheld = sizing == Sizing::Withheld;
+        if withheld && !self.sizing_withheld {
+            tracing::warn!(
+                cols = self.viewport_dims.0,
+                rows = self.viewport_dims.1,
+                "viewport too small for the layout; pane sizes are kept until it fits",
+            );
+        }
+        self.sizing_withheld = withheld;
+    }
+
+    /// Record a pass over the shown window only: it can find the viewport
+    /// too small, but cannot vouch for the windows it did not tile.
+    pub(super) fn note_view_sizing(&mut self, sizing: Sizing) {
+        self.sizing_withheld |= sizing == Sizing::Withheld;
+    }
+
+    /// Whether this attach's first arrangement read is still to come. That
+    /// read sizes every pane when it settles, whatever it finds.
+    const fn initial_arrangement_read_pending(&self) -> bool {
+        self.arrangement.is_some() && self.arrangement_read_owed && !self.layout_read_complete
     }
 
     /// Size the floating overlay's PTY to its box interior, which
@@ -113,7 +143,7 @@ impl super::SessionLoop {
             return Ok(());
         };
         let inner = crate::attach::floating::floating_box(self.content(sidebar)).inner;
-        if inner.w == 0 || inner.h == 0 || !conn.can_route_terminal(id) {
+        if crate::attach::reflow::below_leaf_floor(inner) || !conn.can_route_terminal(id) {
             return Ok(());
         }
         send_unless_peer_gone(
@@ -153,8 +183,8 @@ impl super::SessionLoop {
         self.adopt_input_replay(conn).await
     }
 
-    /// Size the bootstrap PTYs and open the attach-lifetime subscriptions,
-    /// from the recv-arm drain (see `bootstrap_outbound`).
+    /// Open the attach-lifetime subscriptions, from the recv-arm drain (see
+    /// `bootstrap_outbound`), and size the panes if no arrangement read will.
     pub(in super::super) async fn emit_deferred_bootstrap_outbound(
         &mut self,
         conn: &mut Connection,
@@ -163,8 +193,17 @@ impl super::SessionLoop {
             return Ok(());
         };
         let sidebar = self.sidebar();
-        self.size_workspace_panes(conn, sidebar).await?;
         self.subscribe_bootstrap(conn, subscribe_layout).await?;
+        // `ATTACHED` carried a one-pane fallback, not the arrangement. Sizing
+        // from it would give the focused pane the whole content area and
+        // then, when the read lands, its tile: two reflows of its program on
+        // every attach, and the wrong size left behind if this client dies
+        // in between. The read is settled in this same drain and sizes every
+        // pane once, whether it finds a layout, finds none, or fails. Only
+        // an attach with no read to wait for has the fallback as its layout.
+        if !self.initial_arrangement_read_pending() {
+            self.size_workspace_panes(conn, sidebar).await?;
+        }
         self.offer_agent(conn).await?;
         // First attach of this process or after a reconnect: offer what a
         // restart ended.

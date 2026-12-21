@@ -86,6 +86,7 @@ impl SessionLoop {
                 .with_agent_filter(crate::attach::client_state::filter()),
             jobs: Jobs::new(),
             bind_reflow_owed: false,
+            sizing_withheld: false,
             _hosts_tx: hosts_tx,
             hosts_rx,
             update_poll_ticks: UPDATE_POLL_TICKS,

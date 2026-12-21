@@ -137,13 +137,17 @@ impl super::SessionLoop {
 
     /// A close/spawn changed survivors' dimensions: resize each changed leaf's
     /// PTY, before the repaint so the resync snapshot lands on the grown mirror.
+    /// A pass withheld earlier is settled here with every pane instead.
     pub(super) async fn emit_reflow_resizes(
-        &self,
+        &mut self,
         conn: &mut Connection,
         prev_rects: &HashMap<ResourceId, crate::layout::Rect>,
         sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
-        emit_view_reflow(
+        if self.sizing_withheld {
+            return self.size_workspace_panes(conn, sidebar).await;
+        }
+        let sizing = emit_view_reflow(
             conn,
             self.mirror.surface_leaves(),
             &self.mirror.geometry.project(&self.mirror.workspace),
@@ -152,7 +156,9 @@ impl super::SessionLoop {
             self.content(sidebar),
             self.resize_cell_px,
         )
-        .await
+        .await?;
+        self.note_view_sizing(sizing);
+        Ok(())
     }
 
     /// A floating overlay leaves the new layout visible behind it. Only a

@@ -15,6 +15,24 @@ use crate::layout::{ArrangementDoc, LayoutState, Slot};
 
 use super::session_io::send_unless_peer_gone;
 
+/// What a sizing pass did with the tiles it computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a withheld pass is owed again once the layout fits"]
+pub(super) enum Sizing {
+    /// Every changed pane that takes a size was sent one.
+    Sent,
+    /// The viewport is under the layout's minimum, so the tiles are not
+    /// sizes: nothing was sent for that window.
+    Withheld,
+}
+
+impl Sizing {
+    /// Both passes together: withheld if either was.
+    pub(super) fn and(self, other: Self) -> Self {
+        if self == Self::Withheld { self } else { other }
+    }
+}
+
 /// The zoom- and sidebar-honoring per-leaf rects (empty without a seeded
 /// tree), via the paint path's memoized tiling since it runs every batch.
 pub(super) fn view_rects(
@@ -44,9 +62,9 @@ pub(super) async fn emit_view_reflow(
     prev_rects: &HashMap<ResourceId, crate::layout::Rect>,
     content: crate::layout::Rect,
     cell_px: Option<(u16, u16)>,
-) -> Result<(), AttachError> {
+) -> Result<Sizing, AttachError> {
     let Some(ls) = workspace.render_group(zoomed) else {
-        return Ok(());
+        return Ok(Sizing::Sent);
     };
     emit_layout_reflow(
         conn,
@@ -79,7 +97,7 @@ fn with_hidden_tabs(
 }
 
 /// Emit `RESIZE_TERMINAL` for each pane whose tile changed size between two
-/// [`view_rects`] of the same window.
+/// [`view_rects`] of the same window; nothing while `rects` does not fit.
 pub(super) async fn emit_moved_tiles(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -87,7 +105,13 @@ pub(super) async fn emit_moved_tiles(
     prev_rects: &HashMap<ResourceId, crate::layout::Rect>,
     rects: &HashMap<ResourceId, crate::layout::Rect>,
     cell_px: Option<(u16, u16)>,
-) -> Result<(), AttachError> {
+) -> Result<Sizing, AttachError> {
+    if rects
+        .values()
+        .any(|rect| crate::attach::reflow::below_leaf_floor(*rect))
+    {
+        return Ok(Sizing::Withheld);
+    }
     let moved = rects
         .iter()
         .filter(|(terminal_id, rect)| {
@@ -98,7 +122,7 @@ pub(super) async fn emit_moved_tiles(
         .map(|(id, rect)| (id.clone(), *rect))
         .collect();
     for (terminal_id, rect) in &with_hidden_tabs(moved, slots) {
-        if rect.w == 0 || rect.h == 0 || !resizable(conn, leaves, terminal_id) {
+        if !resizable(conn, leaves, terminal_id) {
             continue;
         }
         conn.send(&FrameKind::ResizeTerminal {
@@ -109,11 +133,12 @@ pub(super) async fn emit_moved_tiles(
         })
         .await?;
     }
-    Ok(())
+    Ok(Sizing::Sent)
 }
 
-/// Size every window of a just-restored workspace before its first full
-/// paint (ATTACHED only carried a one-pane fallback).
+/// Size every window of the workspace, shown or not: a window switch is a
+/// paint, never a resize. A window the viewport cannot hold is skipped and
+/// reported as [`Sizing::Withheld`].
 pub(super) async fn emit_bootstrap_workspace_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -121,10 +146,11 @@ pub(super) async fn emit_bootstrap_workspace_reflow(
     zoomed: Option<&ResourceId>,
     content: crate::layout::Rect,
     cell_px: Option<(u16, u16)>,
-) -> Result<(), AttachError> {
+) -> Result<Sizing, AttachError> {
     let no_previous_rects = HashMap::new();
+    let mut sizing = Sizing::Sent;
     for (index, window) in workspace.groups.iter().enumerate() {
-        if index == workspace.active {
+        let window_sizing = if index == workspace.active {
             emit_view_reflow(
                 conn,
                 leaves,
@@ -134,7 +160,7 @@ pub(super) async fn emit_bootstrap_workspace_reflow(
                 content,
                 cell_px,
             )
-            .await?;
+            .await?
         } else {
             let previous = &no_previous_rects;
             emit_layout_reflow(
@@ -146,13 +172,16 @@ pub(super) async fn emit_bootstrap_workspace_reflow(
                 content,
                 cell_px,
             )
-            .await?;
-        }
+            .await?
+        };
+        sizing = sizing.and(window_sizing);
     }
-    Ok(())
+    Ok(sizing)
 }
 
-/// Emit the resize diff for one concrete window layout.
+/// Emit the resize diff for one concrete window layout. A layout the
+/// viewport cannot hold sends nothing: its tiles are whatever was left over,
+/// and a program resized to one would reflow its text for no view.
 async fn emit_layout_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -161,14 +190,15 @@ async fn emit_layout_reflow(
     prev_rects: &HashMap<ResourceId, crate::layout::Rect>,
     content: crate::layout::Rect,
     cell_px: Option<(u16, u16)>,
-) -> Result<(), AttachError> {
+) -> Result<Sizing, AttachError> {
     let diff = crate::attach::reflow::compute_reflow(layout, prev_rects, content);
     if diff.too_small {
-        tracing::warn!(
+        tracing::debug!(
             cols = content.w,
             rows = content.h,
-            "viewport too small for current layout; rendering may be garbled",
+            "viewport too small for current layout; pane sizes withheld",
         );
+        return Ok(Sizing::Withheld);
     }
     for (terminal_id, new_rect) in &with_hidden_tabs(diff.changed, slots) {
         // A leaf a persisted layout names before its ATTACH_RESOURCE is
@@ -192,7 +222,7 @@ async fn emit_layout_reflow(
         )
         .await?;
     }
-    Ok(())
+    Ok(Sizing::Sent)
 }
 
 /// Whether `RESIZE_TERMINAL` may name `terminal_id`: a routable stream that
@@ -342,7 +372,7 @@ mod tests {
         );
 
         drop(client);
-        sent.expect("bootstrap reflow sends");
+        assert_eq!(sent.expect("bootstrap reflow sends"), Sizing::Sent);
         assert!(
             server.recv().await.is_err(),
             "nothing follows the two terminal resizes"
@@ -413,6 +443,7 @@ mod tests {
             None,
         )
         .await
+        .map(drop)
         .expect("a peer-gone resize must leave the read side in charge");
         let close = client.recv().await.expect("read final close");
         drop(client);
