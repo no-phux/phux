@@ -332,7 +332,9 @@ A new kind starts denied. A scoped grant opens a kind only once its spawn
 contract opts in (`scoped_child`), then with `CREATE` on the parent Group and
 `BIND` on the parent. Window and display grants are separate from terminal
 grants and each other (a display shows every app). Who may watch/control which
-class is in [authority](./authority.md).
+class is in [authority](./authority.md). A person driving a tree or surface
+holds its input lease, which pauses everyone else's input to that pane's
+documents ([handing off](./authority.md#handing-off)).
 
 ## The seam
 

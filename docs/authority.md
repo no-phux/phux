@@ -67,6 +67,26 @@ and the satellite refuses input outside them. A satellite older than
 control classes ignores the stamp, so there the hub's check is the only
 gate.
 
+## Handing off
+
+A person can take over an app from an agent, say to finish a sign-in from
+their phone. `ACQUIRE_INPUT` takes the input lease on an accessibility tree
+or pixel surface as it does on a pane. While someone holds it, every other
+connection's `SEND_DOCUMENT_INPUT` to that document, or to any other
+document of the same pane, is refused with `INPUT_LEASE_HELD`. An app's
+tree and surface drive the same app, so a held surface also pauses the
+agent's tree clicks. `RELEASE_INPUT`, a disconnect, or the lease's
+`ttl_ms` hands it back. Each change journals `lease_changed` and writes an
+`input.lease` audit record; a document has no `TERMINAL_CONTROL`.
+
+The desktop and phone apps take a surface's lease on the person's first
+input (60 s TTL, renewed as they keep going) and show **Hand back**.
+Human precedence applies as for panes: an agent cannot take a person's
+lease, though an agent on the owner socket counts as a person if it asks.
+Agents that only send input are paused either way. The lease is enforced
+on the server that owns the document; a hand-off through a hub is not yet
+seen by the satellite.
+
 ## Relayed identity
 
 ```text

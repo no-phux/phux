@@ -8,10 +8,11 @@
 #![allow(clippy::cast_precision_loss)]
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, ControlClass, DocumentInput, ErrorCode,
+    Command, CommandResult, CommandValue, ControlClass, DocumentInput, ErrorCode, InputMode,
 };
 use phux_protocol::wire::info::SessionSnapshot;
 
@@ -106,6 +107,11 @@ pub fn copy_outcome(result: &CommandResult) -> Option<Result<String, &'static st
     })
 }
 
+/// How long a person's hold on a surface outlives their last input before
+/// the server hands it back on its own (`docs/authority.md#handing-off`).
+const DRIVE_TTL_MS: u32 = 60_000;
+const DRIVE_TTL: Duration = Duration::from_millis(DRIVE_TTL_MS as u64);
+
 /// Why a document stopped taking this client's input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -120,6 +126,9 @@ pub struct DocumentInputs {
     controls: HashMap<ResourceId, ControlClass>,
     refused: HashMap<ResourceId, &'static str>,
     pending: HashMap<u32, ResourceId>,
+    /// Documents this connection drives, and when it last took the lease.
+    /// Times come from the caller: `Instant::now` panics on wasm.
+    driving: HashMap<ResourceId, Instant>,
 }
 
 impl DocumentInputs {
@@ -169,6 +178,43 @@ impl DocumentInputs {
         }
     }
 
+    /// The `ACQUIRE_INPUT` to send before input to `resource`: on the first
+    /// input, and again once half the lease's TTL has passed so it lasts
+    /// while the person keeps going. `None` while the lease is fresh.
+    pub fn take_lease(&mut self, resource: &ResourceId, now: Instant) -> Option<Command> {
+        if self
+            .driving
+            .get(resource)
+            .is_some_and(|at| now.saturating_duration_since(*at) < DRIVE_TTL / 2)
+        {
+            return None;
+        }
+        self.driving.insert(resource.clone(), now);
+        Some(Command::AcquireInput {
+            terminal_id: resource.clone(),
+            mode: InputMode::Cooperative,
+            ttl_ms: DRIVE_TTL_MS,
+        })
+    }
+
+    /// Whether this connection drives `resource` at `now`: it took the
+    /// lease and neither handed it back nor outlived the TTL.
+    #[must_use]
+    pub fn driving(&self, resource: &ResourceId, now: Instant) -> bool {
+        self.driving
+            .get(resource)
+            .is_some_and(|at| now.saturating_duration_since(*at) < DRIVE_TTL)
+    }
+
+    /// The `RELEASE_INPUT` that hands `resource` back, when driving it.
+    pub fn hand_back(&mut self, resource: &ResourceId) -> Option<Command> {
+        self.driving
+            .remove(resource)
+            .map(|_| Command::ReleaseInput {
+                terminal_id: resource.clone(),
+            })
+    }
+
     /// Remember that `request_id` carried input to `resource`.
     pub fn sent(&mut self, request_id: u32, resource: ResourceId) {
         self.pending.insert(request_id, resource);
@@ -204,6 +250,10 @@ impl DocumentInputs {
         let CommandResult::Error { code, message } = result else {
             return Ok(None);
         };
+        if *code == ErrorCode::InputLeaseHeld {
+            // Someone else drives it: not ours until we take it again.
+            self.driving.remove(&resource);
+        }
         let reason = match code {
             ErrorCode::PermissionDenied => "no control grant for this document",
             ErrorCode::NotProducer => "its producer is not connected",
@@ -321,6 +371,46 @@ mod tests {
         assert!(inputs.refused(&page).is_some());
         inputs.clear();
         assert!(!inputs.accepts(&page) && inputs.refused(&page).is_none());
+    }
+
+    #[test]
+    fn a_lease_is_taken_on_first_input_refreshed_at_half_its_ttl_and_handed_back() {
+        let surface = ResourceId::local(3);
+        let mut inputs = DocumentInputs::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(!inputs.driving(&surface, start));
+        assert!(matches!(
+            inputs.take_lease(&surface, start),
+            Some(Command::AcquireInput {
+                mode: InputMode::Cooperative,
+                ttl_ms: DRIVE_TTL_MS,
+                ..
+            })
+        ));
+        assert!(inputs.take_lease(&surface, at(1_000)).is_none(), "fresh");
+        assert!(inputs.driving(&surface, at(1_000)));
+        assert!(
+            inputs.take_lease(&surface, at(30_000)).is_some(),
+            "refreshed"
+        );
+        assert!(!inputs.driving(&surface, at(91_000)), "the TTL ran out");
+
+        inputs.sent(7, surface.clone());
+        let held = CommandResult::Error {
+            code: ErrorCode::InputLeaseHeld,
+            message: "someone else is driving".into(),
+        };
+        assert!(inputs.answer(7, &held).is_err(), "not a view-only refusal");
+        assert!(inputs.refused(&surface).is_none());
+        assert!(!inputs.driving(&surface, at(30_001)), "someone else drives");
+        assert!(inputs.hand_back(&surface).is_none(), "nothing to hand back");
+        assert!(inputs.take_lease(&surface, at(30_002)).is_some());
+        assert!(matches!(
+            inputs.hand_back(&surface),
+            Some(Command::ReleaseInput { .. })
+        ));
+        assert!(!inputs.driving(&surface, at(30_003)));
     }
 
     #[test]
