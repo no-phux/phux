@@ -116,7 +116,9 @@ phux mcp --schema | jq '.[] | select(.name == "phux_plugin_action") | .inputSche
 ## Document and app results
 
 `phux_app_open` returns a `pane` for `phux_app_close`. A slow producer
-may publish later. Use `phux_documents` to check again.
+may publish later. Use `phux_documents` to check again. With `satellite`,
+the app runs on that machine and `pane` is `HOST/@N`, as for a
+[macOS lease](./macos-leases.md).
 
 ```text
 phux_documents
