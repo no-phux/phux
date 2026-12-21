@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.3](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.2...claude-plugin-v0.8.3) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
+
 ## [0.8.2](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.1...claude-plugin-v0.8.2) (2026-12-03)
 
 

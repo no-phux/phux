@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.4](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.3...grok-plugin-v0.5.4) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
+
 ## [0.5.3](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.2...grok-plugin-v0.5.3) (2026-12-16)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.0...opencode-plugin-v0.16.1) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
+
 ## [0.16.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.15.4...opencode-plugin-v0.16.0) (2026-12-20)
 
 

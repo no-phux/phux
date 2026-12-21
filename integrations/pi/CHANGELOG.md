@@ -17,6 +17,13 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.12.2](https://github.com/no-phux/phux/compare/pi-extension-v0.12.1...pi-extension-v0.12.2) (2026-12-21)
+
+
+### Documentation
+
+* shorten the README and replace stale inventories with live references ([726b85b](https://github.com/no-phux/phux/commit/726b85b9678b23f27a9061d42667f25986664308))
+
 ## [0.12.1](https://github.com/no-phux/phux/compare/pi-extension-v0.12.0...pi-extension-v0.12.1) (2026-12-19)
 
 
