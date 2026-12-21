@@ -42,7 +42,7 @@ type RunnerPath = (string | number)[];
 // Actions paths can mix property names and array indices, e.g. matrix.target.runners[0].
 export function runnerPaths(labels: string[]): RunnerPath[] {
   return labels.flatMap((label) => {
-    const path = /^\$\{\{\s*matrix(.+?)\s*\}\}$/.exec(label)?.[1];
+    const path = /^\$\{\{\s*matrix(.+?)\s*\}\}$/i.exec(label)?.[1];
     if (!path) return [];
     const parts = [...path.matchAll(/\.([\w-]+)|\[\s*(?:'([^']+)'|(\d+))\s*\]/g)];
     if (parts.map(([token]) => token).join("") !== path) return [];
@@ -51,7 +51,10 @@ export function runnerPaths(labels: string[]): RunnerPath[] {
 }
 
 function runnerProperty(value: unknown, key: string | number): unknown {
-  return typeof key === "number" ? list(value)[key] : table(value)[key];
+  if (typeof key === "number") return list(value)[key];
+  // Actions context dictionaries ignore case; preserve the original runner label.
+  const wanted = key.toLowerCase();
+  return Object.entries(table(value)).find(([name]) => name.toLowerCase() === wanted)?.[1];
 }
 
 export function matrixLabels(row: Table, paths: RunnerPath[]): string[] {

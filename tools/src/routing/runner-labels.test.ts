@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import { appleLegs } from "./runner-labels.ts";
 
+test("Actions context and property names ignore case when selecting Apple runners", () => {
+  const Target = [{ buildOS: "macOS-26" }, { buildOS: "ubuntu-24.04" }];
+  const strategy = { matrix: { Target, shard: [1, 2] } };
+  const legs = (runner: string) =>
+    appleLegs("build", { "runs-on": runner, strategy }).map((leg) => leg.runsOn);
+  expect(legs("${{ matrix.target['BUILDOS'] }}")).toEqual(["macOS-26", "macOS-26"]);
+  expect(legs("${{ Matrix.Target.buildOS }}")).toEqual(["macOS-26", "macOS-26"]);
+  expect(legs("${{ matrix.target.os }}")).toEqual([]);
+});
+
 test("indexed matrix labels count only the selected runner across shards", () => {
   const target = [
     { runners: ["ubuntu-24.04", "macos-26"] },
