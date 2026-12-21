@@ -47,7 +47,8 @@ It needs an open, ready, same-repository PR on `main` at that head whose
 newest normal `ci` run (successful `plan`, `ci` and `Strict CI aggregate v2`)
 and `commitlint` started after the latest ready transition. Ambiguous,
 pending, stale or missing evidence refuses; never rerun CI or cycle
-draft/ready to get past it. The caller binds the merge to the head
+draft/ready to get past it on the same head (the release trains return a
+PR that cannot merge to draft only so it is rebuilt). The caller binds the merge to the head
 (`gh pr merge --match-head-commit`).
 
 ## Receipts

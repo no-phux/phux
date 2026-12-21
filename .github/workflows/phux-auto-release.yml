@@ -2,8 +2,11 @@
 # phux-mobile's auto-release. Arm a draft two hours after the last stable
 # release (dispatch bypasses the cadence). A ready PR is frozen by release.yml
 # so its normal post-ready ci can finish. Only pr-ready-ci on its exact head
-# authorizes auto-merge. Failed checks stay findings: no rerun or draft-reset
-# loop. PHUX_AUTO_RELEASE=false stops the press; hand merging still works.
+# authorizes auto-merge. Checks are never rerun. An armed PR that can no
+# longer merge goes back to draft so Release Please rebuilds it: at once when
+# main's lockfiles moved under it, and after three hours of refused checks,
+# with a failed run to report those. PHUX_AUTO_RELEASE=false stops the press;
+# hand merging still works.
 #
 # Act as the release App, never GITHUB_TOKEN: events it causes trigger no
 # workflows, so ready_for_review would run no ci and auto-merge would wait
@@ -60,6 +63,7 @@ jobs:
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           CADENCE_SECONDS: "7200"
+          STALE_SECONDS: "10800"
         run: |
           set -euo pipefail
           pr_json=$(gh pr list --state open --base main --head release-please--branches--main \
@@ -123,14 +127,32 @@ jobs:
             echo "release PR #$pr is armed; waiting for genuine post-ready ci"
             exit 0
           fi
+          # A frozen head that cannot merge stays that way until it is a
+          # draft again; the next green main push then rebuilds it.
+          return_to_draft() {
+            require_same_pr
+            gh pr ready "$pr" --undo
+            echo "release PR #$pr $1; returned it to draft so Release Please rebuilds it"
+          }
           # Main can move after arming: #3508 merged its stale lock and
-          # v0.182.0 never published. Refuse; a human puts it back to draft.
+          # v0.182.0 never published.
           moved=$(lock_moved)
           if [ -n "$moved" ]; then
-            echo "release PR #$pr predates main's change to $moved; not merging; return it to draft so Release Please rebuilds it"
+            return_to_draft "predates main's change to $moved; not merging"
             exit 0
           fi
           if ! bun tools/main.ts pr-ready-ci "$pr" "$head"; then
+            # ci finishes well inside STALE_SECONDS: an older refusal is a
+            # failed, cancelled or missing run that nothing else would move.
+            armed=$(gh api "repos/$GH_REPO/issues/$pr/timeline" --paginate \
+              --jq '.[] | select(.event == "ready_for_review") | .created_at' | tail -n 1)
+            if [ -n "$armed" ]; then
+              age=$(( $(date +%s) - $(date -d "$armed" +%s) ))
+              if [ "$age" -gt "$STALE_SECONDS" ]; then
+                return_to_draft "has been armed $(( age / 3600 ))h and its checks never passed"
+                exit 1
+              fi
+            fi
             echo "release PR #$pr: guard did not authorize auto-merge; inspect pending or failed checks"
             exit 0
           fi

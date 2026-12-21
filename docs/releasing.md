@@ -56,8 +56,12 @@ a successful upload to one does not establish availability on the other.
    squash auto-merge only when
    `bun tools/main.ts pr-ready-ci PR_NUMBER EXPECTED_FULL_SHA` passes
    ([drafts and arming](./ci.md#drafts-and-automated-arming)). Merging creates
-   the tag and a draft release. Failed checks are findings: never rerun or
-   cycle draft/ready to get past them. `PHUX_AUTO_RELEASE=false` stops it.
+   the tag and a draft release. Failed checks are findings: never rerun
+   them. An armed PR that can no longer merge goes back to draft by itself,
+   so Release Please rebuilds it: at once when a manifest or lockfile on
+   `main` moved under it, and after three hours of refused checks, with a
+   failed run. `train-alert.yml` opens an issue for any failed run of a
+   release workflow. `PHUX_AUTO_RELEASE=false` stops it.
 3. `release.yml` runs on `ci` and `rune-macos` completions on `main`, daily,
    and by dispatch. A draft ships only when its exact SHA has a green `main`
    push `ci` and a full native receipt

@@ -27,6 +27,7 @@ interface Fixture {
   viewError?: boolean;
   moved?: string;
   compareError?: boolean;
+  armedAt?: string;
 }
 
 const MOCK = `#!${process.execPath}
@@ -51,6 +52,7 @@ const gh = {
   "pr merge": () => {},
   "release list": () => output(fixture.last ?? ""),
   api: () => {
+    if (args[1].endsWith("/timeline")) return output(fixture.armedAt ?? "");
     if (fixture.compareError) process.exit(1);
     output(fixture.moved ?? "");
   },
@@ -92,6 +94,7 @@ function execute(
         RUN_CONCLUSION: "",
         RUN_BRANCH: "",
         CADENCE_SECONDS: "7200",
+        STALE_SECONDS: "10800",
         GITHUB_OUTPUT: output,
         FIXTURE: JSON.stringify({
           pr: READY,
@@ -144,7 +147,10 @@ test("a draft that reverts its own base or changes during inspection stays unarm
   const stale = execute({ pr, guard: 1 });
   expect(stale.code).not.toBe(0);
   expect(mutations(stale.calls)).toEqual([]);
-  const changed = execute({ pr, current: { ...CURRENT, isDraft: true, headRefOid: OTHER } });
+  const changed = execute({
+    pr,
+    current: { ...CURRENT, isDraft: true, headRefOid: OTHER },
+  });
   expect(changed.code).toBe(0);
   expect(mutations(changed.calls)).toEqual([]);
 });
@@ -163,10 +169,20 @@ test("a draft built before main's lockfile change waits for Release Please to re
   expect(mutations(unreadable.calls)).toEqual([]);
 });
 
-test("an armed PR whose lockfile main has since changed is never merged", () => {
+const UNDO = [["gh", "pr", "ready", "42", "--undo"]];
+
+test("an armed PR whose lockfile main has since changed returns to draft, never merged", () => {
   const stale = execute({ moved: "Cargo.lock" });
   expect(stale.code).toBe(0);
-  expect(mutations(stale.calls)).toEqual([]);
+  expect(mutations(stale.calls)).toEqual(UNDO);
+  expect(
+    mutations(
+      execute({
+        moved: "Cargo.lock",
+        current: { ...CURRENT, headRefOid: OTHER },
+      }).calls,
+    ),
+  ).toEqual([]);
   expect(stale.calls.some(([command]) => command === "bun")).toBe(false);
   expect(stale.stdout).toContain("predates main's change to Cargo.lock; not merging");
   const unreadable = execute({ compareError: true });
@@ -179,9 +195,30 @@ test("guard pending, failed and unreadable outcomes leave the armed head alone",
     const result = execute({ guard });
     expect(result.code).toBe(0);
     expect(mutations(result.calls)).toEqual([]);
-    expect(result.calls.at(-1)).toEqual(["bun", "tools/main.ts", "pr-ready-ci", "42", HEAD]);
+    expect(result.calls).toContainEqual(["bun", "tools/main.ts", "pr-ready-ci", "42", HEAD]);
     expect(result.stdout).toContain("guard did not authorize auto-merge");
   }
+});
+
+test("a refusal that outlives three hours returns the PR to draft and fails the run", () => {
+  // The fixture clock reads 20000.
+  const young = execute({
+    guard: 1,
+    armedAt: "armed",
+    releaseEpoch: 20000 - 10800,
+  });
+  expect(young.code).toBe(0);
+  expect(mutations(young.calls)).toEqual([]);
+  const stale = execute({
+    guard: 1,
+    armedAt: "armed",
+    releaseEpoch: 20000 - 10801,
+  });
+  expect(stale.code).toBe(1);
+  expect(mutations(stale.calls)).toEqual(UNDO);
+  expect(stale.stdout).toContain(
+    "has been armed 3h and its checks never passed; returned it to draft",
+  );
 });
 
 test("success is requeried before auto-merge and both commands bind the full head", () => {
@@ -292,7 +329,7 @@ test("Release Please freezes PR rewriting only, keeps tag creation and fails clo
   expect(run(armed)).toContain("(.isCrossRepository | not) and (.isDraft | not)");
 });
 
-test("both trains use pinned Bun from a main checkout, without blind reruns or draft resets", () => {
+test("both trains use pinned Bun from a main checkout, without blind reruns", () => {
   for (const [name, id] of [
     ["phux-auto-release.yml", "press"],
     ["rune-auto-release.yml", "step"],
@@ -306,7 +343,7 @@ test("both trains use pinned Bun from a main checkout, without blind reruns or d
     expect(setup).toBeGreaterThanOrEqual(0);
     const train = all.findIndex((step) => /pr-ready-ci|"\$RUNE_XTASK" release/.test(run(step)));
     expect(train).toBeGreaterThan(setup);
-    expect(workflowText(name)).not.toMatch(/gh run rerun|pr ready .*--undo|actions: write/);
+    expect(workflowText(name)).not.toMatch(/gh run rerun|actions: write/);
   }
   expect(SCRIPT).toContain("select(.isCrossRepository | not)");
 });

@@ -1,0 +1,41 @@
+# A release train that fails must reach a person. Every train here already
+# turns a stall into a failed run (a refused bump, a stuck draft, a build
+# that will not sign); this opens one issue per workflow for it, and comments
+# on that issue while it keeps failing. Close the issue once the train runs.
+name: train-alert
+
+on:
+  workflow_run:
+    workflows: [next, release, phux-auto-release, rune-auto-release, Rune client]
+    types: [completed]
+
+permissions:
+  issues: write
+
+jobs:
+  alert:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.event != 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "release train failed: ${{ github.event.workflow_run.name }}"
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --limit 50 \
+            --json number,title | jq -r --arg title "$TITLE" \
+            '[.[] | select(.title == $title)][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "This run failed: $RUN_URL
+
+          Nothing ships from this train until it runs clean. Close this issue once it does."
+          fi
