@@ -119,7 +119,7 @@ impl Desk {
         self.keep_copy_mode();
         changed |= self.fit_opened_pane(&client);
         // Also re-snaps cells after a display-scale change.
-        self.fit();
+        self.fit_polled();
         self.wake_fits(tx);
         changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
     }

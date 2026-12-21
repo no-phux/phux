@@ -302,8 +302,8 @@ impl Desk {
         let ahead = (self.phone.as_mut())
             .and_then(|phone| phone.open.sent.take_if(|sent| sent == terminal))
             .is_some();
-        if !ahead && self.connection.fitted.get(terminal).map(|(size, _)| *size) != Some(live) {
-            self.connection.fitted.remove(terminal);
+        if !ahead {
+            self.forget_lost_fit(terminal, live);
         }
         // The focused pane fills the stage: its area before any layout of
         // the pane says so.
@@ -356,11 +356,6 @@ impl Desk {
             phone.open.brighten = brighten;
         }
         true
-    }
-
-    fn live_grid(&self, client: &Client, terminal: &ResourceId) -> Option<(u16, u16)> {
-        let frame = client.acquire_view(self.view_of(terminal)?)?;
-        Some((frame.cols, frame.rows))
     }
 
     /// Whether `terminal`'s grid of `size` waits off screen: its pane just

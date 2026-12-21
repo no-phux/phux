@@ -120,12 +120,28 @@ fn seed(client: &Client) -> u32 {
     attach_id(&sent).unwrap()
 }
 
-fn boot(client: &Client) {
+/// What a fixture's server is like.
+#[derive(Clone, Copy)]
+struct Server {
+    /// It answers the fetch of the session's arrangement during boot.
+    arranged: bool,
+    /// It serves pane metadata (L3): the sizer records reach the window.
+    metadata: bool,
+}
+
+fn boot(client: &Client, server: Server) {
     client.with_control(ControlPlane::connection_opened);
     outbound(client);
-    client.feed(hello(1, true)).unwrap();
+    let greeting = if server.metadata {
+        hello_with_metadata()
+    } else {
+        hello(1, true)
+    };
+    client.feed(greeting).unwrap();
     let attach_id = seed(client);
-    install(client, &doc(), 1);
+    if server.arranged {
+        install(client, &doc(), 1);
+    }
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), id(1))
         .with_sessions(vec![
             SessionInfo::new(SessionId::new(1), "work").with_key(Some(session())),
@@ -171,11 +187,52 @@ fn boot(client: &Client) {
 }
 
 pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: true,
+        metadata: false,
+    };
+    fixture_with(phone, server)
+}
+
+/// A desktop window whose session has an arrangement the replica does not
+/// hold yet; [`install`] delivers it.
+pub(super) fn fixture_awaiting_arrangement() -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: false,
+        metadata: false,
+    };
+    fixture_with(false, server)
+}
+
+/// A desktop window on a server that says who sized each pane.
+pub(super) fn fixture_with_sizers() -> (Arc<Client>, Runtime<Desk>) {
+    let server = Server {
+        arranged: true,
+        metadata: true,
+    };
+    fixture_with(false, server)
+}
+
+/// Server 1's organized hello, serving metadata too.
+fn hello_with_metadata() -> FrameKind {
+    use phux_protocol::caps::{
+        Layer, LayerSet, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
+    };
+    let layers = LayerSet::with(&[Layer::L1, Layer::L2, Layer::L3]);
+    phux_wire_fixtures::HelloOk::new(vec![1; 16], ServerCapabilities::new().with_layers(layers))
+        .features_ext(ServerFeatureExtSet::with(&[
+            ServerFeatureExt::Organization,
+            ServerFeatureExt::SlotTabs,
+        ]))
+        .build()
+}
+
+fn fixture_with(phone: bool, server: Server) -> (Arc<Client>, Runtime<Desk>) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("work".into())),
         ..ControlOptions::default()
     }));
-    boot(&client);
+    boot(&client, server);
     let mut desk = crate::test_support::window().with_phone(phone);
     assert_eq!(
         desk.settings.font_size,

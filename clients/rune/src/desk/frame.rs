@@ -182,8 +182,8 @@ impl Desk {
             return;
         }
         self.connection.origins.insert(terminal.clone(), [x, y]);
-        self.connection.areas.insert(terminal, [w, h]);
-        self.fit();
+        self.connection.areas.insert(terminal.clone(), [w, h]);
+        self.fit_panes(Some(terminal));
     }
 
     /// Propose every pane's size from its grid area. The runtime refuses it
@@ -191,16 +191,25 @@ impl Desk {
     /// While the window or a divider is on the move, a changed size waits
     /// for the throttle (`frame::coalesce`).
     pub(super) fn fit(&mut self) {
+        self.fit_panes(None);
+    }
+
+    /// [`Self::fit`], from the layout that just `measured` a pane, if one
+    /// did: while a new layout is being measured, its rect is the only one
+    /// sure to be of the layout on screen (`frame::converge`).
+    fn fit_panes(&mut self, measured: Option<ResourceId>) {
         self.resize_begin();
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let mut on_screen: Vec<ResourceId> = if self.phone.is_some() {
+        self.prune_fits();
+        let mut on_screen = if self.fits_await_arrangement(&client) {
             Vec::new()
+        } else if self.rects_predate_layout() {
+            measured.into_iter().collect()
         } else {
-            self.connection.others.keys().cloned().collect()
+            self.fitted_panes()
         };
-        on_screen.extend(self.shown_resource().cloned());
         on_screen.extend(self.connection.popup.terminal().cloned());
         let metrics = self.metrics();
         let cell = metrics.cell_px();
@@ -210,6 +219,18 @@ impl Desk {
         }
     }
 
+    /// The panes of the layout a fit sizes: every one on a desktop, the
+    /// one filling the stage on a phone.
+    fn fitted_panes(&self) -> Vec<ResourceId> {
+        let mut panes: Vec<ResourceId> = if self.phone.is_some() {
+            Vec::new()
+        } else {
+            self.connection.others.keys().cloned().collect()
+        };
+        panes.extend(self.shown_resource().cloned());
+        panes
+    }
+
     /// Using this window takes back panes another client resized (a phone,
     /// say), as typing on the phone does: the size follows whoever is
     /// driving. A fit the live grid no longer shows is forgotten and re-sent.
@@ -217,24 +238,16 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let stale: Vec<ResourceId> = self
-            .connection
-            .fitted
-            .iter()
-            .filter(|(terminal, (size, _))| {
-                self.view_of(terminal)
-                    .and_then(|view| client.acquire_view(view))
-                    .is_some_and(|frame| (frame.cols, frame.rows) != *size)
-            })
-            .map(|(terminal, _)| terminal.clone())
-            .collect();
-        if stale.is_empty() {
-            return;
+        let fitted: Vec<ResourceId> = self.connection.fitted.keys().cloned().collect();
+        let mut lost = false;
+        for terminal in fitted {
+            if let Some(live) = self.live_grid(&client, &terminal) {
+                lost |= self.forget_lost_fit(&terminal, live);
+            }
         }
-        for terminal in &stale {
-            self.connection.fitted.remove(terminal);
+        if lost {
+            self.fit();
         }
-        self.fit();
     }
 
     fn fit_terminal(
@@ -255,9 +268,11 @@ impl Desk {
             return;
         }
         let size = metrics.fit(area);
-        if self.defer_phone_fit(&terminal, (size, cell))
-            || self.connection.fitted.get(&terminal) == Some(&(size, cell))
-        {
+        if self.defer_phone_fit(&terminal, (size, cell)) {
+            return;
+        }
+        let sent = self.connection.fitted.get(&terminal) == Some(&(size, cell));
+        if sent && !self.fit_lost(client, &terminal, size) {
             return;
         }
         if held {
@@ -270,6 +285,7 @@ impl Desk {
         let ahead = outcome == phux_client_runtime::control::TerminalResizeOutcome::NotReady
             && self.phone_fit_ahead(client, &terminal, (size, cell));
         if ahead || outcome == phux_client_runtime::control::TerminalResizeOutcome::Queued {
+            self.fit_sent(client, &terminal);
             self.connection.fitted.insert(terminal, (size, cell));
             self.resize_sent();
         }
@@ -308,6 +324,7 @@ mod blink_tests;
 #[cfg(test)]
 mod caret_look_tests;
 pub(crate) mod coalesce;
+pub(crate) mod converge;
 
 #[cfg(test)]
 mod tests {

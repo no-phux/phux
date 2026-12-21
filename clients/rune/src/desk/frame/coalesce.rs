@@ -36,6 +36,8 @@ pub(crate) struct Coalesce {
     live_until: f64,
     /// A changed size the throttle held back, sent once it allows.
     owed: bool,
+    /// What keeps the sizes sent true to the server's (`frame::converge`).
+    pub(super) converge: super::converge::Converge,
 }
 
 impl Default for Coalesce {
@@ -44,6 +46,7 @@ impl Default for Coalesce {
             sent: f64::NEG_INFINITY,
             live_until: f64::NEG_INFINITY,
             owed: false,
+            converge: super::converge::Converge::default(),
         }
     }
 }
@@ -115,11 +118,12 @@ impl Desk {
         tx.wake_after(Duration::from_secs_f64((at - self.clock).max(0.001)));
     }
 
-    /// Wake for whatever fit is waiting: a phone's settling viewport, or a
-    /// size a resize under way held back.
+    /// Wake for whatever fit is waiting: a phone's settling viewport, a
+    /// size a resize under way held back, or an arrangement on its way.
     pub(in crate::desk) fn wake_fits(&self, tx: &mut Tx) {
         self.wake_phone_fit(tx);
         self.wake_resize(tx);
+        self.wake_arrangement(tx);
     }
 }
 
