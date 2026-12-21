@@ -1,8 +1,9 @@
 use super::{
     BoundedSnapshotBytes, CellIteration, CellWide, CursorVisualStyle, GRAPHEME_INLINE,
-    GhosttyTerminal, MOUSE_MODES, Mode, Pen, Snapshot, SynthesisError,
+    GhosttyTerminal, MOUSE_MODES, Mode, Pen, Snapshot, Style, SynthesisError,
     write_reset_and_sgr_unresolved,
 };
+use libghostty_vt::{screen::CellContentTag, style::StyleColor};
 use std::io::Write as _;
 
 /// Emit one cell: SGR delta when the pen changes, then its grapheme (or a
@@ -34,7 +35,7 @@ fn apply_pen_bounded(
     out: &mut BoundedSnapshotBytes,
     prev: &mut Option<Pen>,
 ) -> Result<(), SynthesisError> {
-    let style = cell.style()?;
+    let style = cell_style(cell)?;
     let pen = (style, None, None);
     if prev.as_ref() != Some(&pen) {
         write_reset_and_sgr_unresolved(&mut out.bytes, &style);
@@ -42,6 +43,22 @@ fn apply_pen_bounded(
         *prev = Some(pen);
     }
     Ok(())
+}
+
+/// The cell's style, with the background that erasure stores directly on a
+/// blank cell (as the history walk reads it): a line cleared or scrolled in
+/// under a colored pen keeps that color.
+fn cell_style(cell: &CellIteration<'_, '_>) -> Result<Style, SynthesisError> {
+    let mut style = cell.style()?;
+    let raw = cell.raw_cell()?;
+    match raw.content_tag()? {
+        CellContentTag::BgColorPalette => {
+            style.bg_color = StyleColor::Palette(raw.bg_color_palette()?);
+        }
+        CellContentTag::BgColorRgb => style.bg_color = StyleColor::Rgb(raw.bg_color_rgb()?),
+        CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => {}
+    }
+    Ok(style)
 }
 
 /// Write a cell's grapheme cluster, via the inline buffer when it fits. The
@@ -100,7 +117,7 @@ pub(super) fn emit_cell(
     // Pen before glyph, blank cells included: a colored blank cell must keep
     // its background.
     // Palette colors stay indexed (see `apply_pen_bounded`).
-    let style = cell.style()?;
+    let style = cell_style(cell)?;
     let pen = (style, None, None);
     if prev.as_ref() != Some(&pen) {
         write_reset_and_sgr_unresolved(out, &style);
