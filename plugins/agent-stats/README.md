@@ -27,9 +27,10 @@ agent-stats = true
 
 Set `agent-stats = false` to stop collecting from the bundled plugin, or
 use `phux plugin enable agent-stats` and `phux plugin disable agent-stats`
-to update the setting. If you already list a copy under `[[plugins]]`, that
-entry takes precedence. Existing scripts and installed hooks can still use
-the `agent stats` subcommand and its `--publish` flag.
+to update the setting. Run `phux config reload` after editing `config.toml` by
+hand. If you already list a copy under `[[plugins]]`, that entry takes
+precedence. Existing scripts and installed hooks can still use the
+`agent stats` subcommand and its `--publish` flag.
 
 ## Contract
 

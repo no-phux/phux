@@ -1,10 +1,10 @@
 # A host-local console for Thermite
 
-Use the same placement list for the apps and the operator's tabs. Each tab
-shows `systemctl status` above a live journal. The apps stay under systemd;
-closing a pane stops only its viewer. The console uses a private Unix socket,
-outside HAProxy and the application network. The unit limits phux and its
-children to Unix sockets, so use a separate login for network diagnostics.
+Each service gets a tab with `systemctl status` above its live journal.
+Closing a pane stops the viewer. The service keeps running under systemd.
+
+The console and its children can use only Unix sockets. Use a separate
+login for network diagnostics.
 
 On a fresh Debian 13 image, provide `/usr/local/bin/phux`, `procps` (for
 `watch`), and a dedicated non-root `phuxops` login with a home, shell and

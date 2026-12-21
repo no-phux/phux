@@ -129,8 +129,9 @@ result and cleans up delegated worktrees.
    clients/rune/Cargo.toml -p rune -p session-view`. Follow `OPENCODE.md`,
    `tests/policy/pins.rs`
    and the upstream `ImeSync` tests in `DEVELOP.md`. Replace real workarounds,
-   move completed `MOBILE_GAPS.md` rows to `MOBILE.md`, and file larger
-   adoptions with `bd create` and an upstream SHA. No speculative shims.
+   remove resolved limits from `MOBILE_GAPS.md`, and document new controls
+   in `MOBILE.md`. File larger adoptions with `bd create` and an upstream SHA.
+   No speculative shims.
 6. **Prove it.** Run `just rune-check`, `just rune-deny`, behavior and native
    gates. Follow `clients/rune/VISUAL_REVIEW.md`: `just rune-review` before
    and after in fresh scratch dirs; new fixtures on baseline; paired live

@@ -7,13 +7,15 @@ credentials.
 
 - `publish-on-attach` and `publish-on-agent-state` run
   `phux agent usage --publish` on the server's `client-attached` and
-  `agent-state-changed` hooks. A run that finds another one in progress, or
-  that comes within ten seconds of the last, exits at once. Vendor requests
-  are spaced two minutes apart and back off on rate limits; the key is
-  rewritten only when a number or status changes, or every five minutes.
+  `agent-state-changed` hooks. A hook run that finds another publish in
+  progress, or runs within ten seconds of the last, exits at once. Vendor
+  requests are spaced two minutes apart and back off on rate limits; the key
+  is rewritten when a plan's numbers or status change, the host changes, it is
+  missing, or every five minutes.
 - `show` prints the current readings without publishing.
 
-`phux agent usage --publish --refresh` asks every vendor now.
+`phux agent usage --publish --refresh` bypasses the two-minute spacing and
+asks every vendor now (a rate-limit backoff still applies).
 
 ## What it reads, sends, and shows
 
@@ -32,7 +34,7 @@ It is opt-in only: no default config or distro enables it. Turn it on with
 `phux plugin enable usage` and off with `phux plugin disable usage`
 ([built-in plugins](../../docs/builtin-plugins.md)). If you added its
 manifest to your own `config.toml` instead, `phux plugin disable
-com.phux.usage` removes it. The server reads plugin hooks at start, so the
-change takes effect at its next start or upgrade.
+com.phux.usage` turns that entry off. Plugin hooks reload on
+`phux config reload`; manual config edits need that or a server restart.
 
 Set `PHUX_BIN` to run a phux other than the one on `PATH`.

@@ -26,5 +26,7 @@ phux api describe terminal.create
 ## More
 
 - [Shell scripting](../../docs/scripting.md): exit codes, JSON, events.
-- [Durable terminal creation](../../docs/scripting.md#durable-terminal-creation): launch with a receipt, recover a lost reply.
-- [External proofs](./proofs.md): worktree launcher, question inbox, review action.
+- [Durable terminal creation](../../docs/scripting.md#durable-terminal-creation):
+  launch with a receipt and recover a lost reply.
+- [External proofs](./proofs.md): worktree launcher, question inbox and review
+  action.

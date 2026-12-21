@@ -6,30 +6,24 @@ nav: Desktop and mobile
 
 # Clients
 
-Open the same session on your desktop and phone. Both clients use the
-same [server](./concepts.md#clients), so input from either can reach the
-running program.
+Open the same session on your desktop and phone. Input from either can reach the running program.
 
 ## Which client
 
-| Client | How you get it | Best for | Docs |
-| --- | --- | --- | --- |
-| Terminal UI | `phux`, in any terminal; ships with every release | keyboard-first work, SSH, tmux habits | [Terminal UI](#terminal-ui), [Getting started](./getting-started.md#in-a-terminal) |
-| Desktop app | `curl -fsSL https://phux.sh/install \| sh -s -- --app` (macOS 14+ on Apple silicon, Linux) | a native app: mouse, palette, Inbox, notifications | [Desktop](#desktop), [Getting started](./getting-started.md#in-the-desktop-app) |
-| Your phone | the iPhone beta on TestFlight; Android in closed testing | checking on agents and answering them away from the desk | [Phones](#phones) |
-| Native terminal windows | `phux native create`, one pane per terminal window | a tiling window manager that does its own layout | [Native terminal windows](#native-terminal-windows) |
-| Coding agents | `phux mcp`, registered with your agent | an agent that reads panes, types into them and waits | [MCP](./agents.md#mcp) |
-| Scripts | `phux snapshot`, `phux run`, `phux wait` with `--json` | automation from any language | [Scripting](./scripting.md) |
+| To… | Use |
+| --- | --- |
+| Work in your usual terminal or over SSH | [Terminal UI](#terminal-ui) |
+| See notifications and answer questions in the Inbox | [Desktop app](#desktop) |
+| Check on agents away from your desk | [Phone](#phones) |
+| Let your window manager arrange panes | [Native terminal windows](#native-terminal-windows) |
+| Put a session in a web page | [Browser](#browser) |
+| Automate a pane | [MCP](./agents.md#mcp) or [scripts](./scripting.md) |
 
-What a plugin can draw in each client is in
-[Plugins](./plugins.md#what-each-client-draws).
+[How clients share a server](./concepts.md#clients) · [Plugin support](./plugins.md#what-each-client-draws)
 
 ## Terminal UI
 
-`phux` and `phux attach` run the terminal UI in your current terminal. It
-ships in every release and is the reference client; it draws panes with
-[libghostty](./libghostty.md), the emulator the server uses.
-[Getting started](./getting-started.md) covers it.
+Run `phux` in your terminal to [start or resume a session](./getting-started.md).
 
 A document, mirrored window, accessibility tree, or agent pane another client
 placed in the arrangement ([resource kinds](./resource-kinds.md)) shows as a
@@ -51,29 +45,15 @@ terminal-browser ls
 terminal-browser action -- snapshot
 ```
 
-Tested with terminal-browser 0.16.2. Older releases that predate its terminal
-socket API need a terminal-browser upgrade before pane integration works.
+The desktop app supports pixel-accurate clicks. In the terminal UI, use a
+terminal with Kitty graphics support. Clicks land on cells. If images fail,
+try `TERMINAL_BROWSER_FRAMES=inline`.
 
-The coordinator supplies `TERMINAL_BROWSER_TERMINAL_SOCKET` automatically.
-Its local, same-user socket implements terminal-browser protocol 1: pane
-discovery, listing, cardinal neighbors, splits in all four directions, text
-delivery and the Ctrl-V clipboard key. A terminal-browser tab is a phux
-tab; terminal-browser stays scoped to the panes shown together, even inside a
-wrapper's nested PTY. Split commands execute as argv in the caller's cwd,
-not as text typed into a shell.
-
-Focus stays client-local: phux does not advertise `focusPane`, so the browser
-cannot switch a person's focused pane. Left/up splits create beside the
-anchor, then swap positions; if the second edit fails, the error names the
-created pane rather than relaunching or killing it.
-
-The desktop app displays the browser directly. The terminal UI needs an outer terminal
-with Kitty graphics support; its mouse positions have cell resolution,
-while the app preserves device-pixel positions. File and shared-memory image transfers remain
-disabled; terminal-browser falls back to portable inline frames. To force
-that path, set `TERMINAL_BROWSER_FRAMES=inline`. The socket is local to the
-machine running the coordinator; it is not forwarded over SSH or exposed
-on a network listener.
+Use a terminal-browser release with the terminal socket API.
+`TERMINAL_BROWSER_TERMINAL_SOCKET` is local to your user and stays off
+SSH. The browser can split panes in the current tab but can't move your
+focus. If a left or upward split fails after creating a pane, check the
+pane named in the error before retrying.
 
 ## Native terminal windows
 
@@ -89,41 +69,32 @@ phux native attach @3                   # reattach by exact address
 ```
 
 Each `create` makes a distinct terminal. Ctrl-] detaches and the process
-keeps running; Ctrl-C and Ctrl-Z go to the program; closing
-the terminal window leaves the shell running. The app and the CLI see and manage the same
-terminals when on the same server. Native clients never change layout or
-focus. One PTY has one size, so the last resize wins.
+keeps running; Ctrl-C and Ctrl-Z go to the program; close the terminal window
+and the shell keeps running. The app and the CLI see and manage the same
+terminals on the same server. Native clients never change layout or focus,
+and one PTY has one size, so the last resize wins.
 
-Limits: local sockets only, VT output rendered by the emulator (image and
-scrollback fidelity follow the compatibility emitter), and no automatic
-reconnect: reattach after a connection failure.
+Limits: local sockets only; the emulator renders VT output (image and
+scrollback fidelity follow the compatibility emitter); there is no automatic
+reconnect, so reattach after a connection failure.
 
 <a id="phux-rune"></a>
 
 ## Desktop
 
-The [desktop app](../clients/rune/README.md) runs on
-macOS 14+ (Apple silicon) and x86_64 or arm64 Linux with Vulkan and
-glibc 2.39:
-
-```sh
-curl -fsSL https://phux.sh/install | sh -s -- --app
-```
-
-The app installs the CLI if missing, starts or reuses the server and updates
-itself. Quitting detaches. It ships as signed `rune-v*` releases. On Windows,
-run the CLI and server in WSL 2.
-
-Find sessions and agents across hosts in the sidebar. It also shows Git
-changes, popups and [mirrored windows](./resource-kinds.md) you can control.
+[Install the desktop app](./install.md#desktop-app) on macOS or Linux.
+It starts or reuses your server. Quitting detaches. Use the sidebar to
+find sessions, agents, Git changes and [mirrored windows](./resource-kinds.md)
+across hosts.
 
 **Inbox.** Press <kbd>⌘I</kbd> on macOS or <kbd>Ctrl+Shift+I</kbd> on Linux.
 Use **Clear** on one row or **Clear all** in the header. Clearing a question
 hides it without answering. **Clear all** skips pending approvals.
 
 **macOS permissions.** Choose **Manage Permissions** in the command palette.
-Select **Grant…** beside a permission and follow the prompts in System Settings.
-Save work in every pane before choosing [**Restart server to apply**](./install.md#macos-permissions).
+Select **Grant…** beside a permission and follow the prompts in System
+Settings. Save work in every pane before choosing
+[**Restart server to apply**](./install.md#macos-permissions).
 
 ### Two hosts in one app window
 
@@ -136,44 +107,41 @@ defaults, and the split is saved in your workspace.
 
 ## Browser
 
-The browser client in the repository draws a session with
-libghostty compiled to WebAssembly over WebSocket. It is not shipped and the
-server's browser listener is off by default. **A browser needs an enrolled
-client certificate to reach a paired server.**
+[Try the browser demo](https://phux.sh) or [build the web client](../clients/phux-web/README.md).
+The server's WebSocket listener is off by default. A paired server requires
+an enrolled client certificate.
 
 ## Phones
 
-1. Install the [iPhone beta](https://phux.sh/download/ios) or an Android
-   test build. Connect the phone to a network that can reach the host.
-2. In the desktop app on the computer, open the palette and choose **Pair a
-   Phone**. If prompted, review **Allow phones to connect** before enabling
-   remote access. On a host already configured for pairing, you can instead
-   run `phux pair --qr` in a private terminal.
-3. Scan the QR code on the phone. Treat it like a password. If it expires,
-   generate a fresh one. If the server can't advertise a reachable address,
+1. Get [iPhone beta access](https://phux.sh/download/ios) or an Android
+   test build, then connect the phone to a network that can reach the host.
+2. In the desktop app, open the palette and choose **Pair a Phone**. If
+   prompted, review **Allow phones to connect** before enabling remote
+   access. On a host already configured for pairing, you can instead run
+   `phux pair --qr` in a private terminal.
+3. Scan the QR code on the phone. Treat it like a password; generate a fresh
+   one if it expires. If the server can't advertise a reachable address,
    check [Tailscale](./remote.md#machines-on-your-tailnet) or set up a
    [relay](./remote.md#relays).
-4. Open an existing session and check the host and pane before typing.
-   In [the mobile app](../clients/rune/MOBILE.md), swipe between splits.
-   In the iPhone composer, Return inserts a line break. Tap the up arrow
-   to send.
+4. Open an existing session and check the host and pane before typing. In
+   [the mobile app](../clients/rune/MOBILE.md), swipe between splits. In the
+   iPhone composer, Return inserts a line break; tap the up arrow to send.
 
 On iPhone, scroll inside the card above the terminal to read the question.
 Tapping a permission option sends it immediately. For a form, fill in the
 fields and tap **Submit response**.
 
-During reconnect, you may see the last screen. Wait for live output and
-check what arrived. If you see **Outcome unknown** or **The answer may
-not have landed**, read the pane. Don’t resend the answer.
+During reconnect, you may see the last screen. Wait for live output and check
+what arrived. If you see **Outcome unknown** or **The answer may not have
+landed**, read the pane instead of resending the answer.
 
 To retire a phone, find its ID with `phux pair ls` on the computer and run
 `phux pair revoke ID` to block new connections.
 
 ## Host colours
 
-Each machine gets one of eight palette colours hashed from its name, the
-same on every client. Amber, mint, and red stay reserved for agent state.
-Override one:
+Every client derives a host's colour from its name. To override it,
+pick a [palette colour](./reference/cli.md#phux-host-color).
 
 ```sh
 phux host color mini violet
@@ -183,9 +151,9 @@ phux host color mini auto        # back to the hash
 
 ## Host themes
 
-Add `theme` to an existing `[[remote]]` entry. It applies when you attach
-to that host or focus its satellite pane. Choose a theme from
-`phux theme list` or the app's picker.
+Add `theme` to an existing `[[remote]]` entry. It applies when you attach to
+that host or focus its satellite pane. Choose a theme from `phux theme list`
+or the app's picker.
 
 ```toml
 [[remote]]
@@ -197,13 +165,13 @@ theme = "red-alert"
 theme = "nord"        # this machine's own panes
 ```
 
-For missing themes, the app keeps your chosen theme. The terminal UI uses
-its default at startup and rejects the change on reload.
+For missing themes, the app keeps your chosen theme. The terminal UI uses its
+default at startup and rejects the change on reload.
 
 ## Pane icons
 
-`[[icons]]` puts an icon before a pane's name by foreground `process` or
-`cwd` glob, and `[[sessions]]` gives a session a palette colour
+`[[icons]]` puts an icon before a pane's name by foreground `process` or `cwd`
+glob, and `[[sessions]]` gives a session a palette colour
 ([config reference](./reference/config.md)). An icon a program sets with
 [`OSC 1337 SetUserVar=phux_icon`](./program-sequences.md#pane-icon-osc-1337-setuservar)
 wins. Both live in your config, not on the server: `phux config reload`

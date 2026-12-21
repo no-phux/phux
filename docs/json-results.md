@@ -6,7 +6,7 @@ nav: JSON results
 
 # JSON results
 
-Read JSON from agents, shares and configuration.
+Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
 
 For sessions, panes, durable terminals, diagnostics and hosts, see
 [CLI results](./cli-results.md).
@@ -147,9 +147,9 @@ These `phux agent` commands return `schema_version: 1` with `--json`.
 | `page copy` | `text`. |
 
 `follow` prints one record per delivered update. For a surface or typed
-document, use `--out FILE` to keep raw bytes off stdout. A zero-byte
-update leaves the file untouched. Check stderr for write failures:
-`follow` can continue after a failed write.
+document, `--out FILE` keeps raw bytes off stdout; a zero-byte update leaves
+the file untouched. Check stderr for write failures: `follow` continues
+after a failed write.
 
 ## Configuration inputs and provenance
 
@@ -170,7 +170,7 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | `plugin enable`, `plugin disable` | `plugin` for a registry entry or `builtin` (`name`, `enabled`) for a built-in. |
 | `plugin new` | `created` (`id`, `name`, `version`, `min_phux_version`, `dir`). |
 | `plugin state-path` | `id`, `state_path`. |
-| `plugin log` | `path`, `runs[]`. With `--startup`, only `logs[]` (`plugin_id`, `startup_id`, `path`, `tail`) alongside the version. |
+| `plugin log` | `path`, `runs[]`. With `--startup`, only `logs[]` (`plugin_id`, `startup_id`, `path`, `tail`) alongside `schema_version`. |
 | `plugin install` | `installed` (`id`, `version`, `dir`, `source`, `ref`, `branch`, `subdir`, `rev`, `note`, `enabled`). |
 | `plugin update`, `plugin restore` | `updated[]` or `restored[]` respectively, each row with `id`, `version`, `rev`, `dir`. |
 | `plugin remove` | `removed` (`id`, `unlinked`, `uninstalled`, `directory`). |
@@ -247,8 +247,8 @@ check stdout for `error` or `cursor_expired` as described above.
 | `share restore` | `restored` | `path`, `seq`, `rev`. |
 | `share changes` | `changes` | `cursor`, `changes[]` (`seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`, `ts` in Unix milliseconds). |
 
-`share pull` and `share push` have no successful copy receipt in this
-build. The client refuses a success reply without a file body.
+`share pull` and `share push` have no successful copy receipt here: the
+client refuses a success reply with no file body.
 
 `share confirm` returns `schema_version: 1`, `approval` and `decision`.
 Grant management uses the same version and identifies the result by

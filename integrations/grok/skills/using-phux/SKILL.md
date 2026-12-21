@@ -6,17 +6,16 @@ description: Drives persistent phux terminals from Grok. Use for REPLs, debugger
 # Using phux from Grok
 
 The `phux` MCP server from this plugin is the tool catalog. When
-`PHUX_TERMINAL_ID` is set, that pane hosts you. Never send input to it.
+`PHUX_TERMINAL_ID` is set, that pane hosts you; never send input to it.
 
 1. Run `phux agent list --json` and `phux ls --json` for exact selectors.
-2. Before acting on an agent pane, use `phux snapshot --json --since-agent @N`
-   to read only output since the current agent registered. If the server is too old
-   or has no agent record, ask the agent for a summary instead of silently
-   widening the read. Use `phux snapshot --json @N` only when the earlier
-   output is safe to see. Never repeat a credential you see on screen.
-3. Act with `phux run --json --timeout SECS @N "COMMAND"`. Use `send-keys`
-   for interactive keys and `paste` for multiline text. Put flags before
-   the target.
+2. Before acting on an agent pane, read only output since the current agent
+   registered with `phux snapshot --json --since-agent @N`. If the server is too
+   old or has no agent record, ask the agent for a summary instead of silently
+   widening the read; use `phux snapshot --json @N` only when earlier output is
+   safe to see. Never repeat a credential you see.
+3. Act with `phux run --json --timeout SECS @N "COMMAND"`. Use `send-keys` for
+   interactive keys and `paste` for multiline text. Put flags before the target.
 4. Bound observation with `--timeout`: `wait`, `watch`, `agent wait`, or
    `resource wait`. A quiet pane is not proof that the command finished.
 5. Verify the same agent is still registered before reading again. If it
@@ -24,8 +23,8 @@ The `phux` MCP server from this plugin is the tool catalog. When
 
 ## Naming your pane
 
-Only when your user asks, in the prompt or standing instructions such as
-AGENTS.md, label your own pane with a few words for your task:
+Only when your user asks (in the prompt or standing instructions such as
+AGENTS.md), label your own pane with a few words for your task:
 `phux rename @$PHUX_TERMINAL_ID "fix login test"`. Skip it when
 `phux ls --json` already shows a `name` you did not set on your pane. Never
 rename a session or a pane you do not run in.
@@ -34,5 +33,5 @@ rename a session or a pane you do not run in.
 that copy when it disagrees with this file.
 
 A kill or destructive signal needs the exact target, a snapshot, and
-affirmative confirmation. `phux` refuses without `--yes` when it has no terminal to
-ask. You cannot approve your own grant.
+affirmative confirmation. `phux` refuses without `--yes` when it has no terminal
+to ask. You cannot approve your own grant.

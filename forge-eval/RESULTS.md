@@ -13,7 +13,7 @@ backends. Raw logs stay local in `.worktrees/phux/forge-eval-out/<version>/`.
 ## Adoption (2026-12-07)
 
 phux moved to rustc 1.100.1, and Forge v0.1.5 now compiles the developer
-builds (`just build`, `build-lean`, `build-release`, `install-dev`).
+builds (`just build`, `build-release`, `install-dev`).
 Tests, gates, CI and release packaging stay on LLVM. Also measured, on the
 debug profile through the mbx wrapper: a warm rebuild after touching
 `crates/phux-server/src/lib.rs` takes 9 s with Forge and 40 s with Cargo,

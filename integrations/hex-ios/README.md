@@ -1,25 +1,25 @@
 # Talk to your phux chief from the iPhone Action Button
 
-Press and hold the Action Button to start Hex recording. Speak, then press and
+Press and hold the Action Button to start Hex recording; speak, then press and
 hold it again to stop and send. Hex shows its recording Live Activity and
 transcribes on the phone. The Shortcut sends the text as one prompt to the
 dedicated OpenCode pane in phux, then displays a delivery receipt.
 
-The first press has no transcript and makes no network request. Use the
-Action Button to finish a recording you want to send: stopping from Hex's
-Live Activity only finishes the dictation in Hex. Find the chief's reply in
-the `voice-chief` session. **Queued** means phux acknowledged the pane input.
+The first press has no transcript and makes no network request. Use the Action
+Button to finish a recording you want to send: stopping from Hex's Live
+Activity only finishes the dictation in Hex. Find the chief's reply in the
+`voice-chief` session. **Queued** means phux acknowledged the pane input.
 
 ## Set up the Mac
 
 Use an installed phux that supports [acknowledged agent
 prompts](../../docs/agents.md#driving-an-agent-in-a-pane), OpenCode with its
-phux integration, [Bun](https://bun.sh), `jq`, a Mac and iPhone on the same tailnet,
-and the [Hex iPhone app](https://apps.apple.com/us/app/hex/id6836837368).
+phux integration, [Bun](https://bun.sh), `jq`, a Mac and iPhone on the same
+tailnet, and the [Hex iPhone app](https://apps.apple.com/us/app/hex/id6836837368).
 Set up Hex's microphone and speech model on the iPhone first.
 
 On the phux host, create a dedicated pane that runs OpenCode directly. Put
-your orchestration instructions in `workspace/AGENTS.md`.
+orchestration instructions in `workspace/AGENTS.md`.
 
 ```sh
 state="$HOME/.local/share/phux/hex-ios"
@@ -40,7 +40,7 @@ bun integrations/hex-ios/serve.ts \
   --token-file "$state/token"
 ```
 
-In another shell, expose just this loopback listener through Tailscale Serve:
+Expose only this loopback listener through Tailscale Serve:
 
 ```sh
 tailscale serve --bg --set-path /hex-chief http://127.0.0.1:18468
@@ -48,14 +48,13 @@ tailscale serve --bg --set-path /hex-chief http://127.0.0.1:18468
 
 Keep it tailnet-only. The bridge takes a bearer token, never accepts a target
 from the phone, and does not log transcripts. It checks the pane's stable key
-and the declared OpenCode kind. If you create a different pane for the chief,
-update the bridge's `--pane-key`. If phux reports the chief working or blocked,
-the bridge refuses the prompt. If delivery is unknown, check the chief before
-repeating it.
+and declared OpenCode kind, and refuses the prompt while phux reports the chief
+working or blocked. If you create a different chief pane, update `--pane-key`.
+If delivery is unknown, check the chief before repeating it.
 
 ## Add the Shortcut
 
-Create **Phux Chief** in Shortcuts with the following actions:
+Create **Phux Chief** in Shortcuts with these actions:
 
 1. **Dictate with Hex**. Use this action's result as the transcript.
 2. **If** the transcript **has any value**:
@@ -66,9 +65,9 @@ Create **Phux Chief** in Shortcuts with the following actions:
    - **Show Notification**: title **Phux Chief**, body **Contents of URL**.
 
 [`phux-chief.cherri`](./phux-chief.cherri) is the same Shortcut in source
-form. To generate an importable file, use
-[Cherri with App Intent declarations](https://github.com/electrikmilk/cherri/tree/98d5191ae121a6bcf663ed0e55495f4ee4c7a6e2).
-Fill in the URL and token in a private copy, then on the Mac:
+form. Generate an importable file with [Cherri](https://github.com/electrikmilk/cherri)
+using App Intent declarations. Fill in the URL and token in a private copy,
+then on the Mac:
 
 ```sh
 cherri phux-chief.cherri --skip-sign
@@ -81,9 +80,9 @@ shortcuts sign --mode people-who-know-me --input 'Phux Chief_unsigned.shortcut' 
 Transfer the signed file to your iPhone and open it in Shortcuts. It contains
 the token; keep it within your devices.
 
-On iPhone, select **Settings → Action Button → Shortcut → Phux Chief**.
-Allow Shortcuts to connect to the tailnet host when iOS asks. If prompted
-to unlock, unlock and run the Shortcut from the button again.
+On iPhone, select **Settings → Action Button → Shortcut → Phux Chief**. Allow
+Shortcuts to connect to the tailnet host when iOS asks. If prompted to unlock,
+unlock and run the Shortcut from the button again.
 
 ## Check the bridge
 

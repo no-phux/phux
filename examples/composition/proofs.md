@@ -1,11 +1,11 @@
 # External composition proofs
 
 These Python 3 reference tools exercise failure and recovery on Unix with Git
-and the phux CLI. Start with [the short scripting recipes](./README.md).
-The reference tools do not use
-private phux code, write phux's state, infer a target from title or focus, or
-deliver a choice by typing into a terminal. Use a phux v2 build and an explicit
-local socket. The examples don't start a server; the smoke test starts its own.
+and the phux CLI. Start with [the short scripting recipes](./README.md). The
+reference tools do not use private phux code, write phux's state, infer a
+target from title or focus, or deliver a choice by typing into a terminal. Use
+a phux build with the public API and an explicit local socket. The examples do
+not start a server; the smoke test starts its own.
 
 ## Launch a checkout
 
@@ -116,7 +116,7 @@ are declarative, not authorization.
 ## Isolated smoke tests
 
 ```sh
-python3 examples/composition/smoke.py --phux /path/to/v2/phux --review --questions
+python3 examples/composition/smoke.py --phux /path/to/phux --review --questions
 ```
 
 The launcher proof drops a real successful CLI reply, recovers it on a fresh
@@ -131,4 +131,4 @@ answered. No network or production server is used.
 
 For an older development binary only, `--legacy-cli` explicitly opts the
 launcher and smoke test into the pre-`api` typed terminal/resource commands.
-It is not a fallback on an unsupported or failed v2 invocation.
+It is not a fallback on an unsupported or failed public-API invocation.

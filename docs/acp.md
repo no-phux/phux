@@ -5,9 +5,7 @@ order: 3
 
 # ACP sessions
 
-An ACP session is a coding agent phux runs on the server through the Agent
-Client Protocol and drives with structured messages (prompts, interrupts,
-permission answers) instead of a terminal. OpenCode and fx are supported.
+Run an agent on the server and send prompts, interrupts and permission answers through the Agent Client Protocol (ACP).
 
 ```sh
 phux new --json -s work            # launch needs an existing session
@@ -16,18 +14,18 @@ phux launch opencode --acp --session work --json
 
 ## Before you start
 
-Install the agent and sign in on the machine that runs the server. phux
-never downloads an agent, signs in, or falls back to a terminal.
+Install the agent and sign in on the machine that runs the server. phux never
+downloads an agent, signs in, or falls back to a terminal.
 
-- **OpenCode:** the built-in profile runs `opencode acp`, found on `PATH`
-  or at `~/.opencode/bin/opencode`.
+- **OpenCode:** the built-in profile runs `opencode acp` from `PATH` or
+  `~/.opencode/bin/opencode`.
 - **fx:** the built-in profile runs `fx acp` from `PATH` in the workspace
-  ([fx ACP guide](https://fx.sh/docs/using-fx/acp)). The servers
-  `fx mcp add` gives terminal fx do not apply to it.
+  ([fx ACP guide](https://fx.sh/docs/using-fx/acp)). Servers added with
+  `fx mcp add` do not apply to it.
 
-A plugin's profile for the same provider replaces the built-in one, and an
-invalid or ambiguous profile is refused, not skipped. A profile is argv,
-never a shell string:
+A plugin's profile for the same provider replaces the built-in one; an invalid
+or ambiguous profile is refused, not skipped. A profile is argv, never a shell
+string:
 
 ```toml
 [acp]
@@ -37,15 +35,10 @@ required_executables = ["opencode"]
 working_directory = "workspace"
 ```
 
-Two optional keys exist for installers that keep the agent off `PATH`.
-`install_paths` (absolute or `~/` paths) pins a bare `command[0]` to the
-absolute program that runs: the one on `PATH`, else the first executable
-install path. On a built-in profile, `auth_args` names the sign-in
-arguments (`["auth", "login"]`) offered for any profile of that provider
-that runs the same program with the same arguments. The built-in profiles
-are these same templates,
-compiled in from `crates/phux-plugin/builtin/`; a new built-in is a file
-there.
+Optional keys: `install_paths` pins a bare `command[0]` to the program on
+`PATH`, else the first executable absolute or `~/` path; `auth_args` on a
+built-in profile (`["auth", "login"]`) adds sign-in arguments offered for that
+provider's profiles. Built-in profiles are compiled templates.
 
 ```sh
 phux launch --list --acp            # what can launch
@@ -72,7 +65,7 @@ phux agent log --json @9 | jq '[.records[]
   | .data.update.view] | last'
 ```
 
-It carries `activation`, `connected`, `capabilities`, `turn_id`, and
+It carries `activation`, `connected`, `capabilities`, `turn_id` and
 `questions`. Check the capability you need; `connected: true` can also mean a
 startup question. Reread before every action: turn and question ids go stale.
 
@@ -86,10 +79,10 @@ phux agent native-command @9 --activation 906237cf1ef22ebb16be4073a3eae502 \
 Use a fresh random nonzero `--operation-id` per request. **`queued` means
 phux scheduled it, not that the agent accepted it.** Interrupt with
 `{"type":"interrupt","turn_id":"acp:7263519"}`, using the view's `turn_id`.
-
-**If the reply is lost, do not send again**, with either id: the agent could
-act twice. `native-command` cannot look up an earlier request. Reread the
-log, check what the agent did, and decide with a person.
+`queued`, `admitted` and `completed` exit 0; only `completed` confirms
+completion. **If the reply is lost, do not send again** with either id: the
+agent could act twice, and `native-command` cannot look up an earlier
+request. Reread the log, check what the agent did, and decide with a person.
 
 ## Answering a permission question
 
@@ -98,8 +91,8 @@ phux agent questions @9
 ```
 
 Answer with the whole `reference` the question returned and the option id a
-person chose (never its label), plus a fresh nonzero 64-bit `operation_id`
-as a decimal string:
+person chose (never its label), plus a fresh nonzero 64-bit `operation_id` as
+a decimal string:
 
 ```sh
 answer=$(jq -n --argjson q "$reference" --arg op "$operation_id" \
@@ -133,11 +126,10 @@ phux new --json -s chief
 phux launch opencode --acp --session chief
 ```
 
-The chief is the ACP agent in the session `[rune] chief` names (`chief` by
-default, `none` disables; see [config](./config.md#rune)). It can reach only
-agents in its own session. A send shows **Queued** and clears the draft; a
-refusal or unknown outcome keeps the draft and says why, and nothing is
-resent.
+The chief is the ACP agent in the session named by `[rune] chief` (`chief` by
+default, `none` disables; [config](./config.md#rune)), and can reach only
+agents in that session. A send shows **Queued** and clears the draft; a
+refusal or unknown outcome keeps the draft and says why, with no resend.
 
 ## Native agent wire
 

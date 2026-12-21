@@ -6,8 +6,9 @@ nav: Configuration results
 
 # Configuration results
 
-What `phux config` commands report under `--json`: inputs and provenance,
-effective limits, and reports. Other commands are in [JSON results](./json-results.md).
+Use `phux config` with `--json` to trace a setting to its source and check effective limits.
+
+For other commands, see [JSON results](./json-results.md).
 
 ## Configuration inputs and provenance
 
@@ -19,9 +20,9 @@ phux config check candidate.toml
 phux config show --layers --json | jq '.keys[] | select(.key == "sidebar.width")'
 ```
 
-The second command inspects the active files. Its `config_path` names the
-config, `layers[]` contains `index`, `kind` and `path`, and `keys[]` maps
-each `key` to its one-based `layer` and optional `element_layers` for arrays.
+The second command inspects the active files: `config_path` names the config,
+`layers[]` contains `index`, `kind` and `path`, and `keys[]` maps each `key`
+to its one-based `layer` and optional `element_layers` for arrays.
 
 `phux config check --json` has three outcomes:
 
@@ -93,7 +94,7 @@ These reports use `schema_version: 1` except `config agents`, which uses 2.
 | `config path` | `path`, `exists`. |
 | `config show` | Requires `--layers`. See [configuration inputs and provenance](#configuration-inputs-and-provenance) for `config_path`, `layers[]` and `keys[]`. |
 | `config init` | `command`, `ok`, `lines[]`. |
-| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` on confirmation, `null` for older servers). Server refusal keeps the running config and returns an error document (exit 1). |
+| `config reload` | `command`, `ok`, `lines[]`, `applied` (`true` on confirmation, `null` for older servers). Server refusal keeps the running config, writes the reason to stderr (plain text, not JSON) and exits 1. |
 | `config keys` | `prefix` (`keys`, `source`), `bindings[]` (`table`, `keys`, `action`, `args`, `source`), `skipped[]` (`binding`, `error`). |
 | `config agents` | `live`, `agents[]` (see below). |
 | `config plugins` | `plugins[]` with `id`, `name`, `version`, `min_phux_version`, `description`, `manifest_path`, `plugin_root`, `enabled`, `platforms`, `build`, `agents`, `actions`, `events`, `panes`, `links`, `profiles`. |
@@ -104,10 +105,11 @@ These reports use `schema_version: 1` except `config agents`, which uses 2.
 | `config import-tmux` | `toml`, `entries`, `notes`, `saved`, `applied`. |
 | `config run` | `plugin_id`, `action_id`, `command` (argument array), `cwd`, `outcome`, nullable `exit_code`, `stdout`, `stderr`, `duration_ms`. |
 
-`live: false` means no live feed was available, including when the server
-could not be reached. Each `config agents` row has `plugin_id`, `plugin_enabled`, `id`, `label`,
-`description`, `contexts`, `state`, `attention`, `source`, `declared` and
-`runtime`. `declared` preserves the manifest's `state` and `attention`.
+`live: false` means no live feed was available, including an unreachable
+server. Each `config agents` row has `plugin_id`, `plugin_enabled`, `id`,
+`label`, `description`, `contexts`, `state`, `attention`, `source`,
+`declared` and `runtime`. `declared` preserves the manifest's `state` and
+`attention`.
 When `source` is `runtime`, the live values take precedence. The matching
 record includes `terminal`, `name`, `state`, `attention`, `asked` and
 optional `kind` and `session`. Otherwise `source` is `manifest` and

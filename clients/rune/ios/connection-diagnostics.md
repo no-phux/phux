@@ -1,209 +1,152 @@
 # Qualification connection diagnostics
 
 Simulator qualification retains `rune-connection-diagnostics.jsonl` and
-`resume-rune-connection-diagnostics.jsonl`. Its opt-in subscriber records only
-connection/attempt numbers, monotonic elapsed milliseconds and fixed phase/end
-labels. It records no host names, endpoints, identities, raw errors, frames,
-terminal text or clipboard data. Normal and device launches do not enable it.
-The files distinguish dialing, HELLO, inventory and deadline events even when
-the main thread is slow.
+`resume-rune-connection-diagnostics.jsonl` from an opt-in subscriber that records
+connection and attempt numbers, monotonic elapsed milliseconds and fixed phase and
+end labels. It never records host names, endpoints, identities, raw errors, frames,
+terminal text or clipboard data, and normal and device launches leave it off. The
+files separate dialing, HELLO, inventory and deadline events even when the main
+thread is slow.
 
-Within the existing dial budget, `dial_plan_started`/`dial_plan_ready` separate
-planning from the WebSocket lane's `ws_resolve`, `ws_tcp_connect`,
-`ws_tls_config`, `ws_tls_handshake`, `ws_upgrade` and `ws_upgraded`. Stages
-precede their operation; only a successful HTTP upgrade emits `ws_upgraded`.
-Plain WS omits TLS stages. A last stage identifies the interrupted operation,
-not its cause or a readiness guarantee.
+## Connection and TLS stages
 
-Held device-key TLS callbacks emit `tls_sign_started` and `tls_sign_returned`
-only when their calling task has an existing `AttemptTrace` scope. The signer
-is shared by QUIC and WSS, but library-created tasks (including Quinn background
-tasks) do not inherit that scope. Unscoped callbacks emit no rows; these labels
-do not promise complete QUIC or library-offloaded signing coverage or guess an
-attempt's identity. Returned includes signing refusal, not just success; CSR
-signing is separate.
-The interval includes the platform callback and surrounding scheduling, not
-exclusively Secure Enclave CPU time. No key, message, signature or error bytes
-enter these rows. A synchronous platform signer can block its current-thread
-runtime beyond a timeout: these observations do not change or preempt it.
-Older captures remain valid; none of these stages certifies inventory or input.
+Stages precede their operation within the existing dial budget:
 
-Enrollment now owns an explicit trace identity before its blocking runtime is
-created; it does not depend on a consumer's task-local scope. The same five-field
-rows record fixed `enroll_*` phases for validation, planning, CSR preparation,
-direct/relayed connection, request write, reply read, close drain, decoding and
-chain validation. Typed outer deadline, refusal, authority change, unreachable,
-stalled and exchange-failure labels are emitted before user-facing sanitization.
-The last phase identifies the interrupted boundary, not its underlying cause.
-No native key bytes or signing payloads are recorded; Swift key creation before
-the Rust call is outside this trace.
+| Label | Meaning |
+| --- | --- |
+| `dial_plan_started`, `dial_plan_ready` | Planning, separate from the WebSocket lane |
+| `ws_resolve`, `ws_tcp_connect` | WebSocket address and connect steps |
+| `ws_tls_config`, `ws_tls_handshake` | TLS setup and handshake (omitted for plain WS) |
+| `ws_upgrade` | Upgrade sent; only a successful HTTP upgrade adds `ws_upgraded` |
 
-Each enrollment emits a finite, one-shot sequence; the streaming capture itself
-is not a hard byte-limited buffer. Enrollment uses the existing monotonic
-identity allocator, avoiding collisions with later consumer attempts. An
-enrollment-only trace can describe a failed run but cannot satisfy inventory
-readiness, and later inventory cannot erase an enrollment failure.
+A last stage names the interrupted operation, never its cause or a readiness
+guarantee. Held device-key TLS callbacks (`tls_sign_started`, `tls_sign_returned`)
+appear only inside an existing `AttemptTrace` scope, so library-created tasks,
+Quinn's background tasks included, emit nothing and the labels promise no complete
+QUIC coverage. A returned callback also covers refusal, CSR signing is separate,
+and no key, message, signature or error bytes are recorded.
+
+## Enrollment trace
+
+Enrollment owns its trace identity before the blocking runtime exists, so it needs
+no consumer task-local scope. The same five-field rows record fixed `enroll_*`
+phases for validation, planning, CSR preparation, connection, request write, reply
+read, close drain, decoding and chain validation, plus typed deadline, refusal,
+authority-change, unreachable, stalled and exchange-failure labels emitted before
+user-facing sanitization. A last phase names the interrupted boundary, not its
+cause, and Swift key creation before the Rust call stays outside the trace.
+
+Each enrollment emits one finite sequence through the existing monotonic identity
+allocator, so it cannot collide with consumer attempts. An enrollment-only trace
+can describe a failed run but never satisfies inventory readiness, and later
+inventory cannot erase an enrollment failure.
 
 ## Seal and retain
 
-The initial file is copied after the owned app is terminated for saved-identity
-relaunch; the resume/failure file is copied after owned simulator shutdown,
-before deletion. Immediately before termination, the collector requests one
-final OS background transition. The fixture's native callback seals the trace
+The initial file is copied after the owned app is terminated for the
+saved-identity relaunch, and the resume or failure file after owned simulator
+shutdown, before deletion. Immediately before termination the collector requests
+one final OS background transition, and the fixture's native callback seals the
 writer and atomically publishes a create-new, owner-only `.status.json` receipt
-with its event count and sticky write-failure flag.
+with its event count and a sticky write-failure flag. Valid JSONL alone cannot
+certify capture, so a missing, failed or mismatched receipt invalidates
+preservation, and incomplete `.status.pending` bytes stay invalid evidence rather
+than becoming a receipt.
 
-Even a whole lost write leaving valid JSONL, or a lost final write with no later
-event, cannot certify capture. A missing, failed or mismatched completion receipt
-invalidates preservation. The collector also waits for the existing post-seal
-native background acknowledgement before terminating the process. Incomplete
-`.status.pending` bytes are retained as invalid evidence, never promoted into a
-completed receipt.
-
-Preparation can fail before any terminal surface or consumer bridge exists.
-Only that awaited preparation-failure branch latches the original error, calls
-synchronous capture finalization, then publishes its failure report with
-`preparation_failed: true` **after finalization returns**. The copied report is
-the post-seal acknowledgement for this branch. With that exact report and a
-completion receipt, teardown does not request a competing background seal.
-This claims no rendered frames or OS lifecycle success; successful consumer
-runs still require the normal background acknowledgement. Missing, pending,
-failed or mismatched completion and empty traces remain invalid.
-
-Copies never overwrite earlier evidence. `connection-diagnostics.json` records
-each copy's SHA-256, strict JSONL/field/phase/timing validation and retention
-status. A missing, malformed or nonquiescent trace fails diagnostic preservation
-after otherwise successful qualification; an original app failure always remains
-the primary error.
+Preparation can fail before any terminal surface or bridge exists: only that
+awaited branch latches the original error, finalizes capture synchronously and
+writes its `preparation_failed: true` report after finalization returns, so
+teardown requests no competing seal. Copies never overwrite earlier evidence, and
+`connection-diagnostics.json` records each copy's SHA-256, strict JSONL, field,
+phase and timing validation and retention status. A missing, malformed or
+nonquiescent trace fails diagnostic preservation after an otherwise successful
+qualification, while an original app failure stays primary.
 
 ## Unvalidated failure files
 
-If qualification or teardown fails, the collector also attempts a separate
-`UNVALIDATED-native-failure/` capture after successful shutdown of its exact
-owned simulator and before deletion. This recovers files published while a
-blocking health query prevented a report waiter from observing them. The same
-boundary covers initial/resumed reports, Liquid Glass, OS background/foreground
-receipts and final seal acknowledgement; it does not retry any of those steps.
+If qualification or teardown fails, the collector also tries a separate
+`UNVALIDATED-native-failure/` capture after its exact owned simulator has shut down
+and before deletion, recovering files published while a blocking health query kept
+a report waiter from seeing them. It covers the same initial and resumed reports,
+Liquid Glass, OS background and foreground receipts and final seal acknowledgement,
+and retries none of them.
 
-The fixed allowlist is `rune-qualification.json`, `rune-tree.json`,
-`rune-input-gate.json`, `rune-glass.json`, `rune-background.json`, `rune-foreground.json`,
-`rune-lifecycle.json`, `rune-probe-state.json`, and the active connection capture's `.status.json` and
-`.status.pending`. Native files use the active process's initial or `resume-`
-prefix in the forensic directory. Scene files can predate the failed step;
-their presence alone does not bind them to that step. Pairing configuration,
-preferences, keys and arbitrary container files are never collected.
+The allowlist is fixed: eight `rune-*.json` scene files (`qualification`, `tree`,
+`input-gate`, `glass`, `background`, `foreground`, `lifecycle`, `probe-state`) plus
+the active capture's `.status.json` and `.status.pending`, with the process's
+initial or `resume-` prefix. Scene files can predate the failed step, so presence
+alone does not bind them to it. Pairing configuration, preferences, keys and other
+container files are never collected.
 
-`rune-probe-state.json` is the simulator probe's latest atomic, best-effort
-snapshot, written only when its fixed state changes. It contains closed composer
-steps, booleans and numeric frame/uptime observations, never draft contents,
-identities, endpoints or raw errors. UIKit dispatch is separate from Rune's
-queue acceptance; a dispatched-but-rejected control fails once, without retry.
-Queued is not executed or delivered. Composer presence is explicit: absent does
-not mean a draft cleared. Pending false with a retained draft cannot distinguish
-never submitted, refused and unknown delivery on its own.
+### Probe state and composer delivery
+
+`rune-probe-state.json` is the probe's latest atomic, best-effort snapshot, written
+only when its fixed state changes: closed composer steps, booleans and numeric
+frame and uptime observations, never draft contents or raw errors. UIKit dispatch is
+separate from Rune's queue acceptance, so a dispatched but rejected control fails
+once without retry, and queued is not delivered. Composer presence is explicit:
+pending false with a retained draft cannot by itself tell never-submitted from
+refused or unknown delivery.
 
 The optional `composer_delivery` snapshot adds the active draft's pending delivery
-ID and last matched settlement: fixed `delivered`/`refused`/`unknown` outcome,
-text-equality and composing flags at settlement, and whether that settlement took
-the guarded clear branch. It contains no submitted text or raw refusal message.
-The Swift collector accepts only these exact keys, number/boolean types and
-outcomes; absent evidence is null, malformed evidence becomes a fixed invalid flag.
+ID and last matched settlement — `delivered`, `refused` or `unknown`, text
+equality, composing flags and whether it took the guarded clear branch — with no
+submitted text or refusal message; absent evidence is null and malformed evidence a
+fixed invalid flag. Only a new submission resets the result, IDs are runtime-local,
+and only the active owner's draft is exported, so this is one bounded observation
+for the single-send probe, not a journal or proof of an edit's cause.
 
-The last result survives later edits, so a cleared result with a nonempty draft
-distinguishes subsequent repopulation from a guarded non-clear. Only an actual
-new submission resets it; failed Send attempts and unmatched/duplicate receipts
-do not. IDs are runtime-local, not globally unique. Only the active owner's draft
-is exported: null does not prove no receipt happened, and a new submission can
-erase an unseen result. This is a bounded latest observation for the one-send
-probe, not a lossless delivery journal or evidence of the cause of an edit.
+### Before-seal background receipt
 
-An action-result snapshot's `report_before_action: true` means its report fields
-were read **before** that action; editor flags describe the current UIKit editor.
-Only a later frame observation (`report_before_action: false`) can witness the
-resulting composer state. Counters do not cause per-frame writes. This file
-changes no readiness validator, deadline or acceptance requirement; missing,
-failed or later snapshots never replace an original qualification outcome.
+Because failure cleanup's seal handshake replaces `rune-background.json`, the
+collector first moves any existing acknowledgement, unread, into an exclusive
+`UNVALIDATED-before-seal/` directory inside the owned container, then keeps it after
+shutdown as `rune-background.before-seal.json` with the active process prefix, so
+the seal cannot erase the original lifecycle receipt. Only that fixed file is read
+from the staging directory, under the same safety checks and quiescence
+requirement.
 
-Failure cleanup's seal handshake replaces `rune-background.json`. Before that
-handshake, the collector moves an existing acknowledgement into an exclusive
-`UNVALIDATED-before-seal/` directory inside the owned container, without reading
-its bytes. After shutdown it retains that file separately as
-`rune-background.before-seal.json` (with the active process prefix), so the later
-seal acknowledgement cannot erase the original lifecycle receipt. The staging
-directory is not an extra source allowlist: only its fixed background file can
-be read, with the same safety checks and quiescence requirement.
+### Receipt and file limits
 
-`receipt.json` labels every copy **UNVALIDATED**, with its original byte length
-and SHA-256, or records a missing/rejected file. Malformed reports and absent
-trees remain forensic failures, never accepted reports or rendered-input proof.
-No JSON is repaired, parsed into replacement evidence or fed back to acceptance.
-Copies are exclusive and private; symlinks (including directory ancestors),
-hardlinks, nonregular files, foreign-owned files and changing sources are rejected.
-The constructor canonicalizes its trusted output path, like the CLI, so macOS
-temporary-directory aliases work for direct callers too. Untrusted source paths
-are never canonicalized; capture still opens directory components without following
-symlinks, including any replacement of the canonical output after construction.
-If shutdown does not establish producer quiescence, no native bytes are copied;
-the receipt records that limitation and rejects every file.
-
-Each forensic source is limited to **16 MiB**. Larger sources are rejected by
-`fstat` before reading; every read is bounded to 16 MiB plus one overflow byte
-to detect concurrent growth. Overflow is rejected, never truncated or copied as
-a complete capture. Other allowlisted files and owned deletion still proceed.
-This is only a forensic retention limit, not a native qualification/report
-acceptance limit; it changes no assertion, input rule, deadline or retry.
+- `receipt.json` labels every copy **UNVALIDATED** with its original byte length
+  and SHA-256, or records a missing or rejected file. Malformed reports and absent
+  trees stay forensic failures, never accepted reports or rendered-input proof.
+- Copies are exclusive and private: symlinks (directory ancestors included),
+  hardlinks, nonregular, foreign-owned and changing sources are rejected, capture
+  follows no symlink while opening directory components, and without producer
+  quiescence from shutdown no native bytes are copied.
+- Each forensic source is limited to **16 MiB**: larger sources are rejected by
+  `fstat` before reading, reads are bounded to 16 MiB plus one byte to catch
+  concurrent growth, and overflow is rejected rather than truncated, while other
+  allowlisted files and owned deletion proceed.
 
 This capture never overwrites normal retained reports or an earlier forensic
-capture. The original host/app exception remains primary even when preservation
-fails, and owned deletion still runs. It repairs diagnostic loss, not simulator
-responsiveness, connection budgets, qualification criteria or a failed release.
+capture, and the original host or app exception stays primary even when
+preservation fails: it repairs diagnostic loss, not the qualification.
 
 ## Evidence boundary
 
-The original report remains authoritative: later automatic recovery cannot
-replace a failed report or inject its resumed witness. These traces measure
-elapsed time, not CPU time or a proven cause of scheduling delays. They change
-no connection budgets, retry policy or rendered-input criteria.
+The original report is authoritative, since later recovery cannot replace a failed
+report or inject its resumed witness. These traces measure elapsed time, not CPU
+time or a proven cause of delay, and nothing here changes a connection budget,
+retry policy, acceptance rule or qualification criterion.
 
-The fixture also enables fixed `phux_server::publication_diagnostics` labels in
-its existing `server.log`: native capture, initial session/spawn and replacement
-bootstrap queues, and publication activation outcomes. An activation refusal,
-a gone actor and the existing one-second final-capture deadline are distinct;
-the generic pump warning is not itself proof of a timeout. These extra debug
-events are off in normal info-level server logging and contain no identities
-or payloads.
+### Server-side diagnostics
 
-The same isolated fixture explicitly enables `phux_server::enrollment_diagnostics`.
-Field-free root events carry a local trace number, monotonic elapsed milliseconds
-and a closed phase enum. `Incoming` is recorded when the listener receives a
-connection, before its admission future is polled. `HandshakeStarted` and its
-complete/failed/deadline outcome distinguish admission scheduling from the server
-handshake. These early phases cover all incoming QUIC connections before ALPN is
-known; they do not claim enrollment or client-side handshake completion.
+The fixture also enables `phux_server::publication_diagnostics` labels in its
+existing `server.log` for native capture, session and spawn queues, replacement
+bootstrap and publication activation, where an activation refusal, a gone actor and
+the one-second final-capture deadline stay distinct.
 
-For the enrollment ALPN, the same number continues through stream waiting/
-accepted, request reading/received/failed/deadline, work queued/started,
-issued/refused and async work joined/task failed. The existing request admission
-budget covers both stream acceptance and request reception. The worker-completion
-and join boundaries distinguish work duration from delayed runtime resumption.
-
-Delivery records its start, write completion, FIN queued, and final acknowledged/
-peer-stopped/failed/deadline outcome. Write completion means Quinn accepted the
-bytes, not that the peer received them. FIN queued precedes waiting for stream
-acknowledgment. Acknowledgment does not prove the phone validated or saved the chain.
-
-Server handshake completion and delivery start/write completion/final outcome
-include only fixed numeric snapshots: UDP sent/received datagrams, sent stream
-frames, received ACK frames, lost packets, congestion events/window and RTT in
-microseconds. Request failure/deadline also retains a snapshot before close.
-Quinn's connection lock is released before logging. Pending handshakes expose no
-connection statistics; no 0-RTT behavior is introduced to obtain them. Counter
-deltas describe observed transport progress, not a proven network or scheduler cause.
-
-These sparse debug events are off in normal INFO logging. They record no addresses,
-credentials, raw errors or payloads. Logging is synchronous and can itself affect
-scheduling; elapsed intervals are not pure CPU or network timings. The existing
-10-second server handshake/request, five-second reply and 15-second client
-exchange budgets, protocol behavior and qualification assertions are unchanged.
+`phux_server::enrollment_diagnostics` adds field-free events with a local trace
+number, elapsed milliseconds and a closed phase enum: `Incoming` before admission
+is polled, `HandshakeStarted` with its outcome, then stream acceptance, request
+reception, queued and started work, issued or refused results and joined or failed
+async work, and finally delivery start, write completion, FIN queued and an
+acknowledged, peer-stopped, failed or deadline outcome. Write completion means Quinn
+accepted the bytes rather than the peer receiving them, and acknowledgement does not
+prove the phone validated the chain. The events carry numeric transport snapshots
+only, never addresses, credentials, raw errors or payloads, and the existing
+budgets and qualification assertions are unchanged.
 
 See [Native qualification](./docs/qualification.md) for the owned fixture.

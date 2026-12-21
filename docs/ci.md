@@ -5,22 +5,21 @@ order: 7
 
 # CI
 
-What `ci.yml` runs for each event and what a release needs from it.
-`.github/workflows/` is the reference; `just guards` lints it and
-`just tools-check` tests its contracts.
+Run `just check --dry-run` to see which checks your change needs.
 
 ## Routing
 
-The `plan` job classifies the diff (`bun tools/main.ts detect-changes` over
-[`routes.ts`](../tools/src/routing/routes.ts)) and picks the lanes it can
-affect. Unknown paths fail closed and run everything. A library change runs
-its dependents' tests. Handwritten docs normally run only guards; docs that
-tests read select those tests.
+[`routes.ts`](../tools/src/routing/routes.ts) classifies changed paths.
+[`plan.ts`](../tools/src/routing/plan.ts) selects the recipes that
+`just check` and CI run. A library change includes its dependents' tests.
+Docs usually need only `just guards`, unless a test reads them.
+Unknown paths run everything.
 
-Each lane is one job running the recipes that
-[`plan.ts`](../tools/src/routing/plan.ts) names for it, so `just check`
-locally runs the same commands as CI. The lane-to-recipe table and each
-event's policy live in that file; do not copy them elsewhere.
+```text
+changed paths → plan → selected jobs → ci (required)
+                  ↑
+           event + reusable results
+```
 
 | Event | Lanes |
 | ----- | ----- |
@@ -36,7 +35,7 @@ passes only where the plan allowed the skip.
 
 A draft, release trains included, skips the plan and reports only
 `ci (draft)`, with no receipt, so required `ci` is absent rather than red.
-Renaming cannot revoke an older same-SHA `ci`, so automation keeps
+Draft state cannot revoke an older same-SHA `ci`, so automation keeps
 auto-merge off until this read-only gate passes:
 
 ```sh
@@ -46,32 +45,36 @@ bun tools/main.ts pr-ready-ci PR_NUMBER EXPECTED_FULL_SHA
 It needs an open, ready, same-repository PR on `main` at that head whose
 newest normal `ci` run (successful `plan`, `ci` and `Strict CI aggregate v2`)
 and `commitlint` started after the latest ready transition. Ambiguous,
-pending, stale or missing evidence refuses; never rerun CI or cycle
-draft/ready to get past it on the same head (the release trains return a
-PR that cannot merge to draft only so it is rebuilt). The caller binds the merge to the head
-(`gh pr merge --match-head-commit`).
+pending, stale or missing evidence refuses. Never rerun CI or cycle
+draft/ready to get past it on the same head; the release trains return a PR
+that cannot merge to draft only so it is rebuilt. The caller binds the merge
+to the head with `gh pr merge --match-head-commit`.
 
 ## Receipts
 
 A `main` push whose exact tree a pull request or merge group already
 validated with the same lanes reuses that receipt
 ([`receipt.ts`](../tools/src/routing/receipt.ts)) and runs only the lanes
-`reused` in `plan.ts` keeps (ffi, native setup, rust icount).
+`reused` in `plan.ts` keeps: ffi, native setup and rust icount.
+
+```text
+PR or merge group validates tree T, lanes L ──► validation receipt (tree T, lanes L)
+main push at tree T ──► reuse receipt; run kept lanes + only diff-required others
+```
 
 Metadata-only root release bumps (`Cargo.toml` workspace version, matching
 workspace lock entries, changelogs, and skill/integration versions) may also
 reuse a verified `rune-macos` content receipt
 ([`content-hash.ts`](../tools/src/routing/content-hash.ts)) when an earlier
-qualified run proved the identical Rune source content. Any missing or failed
-native qualification, code change, lock mismatch, or compiled `news.json` edit
-fails closed and runs full Apple qualification.
+qualified run proved identical Rune source content. Any missing or failed
+native qualification, code change, lock mismatch, or compiled `news.json`
+edit fails closed and runs full Apple qualification.
 
 ## Stale reverts
 
-A branch that carries stale copies of files can put another PR's change back
-without a conflict or a visible review hunk: #3334 undid #3301 and #3338
-undid #3332. The required `commitlint` job also runs
-`bun tools/main.ts stale-revert-check --base BASE --head HEAD`
+A branch carrying stale copies of files can put another PR's change back
+without a conflict or a visible review hunk. The required `commitlint` job
+also runs `bun tools/main.ts stale-revert-check --base BASE --head HEAD`
 ([`stale-revert.ts`](../tools/src/policy/stale-revert.ts)). For each line the
 PR removes, `git blame` at the merge base names the commit that wrote it. The
 check fails, naming that commit and the files, when the PR's added lines
@@ -96,15 +99,16 @@ tracked workflow is green again. Fix forward or revert the suspect.
 
 ## Native Apple qualification
 
-`ci.yml`'s `rune` lane is Linux. `rune-macos.yml` runs macOS and the iOS
-simulator on `main` pushes, nightly, and by dispatch; when iOS is selected the
-simulator builds once (`ios-native`) and fans out its four qualification lanes
-(`quic`, `wss`, `opencode-quic`, `opencode-wss`) in parallel (`ios-qualify`),
-alongside the required unsigned device bundle (`ios-device`). On a merge group
-and a Rune-affecting or metadata release PR, the `ci` aggregate calls
-`rune-macos.yml` and requires it; a skipped, failed or cancelled child fails
-`ci`. Other pull requests get a cheap standalone `rune-macos` check that covers
-no Apple work. The required child has read-only permissions and no signing secrets.
+`ci.yml` tests Rune on Linux. [Apple checks](../.github/workflows/rune-macos.yml)
+run on `main`, nightly and on demand. Merge groups and release PRs affecting
+Rune or release metadata require the Apple workflow to pass. It runs
+read-only without signing secrets. The standalone `rune-macos` check on
+other PRs doesn't exercise Apple builds.
+
+```text
+iOS ┬─ ios-native (simulator) → ios-qualify (QUIC and WSS, with and without OpenCode)
+    └─ ios-device (unsigned device bundle)
+```
 
 What a release needs:
 
@@ -122,9 +126,9 @@ Missing or expired proof holds a draft; rerun the qualified push.
 
 ## Concurrency
 
-- `main` pushes: Linux CI and Apple planning run per SHA. On the five-slot
-  Apple pool, an ordinary native build finishes while one more waits.
-  A newer selected build replaces the pending one and runs the full suite.
+- `main` pushes: Linux CI and Apple planning run per SHA. An ordinary
+  native build finishes while one more waits. A
+  newer selected build replaces the pending one and runs the full suite.
   Docs-only pushes and receipt hits cannot displace native work. A displaced
   SHA gets no validation receipt and cannot ship without fresh proof.
   Release metadata, release-manifest pushes, Rune bumps with release notes,
@@ -145,23 +149,13 @@ itself or be cancelled by the cheap check.
 
 ## Runners and caches
 
-On the fast path the Rune Linux host runs as two parallel jobs, `linux-x86_64`
-(tests) and `linux-x86_64-lint` (fmt, clippy, check, doc, cargo-deny), with the same
-commands as `just rune-check`. Qualifying CI and desktop tags run lint,
-tests and package qualification concurrently on each Linux architecture.
-The nightly Linux warm runs the full sequence per host. On macOS, the motion
-runner performs required lint while the desktop runner tests, packages and
-launches the app. Only the frame timing measurement is advisory.
+`just test-archive` compiles once. Unit and end-to-end jobs share the
+nextest archive and run in the `test-archive` Nix shell. It includes Bun
+for the native chat test.
 
-Rune caches omit Cargo's Git history and installed binaries to leave room
-for compiled dependencies. Linux lint jobs build fresh check metadata.
+Rune runs lint and tests in parallel. On macOS, only the frame timing
+measurement is advisory. Use `just rune-check` for the local checks.
 
-Runners are hosted Ubuntu x64 and arm64 and macOS. The test lanes compile once
-(`just test-archive`) and run unit and e2e shards from that nextest archive.
-Pull requests restore caches and never save them. `main` pushes and
-[`cache-warm.yml`](../.github/workflows/cache-warm.yml) save them: 00:10 UTC
-for the Linux and browser lanes, 06:17 UTC for Rune.
-
-Archive shards use the minimal `test-archive` Nix shell. It includes pinned
-Bun for the native chat test that exchanges real mail through the
-TypeScript agent adapter; running that archive needs no dependency install.
+Pull requests only restore caches. Pushes to `main` and the
+[cache warmer](../.github/workflows/cache-warm.yml) save them. Rune caches
+omit Cargo's Git history and installed binaries.

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 244" role="img" aria-labelledby="title desc">
+  <title id="title">Detach and return to the same shells</title>
+  <desc id="desc">Two shells run in the demo session on the server. Detaching returns you to your local prompt. Attaching again shows both panes with the same process IDs.</desc>
+  <defs>
+    <g id="frame" stroke="#536271" fill="#0b1219">
+      <rect width="224" height="98" rx="9"/>
+      <path d="M0 27h224"/>
+    </g>
+    <g id="panes">
+      <use href="#frame"/>
+      <path d="M112 27v71" stroke="#536271"/>
+      <text x="112" y="19" font-size="14" text-anchor="middle">demo</text>
+      <g font-family="monospace" font-size="16" fill="#86e1d8">
+        <text x="14" y="56">PID 421</text>
+        <text x="126" y="56">PID 422</text>
+        <path d="m16 70 6 5-6 5m112-10 6 5-6 5" stroke="#86e1d8" stroke-width="2" fill="none"/>
+      </g>
+    </g>
+    <path id="next" d="M0 0h31m-7-7 7 7-7 7" stroke="#b8c4d2" stroke-width="2" fill="none"/>
+  </defs>
+  <rect width="840" height="244" fill="#121a23" rx="14"/>
+  <g font-family="system-ui, sans-serif" fill="#eff4fb">
+    <g text-anchor="middle" font-size="18" font-weight="600">
+      <text x="144" y="35">Two panes</text>
+      <text x="420" y="35">Detach</text>
+      <text x="696" y="35">Attach again</text>
+    </g>
+    <use href="#panes" x="32" y="53"/>
+    <use href="#next" x="266" y="102"/>
+    <use href="#frame" x="308" y="53"/>
+    <text x="420" y="72" font-size="14" text-anchor="middle">local shell</text>
+    <text x="325" y="122" font-family="monospace" font-size="16">$ <tspan fill="#86e1d8">▌</tspan></text>
+    <use href="#next" x="542" y="102"/>
+    <use href="#panes" x="584" y="53"/>
+    <path d="M144 152v32h552v-32" fill="none" stroke="#86e1d8" stroke-width="2"/>
+    <circle cx="144" cy="184" r="4" fill="#86e1d8"/>
+    <circle cx="696" cy="184" r="4" fill="#86e1d8"/>
+    <text x="420" y="219" text-anchor="middle" font-size="18" fill="#86e1d8">Both shells keep running on the server.</text>
+  </g>
+</svg>

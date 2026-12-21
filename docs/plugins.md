@@ -3,20 +3,12 @@ group: customize
 order: 5
 ---
 
-# Plugin API: build extensions for the phux terminal multiplexer
+# Plugin API
 
-phux is a terminal multiplexer with a plugin API. A plugin is a directory
-with a `phux-plugin.toml` manifest whose commands run as separate processes.
-It adds actions, panes, status-bar widgets,
-sidebar sections, themes, hooks, agent declarations, and supervised
-sidecars. Every `phux plugin` subcommand and flag is in the
-[CLI reference](./reference/cli.md#phux-plugin); the manifest schema is
-[plugin.schema.json](./spec/plugin.schema.json).
+Use a `phux-plugin.toml` manifest to add commands, panes, themes and hooks.
 
-**A plugin runs as you.** phux never loads plugin code into the server and
-runs every command as a separate process, but that is not a sandbox. A
-plugin's commands and build steps can do anything your user can. Read one
-before you install it.
+**Plugins run as you.** Each command runs in a separate process with your
+permissions. Review the code and build steps before installing.
 
 ## Managing plugins
 
@@ -27,30 +19,30 @@ phux plugin install https://git.example/p.git --subdir plugins/x --rev v1.2.0
 phux config reload
 ```
 
-`install` copies the plugin, runs its `[[build]]` steps, and adds a
-`[[plugins]]` entry to your config; sources, `plugins.lock`, and `update`
-are in the [CLI reference](./reference/cli.md#phux-plugin-install).
-`phux plugin remove ID` unlinks it and drops it from `plugins.lock`, so
-`update` stops fetching it; `unlink` only takes it out of your config.
+`install` copies the plugin, runs `[[build]]` and adds it to your config.
+`unlink` removes the config entry. `remove` also removes the lock entry
+so updates stop fetching it. See [install options](./reference/cli.md#phux-plugin-install)
+and [restoring a locked revision](../plugins/README.md#copies-installed-with-plugin-install).
 
-Trust is explicit. A git install or update with `[[build]]` steps prints
-them and asks `[y/N]` (`--yes` skips; without a terminal it refuses).
-Approval is remembered by a hash of the step argv, not of the files those
-steps run. A token in a URL is stripped before it is stored or printed; use
-a git credential helper for private repositories.
+Trust is explicit. A git install or update with `[[build]]` steps prints them
+and asks `[y/N]` (`--yes` skips; without a terminal it refuses). Approval is
+remembered by a hash of the step argv, not of the files those steps run. A
+token in a URL is stripped before it is stored or printed; use a git
+credential helper for private repositories.
 
 When changes apply:
 
-- Actions, keys, panes, widgets, sidebar sections, themes: `phux config reload`.
-  A queued reload is not proof that each connected client adopted a generation.
-- `[[events]]` hooks, `[[startup]]` sidecars and Lua scripts:
-  `phux plugin enable`, `disable`, `remove` and `phux config reload`
-  signal the running server.
+- Actions, keys, panes, widgets, sidebar sections and themes: `phux config
+  reload`. A queued reload is not proof that every connected client adopted the
+  new generation.
+- `[[events]]` hooks, `[[startup]]` sidecars and Lua scripts use the server:
+  `phux plugin enable`, `disable`, `remove` and `phux config reload` signal the
+  running server.
 
-With multiple local servers, `phux --socket PATH plugin inspect ID` shows
-that server's runtime state. `list`, `enable`, `disable` and `remove` also
-accept `--socket`. It selects the server to query or signal; config edits
-still apply to the current profile.
+With multiple local servers, `phux --socket PATH plugin inspect ID` shows that
+server's runtime state. `list`, `enable`, `disable` and `remove` also accept
+`--socket`: it selects the server to query or signal, while config edits still
+apply to the current profile.
 
 ## Writing a plugin
 
@@ -58,6 +50,7 @@ still apply to the current profile.
 phux plugin new hello        # manifest, one action, one hook, a script, a README
 phux plugin validate hello
 phux plugin link hello
+phux config reload
 ```
 
 A manifest:
@@ -88,74 +81,62 @@ format = "{window}: exit {exit}"   # a pane gets a row only when every token res
 rows = 3
 ```
 
-`command` is always an argv, never a shell string; it runs from the plugin
-directory. The tables are `[[actions]]`, `[[events]]`, `[[panes]]`
-(`placement` = `split`, `tab`, `zoomed`, `overlay`), `[[widgets]]` (a
-[widget](./reference/widgets.md) plus a `slot`), `[[sidebar]]`,
-`[[themes]]` (a `path` to a directory with `colors.toml`), `[[agents]]`,
-`[[build]]` (killed after five minutes), and `[[startup]]`.
-`platforms = ["linux", "macos"]` limits the plugin or one entry.
+`command` is an argument list. Commands run in the plugin directory.
+To use shell syntax, call the shell explicitly as in `log-exit` above.
+Build steps time out after five minutes.
 
 ### Manifest fields
 
-Use a regular UTF-8 file up to 1 MiB. All sections below the root are
-optional. See the [manifest schema](./spec/plugin.schema.json) for types.
-Use plain array names: the loader rejects `-append` keys even if an editor
-suggests them. `[[workspaces]]` is a legacy alias for `[[profiles]]`.
-Run `phux plugin validate` on the directory to check versions and paths.
+Use a regular UTF-8 file up to 1 MiB; every section below the root is
+optional. See the [manifest schema](./spec/plugin.schema.json) for types. Use
+plain array names: the loader rejects `-append` keys even if an editor suggests
+them. `[[workspaces]]` is a legacy alias for `[[profiles]]`. Run `phux plugin
+validate` on the directory to check versions and paths.
 
-For action permissions see [the dialogue protocol](./plugin-dialogue.md).
-For script permissions see [Lua capabilities](./lua.md#plugin-event-scripts).
-Granting a picker to an action does not give a Lua script filesystem access.
+Action permissions are in [Plugin action dialogue](./plugin-dialogue.md); Lua
+script permissions are in [Lua capabilities](./lua.md#plugin-event-scripts).
+Granting a picker to an action gives a Lua script no filesystem access.
 
-| Section | Required | Optional |
+The [manifest schema](./spec/plugin.schema.json) lists required and optional
+fields for each section. Start with `id`, `name`, `version` and `min_phux_version`.
+
+| To add | Section | Example |
 | --- | --- | --- |
-| Root | `id`, `name`, `version`, `min_phux_version` | `actions`, `agents`, `build`, `description`, `events`, `links`, `lua`, `panes`, `platforms`, `profiles`, `rex_api`, `sidebar`, `startup`, `themes`, `ui`, `widgets` |
-| `[lua.capabilities]` | — | `exec`, `network`, `read`, `write` |
-| `[[actions]]` | `id`, `title`, `command` | `capabilities`, `contexts`, `description`, `keys`, `platforms`, `protocol`, `shortcut` |
-| `[[agents]]` | `id`, `label` | `attention`, `contexts`, `description`, `state` |
-| `[[build]]` | `command` | `platforms` |
-| `[[events]]` | `id`, `title`, `on`, `command` | `description`, `platforms` |
-| `[[links]]` | `id`, `title`, `command` | `contexts`, `description`, `patterns`, `platforms`, `run_on`, `schemes` |
-| `[lua]` | — | `capabilities`, `scripts` |
-| `[[lua.scripts]]` | `name`, `path` | `platforms` |
-| `[[panes]]` | `id`, `title`, `command` | `description`, `placement`, `platforms` |
-| `[[profiles]]` | `id`, `title` | `actions`, `agents`, `contexts`, `description`, `events`, `panes` |
-| `[[sidebar]]` | `id`, `title`, `format` | `rows` |
-| `[[startup]]` | `id`, `command` | `platforms` |
-| `[[themes]]` | `name`, `path` | — |
-| `[ui]` | `entry`, `contract` | `capabilities` |
-| `[[widgets]]` | `id`, `kind` | `slot` |
-| `[[profiles.panes]]` | `id`, `pane`, `role` | `description` |
+| A command | `[[actions]]` | [External picker](../examples/plugins/external-picker/README.md) |
+| A status item | `[[widgets]]` | [Session count](../examples/plugins/lua-sessions/phux-plugin.toml) |
+| A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
+| A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
+| A Lua event handler | `[[lua.scripts]]` | [Journal](../examples/plugins/lua-journal/README.md) |
+| A desktop view | `[ui]` | [Agent board](../examples/plugins/agent-board/README.md) |
 
 ### Manifest defaults and limits
 
-- `platforms` accepts `linux`, `macos`, `windows`. Omit it to allow all;
-  an empty array matches none.
+- `platforms` accepts `linux`, `macos`, `windows`. Omit it to allow all; an
+  empty array matches none.
 - Actions default to `protocol = "legacy"`. A nonempty `capabilities` list
   requires `"stdio-v1"` and cannot repeat a capability.
 - Each link handler needs at least one scheme or pattern.
 - Plugin IDs and Lua script names take 1–120 ASCII letters, digits,
-  underscores, hyphens or colons after trimming. Plugin IDs can also
-  contain dots. Dot-only IDs and `server` (any case) are reserved.
-- `command` is a nonempty array of strings. Each part is trimmed and
-  must remain nonempty.
+  underscores, hyphens or colons after trimming. Plugin IDs can also contain
+  dots. Dot-only IDs and `server` (any case) are reserved.
+- `command` is a nonempty array of strings; each part is trimmed and must stay
+  nonempty.
 - Agent `state`: `unknown` (default), `idle`, `working`, `blocked`.
   `attention`: `none`, `low`, `normal` (default), `high`.
 - Pane `placement`: `overlay` (default), `split`, `tab`, `zoomed`.
-- Sidebar `rows`: 1–8 (default 3). Widget `slot`: `left`, `center`,
-  `right` (default). Options depend on the widget `kind`.
-- If present, `rex_api` must be the integer `1`. Lua script names share
-  the eight-entry limit and ID namespace with `[[startup]]`. Use a
-  relative `/`-separated path to a `.lua` file under the plugin root.
-  Symlinks are refused, including intermediate directories.
+- Sidebar `rows`: 1–8 (default 3). Widget `slot`: `left`, `center`, `right`
+  (default); other options depend on the widget `kind`.
+- `rex_api`, if present, must be the integer `1`.
+- Lua script names share the eight-entry limit and ID namespace with
+  `[[startup]]`. Paths are relative, `/`-separated `.lua` files under the plugin
+  root; symlinks are refused, including intermediate directories.
 
 ### Lua script grants
 
 All [event scripts](./lua.md#plugin-event-scripts) in a plugin share
-`[lua.capabilities]`. Each key defaults to `false`. Scripts can always
-read their own plugin. For the three list grants, `true` allows all
-and `false` is equivalent to `[]`.
+`[lua.capabilities]`. Each key defaults to `false`; scripts can always read
+their own plugin. For the three list grants, `true` allows all and `false` is
+equivalent to `[]`.
 
 | Key | Type | Scope |
 | --- | --- | --- |
@@ -167,21 +148,21 @@ and `false` is equivalent to `[]`.
 Relative paths start at the plugin root; `~/` expands to the home directory.
 Native modules and precompiled chunks require all four grants set to `true`.
 
-With restricted grants, `io.open` modes containing `+` require both read and
-write access. `os.rename` needs write access to both paths. On denial,
+With restricted grants, `io.open` modes containing `+` need both read and
+write access, and `os.rename` needs write access to both paths. On denial,
 `io.open`, `os.rename` and `os.remove` return `nil, message`; `io.lines`,
-`io.input` and `io.output` raise an error. `os.exit` raises an error, and
-only `debug.getinfo` and `debug.traceback` remain in `debug`.
+`io.input` and `io.output` raise. `os.exit` raises, and `debug` keeps only
+`debug.getinfo` and `debug.traceback`.
 
-Even with all grants, `io.popen` and `os.execute` raise errors. Use `rex.exec`.
-A `shell` path in launch options must pass the `exec` check, including in
-nested layouts. `pane.send_key` and `com.superlogical.terminal.write` require
+Even with all grants, `io.popen` and `os.execute` raise; use `rex.exec`. A
+`shell` path in launch options must pass the `exec` check, including in nested
+layouts. `pane.send_key` and `com.superlogical.terminal.write` require
 `exec = true`.
 
 ### Lua process options
 
-Pass a nonempty argument list to `rex.exec` or `rex.exec.start`. Numbers
-become strings. Both accept an optional second table:
+Pass a nonempty argv to `rex.exec` or `rex.exec.start`; numbers become
+strings. Both take an optional second options table:
 
 | Key | Meaning |
 | --- | --- |
@@ -195,36 +176,37 @@ become strings. Both accept an optional second table:
 (exit 0 without timeout). A command timeout sets `timed_out = true`.
 On Unix, signal termination sets `code = -1` and `signal`.
 
-`start` exposes `process.pid`. `process:wait(0)` polls. A wait limit
-alone returns `nil, "timeout"` without stopping the child.
-Unix `process:kill()` defaults to `TERM`. Names ignore case and an
-optional `SIG` prefix: `HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `TERM`,
-`STOP`, `CONT`. Accepted numbers: 1, 2, 3, 9, 15. Unsupported signals and
+`start` exposes `process.pid`; `process:wait(0)` polls. A wait limit alone
+returns `nil, "timeout"` without stopping the child.
+
+Unix `process:kill()` defaults to `TERM`. Names ignore case and an optional
+`SIG` prefix: `HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `TERM`, `STOP`,
+`CONT`; `1`, `2`, `3`, `9` and `15` are also accepted. Unsupported signals and
 non-Unix hosts return `false`.
 
 ### What each process gets
 
-All run from the package with `PHUX_PLUGIN_ID`, `PHUX_PLUGIN_ROOT`, and
+All run from the package with `PHUX_PLUGIN_ID`, `PHUX_PLUGIN_ROOT` and
 persistent `PHUX_PLUGIN_STATE` outside replaceable code.
 
 - **Actions** get a scrubbed environment: only `PATH`, `HOME`, `LANG`,
-  `LC_ALL`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
+  `LC_ALL`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`
   and `PHUX_BIN`, plus `PHUX_PLUGIN_ACTION_ID` and `PHUX_ACTION_CONTEXT`. On
   Unix `PHUX_SOCKET` is deliberately unusable, so a nested `phux` does not
   silently reach your server.
 - **Event hooks** get a [config hook's environment](./hooks.md#matching)
-  plus `PHUX_PLUGIN_EVENT_ID`. The server queues up to 64 events and
-  runs up to 8 hooks at once. A full queue drops the event; hitting the
-  concurrency limit drops individual runs. Each server hook has 30 seconds.
-  Use a startup sidecar for long-lived processes: phux stops the hook's
-  process group even when the command exits successfully. The CLI handles
-  `worktree-created` separately, before it starts the session.
-- **Panes** are ordinary panes with `PHUX_PLUGIN_PANE_ID`, `PHUX_SOCKET`,
-  and `PHUX_TERMINAL_ID`.
+  plus `PHUX_PLUGIN_EVENT_ID`. The server queues up to 64 events and runs up to
+  8 hooks at once; a full queue drops the event and a full concurrency slot
+  drops the run. Each hook has 30 seconds. Use a startup sidecar for
+  long-lived processes: phux stops the hook's process group even when the
+  command exits successfully. The CLI handles `worktree-created` separately,
+  before it starts the session.
+- **Panes** are ordinary panes with `PHUX_PLUGIN_PANE_ID`, `PHUX_SOCKET` and
+  `PHUX_TERMINAL_ID`.
 - **Startup sidecars**: see [below](#startup-sidecars).
 
-A plugin's `exec` widget runs in the client with no plugin variables, from
-the client's working directory.
+A plugin's `exec` widget runs in the client with no added plugin variables,
+from the client's working directory.
 
 ## What each client draws
 
@@ -237,35 +219,34 @@ the client's working directory.
 | `[[panes]]` | palette, keys | no |
 | `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
 
-The desktop app runs plugins on Linux and macOS. Its phone form draws actions only,
-and the iOS app runs no plugin commands.
+The desktop app runs plugins on Linux and macOS. Its phone form draws actions
+only, and the iOS app runs no plugin commands.
 
-A `[[sidebar]]` section means the same in both: a heading over `rows`
-reserved rows, one row per pane of the attached session whose `format`
-resolves every token (`none` when no pane does, `+N more` past its rows),
-in tab then split order; a click shows that pane. Rows drop control
-characters and stop at 256 characters. At most four sections are laid, and
-only while the client's own list keeps eight rows; the last declared yields
-first.
+A `[[sidebar]]` section is a heading over `rows` reserved rows, one per pane of
+the attached session whose `format` resolves every token (`none` when no pane
+does, `+N more` past its rows), in tab then split order. A click shows that
+pane. Rows drop control characters and stop at 256 characters. At most four
+sections are laid, and only while the client's own list keeps eight rows; the
+last declared yields first.
 
-An `exec` widget runs on its `interval` (at least a second), stops at the
-interval or ten seconds, whichever is sooner, and shows the first line of
-stdout, read to at most 4 KiB; the rest is drained and stderr discarded. A
-non-zero exit still shows what it printed; a command that fails to start or
-times out keeps the last good line. The terminal UI draws its SGR colours;
-the app draws the words in its own ink, escapes stripped, and leaves the other
-widget kinds (a clock, the tab list, the prefix) to its own chrome. The app
-reads sections and widgets again when `config.toml` changes.
+An `exec` widget runs on its `interval` (at least a second), stopping at the
+interval or ten seconds, whichever is sooner. It shows stdout's first line,
+read to at most 4 KiB; the rest is drained and stderr discarded. A non-zero
+exit still shows what it printed; a start failure or timeout keeps the last
+good line. The terminal UI draws its SGR colours; the app draws the words in
+its own ink, escapes stripped, and leaves other widget kinds (clock, tab list,
+prefix) to its own chrome. The app re-reads sections and widgets when
+`config.toml` changes.
 
 phux owns the `PHUX_` prefix. A plugin names its own settings another way
-(`CONTINUUM_DIR`, `AGENT_TOOLS_STATE_DIR`): `phux` reports a `PHUX_*`
-variable it does not know as a mistake, and the names it does set are in the
+(`CONTINUUM_DIR`, `AGENT_TOOLS_STATE_DIR`): `phux` reports a `PHUX_*` variable
+it does not know as a mistake, and the names it does set are in the
 [environment reference](./reference/environment.md#the-phux_-prefix).
 
 ## Running actions
 
-An action runs on the machine that invokes it: the TUI palette or a key,
-the app's palette, `phux config run`, or MCP.
+An action runs on the machine that invokes it: the TUI palette or key, the
+app's palette, `phux config run`, or MCP.
 
 ```sh
 phux config run example.pane-tools summarize \
@@ -273,30 +254,29 @@ phux config run example.pane-tools summarize \
   --input-json '{"format":"short"}'
 ```
 
-It prints the action's output and exits with its code. Bind one yourself
-with `plugin-action` ([Key bindings](./keys.md#tables)); `input = { ... }`
-in the binding passes JSON input.
+It prints the action's output and exits with its code. Bind one yourself with
+`plugin-action` ([Key bindings](./keys.md#tables)); `input = { ... }` in the
+binding passes JSON input.
 
-`PHUX_ACTION_CONTEXT` is versioned JSON (at most 16 KiB) with
-`schema_version`, `executor`, `source`, `target`, `input`, and `observed`.
-The UI captures the target before the job starts, so an action must not
-look up the client's later focus. Missing or ambiguous target facts are
-absent, never guessed. An action that needs the server must call a public
-operation from an authorized client.
+`PHUX_ACTION_CONTEXT` is versioned JSON (at most 16 KiB) with `schema_version`,
+`executor`, `source`, `target`, `input` and `observed`. The UI captures the
+target before the job starts, so an action must not look up the client's later
+focus. Missing or ambiguous target facts are absent, never guessed. An action
+that needs the server must call a public operation from an authorized client.
 
 ## Portable action dialogue
 
-An action that sets `protocol = "stdio-v1"` holds a dialogue with the client
-that ran it: it can read panes, ask the person to pick or type, and focus,
-open, or close panes. [Plugin action dialogue](./plugin-dialogue.md) has the
-manifest fields, the wire format and scope, and the standalone examples.
+An action with `protocol = "stdio-v1"` holds a dialogue with the invoking
+client: it can read panes, ask the person to pick or type, and focus, open or
+close panes. [Plugin action dialogue](./plugin-dialogue.md) defines the
+manifest fields, wire format, scope and standalone examples.
 
 ## Link handlers
 
 A `[[links]]` entry runs when you ⌘-click (Ctrl-click off macOS) a link it
-takes in the app, instead of the default open. The first handler whose
+takes in the app instead of the default open. The first handler whose
 `schemes` or `patterns` match wins; a pattern is a glob over the whole link
-where `*` matches anything. With no match the click opens as before. A
+where `*` matches anything. With no match, the click opens as before. A
 handler's pattern also makes a matching word clickable, in panes on other
 machines too.
 
@@ -311,11 +291,11 @@ command = ["nvim", "+{line}", "{path}"]
 
 `{url}` is the link as clicked, `{path}` and `{line}` split a `:line[:col]`
 suffix off it, and `{pane}`, `{host}` (empty for this machine) and `{cwd}`
-describe the pane. Each fills in inside one argv element and is also set
-as `PHUX_LINK_URL`, `PHUX_LINK_PATH`, `PHUX_LINK_LINE`, `PHUX_LINK_PANE`,
-`PHUX_LINK_HOST` and `PHUX_LINK_CWD`. A shell command (`sh -c` and the
-like) may not use placeholders: it reads the variables, so output can't
-inject code. A link that starts with `-` matches no handler.
+describe the pane. Each fills inside one argv element and is also set as
+`PHUX_LINK_URL`, `PHUX_LINK_PATH`, `PHUX_LINK_LINE`, `PHUX_LINK_PANE`,
+`PHUX_LINK_HOST` and `PHUX_LINK_CWD`. A shell command (`sh -c` and the like)
+may not use placeholders: it reads the variables, so output cannot inject
+code. A link that starts with `-` matches no handler.
 
 - `run_on = "client"` (the default) runs on the machine you clicked from,
   in the pane's directory when the pane is local, else the plugin's.
@@ -327,11 +307,10 @@ The terminal UI's URL picker still only copies.
 
 ## In-app UI
 
-A `[ui]` table declares scripts the desktop app runs inside the
-app's window, in a confined JavaScript engine: no files, network, processes or
-`eval`, only the capabilities the table lists and you allow. It is a lab:
-a build with the `plugin-ui` feature runs them while `[labs] plugin-ui` is
-on.
+A `[ui]` table declares scripts the desktop app runs in the app's window, in
+a confined JavaScript engine: no files, network, processes or `eval`, only the
+listed capabilities you allow. It is a lab: a build with the `plugin-ui`
+feature runs them while `[labs] plugin-ui` is on.
 
 ```toml
 [ui]
@@ -348,20 +327,19 @@ capabilities = ["panes.read", "panes.focus", "actions.run", "storage"]
 | `storage` | a small store of its own (up to 64 KiB) in the desktop app's preferences |
 
 The contract is `MAJOR.MINOR`. A minor adds to the surface and removes
-nothing, so scripts written for an older minor run unchanged; a manifest
-asking for a newer minor than the app's loads, and what that minor added
-is absent (`phux plugin validate` says so). A new major is refused. 0.2
-added `storage` and panels; an older phux refuses a manifest that asks for
-`storage`, as it doesn't know the capability.
+nothing, so older-minor scripts run unchanged; a manifest asking for a newer
+minor than the app's loads, with what that minor added absent (`phux plugin
+validate` says so). A new major is refused. 0.2 added `storage` and panels; an
+older phux refuses a manifest asking for `storage` because it does not know
+the capability.
 
 `phux plugin validate` checks that the entry is a regular `.js` file inside
-the folder, the contract parses and its major is this phux's, and every
-capability is known. The terminal UI, the phone and the iOS app ignore
-`[ui]`. Writing the scripts, the prompt that turns a plugin on, and the
-security model are in
-[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md), and
-[examples/plugins/agent-board](../examples/plugins/agent-board/README.md)
-is a working plugin to copy.
+the folder, the contract parses and has this phux's major, and every
+capability is known. The terminal UI, phone and iOS app ignore `[ui]`.
+Writing scripts, the enable prompt and the security model are in
+[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md);
+[examples/plugins/agent-board](../examples/plugins/agent-board/README.md) is
+a working plugin to copy.
 
 ## Startup sidecars
 
@@ -375,17 +353,18 @@ command = ["bun", "server.ts"]
 ```
 
 - At most 8 per manifest and 8 across all plugins, in `[[plugins]]` order.
-- Started once the server accepts connections, including after `phux
-  upgrade`. Environment is the server's minus pane identity, plus
-  `PHUX_SOCKET`, `PHUX_PLUGIN_NAME`, `PHUX_PLUGIN_VERSION`, and
-  `PHUX_PLUGIN_STATE` (a private state directory). Stdin is `/dev/null`;
-  output goes to a rotated log ([files](./reference/files.md)).
+- Started once the server accepts connections, including after `phux upgrade`.
+  The environment is the server's minus pane identity, plus `PHUX_SOCKET`,
+  `PHUX_PLUGIN_NAME`, `PHUX_PLUGIN_VERSION`, `PHUX_PLUGIN_STATE` (the
+  sidecar's private state directory) and `PHUX_PLUGIN_STATE_ROOT` (the stable
+  package state root). Stdin is `/dev/null`; output goes to a rotated log
+  ([files](./reference/files.md)).
 - A failure restarts it with backoff from 1 to 30 seconds; the sixth failure
-  in ten minutes gives up until the next start or a disable/enable. Exit 0
-  is a deliberate stop.
-- On server exit, upgrade, or disable, the process group gets `SIGTERM`,
-  then `SIGKILL` after 5 seconds. Orphans from a killed server are reaped on
-  the next start.
+  in ten minutes gives up until the next start or disable/enable. Exit 0 is a
+  deliberate stop.
+- On server exit, upgrade or disable, the process group gets `SIGTERM`, then
+  `SIGKILL` after 5 seconds. Orphans from a killed server are reaped on the
+  next start.
 
 **A sidecar has owner-level access to `PHUX_SOCKET`**, and while connected
 it keeps an idle server alive.
@@ -394,8 +373,8 @@ it keeps an idle server alive.
 
 A `[[lua.scripts]]` entry runs a Lua file the server keeps running as a
 [startup sidecar](#startup-sidecars), as rexd runs a Rex `rex-plugin.toml`
-script. [Lua: plugin event scripts](./lua.md#plugin-event-scripts) has the
-manifest, the runtime limits, and what `[lua.capabilities]` grants.
+script. [Lua: plugin event scripts](./lua.md#plugin-event-scripts) covers the
+manifest, runtime limits and `[lua.capabilities]` grants.
 
 ## Listing a plugin
 
@@ -412,12 +391,12 @@ on and off by name under `[builtin-plugins]`.
 
 ## Debugging
 
-- `phux plugin validate` checks every configured manifest, including an
-  `on` that names no hook event.
+- `phux plugin validate` checks every configured manifest, including an `on`
+  that names no hook event.
 - `phux config keys` lists plugin keys as `plugin <id>`.
-- `phux plugin log [--failed]` shows recent action, hook, and sidecar runs
-  with exit status and duration; `--startup [ID]` prints sidecar logs.
+- `phux plugin log [--failed]` shows recent action, hook and sidecar runs with
+  exit status and duration; `--startup [ID]` prints sidecar logs.
 
-If an action is missing, check `phux plugin list` and reopen the palette
-after reloading. If a hook never logs, check `phux plugin inspect ID` for
-the server's reload status, then trigger the event again.
+If an action is missing, check `phux plugin list` and reopen the palette after
+reloading. If a hook never logs, check `phux plugin inspect ID` for the
+server's reload status, then trigger the event again.

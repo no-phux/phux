@@ -18,11 +18,11 @@ server on exit.
 ## Schedule a batch across independent authorities
 
 [`fleet_schedule.py`](./fleet_schedule.py) distributes one profile's work
-round-robin across a trusted list of authorities. Each `slots` value caps
-that authority's share of this batch. The issuer needs a dedicated signing
-key and the public authority IDs. Provision the
-[local launch policies](../../docs/fleet-assignments.md)
-separately at the destinations.
+round-robin across a trusted list of authorities. Each `slots` value caps that
+authority's share of this batch. The issuer needs a dedicated signing key and
+the durable authority IDs. Provision the
+[local launch policies](../../docs/fleet-assignments.md) separately at the
+destinations.
 
 ```sh
 umask 077
@@ -35,16 +35,18 @@ python3 fleet_schedule.py --key dispatcher.key --issuer lab-dispatch \
   --expires-at "$(($(date +%s) + 600))" < operations.txt
 ```
 
-Only distribute a completed batch with a `READY` marker. Deliver each signed
-document to its `assignment.target` through your approved transport. Keep
-the original files for recovery. An interrupted transfer calls for checking
-the original destination with `phux fleet recover`. Reassigning the work to
-another authority can run it twice: each origin has its own ledger.
+Distribute a batch only after its `READY` marker exists. Deliver each signed
+document to its `assignment.target` through your approved transport, and keep
+the original files for recovery. After an interrupted transfer, check the
+original destination with
+`phux fleet recover --policy POLICY --ledger LEDGER < assignment.json`.
+Reassigning the work to another authority can run it twice: each origin has
+its own ledger.
 
-This example runs one CLI process per assignment. Keep batches small and
-give each scheduler a disjoint set of work IDs. Slot budgets are static;
-the example doesn't track active workers, coordinate concurrent schedulers
-or automatically deliver files.
+This example runs one CLI process per assignment. Keep batches small and give
+each scheduler a disjoint set of work IDs. Slot budgets are static; the
+example does not track active workers, coordinate concurrent schedulers or
+deliver files.
 
 ## Count panes across independent shards
 
@@ -64,18 +66,18 @@ round=$(uuidgen)
 } | python3 fleet_summary.py west "$round" a b
 ```
 
-Only counts leave each leaf. Every terminal row counts, including `unknown`
-shells. `blocked` counts pane states, not questions or completed tasks.
-The leaf still runs `phux agent list --json` with its existing permissions
-and a 30-second timeout. Keep each inventory below the protocol frame limit.
-Parents retain only direct child names and counters. Use disjoint inventories:
-count a hub or its satellites, never both. Labels do not authenticate peers
-or detect overlap between subtrees. Use trusted collectors, authenticated
-channels and transport deadlines; close the input at the end of the round.
+Only counts leave each leaf. Every pane row counts, including unknown states;
+`blocked` counts pane states, not questions or completed tasks. The leaf still
+runs `phux agent list --json` with its existing permissions and a 30-second
+timeout. Keep each inventory below the protocol frame limit. Parents retain
+only direct child names and counters. Use disjoint inventories: count a hub or
+its satellites, never both. Labels do not authenticate peers or detect overlap
+between subtrees. Use trusted collectors, authenticated channels and transport
+deadlines; close the input at the end of the round.
 
-Exit 0 means all expected inputs arrived without warnings. Missing children
-at EOF or leaf warnings propagate `partial: true` and exit 1. Duplicate or
+Exit 0 means all expected inputs arrived without warnings. Missing children at
+EOF or leaf warnings propagate `partial: true` and exit 1. Duplicate or
 unexpected sources, mismatched rounds, invalid data and failed leaf commands
-exit 2 without totals. A round is a set of observations, not an atomic cut.
-Run `python3 -m unittest discover -s tests` here for the synthetic reduction
-test (100 regions × 100 inventories × 1,000 pane observations).
+exit 2 without totals. A round is a set of observations, not an atomic cut. Run
+`python3 -m unittest discover -s tests` from this directory for the synthetic
+reduction test (100 regions × 100 inventories × 1,000 pane observations).

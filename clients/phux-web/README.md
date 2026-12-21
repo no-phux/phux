@@ -1,81 +1,76 @@
 # phux-web
 
-The phux browser client, compiled to WebAssembly. It renders a live phux
-terminal in a `<canvas>` with libghostty-vt (also compiled to wasm) and the
-same `phux-protocol` codec the server uses: no JavaScript terminal, no
-reimplementation. It is experimental; see [clients](../../docs/clients.md).
+This experimental [browser client](../../docs/clients.md#browser) renders
+a phux session on a canvas using libghostty-vt compiled to WebAssembly.
 
-## What it glues together
+## How it works
 
 ```text
-src/vt        ── drives ghostty-vt.wasm (the VT engine)             "render bytes"
-phux-protocol ── the exact FrameKind wire codec (shared w/ server)  "the wire"
-web-sys       ── WebSocket, <canvas>, KeyboardEvent                 "the browser"
+server ── WebSocket → phux-protocol → libghostty-vt → canvas
+   ↑                                                    │
+   └────────── input, paste, mouse and resize ──────────┘
 ```
 
-`phux-web` connects to a phux server over a WebSocket (one frame per
-message), decodes each frame with `phux-protocol`, feeds the terminal bytes
-into the engine, paints the grid (with a blinking cursor), and sends
-keystrokes back as `INPUT_KEY` frames. A token-authenticated `wss://`
-listener gets its hex bearer in `Sec-WebSocket-Protocol`, never the URL.
+Each WebSocket message carries one frame. For token-authenticated `wss://`,
+send the hex bearer in `Sec-WebSocket-Protocol`. Keep it out of the URL.
 
-After `HELLO_OK` the client picks a session before it attaches. A server
-advertising `ORGANIZATION` is asked for its organization page and the client
-opens the owner's Intake session; any other server is asked for its state and
-the client opens its most recent session. Only a server with no sessions at all
-gets a `default` session created.
+After `HELLO_OK` the client picks a session before attaching. A server
+advertising `ORGANIZATION` is asked for its organization page and opens the
+owner's Intake session when it is live and non-empty; empty/unreadable Intake
+falls through to the most recent session. Other servers are asked for state and
+open their most recent session. Only a server with no sessions gets a `default`
+session created.
 
-The `start_authenticated` entry point supervises post-connect transport loss:
-each replacement attempt has bounded setup and HELLO, then retries with the
-same bearer after a short delay. Direct `run*` Rust
-callers receive a failure-visible `Client` and may reconnect explicitly.
+`start_authenticated` supervises post-connect transport loss: bounded
+setup/HELLO per attempt, then retry with the same bearer after a short delay. A
+protocol-major refusal stops redialing and marks the canvas `incompatible`.
+Direct `run*` Rust callers get a failure-visible `Client` and may reconnect
+explicitly.
 
 ## The VT engine
 
 `src/vt` is a safe Rust driver for ghostty's `libghostty-vt` compiled to
-WebAssembly, so truecolor, OSC 8 hyperlinks, Kitty keyboard and grapheme
-clustering behave as they do natively. The engine is a self-contained module
-that imports nothing and bundles its own allocator. `phux_web_bg.wasm`
-embeds the committed `vendor/ghostty-vt.wasm` with `include_bytes!`,
-instantiates it at runtime as a second wasm instance, and copies bytes across
-the boundary; no Zig is linked into the Rust binary.
+WebAssembly: truecolor, OSC 8 hyperlinks, Kitty keyboard and grapheme
+clustering behave as native. The engine imports nothing and bundles its own
+allocator. `phux_web_bg.wasm` embeds committed `vendor/ghostty-vt.wasm` with
+`include_bytes!`, instantiates it at runtime as a second wasm instance and
+copies bytes across; no Zig links into the Rust binary.
 
 ```rust
 use phux_web::vt::Vt;
 
 let vt = Vt::load().await?;      // instantiate ghostty-vt.wasm
-let term = vt.terminal(80, 24);  // a terminal of cols × rows
+let term = vt.terminal(80, 24);  // cols × rows
 term.write(b"\x1b[1;32mhello\x1b[0m\n");
-let grid = term.grid();          // row-major styled cells plus the cursor
+let grid = term.grid();          // row-major styled cells plus cursor
 ```
 
 A native bootstrap arrives as the server's official GHOSTSNP snapshot.
-`Vt::native_snapshot_available()` reports whether the engine decoded a
-snapshot through the browser's reader at load; only then does the client offer
-`LibghosttySnapshotV1` (codec 5, distinct from pre-1.0 codec 4).
-`Vt::native_decoder` stages one unit at a time: feed the READY prefix and call
-`ready()` for a renderable `Terminal`, then feed each history page with its
-optional Kitty placements, image payload, or FINISH and call
-`next_checked(rows)`. A truncated, corrupt, or mismatched unit fails closed
-and leaves the READY terminal intact.
+`Vt::native_snapshot_available()` reports whether the browser reader decoded a
+snapshot at load; only then does the client offer `LibghosttySnapshotV1` (codec
+5, distinct from pre-1.0 codec 4). `Vt::native_decoder` stages one unit at a
+time: `feed` the READY prefix, `ready()` for a renderable `Terminal`, then feed
+each history page (with optional Kitty placements/image payload, or FINISH) and
+call `next_checked(rows)`. Truncated, corrupt or mismatched units fail closed,
+leaving the READY terminal intact.
 
-The freestanding engine has Kitty graphics disabled: its target has no clock
-support. The driver checks every record's CRC and the complete unit's framing
-before discarding unsupported image pixels and PAGE placements. Image units
-report explicit zero-row progress without calling the engine. Up to two
-HISTORY manifests preceding skipped pixels are retained in fixed storage and
-delivered with the next PAGE or FINISH. This is snapshot compatibility, not
-browser graphics-rendering parity; native clients still decode all pixels.
+The freestanding engine disables Kitty graphics (its target has no clock).
+The driver checks every record's CRC and complete unit framing before skipping
+unsupported image pixels/PAGE placements; image units report explicit zero-row
+progress without calling the engine. Up to two HISTORY manifests preceding
+skipped pixels are retained in fixed storage and delivered with the next PAGE
+or FINISH. This is snapshot compatibility, not browser graphics parity;
+native clients still decode all pixels.
 
 `tests/fixtures/server-snapshot-v1.bin` is a server capture, regenerated with
 `PHUX_BLESS_WEB_FIXTURE=1 cargo nextest run -p phux-terminal browser_snapshot_fixture`.
-GHOSTSNP bytes and page splits follow the encoding host's page layout, so that
-test compares the decoded terminal, not the bytes; a capture blessed on macOS
-or Linux passes on both.
+GHOSTSNP bytes and page splits follow the host's page layout, so the test
+compares the decoded terminal, not bytes; a capture blessed on macOS or Linux
+passes on both.
 
-Ordinary client builds reuse the committed engine without Zig; `build.rs`
-fails with a clear message if it is missing. To regenerate it from verified
-pinned source (the script installs the release-pinned Zig itself):
+Ordinary builds reuse the committed engine without Zig; `build.rs` fails
+clearly if missing. Regenerate from verified pinned source (the script installs
+release-pinned Zig):
 
 ```sh
 bash clients/phux-web/scripts/build-vt-wasm.sh          # → clients/phux-web/vendor/ghostty-vt.wasm
@@ -83,93 +78,86 @@ bash clients/phux-web/scripts/build-vt-wasm.sh --check  # byte-for-byte regenera
 ```
 
 The driver uses 1.0's frozen style, grid-reference and selection layouts and
-the option-based formatter. `scripts/prepare-vt-wasm.mjs` checks those
-layouts, buffer descriptors, enum values and required exports before an
-artifact can replace the committed engine.
+option-based formatter. `scripts/prepare-vt-wasm.mjs` checks layouts, buffer
+descriptors, enum values and required exports before an artifact can replace
+the committed engine.
 
 ## Public API
 
-`#[wasm_bindgen]` entry points, designed to be driven from JS:
+`#[wasm_bindgen]` entry points for JS:
 
 ```js
 import init, { start, start_hosted, start_authenticated } from "./pkg/phux_web.js";
 await init();
-// finds <canvas id="…">, connects, attaches, and runs for the connection's life
+// finds <canvas id="…">, connects, attaches, runs for the connection's life
 await start("wss://host/session", "my-canvas", /*cols*/ 100, /*rows*/ 24);
-// or, on a token-authenticated listener, offer the hex bearer; it rides
-// Sec-WebSocket-Protocol, never the URL, and redials reuse it:
+// token listener: hex bearer rides Sec-WebSocket-Protocol, never URL; redials reuse it
 await start_authenticated("wss://host/session", token, "my-canvas", 100, 24);
 // hosted live-demo entry returns a controller
 const client = await start_hosted(url, "my-canvas", 100, 24, onEvent, signal);
 client.split_pane("vertical"); // side-by-side; "horizontal" stacks panes
 client.focus_next_pane();
-client.close_pane();           // closes the view only; the terminal keeps running
-client.kill_pane();            // ends the focused terminal; keeps at least one pane
-client.send_key("Escape");     // an on-screen key: named key or one character
-client.set_ctrl_latch(true);   // Ctrl for the next typed key; fires phux-modifiers
-// client.resize(cols, rows) resizes the view; client.close() releases it
+client.close_pane();           // closes view only; terminal keeps running
+client.kill_pane();            // ends focused terminal; keeps at least one pane
+client.send_key("Escape");     // named key or one character
+client.set_ctrl_latch(true);   // Ctrl for next typed key; fires phux-modifiers
+// client.resize(cols, rows) resizes; client.close() releases it
 ```
 
-Input, touch, scrollback, selection, find, mouse and focus reporting, links,
-the bell and title events, and the connection attribute are documented on
-the exported `Client` type (`cargo doc` or the `pkg/phux_web.d.ts` wasm-pack
-writes).
+Input, touch, scrollback, selection, find, mouse/focus reporting, links, bell
+and title events, `submit_paste`, and connection attributes are documented on
+exported `Client`/`HostedClient` types (`cargo doc` or `pkg/phux_web.d.ts`).
 
 ## Building
 
 Follow [development: browser client](../../docs/development.md#browser-client)
-for the tools. The engine module is committed, so ordinary client work needs only the
+for tools. The engine module is committed, so ordinary work needs only
 Rust/WASM tools:
 
 ```sh
-# build this client to a web package using the committed engine:
+# build to a web package using the committed engine:
 cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg
-#    → pkg/phux_web.js + pkg/phux_web_bg.wasm  (~2 MB, ~600 KB gzipped;
-#      the embedded engine is 1.5 MB of it)
+#    → pkg/phux_web.js + pkg/phux_web_bg.wasm
 ```
 
-Tool versions and installation commands live in the setup guide;
-`bun tools/main.ts doctor web` checks them from the repository root.
-Changing the engine itself additionally needs Zig; the setup guide documents
-verified source acquisition and the byte-for-byte regeneration check.
+`bun tools/main.ts doctor web` checks tool versions from the repository root.
+Changing the engine additionally needs Zig; the setup guide covers verified
+source acquisition and regeneration.
 
 ## Tests
 
 ```sh
-wasm-pack test --node                 # engine driver, session/codec, input, search, and link routing
-# headless Chrome suites against a fresh ws_demo_server, as CI runs them
-# (from the repository root):
+wasm-pack test --node                 # engine driver, session/codec, input, search, link routing
+node --test clients/phux-web/scripts/test-vt-wasm.mjs
+# headless Chrome suites against a fresh ws_demo_server, as CI runs them:
 nix develop .#browser -c bun tools/main.ts web-browser
 ```
 
+`just web-check` runs both CI halves: engine ABI/smoke tests and wasm-pack Node
+suites, release package, and Chrome suites.
+
 ## Design tokens
 
-The client's colours, type and spacing come from the design tokens
-(`crates/phux-design/tokens/src`). Nothing in
-`src/` or `index.html` spells its own. The canvas paints with `phux-design`
-roles. `src/ink.rs` solves them from the pane's palette, or uses the house
-look when the program set no palette. The backdrop is the ground, the pane
-borders are the strong and muted borders, and search hits use the match
-roles. The DOM reads the same roles from `assets/phux-tokens.css` (generated
-by `just design-gen`). An embedder that loads no stylesheet falls back to
-the house dark values.
+Colours, type and spacing come from design tokens
+(`crates/phux-design/tokens/src`); nothing in `src/` or `index.html` spells its
+own. The canvas paints with `phux-design` roles. `src/ink.rs` solves them from
+the pane palette, or the house look when no palette is set: backdrop is ground,
+pane borders are strong/muted, search hits use match roles. DOM reads the same
+roles from `assets/phux-tokens.css` (generated by `just design-gen`); an
+embedder without a stylesheet falls back to house dark.
 
-Agent badges show a mark, the provider and the status word, all from
-`phux_design::tone_of`. An agent whose pane exited nonzero shows as failed.
-When the transport is gone, it shows as lost. Entering needs you or failed is
-announced once on a polite `#phux-agent-announce` node. The badge list is
-not a live region.
-
-The bell washes the canvas at most once a second. If the page prefers
-reduced motion, the bell shows an unread dot instead, until the next
-input. `src/style_literals_tests.rs` stops raw colour literals and physical
-inline properties from coming back.
+Agent badges show mark, provider and status word from `phux_design::tone_of`;
+an exited-nonzero pane is failed, lost transport is lost. Entering needs-you or
+failed announces once on polite `#phux-agent-announce`; the badge list is not a
+live region. The bell washes the canvas at most once a second; with reduced
+motion it shows an unread dot until next input. `src/style_literals_tests.rs`
+stops raw colour literals and physical inline properties returning.
 
 ## Scope
 
-Up to four independent terminal panes on one transport, with text, color, and
-cursor rendering. Images (sixel and Kitty graphics, which the engine parses)
-are not drawn.
+Up to four independent terminal panes on one transport, with text, colour and
+cursor rendering. Images (sixel and Kitty graphics, parsed by the engine) are
+not drawn.
 
 ## License
 
@@ -177,49 +165,44 @@ Apache-2.0.
 
 ## Hosted pane presentation
 
-`HostedClient` owns one connection and its validated terminal replicas. Keep
-that client and its canvas alive when promoting a preview into a workspace;
-calling `start_hosted` again opens another connection.
+`HostedClient` owns one connection and its validated terminal replicas. Keep it
+and its canvas alive when promoting a preview to a workspace; calling
+`start_hosted` again opens another connection.
 
 The canvas emits bubbling `CustomEvent`s with generated TypeScript types:
 
-- `phux-panes`: `PaneState`, retaining `count`, `focused`, `pending` and optional
-  `error`, with `panes: PaneDescriptor[]` and total cell `cols`/`rows`.
-- `phux-render`: `PaneRenderDetail`, emitted after a full real canvas paint.
-  It carries the same canonical pane rectangles plus backing-store
-  `pixelWidth`/`pixelHeight`. Each rectangle has `id`, `x`, `y`, `cols`, `rows`
-  in cells and excludes separators. Optional `cursorRow` is the pane-local
-  engine cursor row from the last full paint, reusing grids already read by the
-  renderer. Clamp it to the visible rectangle during a pending resize.
-  `phux-panes` may omit it before the first paint. The event is dispatched without an App
-  borrow, so a listener can call the client. Cursor-only blink redraws do not
-  emit this presentation event; no perpetual preview-copy timer is needed.
+- `phux-panes`: `PaneState` retaining `count`, `focused`, `pending`, optional
+  `error`, `panes: PaneDescriptor[]`, total cell `cols`/`rows`.
+- `phux-render`: `PaneRenderDetail` after a full real canvas paint: same
+  canonical pane rectangles plus backing `pixelWidth`/`pixelHeight`. Each
+  rectangle has `id`, `x`, `y`, `cols`, `rows` in cells excluding separators;
+  optional `cursorRow` is the pane-local engine cursor row from the last full
+  paint (paste in, clamp during pending resize; `phux-panes` may omit it before
+  first paint). Dispatched without an App borrow so listeners can call the
+  client. Cursor-only blink redraws don't emit it; no perpetual preview-copy
+  timer.
 
-A preview can crop the painted source canvas using these actual rectangles.
-This shares the existing terminal replicas; it does not create shells, expose
-raw transport bytes, or add another subscription.
+A preview can crop the painted source canvas using these actual rectangles,
+sharing the existing replicas: no new shells, raw transport bytes or
+subscription.
 
-`focus_pane(id)` accepts an exact canonical id from a visible descriptor,
-including satellite selectors, and rejects hidden or unready terminals.
-`send_text(text)` sends one structured, trusted paste to the focused terminal:
-at most 4096 UTF-8 bytes, empty text is a no-op, and no Enter key is appended.
-Use `send_key("Enter")` separately when intended. Backend command support and
-session admission remain the server's responsibility.
-
-Focused browser regressions are named `presentation_*` and run without a
-server fixture.
+`focus_pane(id)` accepts an exact canonical visible descriptor id (including
+satellite selectors) and rejects hidden/unready terminals. `send_text(text)`
+sends one structured trusted paste to the focused terminal: ≤ 4096 UTF-8 bytes,
+empty is a no-op, no Enter appended (`send_key("Enter")` separately). Backend
+commands and session admission remain the server's job. Focused browser
+regressions are named `presentation_*` and run without a server fixture.
 
 ### Transparent glass appearance
 
 `HostedClient.set_glass_mode(true)` opts one existing client into a transparent
 canvas backdrop, no native pane borders, and transparent cells where the
-terminal has no explicit background. Opaque rendering remains the default;
-`set_glass_mode(false)` restores it. The Rust `render` and
-`render_cursor_row` functions take the same choice as a `glass` flag.
+terminal has no explicit background; opaque is default and
+`set_glass_mode(false)` restores it. Rust `render`/`render_cursor_row` take
+`glass` too.
 
-Explicit ANSI backgrounds stay opaque even when black or identical to the
-terminal's default RGB. Inverse cells, selection/search overlays and cursor
-colors remain visible. The VT adapter reads the real cell inverse flag from
-the pinned `GhosttyStyle` C ABI. Glass redraws clear the previous row before
-painting glyphs or a blinking cursor, so erased text and wide glyphs leave no
-trails. No CSS blend mode or color-keying is used.
+Explicit ANSI backgrounds stay opaque even when black or equal to default RGB;
+inverse cells, selection/search overlays and cursor colors stay visible. The VT
+adapter reads the real cell inverse flag from the pinned `GhosttyStyle` C ABI.
+Glass redraws clear the previous row before painting glyphs/cursor, leaving no
+trails. No CSS blend mode or color-keying.

@@ -5,14 +5,26 @@ order: 8
 
 # Releasing
 
-What ships and how it is published. Each workflow under
-[`.github/workflows`](../.github/workflows) documents itself at the top.
+Follow a change from `main` to a published release.
+
+[Release workflows](../.github/workflows)
+
+```text
+main commits ──► Release Please draft PR ──► ready + pr-ready-ci
+                                                │ squash merge
+                                                ▼
+                                      tag + draft release
+                                                │ green push ci for exact SHA
+                                                │ + full native receipt
+                                                ▼
+                      sign · publish · stable.json · packages · announce
+```
 
 ## What ships
 
 | Product | Tag | Workflow |
 | ------- | --- | -------- |
-| `phux` + `phux-mcp` (macOS arm64, Linux x86_64 and arm64), SBOMs, `.deb`/`.rpm` | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
+| `phux` + `phux-mcp` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOMs, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
 | mobile FFI (xcframework, Android) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
@@ -34,7 +46,7 @@ just release-status --mobile REV  # also read private mobile pins at the release
 ```
 
 Use a commit on `main` (the squash commit for a merged PR). This read-only
-report needs `gh` and local Git history. Fetch missing objects for an
+report needs `gh` and local Git history; fetch missing objects for an
 `unknown` result. Ancestry is not a feature check: a CLI build can include a
 Rune source change in its tree without shipping a desktop app. The report is
 informational, not a signature check or authorization to release.
@@ -48,20 +60,20 @@ a successful upload to one does not establish availability on the other.
 
 ## Stable
 
-1. Conventional commits land on `main`. Release Please keeps one draft
-   release PR for the CLI and integrations: one commit with the version
-   bump, changelogs, and every lockfile entry the bump moves.
+1. Conventional commits land on `main`. Release Please keeps one draft release
+   PR for the CLI and integrations: one commit with the version bump,
+   changelogs, and every lockfile entry the bump moves.
 2. `phux-auto-release.yml` marks it ready two hours after the last stable
    release (dispatch skips the wait), which runs `ci`. A later run enables
    squash auto-merge only when
    `bun tools/main.ts pr-ready-ci PR_NUMBER EXPECTED_FULL_SHA` passes
    ([drafts and arming](./ci.md#drafts-and-automated-arming)). Merging creates
-   the tag and a draft release. Failed checks are findings: never rerun
-   them. An armed PR that can no longer merge goes back to draft by itself,
-   so Release Please rebuilds it: at once when a manifest or lockfile on
-   `main` moved under it, and after three hours of refused checks, with a
-   failed run. `train-alert.yml` opens an issue for any failed run of a
-   release workflow. `PHUX_AUTO_RELEASE=false` stops it.
+   the tag and a draft release. Failed checks are findings: never rerun them.
+   An armed PR that can no longer merge goes back to draft by itself, so
+   Release Please rebuilds it: at once when a manifest or lockfile on `main`
+   moved under it, and after three hours of refused checks, with a failed
+   run. `train-alert.yml` opens an issue for any failed run of a release
+   workflow. `PHUX_AUTO_RELEASE=false` stops it.
 3. `release.yml` runs on `ci` and `rune-macos` completions on `main`, daily,
    and by dispatch. A draft ships only when its exact SHA has a green `main`
    push `ci` and a full native receipt
@@ -70,14 +82,14 @@ a successful upload to one does not establish availability on the other.
    to an older tag on the next run. A CLI release needs all three targets and
    both CycloneDX SBOMs (`phux`, `phux-mcp`) or it stays a draft.
 4. It signs the checksums, publishes, rebuilds `stable.json`, runs
-   `packages.yml`, dispatches the mobile FFI builds and the website rebuild,
-   and reports the release to Linear.
+   `packages.yml`, publishes integrations, dispatches the mobile FFI builds
+   and the website rebuild, nudges Homebrew, and reports the release to Linear.
 
 ## Next
 
 `next.yml` runs every four hours and by dispatch, one at a time. It publishes
-the newest `main` commit whose push `ci` is green, and each product rebuilds
-only when its inputs changed since the commit `next.json` names.
+the newest `main` commit whose push `ci` is green, and rebuilds the CLI only
+when its inputs changed since the commit `next.json` names.
 
 ## LTS
 
@@ -96,15 +108,15 @@ maintainer promoted; nothing moves it automatically.
   a complete, signed CLI release or lacks a passing `soak` status. Clients
   refuse to move backwards without a `--version` pin, so withdraw a bad LTS by
   promoting a fixed patch.
-- **Backport.** Fix `main` first. Branch `lts/X.Y` once from the
-  line's newest patch tag. On a branch from it, `git cherry-pick -x`, bump the
-  patch in `Cargo.toml`, `cargo update --workspace`, add the `CHANGELOG.md`
-  entry, and open the PR against `lts/X.Y`. Then tag, soak, publish, promote.
+- **Backport.** Fix `main` first. Branch `lts/X.Y` once from the line's newest
+  patch tag. On a branch from it, `git cherry-pick -x`, bump the patch in
+  `Cargo.toml`, `cargo update --workspace`, add the `CHANGELOG.md` entry, and
+  open the PR against `lts/X.Y`. Then tag, soak, publish, promote.
 
 Publishing a backport is not automated, and there is no manual path: `ci`
 runs on `main` pushes only, `release.yml` publishes only green `main`
-commits and marks them Latest (a backport must be `--latest=false`), and
-the minisign key is an Actions secret. The first backport needs all three
+commits and marks them Latest (a backport must be `--latest=false`), and the
+minisign key is an Actions secret. The first backport needs all three
 changed.
 
 ## Linux packages
@@ -113,8 +125,8 @@ changed.
 ([`pack-linux-packages.sh`](../packaging/pack-linux-packages.sh)), signs the
 `.rpm` files, and attaches them. `packages.yml` then rebuilds the apt (flat)
 and dnf repositories from the three newest releases with packages
-([`build-package-repo.sh`](../packaging/build-package-repo.sh)), signs them, and
-replaces the `repodata` release's assets. It also pushes the AUR `phux-bin`
+([`build-package-repo.sh`](../packaging/build-package-repo.sh)), signs them,
+and replaces the `repodata` release's assets. It also pushes the AUR `phux-bin`
 PKGBUILD when `AUR_SSH_PRIVATE_KEY` is set. Users add the repositories through
 the [install script](./install.md#linux-package-repositories).
 
@@ -128,12 +140,12 @@ RHEL 9 is refused.
 
 **Keys.** The public key is [`packaging/phux.asc`](../packaging/phux.asc),
 embedded in `install.sh` and served as `repodata/phux.asc`.
-`PHUX_PACKAGES_GPG_KEY` holds only the signing subkey; the primary key stays in
-the maintainer's offline backup, and `build-package-repo.sh` refuses a subkey
-of any other primary. If the subkey leaks, revoke it with the primary, add a new
-subkey, update `packaging/phux.asc` and the secret, and regenerate
-`install.sh` (`sh install/generate.sh`). Existing users need the new
-public key before newly signed packages install.
+`PHUX_PACKAGES_GPG_KEY` holds only the signing subkey; the primary key stays
+in the maintainer's offline backup, and `build-package-repo.sh` refuses a
+subkey of any other primary. If the subkey leaks, revoke it with the primary,
+add a new subkey, update `packaging/phux.asc` and the secret, and regenerate
+`install.sh` (`sh install/generate.sh`). Existing users need the new public
+key before newly signed packages install.
 
 <a id="phux-rune"></a>
 
@@ -147,18 +159,18 @@ it tags the merged bump once `ci-green` passes
 changes on top of `clients/rune/news.json`, the notes behind the bell's
 What's new panel; edit a title there in the bump PR to polish it.
 A bump the gate still refuses three hours after it was cut is rebuilt on
-`main` by the next run of the train, which fails once to report it; edits made in
-that PR are lost.
-`RUNE_AUTO_RELEASE=false` stops it; merge your own bump to ship hand-written
-notes. Clients read only `X.Y.Z` and `X.Y.Z-alpha.N` versions.
+`main` by the next run of the train, which fails once to report it; edits made
+in that PR are lost. `RUNE_AUTO_RELEASE=false` stops it; merge your own bump
+to ship hand-written notes. Clients read only `X.Y.Z` and `X.Y.Z-alpha.N`
+versions.
 
 By hand:
 
 1. On a branch, set `version` in `clients/rune/Cargo.toml`, run
    `cargo update --workspace` in `clients/rune`, and rewrite
-   `clients/rune/RELEASE_NOTES.md`, starting with `**Phux app VERSION**` (the feed check requires
-   it), and add
-   the bell's notes to the top of `clients/rune/news.json`. Merge it.
+   `clients/rune/RELEASE_NOTES.md`, starting with
+   `**Phux app VERSION**` (the feed check requires it), and add the bell's
+   notes to the top of `clients/rune/news.json`. Merge it.
 2. Once `bun tools/main.ts ci-green <sha>` passes, push `rune-vVERSION`.
 3. `rune-client.yml` refuses a tag that clients cannot read, disagrees with
    `Cargo.toml` or the notes, or fails `ci-green`; a refused tag costs its
@@ -166,8 +178,8 @@ By hand:
    then rerun the job. Because `ci-green` already proved exact-SHA full Apple
    qualification, `rune-client.yml` builds desktop hosts only (`ios: false`),
    packages, signs, notarizes, and launches the final archive against a
-   same-source server (`cargo xtask qualify`).
-   The feed moves last; rerunning an older tag leaves it alone.
+   same-source server (`cargo xtask qualify`). The feed moves last; rerunning
+   an older tag leaves it alone.
 
 **Floors.** Linux archives need glibc 2.39 (the `ubuntu-24.04` build host).
 macOS needs 14.0 (`LSMinimumSystemVersion`); qualification fails if the
@@ -192,16 +204,17 @@ gh workflow run ffi-xcframework.yml -f tag=vX.Y.Z
 
 ## Versioning
 
-The workspace has one version, inherited by every crate; the desktop app (Rune) and each
-integration version independently. Release Please writes versions from the
-commit log (`release-please-config.json`, `.release-please-manifest.json`);
-never edit one by hand. `packaging/check-release-version.sh` fails a build whose
-tag disagrees with Cargo. Pre-1.0, `fix:` bumps the patch and `feat:` or a
-breaking change bumps the minor.
+The workspace has one version, inherited by every crate; the desktop app
+(Rune) and each integration version independently. Release Please writes
+versions from the commit log (`release-please-config.json`,
+`.release-please-manifest.json`); never edit one by hand.
+`packaging/check-release-version.sh` fails a build whose tag disagrees with
+Cargo. Pre-1.0, `fix:` bumps the patch and `feat:` or a breaking change bumps
+the minor.
 
 The root bump rewrites `Cargo.toml` and the workspace crates in every
-`Cargo.lock` through jsonpaths in `release-please-config.json`. After adding or
-removing a workspace crate, run
+`Cargo.lock` through jsonpaths in `release-please-config.json`. After adding
+or removing a workspace crate, run
 `bun tools/main.ts release-orchestration-check --fix`; the tools tests fail
 until you do.
 
@@ -211,9 +224,9 @@ until you do.
 CLI channel manifest (`stable.json`, `next.json`, `lts.json`; `rune.json` is
 uploaded unsigned) with `PHUX_MINISIGN_SECRET_KEY`, and checks the signature
 against the public keys compiled into `scripts/install.sh` and `phux update`.
-A missing secret fails the release. On `lts` an invalid or missing manifest
-signature refuses; on `stable` and `next` it warns, and the signed checksum is
-the gate.
+A missing secret fails the release. On `lts`, an invalid or missing manifest
+signature refuses; on `stable` and `next` it warns, and the signed checksum
+is the gate.
 
 Release binaries use rustup and pinned Zig, never Nix. Only
 `packaging/pack-release.sh` writes the tarball layout clients unpack.
@@ -225,17 +238,19 @@ Developer ID signed with the hardened runtime and notarized, on `stable` and
 `next` alike, so an install keeps one privacy identity across channels;
 pull-request and local builds are ad hoc. `next.yml` publishes
 `phux-server-next.<sha>-aarch64-apple-darwin.tar.gz` with its `.sha256` and
-`.minisig` beside the CLI archives and refuses a build without it. The secrets are `APPLE_DEVELOPER_ID_P12` (base64 Developer ID
-**Application** certificate with its private key), `APPLE_DEVELOPER_ID_PASSWORD`,
-and a notarization-capable App Store Connect API key (`APPLE_NOTARY_KEY_P8`
-base64, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`). Set them with
-`gh secret set` from files or stdin, never command arguments.
+`.minisig` beside the CLI archives and refuses a build without it. The
+secrets are `APPLE_DEVELOPER_ID_P12` (base64 Developer ID **Application**
+certificate with its private key), `APPLE_DEVELOPER_ID_PASSWORD`, and a
+notarization-capable App Store Connect API key (`APPLE_NOTARY_KEY_P8` base64,
+`APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`). Set them with `gh secret
+set` from files or stdin, never command arguments.
 `packaging/sign-macos-desktop.sh --check-config` checks them before a build;
 missing credentials fail closed.
 
 ### Key rotation
 
-Clients and the installer [trust a current and a next public key](../crates/phux-client-runtime/src/release/signature.rs).
+Clients and the installer
+[trust a current and a next public key](../crates/phux-client-runtime/src/release/signature.rs).
 Keep the next private key encrypted and off every machine that holds the
 current one. To rotate, switch the signing secret to the pre-published next
 key, then ship it as current with a fresh next key in both the verifier and
@@ -247,12 +262,12 @@ leaks, replace it in a release signed by current.
 npm packages use trusted publishing (OIDC), so there is no npm token; a
 package's first publish is done by a person. Publish `phux-protocol` from its
 tag with `just publish-protocol-dry`, then the irreversible
-`just publish-protocol`, using your own Cargo credentials. Every other crate is
-`publish = false`.
+`just publish-protocol`, using your own Cargo credentials. Every other crate
+is `publish = false`.
 
 ## Secrets
 
 Release workflows act as the release App (variable `RELEASE_APP_ID`,
-secret `RELEASE_APP_PRIVATE_KEY`), never `GITHUB_TOKEN`, whose pushes trigger no
-`ci`. `LINEAR_RELEASE_ACCESS_KEY` feeds the `announce` job; the signing secrets
-are named in their sections above.
+secret `RELEASE_APP_PRIVATE_KEY`), never `GITHUB_TOKEN`, whose pushes trigger
+no `ci`. `LINEAR_RELEASE_ACCESS_KEY` feeds the `announce` job; the signing
+secrets are named in their sections above.

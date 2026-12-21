@@ -6,44 +6,32 @@ nav: Quickstart
 
 # Getting started
 
-In the first minute, split a terminal, detach, and reconnect to the same
-two shells. Start in a regular terminal outside phux. If you already have
-the desktop app open, use the [desktop shortcuts](#in-the-desktop-app).
+Split a session into two panes, detach, then come back to the same two shells.
+
+![Two panes in the demo session. Detaching reveals the local prompt. Reattaching shows the same two process IDs.](./assets/detach.svg)
 
 ## In a terminal
 
-[Install phux](./install.md) once with `brew install no-phux/tap/phux` or:
-
-```sh
-curl -fsSL https://phux.sh/install | sh
-```
-
-Open a fresh terminal if your shell can't find `phux`. Create a session:
+[Install phux](./install.md), then open a terminal outside phux.
+If you're using the desktop app, [start there](#in-the-desktop-app).
 
 ```sh
 phux new demo
 ```
 
-If `demo` already exists, choose a fresh name throughout this exercise.
-For everyday use, running `phux` alone starts a session on first use and
-returns to your last session by default.
+If `demo` already exists, use a new name throughout this exercise.
 
 ## The prefix
 
-Press **Ctrl+A**, release both keys, then press **%**. You now have two
-panes side by side. In the new shell, run:
+Press **Ctrl+A**, release both keys, then press **%**. You now have two panes
+side by side. In the new shell, print its PID:
 
 ```sh
 printf 'shell pid: %s\n' "$$"
 ```
 
-`C-a` below means Ctrl+A. Press it before **each** action:
-
-- `C-a h` moves left; `C-a l` moves right. `C-a z` zooms the current pane.
-  Repeat to see both panes again.
-- `C-a "` splits below. `C-a c` opens a separate tab; `C-a p` goes back.
-- `C-a Space` opens the command palette. Pause after `C-a` to see the
-  [available keys](./reference/keys.md).
+`C-a` means Ctrl+A. Pause after it to see the [available keys](./reference/keys.md)
+or press Space to open the command palette.
 
 ## Detach and come back
 
@@ -54,37 +42,29 @@ phux ls
 phux attach demo
 ```
 
-Run the `printf` again in the same pane. The PID should match. The server
-kept that shell running while you were away. `exit` ends a shell; detaching
-leaves it running. See [what survives a restart](./concepts.md#what-survives-what).
+Repeat the `printf` in the same pane. The PID should match.
+`exit` ends a shell. [Restarting the server](./concepts.md#what-survives-what)
+ends running jobs.
 
-To finish the exercise, detach again. If you created `demo` and have
-finished all its work, `phux kill demo` asks before ending the session.
-Use `phux detach demo` only if you intend to disconnect **every** client
-viewing `demo`. Omitting the name disconnects clients across the server.
+To finish, detach again. If you created `demo` and are done with it,
+`phux kill demo` asks before ending the session. Use `phux detach demo` only
+to disconnect **every** client viewing `demo`; omitting the name disconnects
+all clients on the server.
 
 ## In the desktop app
 
-Open [the desktop app](./install.md#desktop-app) on the same host. Select `demo`
-from the session switcher if you made it above. These shortcuts work
-directly, without the terminal prefix:
+Open [the desktop app](./install.md#desktop-app) on the same host.
+Select an existing session or create one. Open the command palette
+(`⌘K` on macOS, `Ctrl+Shift+K` on Linux) and choose **Split right**.
+Quit and reopen the app to see both shells again.
 
-| Action | macOS | Linux |
-| --- | --- | --- |
-| Switch or create a session | <kbd>⇧⌘S</kbd> | <kbd>Ctrl+Shift+S</kbd> |
-| Split right | <kbd>⌘D</kbd> | <kbd>Ctrl+Shift+D</kbd> |
-| Split below | <kbd>⇧⌘D</kbd> | <kbd>Ctrl+Shift+E</kbd> |
-| New tab | <kbd>⌘T</kbd> | <kbd>Ctrl+Shift+T</kbd> |
-| Command palette | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
-
-Choose **Get started** in the palette to replay setup. See
-[desktop shortcuts](./reference/app-keys.md) and [pair a phone](./clients.md#phones).
+[Desktop shortcuts](./reference/app-keys.md) · [Pair a phone](./clients.md#phones)
 
 ## Run an agent
 
-[Set up your agent](./agents.md#agent-setup), then start it in one pane.
-Run `phux agent list` in another. When an agent needs you, `C-a q` jumps
-to it and `C-a Q` returns. [Coordinate two agents](./agent-quickstart.md).
+[Set up your agent](./agents.md#agent-setup), then start it in one pane and
+run `phux agent list` in another. In the terminal UI, `C-a q` jumps to an agent that needs you
+and `C-a Q` returns. [Coordinate two agents](./agent-quickstart.md).
 
 ## Scroll and copy
 
@@ -95,9 +75,9 @@ See [copy mode keys](./keys.md#copy-mode-keys).
 
 ## Coming from tmux
 
-Use `C-a` in place of `C-b`. The equivalent of `tmux new-window` is `C-a c`.
-`C-a i` shows pane numbers; `C-a q` jumps to a pane that needs attention.
-Preview [tmux or Zellij key migration](./config.md#coming-from-another-multiplexer)
+Use `C-a` in place of `C-b`. `tmux new-window` becomes `C-a c`; `C-a i`
+shows pane numbers; `C-a q` jumps to a pane that needs attention. Preview
+[tmux or Zellij key migration](./config.md#coming-from-another-multiplexer)
 before changing your bindings.
 
 ## Next

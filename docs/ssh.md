@@ -6,46 +6,34 @@ nav: Connect over SSH
 
 # SSH
 
-For a single visit, try `phux attach --ssh me@box`. For regular access,
-[add the host](./remote.md#adding-a-machine) over SSH and attach directly
-afterward. Both use your local `ssh` config, jump hosts and keys.
-Only enable [agent forwarding](#ssh-agent) on hosts you trust.
+For one visit, run `phux attach --ssh me@box`.
+
+For regular access, [add the host](./remote.md#adding-a-machine) over SSH
+and attach directly. Both routes use your SSH config, jump hosts and keys.
+Enable [agent forwarding](#ssh-agent) only on trusted hosts.
 
 ## Signing in once
 
-From a terminal, phux logs in to a host once, so a password, 2FA, or
-security-key prompt appears a single time and later steps reuse the login.
-It keeps that login as its own ssh connection in `/tmp/phux-ssh-<uid>`
-(owner-only) until five minutes after last use; your own `ControlMaster` and
-`LocalForward` settings are not touched. The desktop app asks in a dialog instead (on
-Linux, through `SSH_ASKPASS`). From a script phux never prompts, so the host
-needs a key that works alone. With `BatchMode yes` in your config, ssh can't
-ask for a password, so neither can phux; the error says so.
+Sign in at the terminal or in the desktop dialog (`SSH_ASKPASS` on Linux).
+phux reuses the connection for five minutes after its last use. It keeps
+the control socket in the private directory `/tmp/phux-ssh-<uid>` and
+leaves your `ControlMaster` and `LocalForward` settings alone.
 
-Logins turned away by sshd's `MaxStartups` are retried a few times; a
-refused password, key, or host key never is. A sign-in that is refused or
-cancelled, including an agent or security key whose touch nobody gave, also
-stops reconnecting: the app offers Retry, and a reconnecting attach says so and
-exits. Only one phux login per host runs at a time on a machine; other phux
-processes wait for it and reuse it. Past `MaxSessions`, ssh logs
-the extra connection in on its own, which asks again on a password host.
-When ssh fails with little explanation, phux prints the same `ssh` command
-with `-v` to copy.
+- **No prompt:** scripts and `BatchMode yes` require a noninteractive login.
+- **Repeated prompts:** SSH may need another connection beyond `MaxSessions`.
+- **Sign-in failed:** phux retries `MaxStartups` rejections. Cancelling or
+  failing authentication stops retries. Choose **Retry** in the app or
+  rerun the command. For details, use the `ssh -v` command phux prints.
 
 ## When the host key changes
 
-phux stops and prints the `ssh-keygen -R` command that removes the old key.
-A reinstall changes it, and so does someone intercepting the connection:
-confirm the new key with whoever runs the host first. phux never removes or
-accepts a key for you.
+**Verify the new fingerprint with the host's operator first.** A changed key
+can mean a reinstall or an intercepted connection. After verification, use
+the `ssh-keygen -R` command phux prints to remove the old key.
 
 ## Keys in an agent
 
-phux's `ssh` finds your agent through `IdentityAgent` in `~/.ssh/config`, or
-the inherited `SSH_AUTH_SOCK`. An app opened from the Dock has no
-`SSH_AUTH_SOCK`, so in the app a key held only in an agent (1Password,
-Secretive) fails with `Permission denied (publickey)`. Either fixes it, and
-`IdentityAgent` wins:
+`ssh` finds your agent via `IdentityAgent` in `~/.ssh/config`, else inherited `SSH_AUTH_SOCK`. An app opened from the Dock has no `SSH_AUTH_SOCK`, so an agent-only key (1Password, Secretive) fails with `Permission denied (publickey)`. Either fixes it; `IdentityAgent` wins:
 
 ```
 # ~/.ssh/config
@@ -61,23 +49,15 @@ ssh-agent = "~/.1password/agent.sock"
 
 ## Keys in hardware
 
-Two keys reach a machine: your ssh key (use an `sk-` key or a hardware agent
-to keep it in hardware), and the key behind the client certificate
-`phux host add` enrolls. On a Mac with a Secure Enclave, `--hardware-key`
-keeps the certificate's key in the enclave:
+Two keys reach a machine: your ssh key (use `sk-` or a hardware agent to keep it in hardware), and the key behind the certificate `phux host add` enrolls. On a Secure Enclave Mac, `--hardware-key` keeps that certificate key in the enclave:
 
 ```sh
 phux host add me@mini --hardware-key
 phux host add mini --code LINK --hardware-key
-phux host renew mini --hardware-key            # move an existing file key
+phux host renew mini --hardware-key            # migrate file key
 ```
 
-The key never leaves the chip, and the key file holds only a reference this
-Mac's enclave can use. A copied key file signs nothing elsewhere. It does
-not protect against a program running as you on this Mac, which can ask the
-enclave to sign without a prompt. Renewal keeps the old key until the server
-accepts the new certificate. `phux host ls` shows `hardware` or `file`. On a
-machine without an enclave the flag is refused and nothing changes.
+The key never leaves the chip; the file only references this Mac's enclave, so a copy signs nothing elsewhere. It doesn't stop same-user programs here from asking the enclave to sign without a prompt. Renewal keeps the old key until the server accepts the new certificate. `phux host ls` shows `hardware` or `file`; machines without an enclave refuse the flag unchanged.
 
 ## Attaching over SSH
 
@@ -85,20 +65,16 @@ machine without an enclave the flag is refused and nothing changes.
 phux attach --ssh me@box
 ```
 
-SSH logs you in, starts the remote server if needed, and opens a QUIC
-listener for this attach alone; then SSH exits and the session runs over
-QUIC, so it survives network changes. The listener and its token live only
-in memory and go away shortly after you detach. `--udp-ports 60000-61000`
-keeps the listener in a range one firewall rule can cover.
+```text
+ssh login ──▶ remote server opens a one-shot QUIC listener (in memory)
+                    │
+                    ├─ QUIC works ──▶ attach runs over QUIC (roams)
+                    └─ refused or UDP blocked ──▶ stream through ssh (logs in again on drop)
+```
 
-The remote server opens that listener only in `paired` mode, and admits only
-a client certificate it enrolled. If it refuses, or UDP can't get through, phux
-says why and carries the session through
-`ssh` itself. That does not roam: on a network drop phux logs in again and
-re-attaches. phux remembers a host whose UDP didn't answer for a day
-(`udp-unanswered` in the state directory) and keeps probing UDP in the
-background. An SSH login failure, or a host without phux, is an error, not a
-fallback.
+SSH logs in, starts the remote server if needed, and opens a QUIC listener for this attach alone; SSH exits and the session runs over QUIC, surviving network changes. Listener and token live only in memory and vanish shortly after detach. `--udp-ports 60000-61000` keeps the listener in one firewall rule.
+
+The server opens that listener only in `paired` mode and admits only an enrolled client certificate. If refused or UDP is blocked, phux explains and carries the session through `ssh`, which doesn't roam: on a drop it logs in and re-attaches. phux remembers a UDP-unanswered host for a day (`udp-unanswered` in the state directory) and keeps probing. An SSH login failure or missing phux is an error, not a fallback.
 
 ## Forwarding a port
 
@@ -106,93 +82,60 @@ fallback.
 phux forward -L 3000:localhost:3000 --remote mini
 ```
 
-Like `ssh -L`, through the phux connection: listens on `127.0.0.1:3000` here
-and carries each connection to `localhost:3000` on `mini`, until Ctrl-C.
-`-L 3000` alone means the same. Repeat `-L` to forward more than one port; if
-any can't listen, none does. If
-the phux connection drops, open connections close, the listener stays, and
-new connections are served once phux reconnects; a cut-off transfer ends
-early rather than with an error. There is no `-D` or UDP, and a forward does
-not reach a [linked machine](./remote.md#linking-machines) behind the server.
+Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; forwards don't reach a [linked machine](./remote.md#linking-machines).
 
 ```sh
-phux forward @3 --remote mini        # every port pane @3 listens on
-phux forward @3:5173 --remote mini   # only that one
+phux forward @3 --remote mini        # pane @3's ports
+phux forward @3:5173 --remote mini   # only 5173
 ```
 
-A pane's ports come from what the server sees it
-[listen on](./building.md#which-ports-a-pane-listens-on): each one bound to
-loopback or to every address, on the same port here when it is free, else
-another, as the printed line says. They are read once, when the run starts:
-a port the pane opens later needs another `phux forward @N`.
+`@3` forwards ports the pane [listens on](./building.md#which-ports-a-pane-listens-on)
+on loopback or all interfaces. Check the printed local ports: phux picks
+another if one is busy. Run the command again for ports opened later.
 
 ```sh
 phux forward -R 8080:localhost:3000 --remote mini
 ```
 
-The reverse, like `ssh -R`: the server on `mini` listens on its own
-`127.0.0.1:8080` and carries each connection there to `localhost:3000` on
-this machine. A leading `localhost:` listens on both loopback families and
-`[::1]:` on IPv6 only; the server never listens beyond its loopback, and
-never on a port another program there holds. When `localhost:` can take only
-`127.0.0.1`, the run says so. Port 0 lets the server pick, and the printed
-line names the port. If the phux connection drops, the server stops
-listening and open connections close; after the reconnect it listens on the
-same port again (also across `phux upgrade`). If another program took one
-of those ports meanwhile, that `-R` is dropped with a warning and the rest of
-the run goes on. Each connection to it is one
-of the 32 forwards a phux connection holds, as each `-L` connection is;
-past that, new ones are closed at once.
+```text
+-L   your computer:3000  →  mini:3000
+-R   mini:8080           →  your computer:3000
+```
 
-`-L`, `@N` and `-R` combine in one run, which ends at Ctrl-C or once none is
-left: each closed by another client, or a `-R` the server could not take
-again.
+`-R` listens on `127.0.0.1` by default. Prefix the port with `localhost:`
+for both loopback families or `[::1]:` for IPv6 only. Use port `0` to let
+the server choose. Check the printed address and port.
+
+A disconnect closes active connections. On reconnect, phux tries the same
+remote port again. If it's taken, phux warns and drops only that listener.
+Combine `-L`, `@N` and `-R` in one command. Ctrl-C stops them all.
 
 ```sh
-phux forward ls --remote mini     # every forward listener, from every client
+phux forward ls --remote mini     # all listeners, all clients
 phux forward close 3 --remote mini
 ```
 
-`ls` (`--json` for scripts) shows each listener's id, `-L` or `-R`, where it
-listens and what it reaches, the client holding it, since when, and for a
-server listener its open connections and bytes each way. It lists
-`phux forward -L` and `@N`, and the ports the app forwards for a link, next to
-`-R`. `close` stops one, whichever client holds it: a server listener stops
-accepting and the connections it already took go on until they end; a
-listener on a client stops listening there. Either way the client that held
-it is told, and does not listen on it again after a reconnect. A listener
-ends with its client's connection. Listing needs `inventory@global`;
-listening and closing need `input@global`, like any forward. A phux
-connection registers at most 16 listeners and a server 256, so one holder of
-`input@global` cannot fill the list for everyone; past that, a new one is
-refused.
+`ls` shows listener IDs, endpoints and clients. Use `--json` in scripts.
+`close` can stop another client's listener. Existing server connections
+finish, and the listener stays closed after reconnect. Listing requires
+`inventory@global`; opening or closing requires `input@global`.
 
-By default the server dials only its own loopback (`localhost`, names under
-it such as `app.localhost`, `127.0.0.1`, `::1`, in any case and with or
-without the final dot), never looking them up. `[forward]` in the server's
-[config](./reference/config.md) turns forwarding off or adds exact
-`host:port` targets to `allow` (no wildcards), which the server resolves and
-dials as its own user. That default limits mistakes, not a determined holder: forwarding
-needs `input@global`, which can already run commands there. List a target
-only if every holder of that right may reach it.
+By default, the server connects only to loopback. In the server's
+[configuration](./reference/config.md), use `[forward]` to disable forwarding
+or add exact `host:port` targets to `allow`. The server connects as its own
+user. Only list targets every `input@global` holder may reach.
 
 ```sh
-phux forward -L 8080:/run/user/1000/app.sock --remote mini   # a socket there
-phux forward -R 8080:/tmp/dev.sock --remote mini             # a socket here
+phux forward -L 8080:/run/user/1000/app.sock --remote mini   # remote socket
+phux forward -R 8080:/tmp/dev.sock --remote mini             # local socket
 ```
 
-A target that is an absolute path is a Unix socket. On the server's side,
-`-L` reaches only a socket path `[forward] allow` lists, spelled exactly:
-there is none by default, and the path is compared as text, never resolved
-or followed by the check. The server then dials it as written, following
-links, so list only a socket whose directories no untrusted user can
-write: there, anyone could replace it with a link to any socket the
-server's user can open. `-R` carries the server's port to a socket on this
-machine, which only the `-R` you typed names: this side never dials a
-target the server reports. Unix socket targets need phux on both ends
-to advertise `FORWARD_UNIX`, and a client on a platform without Unix
-sockets refuses them. Listening on a Unix socket, on either side, is not
-offered.
+Both ends need `FORWARD_UNIX` for Unix socket targets. Listeners use TCP.
+
+- `-L`: add the exact absolute path to `allow`. **Use a trusted directory.**
+  The check compares path strings, but the connection follows symlinks.
+  Someone who can replace the socket could redirect it.
+- `-R`: your client connects only to the local path you specify.
 
 ## ssh-agent
 
@@ -202,43 +145,18 @@ offered.
 name = "mini"
 endpoint = "quic://mini:8788"
 forward-agent = true
-# forward-agent-keys = ["SHA256:Xr0..."]   # only these, as ssh-add -l prints them
+# forward-agent-keys = ["SHA256:Xr0..."]   # only these (ssh-add -l format)
 ```
 
-Like `ssh -A`, but for as long as you are attached: while `phux attach mini`
-or the app shows `mini`, `ssh` and `git` in its panes can use the keys in this
-machine's agent (`SSH_AUTH_SOCK`; in the app, `[rune] ssh-agent` first), from
-whichever machine attached last. When that one detaches, the machine attached
-before it answers again. Reconnecting offers again. If `mini` doesn't forward
-agents or there is no agent here, the attach says so once and goes on. With
-`forward-agent-keys`, other keys are neither listed nor signed with.
+Like `ssh -A` while attached: during `phux attach mini` or while the app shows `mini`, `ssh`/`git` in panes use this machine's agent keys (`SSH_AUTH_SOCK`; app: `[rune] ssh-agent` first) from whichever machine attached last. On detach the previous machine answers; reconnect offers again. If `mini` doesn't forward agents or none exists here, attach says so once and continues. `forward-agent-keys` limits listed/signed keys.
 
-Each signature is asked first, naming the pane, the host and the key, and
-anything but a deliberate yes refuses: in the TUI, Left then Enter, or a
-click on Sign; in the app, ⌘Return (Ctrl+Shift+Return on Linux) or the button. A
-question ignores both for half a second, and typing never answers it.
-Unanswered, it is refused after 60 s. There is no "always allow". Listing
-keys is not asked about.
+Each signature first asks (pane, host, key); anything but a deliberate yes refuses: TUI Left then Enter or Sign; app ⌘Return (Ctrl+Shift+Return on Linux) or its button. A question ignores both for half a second; typing never answers. Unanswered, it refuses after 60 s. No "always allow"; listing keys isn't asked about.
 
-On the server, set `agent = true` under `[forward]` and run `phux upgrade`.
-New panes get `SSH_AUTH_SOCK` pointing at the server's owner-only broker
-socket, **replacing** any inherited agent even when no client is serving.
-Existing panes keep their old value. The socket path survives server restarts.
-Both ends allow only key listing and signing. The client refuses signatures
-for keys its agent does not hold.
+On the server, set `agent = true` under `[forward]` and run `phux upgrade`. New panes get `SSH_AUTH_SOCK` pointing at the server's owner-only broker socket, **replacing** any inherited agent even when no client serves. Existing panes keep their old value; the path survives restarts. Both ends allow only listing and signing; the client refuses signatures for keys its agent lacks.
 
-A request no client answers fails at once when nobody serves, or after 60 s,
-and its pane gets a [note](./scripting.md#notes) saying why, at most every
-five minutes. Only clients that watch the pane see it.
+An unanswered request fails at once with no serving client, or after 60 s; its pane gets a [note](./scripting.md#notes) why, at most every five minutes. Only clients watching that pane see it.
 
-**While a client serves, any process in any pane on that server, run by
-anyone who can reach the server's user account, can ask your agent to
-sign.** The pane in the question is the server's guess from the asking
-process's session and parents: any process of that user can look like
-another pane's, and one that left its pane (a `tmux` server, a daemon)
-shows as `pane unknown` and leaves no note. The question does not say what
-is signed, so say yes only when you expect a request. Offering needs
-`input@global`.
+**While a client serves, any process in any pane on that server, run by anyone reaching the server's user account, can ask your agent to sign.** The pane is the server's guess from the process's session and parents: any process of that user can impersonate another pane's, and one that left its pane (`tmux` server, daemon) shows `pane unknown` and leaves no note. The question doesn't say what is signed, so say yes only when expecting a request. Offering needs `input@global`.
 
 Without an attached client, or to sign without asking:
 
@@ -246,123 +164,57 @@ Without an attached client, or to sign without asking:
 phux forward --agent --remote mini
 ```
 
-It serves until Ctrl-C and asks on its terminal; anything but `y` refuses.
-Without a terminal every signature is refused, and `--yes` signs without
-asking, which is exactly `ssh -A`. It obeys `forward-agent-keys`.
+It serves until Ctrl-C and asks on its terminal; anything but `y` refuses. Without a terminal every signature is refused; `--yes` signs without asking, exactly `ssh -A`. Obeys `forward-agent-keys`.
 
 ```text
 phux: let pane @3 on mini sign with SHA256:Xr0... (me@laptop)? [y/N]
 ```
 
-The [audit log](./security.md#audit-log) records each forwarded connection,
-each listener's start and end, and each signature request, never the data. The wire contract (timeouts,
-flow control, limits, errors) is
-[`phux-protocol/src/forward.rs`](../crates/phux-protocol/src/forward.rs);
-tags are in [kinds](./reference/kinds.md).
+The [audit log](./security.md#audit-log) records each forwarded connection, listener start/end, and signature request, never data. Wire contract (timeouts, flow control, limits, errors): [`phux-protocol/src/forward.rs`](../crates/phux-protocol/src/forward.rs); tags: [kinds](./reference/kinds.md).
 
 ## Opening links
 
-A program on a machine with no screen can ask to open a link on yours:
+A screenless machine's program can ask to open a link on yours:
 
 ```sh
 phux open-url https://phux.sh
 ```
 
-On a server with no screen (not macOS, and neither `DISPLAY` nor
-`WAYLAND_DISPLAY` set) that was given no `BROWSER`, panes' programs do it by themselves: `BROWSER` is a
-stand-in that runs `phux open-url`, also last on panes' `PATH` as
-`xdg-open`, so a real one wins. (A login shell that rebuilds `PATH` drops
-it.) When nothing opens the link, the stand-in prints it and copies it to
-your clipboard. `[defaults] browser-shim = true` turns it on anywhere, for
-a Mac you reach from another machine, and `false` turns it off.
+On headless servers outside macOS, phux sets `BROWSER` when no browser or
+display is configured. It also adds a fallback `xdg-open` at the end of
+`PATH`. Set `browser-shim` under `[defaults]` to enable this on a remote
+Mac or disable it elsewhere. If the browser can't open, the fallback
+prints the URL and copies it to the clipboard.
 
-The terminal UI or the app asks, if it is the client that last typed in the pane:
-it names the machine, the pane and the whole link. **O** opens it, once the
-question has been up for a second with no key pressed; Enter or Esc declines,
-and so does no answer for 60 s. It always asks. Only `http` and `https` links
-with a host and no user name are asked about, with a non-ASCII host in
-punycode. One request per pane waits at a time, eight per server.
+The client that last typed in the pane asks before opening a link.
+Check the machine, pane and full URL. Press **O** after one second to
+open it. Enter, Esc or no answer declines. The URL must use HTTP or HTTPS
+and include a host without a username. Phones, nested terminals, terminal clients
+over SSH and clients without a desktop don't prompt.
 
-Nobody is asked for a pane on a [linked machine](./remote.md#linking-machines),
-from a phone, or from a terminal UI that itself runs over SSH, in a phux pane,
-or without a desktop.
+### Localhost on a remote machine
 
-A `localhost` link from another machine's pane means that machine, and so
-does a sign-in that comes back to a `localhost` port in its `redirect_uri`
-(or `redirect`, `callback`, `return_to`, `next`, `continue`, and their
-`_url` and camelCase spellings). The app
-forwards the port over its phux connection before opening either one,
-whether the link was asked about, ⌘-clicked, or tapped on a phone. That
-covers `localhost`, `*.localhost` names, `127.0.0.0/8`, `[::1]`, and the
-`0.0.0.0` and `[::]` that dev servers print, over `http` and `https` with no
-user name.
+`localhost` refers to the machine running the pane. The app forwards the
+port before opening the page, including for a sign-in callback. Stop a
+forward in the palette. Leaving the machine in that app window stops them all.
 
-The forward listens on `127.0.0.1` and `[::1]` here at the same port when no
-program on this machine serves it, and on another port otherwise; a
-sign-in's return needs the same port, so a sign-in whose port is taken here
-says so instead of opening. The link opens with only its port changed (a
-wildcard address opens as `localhost`, another `127.x.y.z` as `127.0.0.1`).
-The next click reuses the forward. Running forwards are listed in the
-palette, where each can be stopped, and all of them stop when the app's window
-leaves that machine. On macOS a program started here on the same port
-afterwards, listening on every address, does not get its loopback
-connections while the forward runs; stop the forward in the palette. The iOS
-app opens a forwarded page in its own browser, because iOS suspends an app
-that the system browser covers, and the forward with it.
+| Symptom | What to check |
+| --- | --- |
+| The browser opens a different port | The local port was busy. The app picked a free one. |
+| Sign-in won't open | The callback needs its exact port. Check what's listening locally. |
+| A page loads but its API hangs | The API may use a second port. Choose **Forward** for that port in the palette. It must be free locally. |
+| A port isn't offered | Check that the pane listens on loopback or all interfaces, below port 32768. Linked machines don't offer ports. |
 
-A page often calls a second port on its machine (an API beside the dev
-server) by its number, and that call hangs here until the port is forwarded
-too. So while a forward from a pane runs, the app follows the pane's listening
-ports and offers each other port it serves on loopback or every interface,
-once in a tip with a **Forward** button, and in the palette while the pane
-serves it (**Forward localhost:8080 from** the pane). It never forwards one
-unasked. Ports from 32768 up are never offered: that is where a bind to port
-0 lands on Linux, macOS, and Windows, which is how test runners, debuggers'
-helpers, and editor and MCP servers listen for a moment; a page's API has a
-fixed number below it. An accepted port is forwarded on exactly its number
-here, or the page would still miss it; one already in use here says so.
-When the pane stops listening on a forwarded port, its palette row says
-nothing listens there now, and the forward keeps running for the dev server
-to come back. Once the last forward from a pane stops, its ports are no
-longer followed. A linked machine's pane has no ports to offer.
+On a phone, forwarding runs inside the app. If the operating system suspends
+phux while you browse, return to phux to resume the connection.
 
-The phone apps get the same decision from `phux-client-ffi`: `open_link`
-on `RemoteClient` takes the tapped link and its pane and answers with the
-local link to open in the app's browser, "not a `localhost` link" (open it
-as before), or a refusal to show. `list_forwards`, `stop_forward`, and
-`stop_all_forwards` manage the running ones, `take_forward_failures` drains
-what they could not carry after each wake, and `stop_connection` stops them
-all. `port_offer` names the other ports a forwarded link's pane serves, each
-once, with the offer in words; `offerable_ports` is every such port the pane
-serves now, offered before or not, for a list like the palette's; and
-`forward_port` forwards one on its own number. Which links forward, which port they take, what is offered, and
-every message are `phux_client_runtime::local_forward`'s `open` and `ports`,
-shared with the app. A forward
-lives in the app's process, so the app keeps itself running while one is in
-use (on Android, a foreground service): a browser that covers it lets the
-system freeze it, and the forward with it.
+A forward listens on loopback, so any local program can connect and reach that port on the server's machine as you, as with `ssh -L`; on a phone that includes every other app, past the sandbox. Stop unneeded forwards.
 
-A forward listens on this machine's loopback, so any program here can
-connect to it and reach that port on the server's machine as you, as with
-`ssh -L`. On a phone that includes every other app, past the sandbox that
-keeps apps apart. Stop forwards you no longer need.
+Forwarding requires `[forward] tcp` and `input@global`. The first connection
+can still fail if nothing is listening remotely. A [linked machine](./remote.md#linking-machines)
+cannot forward its pane's `localhost` links. The `--remote` terminal UI
+needs the same port free locally and keeps the forward until exit.
 
-A forward needs a server with `[forward] tcp`, and each connection needs
-`input@global` there. Nothing is dialed until the page connects (a sign-in's
-callback server answers once), so a refusal, or nothing listening there, is
-said in a notice when the first connection fails, once until one gets
-through. A pane on a linked machine can't be forwarded, so its `localhost`
-links don't open. The terminal UI attached with `--remote` forwards the port
-too, by running `phux forward -L PORT --remote NAME` (on `127.0.0.1`)
-until it exits; the prompt says so. It opens the link once the forward
-listens, a wildcard or other loopback address as `localhost` or
-`127.0.0.1`, and not at all when the port is taken here or the forward is
-refused. The next link to that port reuses it.
+A [machine policy](./machine-policy.md) turning forwarding off wins either side: the server serves no forwards, and your app and terminal UI forward no port for a link and say why.
 
-A [machine policy](./machine-policy.md) that turns forwarding off wins on
-either side: on the server's machine the server serves no forwards, and on
-yours the app and the terminal UI forward no port for a link and say why.
-
-Asking needs `input` on the pane. The [audit log](./security.md#audit-log)
-records the request and its answer, with the link's host only. The wire
-contract is [`phux-protocol/src/open_url.rs`](../crates/phux-protocol/src/open_url.rs).
+Asking needs `input` on the pane. The [audit log](./security.md#audit-log) records the request and answer with only the link's host. Wire contract: [`phux-protocol/src/open_url.rs`](../crates/phux-protocol/src/open_url.rs).

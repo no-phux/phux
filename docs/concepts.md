@@ -75,9 +75,9 @@ When several clients show one session, the smallest view sets each pane's
 size by default; `[defaults] window-size = "active"` sizes it for the client
 you used last. A client can lock its view size (`phux attach --lock-size`, or
 Lock view size in the palette): while it is attached, other clients see its
-panes letterboxed or cropped instead of resizing them.
-A letterboxed pane in the terminal UI names the client that sized it, such
-as "Sized by phux-rune's phone"; Lock view size takes the size back.
+panes letterboxed or cropped instead of resizing them. A letterboxed pane in
+the terminal UI names the client that sized it, such as "Sized by
+phux-rune's phone"; Lock view size takes the size back.
 
 ## Hosts
 
@@ -92,15 +92,16 @@ phux ls --all           # sessions here and on every host
 
 ## Targets
 
-A target names what a command acts on. `phux help targets` prints the
-full grammar (tabs, tags, agents, keys, linked machines); for example:
+A target names what a command acts on. `phux help targets` prints the full
+grammar (tabs, tags, agents, keys, linked machines); for example:
 
-| Target     | Means                                   | Example                       |
-| ---------- | --------------------------------------- | ----------------------------- |
-| `name:G.P` | pane `P` of tab `G` (numbers from 0)    | `phux send-keys work:1.0 C-c` |
-| `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests`    |
-| `@N`       | a pane by id                            | `phux run @7 'cargo test'`    |
-| `%name`    | the pane a named agent runs in          | `phux snapshot %reviewer`     |
+| Target | Means | Example |
+| --- | --- | --- |
+| `name:G.P` | pane `P` of tab `G` (numbers from 0) | `phux send-keys work:1.0 C-c` |
+| `name:label` | a uniquely labeled pane in a session | `phux snapshot work:tests` |
+| `@N` | a pane by id | `phux run @7 'cargo test'` |
+| `%name` | the pane a named agent runs in | `phux snapshot %reviewer` |
+| `#tag` | every pane carrying a tag | `phux kill #build` |
 
 Use `phux rename @N LABEL` to label a pane. A unique label works on its
 own, or with a session prefix. Existing session and tab names take
@@ -118,29 +119,28 @@ or use an explicit pane id.
   naming the terminal the server was started from (`ITERM_SESSION_ID`,
   `LC_TERMINAL`, `KITTY_WINDOW_ID` and the like) are left out.
 - A **key** (`^3f9a2c`, shown by `phux ls -l`) is the lasting identity of a
-  session or pane.
-
-`phux relaunch` or `phux restore` starts a new run in the same pane: same
-key, new process.
+  session or pane. `phux relaunch` or `phux restore` starts a new run in the
+  same pane: same key, new process.
 
 ## What survives what
 
-| Event                                        | Programs     | Sessions, tabs, panes | Scrollback |
-| -------------------------------------------- | ------------ | --------------------- | ---------- |
-| detach, close the terminal, lose SSH, client crash | keep running | kept           | kept       |
-| `phux update` or `phux upgrade`              | keep running | kept                  | kept       |
+| Event | Programs | Sessions, tabs, panes | Scrollback |
+| --- | --- | --- | --- |
+| detach, close the terminal, lose SSH, client crash | keep running | kept | kept |
+| `phux update` or `phux upgrade` | keep running | kept | kept |
 | `phux server restart`, server crash, `phux kill --server`, reboot | end | restored on startup | lost, unless [`restore.scrollback`](#kept-scrollback) |
 
 ### Before a reboot
 
-Run `phux doctor --reboot` **before** stopping the server. Unlike `phux restore
---dry-run`, it includes running local panes. It checks service supervision,
-automatic startup and the server's relaunch policy. It never starts a process
-in a pane. `--json` gives a verdict, resource keys, live pane ids, actions and
-issues without printing the commands or conversation ids. Exit 1 means the
-check could not verify recovery or something needs attention.
+Run `phux doctor --reboot` **before** stopping the server. Unlike
+`phux restore --dry-run`, it includes running local panes. It checks service
+supervision, automatic startup and the server's relaunch policy, and never
+starts a process in a pane. `--json` gives a verdict, resource keys, live
+pane ids, actions and issues without printing the commands or conversation
+ids. Exit 1 means the check could not verify recovery or something needs
+attention.
 
-Save buffers, finish jobs and checkpoint agent conversations. A fresh shell
+Save buffers, finish jobs and checkpoint agent conversations: a fresh shell
 cannot recover a running job. Review refused commands individually and rerun
 the check after changes. Without a valid server plan, the check fails.
 
@@ -165,8 +165,8 @@ phux rm @4         # forget it instead
 a program. It starts your default shell, another shell listed in
 `/etc/shells` that a pane was started as, enabled agent integrations, a
 trusted OSC 7577 resume, and legacy `[[restore.program]]` resumes. Any other
-saved command is refused, and nothing runs, until you review its exact recipe
-and type yes: `phux relaunch ^KEY --approve-raw`, with the key `phux restore`
+saved command is refused until you review its exact recipe and type yes:
+`phux relaunch ^KEY --approve-raw`, with the key `phux restore`
 prints ([why](./organization.md#restore-and-executable-authority)). To also
 resume programs that report
 [OSC 7577](./program-protocol.md#program-resume-osc-7577) (or, for older
