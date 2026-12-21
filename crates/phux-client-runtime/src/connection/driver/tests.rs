@@ -284,7 +284,7 @@ async fn inbound_batch_wakes_before_blocked_flush() {
     let (tx, rx) = std::sync::mpsc::channel();
     let wake: Wake = Arc::new(move || {
         assert!(shared.try_lock().is_ok());
-        tx.send(()).unwrap();
+        assert!(tx.send(()).is_ok());
     });
     let mut pump = blocked_pump(&mut fixture, &wake);
     let pings = (1..=2)
@@ -303,15 +303,19 @@ async fn input_expiry_wakes_before_blocked_flush() {
     {
         let mut control = lock(&shared);
         control.apply_paste(&phux_protocol::ids::ResourceId::local(1), "pending");
-        let deadline = control.next_operation_deadline().unwrap();
+        let Some(deadline) = control.next_operation_deadline() else {
+            panic!("a pending paste has a deadline")
+        };
         control.observe_time(deadline);
         control.queue_frame(&FrameKind::Ping { nonce: 1 });
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let wake: Wake = Arc::new(move || {
-        let control = shared.try_lock().unwrap();
+        let Ok(control) = shared.try_lock() else {
+            panic!("the wake runs with the control unlocked")
+        };
         assert!(control.next_operation_deadline().is_none());
-        tx.send(()).unwrap();
+        assert!(tx.send(()).is_ok());
     });
     let mut pump = blocked_pump(&mut fixture, &wake);
     let expiring = pump.expire_inputs();
