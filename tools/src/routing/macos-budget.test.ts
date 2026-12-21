@@ -63,6 +63,14 @@ test("the budget counts each Apple matrix row regardless of how the runner is se
   expect(legs("ubuntu-24.04")).toEqual([]);
 });
 
+test("Apple runner labels match case-insensitively across shards", () => {
+  const strategy = { matrix: { runner: ["Xcode-27", "Ubuntu-24.04"], shard: [1, 2] } };
+  const legs = (label: string) =>
+    appleLegs("build", { "runs-on": ["self-hosted", label], strategy }).map((leg) => leg.runsOn);
+  expect(legs("macOS-26")).toEqual(["macOS-26", "macOS-26", "macOS-26", "macOS-26"]);
+  expect(legs("${{ matrix.runner }}")).toEqual(["Xcode-27", "Xcode-27"]);
+});
+
 test("grouped runners count matrix legs by label, ignoring the group name", () => {
   const matrix = { os: ["macos-26", "ubuntu-24.04"] };
   const legs = (labels: string) =>

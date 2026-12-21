@@ -27,7 +27,7 @@ function namedLeg(jobId: string, lane: Table, runsOn: string, leg?: string): App
 }
 
 function isAppleRunner(label: string): boolean {
-  return /^(?:macos|xcode)-/.test(label);
+  return /^(?:macos|xcode)-/i.test(label);
 }
 
 export function runnerLabels(value: unknown): string[] {
