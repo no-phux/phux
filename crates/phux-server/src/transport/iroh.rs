@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use phux_dial::iroh::{Discovery, EndpointId, SecretKey};
+use phux_dial::iroh::{Discovery, EndpointId, RelayUrl, SecretKey};
 use phux_protocol::policy::{IROH_ALPN, TransportType};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{Mutex, mpsc};
@@ -56,13 +56,19 @@ impl IrohIncoming {
     pub(crate) async fn bind(
         secret: SecretKey,
         discovery: Discovery,
+        relays: &[RelayUrl],
         bind: Option<SocketAddr>,
         consumer_tokens: Arc<crate::auth::ReloadingTokenStore>,
         inner: Arc<InnerTls>,
     ) -> Result<Self, phux_dial::DialError> {
-        let endpoint =
-            phux_dial::iroh::endpoint(discovery, Some(secret), vec![IROH_ALPN.to_vec()], bind)
-                .await?;
+        let endpoint = phux_dial::iroh::endpoint(
+            discovery,
+            Some(secret),
+            vec![IROH_ALPN.to_vec()],
+            relays,
+            bind,
+        )
+        .await?;
         let (opened, streams) = mpsc::channel(PENDING_STREAMS);
         tokio::spawn(accept_connections(endpoint.clone(), opened));
         Ok(Self {
@@ -200,6 +206,9 @@ pub struct IrohListen {
     pub bind: Option<SocketAddr>,
     /// The key file; `None` uses [`secret_path`] under the state directory.
     pub secret: Option<PathBuf>,
+    /// The relays it uses in place of n0's public ones (`[iroh] relays`);
+    /// empty for n0's.
+    pub relays: Vec<RelayUrl>,
 }
 
 impl IrohListen {
@@ -211,8 +220,24 @@ impl IrohListen {
             discovery: Discovery::N0,
             bind: None,
             secret: None,
+            relays: Vec::new(),
         }
     }
+}
+
+/// Parse `[iroh] relays`.
+///
+/// # Errors
+///
+/// The first entry that is not a relay URL, named.
+pub fn relay_urls(relays: &[String]) -> Result<Vec<RelayUrl>, String> {
+    relays
+        .iter()
+        .map(|url| {
+            url.parse()
+                .map_err(|err| format!("[iroh] relays: {url:?} is not a relay URL: {err}"))
+        })
+        .collect()
 }
 
 /// Where the server keeps its iroh key, under its state directory.

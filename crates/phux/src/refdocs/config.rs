@@ -216,7 +216,7 @@ const SECTIONS: &[Section] = &[
         header: "[iroh]",
         summary: "Direct device-to-device connections: `enabled` lets paired \
                   devices dial this server by its iroh endpoint id \
-                  (`phux pair --iroh`).",
+                  (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's.",
     },
     Section {
         key: "organize",

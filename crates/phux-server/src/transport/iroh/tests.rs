@@ -40,3 +40,14 @@ fn a_file_without_a_key_is_refused_not_replaced() {
     assert!(load_or_create_secret(&path).is_err());
     assert_eq!(std::fs::read_to_string(&path).expect("kept"), "not a key");
 }
+
+#[test]
+fn iroh_relays_parse_or_name_the_bad_entry() {
+    let urls = super::relay_urls(&["https://relay.example.com".to_owned()]);
+    assert!(matches!(urls.as_deref(), Ok([_])), "{urls:?}");
+    let refused = super::relay_urls(&["https://ok.example".to_owned(), "not a url".to_owned()]);
+    assert!(
+        matches!(&refused, Err(err) if err.contains("\"not a url\"")),
+        "{refused:?}"
+    );
+}

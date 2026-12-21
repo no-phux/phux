@@ -154,6 +154,14 @@ Devices dial the server's public key, not an address. iroh punches through NAT o
 
 `phux pair --iroh` sets `[iroh] enabled = true` ([config](./reference/config.md)), sets `[policy] mode = "paired"` if unset, and restarts a running server in place keeping panes. The link carries the `iroh://` endpoint (64 hex digits) and pins the certificate authority; register it with `phux host add mini --code LINK`.
 
+To keep relayed traffic off n0's servers, run [`iroh-relay`](https://docs.rs/iroh-relay) yourself and name it; devices need no change:
+
+```toml
+[iroh]
+enabled = true
+relays = ["https://relay.example.com"]
+```
+
 **n0's relays see only ciphertext.** TLS runs end to end inside iroh, as through a phux relay; both layers use post-quantum key exchange. Delete the owner-only key `iroh/secret.key` in the state directory to change the endpoint, then re-pair every device.
 
 While iroh is the server's only door, plain `phux pair` also mints iroh links. The phone app scans the QR from `phux pair --iroh`; desktop without a tailnet uses Settings › Remote hosts › **Pair without Tailscale**. `phux host ls` shows an iroh host's CA pin as `pin`.
