@@ -285,15 +285,7 @@ fn headed(
     // so the terminal moves instead of crossfading with a copy of itself.
     let column = col().w_full().h_full().min_h(0.0).hover_group();
     if !header::shows(desk, several) {
-        let mode = crate::features::pane_control(desk, id, t).map(|control| {
-            row()
-                .w_full()
-                .justify_end()
-                .px(PAD)
-                .py(t.space.s1)
-                .child(control)
-        });
-        return column.children(mode).child(body);
+        return column.child(body).children(header::corner(desk, id, t));
     }
     let bar = header::view(desk, id, focused, t).transition(super::motion::title_row(t));
     if header::floats(desk) {

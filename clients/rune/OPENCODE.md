@@ -7,9 +7,9 @@ conversations reported by the connected phux server; it doesn't browse
 archived OpenCode sessions. If the pane changes while a launch is pending,
 the new conversation stays in the list instead of taking focus.
 
-Use the **Pane view** switch in the top bar. Each desktop split has
-its own switch beside the pane title. If the toolbar is hidden, the
-switch stays with the pane. Terminal is on the left, OpenCode on the
+Move the pointer to the top-right corner of the desktop pane or Tab
+to the **Pane view** switch. It stays in that corner in both views.
+Each split has its own switch. Terminal is on the left, OpenCode on the
 right. The highlighted side is the view you're using.
 Switching back leaves your draft in the conversation. On desktop, each
 side of a split keeps its own view when you move focus or resize it.

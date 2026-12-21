@@ -64,29 +64,20 @@ pub(super) const fn pane_header(desk: &Desk) -> bool {
             || matches!(desk.connection.layout, Some(LayoutNode::Split { .. })))
 }
 
-fn in_bar(desk: &Desk) -> bool {
-    desk.has_desktop_toolbar() && desk.title_bar() == TitleBar::Shown && !pane_header(desk)
-}
-
 pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
-    if desk.phone.is_none() && !in_bar(desk) {
-        return None;
-    }
-    let shown = desk.shown_resource()?;
-    if desk.phone.is_none() && super::shows(desk, shown) {
-        return open_terminal(desk, shown, t);
-    }
-    conversation(desk, shown, t)
+    desk.phone.as_ref()?;
+    conversation(desk, desk.shown_resource()?, t)
 }
 
 pub(super) fn in_title_bar(desk: &Desk, id: &ResourceId) -> bool {
-    in_bar(desk) && desk.shown_resource() == Some(id)
+    desk.has_desktop_toolbar()
+        && desk.title_bar() == TitleBar::Shown
+        && desk.shown_resource() == Some(id)
 }
 
-/// Each split owns its switch. A lone terminal without a permanent toolbar
-/// keeps a return path even with the sidebar folded or in a bare window.
+/// Desktop switches always belong to the pane, independent of window chrome.
 pub(super) fn local(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    if desk.phone.is_some() || in_bar(desk) || desk.held_switch().is_some() {
+    if desk.phone.is_some() || desk.held_switch().is_some() {
         return None;
     }
     if super::shows(desk, id) {

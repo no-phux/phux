@@ -57,6 +57,48 @@ fn a_folded_sidebar_and_interface_size_leave_the_conversation_and_its_terminal_r
 }
 
 #[test]
+fn pane_view_floats_in_the_same_corner_with_every_toolbar_setting() {
+    use phux_config_core::rune::TitleBar;
+    for bar in [TitleBar::Shown, TitleBar::Hover, TitleBar::Hidden] {
+        let (replica, mut rt) = window("opencode", true, true);
+        rt.update(|d, _| {
+            d.settings.title_bar = bar;
+            d.set_sidebar_open(true);
+        });
+        settle(&mut rt);
+        let card = crate::ui::element_keys::pane_card(&replica.terminal);
+        let [left, top, width, height] = crate::ui::element(&rt, &card).rect;
+        let before = rt.state.pane_area(&replica.terminal).unwrap();
+        let (pill, opacity) = rt.presented("pane-mode").unwrap();
+        let [x, y, w, h] = pill;
+        assert!(opacity < 0.01);
+        assert!(
+            (left + width - x - w).abs() < h && (top - y).abs() < h,
+            "{bar:?}: {pill:?}"
+        );
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        settle(&mut rt);
+        assert!(rt.presented("pane-mode").unwrap().1 > 0.99, "{bar:?}");
+        assert_eq!(rt.state.pane_area(&replica.terminal), Some(before));
+        for key in ["opencode-entry", "opencode-open-terminal"] {
+            let (px, py) = rt.find(key).unwrap();
+            rt.pointer_move(px, py);
+            rt.pointer_down(px, py);
+            rt.pointer_up(px, py);
+            settle(&mut rt);
+            let (after, shown) = rt.presented("pane-mode").unwrap();
+            assert_eq!(after, pill);
+            assert!(shown > 0.99, "{bar:?}: lost hover after {key}");
+            assert_eq!(rt.state.pane_area(&replica.terminal), Some(before));
+        }
+        rt.pointer_move(left + width / 2.0, top + height / 2.0);
+        settle(&mut rt);
+        assert!(rt.presented("pane-mode").unwrap().1 < 0.01);
+        crate::test_support::no_terminal_input(&rt.state);
+    }
+}
+
+#[test]
 fn hidden_toolbar_keeps_both_directions_in_the_same_place() {
     let (replica, mut rt) = window("opencode", true, true);
     rt.update(|d, _| {

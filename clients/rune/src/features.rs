@@ -150,7 +150,7 @@ pub(crate) trait Feature {
         None
     }
 
-    /// A pane-local view choice when the window toolbar cannot own it.
+    /// A desktop pane's top-right view switch, independent of window chrome.
     fn pane_control(&self, _desk: &Desk, _id: &ResourceId, _t: &Tokens) -> Option<El> {
         None
     }

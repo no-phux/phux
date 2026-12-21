@@ -17,6 +17,20 @@ use crate::desk::Desk;
 use crate::keys::Shortcut;
 use crate::ui::tokens::Voice;
 
+/// Without a header, float the switch outside the measured grid. The whole
+/// corner takes hits so hovering the selected half keeps the switch visible.
+pub(super) fn corner(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    let control = crate::features::pane_control(desk, id, t)?;
+    Some(
+        row()
+            .pin(None, Some(0.0), Some(0.0), None)
+            .padding(t.space.s2)
+            .hit()
+            .hover_group()
+            .child(under_pointer(control)),
+    )
+}
+
 /// Whether `desk` draws pane headers: on a desktop, over a split's panes
 /// and over a zoomed one, whose header is the way back to the split.
 pub(super) const fn shows(desk: &Desk, several: bool) -> bool {
@@ -118,8 +132,8 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
         .fill(wash)
         .child(glyph)
         .child(title(name, known, ink.paint(), t))
-        .children(crate::features::pane_control(desk, id, t))
-        .child(actions);
+        .child(actions)
+        .children(crate::features::pane_control(desk, id, t));
     if floats(desk) {
         // Over the pane's first row, on the pane's own ground so the row's
         // text never shows through, and only while the pointer is on the
