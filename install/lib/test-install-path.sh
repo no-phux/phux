@@ -39,7 +39,7 @@ grep -Fxq 'completion bash --install' "$calls" || fail "bash completion: $(cat "
 : > "$calls"
 PHUX_CALLS="$calls" SHELL=/bin/tcsh install_to "$off" --no-modify-path >/dev/null 2>&1
 if grep -q '^completion' "$calls"; then fail "completion for tcsh: $(cat "$calls")"; fi
-says='installed /h/_phux\nno user directory is on fpath; add this to ~/.zshrc, once:\nfpath+=(/h)\n'
+says='installed /h/_phux\nwhere to add this cannot be discovered; add this to ~/.zshrc, once:\nfpath+=(/h)\n'
 out="$(PHUX_COMPLETION_SAYS="$says" install_to "$off" --no-modify-path 2>&1 >/dev/null)"
 grep -Fq 'for Tab completion, add this to ~/.zshrc, once:' <<<"$out" && grep -Fxq 'fpath+=(/h)' <<<"$out" \
   || fail "zsh completion line: $out"
