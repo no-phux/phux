@@ -160,6 +160,33 @@ async fn a_protocol_major_refusal_stops_the_client_for_good() {
     let mut session = Connection::new(&vt, 80, 24);
     let outcome = session.on_frame(hello_ok_version(PROTOCOL_VERSION.major + 1, 0, 0));
     let message = outcome.fatal.expect("another major is fatal");
-    assert!(session.is_version_refused());
+    assert!(session.is_refused());
     assert!(phux_web::session::is_version_refusal(&message), "{message}");
+}
+
+/// The server's goodbye to a revoked or expired link ends it for good, so
+/// the page stops redialing into a refusal.
+#[wasm_bindgen_test]
+async fn a_revoked_or_expired_link_stops_the_client_for_good() {
+    use phux_protocol::wire::frame::DetachReason;
+    let vt = Vt::load().await.expect("load engine");
+    for (reason, says) in [
+        (DetachReason::AuthorizationRevoked, "revoked"),
+        (DetachReason::AuthorizationExpired, "expired"),
+    ] {
+        let mut session = Connection::new(&vt, 80, 24);
+        let outcome = session.on_frame(FrameKind::Detached {
+            reason: Some(reason),
+            message: String::new(),
+        });
+        let message = outcome.fatal.expect("an ended link is fatal");
+        assert!(session.is_refused(), "{reason:?}");
+        assert!(message.contains(says), "{message}");
+    }
+    let mut session = Connection::new(&vt, 80, 24);
+    let _ = session.on_frame(FrameKind::Detached {
+        reason: Some(DetachReason::ServerShutdown),
+        message: String::new(),
+    });
+    assert!(!session.is_refused(), "a restart is redialed");
 }
