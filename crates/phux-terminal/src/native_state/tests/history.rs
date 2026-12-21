@@ -255,8 +255,16 @@ fn scroll_region_output_after_ready_is_reported_not_misread() {
     );
 }
 
+fn kitty_redraw_terminal() -> anyhow::Result<GhosttyTerminal<'static>> {
+    let mut terminal = GhosttyTerminal::new(80, 24)?;
+    terminal.set_continuation_max_bytes(CONTINUATION_LIMIT)?;
+    phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+    terminal.resize(80, 24, 8, 16)?;
+    Ok(terminal)
+}
+
 #[test]
-fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() {
+fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() -> anyhow::Result<()> {
     use base64::Engine as _;
 
     for (w, h, delete_seq, head_prefix) in [
@@ -273,13 +281,7 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() {
             "a=T,i=1,p=1,f=32,s=640,v=640,q=2,c=80",
         ),
     ] {
-        let mut terminal = GhosttyTerminal::new(80, 24).unwrap();
-        terminal
-            .set_continuation_max_bytes(CONTINUATION_LIMIT)
-            .unwrap();
-        phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
-        terminal.resize(80, 24, 8, 16).unwrap();
-
+        let mut terminal = kitty_redraw_terminal()?;
         let rgba = vec![0x80_u8; (w * h * 4) as usize];
         let b64 = base64::engine::general_purpose::STANDARD.encode(&rgba);
         for _ in 0..4 {
@@ -306,14 +308,11 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() {
         }
 
         let mut ids = Vec::new();
-        terminal
-            .kitty_graphics()
-            .unwrap()
-            .image_ids_into(&mut ids)
-            .unwrap();
+        terminal.kitty_graphics()?.image_ids_into(&mut ids)?;
         assert_eq!(ids.len(), 1, "deleted redraws must not accumulate images");
 
-        let mut manager = NativeTerminalManager::new(terminal, 1).unwrap();
+        let mut manager =
+            NativeTerminalManager::new(terminal, 1).map_err(|failure| failure.error)?;
         assert_eq!(
             manager.capture(BootstrapLimits::default()).unwrap_err(),
             NativeStateError::LimitExceeded,
@@ -324,17 +323,14 @@ fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() {
             phux_protocol::MAX_HISTORY_PAGE_BYTES,
         );
         let (cursor, max_bytes, max_rows) = install_leased_generation(&mut manager, opted_in);
-        let image = history_at(&manager, &cursor, 0, max_bytes, max_rows).unwrap();
+        let image = history_at(&manager, &cursor, 0, max_bytes, max_rows)?;
         assert_eq!(image.rows, 0);
         assert!(!image.finish);
         assert!(
             image.bytes.len() >= (w * h * 4) as usize,
             "history unit holds the current decoded image"
         );
-        assert!(
-            history_at(&manager, &cursor, 1, max_bytes, max_rows)
-                .unwrap()
-                .finish
-        );
+        assert!(history_at(&manager, &cursor, 1, max_bytes, max_rows)?.finish);
     }
+    Ok(())
 }

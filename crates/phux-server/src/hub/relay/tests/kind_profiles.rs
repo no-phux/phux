@@ -93,11 +93,10 @@ fn relay_admits_larger_downstream_limits_and_refuses_smaller_ones() {
         None,
         "a downstream client opting into larger history pages accepts 1 MiB satellite frames"
     );
-    let smaller_page = BootstrapLimits::new(
+    let smaller_page = BootstrapLimits::clamped(
         phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
         phux_protocol::DEFAULT_HISTORY_PAGE_BYTES / 2,
-    )
-    .expect("valid bounds");
+    );
     assert!(
         session
             .subscription_rejection(&content(
@@ -107,11 +106,10 @@ fn relay_admits_larger_downstream_limits_and_refuses_smaller_ones() {
             ))
             .is_some_and(|(code, _)| code == ErrorCode::CodecUnavailable)
     );
-    let smaller_chunk = BootstrapLimits::new(
+    let smaller_chunk = BootstrapLimits::clamped(
         phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES / 2,
         phux_protocol::MAX_HISTORY_PAGE_BYTES,
-    )
-    .expect("valid bounds");
+    );
     assert!(
         session
             .subscription_rejection(&content(
