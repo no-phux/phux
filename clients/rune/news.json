@@ -1,5 +1,180 @@
 [
   {
+    "date": "2026-12-21",
+    "title": "Rebuild a release bump that has sat refused for three hours",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Group view sizing state and name letterbox breakpoints",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Show an empty session once cmd+w closes its last pane",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Give the folded title bar the sidebar's host, palette and inbox",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Stack notifications bottom right by default",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Show which client sized a letterboxed pane",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep phone labels stable while revealing a selection",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Unify phone keys and group panes by tab in Sessions",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep top tabs shown while the sidebar is folded",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Send a phone pane's size with its attach",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Stay on the open tab when the server upgrades in place",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Draw keys ahead on a slow phone link, never at a password prompt",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Talk to phux from the ios action button with a default host and folder",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Send a phone pane's size at once while its screen is resent",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Install a build named Phux as Phux.app whatever its archive calls it",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Name the app in the download image by its bundle name",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Sign the release under the name installed apps unpack",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Name the app Phux and carry installed copies over",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep the phone keyboard on the terminal past the question close",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "One card for every notification",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Leave the clear chord to a reply being typed",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Clear inbox rows and offer show on pane notices",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Let inbox keys hash for the cleared set",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Clear inbox items without visiting each pane",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep the restart reachable and move the server only once",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Grant macOS permissions in one guided pass",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Mention undo in close-session confirmation when held",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Retain audit inputs across upstream scratch cleanup",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Stand a phone question above the terminal, not over it",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Reopen a pane on its last screen after the client is replaced",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep the phone keyboard on the terminal after answering a question",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Register owned iOS resources before receipts and harden OTA URL validation",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Resend typed keys a dropped connection lost, once",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Put tabs and a session menu at the top when the sidebar folds",
+    "body": "In 0.1.100."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Phone polish from the rune android check",
+    "body": "In 0.1.100."
+  },
+  {
     "date": "2026-12-19",
     "title": "Keep buffered keys with their pane and server",
     "body": "In Rune 0.1.99."
@@ -222,121 +397,6 @@
   {
     "date": "2026-12-19",
     "title": "Keep launch folders out of creation matches",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Find and resume conversations from Switch Session",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Respect developer mode in phone and rebound shortcut palettes",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep unmatched multi-select prompt open until a choice",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Share palette destinations and resume work before creating it",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Separate OpenCode creation from unrelated palette commands",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Find conversations and terminals together by work type",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Reuse pane paths across Sessions and bound quiet previews",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Reclaim unused checkmark width for large-text session titles",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Return from a shared terminal to the conversation just left",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep the phone launch target and feedback beside creation controls",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Reserve the measured phone header above a shared transcript viewport",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Show one live conversation title across Sessions and pane headers",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Pair native creation buttons and lead large-text Sessions with conversations",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Open conversations directly in Sessions and start OpenCode beside terminals",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Tell a screen reader how deep each sidebar row sits",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep attachment server identity available without OpenCode",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Bind OpenCode attachments to their session and recheck before send",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Say banners aren't there yet instead of a blank Notifications page",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep tab chips up, list every tab, undo as a small pill",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Name split members and palette rows without pane ids",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Send keypad enter as keypad enter",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "An ask rune can't answer says so instead of a dead card",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Adding a host keeps the window on its own sessions",
     "body": "In Rune 0.1.97."
   }
 ]
