@@ -4,7 +4,9 @@
 
 use libghostty_vt::{
     Error, Terminal as GhosttyTerminal,
-    key::{Encoder as LgKeyEncoder, EncoderOptions, Event as LgKeyEvent, KittyKeyFlags},
+    key::{
+        Encoder as LgKeyEncoder, EncoderOptions, Event as LgKeyEvent, KittyKeyFlags, OptionAsAlt,
+    },
 };
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_vt::input::ToGhostty as _;
@@ -84,7 +86,12 @@ impl PerTerminalKeyEncoder {
             return Ok(&self.buf);
         }
         let lg_event = key_event_to_libghostty(event)?;
-        self.encoder.set_options(options);
+        // The client already chose: an Alt bit on the wire is Meta, and
+        // Option-composed text (å) arrives as text without it. libghostty's
+        // default would drop the ESC on a macOS host.
+        self.encoder
+            .set_options(options)
+            .set_macos_option_as_alt(OptionAsAlt::True);
         self.buf.clear();
         self.encoder.encode_to_vec(&lg_event, &mut self.buf)?;
         Ok(&self.buf)
@@ -222,11 +229,24 @@ mod tests {
 
     fn libghostty_bytes(event: &KeyEvent, options: EncoderOptions) -> Vec<u8> {
         let mut encoder = LgKeyEncoder::new().expect("encoder");
-        encoder.set_options(options);
+        encoder
+            .set_options(options)
+            .set_macos_option_as_alt(OptionAsAlt::True);
         let lg = key_event_to_libghostty(event).expect("event");
         let mut buf = Vec::new();
         encoder.encode_to_vec(&lg, &mut buf).expect("encode");
         buf
+    }
+
+    /// Alt on the wire is Meta on every host, macOS included: ESC b is
+    /// readline's backward-word (Rune's Option+Left).
+    #[test]
+    fn alt_letter_is_esc_prefixed() {
+        let terminal = GhosttyTerminal::new(80, 24).expect("terminal");
+        let mut event = plain(KeyAction::Press, Some("b"), ModSet::ALT);
+        event.key = PhysicalKey::B;
+        let mut enc = PerTerminalKeyEncoder::new().expect("encoder");
+        assert_eq!(enc.encode(&event, &terminal).expect("encode"), b"\x1bb");
     }
 
     #[test]
