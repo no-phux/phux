@@ -262,6 +262,9 @@ impl Desk {
     /// Type `text` as the answer to `question`. The runtime refuses a stale
     /// question, so a reply can't land on whatever the agent moved on to.
     pub fn answer(&mut self, terminal: &ResourceId, question: &str, text: &str) {
+        if self.demo() {
+            return self.demo_answer(terminal, text);
+        }
         let Some(client) = &self.connection.client else {
             return;
         };

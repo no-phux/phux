@@ -214,3 +214,31 @@ fn check_back(mut rt: rune::Runtime<crate::Desk>) {
         "the Esc that follows goes unconsumed, so Android leaves"
     );
 }
+
+#[test]
+fn look_around_first_opens_the_demo_and_exit_comes_back_to_pairing() {
+    crate::test_support::isolated_preferences(
+        "handset::tests::look_around_first_opens_the_demo_and_exit_comes_back_to_pairing",
+        || {
+            use crate::test_support::{drive::tap, play};
+            let store = Store::at(None, Credentials::memory());
+            let mut rt = crate::test_support::app(shell::launch(store), (393.0, 852.0), 2.0);
+            play(&mut rt, 0.2);
+            tap(&mut rt, "handset-demo", 0.3);
+            play(&mut rt, 0.2);
+            assert!(rt.state.demo(), "the demo host is open");
+            let open = super::shell::shell(&rt.state).unwrap();
+            assert!(!open.shown);
+            assert_eq!(open.current.as_deref(), Some(crate::mobile::DEMO_ENDPOINT));
+            assert!(open.computers.is_empty(), "nothing was saved");
+
+            tap(&mut rt, "phone-demo-exit", 1.0);
+            play(&mut rt, 0.2);
+            assert!(shell::showing(&rt.state).is_some(), "pairing is up");
+            assert!(rt.find("handset-paste").is_some());
+            assert!(rt.find("handset-demo").is_none(), "the demo is still open");
+            tap(&mut rt, "handset-close", 1.5);
+            assert!(shell::showing(&rt.state).is_none(), "back to the demo");
+        },
+    );
+}

@@ -121,6 +121,7 @@ impl Desk {
         // Also re-snaps cells after a display-scale change.
         self.fit();
         self.wake_fits(tx);
+        self.demo_drain();
         changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
     }
 }

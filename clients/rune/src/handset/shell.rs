@@ -292,17 +292,7 @@ fn switch(desk: &mut State, computer: &Computer, opened: Result<Opened, String>)
         return;
     };
     match opened.and_then(desk_for) {
-        Ok(next) => {
-            shell.current = Some(computer.endpoint.clone());
-            shell.shown = false;
-            shell.adding = false;
-            shell.forgetting = None;
-            let waker = shell.waker.clone();
-            *desk = with_shell(next, *shell);
-            if let Some(waker) = waker {
-                desk.listen(waker);
-            }
-        }
+        Ok(next) => swap(desk, shell, &computer.endpoint, next),
         Err(why) => {
             shell.flow.problem = Some(Problem::new(
                 format!("Couldn't open {}", computer.label()),
@@ -311,6 +301,20 @@ fn switch(desk: &mut State, computer: &Computer, opened: Result<Opened, String>)
             shell.shown = true;
             native.handset = Some(shell);
         }
+    }
+}
+
+/// Put `next`, the Desk for `endpoint`, in place of `desk`, carrying the
+/// shell across and over it.
+fn swap(desk: &mut State, mut shell: Box<Shell>, endpoint: &str, next: State) {
+    shell.current = Some(endpoint.to_owned());
+    shell.shown = false;
+    shell.adding = false;
+    shell.forgetting = None;
+    let waker = shell.waker.clone();
+    *desk = with_shell(next, *shell);
+    if let Some(waker) = waker {
+        desk.listen(waker);
     }
 }
 
@@ -370,6 +374,19 @@ impl State {
             shell.adding = false;
             shell.forgetting = None;
         }
+    }
+
+    /// "Look around first": the demo host, until a computer is paired.
+    pub(crate) fn handset_demo(&mut self, _: &mut Tx) {
+        let Some(shell) = self
+            .native
+            .as_mut()
+            .and_then(|native| native.handset.take())
+        else {
+            return;
+        };
+        let next = mobile::demo::state(HostKind::Rune);
+        swap(self, shell, mobile::DEMO_ENDPOINT, next);
     }
 
     pub(crate) fn handset_add(&mut self, adding: bool) {

@@ -71,6 +71,9 @@ impl Desk {
         let (Some(client), Some(_)) = (&self.connection.client, &self.machines.current) else {
             return;
         };
+        if self.demo() {
+            return;
+        }
         let now = Instant::now();
         if !self.link.path.due(now) {
             return;

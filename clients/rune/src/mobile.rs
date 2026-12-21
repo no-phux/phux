@@ -84,6 +84,8 @@ pub struct Platform {
     /// the `Key::Escape` Rune sends after it leaves the app rather than
     /// reaching the terminal ([`rune_host::back`]).
     pub(crate) back_leaves: bool,
+    /// The demo host ([`demo`]): nothing dials, nothing is delivered.
+    pub(crate) demo: bool,
 }
 
 impl Platform {
@@ -110,6 +112,7 @@ impl Platform {
             controls: RefCell::default(),
             handset: None,
             back_leaves: false,
+            demo: false,
         }
     }
 
@@ -372,6 +375,9 @@ pub(crate) fn state_for_host(
     signer: Option<Arc<dyn DeviceSigner>>,
     host: HostKind,
 ) -> Result<State, String> {
+    if configuration.endpoint == demo::ENDPOINT {
+        return Ok(demo::state(host));
+    }
     let target = configuration.target_with_identity(signer)?;
     let session = configuration.session.filter(|s| !s.trim().is_empty());
     let mut state = with_host(target, session, host);
@@ -421,6 +427,7 @@ impl State {
 mod accessibility;
 mod composer_report;
 mod control;
+pub(crate) mod demo;
 mod endpoint;
 mod host;
 mod invite;
@@ -428,6 +435,7 @@ mod report;
 pub(crate) mod rune_host;
 pub use accessibility::accessibility_action;
 pub(crate) use control::Control;
+pub use demo::ENDPOINT as DEMO_ENDPOINT;
 use endpoint::is_hex_secret;
 use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, validate_pin};
 pub use host::{

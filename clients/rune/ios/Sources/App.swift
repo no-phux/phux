@@ -139,8 +139,12 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         }
         empty.show(title: "No computer connected",
             detail: "Pair this phone with a computer running Phux to open its terminals here.",
-            primary: "Connect a computer") { [weak self] in self?.showConnection() }
+            primary: "Connect a computer", action: { [weak self] in self?.showConnection() },
+            secondary: "Look around first", other: { [weak self] in self?.openDemo() })
     }
+    /// The demo host (`mobile::demo::ENDPOINT` in Rust): canned panes, no
+    /// network, nothing saved. Exit demo asks for the connection sheet.
+    private func openDemo() { open(["endpoint": "phux-demo:"]) }
     /// A surface that cannot open or draw is replaced, not left dead under
     /// an alert: retrying builds a new one from the saved computer.
     private func showFailure(_ message: String) {
@@ -247,6 +251,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         // Unreadable saved settings must not block pairing again.
         let form = OnboardingController(values: try? HostSettings.load())
         form.closed = { [weak self] in self?.setupClosed() }
+        form.demo = { [weak self] in self?.dismiss(animated: true) { self?.openDemo() } }
         form.connected = { [weak self] configuration in
             AgentCard.shared.forget()
             EarlierHosts.notice = nil // Its own pairing replaced what that described.

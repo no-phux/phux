@@ -188,6 +188,8 @@ fn welcome(shell: &Shell, t: &Tokens) -> Vec<El> {
             quiet("handset-back", "Back to your computers", t)
                 .on_press(|d: &mut Desk, _: &mut Tx| d.handset_add(false)),
         );
+    } else if shell.current.is_none() && shell.computers.is_empty() {
+        parts.push(quiet("handset-demo", "Look around first", t).on_press(Desk::handset_demo));
     }
     parts
 }

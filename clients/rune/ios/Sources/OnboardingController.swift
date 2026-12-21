@@ -9,6 +9,8 @@ final class OnboardingController: UITableViewController {
 
     var connected: (([String: Any]) -> Void)?
     var closed: (() -> Void)?
+    /// "Look around first": the demo host, offered while no computer is open.
+    var demo: (() -> Void)?
     private let saved: [String: Any]?
     /// The computer this phone already opens.
     private let current: String?
@@ -85,7 +87,12 @@ final class OnboardingController: UITableViewController {
         dismiss(animated: true, completion: closed)
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { screen == .choices ? 3 : 1 }
+    /// The demo's section, last, while no computer is open.
+    private var offersDemo: Bool { current == nil && demo != nil }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        screen == .choices ? (offersDemo ? 4 : 3) : 1
+    }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch screen {
@@ -98,7 +105,7 @@ final class OnboardingController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         guard screen == .choices else { return nil }
         return [current == nil ? "Your terminals, wherever you are" : "Your computers",
-                "Choose how to connect", "More options"][section]
+                "Choose how to connect", "More options", "Not ready to pair?"][section]
     }
 
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -122,7 +129,8 @@ final class OnboardingController: UITableViewController {
                 ?? "Nothing to type. Pairing gives this phone its own key for your computer."
         case (.choices, 1):
             "On your computer, run \(pairCommand). Scan the QR code it shows, or copy its link and paste it here. Tailscale can find your computers and fetch the code for you."
-        case (.choices, _): "Only for troubleshooting or a custom address."
+        case (.choices, 2): "Only for troubleshooting or a custom address."
+        case (.choices, _): "Sample agents on a pretend computer. Nothing connects or is saved."
         case (.review, _): flow.message
         default: nil
         }
@@ -156,6 +164,10 @@ final class OnboardingController: UITableViewController {
             return cell
         case (2, _):
             return row("Advanced setup", detail: "Enter connection settings by hand", icon: "slider.horizontal.3")
+        case (3, _):
+            let cell = row("Look around first", detail: "Try phux with a demo computer", icon: "eye")
+            cell.accessibilityIdentifier = "look-around"
+            return cell
         default:
             let choices = [("Scan pairing QR", "Use this phone's camera", "qrcode.viewfinder"),
                            ("Paste pairing link", "Use the link you copied from your computer", "doc.on.clipboard"),
@@ -264,6 +276,7 @@ final class OnboardingController: UITableViewController {
         case (1, 1): pasteLink()
         case (1, _): tailnet()
         case (2, _): advanced()
+        case (3, _): demo?()
         default: break
         }
     }
