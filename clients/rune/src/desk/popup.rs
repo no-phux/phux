@@ -135,7 +135,7 @@ impl Desk {
             .map(|s| (&s.resource, s.view))
     }
 
-    fn popup_refusal(&self) -> Option<&'static str> {
+    pub(in crate::desk) fn popup_refusal(&self) -> Option<&'static str> {
         let focused = self.shown_resource();
         refusal(
             self.connection.popup.busy(),
@@ -146,9 +146,11 @@ impl Desk {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// A declared plugin pane in the popup box. `owner` is the dialogue
+    /// that owns it; a palette launch has none and starts like a typed popup.
     pub(in crate::desk) fn declared_popup(
         &mut self,
-        serial: u64,
+        owner: Option<u64>,
         title: String,
         request: SpawnRequest,
     ) -> bool {
@@ -157,7 +159,7 @@ impl Desk {
         }
         self.connection.popup.command = Some(title);
         self.connection.popup.declared = Some(request);
-        self.connection.popup.owner = Some(serial);
+        self.connection.popup.owner = owner;
         self.connection.popup.server = self.connection.view_server.clone();
         self.connection.popup.origin_epoch = self.connection.view_epoch;
         self.connection.popup.origin = self.connection.callback_fence();

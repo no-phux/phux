@@ -1,9 +1,12 @@
 //! Resolve only the admitted manifest template. Invocation-specific data is
 //! injected into that invocation's pane, never into a shared/latest state file.
-use super::{Dialogue, Scope};
+use super::Dialogue;
 use crate::desk::Desk;
 use phux_client_runtime::control::SpawnRequest;
+use phux_config::plugin::PluginPanePlacement;
+use phux_plugin::ActionTarget;
 use phux_plugin::catalog::{Contribution, ContributionId, ContributionKind};
+use phux_protocol::ids::ResourceId;
 
 impl Desk {
     pub(super) fn plugin_pane_command(
@@ -11,8 +14,27 @@ impl Desk {
         d: &Dialogue,
         pane: &str,
     ) -> Result<(String, SpawnRequest), String> {
-        local_package_route(&d.scope)?;
-        let id = ContributionId::new(ContributionKind::Pane, &d.scope.plugin, pane);
+        local_package_route(&d.scope.resource, &d.scope.target)?;
+        let (title, _, mut request) = self.declared_pane(&d.scope.plugin, pane)?;
+        let env = request.env.get_or_insert_default();
+        env.push((
+            "PHUX_ACTION_CONTEXT".into(),
+            serde_json::to_string(&d.scope.context).map_err(|e| e.to_string())?,
+        ));
+        inject_courier(d, env)?;
+        request.session_id = d.scope.target.session_handle;
+        Ok((title, request))
+    }
+
+    /// A `[[panes]]` declaration from the admitted catalog as a spawn: its
+    /// argv, the package root as cwd and the plugin's own variables. No
+    /// invocation data; callers add their own and pick the session.
+    pub(in crate::desk) fn declared_pane(
+        &self,
+        plugin: &str,
+        pane: &str,
+    ) -> Result<(String, PluginPanePlacement, SpawnRequest), String> {
+        let id = ContributionId::new(ContributionKind::Pane, plugin, pane);
         let entry = self
             .plugins
             .actions
@@ -27,41 +49,40 @@ impl Desk {
             .plugin_root
             .to_str()
             .ok_or("Package root is not representable as UTF-8 on the server wire.")?;
-        let state = phux_plugin::paths::default_plugin_state_dir(&d.scope.plugin);
+        let state = phux_plugin::paths::default_plugin_state_dir(plugin);
         let state = state
             .to_str()
             .ok_or("Plugin state path is not representable as UTF-8 on the server wire.")?;
-        let mut env = vec![
-            ("PHUX_PLUGIN_ID".into(), d.scope.plugin.clone()),
+        let env = vec![
+            ("PHUX_PLUGIN_ID".into(), plugin.to_owned()),
             ("PHUX_PLUGIN_PANE_ID".into(), pane.id.clone()),
             ("PHUX_PLUGIN_ROOT".into(), root.to_owned()),
             ("PHUX_PLUGIN_STATE".into(), state.to_owned()),
-            (
-                "PHUX_ACTION_CONTEXT".into(),
-                serde_json::to_string(&d.scope.context).map_err(|e| e.to_string())?,
-            ),
         ];
-        inject_courier(d, &mut env)?;
         Ok((
             pane.title.clone(),
+            pane.placement,
             SpawnRequest {
                 command: Some(pane.command.clone()),
                 cwd: Some(root.to_owned()),
                 env: Some(env),
-                session_id: d.scope.target.session_handle,
+                session_id: None,
                 initial_size: self.tab_spawn_size(),
             },
         ))
     }
 }
 
-fn local_package_route(scope: &Scope) -> Result<(), String> {
-    if scope.resource.host().is_some() {
+/// Packages live on this machine: their argv and root only mean something to
+/// a server on the same filesystem.
+pub(in crate::desk) fn local_package_route(
+    resource: &ResourceId,
+    target: &ActionTarget,
+) -> Result<(), String> {
+    if resource.host().is_some() {
         return Err("Declared pane launch on satellite anchors is unavailable.".into());
     }
-    if scope.target.transport.as_deref() != Some("uds")
-        || scope.target.route.as_deref() != Some("local")
-    {
+    if target.transport.as_deref() != Some("uds") || target.route.as_deref() != Some("local") {
         return Err("Declared pane packages are client-local; this remote primary server has no attested same filesystem/package root.".into());
     }
     Ok(())

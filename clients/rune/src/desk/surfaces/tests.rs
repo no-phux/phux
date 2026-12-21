@@ -41,7 +41,7 @@ pub(crate) fn feature_over_popup() {
     let mut rt = runtime(false);
     rt.update(|desk, _| {
         assert!(desk.declared_popup(
-            1,
+            Some(1),
             "Existing terminal".into(),
             phux_client_runtime::control::SpawnRequest::default(),
         ));
