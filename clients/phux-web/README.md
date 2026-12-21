@@ -22,8 +22,16 @@ open their most recent session. Only a server with no sessions gets a `default`
 session created.
 
 `start_authenticated` supervises post-connect transport loss: bounded
-setup/HELLO per attempt, then retry with the same bearer after a short delay. A
-protocol-major refusal stops redialing and marks the canvas `incompatible`.
+setup/HELLO per attempt, then retry with the same bearer, backing off from
+0.5 s to 15 s with jitter; going `online` or back to a visible tab redials at
+once. A protocol-major refusal stops redialing and marks the canvas
+`incompatible`. `enable_auto_reconnect` returns a `LiveClient` whose `resize`
+reaches whichever client is serving.
+
+The standalone page (`index.html`) fits the grid to the window and shows
+"Reconnecting…" while the canvas is `disconnected`. Besides `?ws=` and
+`?token=`, it opens `phux pair` links (`?url=…#token=…`) and scrubs the token
+fragment from history.
 Direct `run*` Rust callers get a failure-visible `Client` and may reconnect
 explicitly.
 

@@ -80,6 +80,7 @@ async fn a_version_refusal_marks_the_canvas_and_never_redials() {
             cols: 80,
             rows: 24,
             input_delivery: app.borrow().session.input_delivery_state(),
+            live: crate::client::LiveClient::default(),
         }));
     let refusal = FrameKind::Error {
         request_id: None,
