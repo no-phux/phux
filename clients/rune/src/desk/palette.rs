@@ -434,25 +434,35 @@ impl Desk {
     }
 
     /// The pane a session opens on: the one it was left on, else its
-    /// active tab's, else the server's focus, else its first.
+    /// active tab's, else the server's focus, else its first. Skips panes
+    /// whose stream was refused when another pane in the session can open.
     pub(super) fn session_pane(&self, session: u32) -> Option<ResourceId> {
         let topology = self.connection.topology.as_ref()?;
-        let panes = || topology.panes.iter().filter(|p| p.session_id == session);
-        let listed = |id: &ResourceId| panes().any(|p| &p.terminal_id == id);
-        let tab = (self.connection.tabs.by_session.get(&session))
-            .and_then(|tabs| tabs.iter().find(|tab| tab.active))
-            .and_then(|tab| self.tab_focus(tab));
-        // Prefetch needs the terminal slot. Only an actual selection restores
-        // the native view, after validating its parent and conversation ID.
-        self.left_in(session)
-            .filter(|id| listed(id))
-            .or_else(|| tab.filter(|id| listed(id)))
-            .cloned()
-            .or_else(|| {
-                panes()
-                    .find(|p| p.terminal_id == topology.focused_pane)
-                    .or_else(|| panes().next())
-                    .map(|p| p.terminal_id.clone())
-            })
+        let pick = |skip_refused: bool| {
+            let panes = || {
+                topology.panes.iter().filter(move |p| {
+                    p.session_id == session
+                        && !self.recently_closed(&p.terminal_id)
+                        && (!skip_refused || !self.current_view_refused(&p.terminal_id))
+                })
+            };
+            let listed = |id: &ResourceId| panes().any(|p| &p.terminal_id == id);
+            let tab = (self.connection.tabs.by_session.get(&session))
+                .and_then(|tabs| tabs.iter().find(|tab| tab.active))
+                .and_then(|tab| self.tab_focus(tab));
+            // Prefetch needs the terminal slot. Only an actual selection restores
+            // the native view, after validating its parent and conversation ID.
+            self.left_in(session)
+                .filter(|id| listed(id))
+                .or_else(|| tab.filter(|id| listed(id)))
+                .cloned()
+                .or_else(|| {
+                    panes()
+                        .find(|p| p.terminal_id == topology.focused_pane)
+                        .or_else(|| panes().next())
+                        .map(|p| p.terminal_id.clone())
+                })
+        };
+        pick(true).or_else(|| pick(false))
     }
 }

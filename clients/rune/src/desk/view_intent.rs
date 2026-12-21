@@ -63,6 +63,11 @@ impl ViewIntent {
             phase: SourcePhase::Captured(source),
         }
     }
+    #[cfg(test)]
+    pub(super) fn set_subscribing(&mut self, request: u32) {
+        self.phase = SourcePhase::Subscribing(request);
+    }
+
     pub(super) fn owns_client(&self, client: &Client) -> bool {
         Weak::ptr_eq(&self.owner, &Arc::downgrade(client.publication()))
     }

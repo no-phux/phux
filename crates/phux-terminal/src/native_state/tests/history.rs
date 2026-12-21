@@ -254,3 +254,87 @@ fn scroll_region_output_after_ready_is_reported_not_misread() {
              not a different or truncated stream: {region:?}"
     );
 }
+
+#[test]
+fn repeated_kitty_image_redraws_stay_within_negotiated_history_page_limit() {
+    use base64::Engine as _;
+
+    for (w, h, delete_seq, head_prefix) in [
+        (
+            1000_u32,
+            1000_u32,
+            "\x1b[2J\x1b[H\x1b_Ga=d,d=A\x1b\\",
+            "a=T,f=32,s=1000,v=1000,q=2,c=80",
+        ),
+        (
+            640_u32,
+            640_u32,
+            "\x1b_Ga=d,d=I,i=1\x1b\\",
+            "a=T,i=1,p=1,f=32,s=640,v=640,q=2,c=80",
+        ),
+    ] {
+        let mut terminal = GhosttyTerminal::new(80, 24).unwrap();
+        terminal
+            .set_continuation_max_bytes(CONTINUATION_LIMIT)
+            .unwrap();
+        phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).unwrap();
+        terminal.resize(80, 24, 8, 16).unwrap();
+
+        let rgba = vec![0x80_u8; (w * h * 4) as usize];
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&rgba);
+        for _ in 0..4 {
+            terminal.vt_write(delete_seq.as_bytes());
+            let bytes = b64.as_bytes();
+            let mut off = 0;
+            while off < bytes.len() {
+                let end = (off + 4096).min(bytes.len());
+                let more = u8::from(end < bytes.len());
+                let head = if off == 0 {
+                    format!("{head_prefix},m={more}")
+                } else {
+                    format!("m={more}")
+                };
+                let mut seq = Vec::with_capacity(head.len() + (end - off) + 6);
+                seq.extend_from_slice(b"\x1b_G");
+                seq.extend_from_slice(head.as_bytes());
+                seq.push(b';');
+                seq.extend_from_slice(&bytes[off..end]);
+                seq.extend_from_slice(b"\x1b\\");
+                terminal.vt_write(&seq);
+                off = end;
+            }
+        }
+
+        let mut ids = Vec::new();
+        terminal
+            .kitty_graphics()
+            .unwrap()
+            .image_ids_into(&mut ids)
+            .unwrap();
+        assert_eq!(ids.len(), 1, "deleted redraws must not accumulate images");
+
+        let mut manager = NativeTerminalManager::new(terminal, 1).unwrap();
+        assert_eq!(
+            manager.capture(BootstrapLimits::default()).unwrap_err(),
+            NativeStateError::LimitExceeded,
+            "an image above the 1 MiB default exceeds the default history page limit"
+        );
+        let opted_in = BootstrapLimits::clamped(
+            phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
+            phux_protocol::MAX_HISTORY_PAGE_BYTES,
+        );
+        let (cursor, max_bytes, max_rows) = install_leased_generation(&mut manager, opted_in);
+        let image = history_at(&manager, &cursor, 0, max_bytes, max_rows).unwrap();
+        assert_eq!(image.rows, 0);
+        assert!(!image.finish);
+        assert!(
+            image.bytes.len() >= (w * h * 4) as usize,
+            "history unit holds the current decoded image"
+        );
+        assert!(
+            history_at(&manager, &cursor, 1, max_bytes, max_rows)
+                .unwrap()
+                .finish
+        );
+    }
+}

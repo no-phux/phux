@@ -285,12 +285,11 @@ impl Desk {
         if self.connection.shown.is_some() {
             return None;
         }
-        let pane = sessions::default_pane(
-            self.connection.topology.as_ref()?,
-            client.selected_session()?,
-            |id| self.recently_closed(id),
-        )
-        .or_else(|| self.default_document(client.selected_session()?))?;
+        let topology = self.connection.topology.as_ref()?;
+        let selected = client.selected_session()?;
+        let pane = self
+            .default_session_pane(topology, selected)
+            .or_else(|| self.default_document(selected))?;
         // Chosen from this server's own inventory. A restarted server may
         // number its restored terminals as before; a request for that id
         // left from before the restart can never be met and would refuse
@@ -301,6 +300,17 @@ impl Desk {
             intents.remove(&pane);
         }
         Some(pane)
+    }
+
+    fn default_session_pane(
+        &self,
+        topology: &phux_client_runtime::control::Topology,
+        session_id: u32,
+    ) -> Option<ResourceId> {
+        sessions::default_pane(topology, session_id, |id| {
+            self.recently_closed(id) || self.current_view_refused(id)
+        })
+        .or_else(|| sessions::default_pane(topology, session_id, |id| self.recently_closed(id)))
     }
 
     fn wanted_target(&mut self) -> Option<ResourceId> {
@@ -352,7 +362,8 @@ impl Desk {
         if client.selected_session() != Some(session.id) {
             return None;
         }
-        let target = sessions::default_pane(topology, session.id, |id| self.recently_closed(id))
+        let target = self
+            .default_session_pane(topology, session.id)
             .or_else(|| self.default_document(session.id));
         self.connection.pending_session = None;
         self.connection.pending_session_origin = None;

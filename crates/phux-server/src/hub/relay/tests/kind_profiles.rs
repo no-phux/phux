@@ -70,3 +70,55 @@ fn only_a_terminal_stream_needs_the_links_terminal_profile() {
         );
     }
 }
+
+#[test]
+fn relay_admits_larger_downstream_limits_and_refuses_smaller_ones() {
+    let link = BootstrapLimits::default();
+    let session = RelaySession::new_negotiated(
+        host(),
+        link,
+        native_profile(),
+        ServerFeatureSet::with(&[ServerFeature::ResourceKinds]),
+    );
+    let larger = BootstrapLimits::clamped(
+        phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
+        phux_protocol::MAX_HISTORY_PAGE_BYTES,
+    );
+    assert_eq!(
+        session.subscription_rejection(&content(
+            Some(ResourceKind::Terminal),
+            Some(native_profile()),
+            larger,
+        )),
+        None,
+        "a downstream client opting into larger history pages accepts 1 MiB satellite frames"
+    );
+    let smaller_page = BootstrapLimits::new(
+        phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES,
+        phux_protocol::DEFAULT_HISTORY_PAGE_BYTES / 2,
+    )
+    .expect("valid bounds");
+    assert!(
+        session
+            .subscription_rejection(&content(
+                Some(ResourceKind::Terminal),
+                Some(native_profile()),
+                smaller_page,
+            ))
+            .is_some_and(|(code, _)| code == ErrorCode::CodecUnavailable)
+    );
+    let smaller_chunk = BootstrapLimits::new(
+        phux_protocol::DEFAULT_BOOTSTRAP_CHUNK_BYTES / 2,
+        phux_protocol::MAX_HISTORY_PAGE_BYTES,
+    )
+    .expect("valid bounds");
+    assert!(
+        session
+            .subscription_rejection(&content(
+                Some(ResourceKind::Terminal),
+                Some(native_profile()),
+                smaller_chunk,
+            ))
+            .is_some_and(|(code, _)| code == ErrorCode::CodecUnavailable)
+    );
+}

@@ -104,7 +104,7 @@ impl Desk {
             .unwrap_or(selected)
     }
 
-    fn shown_session(&self) -> Option<u32> {
+    pub(super) fn shown_session(&self) -> Option<u32> {
         let shown = self.connection.shown.as_ref()?;
         super::view_intent::resource_session(self.connection.topology.as_ref()?, &shown.resource)
     }

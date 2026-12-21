@@ -389,7 +389,7 @@ impl Desk {
                     });
                 if answered && let Some(reason) = error {
                     self.abandon_unplaced_split(&terminal_id);
-                    self.say(NoticeKind::Error, format!("Couldn't open a pane: {reason}"));
+                    self.handle_pane_open_failure(&terminal_id, &reason);
                 }
                 answered
             }
@@ -450,6 +450,44 @@ impl Desk {
             .take_if(|(wanted, _)| wanted == id)
             .is_some();
         producer || document || other.is_some() || cancelled
+    }
+
+    fn handle_pane_open_failure(&mut self, terminal_id: &ResourceId, reason: &str) {
+        let pane = self
+            .connection
+            .topology
+            .as_ref()
+            .and_then(|topology| topology.pane(terminal_id));
+        let text = pane.map_or_else(
+            || format!("Couldn't open a pane: {reason}"),
+            |pane| {
+                format!(
+                    "Couldn't open {}: {reason}",
+                    crate::palette::pane_label(pane)
+                )
+            },
+        );
+        let session_id = pane.map(|pane| pane.session_id);
+        self.say(NoticeKind::Error, text);
+        let wanted = self
+            .connection
+            .wanted
+            .as_ref()
+            .is_some_and(|(wanted, _)| wanted == terminal_id);
+        if wanted
+            && let Some(session_id) = session_id
+            && self.shown_session() != Some(session_id)
+            && let Some(fallback) = self.fallback_session_pane(session_id, terminal_id)
+        {
+            self.want_automatic(fallback);
+        }
+    }
+
+    fn fallback_session_pane(&self, session_id: u32, failed: &ResourceId) -> Option<ResourceId> {
+        let topology = self.connection.topology.as_ref()?;
+        super::sessions::default_pane(topology, session_id, |id| {
+            id == failed || self.recently_closed(id) || self.current_view_refused(id)
+        })
     }
 }
 

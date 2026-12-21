@@ -154,11 +154,19 @@ impl Desk {
         changed
     }
 
-    fn view_refused(&self, pane: &ResourceId) -> bool {
+    pub(in crate::desk) fn view_refused(&self, pane: &ResourceId) -> bool {
         self.connection
             .view_intents
             .get(pane)
             .is_some_and(super::super::view_intent::ViewIntent::refused)
+    }
+
+    pub(in crate::desk) fn current_view_refused(&self, pane: &ResourceId) -> bool {
+        let server = self.connection.view_server.as_deref();
+        self.connection
+            .view_intents
+            .get(pane)
+            .is_some_and(|intent| intent.of_server(server) && intent.refused())
     }
 
     pub(crate) fn opening_stalled(&self, pane: Option<&ResourceId>) -> bool {
