@@ -10,6 +10,15 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    crane.url = "github:ipetkov/crane";
+  };
+
+  # CI pushes the package and its build inputs here (nix/package.nix).
+  nixConfig = {
+    extra-substituters = [ "https://phux.cachix.org" ];
+    extra-trusted-public-keys = [
+      "phux.cachix.org-1:DXR/XX4dfm0juc8k04vgkKRY8V/IhUtgJF6ynxnqQOk="
+    ];
   };
 
   outputs =
@@ -19,6 +28,7 @@
       nixpkgs-intel-darwin,
       flake-utils,
       rust-overlay,
+      crane,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
@@ -415,7 +425,10 @@
         });
 
         packages = rec {
-          phux = pkgs.callPackage ./nix/package.nix { inherit toolchain zigPinned; };
+          phux = pkgs.callPackage ./nix/package.nix {
+            inherit toolchain zigPinned;
+            crane = crane.mkLib pkgs;
+          };
           default = phux;
         };
 

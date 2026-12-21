@@ -87,17 +87,20 @@ brew install no-phux/tap/phux
 
 ## Nix
 
-The flake builds `phux` and `phux-mcp` from source. Apple silicon macOS and
-x86_64 Linux are tested; arm64 Linux uses the same recipe, untested.
+The flake builds `phux` and `phux-mcp`. CI builds main for Apple silicon
+macOS and x86_64 and arm64 Linux and pushes the results to the
+`phux.cachix.org` binary cache, so installs download rather than compile.
+Nix uses the cache only once you trust it:
 
 ```sh
+cachix use phux    # or add the substituter and key from flake.nix's nixConfig
 nix run github:no-phux/phux -- --version
 nix profile install github:no-phux/phux
 ```
 
-In a flake, use `inputs.phux.packages.${system}.default`. There is no
-binary cache, so the first build compiles the terminal engine with Zig and
-then phux, which takes several minutes. `phux update` leaves a Nix install
+In a flake, use `inputs.phux.packages.${system}.default`. Without the cache,
+or for a commit CI has not built yet, Nix compiles the terminal engine with
+Zig and then phux, which takes a while. `phux update` leaves a Nix install
 alone; update with `nix profile upgrade phux`.
 
 ## macOS permissions
