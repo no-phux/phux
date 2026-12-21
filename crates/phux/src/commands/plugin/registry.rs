@@ -431,8 +431,9 @@ mod tests {
     }
 
     #[test]
-    fn inline_plugins_and_plugins_append_support_find_push_toggle_and_remove() {
-        let dir = tempfile::tempdir().expect("temp dir");
+    fn inline_plugins_and_plugins_append_support_find_push_toggle_and_remove()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
         let layered = write_plugin(dir.path(), "layered");
         let first = write_plugin(dir.path(), "first");
         let second = write_plugin(dir.path(), "second");
@@ -440,8 +441,7 @@ mod tests {
         std::fs::write(
             &layer,
             format!("[[plugins]]\nmanifest = \"{}\"\n", layered.display()),
-        )
-        .expect("layer");
+        )?;
         let config = dir.path().join("config.toml");
         std::fs::write(
             &config,
@@ -450,17 +450,16 @@ mod tests {
                 layer.display(),
                 first.display()
             ),
-        )
-        .expect("config");
+        )?;
 
-        let mut doc = open_config(&config).expect("open");
-        let entry = find_entry(&doc, &config, "first").expect("finds inline entry");
+        let mut doc = open_config(&config)?;
+        let entry = find_entry(&doc, &config, "first")?;
         assert_eq!((entry.key, entry.index), (PLUGINS, 0));
-        push_entry(&mut doc, &second.display().to_string(), true).expect("append inline");
-        set_enabled(&mut doc, PLUGINS, 0, false).expect("disable inline");
-        doc.commit().expect("commit");
+        push_entry(&mut doc, &second.display().to_string(), true)?;
+        set_enabled(&mut doc, PLUGINS, 0, false)?;
+        doc.commit()?;
 
-        let loaded = load_registry_from_path(&config).expect("reload");
+        let loaded = load_registry_from_path(&config)?;
         let state: Vec<(&str, bool)> = loaded
             .iter()
             .map(|e| (e.manifest.id.as_str(), e.enabled))
@@ -469,14 +468,12 @@ mod tests {
 
         // Removing every entry from an inline `plugins` array keeps `plugins = []`,
         // so it continues to override the `extends` layer instead of re-inheriting it.
-        let mut doc = open_config(&config).expect("reopen");
-        remove_entry(&mut doc, PLUGINS, 1).expect("remove second");
-        remove_entry(&mut doc, PLUGINS, 0).expect("remove first");
-        doc.commit().expect("commit empty");
+        let mut doc = open_config(&config)?;
+        remove_entry(&mut doc, PLUGINS, 1)?;
+        remove_entry(&mut doc, PLUGINS, 0)?;
+        doc.commit()?;
         assert!(
-            load_registry_from_path(&config)
-                .expect("reload empty")
-                .is_empty(),
+            load_registry_from_path(&config)?.is_empty(),
             "empty inline plugins array must still shadow extends layer"
         );
 
@@ -488,14 +485,13 @@ mod tests {
                 layer.display(),
                 first.display()
             ),
-        )
-        .expect("seed append");
-        let mut doc = open_config(&config).expect("open append");
-        let entry = find_entry(&doc, &config, "first").expect("finds inline plugins-append");
+        )?;
+        let mut doc = open_config(&config)?;
+        let entry = find_entry(&doc, &config, "first")?;
         assert_eq!((entry.key, entry.index), (PLUGINS_APPEND, 0));
-        set_enabled(&mut doc, entry.key, entry.index, false).expect("disable append");
-        doc.commit().expect("commit append");
-        let loaded = load_registry_from_path(&config).expect("reload append");
+        set_enabled(&mut doc, entry.key, entry.index, false)?;
+        doc.commit()?;
+        let loaded = load_registry_from_path(&config)?;
         let state: Vec<(&str, bool)> = loaded
             .iter()
             .map(|e| (e.manifest.id.as_str(), e.enabled))
@@ -503,7 +499,7 @@ mod tests {
         assert_eq!(state, [("layered", true), ("first", false)]);
 
         // Managed cutover updates an existing inline entry in place without dropping its enabled state.
-        let mut doc = open_config(&config).expect("open cutover");
+        let mut doc = open_config(&config)?;
         let enabled = cutover_pointer(
             &mut doc,
             &config,
@@ -512,15 +508,15 @@ mod tests {
             &second.display().to_string(),
             None,
             true,
-        )
-        .expect("cutover inline");
+        )?;
         assert!(!enabled, "cutover preserves existing enabled = false");
-        doc.commit().expect("commit cutover");
-        let loaded = load_registry_from_path(&config).expect("reload cutover");
+        doc.commit()?;
+        let loaded = load_registry_from_path(&config)?;
         let state: Vec<(&str, bool)> = loaded
             .iter()
             .map(|e| (e.manifest.id.as_str(), e.enabled))
             .collect();
         assert_eq!(state, [("layered", true), ("second", false)]);
+        Ok(())
     }
 }

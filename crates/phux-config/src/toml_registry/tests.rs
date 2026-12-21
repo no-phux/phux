@@ -256,8 +256,9 @@ fn a_briefly_held_lock_is_waited_for() {
 }
 
 #[test]
-fn inline_table_arrays_support_upsert_edit_remove_and_preserve_comments() {
-    let dir = tempfile::tempdir().expect("tempdir");
+fn inline_table_arrays_support_upsert_edit_remove_and_preserve_comments()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("config.toml");
     let seed = "\
 # keep header
@@ -266,7 +267,7 @@ remote = [
   { name = \"a\", endpoint = \"ssh://a\" },
 ]
 ";
-    std::fs::write(&path, seed).expect("seed");
+    std::fs::write(&path, seed)?;
     let fill = |name: &str, endpoint: &str, token: Option<&str>| {
         let name = name.to_owned();
         let endpoint = endpoint.to_owned();
@@ -283,15 +284,14 @@ remote = [
         "remote",
         || Ok(None),
         fill("b", "ssh://b", Some("/t")),
-    )
-    .expect("append to inline array");
-    let after_append = std::fs::read_to_string(&path).expect("read after append");
+    )?;
+    let after_append = std::fs::read_to_string(&path)?;
     assert!(
         after_append.contains("# keep header")
             && after_append.matches("# first entry").count() == 1,
         "comments must stay intact and not duplicate:\n{after_append}"
     );
-    let parsed = crate::parse_with_defaults(&after_append, &path).expect("valid config");
+    let parsed = crate::parse_with_defaults(&after_append, &path)?;
     assert_eq!(parsed.remote.len(), 2);
     assert_eq!(parsed.remote[1].name, "b");
     assert_eq!(
@@ -299,18 +299,17 @@ remote = [
         Some(std::path::Path::new("/t"))
     );
 
-    super::upsert_machine(&path, "remote", || Ok(Some(1)), fill("b", "ssh://c", None))
-        .expect("rewrite inline entry");
-    let after_rewrite = std::fs::read_to_string(&path).expect("read after rewrite");
-    let parsed = crate::parse_with_defaults(&after_rewrite, &path).expect("valid config");
+    super::upsert_machine(&path, "remote", || Ok(Some(1)), fill("b", "ssh://c", None))?;
+    let after_rewrite = std::fs::read_to_string(&path)?;
+    let parsed = crate::parse_with_defaults(&after_rewrite, &path)?;
     assert_eq!(parsed.remote.len(), 2);
     assert_eq!(parsed.remote[1].endpoint, "ssh://c");
     assert!(parsed.remote[1].token_file.is_none());
 
-    super::remove_machine_entry(&path, "remote", "b", "ssh://c").expect("remove b");
-    super::remove_machine_entry(&path, "remote", "a", "ssh://a").expect("remove a");
-    let after_clear = std::fs::read_to_string(&path).expect("read after clear");
-    let parsed = crate::parse_with_defaults(&after_clear, &path).expect("empty array parses");
+    super::remove_machine_entry(&path, "remote", "b", "ssh://c")?;
+    super::remove_machine_entry(&path, "remote", "a", "ssh://a")?;
+    let after_clear = std::fs::read_to_string(&path)?;
+    let parsed = crate::parse_with_defaults(&after_clear, &path)?;
     assert!(parsed.remote.is_empty(), "{after_clear}");
     assert!(
         !after_clear.contains("[,]"),
@@ -318,26 +317,27 @@ remote = [
     );
 
     // Empty inline array accepts appends too.
-    super::upsert_machine(&path, "remote", || Ok(None), fill("c", "ssh://d", None))
-        .expect("append to empty inline array");
-    let after_readd = std::fs::read_to_string(&path).expect("read after readd");
-    let parsed = crate::parse_with_defaults(&after_readd, &path).expect("valid config");
+    super::upsert_machine(&path, "remote", || Ok(None), fill("c", "ssh://d", None))?;
+    let after_readd = std::fs::read_to_string(&path)?;
+    let parsed = crate::parse_with_defaults(&after_readd, &path)?;
     assert_eq!(parsed.remote.len(), 1);
     assert_eq!(parsed.remote[0].name, "c");
+    Ok(())
 }
 
 #[test]
-fn non_table_inline_arrays_and_scalars_are_rejected() {
+fn non_table_inline_arrays_and_scalars_are_rejected() -> Result<(), toml_edit::TomlError> {
     for raw in [
         "remote = [\"not-a-table\"]\n",
         "remote = [{ name = \"a\" }, 42]\n",
         "remote = \"scalar\"\n",
         "[remote]\nname = \"a\"\n",
     ] {
-        let mut doc: DocumentMut = raw.parse().expect("valid toml");
+        let mut doc: DocumentMut = raw.parse()?;
         assert!(super::table_entries(&doc, "remote").is_none(), "{raw}");
         let err = tables_mut(&mut doc, "remote").expect_err("must reject non-table-array");
         assert_eq!(err, "`remote` must be an array of tables", "{raw}");
         assert_eq!(doc.to_string(), raw, "failed lookup must not mutate doc");
     }
+    Ok(())
 }
