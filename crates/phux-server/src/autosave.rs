@@ -525,6 +525,12 @@ mod tests {
         assert!(!temp_path(&path).exists());
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        // A save killed mid-write leaves its temp file: the next save
+        // truncates and renames it, so none of it survives.
+        assert!(fs::write(temp_path(&path), b"a longer, torn save").is_ok());
+        assert!(write_atomic(&path, b"two").is_ok());
+        assert_eq!(fs::read(&path).ok().as_deref(), Some(&b"two"[..]));
+        assert!(!temp_path(&path).exists());
         // A directory squatting on the temp path makes the open fail.
         fs::create_dir(temp_path(&path)).unwrap();
         assert!(write_atomic(&path, b"torn").is_err());
