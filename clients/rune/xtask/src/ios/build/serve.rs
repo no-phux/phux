@@ -9,7 +9,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, anyhow, bail};
 use clap::Parser;
@@ -19,6 +19,10 @@ use serde::Deserialize;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use super::ota::{BUNDLE_ID, checked_base_url, escape, install_link, quote, strings, text};
+
+mod ipa;
+
+const FILES: [&str; 3] = ["index.html", "manifest.plist", "PhuxRune.ipa"];
 
 pub(crate) const INFO: &str = "Payload/Phux Rune.app/Info.plist";
 /// The most a manifest or an embedded Info.plist may weigh.
@@ -129,7 +133,7 @@ type Order = ([u64; 3], [u64; 3], String);
 /// incomplete copy must not replace the last usable download.
 fn candidate(child: &Path, base_url: &str) -> Option<(Order, Release)> {
     let name = child.file_name()?.to_str()?;
-    let files = ["index.html", "manifest.plist", "PhuxRune.ipa"].map(|file| child.join(file));
+    let files = FILES.map(|file| child.join(file));
     let plain = |path: &PathBuf| path.is_file() && !path.is_symlink();
     if !child.is_dir() || child.is_symlink() || !files.iter().all(plain) {
         return None;
@@ -202,61 +206,93 @@ pub(crate) fn recent_releases(directory: &Path, base_url: &str) -> Vec<Release> 
         .collect()
 }
 
-const STYLE: &str = "html{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;\
-margin:0;padding:48px 24px}main{max-width:30rem;margin:auto}h1{font-size:2.4rem;line-height:1.1;\
-letter-spacing:-.04em;margin:12px 0 24px}.eyebrow,footer{opacity:.65}.eyebrow{font-size:.8rem;\
-letter-spacing:.08em;text-transform:uppercase}.version{font-size:1.25rem;font-weight:600;\
-margin:28px 0}.version span{display:block;font-size:.85rem;font-weight:400;opacity:.65}\
-.install{display:block;padding:14px 20px;border-radius:12px;background:light-dark(#17191d,#eee);\
-color:light-dark(#fff,#17191d);text-decoration:none;font-weight:650;text-align:center}\
-a{color:inherit}a:focus-visible{outline:3px solid #6897e8;outline-offset:4px}footer{\
-font-size:.85rem;border-top:1px solid light-dark(#ddd,#444);margin-top:36px;padding-top:20px}";
+const STYLE: &str = "body{margin:0;min-height:100svh;background:radial-gradient(ellipse at top,#163533,transparent 70%) no-repeat #0b1014;\
+color:#bac7cf;font:16px/1.5 system-ui;text-align:center}main{max-width:22rem;margin:auto;padding:12svh 6vw 2rem}\
+h1{color:white;letter-spacing:-.05em;font-size:2.6rem;margin:0}b{color:#73f2bb;font:700 2rem monospace}\
+a,summary{color:inherit;display:block;padding:.8rem;cursor:pointer}summary{display:list-item}\
+.install{background:#73f2bb;color:#06251d;font-weight:700;text-decoration:none;border-radius:1rem;margin-top:1.5rem}\
+a:active{opacity:.7}details,footer{border-top:1px solid #ffffff26;font-size:.9rem}footer{padding-top:1rem}";
 
 pub(crate) fn download_page(releases: &[Release]) -> String {
+    let links = |release: &Release, label: &str| {
+        let (install, url) = (escape(&release.install), escape(&release.url));
+        format!(
+            "<a class=install href='{install}'>{label}</a><a href='{url}PhuxRune.ipa'>Download IPA</a>"
+        )
+    };
     let content = releases.first().map_or_else(
-        || {
-            "<p class=version>No phone build published yet.</p>
-<p>Check this same page again later.</p>"
-                .to_owned()
-        },
-        |release| {
-            let (version, build) = (escape(&release.version), escape(&release.build));
-            let install = escape(&release.install);
-            let ipa = escape(&format!("{}PhuxRune.ipa", release.url));
+        || "<p>No phone build published yet.</p>".into(),
+        |r| {
             format!(
-                "<p class=version>Latest · Version {version}<span>Build {build}</span></p>
-<a class=install href='{install}'>Install on iPhone</a>
-<p><a href='{ipa}'>Download IPA</a></p>"
+                "Version {} · Build {}{}",
+                escape(&r.version),
+                escape(&r.build),
+                links(r, "Install on iPhone")
             )
         },
     );
-    let fallback = releases.get(1).map_or_else(String::new, |release| {
-        let (version, build) = (escape(&release.version), escape(&release.build));
-        let install = escape(&release.install);
-        let ipa = escape(&format!("{}PhuxRune.ipa", release.url));
-        format!(
-            "<details><summary>Previous build · Version {version} · Build {build}</summary>
-<p>Use this fallback if the latest build causes problems. Apple requires approval for installation.
-iOS may refuse to replace a newer build with an older one. This page never downgrades your app automatically.</p>
-<p><a href='{install}'>Install previous build</a></p>
-<p><a href='{ipa}'>Download previous IPA</a></p></details>"
-        )
+    let fallback = releases.get(1).map_or_else(String::new, |r| {
+        format!("<details><summary>Previous build · {}</summary>Version {} · iOS may refuse a downgrade.{}</details>",
+            escape(&r.build), escape(&r.version), links(r, "Install previous build"))
     });
     format!(
-        "<!doctype html><html lang=en><head><meta charset=utf-8>
-<meta name=viewport content='width=device-width,initial-scale=1'>
-<meta name=color-scheme content='light dark'><title>Phux downloads</title>
-<style>{STYLE}</style></head><body><main>
-<div class=eyebrow>iPhone · Private downloads</div><h1>Phux</h1>
-<p>The newest published phone build, always at this link.</p>
-{content}
-{fallback}
-<footer><p>Turn on Tailscale and open this page in Safari on your registered iPhone.
-Tap Install and approve the iOS prompt. Update in place—don’t delete the app first.</p>
-<p>Save this page with Safari’s Share → Add to Home Screen.
-Future published builds appear here automatically.</p></footer></main></body></html>
-"
+        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>\
+<title>Install Phux</title><link rel=icon href=data:,><style>{STYLE}</style>\
+<main><b aria-hidden=true>&gt;_</b><h1>Phux</h1>{content}{fallback}\
+<footer>Use Safari on your paired iPhone with Tailscale on. Keep the app installed to update.</footer></main></html>"
     )
+}
+
+// Published folders are immutable. Check the small file inventory on each
+// request so a replacement, removal or partial copy invalidates the page.
+#[derive(PartialEq)]
+struct Stamp(PathBuf, u64, std::time::SystemTime, #[cfg(unix)] u64);
+
+fn inventory(root: &Path) -> Option<Vec<Stamp>> {
+    let dir = root.join("scheduled");
+    if dir.is_symlink() {
+        return None;
+    }
+    let mut files = Vec::new();
+    for child in fs::read_dir(dir).ok()? {
+        let child = child.ok()?;
+        if !child.file_type().ok()?.is_dir() {
+            continue;
+        }
+        for name in FILES {
+            let path = child.path().join(name);
+            let meta = fs::symlink_metadata(&path).ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            files.push(Stamp(
+                path,
+                meta.len(),
+                meta.modified().ok()?,
+                #[cfg(unix)]
+                std::os::unix::fs::MetadataExt::ino(&meta),
+            ));
+        }
+    }
+    files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Some(files)
+}
+
+#[derive(Default)]
+struct Page {
+    files: Option<Vec<Stamp>>,
+    html: String,
+}
+
+impl Page {
+    fn render(&mut self, site: &Site) -> String {
+        let files = inventory(&site.directory);
+        if files.is_none() || self.files != files {
+            self.html = download_page(&recent_releases(&site.directory, &site.base_url));
+            self.files = files;
+        }
+        self.html.clone()
+    }
 }
 
 /// The public site a server answers for.
@@ -268,10 +304,12 @@ pub(crate) struct Site {
 
 /// Answer requests until the listener closes, each on its own thread.
 pub(crate) fn serve_forever(server: &Server, site: &Arc<Site>) {
+    let page = Arc::new(Mutex::new(Page::default()));
     for request in server.incoming_requests() {
         let site = Arc::clone(site);
+        let page = Arc::clone(&page);
         std::thread::spawn(move || {
-            if let Err(error) = respond(request, &site) {
+            if let Err(error) = respond(request, &site, &page) {
                 eprintln!("serve-ota: {error}");
             }
         });
@@ -325,7 +363,7 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
-fn respond(request: Request, site: &Site) -> io::Result<()> {
+fn respond(request: Request, site: &Site, cache: &Mutex<Page>) -> io::Result<()> {
     if !matches!(request.method(), Method::Get | Method::Head) {
         return request.respond(Response::empty(501));
     }
@@ -339,7 +377,10 @@ fn respond(request: Request, site: &Site) -> io::Result<()> {
         return request.respond(Response::empty(308).with_header(location));
     }
     if matches!(path, "/scheduled/" | "/scheduled/index.html") {
-        let page = download_page(&recent_releases(&site.directory, &site.base_url));
+        let page = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .render(site);
         let response = Response::from_string(page)
             .with_header(header("Content-Type", "text/html; charset=utf-8")?)
             .with_header(header("Cache-Control", "no-store")?)
@@ -347,6 +388,9 @@ fn respond(request: Request, site: &Site) -> io::Result<()> {
         return request.respond(response);
     }
     match locate(&site.directory, path) {
+        Found::File(file) if file.extension().is_some_and(|ext| ext == "ipa") => {
+            ipa::send(request, File::open(file)?)
+        }
         Found::File(file) => {
             let response =
                 Response::from_file(File::open(&file)?).with_chunked_threshold(usize::MAX);
