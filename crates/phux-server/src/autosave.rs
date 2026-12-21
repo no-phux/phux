@@ -246,6 +246,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         options.mode(0o600).custom_flags(nix::libc::O_NOFOLLOW);
     }
     let written = options.open(&tmp).and_then(|mut file| {
+        // `mode` applies only on create; a leftover temp keeps its own.
+        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         file.write_all(bytes)?;
         file.sync_all()
     });
@@ -526,11 +528,15 @@ mod tests {
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         // A save killed mid-write leaves its temp file: the next save
-        // truncates and renames it, so none of it survives.
+        // truncates and renames it, so none of it survives, not its mode.
         assert!(fs::write(temp_path(&path), b"a longer, torn save").is_ok());
+        let loose = fs::Permissions::from_mode(0o644);
+        assert!(fs::set_permissions(temp_path(&path), loose).is_ok());
         assert!(write_atomic(&path, b"two").is_ok());
         assert_eq!(fs::read(&path).ok().as_deref(), Some(&b"two"[..]));
         assert!(!temp_path(&path).exists());
+        let mode = fs::metadata(&path).map(|meta| meta.permissions().mode());
+        assert_eq!(mode.ok().map(|mode| mode & 0o777), Some(0o600));
         // A directory squatting on the temp path makes the open fail.
         fs::create_dir(temp_path(&path)).unwrap();
         assert!(write_atomic(&path, b"torn").is_err());
