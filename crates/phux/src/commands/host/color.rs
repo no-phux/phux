@@ -142,8 +142,8 @@ pub(super) fn set_color_at(path: &Path, target: Target<'_>, color: &str) -> Resu
                 HostRole::Remote => "remote",
                 HostRole::Satellite => "satellites",
             };
-            let tables = toml_registry::tables_mut(&mut doc, key)?;
-            let matches = toml_registry::machine_indices(tables, name, endpoint);
+            let mut tables = toml_registry::tables_mut(&mut doc, key)?;
+            let matches = toml_registry::machine_indices(&tables, name, endpoint);
             let [index] = matches.as_slice() else {
                 return Err("host is ambiguous or inherited; edit its source configuration".into());
             };

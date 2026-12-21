@@ -18,7 +18,7 @@ use phux_config::UplinkLink;
 use phux_config::loader as config_loader;
 use phux_server::uplink::{JoinCode, Joined};
 use phux_server::workload::{WorkloadPaths, tickets};
-use toml_edit::{Table, value};
+use toml_edit::{TableLike, value};
 
 use super::super::json_err::{self, CliError, codes};
 use super::super::satellite as satellite_registry;
@@ -407,7 +407,7 @@ fn record_uplink(joined: &Joined, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn fill_uplink(table: &mut Table, entry: &phux_config::UplinkConfigEntry) {
+fn fill_uplink(table: &mut dyn TableLike, entry: &phux_config::UplinkConfigEntry) {
     table.insert("name", value(&entry.name));
     table.insert("hub", value(&entry.hub));
     toml_registry::set_or_remove(table, "server-name", entry.server_name.as_ref());

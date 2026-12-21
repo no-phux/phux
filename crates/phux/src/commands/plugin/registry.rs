@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use phux_config::document::{ConfigDocument, Guard, SymlinkPolicy};
 use phux_config::loader as config_loader;
 use phux_config::plugin::{self, PluginManifest};
+use phux_config::toml_registry::{table_entries, table_mut, tables_mut};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 #[derive(Debug)]
@@ -94,7 +95,7 @@ pub(super) fn own_index(
         |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let wanted = canonical(manifest_path);
     for key in [PLUGINS, PLUGINS_APPEND] {
-        let Some(tables) = doc.get(key).and_then(Item::as_array_of_tables) else {
+        let Some(tables) = table_entries(doc, key) else {
             continue;
         };
         let found = tables.iter().position(|table| {
@@ -141,7 +142,7 @@ fn push_entry_at(
     manifest: &str,
     enabled: bool,
 ) -> Result<(), String> {
-    let plugins = plugin_tables_mut(doc, key)?;
+    let mut plugins = tables_mut(doc, key)?;
     let mut table = Table::new();
     table.insert("manifest", value(manifest));
     table.insert("enabled", value(enabled));
@@ -155,7 +156,7 @@ pub(super) fn update_entry(
     manifest: &str,
     enabled: bool,
 ) -> Result<(), String> {
-    let table = plugin_table_mut(doc, key, index)?;
+    let table = table_mut(doc, key, index)?;
     table.insert("manifest", value(manifest));
     table.insert("enabled", value(enabled));
     Ok(())
@@ -167,7 +168,7 @@ pub(super) fn set_enabled(
     index: usize,
     enabled: bool,
 ) -> Result<(), String> {
-    let table = plugin_table_mut(doc, key, index)?;
+    let table = table_mut(doc, key, index)?;
     table.insert("enabled", value(enabled));
     Ok(())
 }
@@ -177,7 +178,7 @@ pub(super) fn remove_entry(
     key: &'static str,
     index: usize,
 ) -> Result<(), String> {
-    let plugins = plugin_tables_mut(doc, key)?;
+    let mut plugins = tables_mut(doc, key)?;
     if index >= plugins.len() {
         return Err(format!("plugin registry index {index} disappeared"));
     }
@@ -193,28 +194,6 @@ pub(super) fn manifest_path_for_config(manifest_path: &Path, config_path: &Path)
         |_| manifest_path.display().to_string(),
         |relative| format!("./{}", relative.display()),
     )
-}
-
-fn plugin_table_mut<'a>(
-    doc: &'a mut DocumentMut,
-    key: &'static str,
-    index: usize,
-) -> Result<&'a mut Table, String> {
-    plugin_tables_mut(doc, key)?
-        .get_mut(index)
-        .ok_or_else(|| format!("plugin registry index {index} disappeared"))
-}
-
-fn plugin_tables_mut<'a>(
-    doc: &'a mut DocumentMut,
-    key: &'static str,
-) -> Result<&'a mut ArrayOfTables, String> {
-    let item = doc
-        .as_table_mut()
-        .entry(key)
-        .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
-    item.as_array_of_tables_mut()
-        .ok_or_else(|| format!("`{key}` must be an array of tables"))
 }
 
 /// Prepare a pointer cutover while holding the existing config lock. A known
@@ -321,7 +300,7 @@ fn managed_index(
     previous: Option<&Path>,
 ) -> Option<(&'static str, usize, bool)> {
     for key in [PLUGINS, PLUGINS_APPEND] {
-        let Some(tables) = doc.get(key).and_then(Item::as_array_of_tables) else {
+        let Some(tables) = table_entries(doc, key) else {
             continue;
         };
         for (index, table) in tables.iter().enumerate() {
@@ -449,5 +428,99 @@ mod tests {
             text.contains("# mine") && text.contains("[[plugins]]"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn inline_plugins_and_plugins_append_support_find_push_toggle_and_remove() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let layered = write_plugin(dir.path(), "layered");
+        let first = write_plugin(dir.path(), "first");
+        let second = write_plugin(dir.path(), "second");
+        let layer = dir.path().join("layer.toml");
+        std::fs::write(
+            &layer,
+            format!("[[plugins]]\nmanifest = \"{}\"\n", layered.display()),
+        )
+        .expect("layer");
+        let config = dir.path().join("config.toml");
+        std::fs::write(
+            &config,
+            format!(
+                "extends = [\"{}\"]\nplugins = [ {{ manifest = \"{}\" }} ]\n",
+                layer.display(),
+                first.display()
+            ),
+        )
+        .expect("config");
+
+        let mut doc = open_config(&config).expect("open");
+        let entry = find_entry(&doc, &config, "first").expect("finds inline entry");
+        assert_eq!((entry.key, entry.index), (PLUGINS, 0));
+        push_entry(&mut doc, &second.display().to_string(), true).expect("append inline");
+        set_enabled(&mut doc, PLUGINS, 0, false).expect("disable inline");
+        doc.commit().expect("commit");
+
+        let loaded = load_registry_from_path(&config).expect("reload");
+        let state: Vec<(&str, bool)> = loaded
+            .iter()
+            .map(|e| (e.manifest.id.as_str(), e.enabled))
+            .collect();
+        assert_eq!(state, [("first", false), ("second", true)]);
+
+        // Removing every entry from an inline `plugins` array keeps `plugins = []`,
+        // so it continues to override the `extends` layer instead of re-inheriting it.
+        let mut doc = open_config(&config).expect("reopen");
+        remove_entry(&mut doc, PLUGINS, 1).expect("remove second");
+        remove_entry(&mut doc, PLUGINS, 0).expect("remove first");
+        doc.commit().expect("commit empty");
+        assert!(
+            load_registry_from_path(&config)
+                .expect("reload empty")
+                .is_empty(),
+            "empty inline plugins array must still shadow extends layer"
+        );
+
+        // Inline `plugins-append` works identically alongside `extends`.
+        std::fs::write(
+            &config,
+            format!(
+                "extends = [\"{}\"]\nplugins-append = [{{ manifest = \"{}\" }}]\n",
+                layer.display(),
+                first.display()
+            ),
+        )
+        .expect("seed append");
+        let mut doc = open_config(&config).expect("open append");
+        let entry = find_entry(&doc, &config, "first").expect("finds inline plugins-append");
+        assert_eq!((entry.key, entry.index), (PLUGINS_APPEND, 0));
+        set_enabled(&mut doc, entry.key, entry.index, false).expect("disable append");
+        doc.commit().expect("commit append");
+        let loaded = load_registry_from_path(&config).expect("reload append");
+        let state: Vec<(&str, bool)> = loaded
+            .iter()
+            .map(|e| (e.manifest.id.as_str(), e.enabled))
+            .collect();
+        assert_eq!(state, [("layered", true), ("first", false)]);
+
+        // Managed cutover updates an existing inline entry in place without dropping its enabled state.
+        let mut doc = open_config(&config).expect("open cutover");
+        let enabled = cutover_pointer(
+            &mut doc,
+            &config,
+            "first",
+            Some(&first),
+            &second.display().to_string(),
+            None,
+            true,
+        )
+        .expect("cutover inline");
+        assert!(!enabled, "cutover preserves existing enabled = false");
+        doc.commit().expect("commit cutover");
+        let loaded = load_registry_from_path(&config).expect("reload cutover");
+        let state: Vec<(&str, bool)> = loaded
+            .iter()
+            .map(|e| (e.manifest.id.as_str(), e.enabled))
+            .collect();
+        assert_eq!(state, [("layered", true), ("second", false)]);
     }
 }

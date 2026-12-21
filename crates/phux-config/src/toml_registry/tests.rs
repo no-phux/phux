@@ -1,7 +1,7 @@
 //! Unit tests for comment-preserving machine-registry edits.
 
 use super::{tables_mut, validate_fingerprint};
-use toml_edit::{DocumentMut, Table};
+use toml_edit::{DocumentMut, TableLike};
 
 #[cfg(unix)]
 #[test]
@@ -164,7 +164,7 @@ fn upsert_appends_then_rewrites_in_place_clearing_omitted_fields() {
     let fill = |endpoint: &str, token: Option<&str>| {
         let endpoint = endpoint.to_owned();
         let token = token.map(str::to_owned);
-        move |table: &mut Table| {
+        move |table: &mut dyn TableLike| {
             table.insert("name", toml_edit::value("b"));
             table.insert("endpoint", toml_edit::value(endpoint));
             super::set_or_remove(table, "token-file", token);
@@ -173,14 +173,14 @@ fn upsert_appends_then_rewrites_in_place_clearing_omitted_fields() {
     super::upsert_machine(&path, "remote", || Ok(None), fill("ssh://b", Some("/t")))
         .expect("append");
     super::upsert_machine(&path, "remote", || Ok(Some(1)), fill("ssh://c", None)).expect("rewrite");
-    let doc: DocumentMut = std::fs::read_to_string(&path)
+    let mut doc: DocumentMut = std::fs::read_to_string(&path)
         .expect("read")
         .parse()
         .expect("parse");
     assert!(doc.to_string().starts_with("# keep me"));
-    let tables = doc["remote"].as_array_of_tables().expect("array");
+    let tables = tables_mut(&mut doc, "remote").expect("array");
     assert_eq!(tables.len(), 2, "rewritten, not appended");
-    assert_eq!(super::machine_indices(tables, "b", "ssh://c"), vec![1]);
+    assert_eq!(super::machine_indices(&tables, "b", "ssh://c"), vec![1]);
     assert!(tables.get(1).expect("b").get("token-file").is_none());
     assert!(super::upsert_machine(&path, "remote", || Err("lookup".to_owned()), |_| {}).is_err());
     super::remove_machine_entry(&path, "remote", "b", "ssh://c").expect("remove");
@@ -253,4 +253,91 @@ fn a_briefly_held_lock_is_waited_for() {
     let edit = super::edit_document(&path).expect("waits for the holder");
     edit.commit().expect("publish");
     release.join().expect("released");
+}
+
+#[test]
+fn inline_table_arrays_support_upsert_edit_remove_and_preserve_comments() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("config.toml");
+    let seed = "\
+# keep header
+remote = [
+  # first entry
+  { name = \"a\", endpoint = \"ssh://a\" },
+]
+";
+    std::fs::write(&path, seed).expect("seed");
+    let fill = |name: &str, endpoint: &str, token: Option<&str>| {
+        let name = name.to_owned();
+        let endpoint = endpoint.to_owned();
+        let token = token.map(str::to_owned);
+        move |table: &mut dyn TableLike| {
+            table.insert("name", toml_edit::value(name));
+            table.insert("endpoint", toml_edit::value(endpoint));
+            super::set_or_remove(table, "token-file", token);
+        }
+    };
+
+    super::upsert_machine(
+        &path,
+        "remote",
+        || Ok(None),
+        fill("b", "ssh://b", Some("/t")),
+    )
+    .expect("append to inline array");
+    let after_append = std::fs::read_to_string(&path).expect("read after append");
+    assert!(
+        after_append.contains("# keep header")
+            && after_append.matches("# first entry").count() == 1,
+        "comments must stay intact and not duplicate:\n{after_append}"
+    );
+    let parsed = crate::parse_with_defaults(&after_append, &path).expect("valid config");
+    assert_eq!(parsed.remote.len(), 2);
+    assert_eq!(parsed.remote[1].name, "b");
+    assert_eq!(
+        parsed.remote[1].token_file.as_deref(),
+        Some(std::path::Path::new("/t"))
+    );
+
+    super::upsert_machine(&path, "remote", || Ok(Some(1)), fill("b", "ssh://c", None))
+        .expect("rewrite inline entry");
+    let after_rewrite = std::fs::read_to_string(&path).expect("read after rewrite");
+    let parsed = crate::parse_with_defaults(&after_rewrite, &path).expect("valid config");
+    assert_eq!(parsed.remote.len(), 2);
+    assert_eq!(parsed.remote[1].endpoint, "ssh://c");
+    assert!(parsed.remote[1].token_file.is_none());
+
+    super::remove_machine_entry(&path, "remote", "b", "ssh://c").expect("remove b");
+    super::remove_machine_entry(&path, "remote", "a", "ssh://a").expect("remove a");
+    let after_clear = std::fs::read_to_string(&path).expect("read after clear");
+    let parsed = crate::parse_with_defaults(&after_clear, &path).expect("empty array parses");
+    assert!(parsed.remote.is_empty(), "{after_clear}");
+    assert!(
+        !after_clear.contains("[,]"),
+        "removing the last entry must not leave a dangling comma:\n{after_clear}"
+    );
+
+    // Empty inline array accepts appends too.
+    super::upsert_machine(&path, "remote", || Ok(None), fill("c", "ssh://d", None))
+        .expect("append to empty inline array");
+    let after_readd = std::fs::read_to_string(&path).expect("read after readd");
+    let parsed = crate::parse_with_defaults(&after_readd, &path).expect("valid config");
+    assert_eq!(parsed.remote.len(), 1);
+    assert_eq!(parsed.remote[0].name, "c");
+}
+
+#[test]
+fn non_table_inline_arrays_and_scalars_are_rejected() {
+    for raw in [
+        "remote = [\"not-a-table\"]\n",
+        "remote = [{ name = \"a\" }, 42]\n",
+        "remote = \"scalar\"\n",
+        "[remote]\nname = \"a\"\n",
+    ] {
+        let mut doc: DocumentMut = raw.parse().expect("valid toml");
+        assert!(super::table_entries(&doc, "remote").is_none(), "{raw}");
+        let err = tables_mut(&mut doc, "remote").expect_err("must reject non-table-array");
+        assert_eq!(err, "`remote` must be an array of tables", "{raw}");
+        assert_eq!(doc.to_string(), raw, "failed lookup must not mutate doc");
+    }
 }
