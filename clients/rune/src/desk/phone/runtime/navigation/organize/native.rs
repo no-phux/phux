@@ -15,6 +15,26 @@ fn native_menu_navigation_round_trip_revokes_the_old_answer() {
 }
 
 #[test]
+fn native_menu_answer_expires_on_a_new_pick_before_the_grid_arrives() {
+    let (_, mut rt, request) = asked();
+    crate::mobile::menu_dismiss(&mut rt, request);
+    rt.update(|d, _| d.phone_pick_pane(&ResourceId::local(3), "phux"));
+    assert!(rt.state.phone_picking().is_some());
+    refused(&mut rt, request);
+}
+
+#[test]
+fn native_menu_answer_expires_on_a_new_search() {
+    let (_, mut rt, request) = asked();
+    crate::mobile::menu_dismiss(&mut rt, request);
+    rt.update(|d, tx| {
+        d.phone.as_mut().unwrap().query.replace_text("editor");
+        d.phone_search_edited(tx);
+    });
+    refused(&mut rt, request);
+}
+
+#[test]
 fn native_menu_inactive_round_trip_revokes_the_old_answer() {
     let (_, mut rt, request) = asked();
     crate::mobile::set_active(&mut rt, false);
@@ -75,6 +95,8 @@ fn native_menu_rejects_unoffered_verbs_without_consuming_the_request() {
         Some(Held::Pane(ResourceId::local(3), "phux".into()))
     );
     assert!(crate::mobile::menu_pick(&mut rt, request, "open"));
+    assert!(rt.state.phone_page().is_none());
+    assert!(rt.state.switch_covers());
 }
 
 #[test]

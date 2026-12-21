@@ -103,7 +103,7 @@ fn a_paste_reads_the_system_clipboard_in_process() {
     board.set_text("echo from the clipboard");
     rt.use_clipboard(&board);
     let _ = client.take_outbound();
-    rt.update(|d, _| d.native.as_mut().unwrap().paste_requested = true);
+    rt.update(|d, tx| d.paste_clipboard(tx));
     serve(&mut rt);
     assert!(
         !rt.state.native.as_ref().unwrap().paste_requested,
@@ -115,6 +115,26 @@ fn a_paste_reads_the_system_clipboard_in_process() {
         sent.contains("Paste(PasteEvent { trust: Trusted, data_len: 23 })"),
         "{sent}"
     );
+}
+
+#[test]
+fn a_delayed_clipboard_read_cannot_follow_the_keyboard_to_another_pane() {
+    let (client, mut rt) = rune_hosted();
+    let board = rune::clipboard::memory();
+    board.set_text("private\ntext");
+    rt.use_clipboard(&board);
+    let _ = client.take_outbound();
+    rt.update(|d, tx| {
+        d.paste_clipboard(tx);
+        assert!(rune_host::serve(d, tx));
+        let shown = d.connection.shown.as_mut().unwrap();
+        assert_ne!(shown.resource, ResourceId::local(2));
+        shown.resource = ResourceId::local(2);
+    });
+    settle_ticks(&mut rt);
+    assert!(rt.state.pending.is_none());
+    assert!(!pasted(&client).contains("Paste("));
+    assert!(crate::test_support::notice(&rt.state).contains("Paste expired"));
 }
 
 #[test]
