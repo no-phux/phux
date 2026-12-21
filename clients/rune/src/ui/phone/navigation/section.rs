@@ -279,16 +279,18 @@ fn disclosure(
 /// Creation is a separate target: it neither folds the heading nor needs
 /// a long press. Reuse the correlated session verb and its cwd policy.
 fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
+    let paused = desk.phone_mutations_paused();
     let button = super::super::inline_button(
         desk,
         &format!("phone-session-add-{id}"),
         &format!("New pane in {name}"),
         &icons::PLUS,
+        !paused,
         p,
     )
     .focusable(true);
-    if desk.phone_mutations_paused() {
-        return button.inert().opacity(0.5);
+    if paused {
+        return button;
     }
     super::activate(button, move |d, _| {
         d.phone_held_pick(

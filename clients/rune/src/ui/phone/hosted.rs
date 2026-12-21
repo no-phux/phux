@@ -75,11 +75,18 @@ pub(in crate::ui) fn inline_button(
     key: &str,
     name: &str,
     icon: &'static rune::Icon,
+    enabled: bool,
     p: &Tokens,
 ) -> El {
-    let target = round_target(key, name, p)
-        .child(glyph(icon, p.icon.grid, p.roles.text.dim.paint()).a11y_hidden());
-    hosted(desk, target, Control::painted(key, name, true))
+    let ink = if enabled {
+        p.roles.text.dim
+    } else {
+        p.roles.text.faint
+    };
+    let target =
+        round_target(key, name, p).child(glyph(icon, p.icon.grid, ink.paint()).a11y_hidden());
+    let target = if enabled { target } else { target.inert() };
+    hosted(desk, target, Control::painted(key, name, enabled))
 }
 
 /// The 44-point round target, also used on shared control faces.
