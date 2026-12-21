@@ -14,7 +14,7 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 /// A desktop window on the fixture's three-pane group, on a server that
 /// says who sized each pane, polling, with its
 /// first sizes sent and never answered: every grid is the server's 80x24.
-fn desktop() -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn desktop() -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture_with_sizers();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
@@ -24,7 +24,7 @@ fn desktop() -> (Arc<Client>, Runtime<Desk>) {
 
 /// The server's grid of pane `n` becomes `size`, as after a resize by any
 /// client; `generation` tells its screens apart.
-fn server_grid(client: &Client, n: u32, generation: u64, size: (u16, u16)) -> Outcome {
+pub(super) fn server_grid(client: &Client, n: u32, generation: u64, size: (u16, u16)) -> Outcome {
     let frames = crate::wire_fixture::bootstrap_frames(
         &id(n),
         [u64::from(n), generation],
@@ -40,7 +40,7 @@ fn server_grid(client: &Client, n: u32, generation: u64, size: (u16, u16)) -> Ou
 
 /// The server names another client as pane `n`'s sizer, or withdraws the
 /// record as it does when that client's connection closes.
-fn sizer(client: &Client, n: u32, other: bool) -> Outcome {
+pub(super) fn sizer(client: &Client, n: u32, other: bool) -> Outcome {
     let value = other.then(|| br#"{"client":9,"platform":"ios"}"#.to_vec());
     client
         .feed(FrameKind::MetadataChanged {
@@ -53,18 +53,18 @@ fn sizer(client: &Client, n: u32, other: bool) -> Outcome {
     Ok(())
 }
 
-fn frames(rt: &mut Runtime<Desk>, count: usize) {
+pub(super) fn frames(rt: &mut Runtime<Desk>, count: usize) {
     for _ in 0..count {
         rt.frame(0.05);
     }
 }
 
-fn wanted(rt: &Runtime<Desk>, n: u32) -> Result<(u16, u16), &'static str> {
+pub(super) fn wanted(rt: &Runtime<Desk>, n: u32) -> Result<(u16, u16), &'static str> {
     rt.state.last_fit(&id(n)).ok_or("the pane was never fitted")
 }
 
 /// Another client sizes pane 1 to `small` on screen `generation`.
-fn another_client_resizes(
+pub(super) fn another_client_resizes(
     client: &Client,
     rt: &mut Runtime<Desk>,
     generation: u64,
@@ -203,7 +203,7 @@ fn a_pane_that_left_the_screen_keeps_no_fit_state() -> Outcome {
 
 /// A poll `dt` after the last, then the frame it asked for. The fixture's
 /// frames run ahead of the desk's clock, which only a poll moves.
-fn step(rt: &mut Runtime<Desk>, dt: f64) {
+pub(super) fn step(rt: &mut Runtime<Desk>, dt: f64) {
     rt.update(|desk, tx| {
         let clock = desk.clock + dt;
         desk.poll(clock, tx);
@@ -211,7 +211,7 @@ fn step(rt: &mut Runtime<Desk>, dt: f64) {
     rt.frame(0.01);
 }
 
-fn sent_for(client: &Client, n: u32) -> Vec<(ResourceId, u16, u16)> {
+pub(super) fn sent_for(client: &Client, n: u32) -> Vec<(ResourceId, u16, u16)> {
     (resizes(client).into_iter())
         .filter(|(pane, ..)| *pane == id(n))
         .collect()
@@ -251,7 +251,7 @@ fn the_pane_standing_in_for_an_arrangement_on_its_way_is_not_sized() -> Outcome 
 
 #[test]
 fn an_arrangement_that_never_comes_does_not_leave_the_pane_unsized() -> Outcome {
-    use crate::desk::frame::converge::ARRANGEMENT_WAIT;
+    use crate::desk::frame::awaited::ARRANGEMENT_WAIT;
     let (client, mut rt) = fixture_awaiting_arrangement();
     step(&mut rt, 0.01);
     assert!(resizes(&client).is_empty());

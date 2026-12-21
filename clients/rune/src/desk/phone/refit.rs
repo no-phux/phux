@@ -302,6 +302,7 @@ impl Desk {
         let ahead = (self.phone.as_mut())
             .and_then(|phone| phone.open.sent.take_if(|sent| sent == terminal))
             .is_some();
+        self.note_use();
         if !ahead {
             self.forget_lost_fit(terminal, live);
         }

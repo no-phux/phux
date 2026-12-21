@@ -195,8 +195,7 @@ impl Desk {
     }
 
     /// [`Self::fit`], from the layout that just `measured` a pane, if one
-    /// did: while a new layout is being measured, its rect is the only one
-    /// sure to be of the layout on screen (`frame::converge`).
+    /// did: only rects of the layout on screen are used (`frame::measure`).
     fn fit_panes(&mut self, measured: Option<ResourceId>) {
         self.resize_begin();
         let Some(client) = self.connection.client.clone() else {
@@ -205,10 +204,8 @@ impl Desk {
         self.prune_fits();
         let mut on_screen = if self.fits_await_arrangement(&client) {
             Vec::new()
-        } else if self.rects_predate_layout() {
-            measured.into_iter().collect()
         } else {
-            self.fitted_panes()
+            self.measured_panes(measured)
         };
         on_screen.extend(self.connection.popup.terminal().cloned());
         let metrics = self.metrics();
@@ -235,6 +232,7 @@ impl Desk {
     /// say), as typing on the phone does: the size follows whoever is
     /// driving. A fit the live grid no longer shows is forgotten and re-sent.
     pub(super) fn reclaim_fits(&mut self) {
+        self.note_use();
         let Some(client) = self.connection.client.clone() else {
             return;
         };
@@ -273,6 +271,9 @@ impl Desk {
         }
         let sent = self.connection.fitted.get(&terminal) == Some(&(size, cell));
         if sent && !self.fit_lost(client, &terminal, size) {
+            return;
+        }
+        if !sent && self.fit_yields(client, &terminal, (size, cell)) {
             return;
         }
         if held {
@@ -319,12 +320,14 @@ impl Desk {
     }
 }
 
+pub(crate) mod awaited;
 #[cfg(test)]
 mod blink_tests;
 #[cfg(test)]
 mod caret_look_tests;
 pub(crate) mod coalesce;
 pub(crate) mod converge;
+pub(crate) mod measure;
 
 #[cfg(test)]
 mod tests {
