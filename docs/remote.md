@@ -124,6 +124,10 @@ On a server already accepting remote connections, run `phux pair` in a private t
 
 **The link is a secret.** It works once and expires unused after ten minutes; paired devices persist until revoked. Token and ticket follow `#`, so browsers never send them to phux.sh. `phux pair --qr` prints only the phone QR; `--json` one script document.
 
+### Confirming a pairing
+
+`phux pair --confirm` stops a copied link from pairing silently. When a device opens the link, both screens show the same six-digit code, made from the link's ticket and the device's own key, and `phux pair` asks whether they match. Nothing pairs and the link's token does not work until you answer yes; no, or no answer within 45 seconds, refuses the device and spends the link. From another terminal, `phux pair confirm CODE` or `phux pair reject CODE` answers. `phux host add --code` prints the code on enrolling computers whether or not the server asks.
+
 ## Sharing a session read-only
 
 `phux share link` prints a link anyone can open in a browser to watch one session live, with nothing to install:

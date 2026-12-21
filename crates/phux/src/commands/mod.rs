@@ -194,6 +194,7 @@ pub(crate) fn unix_time_ms() -> i64 {
 /// a one-line teaching error.
 #[allow(
     clippy::match_same_arms,
+    clippy::too_many_lines,
     reason = "one arm per verb, grouped by namespace; merging arms across namespaces would hide which verbs are listed"
 )]
 pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
@@ -271,6 +272,8 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             Some(PairAction::Prune { .. }) => Some("pair prune"),
             Some(PairAction::Rotate { .. }) => Some("pair rotate"),
             Some(PairAction::Revoke { .. }) => Some("pair revoke"),
+            Some(PairAction::Confirm { .. }) => Some("pair confirm"),
+            Some(PairAction::Reject { .. }) => Some("pair reject"),
         },
         Command::Project(ProjectArgs { action }) => match action {
             ProjectAction::Open { .. }

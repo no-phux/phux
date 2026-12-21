@@ -44,6 +44,8 @@ pub(crate) struct Lifetime {
     pub(crate) reusable: bool,
     /// Leave the phone enrollment ticket out.
     pub(crate) no_enroll: bool,
+    /// `--confirm`: hold the claim until the person approves its code.
+    pub(crate) confirm: bool,
 }
 
 impl Lifetime {

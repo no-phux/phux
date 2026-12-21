@@ -20,6 +20,7 @@ use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
 mod card;
+mod confirm;
 mod connector;
 mod door;
 #[cfg(test)]
@@ -27,6 +28,7 @@ mod endpoint_tests;
 mod iroh_door;
 mod link_name;
 mod mint;
+pub(crate) use confirm::spaced_code;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
 pub(crate) use mint::{PairHost, run};
@@ -86,6 +88,18 @@ pub(crate) enum PairAction {
         /// an enrolled certificate's `sha256:` credential id.
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
+    },
+    /// Approve the `phux pair --confirm` claim whose device shows CODE
+    Confirm {
+        /// The six-digit code on the device's screen.
+        #[usage(value_name = "CODE")]
+        code: String,
+    },
+    /// Refuse the `phux pair --confirm` claim whose device shows CODE
+    Reject {
+        /// The six-digit code on the device's screen.
+        #[usage(value_name = "CODE")]
+        code: String,
     },
 }
 
@@ -548,6 +562,8 @@ struct LinkOutput<'a> {
     first_use_by: Option<jiff::Timestamp>,
     /// `--no-enroll`.
     no_enroll: bool,
+    /// `--confirm`: hold the claim until the person approves its code.
+    confirm: bool,
 }
 
 /// Mint a credential that reaches this server through a relay route, and
@@ -797,6 +813,19 @@ fn mint_pairing_bundle(
         }
         return None;
     };
+    // `--confirm`: neither is shown yet, so holding them now leaves no
+    // window in which the link pairs unapproved.
+    if output.confirm {
+        let held = ticket
+            .as_ref()
+            .ok_or_else(|| "--confirm needs the link to carry an enrollment ticket".to_owned())
+            .and_then(|ticket| confirm::hold(tokens, &ticket.id, &credential.id));
+        if let Err(err) = held {
+            error!("pair: could not hold the link for confirmation: {err}");
+            let _ = phux_server::auth::revoke_credential(tokens, &credential.id);
+            return None;
+        }
+    }
     Some((credential, ticket))
 }
 
@@ -1368,6 +1397,7 @@ mod tests {
                 expires_label: None,
                 first_use_by: None,
                 no_enroll,
+                confirm: false,
             };
             assert_eq!(
                 phone_enrollment_requested(enroll, output, has_link),
@@ -1543,6 +1573,7 @@ mod tests {
             secret_file: Some(Path::new("/tmp/pair-secret")),
             surface: super::SecretSurface::QrAndFile,
             hide_bearer: true,
+            confirm: false,
         };
         let body = super::card::secret_file_body(&secret);
         assert!(body.contains(&format!("token={token}")));

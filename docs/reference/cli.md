@@ -5902,11 +5902,13 @@ store directly, need no server, and take effect without a restart.
 Usage: phux pair [FLAGS] [SUBCOMMAND]
 
 Commands:
-  ls      List stored credentials: id, minted, last seen, status, and expiry
-  prune   Revoke credentials unused for at least DURATION
-  revoke  Revoke every generation of a credential for new connections
-  rotate  Replace a credential's bearer secret with a bounded overlap
-  help    Print this message or the help of the given subcommand(s)
+  confirm  Approve the `phux pair --confirm` claim whose device shows CODE
+  ls       List stored credentials: id, minted, last seen, status, and expiry
+  prune    Revoke credentials unused for at least DURATION
+  reject   Refuse the `phux pair --confirm` claim whose device shows CODE
+  revoke   Revoke every generation of a credential for new connections
+  rotate   Replace a credential's bearer secret with a bounded overlap
+  help     Print this message or the help of the given subcommand(s)
 
 Flags:
       --tokens <PATH>        Credential store (default: `$PHUX_WS_TOKENS`).
@@ -5960,6 +5962,12 @@ Flags:
                              terminal implies it; `--json` needs it spelled out.
       --no-enroll            Leave the enrollment ticket out of the link, for a
                              device that is already enrolled.
+      --confirm              Hold the device's claim until you approve it here:
+                             both screens show a six-digit code, and `phux pair`
+                             asks whether they match (or `phux pair confirm
+                             CODE` / `phux pair reject CODE` answers). The
+                             link's bearer works only once approved. Implies
+                             `--enroll`.
       --enable               When no remote listener is bound because `[policy]
                              mode` is unset, write `mode = "paired"` and restart
                              the server (panes kept) without asking. A mode that
@@ -5976,6 +5984,26 @@ Examples:
     $ phux pair --reusable --name studio
 
     $ phux pair ls
+```
+
+## `phux pair confirm`
+
+```text
+Approve the `phux pair --confirm` claim whose device shows CODE
+
+Usage: phux pair confirm <CODE>
+
+Arguments:
+  <CODE>  The six-digit code on the device's screen.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --tokens <PATH>  Credential store (default: `$PHUX_WS_TOKENS`).
+      --json           Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux pair ls`
@@ -6014,6 +6042,26 @@ Global flags:
       --color <WHEN>           Colour: auto (default), always, never
       --tokens <PATH>          Credential store (default: `$PHUX_WS_TOKENS`).
       --json                   Print JSON instead of text (`phux help json`).
+```
+
+## `phux pair reject`
+
+```text
+Refuse the `phux pair --confirm` claim whose device shows CODE
+
+Usage: phux pair reject <CODE>
+
+Arguments:
+  <CODE>  The six-digit code on the device's screen.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --tokens <PATH>  Credential store (default: `$PHUX_WS_TOKENS`).
+      --json           Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux pair revoke`

@@ -63,8 +63,9 @@ impl EnrollmentTrace {
         request: &Request,
     ) -> Result<String, String> {
         self.record("enroll_connect");
-        let budget = dial.timeout + crate::dial::DIAL_TIMEOUT;
-        // The iroh exchange reports no phases: its whole budget stays fixed.
+        // The iroh exchange reports no phases: its whole budget stays fixed,
+        // with room for a `phux pair --confirm` hold.
+        let budget = dial.timeout + crate::dial::DIAL_TIMEOUT + phux_dial::enroll::CONFIRM_WAIT;
         let sent = AtomicBool::new(false);
         Box::pin(self.wait(name, budget, &sent, phux_dial::iroh::enroll(dial, request))).await
     }

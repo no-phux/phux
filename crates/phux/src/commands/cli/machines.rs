@@ -307,6 +307,13 @@ pub(crate) struct PairArgs {
     #[usage(long, conflicts("--enroll"))]
     pub(crate) no_enroll: bool,
 
+    /// Hold the device's claim until you approve it here: both screens show
+    /// a six-digit code, and `phux pair` asks whether they match (or
+    /// `phux pair confirm CODE` / `phux pair reject CODE` answers). The
+    /// link's bearer works only once approved. Implies `--enroll`.
+    #[usage(long, conflicts("--json", "--no-enroll", "--reusable", "--expires"))]
+    pub(crate) confirm: bool,
+
     /// When no remote listener is bound because `[policy] mode` is unset,
     /// write `mode = "paired"` and restart the server (panes kept) without
     /// asking. A mode that is already set is not rewritten.

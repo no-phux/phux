@@ -64,10 +64,14 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         reusable,
         enable,
         iroh,
+        confirm,
     } = args;
+    let enroll = enroll || confirm;
     // Rotating hands out a new secret too.
-    if matches!(action, None | Some(PairAction::Rotate { .. }))
-        && let Some(err) = crate::commands::policy::locked(Feature::Pairing)
+    if matches!(
+        action,
+        None | Some(PairAction::Rotate { .. } | PairAction::Confirm { .. })
+    ) && let Some(err) = crate::commands::policy::locked(Feature::Pairing)
     {
         return crate::commands::json_err::emit(json, &err, 2);
     }
@@ -97,6 +101,7 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         Lifetime {
             reusable,
             no_enroll,
+            confirm,
         },
     )
 }
@@ -177,6 +182,7 @@ fn run_pair(
         expires_label: expires_label.as_deref(),
         first_use_by,
         no_enroll: lifetime.no_enroll,
+        confirm: lifetime.confirm,
     };
     let at = MintAt {
         socket: &socket,

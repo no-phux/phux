@@ -82,6 +82,10 @@ pub(super) fn relay_pins(
 /// The fields a human mint may show. `token` reaches stdout only when the
 /// mint has no link to carry it, and neither `token` nor `link` is printed
 /// when `hide_bearer` is set.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one independent CLI flag per bool, as LinkOutput carries them"
+)]
 pub(super) struct HumanSecret<'a> {
     pub(super) credential_id: &'a str,
     pub(super) token: &'a str,
@@ -101,6 +105,8 @@ pub(super) struct HumanSecret<'a> {
     pub(super) secret_file: Option<&'a Path>,
     pub(super) surface: SecretSurface,
     pub(super) hide_bearer: bool,
+    /// `--confirm`: wait for the claim and ask once the mint is shown.
+    pub(super) confirm: bool,
 }
 
 impl<'a> HumanSecret<'a> {
@@ -127,6 +133,7 @@ impl<'a> HumanSecret<'a> {
             secret_file: output.secret_file,
             surface: secret_surface(output),
             hide_bearer: hides_bearer(output.qr, output.secret_file.is_some(), output.json),
+            confirm: output.confirm,
         }
     }
 }
@@ -143,7 +150,12 @@ pub(super) fn finish_human_mint(secret: &HumanSecret<'_>, tokens: &Path) -> Exit
         return ExitCode::FAILURE;
     }
     outln!("Token written to {}", tokens.display());
-    ExitCode::SUCCESS
+    secret
+        .ticket
+        .filter(|_| secret.confirm)
+        .map_or(ExitCode::SUCCESS, |ticket| {
+            super::confirm::wait_and_ask(tokens, ticket)
+        })
 }
 
 /// The terminal mint: the link card (or, with no link, the token), the
