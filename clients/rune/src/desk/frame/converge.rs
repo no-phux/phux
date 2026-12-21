@@ -38,7 +38,6 @@
 use std::collections::{HashMap, HashSet};
 
 use phux_client_runtime::Client;
-use phux_protocol::caps::Layer;
 use phux_protocol::ids::ResourceId;
 
 use super::super::Desk;
@@ -59,6 +58,9 @@ pub(crate) struct Converge {
     taking: HashSet<ResourceId>,
     /// When this window was last used, on the app clock.
     used: Option<f64>,
+    /// Whether this server has ever named a pane's sizer, this window
+    /// included. One that never does keeps no such records.
+    told: bool,
     /// The arrangement the fits wait for (`frame::awaited`).
     pub(super) awaited: super::awaited::Awaited,
     /// Which rects are of the layout on screen (`frame::measure`).
@@ -112,12 +114,25 @@ impl Desk {
     /// the one in use, on a server that says who sizes a pane. Without
     /// those records a size that was lost looks the same as one another
     /// live client is driving, and two windows would send theirs in turn
-    /// for ever; any other window waits until it is used.
-    fn takes_lost_size(&self, client: &Client) -> bool {
-        let told = client.with_control(|control| {
-            (control.server()).is_some_and(|server| server.layers.contains(Layer::L3))
-        });
-        told && self.in_use()
+    /// for ever; any other window waits until it is used. No capability
+    /// names the records, so the server is known by having sent one.
+    fn takes_lost_size(&self) -> bool {
+        self.connection.pointer.resize.converge.told && self.in_use()
+    }
+
+    /// A server that names sizers, as one that has sent a record is.
+    #[cfg(test)]
+    pub(crate) const fn sizers_named(&mut self) {
+        self.connection.pointer.resize.converge.told = true;
+    }
+
+    /// Note whether the server names a sizer for `terminal`, whoever it is.
+    fn note_sizer(&mut self, terminal: &ResourceId) {
+        let topology = self.connection.topology.as_ref();
+        let named = topology
+            .and_then(|topology| topology.pane(terminal))
+            .is_some_and(|pane| pane.sized_by.is_some());
+        self.connection.pointer.resize.converge.told |= named;
     }
 
     /// Whether `size`, already sent for `terminal`, has to be sent again:
@@ -133,6 +148,7 @@ impl Desk {
         let Some(live) = self.live_grid(client, terminal) else {
             return false;
         };
+        self.note_sizer(terminal);
         let driven = self.sized_by(terminal).is_some();
         let flying = &mut self.connection.pointer.resize.converge.flying;
         if live == size || driven {
@@ -143,14 +159,15 @@ impl Desk {
         if flying.get(terminal) == Some(&live) {
             return false;
         }
-        self.takes_lost_size(client) && self.forget_lost_fit(terminal, live)
+        self.takes_lost_size() && self.forget_lost_fit(terminal, live)
     }
 
     /// Whether `terminal`, new on screen with nothing sent for it, is left
     /// at the size another live client is driving it at: `fit` is then
     /// remembered unsent, and using the window, or that client leaving,
     /// sends it. A phone's pane comes on screen because the phone was
-    /// used, so it takes its size.
+    /// used, so it takes its size; so does a window just back from its
+    /// terminal UI, whose nested client may not have left yet.
     pub(super) fn fit_yields(
         &mut self,
         client: &Client,
@@ -160,6 +177,7 @@ impl Desk {
         let taking = &self.connection.pointer.resize.converge.taking;
         let new = !self.connection.fitted.contains_key(terminal) && !taking.contains(terminal);
         let yields = new
+            && !self.bare_takes_sizes()
             && self.phone.is_none()
             && self.sized_by(terminal).is_some()
             && self.live_grid(client, terminal).is_some();

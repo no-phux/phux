@@ -22,7 +22,10 @@ fn recorded(desk: &Desk) -> Vec<Pending> {
 /// Every record is as old as a create no window still waits for.
 fn age(desk: &mut Desk) {
     let old: Vec<Pending> = (recorded(desk).into_iter())
-        .map(|record| Pending { at: 0, ..record })
+        .map(|record| Pending {
+            at: super::super::pending::now() - u64::from(SETTLED),
+            ..record
+        })
         .collect();
     assert!(desk.prefs.set(PREF, &old).is_ok());
 }
@@ -78,6 +81,17 @@ fn an_old_create_s_session_is_ended_and_a_young_one_is_left_to_its_window() {
         young: true,
     };
     assert_eq!(swept, expected);
+}
+
+#[test]
+fn a_record_too_old_to_trust_is_dropped_and_ends_nothing() {
+    // After long enough the name is all that ties the record to a
+    // session, and another install may have made one of that name.
+    let mut topology = crate::desk::topology(vec![ephemeral(1, "tui", 0x91)], Vec::new());
+    topology.authority = Some(authority(1));
+    let now = 100_000;
+    let swept = sweep(&[pending("tui", now - 3_600)], &[], &topology, now);
+    assert_eq!(swept, Swept::default());
 }
 
 #[test]

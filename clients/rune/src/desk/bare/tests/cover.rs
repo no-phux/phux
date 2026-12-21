@@ -100,6 +100,12 @@ fn out_of_it_the_cover_holds_until_the_panes_come_back_to_are_fitted() {
     let exact = area(&desk, 80, 24);
     desk.connection.areas.insert(pane.clone(), exact);
     assert!(desk.bare_settled(false), "home, and fitted");
+    // A pane the window holds and does not lay out (another tab of a
+    // slot) has no area to be fitted to, and is not waited for.
+    let hidden = phux_protocol::ids::ResourceId::local(77);
+    let view = desk.connection.shown.as_ref().and_then(|shown| shown.view);
+    desk.connection.others.insert(hidden, view);
+    assert!(desk.bare_settled(false), "a hidden tab holds nothing up");
     assert_ne!(desk.bare_cover_mark(), before, "worth another look");
     assert_eq!(desk.bare_cover_mark(), desk.bare_cover_mark());
     // A pane another client sizes never matches: it is not waited for.
@@ -111,7 +117,13 @@ fn out_of_it_the_cover_holds_until_the_panes_come_back_to_are_fitted() {
         }
     }
     assert!(desk.sized_by(&pane).is_some());
-    assert!(desk.bare_settled(false));
+    assert!(desk.bare_takes_sizes(), "just back");
+    assert!(
+        !desk.bare_settled(false),
+        "the nested client on its way out is not another sizer"
+    );
+    desk.clock += 5.0;
+    assert!(desk.bare_settled(false), "a client that stays is");
     desk.connection.shown = None;
     assert!(!desk.bare_settled(false), "nothing to show yet");
 }

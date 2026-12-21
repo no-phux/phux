@@ -17,6 +17,8 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 pub(super) fn desktop() -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture_with_sizers();
     rt.poll = Some(Desk::poll);
+    // A server that names sizers names this window after its first size.
+    rt.state.sizers_named();
     rt.frame(0.01);
     resizes(&client);
     (client, rt)

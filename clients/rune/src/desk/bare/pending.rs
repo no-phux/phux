@@ -42,6 +42,9 @@ pub(super) fn now() -> u64 {
     since.map_or(0, |since| since.as_secs())
 }
 
+/// How old a record may be, in seconds, and still end a session.
+const STALE: u64 = 600;
+
 /// What a sweep of the pending creates found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Swept {
@@ -60,7 +63,13 @@ pub(super) fn sweep(pending: &[Pending], made: &[Made], topology: &Topology, now
     let authority = topology.authority.map(|authority| authority.to_string());
     let mut swept = Swept::default();
     for record in pending {
-        if now.saturating_sub(record.at) < u64::from(SETTLED) {
+        let age = now.saturating_sub(record.at);
+        if age >= STALE {
+            // Too old to tell its session from another install's of the
+            // same name: an ephemeral session ends with its own client.
+            continue;
+        }
+        if age < u64::from(SETTLED) {
             swept.young = true;
             swept.keep.push(record.clone());
             continue;

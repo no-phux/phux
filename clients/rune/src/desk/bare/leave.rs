@@ -19,6 +19,10 @@ pub(in crate::desk) enum Exit {
     Now,
 }
 
+/// How long a window back from its terminal UI takes its panes' sizes
+/// from a sizer on record: as long as the scene may cover the return.
+const TAKES_FOR: f64 = 2.0;
+
 impl Desk {
     /// The person asked to leave. While the session is ending it is asked
     /// for already. A window whose connection is down cannot see the
@@ -128,9 +132,28 @@ impl Desk {
     /// Forget the round trip. Its session stays on record until it is seen
     /// gone, so one that outlives this is still ended (`reap`).
     pub(super) fn retire_bare(&mut self) {
-        if let Some(key) = self.bare.take().and_then(|bare| bare.key) {
+        let Some(bare) = self.bare.take() else {
+            return;
+        };
+        self.features.scenes.bare.home_at = Some(self.clock);
+        if let Some(key) = bare.key {
             super::reap::release(key);
         }
+    }
+
+    /// The window as it is just back from its terminal UI.
+    #[cfg(test)]
+    pub(crate) const fn came_home(&mut self) {
+        self.features.scenes.bare.home_at = Some(self.clock);
+    }
+
+    /// Whether the window is just back from its terminal UI. Leaving it
+    /// was a use of this window, so the panes it comes back to take the
+    /// sizes it fits them to, though the nested client that sized them
+    /// may still be on its way out and on record as their sizer.
+    pub(in crate::desk) fn bare_takes_sizes(&self) -> bool {
+        let home_at = self.features.scenes.bare.home_at;
+        self.bare.is_none() && home_at.is_some_and(|at| self.clock - at < TAKES_FOR)
     }
 
     /// Select the session the window came from, by key, and ask for the

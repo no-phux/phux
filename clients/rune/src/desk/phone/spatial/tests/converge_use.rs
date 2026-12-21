@@ -123,3 +123,48 @@ fn a_pane_coming_back_on_screen_follows_the_client_driving_it() -> Outcome {
     );
     Ok(())
 }
+
+#[test]
+fn a_window_back_from_its_terminal_ui_takes_the_sizes_at_once() -> Outcome {
+    let (client, mut rt) = desktop();
+    let want = wanted(&rt, 2)?;
+    // The nested terminal UI sized pane 2 and has not left yet.
+    sizer(&client, 2, true)?;
+    server_grid(&client, 2, 2, (40, 10))?;
+    frames(&mut rt, 3);
+    rt.update(|desk, _| desk.toggle_zoom());
+    frames(&mut rt, 4);
+    rt.update(|desk, _| {
+        desk.came_home();
+        desk.toggle_zoom();
+    });
+    frames(&mut rt, 4);
+    assert_eq!(
+        sent_for(&client, 2),
+        [(id(2), want.0, want.1)],
+        "leaving it was a use of this window"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_server_is_known_to_name_sizers_by_naming_one() -> Outcome {
+    // Storing metadata is not naming sizers: an older server does the
+    // first and never the second, and gets no size without input.
+    let (client, mut rt) = fixture_with_sizers();
+    rt.poll = Some(Desk::poll);
+    rt.frame(0.01);
+    resizes(&client);
+    at_rest(&client, &mut rt)?;
+    let want = wanted(&rt, 1)?;
+    server_grid(&client, 1, 3, (50, 12))?;
+    frames(&mut rt, 20);
+    assert!(resizes(&client).is_empty(), "it may be another's to size");
+    // It names one, which then leaves: the size was lost.
+    sizer(&client, 1, true)?;
+    frames(&mut rt, 3);
+    sizer(&client, 1, false)?;
+    frames(&mut rt, 20);
+    assert_eq!(resizes(&client), [(id(1), want.0, want.1)]);
+    Ok(())
+}

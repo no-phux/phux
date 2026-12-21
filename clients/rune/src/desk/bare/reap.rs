@@ -201,11 +201,17 @@ impl Desk {
         for key in end {
             let _ = client.with_control(|control| control.kill_session(key));
         }
+        // Drop what the sweep dropped and no more: another process may
+        // have put a record down since the read above.
         if keep != made {
-            let _ = self.prefs.set(PREF, &keep);
+            let gone = |record: &Made| made.contains(record) && !keep.contains(record);
+            let _ =
+                (self.prefs).update::<Vec<Made>>(PREF, |all| all.retain(|record| !gone(record)));
         }
         if swept.keep != created {
-            let _ = self.prefs.set(pending::PREF, &swept.keep);
+            let gone = |record: &Pending| created.contains(record) && !swept.keep.contains(record);
+            let _ = (self.prefs)
+                .update::<Vec<Pending>>(pending::PREF, |all| all.retain(|record| !gone(record)));
         }
         if swept.young {
             self.bare_create_unanswered();

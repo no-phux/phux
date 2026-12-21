@@ -49,6 +49,8 @@ pub(crate) struct Aside {
     doomed: Vec<OperationId>,
     /// Whether the last poll saw the window without its chrome.
     chromeless: bool,
+    /// When, on the app clock, the last round trip ended.
+    home_at: Option<f64>,
 }
 
 impl Aside {

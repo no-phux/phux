@@ -52,16 +52,22 @@ impl Desk {
 
     /// Whether `pane`'s grid is the size the window fits its area to. A
     /// pane another client sizes never will be, and is not waited for; nor
-    /// is one with nothing drawn yet, unless it `must` be.
+    /// is one with nothing drawn yet, unless it `must` be, nor one the
+    /// window has no area for. A document has no grid to wait for. A
+    /// window just back from its terminal UI takes its panes' sizes, so
+    /// the nested client still on its way out is not another sizer.
     fn pane_fitted(&self, client: &Client, pane: &ResourceId, must: bool) -> bool {
+        if self.is_document(pane) {
+            return true;
+        }
         let Some(live) = self.live_grid(client, pane) else {
             return !must;
         };
-        if self.sized_by(pane).is_some() {
+        if !self.bare_takes_sizes() && self.sized_by(pane).is_some() {
             return true;
         }
-        let fitted = self.pane_area(pane).map(|area| self.metrics().fit(area));
-        fitted == Some(live)
+        let area = self.pane_area(pane).or_else(|| self.slot_area(pane));
+        area.map_or(!must, |area| self.metrics().fit(area) == live)
     }
 
     /// What [`Self::bare_settled`] reads, folded into one number. The
