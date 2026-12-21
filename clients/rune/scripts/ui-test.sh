@@ -94,7 +94,7 @@ cases=(
     desk::input::runtime::a_cancelled_selection_drag_copies_nothing
     desk::input::runtime::a_paste_needs_the_epoch_of_the_displayed_pane
     desk::input::runtime::a_paste_refused_behind_an_unresolved_one_is_not_reported_sent
-    desk::phone::spatial::tests::touch::a_hold_on_a_url_copies_it_with_its_scheme
+    desk::phone::spatial::tests::touch::a_hold_on_a_url_selects_and_copies_it_with_its_scheme
     desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
     desk::phone::spatial::tests::touch::reconnect_releases_selection_and_program_holds_once_without_copying
     ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
