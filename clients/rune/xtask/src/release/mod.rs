@@ -11,6 +11,9 @@
 //! feat/fix/perf commits touched clients/rune since the last tag, it opens
 //! the next patch bump PR with generated notes and marks it ready. Later
 //! runs enable auto-merge only after pr-ready-ci authorizes its exact head.
+//! A scheduled run that finds that head refused and more than three hours
+//! old rebuilds the bump on main's tip and fails once, so a bump cut on a
+//! red main cannot sit unmerged for good.
 //! Anything else is a no-op.
 //!
 //! A release SHA that is still not green after six hours fails the run
@@ -42,6 +45,9 @@ const BRANCH: &str = "rune-release/next";
 // Rune builds from; route through tools/src/routing if that misses releases.
 const PATHS: &[&str] = &["clients/rune"];
 const STUCK_SECONDS: i64 = 6 * 3600;
+/// A refused bump head older than this is rebuilt on main: ci finishes well
+/// inside it, so an older head is failed, cancelled or never ran.
+const STALE_SECONDS: i64 = 3 * 3600;
 const PRIOR_FAILURES: u32 = 20;
 const WORKFLOW_FILE: &str = "rune-auto-release.yml";
 
@@ -167,6 +173,13 @@ fn bump(manifest: &str, lock: &str, version: &str) -> Result<(String, String)> {
 fn stuck_line(tag: &str, sha: &str, age: i64) -> String {
     format!(
         "{tag}: ci is not green on {sha} after {}h; fix main, then rerun",
+        age / 3600
+    )
+}
+
+fn stale_line(head: &str, age: i64) -> String {
+    format!(
+        "the {BRANCH} PR: head {head} is {}h old and still not mergeable",
         age / 3600
     )
 }

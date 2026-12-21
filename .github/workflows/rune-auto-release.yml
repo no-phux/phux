@@ -6,6 +6,8 @@
 # merged bump; rune-client.yml then builds, qualifies and publishes it.
 # Repository variable RUNE_AUTO_RELEASE=false stops it; docs/releasing.md's
 # hand steps still work. Logic: clients/rune/xtask/src/release (`cargo xtask release`).
+# A bump PR the guard still refuses three hours after its head was cut is
+# rebuilt on main by the next scheduled run, which fails once to say so.
 # A release SHA that is still not green after six hours fails the run once.
 # Later runs find that line in this workflow's failed logs and exit 0.
 #
