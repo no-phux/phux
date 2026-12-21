@@ -1,4 +1,5 @@
 import {
+  boolean,
   integer,
   nullableString,
   oneOf,
@@ -58,7 +59,7 @@ export interface DocumentEntry {
 
 /** `phux agent tree snapshot|follow --json`: the newest document, null before the first publish. */
 export interface TreeDocument {
-  readonly schema_version: number;
+  readonly schema_version: 1;
   readonly seq: number;
   readonly document: unknown;
 }
@@ -66,11 +67,11 @@ export interface TreeDocument {
 /** MCP `phux_tree_wait`'s shape: the matching document, or why none matched. */
 export type TreeWaitResult =
   | (TreeDocument & { readonly outcome: "matched" })
-  | { readonly schema_version: number; readonly outcome: "closed" | "timed_out" };
+  | { readonly schema_version: 1; readonly outcome: "closed" | "timed_out" };
 
 /** `phux agent surface snapshot --out PATH --json`: facts about the frame written to `out`. */
 export interface SurfaceFacts {
-  readonly schema_version: number;
+  readonly schema_version: 1;
   readonly seq: number;
   readonly bytes: number;
   readonly format: "png" | "jpeg" | null;
@@ -78,6 +79,14 @@ export interface SurfaceFacts {
   readonly height: number | null;
   readonly content_type: string | null;
   readonly out: string | null;
+}
+
+/** `phux resource wait --json`: the fields the runtime reads; the rest pass through. */
+export interface ResourceWaitFields {
+  readonly resource: string;
+  readonly outcome: "exited" | "gone" | "timed_out";
+  readonly cursor: string | null;
+  readonly evidence_lost: boolean;
 }
 
 const SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
@@ -91,6 +100,12 @@ function selector(value: unknown, path: string): string {
 
 function optionalString(row: RecordValue, key: string, path: string): Record<string, string> {
   return row[key] === undefined || row[key] === null ? {} : { [key]: string(row[key], `${path}.${key}`) };
+}
+
+/** These documents are version 1 since they shipped; a newer one is refused, not misread. */
+function version1(root: RecordValue): 1 {
+  if (root.schema_version !== 1) throw new SchemaValidationError("$.schema_version", "the supported value 1");
+  return 1;
 }
 
 function nullableInteger(value: unknown, path: string, min: number, max: number): number | null {
@@ -155,7 +170,7 @@ export function parseTreeDocument(value: unknown): TreeDocument {
   const root = record(value, "$ (phux agent tree --json CLI shape)");
   if (!("document" in root)) throw new SchemaValidationError("$.document", "present (null before the first publish)");
   return {
-    schema_version: integer(root.schema_version, "$.schema_version", 1),
+    schema_version: version1(root),
     seq: integer(root.seq, "$.seq", 0),
     document: root.document,
   };
@@ -164,7 +179,7 @@ export function parseTreeDocument(value: unknown): TreeDocument {
 export function parseSurfaceFacts(value: unknown): SurfaceFacts {
   const root = record(value, "$ (phux agent surface snapshot --json CLI shape)");
   return {
-    schema_version: integer(root.schema_version, "$.schema_version", 1),
+    schema_version: version1(root),
     seq: integer(root.seq, "$.seq", 0),
     bytes: integer(root.bytes, "$.bytes", 0),
     format: root.format === null || root.format === undefined ? null : oneOf(root.format, "$.format", ["png", "jpeg"] as const),
@@ -172,5 +187,17 @@ export function parseSurfaceFacts(value: unknown): SurfaceFacts {
     height: nullableInteger(root.height, "$.height", 0, 4_294_967_295),
     content_type: root.content_type === undefined ? null : nullableString(root.content_type, "$.content_type"),
     out: root.out === undefined ? null : nullableString(root.out, "$.out"),
+  };
+}
+
+export function parseResourceWaitResult(value: unknown): ResourceWaitFields & Record<string, unknown> {
+  const root = record(value, "$");
+  integer(root.schema_version, "$.schema_version", 1);
+  return {
+    ...root,
+    resource: string(root.resource, "$.resource"),
+    outcome: oneOf(root.outcome, "$.outcome", ["exited", "gone", "timed_out"] as const),
+    cursor: nullableString(root.cursor, "$.cursor"),
+    evidence_lost: boolean(root.evidence_lost, "$.evidence_lost"),
   };
 }
