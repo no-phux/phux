@@ -296,7 +296,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "phux-client-core"
-version = "0.185.0"
+version = "0.186.0"
 dependencies = [
  "phux-core",
  "phux-perf",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "0.185.0"
+version = "0.186.0"
 dependencies = [
  "schemars",
  "serde",
@@ -322,11 +322,11 @@ dependencies = [
 
 [[package]]
 name = "phux-design"
-version = "0.185.0"
+version = "0.186.0"
 
 [[package]]
 name = "phux-perf"
-version = "0.185.0"
+version = "0.186.0"
 dependencies = [
  "libc",
  "nix",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "0.185.0"
+version = "0.186.0"
 dependencies = [
  "bitflags",
  "bytes",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "phux-wire-fixtures"
-version = "0.185.0"
+version = "0.186.0"
 dependencies = [
  "bytes",
  "phux-protocol",
