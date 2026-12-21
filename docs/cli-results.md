@@ -186,7 +186,7 @@ and grant results out of logs.
 | `server restart` | Command report by default. With `restore.on-start = false`, a successful restart runs `restore` and returns its result. |
 | `service status` | `supported`, `installed`, `unit` (null if unsupported), `state` (`not_installed`, `armed`, `running`, `stopped`), `running`, `armed`. All four states exit 0. |
 | `server permissions` | [Privacy report and settings result](./compatibility.md#server-permissions). |
-| `upgrade` | `result: "upgrading"`, `socket`. |
+| `upgrade` | [Result](./compatibility.md#upgrade-result). |
 | `update`, `channel` | [Update result v2](./compatibility.md#update-result). |
 | `policy` | `path`, `store`, `reason`, `fix`, `profile`, `managed_by`, `min_version`, `websocket_origins`, `audit_reads`, `version`, `features`, `warnings`. Optional `explain`: `sources`, `direction`, `host`, `peer`, `decisions`. |
 
