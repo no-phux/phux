@@ -122,6 +122,9 @@ impl Connection {
         if let Some(outcome) = self.reduce_discovery_reply(&frame) {
             return outcome;
         }
+        if let Some(outcome) = self.reduce_whoami(&frame) {
+            return outcome;
+        }
         if let Some(outcome) = self.reduce_agent_reply(&frame) {
             return outcome;
         }
@@ -187,6 +190,7 @@ impl Connection {
                     self.approvals
                         .negotiate(server_caps.features.contains(ServerFeature::Approvals)),
                 );
+                send.push(self.whoami_request());
                 Outcome {
                     // Subscribe before taking the attach snapshot: a child
                     // created during bootstrap must not fall into a discovery gap.

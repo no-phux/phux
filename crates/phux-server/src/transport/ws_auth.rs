@@ -86,7 +86,7 @@ fn authorize_request(
         return None;
     }
     let token = hex::decode(token_hex).ok()?;
-    store.authenticate_and_touch(&token)
+    store.authenticate_browser_and_touch(&token)
 }
 
 /// What an admitted upgrade carries: the connection's credential (the
@@ -98,6 +98,8 @@ pub(super) type Admitted = (
 
 /// Admit a WebSocket upgrade: the pairing token first, then, with a workload
 /// CA, the client certificate through the registry's current generation.
+/// A share link needs no certificate and stays the connection's credential
+/// beside one, so the engine mints only its view-only grant.
 /// Every refusal is the same 401 (`docs/remote.md#who-can-connect`).
 pub(super) fn admit_upgrade(
     req: &Request,
@@ -105,6 +107,9 @@ pub(super) fn admit_upgrade(
     workload: Option<(&crate::workload::ReloadingWorkloadRegistry, Option<&[u8]>)>,
 ) -> Option<Admitted> {
     let bearer = authorize_request(req, store)?;
+    if crate::auth::is_share_link(&bearer) {
+        return Some((bearer.clone(), bearer));
+    }
     let Some((registry, leaf)) = workload else {
         return Some((bearer.clone(), bearer));
     };
