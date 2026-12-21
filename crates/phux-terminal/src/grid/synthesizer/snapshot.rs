@@ -2,7 +2,8 @@ use super::{
     BoundedSnapshotBytes, CellIterator, CellWide, GRAPHEME_INLINE, GhosttyTerminal, GridRef, Pen,
     Point, PointCoordinate, RowIterator, Snapshot, SnapshotSynthesizer, Style, SynthesisError,
     emit_cell_bounded, emit_screen_mode, encode_graphemes_bounded, history_window_start,
-    kitty_replay, walk_viewport_rows, write_cup, write_reset_and_sgr_unresolved,
+    kitty_replay, viewport_row_is_wrapped, walk_viewport_rows, write_cup,
+    write_reset_and_sgr_unresolved,
 };
 use std::io::Write as _;
 
@@ -71,6 +72,9 @@ pub(super) fn write_full_paint_prologue(
 }
 
 /// `CUP` to each viewport row and emit its cells within the byte ceiling.
+/// A row below a soft-wrapped one skips the `CUP`: the row above ends with
+/// the cursor's wrap pending at its edge, so printing on wraps onto this row
+/// and marks the wrap, as no cursor move can.
 pub(super) fn paint_all_rows_bounded<'alloc>(
     rows: &mut RowIterator<'alloc>,
     cells: &mut CellIterator<'alloc>,
@@ -79,9 +83,13 @@ pub(super) fn paint_all_rows_bounded<'alloc>(
     out: &mut BoundedSnapshotBytes,
 ) -> Result<(), SynthesisError> {
     let mut prev_style: Option<Pen> = None;
+    let mut flows = false;
     walk_viewport_rows(rows, snapshot, rows_n, |row_index, row| {
-        write_cup(&mut out.bytes, row_index, 0);
-        out.check()?;
+        if !flows {
+            write_cup(&mut out.bytes, row_index, 0);
+            out.check()?;
+        }
+        flows = viewport_row_is_wrapped(row)?;
         let mut cell_iter = cells.update(row)?;
         while let Some(cell) = cell_iter.next() {
             emit_cell_bounded(cell, out, &mut prev_style)?;

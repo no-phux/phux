@@ -202,6 +202,8 @@ pub struct SnapshotSynthesizer<'alloc> {
     /// Per-tick rendered row bodies, rendered by [`Self::prepare_tick`]
     /// (dirty rows only) and shared by every consumer's diff.
     tick_rows: Vec<Vec<u8>>,
+    /// Each row's [`RowTail`], kept with [`Self::tick_rows`].
+    tick_tails: Vec<RowTail>,
     /// Cursor/mode epilogue for the current tick (consumer-independent).
     tick_epilogue: Vec<u8>,
     /// Alt-screen select bytes for the current tick; emitted only to a
@@ -222,6 +224,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             #[cfg(test)]
             last_rendered_rows: 0,
             tick_rows: Vec::new(),
+            tick_tails: Vec::new(),
             tick_epilogue: Vec::new(),
             tick_screen_toggle: Vec::new(),
         })
@@ -417,17 +420,57 @@ fn viewport_row_is_wrapped(row: &RowIteration<'_, '_>) -> Result<bool, Synthesis
     Ok(row.raw_row()?.is_wrapped()?)
 }
 
-/// Render one row's cells into `body` with a fresh SGR pen, so the row's byte
-/// sequence is self-contained and comparable regardless of its neighbours.
+/// What a row hands the row below it: whether it soft-wraps, and its last
+/// glyph (pen included) with that glyph's column.
+#[derive(Debug, Default, Clone)]
+struct RowTail {
+    wrapped: bool,
+    col: u16,
+    glyph: Vec<u8>,
+}
+
+/// `EL 0` at column 0: blanks the row and clears its soft-wrap bit.
+const ERASE_ROW: &[u8] = b"\x1b[K";
+
+/// Render one row into `body`, which a diff places after `CUP` to the row's
+/// first column and a pen reset. Each row's cells start from a fresh pen, so
+/// its bytes compare across ticks.
+///
+/// A cursor move cannot mark a soft wrap, so the client's bits are set the
+/// way a terminal sets them: an unwrapped row first erases itself, clearing a
+/// stale bit, and a row below a wrapped one first replays that row's last
+/// glyph, whose pending wrap carries the row's own first glyph over the edge.
+/// The row's bytes thus depend on `above`: a row whose wrap or last glyph
+/// changes re-renders the row below.
 fn render_row_body<'alloc>(
     cells: &mut CellIterator<'alloc>,
     row: &RowIteration<'alloc, '_>,
+    (row_index, cols): (u16, u16),
+    above: Option<&RowTail>,
     body: &mut Vec<u8>,
+    tail: &mut RowTail,
 ) -> Result<(), SynthesisError> {
+    tail.wrapped = viewport_row_is_wrapped(row)?;
+    if !tail.wrapped {
+        body.extend_from_slice(ERASE_ROW);
+    }
+    if let Some(above) = above.filter(|above| above.wrapped && row_index > 0) {
+        write_cup(body, row_index - 1, above.col);
+        body.extend_from_slice(&above.glyph);
+    }
     let mut prev_style: Option<Pen> = None;
     let mut cell_iter = cells.update(row)?;
+    let mut x: u16 = 0;
     while let Some(cell) = cell_iter.next() {
+        // The last glyph: the final column's, or a wide glyph's ending there.
+        if x.saturating_add(2) >= cols && !matches!(cell.raw_cell()?.wide()?, CellWide::SpacerTail)
+        {
+            tail.glyph.clear();
+            emit_cell(cell, &mut tail.glyph, &mut None)?;
+            tail.col = x;
+        }
         emit_cell(cell, body, &mut prev_style)?;
+        x = x.saturating_add(1);
     }
     Ok(())
 }

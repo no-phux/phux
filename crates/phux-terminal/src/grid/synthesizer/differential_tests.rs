@@ -177,6 +177,9 @@ struct Pair {
     synth_a: SnapshotSynthesizer<'static>,
     synth_b: SnapshotSynthesizer<'static>,
     consumers: Vec<Consumer>,
+    /// A client replaying the first consumer's diffs from `b`, and its size.
+    mirror: GhosttyTerminal<'static, 'static>,
+    mirror_size: (u16, u16),
     /// Ticks on `a` that rendered some but not all rows.
     partial_ticks: usize,
     /// Ticks on `a` that rendered nothing.
@@ -196,6 +199,8 @@ impl Pair {
             synth_a: SnapshotSynthesizer::new().expect("synth a"),
             synth_b: SnapshotSynthesizer::new().expect("synth b"),
             consumers: Vec::new(),
+            mirror: term(),
+            mirror_size: (cols, rows),
             partial_ticks: 0,
             clean_ticks: 0,
         }
@@ -269,8 +274,36 @@ impl Pair {
                 .synth_b
                 .diff_consumer(cols, rows_n, live_cm, &mut consumer.b);
             assert_eq!(da.bytes, db.bytes, "{ctx}: consumer {i} emit-once diff");
+            if i == 0 && !db.bytes.is_empty() {
+                // A client applies each diff at the diff's size.
+                if self.mirror_size != (db.cols, db.rows) {
+                    let resized = self.mirror.resize(db.cols, db.rows, 8, 16);
+                    assert!(resized.is_ok(), "{ctx}: resize mirror");
+                    self.mirror_size = (db.cols, db.rows);
+                }
+                self.mirror.vt_write(&db.bytes);
+            }
         }
+        // `b`'s synthesizer rebuilds its pool every tick, so a fresh walk
+        // here costs it nothing.
+        let source = wraps(&self.b);
+        assert!(source.is_ok(), "{ctx}: read soft wraps");
+        assert_eq!(
+            wraps(&self.mirror).ok(),
+            source.ok(),
+            "{ctx}: mirror soft wraps"
+        );
     }
+}
+
+/// Viewport rows that soft-wrap onto the next viewport row.
+fn wraps(t: &GhosttyTerminal<'_, '_>) -> Result<Vec<u32>, SynthesisError> {
+    let screen = SnapshotSynthesizer::new()?.screen_state(t, 0)?;
+    let last = u32::from(screen.rows).saturating_sub(1);
+    let mut lines = screen.soft_wrap.map_or_default(|wrap| wrap.lines);
+    // The bottom row's wrap continues off screen: nothing below can mark it.
+    lines.retain(|&row| row < last);
+    Ok(lines)
 }
 
 fn run(seed: u64, (cols, rows): (u16, u16)) -> (usize, usize) {
