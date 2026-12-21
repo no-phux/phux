@@ -133,13 +133,14 @@ local_proof() (
     # The server, host tests and simulator share this Mac with release builds.
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
     server="$(binary phux)" || exit 1
-    [[ -x "$server" ]] || exit 1
+    # The cache can evict the server while the simulator builds.
+    cp -f "$server" "$evidence/phux" || exit 1
     cd clients/rune || exit 1
     cargo test --locked --lib desk::phone:: || exit 1
     cargo xtask ios build --target simulator --out "$evidence/simulator" || exit 1
     for transport in quic wss; do
         cargo xtask ios qualify --app "$evidence/simulator/Phux Rune.app" \
-            --phux "$server" --transport "$transport" --out "$evidence/$transport" || exit 1
+            --phux "$evidence/phux" --transport "$transport" --out "$evidence/$transport" || exit 1
     done
 )
 

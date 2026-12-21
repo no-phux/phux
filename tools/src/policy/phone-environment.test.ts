@@ -200,7 +200,7 @@ for (const failure of ["none", "quic", "wss"]) {
       true,
       `
 home="$HOME" rev=latest short=latest
-mkdir "$HOME/clients" "$HOME/clients/rune"
+mkdir "$HOME/clients" "$HOME/clients/rune" "$home/qualification"
 git() { return 0; }
 cargo() {
     case "$1 $2" in
@@ -208,6 +208,7 @@ cargo() {
         "test --locked") echo TEST >> "$HOME/steps" ;;
         "xtask ios")
             if [[ "$3" == build ]]; then echo SIM >> "$HOME/steps"; return; fi
+            [[ "$7" == "$home/qualification/phux" && -x "$7" ]] || exit 2
             echo "$9" >> "$HOME/steps"
             [[ "$9" != "${failure}" ]] ;;
         *) return 1 ;;
