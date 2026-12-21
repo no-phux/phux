@@ -24,6 +24,10 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/spec/wire-schema.json": ["phux"],
   "docs/spec/{config,plugin}.schema.json": ["phux"],
   "docs/{reference,assets}/**": ["phux"],
+  // Rune's app-keys reference tests compare app-keys.md and check the
+  // desktop shortcuts taught in getting-started.md.
+  "docs/reference/app-keys.md": ["rune"],
+  "docs/getting-started.md": ["rune"],
   "docs/agents.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],

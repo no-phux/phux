@@ -47,6 +47,8 @@ test.each<[string[], Surface[]]>([
   [["README.md"], ["phux"]],
   [["docs/spec/wire-schema.json"], ["phux"]],
   [["docs/spec/config.schema.json"], ["phux"]],
+  [["docs/getting-started.md"], ["rune"]],
+  [["docs/reference/app-keys.md"], ["phux", "rune"]],
   [["docs/agents.md"], ["phux"]],
   [["examples/agents/05-program-status.sh"], ["phux"]],
   [["examples/agents/tests/program-status-smoke.sh"], ["phux"]],
@@ -218,6 +220,8 @@ test("docs_only holds only for documentation no build reads", () => {
     [["docs/development.md", "docs/spec/wire-schema.json"], false],
     [["docs/plugins.md"], true],
     [["docs/reference/cli.md"], false],
+    [["docs/reference/app-keys.md"], false],
+    [["docs/getting-started.md"], false],
     [["docs/agents.md"], false],
     [["docs/consumers/agents.md"], true],
     [["CHANGELOG.md"], false],
@@ -233,31 +237,38 @@ test("docs_only holds only for documentation no build reads", () => {
 test("docs a crate reads leave the docs-only path", () => {
   // A quoted docs/ path in Rust source is a fixture or an embedded input.
   const literal = /"(?:\.\.\/)*(docs\/[^"\s{}]+)"/g;
-  const read = new Set<string>();
-  // Git's fixed-string scan skips ignored build output and avoids opening
-  // every Rust file a second time in the JS process.
-  const candidates = git([
-    "grep",
-    "--threads=2",
-    "--untracked",
-    "-l",
-    "-z",
-    "-F",
-    "docs/",
-    "--",
-    ":(glob)crates/**/*.rs",
-  ]);
-  for (const source of candidates.split("\0").filter(Boolean)) {
-    for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
-      const path = match[1] ?? "";
-      if (statSync(join(ROOT, path), { throwIfNoEntry: false })) read.add(path.replace(/\/$/, ""));
+  const scopes: [glob: string, surface: Surface][] = [
+    [":(glob)crates/**/*.rs", "phux"],
+    [":(glob)clients/rune/**/*.rs", "rune"],
+  ];
+  for (const [glob, surface] of scopes) {
+    const read = new Set<string>();
+    // Git's fixed-string scan skips ignored build output and avoids opening
+    // every Rust file a second time in the JS process.
+    const candidates = git([
+      "grep",
+      "--threads=2",
+      "--untracked",
+      "-l",
+      "-z",
+      "-F",
+      "docs/",
+      "--",
+      glob,
+    ]);
+    for (const source of candidates.split("\0").filter(Boolean)) {
+      for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
+        const path = match[1] ?? "";
+        if (statSync(join(ROOT, path), { throwIfNoEntry: false }))
+          read.add(path.replace(/\/$/, ""));
+      }
     }
-  }
-  expect(read.size).toBeGreaterThan(0);
-  for (const path of read) {
-    const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
-    const result = classifier.classify([probe]);
-    expect([probe, result.docsOnly, result.needed.has("phux")]).toEqual([probe, false, true]);
+    expect([glob, read.size > 0]).toEqual([glob, true]);
+    for (const path of read) {
+      const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
+      const result = classifier.classify([probe]);
+      expect([probe, result.docsOnly, result.needed.has(surface)]).toEqual([probe, false, true]);
+    }
   }
 });
 

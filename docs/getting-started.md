@@ -55,7 +55,7 @@ all clients on the server.
 
 Open [the desktop app](./install.md#desktop-app) on the same host.
 Select an existing session or create one. Open the command palette
-(`⌘K` on macOS, `Ctrl+Shift+K` on Linux) and choose **Split right**.
+(<kbd>⌘K</kbd> on macOS, <kbd>Ctrl+Shift+K</kbd> on Linux) and choose **Split right**.
 Quit and reopen the app to see both shells again.
 
 [Desktop shortcuts](./reference/app-keys.md) · [Pair a phone](./clients.md#phones)

@@ -15,9 +15,9 @@ const BANNER: &str = "<!--\n\
     survive. Regenerate with `just docs-gen`.\n\
     -->";
 
-/// `docs/` in this checkout.
-fn docs_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs")
+/// The repository root for this checkout.
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// A platform's chords as one table cell: the first is the one the app
@@ -62,15 +62,20 @@ fn render() -> String {
     page
 }
 
-/// The `<kbd>` chords inside the `## In the desktop app` section of the
-/// getting-started page.
-fn taught_chords(guide: &str) -> Vec<String> {
+/// The `## In the desktop app` section of the getting-started page.
+fn desktop_section(guide: &str) -> &str {
     let start = guide.find("## In the desktop app").unwrap_or(guide.len());
     let section = &guide[start..];
-    let end = section[2..]
-        .find("\n## ")
+    let end = section
+        .get(2..)
+        .and_then(|rest| rest.find("\n## "))
         .map_or(section.len(), |at| at + 2);
-    section[..end]
+    &section[..end]
+}
+
+/// The `<kbd>` chords inside a markdown section.
+fn taught_chords(section: &str) -> Vec<String> {
+    section
         .split("<kbd>")
         .skip(1)
         .filter_map(|rest| rest.split_once("</kbd>").map(|(key, _)| key.to_owned()))
@@ -79,7 +84,7 @@ fn taught_chords(guide: &str) -> Vec<String> {
 
 #[test]
 fn app_keys_reference_is_current() {
-    let path = docs_dir().join("reference/app-keys.md");
+    let path = repo_root().join("docs/reference/app-keys.md");
     let page = render();
     if std::env::var_os("RUNE_APP_KEYS_BLESS").is_some() {
         std::fs::write(&path, &page).expect("write the reference page");
@@ -95,11 +100,17 @@ fn app_keys_reference_is_current() {
 /// the reference lists, so a rebound default cannot leave the guide wrong.
 #[test]
 fn getting_started_teaches_real_app_keys() {
-    let guide = std::fs::read_to_string(docs_dir().join("getting-started.md")).expect("guide");
-    let taught = taught_chords(&guide);
+    let guide =
+        std::fs::read_to_string(repo_root().join("docs/getting-started.md")).expect("guide");
+    let section = desktop_section(&guide);
+    let taught = taught_chords(section);
     assert!(
-        taught.len() >= 8,
-        "the guide teaches the app's keys: {taught:?}"
+        taught.len() >= 2,
+        "the guide teaches the desktop app's macOS and Linux keys: {taught:?}"
+    );
+    assert!(
+        section.contains("./reference/app-keys.md"),
+        "the guide links to docs/reference/app-keys.md"
     );
     let page = render();
     for chord in taught {
@@ -108,4 +119,16 @@ fn getting_started_teaches_real_app_keys() {
             "getting-started teaches {chord}, which no app command binds"
         );
     }
+}
+
+#[test]
+fn desktop_section_isolates_only_its_own_chords() {
+    let guide = "## Before\n<kbd>C-a</kbd>\n## In the desktop app\n\
+                 Use <kbd>⌘K</kbd> or <kbd>Ctrl+Shift+K</kbd>.\n\
+                 ## After\n<kbd>C-a</kbd>\n";
+    assert_eq!(
+        taught_chords(desktop_section(guide)),
+        ["⌘K", "Ctrl+Shift+K"]
+    );
+    assert!(taught_chords(desktop_section("## Only other sections")).is_empty());
 }
