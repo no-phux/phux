@@ -235,3 +235,117 @@ fn one_escape_or_close_chord_leaves_settings() {
         }
     }
 }
+
+#[test]
+fn new_tab_chord_from_find_bar_closes_find_and_releases_focus() {
+    let (client, mut rt) = window();
+    rt.update(|d, _| d.open_find());
+    settle_frames(&mut rt, 4, 1.0);
+    assert_eq!(focused(&mut rt).as_deref(), Some("find-query"));
+    rt.key(crate::keys::plain(Key::Text("needle".into())));
+    settle_frames(&mut rt, 4, 1.0);
+    assert_eq!(rt.state.connection.find_query.text, "needle");
+
+    rt.key(KeyEvent {
+        key: Key::Command('t'),
+        mods: Mods {
+            cmd: true,
+            logo: cfg!(target_os = "macos"),
+            ctrl: !cfg!(target_os = "macos"),
+            shift: !cfg!(target_os = "macos"),
+            ..Mods::default()
+        },
+    });
+    rt.frame(0.0);
+    assert_eq!(
+        rt.state.connection.pending_splits.len(),
+        1,
+        "NewTerminal chord queues the new tab"
+    );
+    assert!(rt.state.connection.find.is_none());
+    assert!(!rt.state.connection.find_query.focused);
+    assert_eq!(focused(&mut rt), None);
+
+    types(&client, &mut rt, "after new tab from find");
+    assert_eq!(
+        rt.state.connection.find_query.text, "needle",
+        "typing after NewTerminal never lands in the closed find field"
+    );
+}
+
+fn organized_window() -> (Arc<Client>, rune::Runtime<Desk>) {
+    let caps = crate::test_support::terminal::organized(
+        phux_protocol::caps::ServerCapabilities::default(),
+    );
+    let replica = crate::test_support::terminal::Replica::with_capabilities(120, 40, 2, caps);
+    let mut desk = crate::test_support::window();
+    replica.show(&mut desk);
+    let mut rt =
+        crate::test_support::app(desk, crate::test_support::SIZE, crate::test_support::SCALE);
+    rt.on_key = Some(Desk::key);
+    rt.poll = Some(|d, _, tx| d.return_keyboard(tx));
+    settle_frames(&mut rt, 4, 1.0);
+    (replica.client, rt)
+}
+
+#[test]
+fn pane_leaving_shortcuts_from_find_bar_close_find_while_stepping_keeps_it() {
+    for action in [Shortcut::SplitRight, Shortcut::NewSession] {
+        let (client, mut rt) = organized_window();
+        rt.update(|d, _| d.open_find());
+        settle_frames(&mut rt, 4, 1.0);
+        assert_eq!(focused(&mut rt).as_deref(), Some("find-query"));
+
+        rt.update(|d, tx| d.menu_command(action, tx));
+        rt.frame(0.0);
+        assert!(
+            rt.state.connection.find.is_none(),
+            "{action:?} closes find immediately"
+        );
+        assert!(!rt.state.connection.find_query.focused, "{action:?}");
+        assert_eq!(focused(&mut rt), None, "{action:?}");
+        types(&client, &mut rt, "after pane-leaving shortcut");
+    }
+
+    // Switching to another pane in the same session closes find and blurs it
+    // without waiting for a later poll.
+    let (client, mut rt) = organized_window();
+    let other = phux_protocol::ids::ResourceId::local(2);
+    rt.update(|d, _| d.open_find());
+    settle_frames(&mut rt, 4, 1.0);
+    assert_eq!(focused(&mut rt).as_deref(), Some("find-query"));
+    rt.update(|d, tx| {
+        d.show(&other, "main");
+        d.blur_closed_find(tx);
+    });
+    rt.frame(0.0);
+    assert!(rt.state.connection.find.is_none());
+    assert!(!rt.state.connection.find_query.focused);
+    assert_eq!(focused(&mut rt), None);
+    types(&client, &mut rt, "after switching pane from find");
+
+    // Tabbing from the find field onto a find-bar button and pressing New Tab
+    // also closes find and hands the keyboard back.
+    let (client, mut rt) = window();
+    rt.update(|d, _| d.open_find());
+    settle_frames(&mut rt, 4, 1.0);
+    rt.set_full_keyboard_access(true);
+    rt.key(crate::keys::plain(Key::Tab));
+    settle_frames(&mut rt, 4, 1.0);
+    assert!(focused(&mut rt).is_some_and(|key| key.starts_with("find-")));
+    rt.update(|d, tx| d.menu_command(Shortcut::NewTerminal, tx));
+    rt.frame(0.0);
+    assert!(rt.state.connection.find.is_none());
+    assert_eq!(focused(&mut rt), None);
+    types(&client, &mut rt, "after new tab from find button");
+
+    // Stepping matches stays in find and keeps focus in the find field.
+    let (_client, mut rt) = window();
+    rt.update(|d, _| d.open_find());
+    settle_frames(&mut rt, 4, 1.0);
+    rt.update(|d, tx| d.menu_command(Shortcut::FindNext, tx));
+    rt.frame(0.0);
+    assert!(rt.state.connection.find.is_some());
+    assert!(rt.state.connection.find_query.focused);
+    assert_eq!(focused(&mut rt).as_deref(), Some("find-query"));
+}
