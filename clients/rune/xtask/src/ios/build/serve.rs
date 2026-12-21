@@ -2,8 +2,8 @@
 //! scheduled-download page.
 //!
 //! Reuse the existing loopback listener behind private HTTPS. Published
-//! build folders stay immutable; /scheduled/ selects the newest complete
-//! build on read. This server never signs, installs, pairs, or reads
+//! build folders stay immutable; /scheduled/ selects the two newest complete
+//! builds on read. This server never signs, installs, pairs, or reads
 //! private delivery receipts.
 
 use std::fs::{self, File};
@@ -59,7 +59,7 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
     Ok(0)
 }
 
-/// The newest complete, correctly addressed build's download.
+/// A complete, correctly addressed build's download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Release {
     pub version: String,
@@ -180,16 +180,26 @@ fn candidate(child: &Path, base_url: &str) -> Option<(Order, Release)> {
 
 /// Read complete published children of `scheduled/`, never private
 /// packaging output: the newest marketing version, then build.
-pub(crate) fn latest_release(directory: &Path, base_url: &str) -> Option<Release> {
+pub(crate) fn recent_releases(directory: &Path, base_url: &str) -> Vec<Release> {
     let scheduled = directory.join("scheduled");
     if !scheduled.is_dir() || scheduled.is_symlink() {
-        return None;
+        return Vec::new();
     }
-    let children = fs::read_dir(&scheduled).ok()?.flatten();
-    let releases = children.filter_map(|child| candidate(&child.path(), base_url));
+    let Ok(children) = fs::read_dir(&scheduled) else {
+        return Vec::new();
+    };
+    let mut releases: Vec<_> = children
+        .flatten()
+        .filter_map(|child| candidate(&child.path(), base_url))
+        .collect();
+    releases.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    // Folder names break ties, but a second copy is never a fallback.
+    releases.dedup_by_key(|((version, build, _), _)| (*version, *build));
     releases
-        .max_by(|a, b| a.0.cmp(&b.0))
+        .into_iter()
+        .take(2)
         .map(|(_, release)| release)
+        .collect()
 }
 
 const STYLE: &str = "html{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;\
@@ -202,8 +212,8 @@ color:light-dark(#fff,#17191d);text-decoration:none;font-weight:650;text-align:c
 a{color:inherit}a:focus-visible{outline:3px solid #6897e8;outline-offset:4px}footer{\
 font-size:.85rem;border-top:1px solid light-dark(#ddd,#444);margin-top:36px;padding-top:20px}";
 
-pub(crate) fn download_page(release: Option<&Release>) -> String {
-    let content = release.map_or_else(
+pub(crate) fn download_page(releases: &[Release]) -> String {
+    let content = releases.first().map_or_else(
         || {
             "<p class=version>No phone build published yet.</p>
 <p>Check this same page again later.</p>"
@@ -214,12 +224,24 @@ pub(crate) fn download_page(release: Option<&Release>) -> String {
             let install = escape(&release.install);
             let ipa = escape(&format!("{}PhuxRune.ipa", release.url));
             format!(
-                "<p class=version>Version {version}<span>Build {build}</span></p>
+                "<p class=version>Latest · Version {version}<span>Build {build}</span></p>
 <a class=install href='{install}'>Install on iPhone</a>
 <p><a href='{ipa}'>Download IPA</a></p>"
             )
         },
     );
+    let fallback = releases.get(1).map_or_else(String::new, |release| {
+        let (version, build) = (escape(&release.version), escape(&release.build));
+        let install = escape(&release.install);
+        let ipa = escape(&format!("{}PhuxRune.ipa", release.url));
+        format!(
+            "<details><summary>Previous build · Version {version} · Build {build}</summary>
+<p>Use this fallback if the latest build causes problems. Apple requires approval for installation.
+iOS may refuse to replace a newer build with an older one. This page never downgrades your app automatically.</p>
+<p><a href='{install}'>Install previous build</a></p>
+<p><a href='{ipa}'>Download previous IPA</a></p></details>"
+        )
+    });
     format!(
         "<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content='width=device-width,initial-scale=1'>
@@ -228,6 +250,7 @@ pub(crate) fn download_page(release: Option<&Release>) -> String {
 <div class=eyebrow>iPhone · Private downloads</div><h1>Phux</h1>
 <p>The newest published phone build, always at this link.</p>
 {content}
+{fallback}
 <footer><p>Turn on Tailscale and open this page in Safari on your registered iPhone.
 Tap Install and approve the iOS prompt. Update in place—don’t delete the app first.</p>
 <p>Save this page with Safari’s Share → Add to Home Screen.
@@ -316,7 +339,7 @@ fn respond(request: Request, site: &Site) -> io::Result<()> {
         return request.respond(Response::empty(308).with_header(location));
     }
     if matches!(path, "/scheduled/" | "/scheduled/index.html") {
-        let page = download_page(latest_release(&site.directory, &site.base_url).as_ref());
+        let page = download_page(&recent_releases(&site.directory, &site.base_url));
         let response = Response::from_string(page)
             .with_header(header("Content-Type", "text/html; charset=utf-8")?)
             .with_header(header("Cache-Control", "no-store")?)

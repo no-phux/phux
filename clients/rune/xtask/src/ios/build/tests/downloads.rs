@@ -13,7 +13,7 @@ use serde_json::json;
 
 use super::{plist_bytes, temporary};
 use crate::ios::build::ota::{BUNDLE_ID, site_documents};
-use crate::ios::build::serve::{self, INFO, Release, Site, download_page, latest_release};
+use crate::ios::build::serve::{self, INFO, Release, Site, download_page, recent_releases};
 
 const BASE: &str = "https://private.example/phone/";
 
@@ -53,7 +53,7 @@ impl Catalog {
     }
 
     fn latest(&self) -> Option<Release> {
-        latest_release(&self.root, BASE)
+        recent_releases(&self.root, BASE).into_iter().next()
     }
 
     fn latest_url(&self) -> String {
@@ -108,6 +108,21 @@ fn numeric_marketing_then_build_order_not_directory_name_or_mtime() {
             ("url".into(), manifest)
         ]
     );
+}
+
+#[test]
+fn fallback_skips_duplicate_publications_and_incomplete_builds() {
+    let catalog = Catalog::new();
+    catalog.publish("old", "0.1.9", "99");
+    catalog.publish("previous", "0.1.10", "9");
+    let broken = catalog.publish("broken", "0.1.10", "10");
+    fs::remove_file(broken.join("manifest.plist")).unwrap();
+    catalog.publish("copy", "0.1.10", "11.0");
+    catalog.publish("latest", "0.1.10", "11");
+    let releases = recent_releases(&catalog.root, BASE);
+    assert_eq!(releases.len(), 2);
+    assert_eq!(releases[0].url, format!("{BASE}scheduled/latest/"));
+    assert_eq!(releases[1].url, format!("{BASE}scheduled/previous/"));
 }
 
 #[test]
@@ -175,9 +190,10 @@ fn external_asset_addresses_and_symlinked_files_are_not_install_candidates() {
 #[test]
 fn empty_catalog_has_no_install_action() {
     assert!(Catalog::new().latest().is_none());
-    let page = download_page(None);
+    let page = download_page(&[]);
     assert!(page.contains("No phone build published yet"));
     assert!(!page.contains("itms-services:"));
+    assert!(!page.contains("Previous build"));
 }
 
 /// One request: status, headers and body.
@@ -240,11 +256,21 @@ fn live_page_updates_without_server_restart_and_keeps_immutable_assets() {
         (200, "no-store")
     );
     assert!(String::from_utf8_lossy(&body).contains("Version 0.1.33"));
+    assert!(!String::from_utf8_lossy(&body).contains("Previous build"));
     catalog.publish("next", "0.1.34", "1.41.4");
     let (status, _, body) = request(port, "/scheduled/", "GET");
     let text = String::from_utf8_lossy(&body).into_owned();
     assert_eq!(status, 200);
-    assert!(text.contains("Version 0.1.34") && text.contains("scheduled%2Fnext%2Fmanifest.plist"));
+    let (latest, previous) = text.split_once("<details>").unwrap();
+    assert!(latest.contains("Latest · Version 0.1.34") && latest.contains("Build 1.41.4"));
+    assert!(latest.contains("class=install"));
+    assert!(latest.contains("scheduled%2Fnext%2Fmanifest.plist"));
+    assert!(latest.contains("scheduled/next/PhuxRune.ipa"));
+    assert!(previous.contains("Previous build · Version 0.1.33 · Build 1.41.3"));
+    assert!(previous.contains("scheduled%2Ffirst%2Fmanifest.plist"));
+    assert!(previous.contains("scheduled/first/PhuxRune.ipa"));
+    assert!(previous.contains("iOS may refuse") && previous.contains("never downgrades"));
+    assert_eq!(text.matches("itms-services:").count(), 2);
     let (status, head_headers, head_body) = request(port, "/scheduled/index.html", "HEAD");
     assert_eq!((status, head_body.as_slice()), (200, &b""[..]));
     assert_eq!(
