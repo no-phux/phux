@@ -110,12 +110,9 @@ fn a_sigkilled_server_leaves_the_latest_workspace_and_restore_brings_it_back() {
     server.sigkill();
     let text = std::fs::read_to_string(&archive).expect("archive survives SIGKILL");
     let after_kill: serde_json::Value = serde_json::from_str(&text).expect("archive is whole");
+    // A kill mid-save may leave `workspace.json.autosave.tmp`; the archive
+    // is still whole, and the next save overwrites the temp file.
     assert_eq!(names(&after_kill), ["beta", "gamma", "seed"]);
-    assert!(
-        !archive
-            .with_file_name("workspace.json.autosave.tmp")
-            .exists()
-    );
 
     // `archive import` into a plain server recreates the sessions, empty and
     // persistent: an import never starts a process (R16).
