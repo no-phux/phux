@@ -91,7 +91,6 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `forward.agent` | `false` |
 | `forward.tcp` | `true` |
 | `iroh.enabled` | `false` |
-| `iroh.relays` | `[]` |
 | `keybindings.copy-mode-stay` | `false` |
 | `keybindings.defaults` | `true` |
 | `keybindings.prefix` | `"C-a"` |
