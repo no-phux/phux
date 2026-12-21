@@ -180,7 +180,6 @@ fn custom_question(id: &str, fields: Vec<Field>) -> Pending {
         directory: None,
         title: "Question".to_owned(),
         fields,
-        secret: None,
         kind: None,
     }
 }

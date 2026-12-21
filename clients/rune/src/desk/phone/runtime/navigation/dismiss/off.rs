@@ -37,5 +37,11 @@ fn under_off_a_swipe_takes_the_page_at_once() {
     let mut rt = sessions_off();
     drag(&mut rt, [300.0, 500.0], [-200.0, 0.0], 1.0);
     assert_eq!(rt.state.phone_page(), None);
+    assert!(
+        rt.presented("phone-navigation-layer").is_none(),
+        "the page is gone, not exiting under Off"
+    );
+    // Rune delivers queued layout callbacks on a follow-up frame.
+    rt.frame(1.0 / 60.0);
     assert!(!rt.animating, "the page leaves without an exit under Off");
 }

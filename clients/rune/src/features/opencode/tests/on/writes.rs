@@ -155,7 +155,6 @@ fn question() -> Incoming {
         id: "frm_1".to_owned(),
         session: NATIVE.to_owned(),
         directory: None,
-        secret: None,
         kind: None,
         title: "Which crate?".to_owned(),
         fields: vec![opencode_kit::model::Field {

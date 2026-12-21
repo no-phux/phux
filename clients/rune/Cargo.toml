@@ -38,14 +38,14 @@ phux-protocol = { path = "../../crates/phux-protocol" }
 # SVG raster/text, media, native dialogs, and desktop shell. `tooling` keeps
 # headless qualification and motion-gate builds (and implies devtools/json);
 # opencode-view additionally inherits OpenCode's workspace Rune features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205", default-features = false, features = ["accessibility", "animated", "bmp", "dbus", "desktop-shell", "gif", "icc", "ico", "jpeg", "media", "layer-effects", "metal-backend", "metal-wgsl-compiler", "native-file-dialog", "ogg-audio", "png", "svg", "svg-raster", "svg-text", "text-edit", "text-full", "tooling", "wayland-csd-frame", "webp", "x11"] }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205" }
-rune-perf = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d", default-features = false, features = ["accessibility", "animated", "bmp", "dbus", "desktop-shell", "gif", "icc", "ico", "jpeg", "media", "layer-effects", "metal-backend", "metal-wgsl-compiler", "native-file-dialog", "ogg-audio", "png", "svg", "svg-raster", "svg-text", "text-edit", "text-full", "tooling", "wayland-csd-frame", "webp", "x11"] }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d" }
+rune-perf = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d" }
 # Least-squares lift velocity for the phone's gestures (`VelocityTracker`);
 # already in Rune's graph, which does not re-export it.
-rune-motion = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205" }
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d" }
 # The quick terminal's shortcut recorder and themable components.
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205", features = ["studio", "markdown", "mermaid", "math"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d", features = ["studio", "markdown", "mermaid", "math"] }
 # Cuts the onboarding fox's 16-bit sprite strips into frames; already locked.
 png = "0.17"
 serde_json = "1"
@@ -74,11 +74,11 @@ rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # MIT, from the OpenCode monorepo at one commit whose Rune pin must equal ours
 # (tests/policy/pins.rs); a git dependency because `opencode-ui` embeds a
 # file from outside its crate. Bump both pins together.
-session-view = { git = "https://github.com/anomalyco/opencode", rev = "2aff503abaa903e137092e3399043918011ad6d7", optional = true }
-opencode-kit = { git = "https://github.com/anomalyco/opencode", rev = "2aff503abaa903e137092e3399043918011ad6d7", optional = true }
-opencode-pickers = { git = "https://github.com/anomalyco/opencode", rev = "2aff503abaa903e137092e3399043918011ad6d7", optional = true }
+session-view = { git = "https://github.com/anomalyco/opencode", rev = "b3762543fdbfed6117e66df22d429f28a74c0c2c", optional = true }
+opencode-kit = { git = "https://github.com/anomalyco/opencode", rev = "b3762543fdbfed6117e66df22d429f28a74c0c2c", optional = true }
+opencode-pickers = { git = "https://github.com/anomalyco/opencode", rev = "b3762543fdbfed6117e66df22d429f28a74c0c2c", optional = true }
 # `TimelineHost::knobs`: the timeline's tuning values, at their defaults.
-rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205", optional = true }
+rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d", optional = true }
 
 [features]
 # The shipping graph links OpenCode's timeline, so the ordinary desktop and
@@ -115,7 +115,7 @@ phux-lua = { path = "../../crates/phux-lua", default-features = false }
 # of Rune's workspace at our Rune pin, with psychoscript from the commit
 # that Rune revision names (tests/policy/pins.rs). No `watch`: its `notify`
 # is CC0-1.0, which deny.toml refuses, so the tier polls file stamps.
-rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205", optional = true }
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d", optional = true }
 
 # Catching SIGXFSZ, so a write past RLIMIT_FSIZE fails instead of killing
 # the app (src/file_size.rs); already in the graph.
