@@ -104,6 +104,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             fields("Stop", "-", "-", "0", "-", "-"),
             vec![
                 "agent hook-payload",
+                "agent hook-recap @42",
                 "agent hook-transcript",
                 "agent emit @42 --type stop",
             ],
@@ -272,6 +273,7 @@ fn transcript_entries_ride_provider_raw_on_stdin_by_default() {
         log,
         [
             "agent hook-payload",
+            "agent hook-recap @42",
             "agent hook-transcript",
             "agent emit @42 --type provider_raw --data -",
             &format!("stdin:{entry}"),
@@ -289,9 +291,10 @@ fn transcript_entries_ride_provider_raw_on_stdin_by_default() {
     for arm in ["working", "tool-end", "done"] {
         let log = h.hook_env(arm, "{}", fields, false, &off);
         assert!(
-            !log.iter()
-                .any(|line| line.contains("transcript") || line.contains("provider_raw")),
-            "opted out, arm `{arm}` must not read or emit a transcript: {log:?}"
+            !log.iter().any(|line| line.contains("transcript")
+                || line.contains("provider_raw")
+                || line.contains("hook-recap")),
+            "opted out, arm `{arm}` must not read or emit a transcript or recap: {log:?}"
         );
     }
     let silent = h.hook_env("tool-end", "{}", fields, false, &[]);
