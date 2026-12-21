@@ -13,9 +13,16 @@ use phux_client_runtime::{Client, Runtime, Target};
 use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{
     BootstrapLimits, BootstrapProfile, BootstrapStreamProfile, ServerCapabilities,
+    ServerFeatureExt, ServerFeatureExtSet,
 };
-use phux_protocol::ids::{BootstrapId, ClientId, ResourceId, SessionId, StreamId, WindowId};
-use phux_protocol::wire::frame::{AttachTarget, FrameKind};
+use phux_protocol::ids::{
+    AuthorityId, BootstrapId, ClientId, ResourceId, Revision, SessionId, SessionKey, StreamId,
+    WindowId,
+};
+use phux_protocol::wire::frame::{
+    AttachTarget, Command, CommandResult, CommandValue, ErrorCode, FrameKind, OrganizationPage,
+    SessionRecord,
+};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
 use super::{HostKind, State, with_host};
@@ -24,6 +31,12 @@ use super::{HostKind, State, with_host};
 /// passes it as the configuration's `endpoint`, the Android shell keeps
 /// it as the open computer's.
 pub const ENDPOINT: &str = "phux-demo:";
+
+/// What an action that needs a real computer says.
+pub(crate) const PAIR: &str = "Pair a computer to do this";
+/// Why the demo refused it, as the end of the window's own sentence
+/// ("The new session didn't finish: …").
+const REFUSED: &str = "this is a demo; pair a computer first";
 
 /// What the top bar names the computer.
 const NAME: &str = "Demo";
@@ -138,13 +151,19 @@ fn seed() -> Client {
             protocol_major: PROTOCOL_VERSION.major,
             protocol_minor: PROTOCOL_VERSION.minor,
             protocol_patch: PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new(),
+            // Organized, as a current server is: creates are sent, and so
+            // answered, rather than refused in the client.
+            server_caps: ServerCapabilities::new()
+                .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization])),
             server_id: vec![0xD0; 16],
             selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
             bootstrap_limits: BootstrapLimits::default(),
         },
     );
-    let attach_id = sent(&client).into_iter().find_map(|frame| match frame {
+    let mut queued = sent(&client);
+    organization(&client, &queued);
+    queued.extend(sent(&client));
+    let attach_id = queued.into_iter().find_map(|frame| match frame {
         FrameKind::Attach { attach_id, .. } => Some(attach_id),
         _ => None,
     });
@@ -184,6 +203,37 @@ fn seed() -> Client {
     feed(&client, FrameKind::AttachReady { attach_id });
     let _ = client.take_outbound();
     client
+}
+
+/// Answer the organization seed in `queued`: each session live under a
+/// key of its own.
+fn organization(client: &Client, queued: &[FrameKind]) {
+    let request_id = queued.iter().find_map(|frame| match frame {
+        FrameKind::Command {
+            request_id,
+            command: Command::GetOrganization { .. },
+        } => Some(*request_id),
+        _ => None,
+    });
+    let (Some(request_id), Some(authority)) = (request_id, AuthorityId::new([0xD0; 16])) else {
+        return;
+    };
+    let records = (1..)
+        .zip(&PANES)
+        .filter_map(|(n, pane): (u8, _)| {
+            let key = SessionKey::new([n; 16])?;
+            let record = SessionRecord::new(key, pane.session.to_owned(), Revision::new(1));
+            Some(record.with_live(Some(SessionId::new(n.into()))))
+        })
+        .collect();
+    let page = OrganizationPage::new(authority, Revision::new(1), 0).with_sessions(records);
+    feed(
+        client,
+        FrameKind::CommandResult {
+            request_id,
+            result: CommandResult::OkWith(CommandValue::OrganizationPage(Box::new(page))),
+        },
+    );
 }
 
 /// Terminal `n`'s whole screen: begin, one chunk of `screen`, ready.
@@ -286,11 +336,46 @@ impl State {
         );
     }
 
-    /// What the window sent since: the demo has no server to read it.
-    pub(crate) fn demo_drain(&self) {
-        if let Some(client) = self.connection.client.as_ref().filter(|_| self.demo()) {
-            let _ = client.take_outbound();
+    /// What the window sent since, which no server reads. Every command is
+    /// answered at once, so nothing waits on the demo: opening a pane's
+    /// stream succeeds, anything else is refused. A refused action, or
+    /// typing, says so, with the way to a real computer.
+    pub(crate) fn demo_refuse(&mut self) {
+        let Some(client) = self.connection.client.clone().filter(|_| self.demo()) else {
+            return;
+        };
+        let mut refused = false;
+        for frame in sent(&client) {
+            match frame {
+                FrameKind::Command {
+                    request_id,
+                    command,
+                } => {
+                    let result = refusal(&command);
+                    refused |= !matches!(result, CommandResult::Ok);
+                    feed(&client, FrameKind::CommandResult { request_id, result });
+                }
+                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. } => refused = true,
+                _ => {}
+            }
         }
+        // Once while it shows: typing on doesn't stack it.
+        let showing = self
+            .notice
+            .as_ref()
+            .is_some_and(|notice| notice.text == PAIR);
+        if refused && !showing {
+            self.offer(PAIR, "Pair", Self::toggle_machines);
+        }
+    }
+}
+
+/// The demo server's answer to `command`: a pane's stream opens, as it
+/// is already here; anything else is refused.
+fn refusal(command: &Command) -> CommandResult {
+    match command {
+        Command::AttachResource { .. } | Command::DetachResource { .. } => CommandResult::Ok,
+        _ => CommandResult::error(ErrorCode::Unavailable, REFUSED),
     }
 }
 

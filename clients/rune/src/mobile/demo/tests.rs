@@ -76,3 +76,33 @@ fn the_demo_opens_on_three_agent_panes_without_dialing() {
         "nothing waits to be sent"
     );
 }
+
+#[test]
+fn new_session_in_the_demo_says_to_pair_instead_of_waiting() {
+    let mut rt = demo();
+    rt.update(|d, _| d.new_session());
+    assert!(rt.state.link.creating.is_some(), "the create was sent");
+    for n in 0..3 {
+        poll_at(&mut rt, 4.0 + f64::from(n) * 0.1);
+    }
+    assert!(rt.state.link.creating.is_none(), "answered, not pending");
+    let notice = rt.state.notice.as_ref().expect("a notice");
+    assert_eq!(notice.text, super::PAIR);
+    assert_eq!(notice.action.as_ref().map(|offer| offer.0), Some("Pair"));
+}
+
+#[test]
+fn typing_in_the_demo_says_to_pair_once() {
+    let mut rt = demo();
+    for (n, letter) in (0..).zip(["l", "s"]) {
+        let key = crate::keys::plain(rune::Key::Text(letter.into()));
+        rt.update(|d, tx| {
+            d.key(&key, tx);
+        });
+        poll_at(&mut rt, 4.0 + f64::from(n) * 0.1);
+    }
+    let notices = (rt.state.toasts().entries().iter())
+        .filter(|toast| toast.options.text == super::PAIR)
+        .count();
+    assert_eq!(notices, 1, "said once, not per key");
+}
