@@ -241,7 +241,7 @@ fn sent(client: &Client) -> Vec<FrameKind> {
 }
 
 impl State {
-    /// Whether this window is the demo host ([`open`]).
+    /// Whether this window is the demo host, "Look around first".
     #[must_use]
     pub fn demo(&self) -> bool {
         self.native.as_ref().is_some_and(|native| native.demo)
