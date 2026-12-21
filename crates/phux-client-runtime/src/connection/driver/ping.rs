@@ -18,9 +18,10 @@ impl Pump<'_> {
     pub(super) async fn start_probe(&mut self) -> Result<(), ConnectionEnd> {
         // Everything queued goes out ahead of the PING, so its PONG proves
         // the typed frames written before it arrived.
+        let fresh = self.probe_deadline.is_none();
         let mut frames = super::frames::with_input(self.shared, self.wake.as_ref(), |control| {
             let frames = control.take_outbound();
-            if self.probe_deadline.is_none() {
+            if fresh {
                 // Nudges during this probe share its original input boundary.
                 self.probe_nonce = self.probe_nonce.wrapping_add(1);
                 control.typed_probe_sent();
@@ -30,8 +31,10 @@ impl Pump<'_> {
         frames.push(encode(&FrameKind::Ping {
             nonce: self.probe_nonce,
         }));
-        self.write_all(frames).await?;
-        if self.probe_deadline.is_none() {
+        self.write_attached(frames).await?;
+        // A PONG for a repeated nudge can arrive while the earlier bytes
+        // drain. Only a new nonce needs a deadline after the write.
+        if fresh {
             self.probe_sent = Instant::now();
             self.probe_deadline = Some(Box::pin(tokio::time::sleep(self.options.probe_timeout)));
         }

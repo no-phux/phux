@@ -67,8 +67,8 @@ impl Progress<'_> {
 
 impl Pump<'_> {
     /// Write attached frames; a byte stream keeps feeding bounded inbound
-    /// batches while its whole batch write is pinned. Probe, HELLO, and
-    /// WebSocket writes stay on the blocking path.
+    /// batches while its whole batch write is pinned. HELLO and WebSocket
+    /// writes stay on the blocking path.
     pub(super) async fn write_attached(
         &mut self,
         frames: Vec<Vec<u8>>,

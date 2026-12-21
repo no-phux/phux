@@ -114,6 +114,44 @@ async fn incoming_pong_settles_probe_while_stream_write_is_blocked() -> io::Resu
 }
 
 #[tokio::test]
+async fn repeated_nudge_does_not_rearm_a_probe_answered_during_backpressure() -> io::Result<()> {
+    let mut fixture = WriteFixture::new(1024);
+    let (wake, wakes) = counting_wake();
+    let mut pump = Pump::new(
+        "duplex",
+        &mut fixture.io,
+        ConnectOptions::default(),
+        &fixture.shared,
+        &mut fixture.signals,
+        &wake,
+    );
+    assert!(pump.start_probe().await.is_ok());
+    let nonce = pump.probe_nonce;
+    drop(written_frames(&mut fixture.peer));
+    queue_pings(&fixture.shared, 100..400);
+    {
+        let repeat = pump.start_probe();
+        tokio::pin!(repeat);
+        assert!(repeat.as_mut().now_or_never().is_none());
+        fixture
+            .peer
+            .write_all(&encode(&FrameKind::Pong { nonce }))
+            .await?;
+        assert!(repeat.as_mut().now_or_never().is_none());
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        assert!(lock(&fixture.shared).round_trip().is_some());
+        let mut sink = tokio::io::sink();
+        tokio::select! {
+            result = &mut repeat => assert!(result.is_ok()),
+            _ = tokio::io::copy(&mut fixture.peer, &mut sink) => panic!("stream closed"),
+            () = tokio::time::sleep(Duration::from_secs(2)) => panic!("probe did not drain"),
+        }
+    }
+    assert!(pump.probe_deadline.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn interleaved_inbound_keeps_pinned_stream_batch_intact() -> io::Result<()> {
     let mut fixture = WriteFixture::new(1024);
     let shared = Arc::clone(&fixture.shared);
