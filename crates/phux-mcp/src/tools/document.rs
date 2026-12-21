@@ -62,7 +62,7 @@ pub(crate) struct SendKeysRequest {
     /// immediately before `Enter` is sent as one submission-safe paste.
     // Wider than the adapter's 64 items of 4096 bytes: a long literal
     // prompt is one key.
-    #[schemars(length(min = 1, max = 4096), inner(length(max = 1_048_576)))]
+    #[schemars(length(min = 1, max = 4096), inner(length(min = 1, max = 1_048_576)))]
     pub keys: Vec<String>,
     /// Hold the input until nobody has typed into the pane for this many seconds and no typed line
     /// is pending, then send it whole. Use it when a person may be typing in the pane.

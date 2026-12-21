@@ -355,6 +355,7 @@ export const MCP_INPUTS = {
       "description": "Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal text. A literal run immediately before `Enter` is sent as one submission-safe paste.",
       "items": {
         "maxLength": 1048576,
+        "minLength": 1,
         "type": "string"
       },
       "maxItems": 4096,
