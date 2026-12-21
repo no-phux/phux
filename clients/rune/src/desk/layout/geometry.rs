@@ -1,4 +1,10 @@
 //! Window-owned ratios. Shared arrangement readers and writers stay canonical.
+//!
+//! The window holds ratios for each session it has shown, not only the one on
+//! screen: showing another session sets the first one's aside, and showing it
+//! again takes them up where they were. Only a replaced link (runtime,
+//! connection, server or route), a replaced arrangement or a session that is
+//! gone drops them.
 
 use std::sync::{Arc, Weak};
 
@@ -10,7 +16,7 @@ use phux_client_runtime::{
     control::{ControlPlane, Status},
     publication::Publication,
 };
-use phux_protocol::ids::{ArrangementKey, SessionId, SessionKey};
+use phux_protocol::ids::{ArrangementKey, SessionKey};
 
 use crate::desk::Desk;
 
@@ -19,6 +25,9 @@ pub(super) struct Geometry {
     owner: Option<Owner>,
     ratios: ClientGeometry,
     observation: TopologySnapshot,
+    /// The ratios of sessions this window showed before, each under the
+    /// owner that recorded them, until that session is shown again.
+    away: Vec<(Owner, ClientGeometry)>,
 }
 
 /// Numeric handles alone cannot distinguish a replacement runtime or server.
@@ -35,7 +44,9 @@ struct Identity {
     server: Option<Vec<u8>>,
     /// Window route generation, advanced even when a replacement reuses IDs.
     route: u64,
-    selected: u32,
+    /// The session's live handle: a key served again under another handle
+    /// is another incarnation.
+    live: u32,
     session: SessionKey,
     arrangement: ArrangementKey,
 }
@@ -44,11 +55,26 @@ impl Owner {
     fn same_as(&self, other: &Self) -> bool {
         Weak::ptr_eq(&self.publication, &other.publication) && self.identity == other.identity
     }
+
+    /// The same runtime, connection, server and route: what every session
+    /// this window shows shares, and what a reconnect replaces.
+    fn same_link(&self, other: &Self) -> bool {
+        let (a, b) = (&self.identity, &other.identity);
+        Weak::ptr_eq(&self.publication, &other.publication)
+            && (a.namespace, a.epoch, a.route) == (b.namespace, b.epoch, b.route)
+            && a.server == b.server
+    }
 }
 
 impl Geometry {
     pub(super) const fn owned(&self) -> bool {
         self.owner.is_some()
+    }
+
+    /// How many sessions' ratios wait for their session to show again.
+    #[cfg(test)]
+    pub(super) const fn held_away(&self) -> usize {
+        self.away.len()
     }
 
     pub(super) fn group_token(&self, group: [u8; 16]) -> Option<TopologyToken> {
@@ -90,17 +116,42 @@ impl Geometry {
             _ => false,
         };
         if !same {
-            self.ratios.clear();
-            self.observation = TopologySnapshot::default();
-            self.owner = owner;
+            self.hand_over(owner);
         }
         if let Some(doc) = doc {
             self.ratios.reconcile(doc);
-        } else {
-            self.ratios.clear();
-            self.observation = TopologySnapshot::default();
         }
         !same
+    }
+
+    /// Set the leaving owner's ratios aside and take up the arriving one's.
+    /// With no owner nothing is held on screen: no document can be projected
+    /// with ratios nobody witnesses. Ratios from another link never return.
+    fn hand_over(&mut self, owner: Option<Owner>) {
+        let ratios = std::mem::take(&mut self.ratios);
+        if let Some(left) = self.owner.take()
+            && !ratios.is_empty()
+        {
+            self.away.push((left, ratios));
+        }
+        self.observation = TopologySnapshot::default();
+        if let Some(arriving) = &owner {
+            self.away.retain(|(held, _)| held.same_link(arriving));
+            if let Some(at) = self
+                .away
+                .iter()
+                .position(|(held, _)| held.same_as(arriving))
+            {
+                self.ratios = self.away.swap_remove(at).1;
+            }
+        }
+        self.owner = owner;
+    }
+
+    /// Keep only what is held under one of the owners `living` today.
+    fn forget_departed(&mut self, living: &[Owner]) {
+        self.away
+            .retain(|(held, _)| living.iter().any(|owner| owner.same_as(held)));
     }
 }
 
@@ -128,6 +179,25 @@ impl Desk {
                 .divider
                 .reconcile_observed(session, doc, observation);
         }
+    }
+
+    /// Ratios held for a session that is gone, was served again under another
+    /// handle or arrangement, or belonged to another connection go with it:
+    /// what the window holds is bounded by the sessions it could show.
+    pub(super) fn forget_departed_geometry(&mut self, client: &Client) {
+        if self.connection.divider.geometry.away.is_empty() {
+            return;
+        }
+        let living: Vec<Owner> = client.with_control(|control| {
+            let held = self.connection.divider.geometry.away.iter();
+            held.filter_map(|(owner, _)| {
+                let id = &owner.identity;
+                let record = control.organization().session(&id.session)?;
+                self.geometry_owner(client, control, id.session, record.arrangement?)
+            })
+            .collect()
+        });
+        self.connection.divider.geometry.forget_departed(&living);
     }
 
     /// Read the canonical document and its identity under one runtime lock.
@@ -205,11 +275,9 @@ impl Desk {
         if control.status() != Status::Attached {
             return None;
         }
-        let selected = control.selected_session()?;
-        let record = control.organization().session(&session)?;
-        if record.live.map(SessionId::get) != Some(selected) {
-            return None;
-        }
+        // The session on screen, which a switch under way leaves behind the
+        // selected one for a few frames: its ratios stay while it shows.
+        let live = control.organization().session(&session)?.live?.get();
         Some(Owner {
             publication: Arc::downgrade(client.publication()),
             identity: Identity {
@@ -217,7 +285,7 @@ impl Desk {
                 epoch: control.connection_epoch(),
                 server: control.server().map(|server| server.id.clone()),
                 route: self.link.server,
-                selected,
+                live,
                 session,
                 arrangement,
             },

@@ -97,15 +97,46 @@ fn an_unattached_window_cannot_start_a_preview_on_cached_handles() {
     no_write(&client, &rt);
 }
 
-#[test]
-fn an_unavailable_session_retires_geometry_before_its_old_tree_returns() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+/// The window loses sight of its session (no topology row names it), then
+/// sees it again, with `meanwhile` run in between. Nothing is owned, and so
+/// nothing can be dragged, while it is out of sight.
+fn out_of_sight(client: &Client, rt: &mut rune::Runtime<Desk>, meanwhile: impl FnOnce()) {
     let topology = rt.state.connection.topology.take();
-    assert!(rt.state.effective_arrangement(&client).is_none());
+    assert!(rt.state.effective_arrangement(client).is_none());
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.8, true));
+    meanwhile();
     rt.state.connection.topology = topology;
     rt.update(|d, _| {
-        d.refresh_layout(&client);
+        d.refresh_layout(client);
+    });
+}
+
+#[test]
+fn an_unavailable_session_sets_geometry_aside_and_takes_it_up_unchanged() {
+    let (client, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    out_of_sight(&client, &mut rt, || {});
+    assert!((ratio(&rt) - 0.4).abs() < 1e-6);
+    no_write(&client, &rt);
+}
+
+#[test]
+fn a_tree_replaced_while_its_session_was_unavailable_retires_its_geometry() {
+    let (client, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let original = stored(&client);
+    let mut replaced = original.clone();
+    let tree = replaced.groups[0].state.tree.as_ref();
+    let Some(Ok(without)) = tree.map(|tree| phux_client_core::layout::kill_pane(tree, &id(2)))
+    else {
+        panic!("the first tab holds pane 2")
+    };
+    replaced.groups[0].state.tree = without;
+    // The old tree is back before the window looks again: only the
+    // runtime's per-fold evidence says it ever left.
+    out_of_sight(&client, &mut rt, || {
+        install(&client, &replaced, 2);
+        install(&client, &original, 3);
     });
     assert!((ratio(&rt) - 0.25).abs() < 1e-6);
     no_write(&client, &rt);

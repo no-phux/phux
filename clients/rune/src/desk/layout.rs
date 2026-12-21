@@ -29,6 +29,7 @@ impl Desk {
         let selected = self
             .selected_entry(client)
             .and_then(|session| Some((session.key?, session.arrangement)));
+        self.forget_departed(client);
         let Some((key, held)) = selected else {
             self.reconcile_client_geometry(None, None);
             return None;
@@ -36,9 +37,7 @@ impl Desk {
         if let Some((owner, mut doc, observation)) = self.geometry_document(client, key) {
             // Edits land on what this window shows: its tabs, not the
             // stored defaults, which the write keeps.
-            for tab in &self.connection.slot_choice {
-                doc.show_tab(tab);
-            }
+            self.connection.slot_choice.show(key, &mut doc);
             let shown = self.shown_layout_owner();
             super::tabs::focus_group(&mut doc, shown);
             self.reconcile_client_geometry(owner, Some((key, &doc, &observation)));
@@ -124,7 +123,7 @@ impl Desk {
                 self.connection.divider.reconcile(key, &preview);
                 self.connection.divider.geometry.project(&preview)
             });
-            self.choose_slot_tabs(&mut doc, &shown);
+            self.choose_slot_tabs(key, &mut doc, &shown);
             (key, doc)
         });
         let context = arrangement
@@ -211,51 +210,6 @@ impl Desk {
         if let Some(Ok(left)) = tree.map(|tree| kill_pane(tree, id)) {
             self.connection.layout = left;
         }
-    }
-
-    /// Show each slot's tab this window chose, the keyboard's above all, and
-    /// keep the slots for sizing and badging their tabs.
-    fn choose_slot_tabs(&mut self, doc: &mut ArrangementDoc, shown: &ResourceId) {
-        let choice = &mut self.connection.slot_choice;
-        if let Some(slot) = doc.slot_of(shown) {
-            choice.retain(|tab| !slot.strip.contains(tab));
-            choice.push(shown.clone());
-        }
-        choice.retain(|tab| doc.slot_of(tab).is_some());
-        for tab in choice.iter() {
-            doc.show_tab(tab);
-        }
-        self.connection.slots.clone_from(&doc.slots);
-    }
-
-    /// Show the next tab of the focused pane's slot, `step` places on.
-    pub fn cycle_slot_tab(&mut self, step: isize) {
-        let Some(shown) = self.shown_layout_owner().cloned() else {
-            return;
-        };
-        let Some(slot) = self
-            .connection
-            .slots
-            .iter()
-            .find(|s| s.strip.contains(&shown))
-        else {
-            return;
-        };
-        let at = slot.strip.iter().position(|tab| *tab == shown).unwrap_or(0);
-        let len = isize::try_from(slot.strip.len()).unwrap_or(1);
-        let next = isize::try_from(at).unwrap_or(0) + step;
-        let next = slot.strip[usize::try_from(next.rem_euclid(len)).unwrap_or(0)].clone();
-        self.focus_pane(&next);
-    }
-
-    /// The area a hidden slot tab takes: its slot's, wherever it shows.
-    pub(super) fn slot_area(&self, terminal: &ResourceId) -> Option<[f32; 2]> {
-        let slot = self
-            .connection
-            .slots
-            .iter()
-            .find(|s| s.strip.contains(terminal))?;
-        self.connection.areas.get(slot.showing()).copied()
     }
 
     /// Move the keyboard to a pane in the active layout, keeping its view.
@@ -479,9 +433,12 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod away_tests;
 pub(crate) mod divider;
 pub(in crate::desk) mod geometry;
 mod presentation;
+pub(in crate::desk) mod slots;
 #[cfg(test)]
 mod source_admission;
 #[cfg(test)]
