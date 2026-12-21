@@ -86,7 +86,7 @@ fn authorize_request(
         return None;
     }
     let token = hex::decode(token_hex).ok()?;
-    store.authenticate_browser_and_touch(&token)
+    store.authenticate_browser(&token)
 }
 
 /// What an admitted upgrade carries: the connection's credential (the
@@ -107,15 +107,14 @@ pub(super) fn admit_upgrade(
     workload: Option<(&crate::workload::ReloadingWorkloadRegistry, Option<&[u8]>)>,
 ) -> Option<Admitted> {
     let bearer = authorize_request(req, store)?;
-    if crate::auth::is_share_link(&bearer) {
-        return Some((bearer.clone(), bearer));
-    }
-    let Some((registry, leaf)) = workload else {
-        return Some((bearer.clone(), bearer));
+    let admitted = match workload {
+        Some((registry, leaf)) if !crate::auth::is_share_link(&bearer) => registry
+            .lookup_certificate(leaf?)
+            .map(|workload| (workload, bearer))?,
+        _ => (bearer.clone(), bearer),
     };
-    registry
-        .lookup_certificate(leaf?)
-        .map(|workload| (workload, bearer))
+    store.record_seen(&admitted.1);
+    Some(admitted)
 }
 
 /// Terminate TLS under [`HANDSHAKE_DEADLINE`], keeping the client's leaf

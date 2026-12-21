@@ -64,7 +64,7 @@ async fn wss_with_a_configured_ca_looks_up_the_client_certificate_like_quic() {
     let listener = WsListener::bind_secure(
         "127.0.0.1:0".parse().unwrap(),
         acceptor,
-        Arc::new(crate::auth::ReloadingTokenStore::load(tokens).unwrap()),
+        Arc::new(crate::auth::ReloadingTokenStore::load(tokens.clone()).unwrap()),
         Some(Arc::new(
             ReloadingWorkloadRegistry::load(paths.registry.clone()).unwrap(),
         )),
@@ -79,6 +79,20 @@ async fn wss_with_a_configured_ca_looks_up_the_client_certificate_like_quic() {
         private_key: client_key_path,
     };
 
+    // A bearer refused for want of a certificate is not recorded as seen.
+    let anonymous = phux_dial::TlsClientIdentity::None;
+    assert!(
+        mtls_attempt(&listener, &url, &token, &anonymous)
+            .await
+            .is_none()
+    );
+    let seen = crate::auth::list_credentials(&tokens);
+    assert!(
+        seen.as_ref()
+            .is_ok_and(|all| all.iter().all(|c| c.last_seen.is_none())),
+        "{seen:?}"
+    );
+
     let admitted = mtls_attempt(&listener, &url, &token, &enrolled_identity)
         .await
         .expect("an enrolled certificate with a valid token is admitted");
@@ -88,7 +102,6 @@ async fn wss_with_a_configured_ca_looks_up_the_client_certificate_like_quic() {
     assert_eq!(credential.scopes, ["*@global"]);
     assert_eq!(admitted.mcp_host_key.as_deref(), Some(enrolled.id.as_str()));
 
-    let anonymous = phux_dial::TlsClientIdentity::None;
     assert!(
         mtls_attempt(&listener, &url, &token, &anonymous)
             .await

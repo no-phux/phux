@@ -111,10 +111,10 @@ mod tests {
             store.authenticate_and_touch(&secret).is_none(),
             "QUIC and relays refuse it"
         );
-        let admitted = store.authenticate_browser_and_touch(&secret);
+        let admitted = store.authenticate_browser(&secret);
         assert!(admitted.as_ref().is_some_and(is_share_link), "{admitted:?}");
         super::super::revoke_credential(&path, &id)?;
-        assert!(store.authenticate_browser_and_touch(&secret).is_none());
+        assert!(store.authenticate_browser(&secret).is_none());
         Ok(())
     }
 
@@ -124,7 +124,7 @@ mod tests {
         let path = dir.path().join("remote-tokens");
         let (_, secret) = mint(&path, jiff::SignedDuration::ZERO)?;
         let store = super::super::ReloadingTokenStore::load(path)?;
-        assert!(store.authenticate_browser_and_touch(&secret).is_none());
+        assert!(store.authenticate_browser(&secret).is_none());
         Ok(())
     }
 }

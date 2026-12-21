@@ -71,7 +71,7 @@ impl Shared {
     fn identity(&self, transport: TransportType) -> Result<ConnectionIdentity, &'static str> {
         let credential = self
             .store
-            .authenticate_browser_and_touch(&self.secret)
+            .authenticate_browser(&self.secret)
             .ok_or("the link authenticates")?;
         Ok(ConnectionIdentity {
             peer: PeerIdentity {
@@ -225,10 +225,7 @@ async fn revoking_a_share_link_ends_the_live_view() -> Outcome {
             .assert_ended_with(DetachReason::AuthorizationRevoked)
             .await;
         assert!(
-            shared
-                .store
-                .authenticate_browser_and_touch(&shared.secret)
-                .is_none(),
+            shared.store.authenticate_browser(&shared.secret).is_none(),
             "and no new browser gets in"
         );
         Ok(())
@@ -247,12 +244,7 @@ async fn an_expired_share_link_ends_the_live_view() -> Outcome {
         viewer
             .assert_ended_with(DetachReason::AuthorizationExpired)
             .await;
-        assert!(
-            shared
-                .store
-                .authenticate_browser_and_touch(&shared.secret)
-                .is_none()
-        );
+        assert!(shared.store.authenticate_browser(&shared.secret).is_none());
         settle().await;
         Ok(())
     })
