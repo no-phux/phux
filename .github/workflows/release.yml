@@ -57,6 +57,8 @@ concurrency:
 jobs:
   release-please:
     name: release PRs and tags
+    # Hold through the rewrite so the press cannot arm a draft we already read.
+    concurrency: phux-release-pr
     if: >-
       github.event_name == 'workflow_run'
       && github.event.workflow_run.name == 'ci'

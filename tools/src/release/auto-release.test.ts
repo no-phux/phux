@@ -308,6 +308,16 @@ test("the schedule respects cadence; dispatch bypasses it, not the CI guard", ()
   expect(mutations(execute({ guard: 1 }).calls)).toEqual([]);
 });
 
+test("Release Please and the press take turns changing the same release PR", () => {
+  const train = workflow("release.yml");
+  const press = workflow("phux-auto-release.yml");
+  // Each workflow admits one run, so at most one job waits for the other.
+  expect(train["concurrency"]).toEqual({ group: "release", "cancel-in-progress": false });
+  expect(press["concurrency"]).toEqual({ group: "phux-auto-release", "cancel-in-progress": false });
+  expect(job(train, "release-please")["concurrency"]).toBe("phux-release-pr");
+  expect(job(press, "press")["concurrency"]).toBe("phux-release-pr");
+});
+
 test("Release Please freezes PR rewriting only, keeps tag creation and fails closed", () => {
   const release = job(workflow("release.yml"), "release-please");
   const armed = steps(release).find((step) => step["id"] === "armed");

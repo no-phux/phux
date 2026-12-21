@@ -33,6 +33,8 @@ concurrency:
 
 jobs:
   press:
+    # Share the PR with release.yml's release-please job, including its draft check.
+    concurrency: phux-release-pr
     if: >-
       vars.PHUX_AUTO_RELEASE != 'false'
       && (github.event_name != 'workflow_run'
