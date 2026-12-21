@@ -38,7 +38,7 @@ phux-protocol = { path = "../../crates/phux-protocol" }
 # SVG raster/text, media, native dialogs, and desktop shell. `tooling` keeps
 # headless qualification and motion-gate builds (and implies devtools/json);
 # opencode-view additionally inherits OpenCode's workspace Rune features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205", default-features = false, features = ["accessibility", "animated", "bmp", "dbus", "desktop-shell", "gif", "icc", "ico", "jpeg", "media", "metal-backend", "native-file-dialog", "ogg-audio", "png", "svg", "svg-raster", "svg-text", "text-edit", "text-full", "tooling", "wayland-csd-frame", "webp", "x11"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205", default-features = false, features = ["accessibility", "animated", "bmp", "dbus", "desktop-shell", "gif", "icc", "ico", "jpeg", "media", "layer-effects", "metal-backend", "metal-wgsl-compiler", "native-file-dialog", "ogg-audio", "png", "svg", "svg-raster", "svg-text", "text-edit", "text-full", "tooling", "wayland-csd-frame", "webp", "x11"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205" }
 rune-perf = { git = "https://github.com/anomalyco/rune", rev = "8e65b9f28716b40580c1c02d84c0c8da70811205" }
 # Least-squares lift velocity for the phone's gestures (`VelocityTracker`);

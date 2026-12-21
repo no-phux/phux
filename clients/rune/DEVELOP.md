@@ -136,6 +136,7 @@ do about a bad release.
 | `features/changes` | checkout presentation, state transitions, view and tests; `desk/changes` supplies focus and window effects |
 | `features/plugins` | plugin actions, sidebar sections, widgets |
 | `features/opencode` | [OpenCode](./OPENCODE.md) |
+| `features/scenes` | [scenes](./SCENES.md) |
 | `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of the galaxy that shows it |
 | `galaxy`, `desk/galaxy`, `ui/galaxy` | the fleet as a galaxy: geometry, Desk state and view; `playground` holds the harness colours and `ui/playground` the chrome over it |
 | `test_support` | isolated window preferences and configurable embedded clients, shared by feature tests and renderer budgets |

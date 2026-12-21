@@ -137,6 +137,7 @@ pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let still = tokens::MotionPairs::for_style(desk.settings.motion, cx.is_reduced_motion());
     crate::features::sync_view_env(desk, still.reduced, cx);
     let base = window(desk, cx);
+    let base = crate::features::root(desk, base, cx);
     let root = rune_kit::root(base, KIT_LAYER.with_borrow_mut(std::mem::take));
     // Under Reduce Motion (or the Off style) every change in a desktop
     // window lands in its frame, the ones on Rune's own default springs

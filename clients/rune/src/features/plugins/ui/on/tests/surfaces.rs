@@ -7,7 +7,7 @@ fn commands_reach_the_palette_and_a_pick_is_a_gesture() {
     let plugin = board(&["panes.read", "panes.focus"]);
     let mut rt = window(&plugin, true, true);
     poll(&mut rt, 0.0);
-    let items = crate::features::palette(&rt.state);
+    let items = plugin_rows(&rt.state);
     let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -36,7 +36,15 @@ fn commands_reach_the_palette_and_a_pick_is_a_gesture() {
     settle(&mut rt);
     assert!(ui(&rt).running.is_empty());
     assert!(rt.find("plugin-ui-test.board-agents").is_none());
-    assert!(crate::features::palette(&rt.state).is_empty());
+    assert!(plugin_rows(&rt.state).is_empty());
+}
+
+/// The palette rows features add, less the terminal UI's scenes, which are
+/// always there.
+fn plugin_rows(desk: &Desk) -> Vec<crate::palette::Item> {
+    let mut items = crate::features::palette(desk);
+    items.retain(|item| !item.title.starts_with("Terminal UI Scene"));
+    items
 }
 
 #[test]

@@ -1,11 +1,12 @@
-//! The bare window, an easter egg: one pane with the terminal UI in it and
-//! none of the window's chrome.
+//! The bare window: one pane with the terminal UI in it and none of the
+//! window's chrome.
 //!
-//! An unlisted chord starts a session of its own whose only pane runs
+//! Its command starts a session of its own whose only pane runs
 //! `phux attach` back into the session the window was showing. The terminal
 //! UI drives the real session; its pane lives apart, so it never draws
 //! itself. Detaching ends the session, and the window goes back where it was.
 
+use phux_client_core::layout::LayoutNode;
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Topology;
 
@@ -67,14 +68,70 @@ fn unused_name(topology: Option<&Topology>, stem: &str) -> String {
         .unwrap_or_else(|| stem.to_owned())
 }
 
+/// The saved name of the scene the window cuts over with.
+const SCENE_PREF: &str = "bare_scene";
+
 impl Desk {
-    /// Into the bare window, or back out of it.
+    /// Into the bare window, or back out of it, behind the chosen scene:
+    /// the window is covered, switched, and shown again. With no scene, or
+    /// where nothing would switch, it happens at once.
     pub fn toggle_bare(&mut self) {
+        if self.features.scenes.cutting() {
+            return;
+        }
+        let entering = self.bare.is_none();
+        let scene = self.bare_scene();
+        let plays = self.phone.is_none() && self.connection.client.is_some();
+        if !(plays
+            && self
+                .features
+                .scenes
+                .cover(scene.as_deref(), entering, self.clock))
+        {
+            self.switch_bare();
+        }
+    }
+
+    /// The switch itself, with nothing drawn over it.
+    pub(crate) fn switch_bare(&mut self) {
         if self.bare.is_some() {
             self.leave_bare();
         } else {
             self.enter_bare();
         }
+    }
+
+    /// The scene the person chose for the cut, by name, if they chose one.
+    pub(crate) fn bare_scene(&self) -> Option<String> {
+        self.prefs.get::<String>(SCENE_PREF)
+    }
+
+    /// Keep `name` as the scene the cut plays.
+    pub(crate) fn choose_bare_scene(&mut self, name: &str) {
+        let _ = self.prefs.set(SCENE_PREF, name);
+    }
+
+    /// Whether a switch has landed: out, the window is home; in, the
+    /// terminal UI's own pane is the one shown and has a frame to draw. A
+    /// switch that was refused has landed too.
+    pub(crate) fn bare_settled(&self, entering: bool) -> bool {
+        let Some(bare) = &self.bare else { return true };
+        let (Some(client), Some(topology)) = (&self.connection.client, &self.connection.topology)
+        else {
+            return false;
+        };
+        let selected = client.selected_session();
+        let shown = topology.sessions.iter().find(|s| Some(s.id) == selected);
+        let Some(LayoutNode::Leaf(pane)) = &self.connection.layout else {
+            return false;
+        };
+        entering
+            && bare.key.is_some()
+            && shown.is_some_and(|s| s.key == bare.key)
+            && self
+                .view_of(pane)
+                .and_then(|view| client.acquire_view(view))
+                .is_some()
     }
 
     fn enter_bare(&mut self) {

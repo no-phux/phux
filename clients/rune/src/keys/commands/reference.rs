@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use super::{COMMANDS, Chord, Shortcut, id};
+use super::{COMMANDS, Chord, id};
 
 /// The banner every generated reference page carries, naming this test.
 const BANNER: &str = "<!--\n\
@@ -49,8 +49,7 @@ fn render() -> String {
          | Command | `[rune.keys]` name | macOS | Linux |\n\
          |---|---|---|---|\n",
     );
-    // `Bare` is found, not taught: the palette never lists it either.
-    for command in COMMANDS.iter().filter(|c| c.action != Shortcut::Bare) {
+    for command in COMMANDS {
         let _ = writeln!(
             page,
             "| {} | `{}` | {} | {} |",

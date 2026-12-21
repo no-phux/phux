@@ -343,10 +343,7 @@ pub(crate) fn path_item(path: &str, directory: bool, origin: &str) -> Item {
 /// Every chord the app answers to, generated from the command table.
 #[cfg(test)]
 pub(crate) fn shortcut_items() -> Vec<Item> {
-    // The bare window is an easter egg: its chord is found, not listed.
-    let bound = COMMANDS
-        .iter()
-        .filter(|c| !c.chords().is_empty() && c.action != Shortcut::Bare);
+    let bound = COMMANDS.iter().filter(|c| !c.chords().is_empty());
     bound.map(|c| action_item(c, c.hints())).collect()
 }
 

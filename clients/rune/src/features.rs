@@ -24,10 +24,11 @@ pub(crate) mod opencode;
 pub(crate) mod opened;
 pub(crate) mod plugins;
 mod runtime;
+pub(crate) mod scenes;
 pub(crate) mod secure_input;
 pub(crate) mod status_item;
 
-pub(crate) use runtime::{on_rest, set_display_hz, sync_view_env};
+pub(crate) use runtime::{on_rest, root, set_display_hz, sync_view_env};
 
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
@@ -41,6 +42,7 @@ const ALL: &[&dyn Feature] = &[
     &status_item::Hooks,
     &lua::Hooks,
     &secure_input::Hooks,
+    &scenes::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -90,6 +92,11 @@ pub(crate) trait Feature {
 
     /// Overlays above the whole window.
     fn overlays(&self, _desk: &Desk, _t: &Tokens, _cx: &mut Cx<Desk>) {}
+
+    /// The window's whole view, to lay something over all of it.
+    fn root(&self, _desk: &Desk, root: El, _cx: &Cx<Desk>) -> El {
+        root
+    }
     fn display_hz(&self, _hz: f64) {}
     fn sync_view_env(&self, _desk: &Desk, _reduced_motion: bool, _cx: &Cx<Desk>) {}
     fn on_rest(&self, _desk: &mut Desk) -> bool {
@@ -604,4 +611,5 @@ pub(crate) struct Features {
     pub(crate) lua: lua::Lua,
     /// This window's hold on secure keyboard entry at a password prompt.
     pub(crate) secure_input: secure_input::SecureInput,
+    pub(crate) scenes: scenes::Scenes,
 }

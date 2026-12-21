@@ -193,6 +193,11 @@ session (or `--session NAME`). It never creates a session on its own.
   ⌘, (Ctrl-Shift-, on Linux) or **Settings** in the palette opens Settings:
   appearance, terminal, keyboard, notifications, remote hosts and more,
   searchable by name and value ([SETTINGS.md](./SETTINGS.md)).
+- **Just the Terminal UI.** ⌥⇧⌘T, or the palette, swaps the window for one
+  pane running the terminal UI on the session you were in, with no chrome;
+  the same command or a detach brings the window back. A
+  [scene](./SCENES.md) plays over the swap: `pixels`, `crt`, `melt`, or a
+  WGSL script of your own in `~/.config/phux/scenes/`, picked in the palette.
 - **Themes.** The palette switches themes by name (`nord`) and **Change
   Theme** lists them with each one shown live as the highlight moves:
   Return keeps it, Escape puts the old one back. Your Ghostty config is
