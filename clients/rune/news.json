@@ -1,6 +1,41 @@
 [
   {
     "date": "2026-12-21",
+    "title": "Rebuild a stale release bump on any train run",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Bind OpenCode autocomplete to native input and qualify explicit question sends",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep letters scattered inside words out of the results",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Cut to the terminal UI behind a scripted scene, from the palette",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Keep Terminal and OpenCode in the same top-right pane switch",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Polish settings and sidebar and switch OpenCode per pane",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
+    "title": "Allow 8 MiB kitty pages on hubs and isolate refused panes",
+    "body": "In 0.1.101."
+  },
+  {
+    "date": "2026-12-21",
     "title": "Rebuild a release bump that has sat refused for three hours",
     "body": "In 0.1.100."
   },
@@ -362,41 +397,6 @@
   {
     "date": "2026-12-19",
     "title": "Point desktop NOTICE at the bundled third-party licenses",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Follow the best OpenCode slash match after editing",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Offer undo for the whole close time limit",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Open galaxy from the phone's navigation menu",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Respect phone navigation and search during OpenCode launch",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep Return and screen readers on the displayed palette row",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Read the macOS machine UUID without spawning sysctl",
-    "body": "In Rune 0.1.97."
-  },
-  {
-    "date": "2026-12-19",
-    "title": "Keep launch folders out of creation matches",
     "body": "In Rune 0.1.97."
   }
 ]
