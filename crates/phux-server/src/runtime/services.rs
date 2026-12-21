@@ -356,6 +356,7 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
     let incoming = match crate::transport::iroh::IrohIncoming::bind(
         secret,
         listen.discovery,
+        &listen.relays,
         listen.bind,
         std::sync::Arc::clone(tokens),
         inner,

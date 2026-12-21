@@ -500,4 +500,9 @@ pub struct IrohCfg {
     /// otherwise. Needs `[policy] mode = "paired"`. `phux pair --iroh` sets
     /// it.
     pub enabled: bool,
+    /// Relays to use in place of n0's public ones, as `https://` URLs of
+    /// iroh relay servers you run (`iroh-relay`). Devices reach them on
+    /// demand when they dial this server; nothing changes on the device.
+    /// Empty (the default) uses n0's.
+    pub relays: Vec<String>,
 }

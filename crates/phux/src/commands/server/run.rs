@@ -193,10 +193,13 @@ fn with_network_listeners(
     mut server: ServerRuntime,
     listen: Option<std::net::SocketAddr>,
     quic: Option<std::net::SocketAddr>,
-    iroh: bool,
+    iroh: Option<Vec<phux_dial::iroh::RelayUrl>>,
 ) -> ServerRuntime {
-    if iroh {
-        server = server.iroh(phux_server::transport::iroh::IrohListen::public());
+    if let Some(relays) = iroh {
+        server = server.iroh(phux_server::transport::iroh::IrohListen {
+            relays,
+            ..phux_server::transport::iroh::IrohListen::public()
+        });
     }
     if let Some(addr) = listen {
         server = server.listen_ws(addr);
@@ -301,6 +304,13 @@ pub(crate) fn run_server(
         error!("server failed: connector: {err}");
         return ExitCode::FAILURE;
     }
+    let iroh = match phux_server::transport::iroh::relay_urls(&config.iroh.relays) {
+        Ok(relays) => config.iroh.enabled.then_some(relays),
+        Err(err) => {
+            error!("server failed: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     super::startup::shell_integration(config.defaults.shell_integration);
     super::startup::browser_shim(
@@ -354,7 +364,7 @@ pub(crate) fn run_server(
         ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine)),
         listen,
         quic,
-        config.iroh.enabled,
+        iroh,
     )
     .on_listening(move |listeners| {
         crate::terminal_browser::install(&socket_path);
