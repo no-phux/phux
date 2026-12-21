@@ -59,6 +59,12 @@ impl Desk {
         let Some(terminal) = self.shown_resource().cloned() else {
             return;
         };
+        if self.companion(&terminal).is_some() {
+            return self.say(
+                NoticeKind::Info,
+                "Switch back to the shell to insert a path.",
+            );
+        }
         let Some(origin) = self.focused_cwd() else {
             return self.say(
                 NoticeKind::Error,

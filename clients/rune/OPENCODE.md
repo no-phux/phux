@@ -7,8 +7,10 @@ conversations reported by the connected phux server; it doesn't browse
 archived OpenCode sessions. If the pane changes while a launch is pending,
 the new conversation stays in the list instead of taking focus.
 
-Use the **Pane view** switch in the top bar. Terminal is on the left,
-OpenCode on the right. The highlighted side is the view you're using.
+Use the **Pane view** switch in the top bar. Each desktop split has
+its own switch beside the pane title. If the toolbar is hidden, the
+switch stays with the pane. Terminal is on the left, OpenCode on the
+right. The highlighted side is the view you're using.
 Switching back leaves your draft in the conversation. On desktop, each
 side of a split keeps its own view when you move focus or resize it.
 When a terminal has several conversations, choose one in **Sessions**.
@@ -24,8 +26,8 @@ See
 integration milestones and what proves each one.
 
 The `opencode-view` Cargo feature ships on desktop and phone. It links
-`session-view` and `opencode-kit` from
-[opencode-rune](https://github.com/anomalyco/opencode-rune) (MIT) at the commit `Cargo.toml`
+`session-view`, `opencode-kit` and `opencode-pickers` from
+[OpenCode's desktop workspace](https://github.com/anomalyco/opencode/tree/dev/packages/desktop) (MIT) at the commit `Cargo.toml`
 pins. `Desk` implements session-view's `TimelineHost`
 (`src/features/opencode/host.rs`), and the timeline paints with a `phux` theme
 registered from the window's tokens, again whenever their version moves
@@ -248,12 +250,10 @@ needs no feature flag. The lab still controls access. A desktop phone-preview
 capture or a successful static link is not proof of the writable iPhone
 workflow.
 
-Bumping opencode-rune: set the new commit on both entries, run
-`cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,
-and run the policy tests. `opencode_rune_pins_our_rune` fails, naming
-both revisions, when that commit pins a different Rune than ours. A Rune
-bump has the same constraint in reverse: move opencode-rune to a commit
-on the same Rune, or bump Rune no further than opencode-rune's pin.
+To update OpenCode, pin all three crates to the same commit from `dev`.
+Match every Rune revision to `packages/desktop/Cargo.toml` at that commit,
+refresh the lockfile and run the policy tests. `opencode_pins_our_rune`
+reports both revisions if they differ.
 `cargo xtask package` builds the shipping graph, which includes
 `opencode-view`; `PHUX_RUNE_FEATURES` adds opt-in features such as
 `plugin-ui`.

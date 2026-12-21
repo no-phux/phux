@@ -62,30 +62,37 @@ const fn weight(typed: &Typed) -> usize {
 
 impl Desk {
     /// The pane being switched to and its session, while one is wanted
-    /// that is not yet on screen.
-    pub fn pending_switch(&self) -> Option<(u32, ResourceId)> {
+    /// that is not yet on screen, without cloning the target for readers
+    /// that only compare it.
+    fn pending(&self) -> Option<(u32, &ResourceId)> {
         let (target, _) = self.connection.wanted.as_ref()?;
         if self.shown_resource() == Some(target) {
             return None;
         }
         let topology = self.connection.topology.as_ref()?;
         let session = super::super::view_intent::resource_session(topology, target)?;
-        Some((session, target.clone()))
+        Some((session, target))
+    }
+
+    /// The pane being switched to and its session, while one is wanted
+    /// that is not yet on screen.
+    pub fn pending_switch(&self) -> Option<(u32, ResourceId)> {
+        self.pending()
+            .map(|(session, target)| (session, target.clone()))
     }
 
     /// Whether the window is on its way to another session's pane.
     pub(crate) fn switching_session(&self) -> bool {
-        self.pending_switch()
+        self.pending()
             .is_some_and(|(session, _)| Some(session) != self.displayed_session())
     }
 
     /// What the sidebar selects: the pane being switched to, else the one
     /// on screen.
     pub fn selection_target(&self) -> Option<&ResourceId> {
-        match &self.connection.wanted {
-            Some((target, _)) if self.pending_switch().is_some() => Some(target),
-            _ => self.shown_resource(),
-        }
+        self.pending()
+            .map(|(_, target)| target)
+            .or_else(|| self.shown_resource())
     }
 
     /// The sidebar selection's group: it changes whenever the selection
@@ -113,9 +120,10 @@ impl Desk {
         if !self.switching_session() {
             return false;
         }
-        let Some((_, target)) = self.pending_switch() else {
+        let Some((_, target)) = self.pending() else {
             return false;
         };
+        let target = target.clone();
         // Another switch replaced the one these keys waited for.
         if (self.connection.opening.switch.held.as_ref()).is_some_and(|held| held.target != target)
         {
@@ -159,8 +167,8 @@ impl Desk {
         let Some(held) = &self.connection.opening.switch.held else {
             return;
         };
-        let pending = self.pending_switch().map(|(_, id)| id);
-        if pending.as_ref() == Some(&held.target) {
+        let still_pending = self.pending().is_some_and(|(_, id)| id == &held.target);
+        if still_pending {
             return;
         }
         let Some(held) = self.connection.opening.switch.held.take() else {
@@ -180,13 +188,17 @@ impl Desk {
     pub(in crate::desk) fn note_shown(&mut self) {
         // Remember the slot now. A native resource ID can later name a
         // conversation on a different terminal; it must not redirect a return.
-        let Some(shown) = self.shown_layout_owner().cloned() else {
+        let Some(shown) = self.shown_layout_owner() else {
             return;
         };
         let Some(session) = self.displayed_session() else {
             return;
         };
-        self.connection.opening.switch.left.insert(session, shown);
+        let changed = self.connection.opening.switch.left.get(&session) != Some(shown);
+        let shown = changed.then(|| shown.clone());
+        if let Some(shown) = shown {
+            self.connection.opening.switch.left.insert(session, shown);
+        }
         let stage = &mut self.connection.opening.switch.stage;
         match *stage {
             Some((at, _)) if at == session => {}
@@ -248,9 +260,7 @@ impl Desk {
     /// before then would swap it for the tile in a commit that asked for no
     /// motion, where the crossfade the tile comes back on needs one.
     pub fn switch_spinning(&self, id: &ResourceId) -> bool {
-        let pending = self
-            .pending_switch()
-            .is_some_and(|(_, target)| target == *id);
+        let pending = self.pending().is_some_and(|(_, target)| target == id);
         (pending && self.opening_visible(id))
             || (self.connection.opening.switch.spun.as_ref()).is_some_and(|(spun, _)| spun == id)
     }
@@ -259,17 +269,23 @@ impl Desk {
     /// once it has shown for long enough. True when it went this frame.
     pub(in crate::desk) fn tend_spinner(&mut self, tx: &mut rune::Tx) -> bool {
         let clock = self.clock;
-        let target = (self.pending_switch())
-            .map(|(_, id)| id)
-            .filter(|id| self.opening_visible(id));
-        let spun = &mut self.connection.opening.switch.spun;
-        if let Some(target) = target {
-            if spun.as_ref().is_none_or(|(id, _)| *id != target) {
-                *spun = Some((target, clock));
+        if let Some((_, id)) = self.pending()
+            && self.opening_visible(id)
+        {
+            let already = self
+                .connection
+                .opening
+                .switch
+                .spun
+                .as_ref()
+                .is_some_and(|(spun, _)| spun == id);
+            if !already {
+                let target = id.clone();
+                self.connection.opening.switch.spun = Some((target, clock));
             }
             return false;
         }
-        let Some((_, since)) = *spun else {
+        let Some((_, since)) = self.connection.opening.switch.spun else {
             return false;
         };
         let end = since + SPIN_AT_LEAST;
@@ -277,7 +293,7 @@ impl Desk {
             tx.wake_after(std::time::Duration::from_secs_f64(end - clock));
             return false;
         }
-        *spun = None;
+        self.connection.opening.switch.spun = None;
         // The tile comes back as the spinner fades, though no input moved it.
         tx.animated();
         true

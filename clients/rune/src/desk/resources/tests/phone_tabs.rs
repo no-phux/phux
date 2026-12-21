@@ -291,7 +291,7 @@ fn a_close_under_runes_host_offers_undo_as_one_small_pill() -> Result<(), String
     if !(w < 200.0 && h <= 48.0) {
         return Err(format!("small: {w}×{h}"));
     }
-    if !rt.accessibility_action("toast-undo", rune::accesskit::Action::Click, None) {
+    if !rt.accessibility_action("toast-undo", rune::a11y::Action::Click, None) {
         return Err("the pill takes a tap".to_owned());
     }
     step(&mut rt);

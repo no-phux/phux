@@ -9,6 +9,7 @@ use rune::prefs::Prefs;
 
 use super::Desk;
 use crate::grid;
+use crate::prefs_value;
 use crate::theme::{self, Theme};
 
 /// The interface sizes ⌘⌥+ and ⌘⌥− step through, in percent.
@@ -166,7 +167,10 @@ pub struct Settings {
     pub pin_arrows: bool,
     pub accessory_symbols: bool,
     pub accessory_navigation: bool,
-    pub session_actions: bool,
+    /// Whether session New pane and Close stay visible at rest (desktop
+    /// default off: revealed on hover; phones default on). An explicit saved
+    /// choice always wins; see `Desk::session_actions`.
+    pub session_actions: Option<bool>,
     pub session_indicators: bool,
     pub square_phone_corners: bool,
     /// The quick terminal's privacy and the menu bar icon.
@@ -187,7 +191,7 @@ impl Settings {
             pin_arrows: prefs.get("pin_arrows").unwrap_or(true),
             accessory_symbols: prefs.get("accessory_symbols").unwrap_or(true),
             accessory_navigation: prefs.get("accessory_navigation").unwrap_or(true),
-            session_actions: prefs.get("session_actions").unwrap_or(true),
+            session_actions: prefs.get("session_actions"),
             session_indicators: prefs.get("session_indicators").unwrap_or(true),
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
             // The sidebar's dragged edge (`sidebar_edge`).
@@ -195,7 +199,7 @@ impl Settings {
             mac: mac::MacSettings::load(prefs),
             notifications: prefs.get("notifications").unwrap_or(true),
             // A choice since it was a switch: a saved `true` is Both.
-            option_as_meta: (prefs.get("option_as_meta"))
+            option_as_meta: (prefs_value::get::<OptionAsMeta>(prefs, "option_as_meta"))
                 .or_else(|| prefs.get::<bool>("option_as_meta").map(OptionAsMeta::from))
                 .unwrap_or_default(),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
@@ -211,8 +215,8 @@ impl Settings {
             title_bar: bars::saved(prefs),
             tab_bar: TabBar::Auto,
             system_accent: prefs.get("system_accent").unwrap_or(false),
-            density: prefs.get("density").unwrap_or_default(),
-            motion: prefs.get("motion").unwrap_or_default(),
+            density: prefs_value::get::<Density>(prefs, "density").unwrap_or_default(),
+            motion: prefs_value::get::<MotionStyle>(prefs, "motion").unwrap_or_default(),
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
             ),

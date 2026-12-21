@@ -274,7 +274,7 @@ fn the_question_card_closes_until_the_agent_asks_again() -> Result {
     let card = format!("ask-{id}");
     let dismiss = format!("ask-dismiss-{id}");
     assert!(crate::ui::element(&rt, &dismiss).focusable);
-    assert!(rt.accessibility_action(&dismiss, rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(&dismiss, rune::a11y::Action::Click, None));
     settle(&mut rt);
     assert!(rt.find(&card).is_none(), "the dismissed question leaves");
     assert!(!crate::ui::inbox::asking(&rt.state));

@@ -27,6 +27,7 @@ pub(in crate::ui::settings) fn category_value(category: Category, desk: &Desk) -
 pub(in crate::ui::settings) fn matching(desk: &Desk) -> Vec<(Category, Vec<Entry>)> {
     let query = desk.settings_ui.query.text.trim().to_lowercase();
     let chosen = desk.settings_ui.category.unwrap_or(Category::Appearance);
+    let mut scratch = String::new();
     Category::shown()
         .filter_map(|category| {
             if query.is_empty() && category != chosen {
@@ -34,7 +35,7 @@ pub(in crate::ui::settings) fn matching(desk: &Desk) -> Vec<(Category, Vec<Entry
             }
             let mut entries = Entry::for_category(desk, category);
             if !query.is_empty() {
-                entries.retain(|entry| entry.matches(desk, category, &query));
+                entries.retain(|entry| entry.matches(desk, category, &query, &mut scratch));
             }
             (!entries.is_empty()).then_some((category, entries))
         })

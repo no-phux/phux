@@ -7,6 +7,7 @@ use rune::{El, Phase, PointerButton};
 use super::terminal_padding;
 use crate::desk::Desk;
 use crate::desk::mouse::Press;
+use crate::ui::overlay;
 
 /// Only terminal cards install terminal mouse, drop, and history handlers.
 pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
@@ -66,14 +67,21 @@ pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         d.swipe(&wheel, at.0, &event);
         // A notch is a wheel's, whatever the platform calls its deltas.
         if event.precise && !event.notch {
+            let history = overlay::in_history(d, &wheel);
             d.wheel_by(&wheel, at, event.dy, event.mods, true);
+            // A trackpad's moved delta snaps layout commits by default;
+            // the scroll rail and the way back to live still come and go
+            // on their own fades.
+            if history != overlay::in_history(d, &wheel) {
+                tx.animated();
+            }
         } else {
             d.wheel_notch(&wheel, at, event.dy, event.mods);
             d.wake_ease(tx);
         }
         true
     })
-    .on_magnify(move |d: &mut Desk, event, _| d.magnify(&pinched, event))
+    .on_magnify(move |d: &mut Desk, event, tx| d.magnify_tx(&pinched, event, tx))
     .on_smart_magnify(move |d: &mut Desk, _, _, _| d.smart_magnify(&tapped))
     // The terminal owns the entire gesture, including stationary word holds.
     // Rune must neither add touch slop nor turn its lift into a context menu.

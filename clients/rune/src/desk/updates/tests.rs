@@ -131,7 +131,7 @@ fn selecting_a_channel_persists_without_installing_anything() {
 
 #[test]
 fn settings_expose_the_local_cli_channel_and_external_ownership() {
-    use rune::accesskit::Action as A11yAction;
+    use rune::a11y::Action as A11yAction;
 
     let mut desk = crate::test_support::settings_window();
     desk.updater = updater();

@@ -1,6 +1,7 @@
 //! What each runtime event does to the window.
 
 use phux_client_runtime::Client;
+
 use phux_client_runtime::control::{Event, Observation};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::DetachReason;
@@ -8,6 +9,7 @@ use rune::Tx;
 
 use super::{Desk, NoticeKind};
 
+mod closed;
 mod receipts;
 mod spawn;
 #[cfg(test)]
@@ -410,46 +412,6 @@ impl Desk {
             } => self.document_detached(&terminal_id),
             _ => false,
         }
-    }
-
-    fn resource_closed(&mut self, client: &Client, id: &ResourceId, exit: Option<i32>) -> bool {
-        let producer = self.producer_ended(id, exit);
-        let document = self.forget_document(client, id);
-        self.connection.tabs.recent.retain(|left| left != id);
-        // The next of a closing tab, asked for a moment ago.
-        let pending = self.connection.shown.is_none()
-            && self
-                .connection
-                .wanted
-                .as_ref()
-                .is_some_and(|(wanted, _)| wanted == id);
-        if self
-            .connection
-            .shown
-            .as_ref()
-            .is_some_and(|s| &s.resource == id)
-            || pending
-        {
-            let closed = std::slice::from_ref(id);
-            let next = self.after_closing(closed);
-            self.close_shown(client, closed);
-            self.drop_leaf(id);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
-            return true;
-        }
-        self.drop_leaf(id);
-        let other = self.connection.others.remove(id);
-        if let Some(view) = other.flatten() {
-            let _ = client.destroy_view(view);
-        }
-        let cancelled = self
-            .connection
-            .wanted
-            .take_if(|(wanted, _)| wanted == id)
-            .is_some();
-        producer || document || other.is_some() || cancelled
     }
 
     fn handle_pane_open_failure(&mut self, terminal_id: &ResourceId, reason: &str) {

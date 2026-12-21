@@ -9,7 +9,7 @@ use rune::{El, el, row, text, text_input};
 use super::super::icons;
 use super::super::overlay::EXTENTS;
 use super::super::tokens::{Paint, Tokens, Type};
-use super::Rows;
+use super::{Grid, Rows};
 use crate::desk::Desk;
 use crate::palette::Mode;
 
@@ -99,6 +99,44 @@ fn field(rows: &Rows<'_>, font: rune::TextStyle) -> El {
         .on_submit(|d: &mut Desk, tx| d.palette_run(None, tx))
 }
 
+/// The quiet metadata trailing the query: the sub-mode's name and the
+/// result count, one cluster with a faint dot between them. The scope is
+/// context, so it stays regular weight; the count carries tabular figures
+/// and is the one piece that changes as the query does.
+fn desktop_meta(scope: Option<&str>, count: Option<usize>, g: &Grid, t: &Tokens) -> Option<El> {
+    if scope.is_none() && count.is_none() {
+        return None;
+    }
+    let r = &t.roles;
+    let mut cluster = row().items_center().gap(t.space.s2).shrink();
+    let has_scope = scope.is_some();
+    cluster = cluster.children(scope.map(|name| {
+        text(name.to_owned())
+            .key("palette-mode")
+            .a11y_hidden()
+            .font(g.ty.caption)
+            .color(r.text.dim.paint())
+    }));
+    if has_scope && count.is_some() {
+        cluster = cluster.child(
+            text("·")
+                .a11y_hidden()
+                .font(g.ty.caption)
+                .color(r.text.faint.paint()),
+        );
+    }
+    Some(cluster.children(count.map(|n| {
+        let counted = match n {
+            1 => "1 result".to_owned(),
+            n => format!("{n} results"),
+        };
+        text(counted)
+            .key("palette-count")
+            .font(g.ty.caption.figures())
+            .color(r.text.dim.paint())
+    })))
+}
+
 /// The desktop's field row: the mode's glyph in the marks' column, the
 /// query on the titles', scope and result count at the trailing edge.
 pub(super) fn desktop_header(
@@ -131,6 +169,7 @@ pub(super) fn desktop_header(
     } else {
         r.text.dim
     };
+    let result_count = (typed && count > 0 && desk.palette_mode != Mode::Popup).then_some(count);
     let search = row()
         .key("palette-search")
         .w_full()
@@ -151,25 +190,7 @@ pub(super) fn desktop_header(
             ),
         )
         .child(query)
-        .children(scope.map(|name| {
-            text(name)
-                .key("palette-mode")
-                .a11y_hidden()
-                .font(g.ty.caption.medium())
-                .color(r.text.dim.paint())
-        }))
-        .children(
-            (typed && count > 0 && desk.palette_mode != Mode::Popup).then(|| {
-                let counted = match count {
-                    1 => "1 result".to_owned(),
-                    n => format!("{n} results"),
-                };
-                text(counted)
-                    .key("palette-count")
-                    .font(g.ty.caption.figures())
-                    .color(r.text.dim.paint())
-            }),
-        );
+        .children(desktop_meta(scope, result_count, g, t));
     let search = if t.increased_contrast {
         search.border(s.hairline, r.border.control.paint())
     } else {

@@ -55,11 +55,7 @@ fn phone_find_recovery_keyboard_and_accessibility_return_to_replacement_typing()
             assert!(element(&rt, "phone-find-clear").focus_visible);
             rt.key(crate::keys::plain(Key::Text(" ".into())));
         } else {
-            assert!(rt.accessibility_action(
-                "phone-find-clear",
-                rune::accesskit::Action::Click,
-                None
-            ));
+            assert!(rt.accessibility_action("phone-find-clear", rune::a11y::Action::Click, None));
         }
         settle_for_snapshot(&mut rt);
         assert!(element(&rt, "find-query").focused);
@@ -87,7 +83,7 @@ fn phone_find_recovery_cancellation_and_covering_modal_leave_the_query() {
     assert_eq!(rt.state.connection.find_query.text, value);
     rt.update(|d, _| d.inbox.open = true);
     settle_for_snapshot(&mut rt);
-    assert!(!rt.accessibility_action("phone-find-clear", rune::accesskit::Action::Click, None));
+    assert!(!rt.accessibility_action("phone-find-clear", rune::a11y::Action::Click, None));
     assert_eq!(rt.state.connection.find_query.text, value);
     no_terminal_input(&client);
 }
@@ -171,7 +167,7 @@ fn phone_find_recovery_cannot_edit_while_a_confirmation_owns_input() {
         if held {
             rt.touch(19, TouchPhase::Ended, x, y, 0.2);
         } else {
-            rt.accessibility_action("phone-find-clear", rune::accesskit::Action::Click, None);
+            rt.accessibility_action("phone-find-clear", rune::a11y::Action::Click, None);
         }
         settle_for_snapshot(&mut rt);
         assert_eq!(rt.state.connection.find_query.text, value);

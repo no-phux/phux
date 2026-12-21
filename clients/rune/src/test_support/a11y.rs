@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use rune::rune_json::Value;
 
 /// Roles a reader presses or edits, which therefore need a name.
 const CONTROLS: [&str; 13] = [
@@ -47,7 +47,7 @@ fn walk(node: &Value, found: &mut Vec<String>) {
             found.push(format!("{role} {key}: named {name:?}"));
         }
     }
-    let children = node["children"].as_array().map_or(&[][..], Vec::as_slice);
+    let children = node["children"].as_array().unwrap_or(&[]);
     let mut keys: HashMap<&str, usize> = HashMap::new();
     for child in children {
         if let Some(key) = child["key"].as_str() {
@@ -67,7 +67,7 @@ fn walk(node: &Value, found: &mut Vec<String>) {
 /// How many controls `tree` holds: a lint that met none checked nothing.
 pub(crate) fn controls(tree: &Value) -> usize {
     let here = usize::from(is_control(tree));
-    let children = tree["children"].as_array().map_or(&[][..], Vec::as_slice);
+    let children = tree["children"].as_array().unwrap_or(&[]);
     here + children.iter().map(controls).sum::<usize>()
 }
 
@@ -90,7 +90,7 @@ fn is_words(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use rune::rune_json::json;
 
     use super::lint;
 

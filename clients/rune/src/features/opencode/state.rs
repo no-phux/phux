@@ -3,11 +3,14 @@
 //! writes (`compose`).
 
 use std::cell::Cell;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use opencode_kit::model::{Message, Transcript};
+use opencode_kit::client::{PreparedToolEvent, StreamDelta, StreamPartLifecycle, StreamStep};
+use opencode_kit::model::{Message, PreparedToolProgress, Transcript};
 
+mod stream;
 /// Maximum per-session `(version, changed_from)` records retained for
 /// `TimelineHost::transcript_changed_from`.
 const EDIT_LOG_CAP: usize = 64;
@@ -75,11 +78,14 @@ impl Session {
         if first.0 > since + 1 {
             return None;
         }
+        // Versions in the edit log are strictly increasing, so only the tail
+        // newer than `since` can narrow the changed range.
         let mut min_from = self.transcript.messages.len();
-        for &(ver, from) in &self.edits {
-            if ver > since {
-                min_from = min_from.min(from);
+        for &(ver, from) in self.edits.iter().rev() {
+            if ver <= since {
+                break;
             }
+            min_from = min_from.min(from);
         }
         Some(min_from)
     }
@@ -209,9 +215,12 @@ impl OpenCode {
     /// no cloned `Server` credential survives retirement or ambiguous splits.
     pub(super) fn clear_media_fetcher(&mut self) {
         if self.media_conn_gen.take().is_some() {
-            self.view
-                .media
-                .set_fetch(std::sync::Arc::new(|_| Err("no server".to_owned())));
+            let none: session_view::images::Fetch = std::sync::Arc::new(|_: &str| {
+                let future: opencode_kit::async_task::BoxFuture<'static, Result<Vec<u8>, String>> =
+                    Box::pin(async { Err::<Vec<u8>, String>("no server".to_owned()) });
+                future
+            });
+            self.view.media.set_fetch(none);
         }
     }
 

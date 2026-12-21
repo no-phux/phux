@@ -7,8 +7,8 @@ Judge against a real live build whenever possible, not gallery frames alone.
 
 ## Fast UI loop
 
-`just ui-test` builds once and runs 111 all-feature tests on macOS and Linux
-(108 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
+`just ui-test` builds once and runs 117 all-feature tests on macOS and Linux
+(114 elsewhere) on two threads. Missing, renamed or ignored tests fail the sweep.
 `just rune-check` also runs them. To replay only the native menu, run this in
 `clients/rune`: `cargo test --locked --all-features --lib test_support::ui_cycle::native_menu`.
 

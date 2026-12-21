@@ -5,7 +5,7 @@ use rune::{Env, Runtime};
 use crate::desk::Desk;
 use crate::keys::Shortcut;
 
-fn window() -> (Runtime<Desk>, serde_json::Value) {
+fn window() -> (Runtime<Desk>, rune::rune_json::Value) {
     let desk = crate::test_support::window();
     let mut rt =
         crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), Env::new(true, 2.0));
@@ -14,7 +14,7 @@ fn window() -> (Runtime<Desk>, serde_json::Value) {
     (rt, tree)
 }
 
-fn node<'a>(tree: &'a serde_json::Value, key: &str) -> &'a serde_json::Value {
+fn node<'a>(tree: &'a rune::rune_json::Value, key: &str) -> &'a rune::rune_json::Value {
     crate::ui::keyed(tree, key).unwrap_or_else(|| panic!("no {key} in {tree}"))
 }
 
@@ -48,7 +48,7 @@ fn a_control_with_a_chord_says_it_after_its_name() {
 fn the_toolbar_is_named_and_the_sidebar_toggle_says_its_state() {
     let (mut rt, tree) = window();
     assert_eq!(node(&tree, "titlebar")["name"], "Toolbar");
-    let state = |tree: &serde_json::Value| {
+    let state = |tree: &rune::rune_json::Value| {
         let toggle = node(tree, "sidebar-toggle");
         let states = toggle["states"].to_string();
         (

@@ -21,22 +21,48 @@ fn pairs(r: &Roles) -> Vec<(&'static str, Rgba8)> {
         ("background-bg-layer-02", r.layer.raised),
         ("background-bg-layer-03", r.layer.overlay),
         ("background-bg-layer-04", r.layer.overlay),
+        // Semantic surfaces: accent buttons, the inverse/contrast control,
+        // neutral dock buttons, code paths, and code blocks.
+        ("background-bg-accent", r.accent.accent),
+        ("background-bg-inverse", r.text.text),
+        ("background-bg-contrast", r.text.text),
+        ("background-bg-button-neutral", r.layer.overlay),
+        ("background-bg-icon-button-contrast", r.accent.accent),
+        ("background-bg-code-path", r.layer.sidebar),
+        ("background-stronger", r.layer.raised),
+        ("surface-raised-stronger-non-alpha", r.layer.raised),
+        ("surface-raised-base-hover", r.wash.hover),
         ("text-text-base", r.text.text),
         ("text-text-muted", r.text.dim),
         ("text-text-faint", r.text.faint),
         ("text-text-inverse", r.text.inverse),
+        ("text-text-contrast", r.text.inverse),
         ("text-text-accent", r.accent.accent_text),
         ("text-text-accent-hover", r.accent.accent_text),
+        ("text-text-code-accent", r.accent.accent_text),
+        ("text-text-code-path", r.accent.accent_text),
+        ("text-base", r.text.text),
+        ("text-strong", r.text.text),
+        ("text-stronger", r.text.text),
+        ("text-weak", r.text.dim),
         ("icon-icon-base", r.text.text),
         ("icon-icon-muted", r.text.dim),
         ("icon-icon-faint", r.text.faint),
         ("icon-icon-accent", r.accent.accent_text),
+        ("icon-icon-accent-hover", r.accent.hi),
+        ("icon-icon-contrast", r.text.inverse),
+        ("icon-icon-inverse", r.text.inverse),
+        ("icon-base", r.text.dim),
+        ("icon-interactive-base", r.accent.accent_text),
         ("border-border-base", r.border.base),
         ("border-border-muted", r.border.muted),
         ("border-border-strong", r.border.strong),
         ("border-border-focus", r.border.focus),
+        ("border-border-inverse", r.text.text),
         ("overlay-simple-overlay-hover", r.wash.hover),
         ("overlay-simple-overlay-pressed", r.wash.press),
+        ("overlay-simple-overlay-contrast-hover", r.wash.hover),
+        ("overlay-simple-overlay-contrast-pressed", r.wash.press),
         ("overlay-simple-overlay-scrim", r.layer.scrim),
         ("state-fg-success", s.done),
         ("state-fg-danger", s.failed),
@@ -107,6 +133,21 @@ mod tests {
                 assert!(Rgba8::parse(hex).is_some(), "{name}: {hex}");
             }
         }
+    }
+
+    #[test]
+    fn semantic_controls_take_the_window_roles() {
+        let roles = Roles::house(Mode::Dark);
+        let map = mode(&roles);
+        let token = |name: &str| map.get(name).and_then(Value::as_str);
+        let accent = roles.accent.accent.to_hex();
+        let inverse = roles.text.inverse.to_hex();
+        assert_eq!(
+            token("background-bg-icon-button-contrast"),
+            Some(accent.as_str())
+        );
+        assert_eq!(token("text-text-contrast"), Some(inverse.as_str()));
+        assert_eq!(token("background-bg-accent"), Some(accent.as_str()));
     }
 
     #[test]

@@ -51,6 +51,8 @@ impl Rule {
 pub(crate) fn footer_hints(hints: &[(&'static str, &'static str)], t: &Tokens) -> El {
     row()
         .gap(t.space.s3)
+        .min_w(0.0)
+        .flex_wrap()
         .items_center()
         .children(hints.iter().map(|&(key, what)| key_hint(key, what, t)))
 }

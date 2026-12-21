@@ -45,6 +45,38 @@ fn a_folded_sidebar_and_interface_size_leave_the_conversation_and_its_terminal_r
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    let (x, y) = rt
+        .find("opencode-entry")
+        .expect("return without opening Sessions");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    assert_eq!(rt.state.composer_edit().text, "draft");
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
+fn hidden_toolbar_keeps_both_directions_in_the_same_place() {
+    let (replica, mut rt) = window("opencode", true, true);
+    rt.update(|d, _| {
+        d.settings.title_bar = phux_config_core::rune::TitleBar::Hidden;
+        d.set_sidebar_open(false);
+    });
+    settle(&mut rt);
+    let before = crate::ui::element(&rt, "pane-mode").rect;
+    for (key, expected) in [
+        ("opencode-entry", agent()),
+        ("opencode-open-terminal", replica.terminal),
+    ] {
+        let (x, y) = rt.find(key).expect(key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert_eq!(rt.state.shown_resource(), Some(&expected));
+        assert_eq!(crate::ui::element(&rt, "pane-mode").rect, before);
+        assert!(!rt.state.sidebar_shown());
+    }
     crate::test_support::no_terminal_input(&rt.state);
 }
 

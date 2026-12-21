@@ -109,7 +109,7 @@ fn extended_colour_targets_support_touch_keyboard_and_accessibility() {
 
     rt.update(|d, _| d.machines.picking = Some(LOCAL.to_owned()));
     settle_animations(&mut rt);
-    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(&key, rune::a11y::Action::Click, None));
     settle_animations(&mut rt);
     assert!(rt.state.machines.picking.is_none());
     assert_eq!(rt.state.machines.field.text, "draft@computer");

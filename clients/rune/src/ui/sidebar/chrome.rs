@@ -1,7 +1,7 @@
 //! Search, inbox and creation controls around the session navigator.
 
 use phux_design::Tone;
-use rune::{El, Icon, el, row, text};
+use rune::{Color, El, Icon, el, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant};
 
 use super::super::tokens::Voice;
@@ -9,43 +9,73 @@ use super::super::{Paint, Tokens, icons, pressable, tip};
 use crate::desk::Desk;
 use crate::keys::Shortcut;
 
-/// A divider in the existing section padding, outside the hit areas.
+/// A hairline in flow on the footer's content inset, clear of the hit areas.
 pub(super) fn rule(t: &Tokens) -> El {
     let s = &t.space;
     rune::rule(s.hairline / 2.0, t.roles.border.muted.paint())
-        .pin(Some(s.s3), Some(0.0), Some(s.s3), None)
+        .key("sidebar-footer-rule")
+        .w_full()
         .inert()
         .a11y_hidden()
+}
+
+/// A quiet navigation control on the footer's height and radius, with a
+/// pointer wash and a group so its mark and words can brighten on hover.
+fn nav_button(key: &'static str, t: &Tokens, compact: bool) -> El {
+    let s = &t.space;
+    pressable(key, t)
+        .role("button")
+        .focusable(true)
+        .min_w(s.pointer_min)
+        .min_h(if compact { s.pointer_min } else { s.row_h })
+        .radius(t.radius.sm)
+        .px(s.s2)
+        .gap(s.s1)
+        .items_center()
+        .hover_group()
+}
+
+fn nav_mark(glyph: &'static Icon, t: &Tokens) -> El {
+    rune::icon(glyph, t.icon.size.sm)
+        .color(t.roles.text.dim.paint())
+        .group_color(t.roles.text.text.paint())
+        .a11y_hidden()
+}
+
+/// How much of its name the session switcher can show before it would
+/// squeeze the view picker: the full command, the short verb, or icon alone.
+fn switch_label(desk: &Desk, t: &Tokens, view: &str) -> &'static str {
+    let s = &t.space;
+    let content = (desk.sidebar_width() - 2.0 * s.s2).max(0.0);
+    let glyph = t.icon.size.sm;
+    let switch_chrome = 2.0 * s.s2 + glyph + s.s1;
+    let title = rune::text::measure(view, &[], t.ty.label.semibold(), None).0;
+    let view_least = 2.0 * s.s2 + s.s1 + glyph + title.min(s.s12);
+    let room = content - s.s1 - view_least;
+    let fits = |words: &str| {
+        rune::text::measure(words, &[], t.ty.caption.medium(), None).0 + switch_chrome + s.s1
+            <= room
+    };
+    if fits("Switch Session") {
+        "Switch Session"
+    } else if fits("Switch") {
+        "Switch"
+    } else {
+        ""
+    }
 }
 
 /// Keep navigation outside the tree's focus-follows group. The view title
 /// gives way first, leaving the switcher and the picker mark in reach.
 pub(super) fn navigation(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
+    let compact = desk.sidebar_compact();
     let title = desk.views.title();
-    let button = |key: &'static str| {
-        pressable(key, t)
-            .role("button")
-            .focusable(true)
-            .min_w(s.pointer_min)
-            .min_h(if desk.sidebar_compact() {
-                s.pointer_min
-            } else {
-                s.row_h
-            })
-            .radius(t.radius.sm)
-            .px(s.s2)
-            .gap(s.s1)
-            .items_center()
-    };
-    let mark = |glyph: &'static Icon| {
-        rune::icon(glyph, t.icon.size.sm)
-            .color(t.roles.text.dim.paint())
-            .a11y_hidden()
-    };
-    let view = button("sidebar-view")
+    let view = nav_button("sidebar-view", t, compact)
         .w(0.0)
         .grow(1.0)
+        .border(s.hairline, Color::TRANSPARENT)
+        .hover_border(t.roles.border.muted.paint())
         .label(format!("Sidebar view: {title}"))
         .help(format!("Choose sidebar view · {title}"))
         .on_press(Desk::choose_sidebar_view)
@@ -58,17 +88,28 @@ pub(super) fn navigation(desk: &Desk, t: &Tokens) -> El {
                 .truncate()
                 .a11y_hidden(),
         )
-        .child(mark(&icons::CHEVRON_UP_DOWN));
-    let switch = button("sidebar-switch-session")
+        .child(nav_mark(&icons::CHEVRON_UP_DOWN, t));
+    let switch = nav_button("sidebar-switch-session", t, compact)
+        .fill(t.roles.layer.raised.paint())
+        .border(s.hairline, t.roles.border.muted.paint())
+        .hover_border(t.roles.border.control.paint())
+        .press_border(t.roles.border.control.paint())
         .label("Switch Session")
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.shortcut(Shortcut::SwitchSession, tx))
-        .child(mark(&icons::SESSIONS))
-        .child(
-            text("Switch")
+        .child(nav_mark(&icons::SESSIONS, t));
+    let label = switch_label(desk, t, title);
+    let switch = if label.is_empty() {
+        switch
+    } else {
+        switch.child(
+            text(label)
+                .key("sidebar-switch-label")
                 .font(t.ty.caption.medium())
                 .color(t.roles.text.dim.paint())
+                .group_color(t.roles.text.text.paint())
                 .a11y_hidden(),
-        );
+        )
+    };
     row()
         .role("group")
         .label("Sidebar navigation")
@@ -92,31 +133,49 @@ pub(super) fn creation(desk: &Desk, t: &Tokens, agent: Option<crate::features::S
         t,
         Desk::new_session,
     );
-    let pair = if desk.sidebar_width() < super::super::tokens::layout::SIDEBAR_SET.0 + t.space.s12 {
-        rune::col()
-    } else {
-        rune::row()
-    };
-    let pair = pair.w_full().gap(t.space.s1);
     let Some(agent) = agent else {
-        return pair
-            .child(foot(
-                desk,
-                "Pane",
-                "new-terminal",
-                Shortcut::NewTerminal,
-                t,
-                Desk::new_terminal,
-            ))
-            .child(session);
+        let pane = foot(
+            desk,
+            "Pane",
+            "new-terminal",
+            Shortcut::NewTerminal,
+            t,
+            Desk::new_terminal,
+        );
+        return pair(desk, t, "Pane", "Session", pane, session);
     };
     let button = plus(agent.title, agent.key, agent.enabled, agent.start, t).label(agent.label);
-    pair.child(session).child(button)
+    pair(desk, t, "Session", agent.title, session, button)
 }
 
+/// Side by side when both labels and their kit push-button chrome fit, else
+/// stacked so neither is squeezed at a narrow rail.
+fn pair(desk: &Desk, t: &Tokens, first: &str, second: &str, a: El, b: El) -> El {
+    let s = &t.space;
+    let content = (desk.sidebar_width() - 2.0 * s.s2).max(0.0);
+    let font = t.ty.body.medium();
+    let words = |label: &str| rune::text::measure(label, &[], font, None).0;
+    // The kit regular push button: s3 padding each side, an s4 glyph and icon_gap.
+    let chrome = 2.0 * s.s3 + s.s4 + s.icon_gap;
+    let needed = 2.0 * chrome + words(first) + words(second) + 2.0 * s.s1;
+    let pair = if content >= needed {
+        rune::row()
+    } else {
+        rune::col()
+    };
+    pair.w_full()
+        .role("group")
+        .label("Create")
+        .gap(s.s1)
+        .child(a)
+        .child(b)
+}
+
+/// New pane, in the creation buttons' outlined style so it reads apart
+/// from the quiet navigation utilities beside it.
 pub(super) fn add_pane(desk: &Desk, t: &Tokens) -> El {
     let button = IconButton::new(&icons::PLUS)
-        .variant(IconButtonVariant::GhostMuted)
+        .variant(IconButtonVariant::Outline)
         .label("New Pane")
         .disabled(!desk.can_create())
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| {

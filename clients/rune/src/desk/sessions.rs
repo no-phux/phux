@@ -340,10 +340,8 @@ impl Desk {
             return;
         };
         let current = self
-            .connection
-            .shown
-            .as_ref()
-            .and_then(|s| all.iter().position(|r| *r == s.resource))
+            .shown_layout_owner()
+            .and_then(|shown| all.iter().position(|id| id == shown))
             .unwrap_or(0);
         let next = all[num::stepped(current, step, all.len())].clone();
         self.show(&next, &session);

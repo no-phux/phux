@@ -10,6 +10,7 @@ use rune::prefs::Prefs;
 
 use crate::desk::Desk;
 use crate::grid::{self, Typography};
+use crate::prefs_value;
 
 /// The contrast Settings' switch turns on: ANSI bright black on Solarized
 /// Light reads, and well-chosen colours stay exactly as they are.
@@ -62,11 +63,11 @@ impl Terminal {
     pub(super) fn load(prefs: &Prefs) -> Self {
         Self {
             min_contrast: contrast(prefs.get("minimum_contrast")),
-            padding: prefs.get("padding_color").unwrap_or_default(),
+            padding: prefs_value::get::<PaddingColor>(prefs, "padding_color").unwrap_or_default(),
             extended_palette: prefs.get("extended_palette").unwrap_or(true),
-            cursor_style: prefs.get("cursor_style").unwrap_or_default(),
-            cursor_blink: prefs
-                .get("cursor_blink")
+            cursor_style: prefs_value::get::<CursorShape>(prefs, "cursor_style")
+                .unwrap_or_default(),
+            cursor_blink: prefs_value::get::<CursorBlink>(prefs, "cursor_blink")
                 .unwrap_or(CursorBlink::Speed(BlinkSpeed::Program)),
             cursor_thickness: prefs.get("cursor_thickness"),
             cursor_rounded: prefs.get("cursor_rounded").unwrap_or(false),

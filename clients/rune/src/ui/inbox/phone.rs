@@ -110,7 +110,8 @@ pub(super) fn header(icon: El, name: String, detail: &str, spinner: Option<El>, 
         .color(t.roles.text.dim.paint())
         .min_w(0.0)
         .wrap();
-    row().w_full().gap(s.s2).items_center().child(icon).child(
+    let mark = row().min_h(t.ty.label.line_px()).items_center().child(icon);
+    row().w_full().gap(s.s2).items_start().child(mark).child(
         row()
             .grow(1.0)
             .min_w(0.0)

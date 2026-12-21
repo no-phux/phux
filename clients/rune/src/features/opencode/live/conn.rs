@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
+use opencode_kit::async_task::{AsyncQueue, BoxFuture};
 use opencode_kit::client::{self, Incoming, Request, Server, Write};
 use phux_protocol::agent_endpoint::EndpointSecret;
 use rune::Waker;
@@ -91,7 +92,7 @@ impl Drop for Conn {
 /// Where a connection's requests or writes go: OpenCode's worker queue,
 /// or a test's channel, which hands each write over before `send` returns.
 pub(crate) enum Lane<T> {
-    Queue(rune::task::Queue<T>),
+    Queue(AsyncQueue<T>),
     #[cfg(test)]
     Channel(Sender<T>),
 }
@@ -153,18 +154,27 @@ impl Conn {
         let cancelled = Arc::clone(&self.cancelled);
         let auth_rejected = Arc::clone(&self.auth_rejected);
         let wake = self.wake.clone();
-        Some(Arc::new(move |hash: &str| {
-            if cancelled.load(Ordering::Relaxed) {
-                return Err("connection closed".to_owned());
-            }
-            server.media(hash).map_err(|error| {
-                if matches!(error.status(), Some(401 | 403)) {
-                    auth_rejected.store(true, Ordering::Release);
-                    wake();
+        let fetch: session_view::images::Fetch = Arc::new(move |hash: &str| {
+            let server = server.clone();
+            let cancelled = Arc::clone(&cancelled);
+            let auth_rejected = Arc::clone(&auth_rejected);
+            let wake = wake.clone();
+            let hash = hash.to_owned();
+            let future: BoxFuture<'static, Result<Vec<u8>, String>> = Box::pin(async move {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err("connection closed".to_owned());
                 }
-                error.to_string()
-            })
-        }))
+                server.media(&hash).await.map_err(|error| {
+                    if matches!(error.status(), Some(401 | 403)) {
+                        auth_rejected.store(true, Ordering::Release);
+                        wake();
+                    }
+                    error.to_string()
+                })
+            });
+            future
+        });
+        Some(fetch)
     }
 
     pub(super) fn ask(&mut self, id: &str) {

@@ -169,8 +169,11 @@ impl Bridge {
         if closed_composer {
             rt.update(|d, _| d.retire_composer());
         }
-        let fields_changed = accessory::reconcile_fields(rt);
-        let changed = self.target != target::resolve(rt);
+        // Share the window's element snapshot until a focus or draft update
+        // invalidates it. A second walk clones the entire visible timeline.
+        let mut elements = rt.elements();
+        let fields_changed = accessory::reconcile_fields(rt, &mut elements);
+        let changed = self.target != target::resolve_with(&rt.state, || elements);
         if changed {
             self.cancel_preedit(rt);
         }

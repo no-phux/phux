@@ -107,7 +107,7 @@ fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
 fn intentionally_focused_chrome_does_not_share_keys_with_the_terminal() {
     let (client, mut rt) = crate::test_support::input_fixture();
     settle_frames(&mut rt, 2, 1.0);
-    assert!(rt.accessibility_action("sidebar-toggle", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("sidebar-toggle", rune::a11y::Action::Focus, None));
     settle_frames(&mut rt, 2, 1.0);
     let _ = client.take_outbound();
 
@@ -198,7 +198,7 @@ fn scroller_keys_in_settings_edit_the_field_without_typing_behind_it() {
             d.settings_ui.query = rune::TextEdit::new("a");
         });
         settle_frames(&mut rt, 2, 1.0);
-        assert!(rt.accessibility_action("settings-query", rune::accesskit::Action::Focus, None));
+        assert!(rt.accessibility_action("settings-query", rune::a11y::Action::Focus, None));
         settle_frames(&mut rt, 2, 1.0);
         let _ = client.take_outbound();
         for (key, shift) in [

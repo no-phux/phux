@@ -36,13 +36,43 @@ impl CloseAt {
         matches!(self, Self::Tab | Self::Row)
     }
 
+    /// The button at this place, with the token glyph size its slot asks
+    /// for and its hit box on the token grid. Row and card keep the kit's
+    /// own glyph so the muted row action still brightens under the pointer.
+    fn button(self, icon: &'static rune::Icon, name: String, t: &Tokens) -> IconButton {
+        let button = match self {
+            Self::Tab => {
+                let glyph = t.icon.size.xs;
+                IconButton::from_el_with(move |ink: rune::Color| rune::icon(icon, glyph).color(ink))
+                    .control_size(ControlSize::Mini)
+                    .side(t.icon.button.sm)
+            }
+            Self::Row => IconButton::new(icon)
+                .control_size(ControlSize::Regular)
+                .side(t.space.pointer_min),
+            Self::Card => IconButton::new(icon).control_size(ControlSize::Regular),
+            Self::Touch => {
+                let glyph = t.icon.size.lg;
+                IconButton::from_el_with(move |ink: rune::Color| rune::icon(icon, glyph).color(ink))
+                    .control_size(ControlSize::ExtraLarge)
+                    .side(t.space.touch_min)
+            }
+        };
+        button.variant(self.variant()).label(name)
+    }
+
+    /// The corner each place rounds to, and the touch form's continuous
+    /// curves where a whole target sits on a phone.
     fn sized(self, e: El, t: &Tokens) -> El {
-        let s = &t.space;
-        match self {
-            Self::Tab => e.max_w(t.icon.button.sm).max_h(t.icon.button.sm),
-            Self::Row => e.size(s.pointer_min, s.pointer_min).radius(t.radius.sm),
-            Self::Touch => e.size(s.touch_min, s.touch_min),
-            Self::Card => e,
+        let e = match self {
+            Self::Tab => e.radius(t.radius.xs),
+            Self::Row | Self::Card => e.radius(t.radius.sm),
+            Self::Touch => e.radius(t.radius.full),
+        };
+        if matches!(self, Self::Touch) || t.touch() {
+            e.continuous_corners()
+        } else {
+            e
         }
     }
 }
@@ -79,14 +109,7 @@ fn icon_control(
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
-    let button = IconButton::new(icon)
-        .variant(place.variant())
-        .label(name.clone());
-    let button = if place == CloseAt::Tab {
-        button.control_size(ControlSize::Small)
-    } else {
-        button
-    };
+    let button = place.button(icon, name.clone(), t);
     let e = place.sized(button.on_press(press).build(&t.kit).key(key), t);
     let e = if place.pointer_only() {
         e.focusable(false)

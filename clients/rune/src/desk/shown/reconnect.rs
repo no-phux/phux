@@ -144,7 +144,7 @@ fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choic
     rt.frame(0.02);
     assert!(rt.find("placeholder-refresh").is_some());
     // Embedded launch does not run the installed CLI or dial a real server.
-    assert!(rt.accessibility_action("placeholder-refresh", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("placeholder-refresh", rune::a11y::Action::Click, None));
     rt.frame(0.02);
     assert!(rt.state.connection.client.is_none());
     assert!(rt.state.connection.view_intents.is_empty());

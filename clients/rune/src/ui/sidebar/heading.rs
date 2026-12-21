@@ -17,7 +17,7 @@ pub(crate) enum Level {
     /// Another machine: a section of its own, not a row of the session
     /// above it.
     Host,
-    /// A project: the loudest heading, above the sessions it holds.
+    /// A project: a quiet heading above the sessions it holds.
     Project,
     /// A state or kind: a quiet caption over its rows.
     Group,
@@ -50,13 +50,11 @@ impl Level {
         }
     }
 
-    /// The title's ink: a machine and a project name what they hold; a
-    /// group and a session step back so their rows lead.
+    /// The title's ink: every heading steps back in the secondary ink so
+    /// its rows lead, while the weight and size keep the levels distinct.
     pub(super) const fn ink(self, t: &Tokens) -> phux_design::Rgba8 {
-        match self {
-            Self::Host | Self::Project => t.roles.text.text,
-            Self::Group | Self::Session => t.roles.text.dim,
-        }
+        let _ = self;
+        t.roles.text.dim
     }
 
     /// What its fold shows and hides.

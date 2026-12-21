@@ -103,12 +103,12 @@ fn runtime_shapes_with_the_app_families_and_embedded_inter() {
     let line = layout.lines().next().expect("one line");
     let run = line.runs().next().expect("one Inter run");
     assert!(
-        run.font().data.as_ref() == crate::grid::FONTS[0],
+        run.font().blob.data() == crate::grid::FONTS[0],
         "the sans slot uses the app's embedded Inter"
     );
     assert!(
         run.clusters()
-            .flat_map(|cluster| cluster.glyphs())
+            .flat_map(rune::text::ClusterView::glyphs)
             .all(|glyph| glyph.id != 0),
         "Inter shapes real glyphs, not missing-glyph boxes"
     );

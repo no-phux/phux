@@ -50,7 +50,7 @@ fn press_host_button(rt: &mut Runtime<Desk>, key: &str) {
 }
 
 fn open_composer_from_canvas(rt: &mut Runtime<Desk>) {
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
     assert!(rt.accessibility_action("phone-more", Action::Click, None));
     settle_ticks(rt);
     assert!(rt.accessibility_action("phone-show-composer", Action::Click, None));

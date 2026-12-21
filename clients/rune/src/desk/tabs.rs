@@ -17,6 +17,7 @@ use crate::palette::pane_label;
 
 mod bulk;
 mod close;
+mod create;
 mod hold;
 pub(crate) use hold::UNDO_CLOSE_SECS;
 mod rename;
@@ -267,54 +268,6 @@ impl Desk {
         }
     }
 
-    /// A new terminal in a new tab of the selected session; with nothing on
-    /// screen to arrange beside, a plain terminal.
-    pub fn new_tab(&mut self) {
-        let cwd = self
-            .shown_resource()
-            .filter(|id| id.is_local())
-            .and_then(|_| self.focused_cwd());
-        self.new_tab_at(cwd, None);
-    }
-
-    /// A new tab in `cwd` running `command` (`None`: the shell), as
-    /// `new_tab`.
-    fn new_tab_at(&mut self, cwd: Option<String>, command: Option<Vec<String>>) {
-        let Some(client) = self.connection.client.clone() else {
-            return;
-        };
-        if self.connection.shown.is_none() {
-            return self.new_terminal_running(cwd, command);
-        }
-        let Some(request) = self.spawn_request(
-            &client,
-            SpawnRequest {
-                command,
-                cwd,
-                env: None,
-                session_id: client.selected_session(),
-                initial_size: self.tab_spawn_size(),
-            },
-        ) else {
-            return;
-        };
-        self.connection
-            .pending_splits
-            .insert(request, (self.placement_session(&client), None));
-    }
-
-    /// A tab in a local folder: Finder's service (`services.rs`), a folder
-    /// opened with the app, or a `phux://folder/` link (`reveal.rs`).
-    pub fn terminal_at_folder(&mut self, folder: &std::path::Path) {
-        if self.machines.current.is_some() {
-            return self.say(
-                NoticeKind::Error,
-                "That folder is on this Mac, and this window shows another host.",
-            );
-        }
-        self.new_tab_at(Some(folder.display().to_string()), None);
-    }
-
     pub(super) fn write_tab(&mut self, client: &Client, new: &ResourceId) -> Option<OperationId> {
         self.arrangement(client).and_then(|(session, mut doc)| {
             doc.add_group(doc.default_group_name(), new.clone());
@@ -441,6 +394,14 @@ impl Desk {
     /// a document hides, the last terminal of a locked tab stays, and a busy
     /// terminal asks first (`Pending::Close`).
     pub fn close_resource(&mut self, terminal: ResourceId) {
+        // A conversation projected into a terminal slot has no leaf of its
+        // own to remove. Restore that slot without closing its process.
+        if let Some((parent, _)) = self.companion(&terminal)
+            && self.tab_presentation(parent) == &terminal
+            && let Some(session) = self.session_of_terminal(parent)
+        {
+            return self.show(&parent.clone(), &session);
+        }
         if self.is_document(&terminal) {
             return self.hide_documents(&[terminal]);
         }

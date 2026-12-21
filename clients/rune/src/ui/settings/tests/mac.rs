@@ -34,11 +34,11 @@ fn login_item_row_shows_what_the_system_says() {
     assert!(!states(node).contains(&"disabled"), "{node}");
 }
 
-fn states(node: &serde_json::Value) -> Vec<&str> {
+fn states(node: &rune::rune_json::Value) -> Vec<&str> {
     node["states"].as_array().map_or_else(Vec::new, |states| {
         states
             .iter()
-            .filter_map(serde_json::Value::as_str)
+            .filter_map(rune::rune_json::Value::as_str)
             .collect()
     })
 }

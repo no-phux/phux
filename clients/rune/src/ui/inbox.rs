@@ -74,8 +74,13 @@ fn chip(
         .gap(s.icon_gap)
         .radius(t.radius.sm)
         .items_center();
-    let chip = if t.increased_contrast && !busy {
-        chip.border(s.hairline, r.border.control.paint())
+    let chip = if t.increased_contrast {
+        let edge = if busy {
+            r.border.muted
+        } else {
+            r.border.control
+        };
+        chip.border(s.hairline, edge.paint())
     } else {
         chip
     };
@@ -176,9 +181,8 @@ fn place(waiting: &Waiting) -> String {
         .join(" · ")
 }
 
-fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El {
-    let r = &t.roles;
-    let phone = desk.phone.is_some();
+/// A waiting card's header row, with the pointer's clear button on the desktop.
+fn waiting_head(waiting: &Waiting, phone: bool, busy: bool, t: &Tokens) -> El {
     let who = waiting
         .agent
         .clone()
@@ -188,13 +192,11 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         .as_ref()
         .and_then(|ask| ask.since)
         .map_or_default(|since| format!(" · {}", inbox::waited(since)));
-    let busy = desk.answering(&waiting.terminal);
     let word = if busy {
         "sending…"
     } else {
         waiting.mark.word()
     };
-    let place = place(waiting);
     let background = if waiting.background {
         " · background work"
     } else {
@@ -208,29 +210,41 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         phone,
         t,
     );
-    let mut body = col()
-        .busy(busy && !phone)
+    row()
         .w_full()
         .gap(t.space.s2)
-        .child(
-            row()
-                .w_full()
-                .gap(t.space.s2)
-                .items_center()
-                .child(head.grow(1.0).min_w(0.0))
-                .children((!phone).then(|| clear_button(waiting, t))),
-        )
-        .child(
-            text(place)
-                .font(t.ty.caption)
-                .color(r.text.dim.paint())
-                .truncate(),
-        );
+        .items_center()
+        .child(head.grow(1.0).min_w(0.0))
+        .children((!phone).then(|| clear_button(waiting, t)))
+}
+
+/// Where a waiting pane is, wrapping on a phone and clipping with help on the desktop.
+fn place_line(waiting: &Waiting, phone: bool, t: &Tokens) -> El {
+    let place = place(waiting);
+    let line = text(place.clone())
+        .font(t.ty.caption)
+        .color(t.roles.text.dim.paint());
+    if phone {
+        line.w_full().wrap()
+    } else {
+        line.truncate().help_when_truncated(place)
+    }
+}
+
+fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El {
+    let phone = desk.phone.is_some();
+    let busy = desk.answering(&waiting.terminal);
+    let mut body = col()
+        .busy(busy)
+        .w_full()
+        .gap(t.space.s2)
+        .child(waiting_head(waiting, phone, busy, t))
+        .child(place_line(waiting, phone, t));
     let Some(ask) = &waiting.ask else {
         let hint = (waiting.mark == Mark::Blocked).then(|| {
             text("Waiting on you in its pane.")
                 .font(words_font(t, phone))
-                .color(r.text.text.paint())
+                .color(t.roles.text.text.paint())
                 .wrap()
         });
         return body.children(hint);
@@ -238,7 +252,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
     body = body.child(
         text(ask.text.clone())
             .font(words_font(t, phone))
-            .color(r.text.text.paint())
+            .color(t.roles.text.text.paint())
             .wrap(),
     );
     if !ask.typed() {
@@ -249,7 +263,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         return body.child(
             text(IN_ITS_PANE)
                 .font(t.ty.caption)
-                .color(r.text.dim.paint())
+                .color(t.roles.text.dim.paint())
                 .wrap(),
         );
     }
@@ -293,8 +307,7 @@ fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> 
     let requester = format!("Asked by {}", inbox::approval_requester(approval));
     let by = text(requester.clone())
         .font(t.ty.caption)
-        .color(r.text.dim.paint())
-        .truncate();
+        .color(r.text.dim.paint());
     let mono = t.ty.mono_caption;
     let mut body = col()
         .w_full()
@@ -308,9 +321,9 @@ fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> 
             t,
         ))
         .child(if phone {
-            by
+            by.w_full().wrap()
         } else {
-            by.help_when_truncated(requester)
+            by.truncate().help_when_truncated(requester)
         });
     if let Some(credential) = &approval.credential {
         for detail in inbox::credential_details(approval) {
@@ -344,6 +357,11 @@ fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> 
         } else {
             button
         };
+        let button = if phone {
+            button.wrapping(format!("decide-label-{label}-{id}"))
+        } else {
+            button
+        };
         (button.build(t))
             .on_press(move |d: &mut Desk| d.decide(&id, decision))
             .grow(1.0)
@@ -351,7 +369,7 @@ fn approval_card(approval: &Approval, phone: bool, picked: bool, t: &Tokens) -> 
     body.child(
         row()
             .w_full()
-            .gap(t.space.icon_gap)
+            .gap(t.space.s2)
             .child(decide(Decision::Deny, "Deny", "⌫", t.danger_button()))
             .child(decide(
                 Decision::Approve,
@@ -415,40 +433,20 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .child(body.role("group"))
 }
 
-/// The chord that clears the picked row, or denies a held action.
-const CLEAR_CHORD: &str = if cfg!(any(target_os = "macos", target_os = "ios")) {
-    "⌘⌫"
-} else {
-    "Ctrl+Shift+⌫"
-};
+/// The drawer's page inset: a phone's page margin, a desktop's header inset.
+const fn page_inset(phone: bool, t: &Tokens) -> f32 {
+    if phone {
+        crate::ui::tokens::phone::page_margin()
+    } else {
+        t.space.s4
+    }
+}
 
 /// What the empty Inbox says lands in it, on every form.
 const EMPTY_DETAIL: &str = "Questions, approvals and finished agents land here.";
 
-/// The drawer's foot: a notice, or the keys that apply. A phone has no
-/// keys to hint, so without a notice it has no foot.
-fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
-    let s = &t.space;
-    let foot = row().w_full().px(s.s4).py(s.s2).gap(s.s3).items_center();
-    match &desk.notice {
-        // A phone's confirmation sits in the fixed header (`title`).
-        Some(notice) if desk.phone.is_some() && notice.kind == NoticeKind::Info => None,
-        Some(notice) => Some(foot.child(notice_words(notice, t))),
-        None if desk.phone.is_some() => None,
-        // Only the hints that apply: nothing to move to or open when empty.
-        None if empty => Some(foot.child(footer_hints(&[("esc", "close")], t))),
-        None => Some(foot.child(footer_hints(
-            &[
-                ("↑↓", "move"),
-                ("↩", "send or open"),
-                (CLEAR_CHORD, "clear"),
-                ("esc", "close"),
-            ],
-            t,
-        ))),
-    }
-}
-
+mod footer;
+use footer::footer;
 /// The items, each under a rule: they grow in and close out, the rest
 /// sliding to fill the gap.
 fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> El {
@@ -484,11 +482,13 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let s = &t.space;
     let items = desk.inbox_items();
     let picked = desk.picked_index(&items);
+    let phone = desk.phone.is_some();
+    let inset = page_inset(phone, t);
     let rule = |key: String, inset| Rule::Muted.inset(inset, t).key(key);
     let mut list = item_list(desk, &items, picked, t);
     // A phone centres its empty state on the drawer; a desktop's sits atop
     // its list.
-    let centred = items.is_empty() && desk.phone.is_some();
+    let centred = items.is_empty() && phone;
     let empty = || {
         empty_state(
             Some(&icons::INBOX),
@@ -503,8 +503,8 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         list = list.child(empty());
     }
     let reply = reply::phone_reply(desk, &items, picked, t);
-    let footer = footer(desk, items.is_empty(), t);
-    let phone = desk.phone.is_some();
+    let picked_item = picked.and_then(|index| items.get(index));
+    let footer = footer(desk, picked_item, items.is_empty(), t);
     let drawer = col()
         .key("inbox")
         // The phone form is narrower than the drawer.
@@ -513,7 +513,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .h_full();
     let drawer = drawer
         .child(title(desk, items.len(), t))
-        .children((!phone).then(|| rule("inbox-header-rule".to_owned(), s.s4)))
+        .children((!phone).then(|| rule("inbox-header-rule".to_owned(), inset)))
         .child(if centred {
             el().key("inbox-scroll")
                 .w_full()
@@ -539,7 +539,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         })
         .children(
             (reply.is_some() || footer.is_some())
-                .then(|| rule("inbox-footer-rule".to_owned(), s.s4)),
+                .then(|| rule("inbox-footer-rule".to_owned(), inset)),
         )
         .children(reply)
         .children(footer);

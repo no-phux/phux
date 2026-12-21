@@ -85,7 +85,11 @@ fn contextual_help_preserves_session_switches_and_their_state() {
     for phone in [false, true] {
         let mut rt = appearance(phone);
         for key in ["set-session-actions", "set-session-indicators"] {
-            let before = rt.state.settings.clone();
+            let mut before = rt.state.settings.clone();
+            if key == "set-session-actions" {
+                // Toggling back makes the form's default an explicit choice.
+                before.session_actions = Some(rt.state.session_actions());
+            }
             rt.update(|_, tx| {
                 tx.scroll_into_view(key);
                 tx.instant();

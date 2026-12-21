@@ -102,7 +102,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
 mod tests {
     #[test]
     fn the_bell_opens_whats_new_and_close_shuts_it() {
-        use rune::accesskit::Action;
+        use rune::a11y::Action;
 
         for (phone, size, bell) in [
             (false, (1100.0, 720.0), "news-button"),

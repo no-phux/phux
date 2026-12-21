@@ -4,7 +4,7 @@ use super::{Category, Desk, Row, Spec, always, desktop_only, never};
 pub(super) const SQUARE_CORNERS: Spec = Spec {
     category: Category::Appearance,
     title: "Square corners",
-    detail: |_| "Give phux’s phone controls, cards, and sheets square corners.",
+    detail: |_| "Give phux's phone controls, cards and sheets square corners.",
     aliases: "ios mobile phone rounding radius shape",
     shown: |d| d.phone.is_some(),
     managed: never,
@@ -38,7 +38,10 @@ pub(super) const MOTION: Spec = Spec {
 pub(super) const PIN_ARROWS: Spec = Spec {
     category: Category::Terminal,
     title: "Pin the arrow pad",
-    detail: |_| "Keep the draggable arrow pad beside the keyboard button. Large text and field editing keep it in the scrolling strip for room.",
+    detail: |_| {
+        "Keep the draggable arrow pad beside the keyboard button. Large text and field editing \
+         keep it in the scrolling strip for room."
+    },
     aliases: "phone keyboard accessory cursor arrows pinned scroll",
     shown: |d| d.phone.is_some(),
     managed: never,
@@ -52,7 +55,10 @@ pub(super) const PIN_ARROWS: Spec = Spec {
 pub(super) const ACCESSORY_SYMBOLS: Spec = Spec {
     category: Category::Terminal,
     title: "Shell symbols in the key bar",
-    detail: |_| "Show pipe, tilde, slash and hyphen in the scrolling middle. Escape, Tab, modifiers, Control C and Paste stay available.",
+    detail: |_| {
+        "Show pipe, tilde, slash and hyphen in the scrolling middle. Escape, Tab, modifiers, \
+         Control C and Paste stay available."
+    },
     aliases: "phone keyboard accessory special keys symbols pipe tilde slash",
     shown: |d| d.phone.is_some(),
     managed: never,
@@ -66,7 +72,10 @@ pub(super) const ACCESSORY_SYMBOLS: Spec = Spec {
 pub(super) const ACCESSORY_NAVIGATION: Spec = Spec {
     category: Category::Terminal,
     title: "Navigation keys in the key bar",
-    detail: |_| "Show individual arrows, Home, End, Page Up and Page Down in the scrolling middle. The draggable arrow pad stays available either way.",
+    detail: |_| {
+        "Show individual arrows, Home, End, Page Up and Page Down in the scrolling middle. The \
+         draggable arrow pad stays available either way."
+    },
     aliases: "phone keyboard accessory special keys home end page up down arrows",
     shown: |d| d.phone.is_some(),
     managed: never,
@@ -86,7 +95,7 @@ pub(super) const SESSION_ACTIONS: Spec = Spec {
     managed: never,
     row: Row::Switch {
         key: "set-session-actions",
-        on: |d| d.settings.session_actions,
+        on: |d| d.session_actions(),
         press: Desk::toggle_session_actions,
     },
 };
@@ -109,14 +118,17 @@ const fn session_actions_detail(desk: &Desk) -> &'static str {
     if desk.phone.is_some() {
         "Show New pane beside expanded sessions. The session menu always includes it."
     } else {
-        "Keep New pane and Close session visible in the sidebar. Turn off to show them on hover; menus still offer every action."
+        "Keep New pane and Close session visible in the sidebar. Turn off to show them on hover; \
+         menus still offer every action."
     }
 }
 
 const fn session_indicators_detail(desk: &Desk) -> &'static str {
     if desk.phone.is_some() {
-        "Show the current session's position. Attention and current-pane marks always stay visible."
+        "Show the current session's position. Attention and current-pane marks always stay \
+         visible."
     } else {
-        "Show pane counts in session headings. Attention and current-pane marks always stay visible."
+        "Show pane counts in session headings. Attention and current-pane marks always stay \
+         visible."
     }
 }

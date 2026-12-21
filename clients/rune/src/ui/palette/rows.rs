@@ -8,7 +8,7 @@
 use phux_protocol::ids::{ResourceId, ResourceKind};
 use rune::{El, Span, el, rich, row, text};
 
-use super::super::overlay::{EXTENTS, shortcut_text};
+use super::super::overlay::EXTENTS;
 use super::super::state_marks::{face, tells};
 use super::super::tile::tile;
 use super::super::tokens::{Paint, Tokens};
@@ -103,7 +103,7 @@ impl Rows<'_> {
                 .trailing(trailing)
                 .build(self.t)
         } else {
-            row.trailing(self.trailing(item, index, detail, status, agents))
+            row.trailing(self.trailing(item, index, detail, status, agents, picked))
                 .with_radius(g.row_radius(self.t), self.t)
         }
     }
@@ -173,7 +173,8 @@ impl Rows<'_> {
     }
 
     /// Where the row is (keys for a command), what it is up to, then the
-    /// check's slot.
+    /// check's slot. The detail and state read as one quiet phrase, set a
+    /// touch tighter than the host dot, agent tiles and check beside them.
     fn trailing(
         &self,
         item: &Item,
@@ -181,6 +182,7 @@ impl Rows<'_> {
         detail: &str,
         status: Status,
         agents: Option<El>,
+        picked: bool,
     ) -> El {
         let s = &self.t.space;
         let ink = self.t.roles.text.dim.paint();
@@ -198,16 +200,39 @@ impl Rows<'_> {
                     crate::host_color::dot(host, s.s2, self.t.roles.layer.overlay.paint())
                 }),
             )
-            .children((!detail.is_empty()).then(|| self.detail(item, detail, ink)))
-            .children((status.is_some() && !detail.is_empty()).then(|| self.words("·", ink)))
-            .children(status.map(|(word, ink)| {
-                text(word)
-                    .font(self.grid.ty.caption.medium())
-                    .color(ink)
-                    .a11y_hidden()
-            }))
+            .children(self.trailing_meta(item, detail, status, ink, picked))
             .children(agents)
             .children(self.check_slot(item, index))
+    }
+
+    /// The row's trailing detail, its separator and its state word, or
+    /// nothing when the row has neither.
+    fn trailing_meta(
+        &self,
+        item: &Item,
+        detail: &str,
+        status: Status,
+        ink: rune::Color,
+        picked: bool,
+    ) -> Option<El> {
+        if detail.is_empty() && status.is_none() {
+            return None;
+        }
+        Some(
+            row()
+                .items_center()
+                .min_w(0.0)
+                .shrink()
+                .gap(self.t.space.s1)
+                .children((!detail.is_empty()).then(|| self.detail(item, detail, ink, picked)))
+                .children((status.is_some() && !detail.is_empty()).then(|| self.words("·", ink)))
+                .children(status.map(|(word, ink)| {
+                    text(word)
+                        .font(self.grid.ty.caption.medium())
+                        .color(ink)
+                        .a11y_hidden()
+                })),
+        )
     }
 
     /// The detail as a row draws it: a session that asks for you says so
@@ -252,10 +277,10 @@ impl Rows<'_> {
 
     /// A command's chord (`⇧⌘P`) in the shortcut voice; other detail (a
     /// session, a pane id, what the row does) in the appropriate text voice.
-    fn detail(&self, item: &Item, detail: &str, ink: rune::Color) -> El {
+    /// The picked row's chord lifts to the text ink, as a hovered row's does.
+    fn detail(&self, item: &Item, detail: &str, ink: rune::Color, picked: bool) -> El {
         if details_keys(item, &self.desk.features.keys) {
-            return shortcut_text(detail.to_owned(), self.t)
-                .group_color(self.t.roles.text.text.paint())
+            return chord(detail.to_owned(), picked, self.t)
                 .truncate()
                 .shrink()
                 .min_w(0.0);
@@ -328,6 +353,9 @@ impl Rows<'_> {
         };
         rune::icon(glyph(item), size)
             .color(ink.paint())
+            // Under the pointer the mark lifts with the row, as the title
+            // and chord already do; the keyboard pick takes the same ink.
+            .group_color(t.roles.text.text.paint())
             .a11y_hidden()
     }
 
@@ -358,6 +386,22 @@ impl Rows<'_> {
             self.t,
         )
     }
+}
+
+/// A command's chord in the shortcut voice: quiet caption medium at rest,
+/// lifting to the row's text ink under the pointer and on the keyed pick,
+/// as the title and mark do.
+fn chord(detail: String, picked: bool, t: &Tokens) -> El {
+    let ink = if picked {
+        t.roles.text.text
+    } else {
+        t.roles.text.dim
+    };
+    text(detail)
+        .font(t.ty.caption.medium())
+        .color(ink.paint())
+        .group_color(t.roles.text.text.paint())
+        .a11y_hidden()
 }
 
 /// Whether `ink` reads as a grey, whose hue cannot set a match apart.

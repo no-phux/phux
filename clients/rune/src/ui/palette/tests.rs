@@ -55,7 +55,7 @@ fn a_screen_reader_hears_each_result_named_with_its_state_and_the_pick_selected(
         (&list["role"], &list["name"]),
         (&"list-box".into(), &"Results".into())
     );
-    let rows: Vec<&serde_json::Value> = (0..)
+    let rows: Vec<&rune::rune_json::Value> = (0..)
         .map_while(|index| crate::ui::keyed(&tree, &crate::ui::element_keys::palette_row(index)))
         .collect();
     assert!(rows.len() > 1, "{tree}");

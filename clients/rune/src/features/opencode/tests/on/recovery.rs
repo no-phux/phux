@@ -47,11 +47,7 @@ fn attached(rt: &Runtime<Desk>) -> Vec<Attachment> {
 }
 
 fn failed(error: WireKind) -> WireError {
-    WireError {
-        method: "POST",
-        path: format!("/api/session/{NATIVE}/prompt"),
-        kind: error,
-    }
+    WireError::new("POST", &format!("/api/session/{NATIVE}/prompt"), error)
 }
 
 /// A 5xx is not a refusal: the request may have arrived, so its words and

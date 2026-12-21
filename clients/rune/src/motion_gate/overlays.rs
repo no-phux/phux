@@ -233,11 +233,15 @@ fn palette_arrows() -> Recording {
     s.done()
 }
 
-/// Settings' navigation, clicked: each section replaces the last.
+/// Filter a section at typing speed, clear the search, then switch sections.
 fn settings_sections() -> Recording {
     let mut s = Stage::new(false);
     s.press(Shortcut::Settings, 0.6)
         .click("settings-terminal", 0.8)
+        .click("settings-query", 0.1)
+        .type_words("font", 0.08, 0.4)
+        .tap_key(Key::Backspace, 0.2)
+        .click("settings-clear", 0.5)
         .click("settings-appearance", 0.8);
     s.done()
 }

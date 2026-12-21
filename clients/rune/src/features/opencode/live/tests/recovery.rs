@@ -308,6 +308,52 @@ fn removing_one_pane_drops_its_queued_credential_while_another_pane_waits() {
 }
 
 #[test]
+fn pruning_unfollowed_session_clears_read_state_and_keeps_followed_state() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let url = "http://127.0.0.1:9";
+    let p1 = agent(1);
+    let p2 = agent(2);
+    live.show(
+        &[
+            (p1.clone(), "ses_1".to_owned()),
+            (p2.clone(), "ses_2".to_owned()),
+        ],
+        now,
+    );
+    let (_, said) = live.plug(&p1, url);
+    live.connect(
+        &p2,
+        Target {
+            url: url.to_owned(),
+            secret: None,
+            remote: false,
+        },
+        None,
+    );
+    for session in ["ses_1", "ses_2"] {
+        said.send(Incoming::Failed(WireError::new(
+            "GET",
+            &format!("/api/session/{session}/message?limit=80&order=desc"),
+            WireKind::TimedOut,
+        )))
+        .unwrap();
+    }
+    live.drain(now);
+    assert!(live.loading_error("ses_1").is_some());
+    assert!(live.loading_error("ses_2").is_some());
+
+    let (changed, _, retired) =
+        live.show_with_topology(&[(p1, "ses_1".to_owned())], |id, _| id != &p2, now);
+    assert!(changed);
+    assert!(retired.contains("ses_2"));
+    assert!(live.loading_error("ses_1").is_some());
+    assert!(live.loading_error("ses_2").is_none());
+    assert_eq!(live.conns[url].sessions.len(), 1);
+    assert!(live.conns[url].sessions.contains("ses_1"));
+}
+
+#[test]
 fn warm_pane_promotes_instantly_on_return_and_caps_or_drops_on_topology_removal() {
     let mut live = Live::default();
     let now = Instant::now();
@@ -334,8 +380,7 @@ fn warm_pane_promotes_instantly_on_return_and_caps_or_drops_on_topology_removal(
 
     // Removing the agent session from topology drops warm connection at once.
     live.show(&[], now + Duration::from_secs(6));
-    let empty_topology = HashSet::new();
-    live.show_with_topology(&[], Some(&empty_topology), now + Duration::from_secs(6));
+    live.show_with_topology(&[], |_, _| false, now + Duration::from_secs(6));
     assert!(!live.holds_credential());
 
     // Cap at MAX_WARM_PANES: 5th warm pane evicts the oldest warm pane AND
@@ -357,7 +402,8 @@ fn warm_pane_promotes_instantly_on_return_and_caps_or_drops_on_topology_removal(
             id: "msg_evicted".to_owned(),
         })
         .unwrap();
-    let (_, receipts, retired) = live.show_with_topology(&[], None, now + Duration::from_secs(10));
+    let (_, receipts, retired) =
+        live.show_with_topology(&[], |_, _| true, now + Duration::from_secs(10));
     assert_eq!(live.conns.len(), MAX_WARM_PANES);
     assert!(
         live.seen(&agent(1)).is_none(),

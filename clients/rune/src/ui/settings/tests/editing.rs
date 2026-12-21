@@ -1,6 +1,6 @@
 //! The app-owned editor survives Rune's range-based history and buffer reuse.
 use super::*;
-use rune::accesskit::{ActionData, Node, NodeId, Role, TextPosition, TextSelection, TreeUpdate};
+use rune::a11y::{ActionData, Node, NodeId, Role, TextPosition, TextSelection, TreeUpdate};
 
 fn node(tree: &TreeUpdate, id: NodeId) -> &Node {
     &tree

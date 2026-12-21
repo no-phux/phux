@@ -268,7 +268,7 @@ mod tests {
                 let mut rows: Vec<_> = rt
                     .instances
                     .iter()
-                    .filter(|instance| instance.params[1] == rune::render::KIND_GLYPH)
+                    .filter(|instance| instance.kind() == Some(rune::render::Kind::Glyph))
                     .map(|instance| instance.rect[1] / scale)
                     .collect();
                 rows.sort_by(f32::total_cmp);

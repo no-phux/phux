@@ -1,6 +1,6 @@
 use super::*;
 use phux_protocol::native_agent::{NativeCapabilities, NativeQuestion, NativeView};
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 
 mod answers;
 mod composition;

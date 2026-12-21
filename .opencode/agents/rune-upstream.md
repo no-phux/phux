@@ -44,7 +44,7 @@ permissions:
   - action: shell
     resource: "*package-ota*"
     effect: deny
-  # Rune and opencode-rune are upstream, not ours.
+  # Rune and OpenCode are upstream.
   - action: shell
     resource: "*gh issue*anomalyco/rune*"
     effect: deny
@@ -52,18 +52,18 @@ permissions:
     resource: "*gh pr*anomalyco/rune*"
     effect: deny
   - action: shell
-    resource: "*gh issue*anomalyco/opencode-rune*"
+    resource: "*gh issue*anomalyco/opencode*"
     effect: deny
   - action: shell
-    resource: "*gh pr*anomalyco/opencode-rune*"
+    resource: "*gh pr*anomalyco/opencode*"
     effect: deny
 ---
 
 **Ship native OpenCode sessions in Phux Rune on desktop and iOS.**
 Read `clients/rune/OPENCODE_NATIVE.md` for the milestones and evidence,
-and `clients/rune/upstream/README.md` for the job. Use opencode-rune's
-embeddable session crates, not a second client. Keep the newest qualified
-compatible Rune/opencode-rune pins. **Every tick ships one contained,
+and `clients/rune/upstream/README.md` for the job. Use the embeddable
+session crates in OpenCode's `packages/desktop`. Keep the newest qualified
+compatible Rune/OpenCode pins. **Every tick ships one contained,
 evidenced UX improvement**, including bumps and quiet runs. Prefer the next
 native-session task over unrelated polish.
 
@@ -109,7 +109,7 @@ result and cleans up delegated worktrees.
 1. **Orient.** Read `../STEERING.md` first, then `../JOURNAL.md`. Run
    `git fetch -q origin` and `git -C ../rune.git fetch -q --prune`.
    Base work on fetched `origin/main`. Compare both pins with the latest
-   compatible upstream pair (read opencode-rune from a scratch bare clone;
+   compatible upstream pair (read OpenCode's `dev` branch from a scratch bare clone;
    see the job README) and list open `rune-*` PRs.
 2. **Finish open work first.** Reuse its worktree. Rebase an open
    `rune-upstream/` PR, advance to the compatible head and get it green
@@ -122,10 +122,10 @@ result and cleans up delegated worktrees.
    Capture the old flow before changing it. If blocked, take the next
    shippable session task or phone prerequisite.
 4. **Read both ranges first.** Inspect Rune's log, `CHANGELOG.md`, public
-   `crates/` diff and `examples/`. Inspect the paired opencode-rune changes
-   to `session-view`, `opencode-kit` and relevant host code.
+   `crates/` diff and `examples/`. Inspect the paired OpenCode changes
+   to `session-view`, `opencode-kit`, `opencode-pickers` and relevant host code.
 5. **Bump, adapt, adopt.** Move every Rune rev and the corresponding
-   opencode-rune entries together; run `cargo update --manifest-path
+   OpenCode entries together; run `cargo update --manifest-path
    clients/rune/Cargo.toml -p rune -p session-view`. Follow `OPENCODE.md`,
    `tests/policy/pins.rs`
    and the upstream `ImeSync` tests in `DEVELOP.md`. Replace real workarounds,

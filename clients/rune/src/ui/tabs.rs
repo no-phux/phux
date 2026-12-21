@@ -119,6 +119,7 @@ fn trailing(keys: &Keymap, index: usize, tab: &Tab, width: f32, t: &Tokens) -> O
         t,
         move |d: &mut Desk| d.close_tab_id(id),
     );
+    let close = dismiss_preview_on_close(id, close);
     // The shortcut closes the active tab, not the one under the pointer.
     if active {
         return Some(tip(keys, close, "Close tab", Shortcut::CloseTab));
@@ -142,10 +143,21 @@ fn trailing(keys: &Keymap, index: usize, tab: &Tab, width: f32, t: &Tokens) -> O
     )
 }
 
+/// Reaching for a tab's close sends its hover preview away instead of
+/// letting a resting pointer pop the card under the control it is about
+/// to press.
+fn dismiss_preview_on_close(id: [u8; 16], close: El) -> El {
+    close.on_hover_change(move |d: &mut Desk, over, _| {
+        if over {
+            d.hold_tab_preview(id);
+        }
+    })
+}
+
 /// The tab's tile: the agent working in it, the first one of a split, or
 /// the prompt; badged with its loudest state. The sidebar's rows lead with
 /// the same tile, from the same [`Item`].
-fn lead(desk: &Desk, item: Option<&Item<'_>>, t: &Tokens) -> El {
+fn lead(desk: &Desk, item: Option<&Item<'_>>, loud: Mark, t: &Tokens) -> El {
     let (identity, mark, members) = item.map_or_else(
         || {
             (
@@ -159,12 +171,29 @@ fn lead(desk: &Desk, item: Option<&Item<'_>>, t: &Tokens) -> El {
         |item| {
             (
                 item.lead(&desk.activities).presentation(desk).identity,
-                item.loudest(&desk.activities).unwrap_or(Mark::None),
+                loud,
                 item.members().len(),
             )
         },
     );
-    super::tile::tile(&identity, mark, members, t.roles.layer.ground.paint(), t)
+    // The strip stands on the sidebar layer; the tile's badge ring and
+    // stacked edges take that ground, as a sidebar row's do.
+    super::tile::tile(&identity, mark, members, t.roles.layer.sidebar.paint(), t)
+}
+
+/// What a tab is called, looking its lead resource up through `find`.
+fn navigation_label_by<'a>(
+    desk: &Desk,
+    tab: &Tab,
+    find: impl FnOnce(&ResourceId) -> Option<&'a Addressable>,
+) -> String {
+    if let Some(name) = tab.given_name() {
+        return name.to_owned();
+    }
+    desk.tab_focus(tab)
+        .or_else(|| tab.resources.first())
+        .and_then(find)
+        .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
 }
 
 /// What a tab is called on every form's strip: its given name, else its
@@ -176,13 +205,7 @@ pub(in crate::ui) fn navigation_label(
     tab: &Tab,
     all: &HashMap<&ResourceId, &Addressable>,
 ) -> String {
-    if let Some(name) = tab.given_name() {
-        return name.to_owned();
-    }
-    desk.tab_focus(tab)
-        .or_else(|| tab.resources.first())
-        .and_then(|id| all.get(id))
-        .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
+    navigation_label_by(desk, tab, |id| all.get(id).copied())
 }
 
 /// What a live tab answers to: select, rename, its menu and a drag. A
@@ -289,6 +312,7 @@ fn tab(
         .as_ref()
         .and_then(|item| item.loudest(&desk.activities));
     let activity = loud.map(|m| face(m, t));
+    let mark = loud.unwrap_or(Mark::None);
     let label = navigation_label(desk, tab, all);
     let name = tab_name(&label, tab.active, t).grow(1.0).min_w(0.0);
     let capacity = FIT.capacity(desk.connection.tabs.room);
@@ -337,7 +361,7 @@ fn tab(
     // In a compact tab the name takes the tile's room. Only a meaningful
     // activity mark still needs a glyph there.
     let lead = if roomy {
-        Some(lead(desk, item.as_ref(), t))
+        Some(lead(desk, item.as_ref(), mark, t))
     } else {
         activity.map(|f| {
             rune::icon(f.icon, t.icon.size.xs)
@@ -397,14 +421,16 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let room = desk.connection.tabs.room;
     let resources = desk.addressable();
     let all = resources.iter().map(|r| (&r.id, r)).collect();
-    let finder = finder::button(desk, t, room, tabs.len());
-    let sessions = session_menu::view(desk, t);
+    let sessions = session_menu::view(desk, t, &all);
     let mut budget = room;
-    if finder.is_some() {
-        budget -= FIT.after;
-    }
     if let Some((_, wide)) = &sessions {
         budget -= wide + t.space.s1;
+    }
+    // Measure against the tabs' own budget, not the whole strip: the
+    // folded session menu can make tabs compact before the raw strip does.
+    let finder = finder::button(desk, t, budget, tabs.len());
+    if finder.is_some() {
+        budget -= FIT.after;
     }
     let width = FIT.share(budget, tabs.len());
     // A tab held follows the pointer along the strip and the ones it

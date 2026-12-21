@@ -92,7 +92,7 @@ fn nested_single_close_cancels_and_keeps_its_accessibility_action() {
         rt.state.pending.is_none(),
         "cancelled Close does not activate"
     );
-    assert!(rt.accessibility_action(&close, rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(&close, rune::a11y::Action::Click, None));
     rt.frame(3.0);
     assert_eq!(
         rt.state.pending,

@@ -152,14 +152,19 @@ impl Desk {
         let selected = self.selected_key() == Some(key);
         let until = self.clock + grace.as_secs_f64();
         let closed = Closed::held(key, Kind::Session, ids.clone(), until);
+        let closed_slots = self.closing_slots(&ids);
         self.connection.tabs.closed.push(closed);
-        self.connection.tabs.recent.retain(|id| !ids.contains(id));
-        self.forget_zoom(&ids);
+        self.connection
+            .tabs
+            .recent
+            .retain(|id| !closed_slots.contains(id));
+        self.forget_zoom(&closed_slots);
+        self.retire_closed_views(&client, &closed_slots);
         if let Some(topology) = self.connection.topology.as_mut() {
             topology.sessions.retain(|s| s.key != Some(key));
         }
         if selected {
-            self.close_shown(&client, &ids);
+            self.close_shown(&client, &closed_slots);
             // The phone shows one session: it lands on Sessions, where the
             // rest are, rather than in whichever comes next.
             if self.phone.is_some() {
@@ -168,6 +173,7 @@ impl Desk {
                 self.step_session(0);
             }
         }
+        self.drop_closed_slots(&closed_slots);
         self.offer_undo(&format!("Closed session {}", quoted(&name)));
         true
     }
@@ -190,19 +196,24 @@ impl Desk {
 
     /// Off screen at once: the server's layout follows.
     fn leave_closed(&mut self, client: &phux_client_runtime::Client, ids: &[ResourceId]) {
-        let shown = self.shown_resource().is_some_and(|s| ids.contains(s));
-        let next = shown.then(|| self.after_closing(ids)).flatten();
-        self.connection.tabs.recent.retain(|id| !ids.contains(id));
-        self.forget_zoom(ids);
+        let closed_slots = self.closing_slots(ids);
+        let shown = self
+            .shown_resource()
+            .is_some_and(|id| closed_slots.contains(id));
+        let next = shown.then(|| self.after_closing(&closed_slots)).flatten();
+        self.connection
+            .tabs
+            .recent
+            .retain(|id| !closed_slots.contains(id));
+        self.forget_zoom(&closed_slots);
+        self.retire_closed_views(client, &closed_slots);
         if shown {
-            self.close_shown(client, ids);
+            self.close_shown(client, &closed_slots);
             if let Some(next) = next {
                 self.want_automatic(next);
             }
         }
-        for id in ids {
-            self.drop_leaf(id);
-        }
+        self.drop_closed_slots(&closed_slots);
     }
 
     /// What the toast says about `held`.

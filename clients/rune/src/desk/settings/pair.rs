@@ -273,6 +273,11 @@ impl Desk {
         if self.clock - self.settings_ui.pairing.policy_at >= WATCH_EVERY {
             changed |= self.read_pair_policy();
         }
+        // No live code means nothing to watch or count down; skip the clock
+        // read on every frame Settings is merely open.
+        if !matches!(&self.settings_ui.pairing.code, Some(Ok(_))) {
+            return changed;
+        }
         let now = pair::now();
         let watching = self.settings_ui.pairing.live_code(now).is_some();
         if watching

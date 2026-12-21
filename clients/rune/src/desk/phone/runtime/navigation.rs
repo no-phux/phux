@@ -207,7 +207,7 @@ fn selecting_an_empty_session_switches_the_runtime_and_clears_the_old_terminal()
 }
 
 fn click_action(rt: &mut Runtime<Desk>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(key, rune::a11y::Action::Click, None));
     settle_ticks(rt);
     assert!(rt.state.phone_page().is_none());
 }

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::Attachment;
+use opencode_pickers::{Kind, PickerHost as _};
 use rune::{ClipboardContent, ClipboardImage, Key, Mods};
-use session_view::composer::ComposerHost as _;
-use session_view::pickers::{Kind, PickerHost as _};
+use session_view::composer::ComposerHost;
 
 use super::super::super::why::Unattached;
 use super::pickers::picking;
@@ -234,7 +234,7 @@ fn a_model_change_before_send_keeps_the_prompt_or_command_and_its_files() {
     ] {
         let (_replica, mut rt, lanes) = super::slash::ready_with_commands();
         rt.update(|d, _| {
-            *d.composer_edit_mut() = rune::TextEdit::new(text);
+            *ComposerHost::composer_edit_mut(d) = rune::TextEdit::new(text);
             d.composer_paste_attachment(Attachment {
                 mime: mime.into(),
                 name: "sample".into(),

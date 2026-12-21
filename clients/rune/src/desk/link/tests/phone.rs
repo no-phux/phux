@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
-use rune::accesskit::Action;
+use rune::a11y::Action;
 
 use super::super::standing::{UNPAIRED, plainly_on_phone, quiet_title, reach_hint};
 use super::{Banner, Desk, QUIC_REFUSED, Standing, embedded, stale};

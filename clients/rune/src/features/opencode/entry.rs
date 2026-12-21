@@ -1,6 +1,7 @@
 //! Sessions lists conversations directly. The terminal also offers a
 //! short path back to the conversation just left, or its only companion.
 
+use phux_client_core::layout::LayoutNode;
 use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_config_core::rune::TitleBar;
 use phux_protocol::ids::ResourceId;
@@ -10,56 +11,115 @@ use crate::desk::Desk;
 use crate::ui::tokens::Paint;
 use crate::ui::{Tokens, pane_mode, pressable};
 
-fn current(desk: &Desk) -> Option<&ResourceId> {
-    let parent = desk.shown_resource()?;
+fn available(desk: &Desk, parent: &ResourceId, id: &ResourceId) -> bool {
+    let Some(session) = session_name(desk, parent) else {
+        return false;
+    };
+    !session.is_empty() && desk.same_workspace(parent, id) && desk.shows_resource(id, session)
+}
+
+fn session_name<'a>(desk: &'a Desk, parent: &'a ResourceId) -> Option<&'a str> {
+    let topology = desk.connection.topology.as_ref()?;
+    let pane = topology.pane(parent)?;
+    Some(match parent.host() {
+        Some(host) => host.as_str(),
+        None => topology.session(pane.session_id)?.name.as_str(),
+    })
+}
+
+fn current<'a>(desk: &'a Desk, parent: &ResourceId) -> Option<(&'a ResourceId, &'a str)> {
+    if !desk.labs.enabled(OPENCODE_TIMELINE) {
+        return None;
+    }
     let topology = desk.connection.topology.as_ref()?;
     let mut matches = topology
         .agent_sessions
         .iter()
-        .filter(|agent| agent.parent.as_ref() == Some(parent) && super::native_id(agent).is_some())
-        .map(|agent| &agent.id)
+        .filter(|agent| agent.parent.as_ref() == Some(parent))
+        .filter_map(|agent| Some((&agent.id, super::native_id(agent)?)))
+        .filter(|(id, _)| available(desk, parent, id))
         .peekable();
     let first = matches.next()?;
-    // Never guess among siblings. Only the immediately preceding pane
-    // disambiguates a return, and it must still be a live match above.
+    // Focus may have visited other splits. Only a conversation actually
+    // visited on this terminal can disambiguate its live siblings.
     if matches.peek().is_none() {
         return Some(first);
     }
-    let previous = desk.connection.tabs.recent.last()?;
+    let recent = &desk.connection.tabs.recent;
     std::iter::once(first)
         .chain(matches)
-        .find(|id| *id == previous)
+        .filter_map(|pair| {
+            recent
+                .iter()
+                .rposition(|seen| seen == pair.0)
+                .map(|i| (i, pair))
+        })
+        .max_by_key(|(i, _)| *i)
+        .map(|(_, id)| id)
+}
+
+pub(super) const fn pane_header(desk: &Desk) -> bool {
+    desk.phone.is_none()
+        && (desk.connection.zoomed.is_some()
+            || matches!(desk.connection.layout, Some(LayoutNode::Split { .. })))
 }
 
 fn in_bar(desk: &Desk) -> bool {
-    desk.has_desktop_toolbar() && desk.title_bar() == TitleBar::Shown
+    desk.has_desktop_toolbar() && desk.title_bar() == TitleBar::Shown && !pane_header(desk)
 }
 
 pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
-    if desk.phone.is_some() {
-        return conversation(desk, t);
-    }
-    if !in_bar(desk) {
+    if desk.phone.is_none() && !in_bar(desk) {
         return None;
     }
     let shown = desk.shown_resource()?;
-    if super::shows(desk, shown) {
+    if desk.phone.is_none() && super::shows(desk, shown) {
         return open_terminal(desk, shown, t);
     }
-    conversation(desk, t)
+    conversation(desk, shown, t)
 }
 
 pub(super) fn in_title_bar(desk: &Desk, id: &ResourceId) -> bool {
     in_bar(desk) && desk.shown_resource() == Some(id)
 }
 
-/// Unfocused splits and windows without a permanent bar keep the switch
-/// inside the pane. The focused conversation has just one switch.
-pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    if in_title_bar(desk, id) {
+/// Each split owns its switch. A lone terminal without a permanent toolbar
+/// keeps a return path even with the sidebar folded or in a bare window.
+pub(super) fn local(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    if desk.phone.is_some() || in_bar(desk) || desk.held_switch().is_some() {
         return None;
     }
+    if super::shows(desk, id) {
+        return open_terminal(desk, id, t);
+    }
+    conversation(desk, id, t)
+}
+
+pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    desk.phone.as_ref()?;
     open_terminal(desk, id, t)
+}
+
+fn suffix(desk: &Desk, id: &ResourceId) -> String {
+    if desk.shown_resource() == Some(id) {
+        String::new()
+    } else {
+        format!("-{id}")
+    }
+}
+
+/// A press may outlive its tab or even the connection that drew the pane.
+fn still_visible(desk: &Desk, source: &ResourceId, epoch: u64) -> bool {
+    if desk.connection_epoch() != epoch || desk.held_switch().is_some() {
+        return false;
+    }
+    desk.shown_resource() == Some(source)
+        || (pane_header(desk)
+            && desk
+                .connection
+                .layout
+                .as_ref()
+                .is_some_and(|tree| tree.contains(source)))
 }
 
 fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
@@ -67,43 +127,48 @@ fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
     let (terminal, native) = (parent.clone(), native.to_owned());
     desk.session_of_terminal(&terminal)?;
     let source = id.clone();
-    let suffix = if desk.shown_resource() == Some(id) {
-        String::new()
-    } else {
-        format!("-{id}")
-    };
+    let epoch = desk.connection_epoch();
+    let suffix = suffix(desk, id);
     let action = pressable(format!("opencode-open-terminal{suffix}"), t)
         .focusable(true)
         .label("Back to terminal")
+        .help("Show the shell for this conversation")
         .on_press(move |d: &mut Desk| {
-            if d.companion(&source) == Some((&terminal, native.as_str()))
+            if still_visible(d, &source, epoch)
+                && d.companion(&source) == Some((&terminal, native.as_str()))
                 && let Some(session) = d.session_of_terminal(&terminal)
             {
                 d.show(&terminal, &session);
             }
         });
-    Some(pane_mode(true, desk, action, &suffix, t))
+    Some(pane_mode(true, desk, pane_header(desk), action, &suffix, t))
 }
 
-fn conversation(desk: &Desk, t: &Tokens) -> Option<El> {
-    if !desk.labs.enabled(OPENCODE_TIMELINE) {
-        return None;
-    }
-    let entry = desk.addressable_of(current(desk)?)?;
-    desk.companion(&entry.id)?;
-    let action = pressable("opencode-entry", t)
+fn conversation(desk: &Desk, parent: &ResourceId, t: &Tokens) -> Option<El> {
+    let (id, native) = current(desk, parent)?;
+    let suffix = suffix(desk, parent);
+    let epoch = desk.connection_epoch();
+    let (id, parent, native) = (id.clone(), parent.clone(), native.to_owned());
+    let action = pressable(format!("opencode-entry{suffix}"), t)
         .focusable(true)
         .label("OpenCode conversation")
+        .help("Show the native OpenCode conversation")
         .on_press(move |d: &mut Desk| {
-            if current(d) == Some(&entry.id)
-                && d.companion(&entry.id).is_some()
-                && let Some(target) = d.addressable_of(&entry.id)
-                && target.agent == entry.agent
+            if still_visible(d, &parent, epoch)
+                && current(d, &parent) == Some((&id, native.as_str()))
+                && let Some(target) = d.addressable_of(&id)
             {
                 d.show(&target.id, &target.session);
             }
         });
-    Some(pane_mode(false, desk, action, "", t))
+    Some(pane_mode(
+        false,
+        desk,
+        pane_header(desk),
+        action,
+        &suffix,
+        t,
+    ))
 }
 
 fn guidance(desk: &Desk) -> Option<&'static str> {
@@ -131,12 +196,6 @@ fn guidance(desk: &Desk) -> Option<&'static str> {
 }
 
 pub(super) fn action(desk: &Desk, t: &Tokens) -> Option<El> {
-    if desk.phone.is_none()
-        && !in_bar(desk)
-        && let Some(button) = conversation(desk, t)
-    {
-        return Some(button);
-    }
     let words = guidance(desk)?;
     Some(
         text(words)

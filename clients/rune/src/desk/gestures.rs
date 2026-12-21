@@ -12,7 +12,7 @@
 //! this off.
 
 use phux_protocol::ids::ResourceId;
-use rune::{GesturePhase, MagnifyEvent, WheelEvent};
+use rune::{GesturePhase, MagnifyEvent, Tx, WheelEvent};
 
 use super::Desk;
 
@@ -99,6 +99,18 @@ impl Desk {
             self.toggle_zoom();
         }
         true
+    }
+
+    /// [`Self::magnify`] from an input handler. Rune snaps continuous pinch
+    /// moves by default; the pane still follows the fingers at once, but a
+    /// pinch that toggles zoom animates the split on its stage spring.
+    pub fn magnify_tx(&mut self, pane: &ResourceId, event: MagnifyEvent, tx: &mut Tx) -> bool {
+        let zoomed = self.connection.zoomed.is_some();
+        let taken = self.magnify(pane, event);
+        if taken && self.connection.zoomed.is_some() != zoomed {
+            tx.animated();
+        }
+        taken
     }
 
     /// A two-finger double tap over `pane`: zoom it, or restore the split.

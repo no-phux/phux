@@ -155,7 +155,7 @@ fn phone_actions_wrapped_settings_keeps_touch_keyboard_and_accessibility_semanti
             }
             _ => assert!(rt.accessibility_action(
                 "phone-action-Settings",
-                rune::accesskit::Action::Click,
+                rune::a11y::Action::Click,
                 None
             )),
         }
@@ -197,7 +197,7 @@ fn phone_actions_cancel_and_disabled_rows_never_activate_or_type() {
         "phone-action-CloseTerminal",
     ] {
         assert!(element(&rt, key).inert);
-        assert!(!rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+        assert!(!rt.accessibility_action(key, rune::a11y::Action::Click, None));
     }
     rt.key(crate::keys::plain(Key::Text("must not type".into())));
     rt.paste("must not paste");

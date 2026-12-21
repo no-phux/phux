@@ -4,7 +4,7 @@
 //! files them under their satellite session.
 
 use super::*;
-use rune::accesskit::Action;
+use rune::a11y::Action;
 
 fn satellite_frames(id: &ResourceId, bytes: &[u8]) -> [FrameKind; 3] {
     let profile = BootstrapStreamProfile::PixelSurfacePngV1;

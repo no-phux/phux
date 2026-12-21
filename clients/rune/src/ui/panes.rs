@@ -50,56 +50,66 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let held = desk.link.stage.held.as_ref();
     // The last connection's picture stands in until this one's own lands.
     let layout = desk.connection.layout.as_ref();
-    // The ground, under whatever stands on it, keyed so a picture arriving
-    // over it never remounts it; an empty slot keeps the rest in place.
-    let ground = || match &desk.link.stage.ground {
-        Some((_, fade)) if desk.phone.is_none() => {
-            let lit = Lit::of(desk, false, false);
-            let ground = card(waiting(), t.roles.layer.ground.paint(), lit, t)
-                .key("stage-ground")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-            super::motion::faded(ground, fade, t.motion.press, t)
-        }
-        _ => el(),
-    };
     // A switch's held picture stands in as it was laid out, over the new
     // host's layout until that one has drawn every pane.
     let switching = desk.held_switch();
     let tree = (switching.map(|held| &held.layout)).or(layout);
-    let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)).cloned() else {
+    let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)) else {
         if desk.phone.is_some() {
             return area.child(waiting()).children(wait());
         }
-        return area.child(ground()).children(wait());
+        return area.child(stage_ground(desk, t, waiting)).children(wait());
     };
     if let Some(phone) = &desk.phone {
-        let shown = desk.connection.shown.is_some() && layout.is_some();
-        let area = match held.filter(|_| !shown || switching.is_some()) {
-            Some(held) => area.child(pane(desk, &held.focus, false, ink).inert()),
-            // A phone shows one pane at a time: with none chosen yet, the
-            // stage says what is coming instead of standing blank.
-            None if !shown => return area.child(waiting()).children(wait()),
-            None => super::spatial::view(desk, phone, ink, area),
-        };
-        let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
-        return revealed(area, desk, t).children(wait());
+        return phone_stage(desk, phone, area, t, waiting).children(wait());
     }
     let several = matches!(tree, LayoutNode::Split { .. });
-    let floor = pane_floor(desk, &tree);
-    let root = root(desk, &tree, several, floor, ink);
+    let floor = pane_floor(desk, tree);
+    let root = root(desk, tree, several, floor, ink);
     let stands_in = layout.is_none() || switching.is_some();
     let root = if stands_in { root.inert() } else { root };
     let root = super::motion::dimmed(root, &desk.link.stage.picture, t.motion.control, t);
     area.on_layout(|d: &mut Desk, [x, y, _, _]| {
         d.connection.pane_stage_origin = [x, y];
     })
-    .child(ground())
+    .child(stage_ground(desk, t, waiting))
     // Each session stands in its own keyed stage, so a switch swaps the
     // content whole; the first picture after a wait still fades in.
     .child(revealed(card::staged(desk, root), desk, t))
     .children(wait())
     .children(overlay::stage_find(desk, t))
     .children(perf::hud(t))
+}
+
+/// The phone shows one pane at a time. A previous host's picture is inert.
+fn phone_stage(
+    desk: &Desk,
+    phone: &crate::desk::phone::Phone,
+    area: El,
+    t: &Tokens,
+    waiting: impl FnOnce() -> El,
+) -> El {
+    let shown = desk.connection.shown.is_some() && desk.connection.layout.is_some();
+    let held = desk.link.stage.held.as_ref();
+    let area = match held.filter(|_| !shown || desk.held_switch().is_some()) {
+        Some(held) => area.child(pane(desk, &held.focus, false, t).inert()),
+        None if !shown => return area.child(waiting()),
+        None => super::spatial::view(desk, phone, t, area),
+    };
+    let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
+    revealed(area, desk, t)
+}
+
+/// An empty slot keeps the desktop stage mounted after the placeholder fades.
+fn stage_ground(desk: &Desk, t: &Tokens, waiting: impl FnOnce() -> El) -> El {
+    let Some((_, fade)) = &desk.link.stage.ground else {
+        return el();
+    };
+    let lit = Lit::of(desk, false, false);
+    let ground = card(waiting(), t.roles.layer.ground.paint(), lit, t)
+        .key("stage-ground")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    super::motion::faded(ground, fade, t.motion.press, t)
 }
 
 /// The first picture after a wait, fading in over the ground.
@@ -275,7 +285,15 @@ fn headed(
     // so the terminal moves instead of crossfading with a copy of itself.
     let column = col().w_full().h_full().min_h(0.0).hover_group();
     if !header::shows(desk, several) {
-        return column.child(body);
+        let mode = crate::features::pane_control(desk, id, t).map(|control| {
+            row()
+                .w_full()
+                .justify_end()
+                .px(PAD)
+                .py(t.space.s1)
+                .child(control)
+        });
+        return column.children(mode).child(body);
     }
     let bar = header::view(desk, id, focused, t).transition(super::motion::title_row(t));
     if header::floats(desk) {

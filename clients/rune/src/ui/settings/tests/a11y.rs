@@ -117,7 +117,7 @@ fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
             switch["states"]
                 .as_array()
                 .unwrap()
-                .contains(&serde_json::json!(if expected {
+                .contains(&rune::rune_json::json!(if expected {
                     "checked"
                 } else {
                     "unchecked"
@@ -147,7 +147,7 @@ fn bypane_companion_lab_is_opt_in_and_has_an_accessible_switch() {
         switch["states"]
             .as_array()
             .unwrap()
-            .contains(&serde_json::json!("unchecked"))
+            .contains(&rune::rune_json::json!("unchecked"))
     );
     assert!(rt.accessibility_action(key, Action::Click, None));
     rt.frame(1.0);

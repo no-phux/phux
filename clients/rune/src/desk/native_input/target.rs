@@ -246,7 +246,13 @@ impl Field {
 }
 
 pub(super) fn resolve(rt: &Runtime<Desk>) -> Option<Target> {
-    let d = &rt.state;
+    resolve_with(&rt.state, || rt.elements())
+}
+
+pub(super) fn resolve_with(
+    d: &Desk,
+    elements: impl FnOnce() -> Vec<rune::ElementInfo>,
+) -> Option<Target> {
     if d.native.as_ref().is_some_and(|n| !n.active) {
         return None;
     }
@@ -254,8 +260,7 @@ pub(super) fn resolve(rt: &Runtime<Desk>) -> Option<Target> {
     if let Some(control) = control(d, &connection) {
         return Some(control);
     }
-    if let Some(element) = rt
-        .elements()
+    if let Some(element) = elements()
         .into_iter()
         .find(|e| e.focused && !e.inert && !e.exiting)
     {

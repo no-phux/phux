@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use phux_rune::mobile::{self, Input, Operation, State, rune};
 use rune::embed::LayerHost;
-use serde_json::{Value, json};
+use serde_json::json;
 
 mod system;
 
@@ -106,7 +106,8 @@ pub(super) fn attempt<T: Default>(f: impl FnOnce() -> Result<T, String>) -> T {
     }
 }
 
-pub(super) fn string(value: Value) -> Result<*mut c_char, String> {
+/// Both the serde reports and Rune's accessibility tree display as JSON.
+pub(super) fn string(value: impl std::fmt::Display) -> Result<*mut c_char, String> {
     CString::new(value.to_string())
         .map(CString::into_raw)
         .map_err(|e| e.to_string())

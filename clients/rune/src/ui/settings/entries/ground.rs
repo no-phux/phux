@@ -49,7 +49,11 @@ fn picture_name(desk: &Desk) -> String {
 }
 
 fn picture_row(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
-    spec.link_row("settings-ground-picture", &picture_name(desk), desk, t)
+    let name = picture_name(desk);
+    let row = spec
+        .link_row("settings-ground-picture", &name, desk, t)
+        .disclosure()
         .on_press_tx(Desk::choose_ground_image)
-        .build(t)
+        .build(t);
+    row.a11y_value(name)
 }

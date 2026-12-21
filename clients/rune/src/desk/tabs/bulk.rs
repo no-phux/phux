@@ -119,7 +119,7 @@ impl Desk {
     /// Every other pane of the focused pane's tab, documents hidden, after
     /// asking when any is busy. A locked tab keeps its panes.
     pub fn close_other_panes(&mut self) {
-        let Some(shown) = self.shown_resource().cloned() else {
+        let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
         let tab = (self.connection.tabs.list.iter()).find(|tab| tab.resources.contains(&shown));
@@ -151,7 +151,7 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let Some(shown) = self.shown_resource().cloned() else {
+        let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
         let Some((session, mut doc)) = self.arrangement(&client) else {

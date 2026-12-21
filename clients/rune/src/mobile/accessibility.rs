@@ -8,7 +8,7 @@
 //! two-finger scrub (`escape`) and its three-finger swipe sideways
 //! (`page-forward`, `page-back`), the gestures it takes from the screen.
 
-use rune::accesskit::{Action, ActionData};
+use rune::a11y::{Action, ActionData};
 
 use super::State;
 

@@ -84,17 +84,18 @@ impl Addressable {
     /// Navigation separates a declared glyph from its name. The palette and
     /// window title keep `Addressable::label`, including their text glyph.
     pub(crate) fn presentation(&self, desk: &Desk) -> Presentation {
-        let glyph = self.program.as_ref().and_then(|p| p.glyph.clone());
-        let name = self
-            .program
-            .as_ref()
-            .map_or_else(|| self.label.clone(), |p| p.name.clone());
+        let program = self.program.as_ref();
+        let glyph = program.and_then(|p| p.glyph.clone());
+        let name = program.map_or_else(|| self.label.clone(), |p| p.name.clone());
         let detail = match &self.agent {
             Some(agent) => agent
                 .provider
                 .as_deref()
                 .map_or_else(|| self.mirror.to_owned(), crate::onboarding::agent_name),
-            None if self.kind.is_terminal() => self.cwd().map_or_default(folder).to_owned(),
+            None if self.kind.is_terminal() => program
+                .and_then(|p| p.cwd.as_deref())
+                .map_or_default(folder)
+                .to_owned(),
             None => desk
                 .connection
                 .resources
@@ -104,11 +105,9 @@ impl Addressable {
                 .unwrap_or(self.mirror)
                 .to_owned(),
         };
+        let agent_name = desk.activities.agent_name(&self.id);
         Presentation {
-            caption: desk
-                .activities
-                .agent_name(&self.id)
-                .map_or_else(|| name.clone(), str::to_owned),
+            caption: agent_name.map_or_else(|| name.clone(), str::to_owned),
             name,
             identity: Identity {
                 kind: self.kind,
@@ -117,7 +116,7 @@ impl Addressable {
                     .as_ref()
                     .and_then(|a| a.provider.clone())
                     .or_else(|| desk.activities.agent_kind(&self.id).map(str::to_owned)),
-                agent: self.agent.is_some() || desk.activities.agent_name(&self.id).is_some(),
+                agent: self.agent.is_some() || agent_name.is_some(),
                 glyph,
             },
             detail,

@@ -33,6 +33,7 @@ pub(crate) fn palette_items(desk: &Desk, query: &str) -> Vec<crate::palette::Ite
                 }
                 Row::Switch { .. } => "Off \u{b7} Return turns it on".to_owned(),
                 Row::Link { .. } => format!("{value} \u{b7} Return changes it"),
+                Row::Choice(_) | Row::Own { .. } if value.is_empty() => "\u{2026}".to_owned(),
                 Row::Choice(_) | Row::Own { .. } => format!("{value} \u{2026}"),
             };
             crate::palette::Item {

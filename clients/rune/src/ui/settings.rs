@@ -3,6 +3,7 @@
 //! Desktop pairs a category rail with a continuous reading surface. The
 //! phone gives each level its own full-bleed page. Both use the window's [`Tokens`].
 
+use super::phone::{close_button, inline_button, navigation::page_header, settings_level};
 use super::tokens::layout::SETTINGS as GEOMETRY;
 use rune::{El, TextStyle, col, el, row, text, text_input};
 use rune_kit::{IconButton, IconButtonVariant};
@@ -31,11 +32,22 @@ pub(super) fn secondary(t: &Tokens) -> TextStyle {
     if t.touch() { t.ty.body } else { t.ty.caption }
 }
 
+/// Whether a search query is active. Whitespace alone leaves the category
+/// list in place.
+fn query_active(desk: &Desk) -> bool {
+    !desk.settings_ui.query.text.trim().is_empty()
+}
+
 /// The search field: the one field frame around Rune's native editor,
 /// which keeps the app-owned history, at the 44 pt target on every form.
 fn search(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let style = primary(t);
+    let glyph = if query_active(desk) {
+        t.roles.accent.accent_text.paint()
+    } else {
+        t.roles.text.dim.paint()
+    };
     let field = text_input(&desk.settings_ui.query, style)
         .key("settings-query")
         .label("Search settings")
@@ -60,143 +72,35 @@ fn search(desk: &Desk, t: &Tokens) -> El {
     };
     frame
         .shell(t)
+        .focus_visible_within_ring(s.hairline, -s.hairline, t.roles.border.focus.paint())
+        .focus_within_ring_except("settings-clear")
         .child(
             rune::icon(&icons::SEARCH, t.icon.grid)
-                .color(t.roles.text.dim.paint())
+                .key("settings-search-glyph")
+                .color(glyph)
                 .a11y_hidden(),
         )
         .child(frame.fit(field, style, t))
-        .children((!desk.settings_ui.query.text.is_empty()).then(|| {
+        // Reserve the clear target so typing the first character or clearing
+        // the last one never resizes the editor under its caret.
+        .child(if desk.settings_ui.query.text.is_empty() {
+            el().size(s.touch_min, s.touch_min).opacity(rune::Color::TRANSPARENT.a).inert().a11y_hidden()
+        } else {
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::Ghost)
                 .label("Clear search")
                 .on_press(Desk::clear_settings_search)
                 .build(&t.kit)
                 .key("settings-clear")
+                .transition(super::motion::fade_on(t.motion.select, t))
                 .min_w(s.touch_min)
                 .min_h(s.touch_min)
                 .preserve_focus_on_press(true)
-        }))
+        })
 }
 
-fn category_icon(category: Category, selected: bool, t: &Tokens) -> El {
-    let glyph = match category {
-        Category::Appearance => &icons::SIDEBAR,
-        Category::Terminal => &icons::PROMPT,
-        Category::Keyboard => &icons::COMMAND,
-        Category::Notifications => &icons::INBOX,
-        Category::RemoteHosts => &icons::PAD,
-        Category::Developer => &icons::KEYBOARD,
-        Category::Labs => &icons::BOLT,
-        Category::About => &icons::MORE,
-    };
-    let ink = if selected {
-        t.roles.accent.accent_text.paint()
-    } else {
-        t.roles.text.dim.paint()
-    };
-    rune::icon(glyph, t.icon.grid).color(ink).a11y_hidden()
-}
-
-fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
-    let s = &t.space;
-    let selected = !phone
-        && desk.settings_ui.query.text.trim().is_empty()
-        && desk.settings_ui.category.unwrap_or(Category::Appearance) == category;
-    // The rail's selection slides between categories, as the tabs' does,
-    // under the row's icon and name.
-    let pill = (!phone)
-        .then(|| super::rows::selection_slot(selected, "settings-rail-selection", t.radius.sm, t));
-    let item = pressable(category.key(), t)
-        .w_full()
-        .min_h(if phone { s.touch_min } else { s.s12 })
-        .py(if phone { s.s1 } else { 0.0 })
-        .px(if phone { s.s4 } else { s.s3 })
-        .gap(s.s3)
-        .items_center()
-        .radius(t.radius.sm)
-        .focusable(true)
-        .role("button")
-        .label(category.name())
-        .on_press(move |d: &mut Desk| d.settings_category(category))
-        .children(pill)
-        .child(category_icon(category, selected, t))
-        .child(category_copy(category, desk, t, phone));
-    if phone {
-        return item
-            .a11y_value(entries::category_value(category, desk))
-            .child(super::rows::disclosure(true, t.icon.size.sm, t));
-    }
-    let item = super::rows::inset_ring(item.focus_selected(selected), t);
-    if selected {
-        item.description("Current category")
-    } else {
-        item
-    }
-}
-
-fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
-    let title = text(category.name())
-        .font(primary(t))
-        .color(t.roles.text.text.paint())
-        .wrap();
-    if !phone {
-        return title.grow(1.0).min_w(0.0).a11y_hidden();
-    }
-    let value = text(entries::category_value(category, desk))
-        .font(secondary(t))
-        .color(t.roles.text.dim.paint())
-        .wrap_anywhere();
-    if t.large_text() {
-        return col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(t.space.s1)
-            .child(title)
-            .child(value)
-            .a11y_hidden();
-    }
-    row()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(t.space.s2)
-        .flex_wrap()
-        .items_center()
-        .child(
-            title
-                .w(GEOMETRY.phone_title_min)
-                .min_w(GEOMETRY.phone_title_min)
-                .grow(1.0),
-        )
-        .child(value.max_w(GEOMETRY.phone_value_max))
-        .a11y_hidden()
-}
-
-fn categories(desk: &Desk, t: &Tokens) -> El {
-    let last: &[Category] = &[Category::Labs, Category::Developer, Category::About];
-    let groups: [&[Category]; 3] = [
-        &[
-            Category::Appearance,
-            Category::Terminal,
-            Category::Notifications,
-        ],
-        &[Category::RemoteHosts],
-        last,
-    ];
-    col()
-        .w_full()
-        .gap(t.space.s4)
-        .children(groups.into_iter().map(|group| {
-            controls::rows(
-                group
-                    .iter()
-                    .map(|c| category_row(*c, desk, t, true))
-                    .collect(),
-                t,
-            )
-        }))
-}
-
+mod navigation;
+use navigation::{CATEGORY_GROUPS, categories, category_row};
 fn large_phone_text(t: &Tokens) -> bool {
     t.touch() && t.large_text()
 }
@@ -226,9 +130,8 @@ fn setting_rows(entries: &[entries::Entry], desk: &Desk, t: &Tokens, searching: 
         }))
 }
 
-fn result_summary(groups: &[(Category, Vec<entries::Entry>)], t: &Tokens) -> El {
-    let count: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
-    let summary = match (count, groups.len()) {
+fn result_summary(count: usize, categories: usize, t: &Tokens) -> El {
+    let summary = match (count, categories) {
         (1, _) => "1 result".to_owned(),
         (_, 1) => format!("{count} results"),
         (_, n) => format!("{count} results in {n} categories"),
@@ -243,7 +146,7 @@ fn result_summary(groups: &[(Category, Vec<entries::Entry>)], t: &Tokens) -> El 
 }
 
 fn detail(desk: &Desk, t: &Tokens) -> El {
-    let searching = !desk.settings_ui.query.text.trim().is_empty();
+    let searching = query_active(desk);
     if !searching && desk.phone.is_some() && desk.settings_ui.category.is_none() {
         return categories(desk, t);
     }
@@ -253,10 +156,12 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
     }
     let body = category_list(desk, t, searching, &groups);
     if searching && !t.touch() {
+        let count = groups.iter().map(|(_, rows)| rows.len()).sum();
         return col()
+            .key("settings-results")
             .w_full()
             .gap(t.space.s2)
-            .child(result_summary(&groups, t))
+            .child(result_summary(count, groups.len(), t))
             .child(body);
     }
     body
@@ -274,7 +179,8 @@ fn category_list(
     // line for results. Put the first setting there when it's the only group.
     let show_group = !searching || !large_phone_text(t) || groups.len() > 1;
     for (category, entries) in groups {
-        let section = category_heading(*category, desk, t, searching, show_group);
+        let section = category_heading(*category, desk, t, searching, show_group)
+            .key(format!("section-{}", category.key()));
         body = body.child(section.child(setting_rows(entries, desk, t, searching)));
         if *category == Category::Appearance && !searching {
             body = body.child(controls::preview(desk, t));
@@ -329,11 +235,11 @@ fn no_results(t: &Tokens) -> El {
 /// the left edge goes back, or at the top level closes.
 fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     let category = desk.settings_ui.category;
-    let close = super::phone::close_button(desk, "settings-close", "Close", t)
+    let close = close_button(desk, "settings-close", "Close", t)
         .focusable(true)
         .on_press(Desk::close_settings);
     let back = category.map(|_| {
-        super::phone::inline_button(
+        inline_button(
             desk,
             "settings-back",
             "Back to Settings",
@@ -359,7 +265,7 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     ))
     .transition(super::motion::swap(t.motion.select, t))
     .truncate();
-    super::phone::navigation::page_header(back, title, close, t)
+    page_header(back, title, close, t)
 }
 
 /// A quieter top edge below the heading, and a stronger cue toward more
@@ -385,7 +291,7 @@ fn scroller(desk: &Desk, t: &Tokens) -> El {
         // covers as it comes in and as it goes back out. A swipe from the
         // leading edge slides it, not the whole page, off the list.
         let level = content.fill(t.roles.layer.raised.paint()).paint_order(1);
-        return super::phone::settings_level(desk, level, t);
+        return settings_level(desk, level, t);
     }
     content
         .on_scroll_offset(desk.settings_ui.list_scroll.follow())
@@ -394,10 +300,19 @@ fn scroller(desk: &Desk, t: &Tokens) -> El {
 
 fn content(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
+    // Match the palette: replace results as the user types, keeping category
+    // transitions on the enclosing scroller and warnings outside the list.
+    let results = col().w_full().child(detail(desk, t));
+    let results = if desk.settings_search_focused() || query_active(desk) {
+        super::motion::typed(results)
+    } else {
+        results
+    };
     let body = col().w_full().padding(s.s4).gap(s.s4)
+        .frame_motion(rune::Anim::INSTANT)
         // A search must never conceal an update failure or protocol warning.
         .children(updates::warnings(desk, t))
-        .child(detail(desk, t));
+        .child(results);
     let body = if t.touch() {
         body.max_w(phux_design::tokens::LAYOUT.content_max.phone_column)
             .self_center()
@@ -469,11 +384,11 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
         ))
 }
 
-/// The desktop's sheet: the category rail beside the detail, which
-/// scroll apart, at a fixed height so a category never resizes it.
-fn desktop(desk: &Desk, t: &Tokens) -> El {
+/// The desktop's category rail: grouped with a wider break between the
+/// three parts, scrolling on its own so every destination stays reachable.
+fn rail(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let rail = col()
+    col()
         .key("settings-navigation")
         .w(GEOMETRY.rail_w)
         .h_full()
@@ -487,13 +402,27 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s1)
         .role("navigation")
         .label("Settings categories")
-        .children(Category::shown().map(|c| {
-            let item = category_row(c, desk, t, false);
-            match c {
-                Category::RemoteHosts | Category::Labs => item.mt(s.s2),
-                _ => item,
-            }
-        }));
+        .children(
+            CATEGORY_GROUPS
+                .into_iter()
+                .enumerate()
+                .flat_map(move |(group, categories)| {
+                    categories.iter().enumerate().map(move |(index, category)| {
+                        let item = category_row(*category, desk, t, false);
+                        if group > 0 && index == 0 {
+                            item.mt(s.s3)
+                        } else {
+                            item
+                        }
+                    })
+                }),
+        )
+}
+
+/// The desktop's sheet: the category rail beside the detail, which
+/// scroll apart, at a fixed height so a category never resizes it.
+fn desktop(desk: &Desk, t: &Tokens) -> El {
+    let s = &t.space;
     let detail = col()
         .grow(1.0)
         .min_w(0.0)
@@ -520,7 +449,7 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
     .fill(t.roles.layer.sidebar.paint())
     .fixed(GEOMETRY.sheet_h)
     .escape(Desk::settings_escape)
-    .build(desk, row().child(rail).child(detail), t)
+    .build(desk, row().child(rail(desk, t)).child(detail), t)
 }
 
 pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
@@ -531,5 +460,8 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     }
 }
 
+#[cfg(test)]
+#[path = "settings/tests/navigation_polish.rs"]
+mod navigation_polish;
 #[cfg(test)]
 mod tests;

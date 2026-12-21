@@ -2,7 +2,7 @@
 //! state and place, never four times "Terminal".
 
 use rune::Runtime;
-use serde_json::Value;
+use rune::rune_json::Value;
 
 use crate::desk::Desk;
 use crate::test_support::drive::run_frames;

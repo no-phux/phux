@@ -3,7 +3,7 @@
 //! retained-draft focus/preedit retirement.
 
 use phux_protocol::native_agent::{NativeCapabilities, NativeQuestion, NativeView};
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 use rune::{Key, TextEdit};
 
 use super::*;
@@ -210,7 +210,7 @@ fn blocker3_retained_draft_focus_and_preedit_retire_without_transcript_entries()
     // still retire via direct iteration of `compose.drafts`.
     rt.update(|d, _| {
         let prev = d.features.opencode.active.replace("ses_orphan".to_owned());
-        let edit = d.composer_edit_mut();
+        let edit = session_view::composer::ComposerHost::composer_edit_mut(d);
         *edit = TextEdit::new("orphan draft");
         edit.focused = true;
         edit.ime(&rune::Ime::Preedit("tmp".into(), None, Vec::new()));

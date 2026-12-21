@@ -99,16 +99,20 @@ fn send(rt: &mut Runtime<Desk>, session: &str) {
         });
     }
     settle(rt);
+    assert_eq!(rt.state.composer_edit().text, PROMPT);
     rt.key(rune::KeyEvent {
         key: rune::Key::Enter,
         mods: rune::Mods::default(),
     });
-    settle(rt);
+    // Dispatch Return before polling: a local server can deliver the receipt
+    // during the very first poll of settle().
+    rt.frame(0.0);
     let outgoing = |d: &Desk| d.features.opencode.compose.outgoing.get(session).cloned();
     assert!(matches!(
         outgoing(&rt.state),
         Some(Outgoing::Sending { .. })
     ));
+    settle(rt);
     wait(rt, 20, "OpenCode's answer to the prompt", |d| {
         !matches!(outgoing(d), Some(Outgoing::Sending { .. }))
     });
@@ -161,8 +165,9 @@ fn answer_a_settled_request(rt: &mut Runtime<Desk>, session: &str) {
         action: "bash".to_owned(),
         resources: vec!["true".to_owned()],
         message: String::new(),
-        input: Vec::new(),
+        input: None,
         can_save: false,
+        automation: None,
         required: false,
     };
     rt.state.features.opencode.compose.pending.push(gone);
@@ -194,7 +199,9 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
     let (url, password) = server();
     let opencode = opencode_kit::client::Server::anonymous(&url).with_password(&password);
     let dir = std::env::temp_dir().to_string_lossy().into_owned();
-    let session = opencode.create_session(&dir).expect("a session").id;
+    let session = pollster::block_on(opencode.create_session(&dir))
+        .expect("a session")
+        .id;
     eprintln!("e2e: session {session}");
 
     let (replica, mut rt) = connected(url, &password, &session);
@@ -218,12 +225,14 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
 #[test]
 #[ignore = "needs an isolated OpenCode server: see the module doc"]
 fn opencode_e2e_pickers_and_files_reach_a_real_server() {
-    use session_view::pickers::PickerHost as _;
+    use opencode_pickers::PickerHost as _;
 
     let (url, password) = server();
     let opencode = opencode_kit::client::Server::anonymous(&url).with_password(&password);
     let dir = std::env::temp_dir().to_string_lossy().into_owned();
-    let session = opencode.create_session(&dir).expect("a session").id;
+    let session = pollster::block_on(opencode.create_session(&dir))
+        .expect("a session")
+        .id;
     eprintln!("e2e: session {session}");
 
     let (_replica, mut rt) = connected(url, &password, &session);
@@ -254,13 +263,13 @@ fn opencode_e2e_pickers_and_files_reach_a_real_server() {
         "OpenCode's plan agent"
     );
     rt.update(|d, tx| {
-        d.open_picker(session_view::pickers::Kind::Agent);
+        d.open_picker(opencode_pickers::Kind::Agent);
         d.choose_picker_tx("plan", tx);
     });
     if let Ok(model) = std::env::var("RUNE_OPENCODE_E2E_MODEL") {
         let key = model.replacen('/', ":", 1);
         rt.update(|d, tx| {
-            d.open_picker(session_view::pickers::Kind::Model);
+            d.open_picker(opencode_pickers::Kind::Model);
             d.choose_picker_tx(&key, tx);
         });
         eprintln!("e2e: picked model {model}");

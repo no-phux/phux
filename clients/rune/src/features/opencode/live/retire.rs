@@ -1,6 +1,6 @@
 //! Connection, server-incarnation, and off-screen retirement for [`Live`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -35,6 +35,74 @@ fn is_retiring_receipt(m: &Incoming) -> bool {
                 | "session.execution.interrupted"
         ),
         _ => false,
+    }
+}
+
+impl Pane {
+    fn warm_valid(
+        conn: &Conn,
+        native: &str,
+        generation: u64,
+        until: Instant,
+        now: Instant,
+    ) -> bool {
+        until > now && conn.generation == generation && conn.sessions.contains(native)
+    }
+
+    fn resume(
+        &mut self,
+        conns: &mut HashMap<String, Conn>,
+        now: Instant,
+        changed: &mut bool,
+    ) -> bool {
+        let Reach::Warm {
+            url,
+            generation,
+            until,
+        } = &mut self.reach
+        else {
+            return true;
+        };
+        let Some(conn) = conns.get_mut(url) else {
+            return false;
+        };
+        if !Self::warm_valid(conn, &self.native, *generation, *until, now) {
+            return false;
+        }
+        if conn.stream == Stream::Down && conn.recheck.is_none() {
+            conn.recheck = Some(now);
+        }
+        self.reach = Reach::Open {
+            url: std::mem::take(url),
+        };
+        *changed = true;
+        true
+    }
+
+    fn park(&mut self, conns: &HashMap<String, Conn>, now: Instant, changed: &mut bool) -> bool {
+        if let Reach::Warm {
+            url,
+            generation,
+            until,
+        } = &self.reach
+        {
+            return conns.get(url).is_some_and(|conn| {
+                Self::warm_valid(conn, &self.native, *generation, *until, now)
+            });
+        }
+        let Reach::Open { url } = &mut self.reach else {
+            return false;
+        };
+        let Some(conn) = conns.get(url) else {
+            return false;
+        };
+        self.reach = Reach::Warm {
+            url: std::mem::take(url),
+            generation: conn.generation,
+            until: now + WARM_GRACE,
+        };
+        *changed = true;
+        true
     }
 }
 
@@ -149,90 +217,24 @@ impl Live {
     pub(super) fn sync_shown(
         &mut self,
         shown: &[(ResourceId, String)],
-        live_ids: Option<&HashSet<ResourceId>>,
+        listed: impl Fn(&ResourceId, &str) -> bool,
         now: Instant,
         allow_new: bool,
     ) -> (bool, Vec<Delivery>, HashSet<String>) {
         let mut changed = false;
-        let mut drop_ids = Vec::new();
-        let mut reactivated_urls = Vec::new();
-        for (id, pane) in &mut self.panes {
+        let before = self.panes.len();
+        let conns = &mut self.conns;
+        self.panes.retain(|id, pane| {
             let shown_match = shown.iter().find(|(on, _)| on == id);
-            if let Some((_, native)) = shown_match
-                && native == &pane.native
-            {
-                if let Reach::Warm {
-                    url,
-                    generation,
-                    until,
-                } = &pane.reach
-                {
-                    let valid = *until > now
-                        && self.conns.get(url).is_some_and(|c| {
-                            c.generation == *generation && c.sessions.contains(&pane.native)
-                        });
-                    if valid {
-                        let url = url.clone();
-                        reactivated_urls.push(url.clone());
-                        pane.reach = Reach::Open { url };
-                        changed = true;
-                    } else {
-                        drop_ids.push(id.clone());
-                    }
+            if let Some((_, native)) = shown_match {
+                if native != &pane.native {
+                    return false;
                 }
-                continue;
+                return pane.resume(conns, now, &mut changed);
             }
-            let native_changed = shown_match.is_some();
-            let gone_from_topology = live_ids.is_some_and(|ids| !ids.contains(id));
-            if native_changed || gone_from_topology {
-                drop_ids.push(id.clone());
-                continue;
-            }
-            match &pane.reach {
-                Reach::Open { url } => {
-                    if let Some(generation) = self.conns.get(url).map(|c| c.generation) {
-                        pane.reach = Reach::Warm {
-                            url: url.clone(),
-                            generation,
-                            until: now + WARM_GRACE,
-                        };
-                        changed = true;
-                    } else {
-                        drop_ids.push(id.clone());
-                    }
-                }
-                Reach::Warm {
-                    url,
-                    generation,
-                    until,
-                } => {
-                    let valid = *until > now
-                        && self.conns.get(url).is_some_and(|c| {
-                            c.generation == *generation && c.sessions.contains(&pane.native)
-                        });
-                    if !valid {
-                        drop_ids.push(id.clone());
-                    }
-                }
-                _ => drop_ids.push(id.clone()),
-            }
-        }
-        // Reschedule overdue rechecks on any promoted connection whose stream
-        // went down while hidden.
-        for url in reactivated_urls {
-            if let Some(conn) = self.conns.get_mut(&url)
-                && conn.stream == Stream::Down
-                && conn.recheck.is_none()
-            {
-                conn.recheck = Some(now);
-            }
-        }
-        // Apply drop_ids + MAX_WARM_PANES cap, then harvest receipts for the
-        // exact connections and sessions that no surviving pane follows.
-        for id in drop_ids {
-            self.panes.remove(&id);
-            changed = true;
-        }
+            listed(id, &pane.native) && pane.park(conns, now, &mut changed)
+        });
+        changed |= self.panes.len() != before;
         changed |= self.cap_warm_panes();
         let (receipts, retiring_sessions) = self.harvest_unfollowed_receipts();
         if allow_new {
@@ -275,19 +277,17 @@ impl Live {
         let mut receipts = Vec::new();
         let mut retiring_sessions = HashSet::new();
         for (url, conn) in &self.conns {
-            let kept: HashSet<&str> = self
-                .panes
-                .values()
-                .filter(|pane| pane.reach.follows(url, conn.generation))
-                .map(|pane| pane.native.as_str())
-                .collect();
+            let follows = |pane: &Pane| pane.reach.follows(url, conn.generation);
+            if !self.panes.values().any(follows) {
+                Self::harvest_receipts(conn, &mut receipts);
+            }
             for session in conn.sessions.iter() {
-                if !kept.contains(session.as_str()) {
+                let kept = self.panes.values().any(|pane| {
+                    pane.reach.follows(url, conn.generation) && &pane.native == session
+                });
+                if !kept {
                     retiring_sessions.insert(session.clone());
                 }
-            }
-            if kept.is_empty() {
-                Self::harvest_receipts(conn, &mut receipts);
             }
         }
         (receipts, retiring_sessions)
@@ -308,6 +308,14 @@ impl Live {
     }
 
     fn cap_warm_panes(&mut self) -> bool {
+        let count = self
+            .panes
+            .values()
+            .filter(|pane| matches!(&pane.reach, Reach::Warm { .. }))
+            .count();
+        if count <= MAX_WARM_PANES {
+            return false;
+        }
         let mut warm: Vec<(Instant, ResourceId)> = self
             .panes
             .iter()
@@ -316,9 +324,6 @@ impl Live {
                 _ => None,
             })
             .collect();
-        if warm.len() <= MAX_WARM_PANES {
-            return false;
-        }
         warm.sort_by_key(|(until, _)| *until);
         let overflow = warm.len() - MAX_WARM_PANES;
         for (_, id) in warm.into_iter().take(overflow) {
@@ -333,10 +338,10 @@ impl Live {
     pub(in crate::features::opencode) fn retain_panes(
         &mut self,
         shown: &[(ResourceId, String)],
-        live_ids: Option<&HashSet<ResourceId>>,
+        listed: impl Fn(&ResourceId, &str) -> bool,
         now: Instant,
     ) -> (bool, Vec<Delivery>, HashSet<String>) {
-        self.sync_shown(shown, live_ids, now, false)
+        self.sync_shown(shown, listed, now, false)
     }
 
     /// Whether `id` is currently tracked by this live connection.
@@ -415,14 +420,17 @@ impl Live {
         id: &ResourceId,
         native: &str,
     ) -> bool {
-        let any_bound = self
-            .ever_authorized
-            .iter()
-            .any(|(_, bound_native)| bound_native == native);
+        let mut any_bound = false;
+        for (bound_id, bound_native) in &self.ever_authorized {
+            if bound_native != native {
+                continue;
+            }
+            if bound_id == id {
+                return true;
+            }
+            any_bound = true;
+        }
         !any_bound
-            || self
-                .ever_authorized
-                .contains(&(id.clone(), native.to_owned()))
     }
 
     /// A local forward stopped: synchronously drop every connection targeting

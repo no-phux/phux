@@ -29,7 +29,7 @@ impl Desk {
         Some((parent, agent.native_id.as_deref()?))
     }
 
-    fn same_workspace(&self, parent: &ResourceId, child: &ResourceId) -> bool {
+    pub(crate) fn same_workspace(&self, parent: &ResourceId, child: &ResourceId) -> bool {
         let Some(topology) = self.connection.topology.as_ref() else {
             return false;
         };

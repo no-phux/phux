@@ -29,7 +29,7 @@ fn click(rt: &mut rune::Runtime<Desk>, key: &str) {
 
 fn focus(rt: &mut rune::Runtime<Desk>, key: &str) {
     assert!(
-        rt.accessibility_action(key, rune::accesskit::Action::Focus, None),
+        rt.accessibility_action(key, rune::a11y::Action::Focus, None),
         "{key}"
     );
     settle_frames(rt, 4, 1.0);

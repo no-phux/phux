@@ -289,6 +289,93 @@ fn a_stream_burst_shares_one_snapshot_that_survives_a_membership_change() {
 }
 
 #[test]
+fn an_endpoint_recheck_asks_every_open_pane_once_and_ignores_warm_only_urls() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let url = "http://127.0.0.1:9";
+    let warm_url = "http://127.0.0.1:10";
+    let p1 = agent(1);
+    let p2 = agent(2);
+    let p3 = agent(3);
+    let shown = [
+        (p1.clone(), "ses_1".to_owned()),
+        (p2.clone(), "ses_2".to_owned()),
+        (p3.clone(), "ses_3".to_owned()),
+    ];
+    live.show(&shown, now);
+    let (_writes1, _said1) = live.plug(&p1, url);
+    live.connect(
+        &p2,
+        Target {
+            url: url.to_owned(),
+            secret: None,
+            remote: false,
+        },
+        None,
+    );
+    let (_writes3, _said3) = live.plug(&p3, warm_url);
+    live.show(&shown[..2], now);
+
+    live.conns.get_mut(url).unwrap().recheck = Some(now);
+    live.conns.get_mut(warm_url).unwrap().recheck = Some(now);
+    let asks = live.due(now);
+    assert_eq!(asks.len(), 2, "both open panes on the healthy URL ask");
+    assert!(asks.iter().any(|(id, _)| id == &p1));
+    assert!(asks.iter().any(|(id, _)| id == &p2));
+    let conn = &live.conns[url];
+    assert_eq!(conn.rechecks, 1);
+    assert!(conn.recheck.is_none());
+    let warm_conn = &live.conns[warm_url];
+    assert_eq!(warm_conn.rechecks, 0);
+    assert_eq!(warm_conn.recheck, Some(now));
+    assert!(
+        live.due(now).is_empty(),
+        "a consumed recheck does not ask again"
+    );
+}
+
+#[test]
+fn confirming_a_session_read_resets_only_that_panes_backoff() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let url = "http://127.0.0.1:9";
+    let p1 = agent(1);
+    let p2 = agent(2);
+    live.show(
+        &[
+            (p1.clone(), "ses_1".to_owned()),
+            (p2.clone(), "ses_2".to_owned()),
+        ],
+        now,
+    );
+    let (_, said) = live.plug(&p1, url);
+    live.connect(
+        &p2,
+        Target {
+            url: url.to_owned(),
+            secret: None,
+            remote: false,
+        },
+        None,
+    );
+    live.panes.get_mut(&p1).unwrap().tries = 2;
+    live.panes.get_mut(&p2).unwrap().tries = 2;
+
+    said.send(Incoming::Messages {
+        session: "ses_1".to_owned(),
+        messages: Vec::new(),
+    })
+    .unwrap();
+    live.drain(now);
+    assert_eq!(live.panes[&p1].tries, 0);
+    assert_eq!(live.panes[&p2].tries, 2);
+
+    said.send(Incoming::Opened).unwrap();
+    live.drain(now);
+    assert_eq!(live.panes[&p2].tries, 0);
+}
+
+#[test]
 fn an_endpoint_recheck_keeps_the_receipt_lane_but_cannot_admit_writes() {
     use opencode_kit::wire_error::{WireError, WireKind};
 
@@ -365,6 +452,19 @@ fn a_recheck_cannot_revive_an_endpoint_after_authentication_is_rejected() {
     );
     assert_eq!(live.seen(&id), Some(Seen::Stopped(&Why::Rejected)));
     assert!(!live.holds_credential());
+}
+
+#[test]
+fn cached_transcript_reuse_is_restricted_to_authorized_resource() {
+    let mut live = Live::default();
+    let now = Instant::now();
+    let authorized = agent(1);
+    let other = agent(2);
+    live.show(&[(authorized.clone(), "ses_1".to_owned())], now);
+    let (_writes, _said) = live.plug(&authorized, "http://127.0.0.1:9");
+    assert!(live.may_show_cached(&authorized, "ses_1"));
+    assert!(!live.may_show_cached(&other, "ses_1"));
+    assert!(live.may_show_cached(&other, "ses_unbound"));
 }
 
 mod recovery;

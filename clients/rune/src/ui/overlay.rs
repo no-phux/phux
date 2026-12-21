@@ -318,7 +318,7 @@ fn find_input(desk: &Desk, miss: bool, basis: f32, t: &Tokens) -> El {
 }
 
 mod history;
-pub(super) use history::history;
+pub(super) use history::{history, in_history};
 
 #[cfg(test)]
 mod tests;

@@ -189,7 +189,10 @@ fn redraw(rows: u16, cols: u16, index: u64) -> String {
 }
 
 /// The node of `tree` whose role is `role`, depth first.
-fn with_role<'a>(tree: &'a serde_json::Value, role: &str) -> Option<&'a serde_json::Value> {
+fn with_role<'a>(
+    tree: &'a rune::rune_json::Value,
+    role: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if tree["role"] == role {
         return Some(tree);
     }

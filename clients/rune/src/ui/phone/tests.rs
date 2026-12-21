@@ -32,7 +32,7 @@ fn runtime(desk: Desk, size: (f32, f32)) -> rune::Runtime<Desk> {
 }
 
 /// Every node of the accessibility tree, flattened.
-fn nodes(tree: &serde_json::Value, out: &mut Vec<serde_json::Value>) {
+fn nodes(tree: &rune::rune_json::Value, out: &mut Vec<rune::rune_json::Value>) {
     out.push(tree.clone());
     for child in tree["children"].as_array().into_iter().flatten() {
         nodes(child, out);
@@ -285,7 +285,7 @@ fn reduce_transparency_from_the_host_drops_the_dock_glass() {
     let blurs = |rt: &rune::Runtime<Desk>| {
         rt.instances
             .iter()
-            .filter(|i| i.params[1] == rune::render::KIND_BACKDROP_BLUR)
+            .filter(|i| i.kind() == Some(rune::render::Kind::BackdropBlur))
             .count()
     };
     assert_eq!(blurs(&rt), 0, "the terminal's chrome is opaque");

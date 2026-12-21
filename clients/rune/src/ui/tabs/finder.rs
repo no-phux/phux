@@ -1,7 +1,10 @@
 //! Crowded strips offer one searchable row per tab, not one per split.
 
-use super::{Desk, El, FIT, Tokens, icons, navigation_label};
+use super::{Desk, El, FIT, Tokens, icons, navigation_label, navigation_label_by};
+use crate::addressable::Addressable;
+use crate::desk::Tab;
 use crate::palette::{self, Hit, Item, Target};
+use phux_protocol::ids::ResourceId;
 
 pub(super) fn button(desk: &Desk, t: &Tokens, room: f32, count: usize) -> Option<El> {
     // Measure before reserving the button so the threshold is stable. Never
@@ -15,31 +18,66 @@ pub(super) fn button(desk: &Desk, t: &Tokens, room: f32, count: usize) -> Option
     }
     let button =
         crate::ui::controls::icon_press(&icons::CHEVRON, "Find tab", "tab-find", t, Desk::find_tab);
-    Some(button.help("Find tab"))
+    Some(button.help("Find tab by name or number"))
+}
+
+/// The exact tab number a query names: digits alone, or `tab N`.
+fn tab_number(query: &str) -> Option<usize> {
+    let query = query.trim();
+    let (head, rest) = query.split_once(char::is_whitespace).unwrap_or((query, ""));
+    let digits = if head.eq_ignore_ascii_case("tab") && !rest.is_empty() {
+        rest.trim()
+    } else {
+        query
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+fn hit(index: usize, tab: &Tab, id: ResourceId, title: String) -> Item {
+    Item {
+        title,
+        detail: format!("Tab {}", index + 1),
+        kind: "terminal",
+        target: Target::Tab { tab: tab.id, id },
+    }
+}
+
+/// The one row a tab number names, without indexing the whole workspace
+/// for a query that can only pick one tab.
+fn numbered_tab(desk: &Desk, resources: &[Addressable], number: usize) -> Option<Item> {
+    let index = number.checked_sub(1)?;
+    let tab = desk.connection.tabs.list.get(index)?;
+    let id = desk.tab_destination(tab)?;
+    let title = navigation_label_by(desk, tab, |wanted| {
+        resources.iter().find(|r| &r.id == wanted)
+    });
+    Some(hit(index, tab, id, title))
 }
 
 pub(crate) fn tab_hits(desk: &Desk, query: &str) -> Vec<Hit> {
-    let number = query.trim().parse::<usize>().ok();
+    let number = tab_number(query);
     let resources = desk.addressable();
-    let all = resources.iter().map(|r| (&r.id, r)).collect();
-    let items = desk
-        .connection
-        .tabs
-        .list
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| number.is_none_or(|n| n == index + 1))
-        .filter_map(|(index, tab)| {
-            let id = desk.tab_destination(tab)?;
-            Some(Item {
-                title: navigation_label(desk, tab, &all),
-                detail: format!("Tab {}", index + 1),
-                kind: "terminal",
-                target: Target::Tab { tab: tab.id, id },
+    if let Some(number) = number {
+        let items = numbered_tab(desk, &resources, number).into_iter().collect();
+        return palette::rank(items, "");
+    }
+    let items = {
+        let all = resources.iter().map(|r| (&r.id, r)).collect();
+        desk.connection
+            .tabs
+            .list
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tab)| {
+                let id = desk.tab_destination(tab)?;
+                Some(hit(index, tab, id, navigation_label(desk, tab, &all)))
             })
-        })
-        .collect();
-    palette::rank(items, if number.is_some() { "" } else { query })
+            .collect()
+    };
+    palette::rank(items, query)
 }
 
 #[cfg(test)]
@@ -47,7 +85,6 @@ mod tests {
     use super::*;
     use crate::keys::plain;
     use crate::test_support::{app, drive::run_frames, tab, terminal::Replica};
-    use phux_protocol::ids::ResourceId;
     use rune::{Key, Runtime};
 
     fn crowded() -> Runtime<Desk> {
@@ -106,10 +143,48 @@ mod tests {
     fn numbers_are_exact_and_shared_labels_are_not_search_terms() {
         let rt = crowded();
         assert_eq!(tab_hits(&rt.state, "1").len(), 1);
-        assert_eq!(tab_hits(&rt.state, "12")[0].item.title, "Deploy preview");
-        for query in ["0", "13", "ab", "terminal"] {
+        for query in ["12", "tab 12", "Tab 12"] {
+            assert_eq!(tab_hits(&rt.state, query)[0].item.title, "Deploy preview");
+        }
+        for query in ["0", "13", "ab", "terminal", "tab 13", "tab"] {
             assert!(tab_hits(&rt.state, query).is_empty(), "{query}");
         }
+    }
+
+    #[test]
+    fn a_folded_session_menu_leaves_the_finder_for_compact_tabs() {
+        let replica = Replica::new(80, 24, 1);
+        let mut desk = replica.window();
+        replica.show(&mut desk);
+        desk.set_sidebar_open(false);
+        desk.connection.tabs.list = vec![tab(0, true)];
+        let mut rt = app(desk, (1100.0, 720.0), 1.0);
+        let gap = crate::ui::tokens_for(true, None).space.s1;
+        let (count, menu) = (760_u16..=1300)
+            .step_by(20)
+            .find_map(|width| {
+                rt.set_viewport((f32::from(width), 720.0), 1.0);
+                run_frames(&mut rt, 4);
+                let room = rt.state.connection.tabs.room;
+                let menu = rt.presented(super::super::session_menu::BUTTON)?.0[2];
+                let budget = room - menu - gap;
+                let count = (2..=20_u8).find(|&count| {
+                    let count = usize::from(count);
+                    FIT.share(room, count) >= FIT.roomy
+                        && FIT.share(budget, count) < FIT.roomy
+                        && budget >= FIT.active_least + FIT.after * 2.0
+                })?;
+                Some((count, menu))
+            })
+            .expect("a width where the menu makes tabs compact");
+        rt.update(move |d, _| {
+            d.connection.tabs.list = (0..count).map(|i| tab(i, i == 0)).collect();
+        });
+        run_frames(&mut rt, 5);
+        assert!(
+            rt.presented("tab-find").is_some(),
+            "{count} compact tabs beside a {menu}pt session menu still offer Find tab"
+        );
     }
 
     #[test]

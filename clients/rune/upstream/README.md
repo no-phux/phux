@@ -1,7 +1,7 @@
 # Rune upstream follower
 
 The follower ships [native OpenCode sessions in the phux app](../OPENCODE_NATIVE.md)
-on desktop and iOS. It keeps Rune and opencode-rune on the newest qualified
+on desktop and iOS. It keeps Rune and OpenCode on the newest qualified
 compatible revisions as those sessions move from a desktop lab to a normal
 Phux resource. **Every tick ships one contained, evidence-based visual or UX
 improvement**, including bumps and quiet runs. The follower runs twice a day
@@ -77,9 +77,9 @@ Model IDs are in the
 
 ## Read the paired upstream range
 
-`rune.git` is the persistent Rune mirror. For opencode-rune, clone
-`https://github.com/anomalyco/opencode-rune.git` with `git clone --bare`
-into the run's scratch directory, inspect `PIN..dev` with `git -C`, and
+`rune.git` is the persistent Rune mirror. For OpenCode, clone
+`https://github.com/anomalyco/opencode.git` with `git clone --bare --filter=blob:none --single-branch --branch dev`
+into the run's scratch directory, inspect `PIN..dev -- packages/desktop` with `git -C`, and
 remove that clone after inspection. Do not change the upstream repository
 or use the start checkout as a clone/build location.
 

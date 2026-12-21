@@ -7,11 +7,11 @@
 
 use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::Message;
+use opencode_pickers::{Kind, PickerHost as _};
 use rune::{Key, Mods};
 use serde_json::json;
 use session_view::TimelineHost as _;
-use session_view::composer::ComposerHost as _;
-use session_view::pickers::{Kind, PickerHost as _};
+use session_view::composer::ComposerHost;
 
 use super::super::super::live::catalog::Catalog;
 use super::pickers::{info, picking};
@@ -361,8 +361,8 @@ fn native_timeline_host_perf_and_optimistic_send_invariants() {
 
     // 4. Prompt history Up recalls the sent prompt.
     rt.update(|d, _| {
-        *d.composer_edit_mut() = rune::TextEdit::default();
-        d.composer_edit_mut().focused = true;
+        *ComposerHost::composer_edit_mut(d) = rune::TextEdit::default();
+        ComposerHost::composer_edit_mut(d).focused = true;
     });
     settle(&mut rt);
     key(&mut rt, Key::Up, Mods::default());

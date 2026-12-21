@@ -1,6 +1,6 @@
 //! Real Rune layout, accessibility and GPU frames for the Settings surface.
 
-use rune::accesskit::Action;
+use rune::a11y::Action;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;

@@ -120,7 +120,7 @@ fn phone_find_touch_and_accessibility_done_close_without_typing() {
         assert!(rt.state.connection.find.is_none());
         rt.update(|d, _| d.open_find());
         settle_for_snapshot(&mut rt);
-        assert!(rt.accessibility_action("phone-find-done", rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action("phone-find-done", rune::a11y::Action::Click, None));
         settle_for_snapshot(&mut rt);
         assert!(rt.state.connection.find.is_none());
         no_terminal_input(&client);

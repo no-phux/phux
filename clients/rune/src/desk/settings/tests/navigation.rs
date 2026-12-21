@@ -88,6 +88,55 @@ fn useful_search_aliases_find_real_controls_without_changing_preferences() {
 }
 
 #[test]
+fn each_level_keeps_its_scroller_clears_search_and_restores_the_phone_list() {
+    let mut desk = settings_desk();
+    assert_eq!(desk.settings_scroller(), Category::Appearance.scroller());
+    for category in Category::ALL {
+        desk.settings_ui.query = rune::TextEdit::new("clipboard");
+        desk.settings_ui.query.focused = true;
+        desk.settings_category(category);
+        assert_eq!(
+            desk.settings_scroller(),
+            category.scroller(),
+            "{category:?}"
+        );
+        assert!(
+            desk.settings_ui.query.text.is_empty(),
+            "{category:?} clears the search"
+        );
+        assert!(!desk.settings_ui.query.focused);
+    }
+    desk.settings_ui.query = rune::TextEdit::new("clipboard");
+    desk.settings_ui.query.focused = true;
+    desk.settings_back();
+    assert_eq!(desk.settings_ui.category, None);
+    assert!(desk.settings_ui.query.text.is_empty());
+    assert!(!desk.settings_ui.query.focused);
+    assert_eq!(desk.settings_scroller(), Category::Appearance.scroller());
+    assert!(
+        desk.settings_ui.restore_list.is_none(),
+        "desktop has no list level to restore"
+    );
+
+    let mut phone = settings_desk().with_phone(true);
+    assert_eq!(phone.settings_scroller(), "settings-content");
+    phone.settings_category(Category::Terminal);
+    assert_eq!(phone.settings_scroller(), Category::Terminal.scroller());
+    phone.settings_ui.query = rune::TextEdit::new("clipboard");
+    phone.settings_ui.query.focused = true;
+    phone.settings_back();
+    assert_eq!(phone.settings_ui.category, None);
+    assert_eq!(phone.settings_scroller(), "settings-content");
+    assert!(phone.settings_ui.query.text.is_empty());
+    assert!(!phone.settings_ui.query.focused);
+    let left = phone.settings_ui.list_scroll.get();
+    assert_eq!(phone.settings_ui.restore_list, Some(left));
+    let mut runtime = runtime(phone);
+    runtime.update(crate::desk::Desk::restore_settings_list);
+    assert!(runtime.state.settings_ui.restore_list.is_none());
+}
+
+#[test]
 fn theme_palette_returns_to_settings_on_accept_and_cancel() {
     let mut runtime = runtime(settings_desk());
     let before = runtime.state.settings.theme;
@@ -137,7 +186,7 @@ fn a_saved_option_as_meta_switch_reads_as_the_choice() -> Result<(), Box<dyn std
         prefs.set("option_as_meta", &saved)?;
         assert_eq!(Settings::load(&prefs).option_as_meta, keys);
     }
-    prefs.set("option_as_meta", &OptionAsMeta::Right)?;
+    prefs.set("option_as_meta", "right")?;
     assert_eq!(Settings::load(&prefs).option_as_meta, OptionAsMeta::Right);
     Ok(())
 }
@@ -148,6 +197,10 @@ fn preferences_persist_immediately_and_font_limits_remain() {
     assert!(!desk.settings.confirm_close);
     desk.toggle_notifications();
     desk.set_option_as_meta(phux_config_core::rune::OptionAsMeta::Left);
+    assert_eq!(
+        desk.prefs.get::<String>("option_as_meta").as_deref(),
+        Some("left")
+    );
     desk.toggle_copy_on_select();
     desk.toggle_confirm_close();
     assert_eq!(Settings::load(&desk.prefs), desk.settings);

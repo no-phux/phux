@@ -1,6 +1,7 @@
 //! The searchable inventory is the inventory we render: no fake preferences.
 
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
+
 use phux_config_core::labs::{LABS, Lab};
 use rune::{El, el, text};
 
@@ -22,6 +23,7 @@ mod mac;
 mod palette;
 mod pointer;
 mod reading;
+mod search;
 mod terminal;
 mod theme;
 use choice::{Choice, DENSITY, FONT, FONT_FEATURES, SCHEME};
@@ -139,7 +141,7 @@ const INTERFACE_SIZE: Spec = Spec {
     managed: never,
     row: Row::Own {
         value: |d| format!("{}%", d.settings.interface_size),
-        view: |_, d, t| controls::interface_size(d, t),
+        view: |spec, d, t| controls::interface_size(d, t, spec.shown_detail(d)),
     },
 };
 
@@ -152,7 +154,7 @@ const TEXT_SIZE: Spec = Spec {
     managed: never,
     row: Row::Own {
         value: font_size,
-        view: |_, d, t| controls::text_size(d, t),
+        view: |spec, d, t| controls::text_size(d, t, spec.shown_detail(d)),
     },
 };
 
@@ -532,27 +534,40 @@ impl Spec {
     ) -> El {
         let row = self.link_row(key, &value, desk, t);
         let row = if opens { row.disclosure() } else { row };
-        row.on_press(press).build(t).a11y_value(value)
+        let row = row.on_press(press).build(t);
+        if value.is_empty() {
+            row
+        } else {
+            row.a11y_value(value)
+        }
     }
 
     /// A link's row before its press: the title, the detail and the value.
     fn link_row(&self, key: &'static str, value: &str, desk: &Desk, t: &Tokens) -> ListRow {
-        let detail = (self.detail)(desk);
+        let detail = self.shown_detail(desk);
         let phone = t.touch();
-        let shown = text(value.to_owned())
-            .font(super::secondary(t))
-            .color(t.roles.text.dim.paint());
         // A phone sets the value beside the title, wrapping under it; a
         // desktop sets it on the trailing edge, before the chevron.
         let row = ListRow::new(key, self.title, Rhythm::form(phone)).detail(detail, t);
-        let row = if phone {
+        let row = if value.is_empty() {
+            row
+        } else if phone {
             row.aside(
-                shown
+                text(value.to_owned())
+                    .font(super::secondary(t))
+                    .color(t.roles.text.dim.paint())
                     .max_w(GEOMETRY.phone_value_max * t.type_scale)
                     .wrap_anywhere(),
             )
         } else {
-            row.trailing(shown.max_w(GEOMETRY.value_max).truncate().a11y_hidden())
+            row.trailing(
+                text(value.to_owned())
+                    .font(super::secondary(t))
+                    .color(t.roles.text.dim.paint())
+                    .max_w(GEOMETRY.value_max)
+                    .truncate()
+                    .a11y_hidden(),
+            )
         };
         row.description(detail)
     }
@@ -582,28 +597,6 @@ impl Entry {
             _ => {}
         }
         rows
-    }
-
-    fn matches(self, desk: &Desk, category: Category, query: &str) -> bool {
-        let (title, detail, value, aliases) = match self {
-            Self::Fixed(spec, _) => (
-                spec.title,
-                (spec.detail)(desk),
-                spec.value(desk),
-                spec.aliases,
-            ),
-            Self::Lab(lab) => (
-                lab.title,
-                lab_detail(lab, desk),
-                desk.lab_choice(lab)
-                    .map_or_else(|| "Default".to_owned(), on_off),
-                "labs feature flag experimental preview",
-            ),
-            Self::Key(action) => keyboard::searched(action, desk),
-        };
-        let category = category.name();
-        let haystack = format!("{title} {detail} {category} {value} {aliases}").to_lowercase();
-        query.split_whitespace().all(|word| haystack.contains(word))
     }
 
     pub(super) const fn group(self) -> Option<&'static str> {

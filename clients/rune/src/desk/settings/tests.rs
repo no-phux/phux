@@ -1,7 +1,7 @@
 use rune::Runtime;
-use rune::accesskit::{Action, ActionData};
+use rune::a11y::{Action, ActionData};
 use rune::prefs::Prefs;
-use serde_json::{Value, json};
+use rune::rune_json::{Value, json};
 
 use crate::desk::SettingsCategory as Category;
 use crate::desk::{Desk, NoticeKind};
@@ -156,6 +156,10 @@ fn the_animation_style_is_saved_copied_and_the_file_wins() {
     assert!(!desk.config_table().to_toml().contains("motion"));
     desk.set_motion(MotionStyle::Snappy);
     assert_eq!(desk.motion_label(), "Snappy");
+    assert_eq!(
+        desk.prefs.get::<String>("motion").as_deref(),
+        Some("snappy")
+    );
     assert_eq!(
         super::Settings::load(&desk.prefs).motion,
         MotionStyle::Snappy

@@ -1,8 +1,10 @@
-//! Rows that pick one of a few values: Density, Font, Font features,
-//! Liquid Glass and Animation. A press opens the platform's pop-up menu with the current
-//! value checked over the row, as a native settings pane's pop-up button
-//! does; where there is none (Linux, the phone) the kit's menu opens at the
-//! row instead. Before this each press stepped to the next value.
+//! Rows that pick one of a few values: colour scheme, density, font, font
+//! features, Liquid Glass, animation, ground, notifications corner, Undo
+//! Close and last tab, and Option as Meta. A press opens the platform's
+//! pop-up menu with the current value checked over the row, as a native
+//! settings pane's pop-up button does; where there is none (Linux, the
+//! phone) the kit's menu opens at the row instead. Before this each press
+//! stepped to the next value.
 
 use phux_config_core::rune::{MotionStyle, OptionAsMeta};
 use phux_config_core::views::Density;
@@ -34,7 +36,7 @@ impl Choice {
         let value = (self.value)(desk);
         let row = spec
             .link_row(self.key, &value, desk, t)
-            .trailing(up_down(t))
+            .disclosure_mark(up_down)
             .on_press_tx(move |d, tx| self.open(d, tx))
             .build(t)
             .a11y_value(value)

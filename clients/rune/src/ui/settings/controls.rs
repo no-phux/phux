@@ -79,6 +79,11 @@ pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t
     let words = move |error: &rune::ShortcutError, chord: Option<&rune::Shortcut>| {
         crate::desk::quick::refusal(error, chord, owner.as_deref())
     };
+    let detail = if !quick.on && desk.file.quick_terminal.is_none() {
+        "Turn on Quick terminal to record its shortcut."
+    } else {
+        detail
+    };
     let recorder =
         rune_kit::ShortcutRecorder::new("set-quick-chord", &quick.recorder, |d: &mut Desk| {
             &mut d.quick_chord.recorder
@@ -91,35 +96,40 @@ pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t
         .build(&t.kit);
     ListRow::new("quick-chord", title, Rhythm::form(t.touch()))
         .detail(detail, t)
+        .description(detail)
         .trailing(recorder)
         .build(t)
 }
 
-pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn text_size(desk: &Desk, t: &Tokens, detail: &'static str) -> El {
     stepper(
         t,
         &Stepper {
             key: "text",
             title: "Text size",
+            detail,
             shown: format!("{:.0} pt", desk.settings.font_size),
             value: f64::from(desk.settings.font_size),
             range: (f64::from(MIN_FONT_SIZE), f64::from(MAX_FONT_SIZE)),
+            step_by: 1.0,
             step: |d, steps| d.zoom(Some(d.settings.font_size + steps as f32)),
             limit: |d, max| d.zoom(Some(if max { MAX_FONT_SIZE } else { MIN_FONT_SIZE })),
         },
     )
 }
 
-pub(super) fn line_height(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn line_height(desk: &Desk, t: &Tokens, detail: &'static str) -> El {
     let (low, high) = crate::grid::LINE_HEIGHTS;
     stepper(
         t,
         &Stepper {
             key: "line-height",
             title: "Line height",
+            detail,
             shown: format!("{:.2}", desk.settings.terminal.line_height),
             value: f64::from(desk.settings.terminal.line_height),
             range: (f64::from(low), f64::from(high)),
+            step_by: 0.05,
             step: Desk::step_line_height,
             limit: |d, max| {
                 let (low, high) = crate::grid::LINE_HEIGHTS;
@@ -129,23 +139,22 @@ pub(super) fn line_height(desk: &Desk, t: &Tokens) -> El {
     )
 }
 
-pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn interface_size(desk: &Desk, t: &Tokens, detail: &'static str) -> El {
     let sizes = INTERFACE_SIZES;
     stepper(
         t,
         &Stepper {
             key: "interface",
             title: "Interface size",
+            detail,
             shown: format!("{}%", desk.settings.interface_size),
             value: f64::from(desk.settings.interface_size),
             range: (f64::from(sizes[0]), f64::from(sizes[sizes.len() - 1])),
+            step_by: 1.0,
             step: Desk::step_interface_size,
             limit: |d, max| {
-                d.set_interface_size(Some(if max {
-                    INTERFACE_SIZES[7]
-                } else {
-                    INTERFACE_SIZES[0]
-                }));
+                let last = INTERFACE_SIZES[INTERFACE_SIZES.len() - 1];
+                d.set_interface_size(Some(if max { last } else { INTERFACE_SIZES[0] }));
             },
         },
     )
@@ -156,16 +165,20 @@ struct Stepper {
     /// `{key}-size`, `{key}-smaller` and `{key}-bigger`.
     key: &'static str,
     title: &'static str,
+    detail: &'static str,
     shown: String,
     value: f64,
     range: (f64, f64),
+    /// What one `on_step` increment is worth to assistive technology.
+    step_by: f64,
     step: fn(&mut Desk, i32),
     limit: fn(&mut Desk, bool),
 }
 
-/// A stepper: − value +, with tabular figures. The phone uses flat buttons
-/// with their own touch targets; desktop keeps the shared control outline.
-fn stepper(t: &Tokens, spec: &Stepper) -> El {
+/// A stepper: − value +, with tabular figures, over its help. The phone
+/// uses flat buttons with their own touch targets; desktop keeps the shared
+/// control outline.
+fn step_controls(t: &Tokens, spec: &Stepper) -> El {
     let s = &t.space;
     let phone = t.touch();
     let (button_w, button_h, glyph_font) = if phone {
@@ -179,7 +192,7 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
     };
     let button = |glyph: &'static str, name: String, key: String, by: i32| {
         let step = spec.step;
-        pressable(key, t)
+        let control = pressable(key, t)
             .size(button_w, button_h)
             .focusable(true)
             .radius(t.radius.full)
@@ -191,27 +204,10 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
                     .font(glyph_font)
                     .color(t.roles.text.text.paint())
                     .a11y_hidden(),
-            )
+            );
+        crate::ui::rows::inset_ring(control, t)
     };
     let lower = spec.title.to_lowercase();
-    let (step, limit) = (spec.step, spec.limit);
-    let title = text(spec.title)
-        .font(primary(t))
-        .color(t.roles.text.text.paint())
-        .a11y_hidden();
-    // Keep the requested text size. A wide label moves the whole stepper
-    // below it rather than pushing the plus action outside the row.
-    let title = if phone {
-        // `grow` uses a zero flex basis. The phone needs its preferred
-        // label width to participate in wrapping, not collapse beside it.
-        title
-            .w(super::GEOMETRY.phone_title_min * t.type_scale)
-            .min_w(0.0)
-            .shrink()
-            .wrap()
-    } else {
-        title.grow(1.0).min_w(0.0).wrap()
-    };
     let value = el().min_w(t.icon.button.lg).center().child(
         text(spec.shown.clone())
             .font(if phone {
@@ -237,35 +233,91 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
             format!("{}-bigger", spec.key),
             1,
         ));
-    let controls = if phone && !t.increased_contrast && !t.forced {
+    if phone && !t.increased_contrast && !t.forced {
         controls
     } else {
         controls
             .padding(s.hairline)
             .radius(t.radius.full)
             .border(s.hairline, t.roles.border.control.paint())
+    }
+}
+
+fn stepper(t: &Tokens, spec: &Stepper) -> El {
+    let s = &t.space;
+    let phone = t.touch();
+    let (step, limit) = (spec.step, spec.limit);
+    let controls = step_controls(t, spec);
+    let title = text(spec.title)
+        .font(primary(t))
+        .color(t.roles.text.text.paint())
+        .a11y_hidden()
+        .min_w(0.0)
+        .wrap();
+    // Reserve the preferred label width so the controls wrap as a unit.
+    let title = if phone {
+        title
+            .w(super::GEOMETRY.phone_title_min * t.type_scale)
+            .shrink()
+    } else {
+        title
     };
-    let row = row()
+    let detail = text(spec.detail)
+        .font(secondary(t))
+        .color(t.roles.text.dim.paint())
+        .wrap()
+        .min_w(0.0)
+        .a11y_hidden();
+    let body = if phone {
+        let top = row()
+            .w_full()
+            .flex_wrap()
+            .justify_between()
+            .items_center()
+            .gap(s.s2)
+            .child(title)
+            .child(controls);
+        col().w_full().gap(s.s0_5).child(top).child(detail.w_full())
+    } else {
+        let words = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(s.s0_5)
+            .child(title.w_full())
+            .child(detail.w_full());
+        row()
+            .w_full()
+            .gap(s.s3)
+            .items_center()
+            .child(words)
+            .child(controls)
+    };
+    let row = col()
         .key(format!("{}-size", spec.key))
         .w_full()
+        .min_w(0.0)
         .min_h(s.touch_min)
         .px(s.s4)
-        .py(if phone { s.s1 } else { s.s2 })
-        .gap(s.s1)
-        .items_center()
+        .py(if phone { s.s2 } else { s.s3 })
         .label(spec.title)
+        .description(spec.detail)
         .focusable(true)
         .range_value(spec.value, spec.range.0, spec.range.1)
-        .range_step(1.0)
+        .range_step(spec.step_by)
         .a11y_value(spec.shown.clone())
         .on_step(move |d: &mut Desk, steps, _| step(d, steps))
         .on_step_limit(move |d: &mut Desk, max, _| limit(d, max))
-        .child(title)
-        .child(controls);
-    if phone {
-        row.flex_wrap().justify_between()
+        .child(body);
+    crate::ui::rows::inset_ring(row.radius(t.radius.sm), t)
+}
+
+/// An accent that keeps its hue while clearing AA on `ground`, falling back
+/// to black or white when the accent itself cannot read there.
+fn readable_accent(accent: rune::Color, ground: rune::Color) -> rune::Color {
+    if crate::theme::contrast(accent, ground) >= 4.5 {
+        accent
     } else {
-        crate::ui::rows::inset_ring(row.radius(t.radius.sm), t)
+        crate::theme::on_fill(ground)
     }
 }
 
@@ -283,6 +335,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
             )
         },
     );
+    let prompt = readable_accent(r.accent.accent_text.paint(), bg);
     col()
         .key("settings-preview")
         .w_full()
@@ -295,6 +348,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
                 .gap(s.s2)
                 .radius(t.radius.md)
                 .fill(bg)
+                .role("group")
                 .label("Terminal preview")
                 .child(
                     text("~/workspace  ·  main")
@@ -305,7 +359,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
                 .child(
                     text("❯ phux attach")
                         .font(primary(t).machine())
-                        .color(r.accent.accent_text.paint())
+                        .color(prompt)
                         .wrap(),
                 )
                 .child(
@@ -327,7 +381,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
 /// The terminal as these settings draw it: a few lines at its own text
 /// size and line height, on its own colours, ending in its cursor with the
 /// shape, thickness and corners chosen here. It changes as they do.
-pub(super) fn terminal_preview(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn terminal_preview(desk: &Desk, detail: &'static str, t: &Tokens) -> El {
     use phux_client_runtime::publication::{CursorStyle, Rgb};
     let s = &t.space;
     let m = desk.metrics();
@@ -347,6 +401,10 @@ pub(super) fn terminal_preview(desk: &Desk, t: &Tokens) -> El {
         .key("settings-terminal-preview")
         .w_full()
         .px(s.s4)
+        .gap(s.s2)
+        .role("group")
+        .label("Terminal preview")
+        .description(detail)
         .child(
             col()
                 .w_full()
@@ -354,9 +412,17 @@ pub(super) fn terminal_preview(desk: &Desk, t: &Tokens) -> El {
                 .radius(t.radius.md)
                 .continuous_corners()
                 .fill(ground)
-                .label("Terminal preview")
                 .child(line("❯ ls"))
                 .child(line("README.md  src  tests"))
                 .child(line("❯ ").child(cursor)),
         )
+        // Keep the first control within reach on small phones at AX5.
+        // The preview's accessible description remains available at all sizes.
+        .children((!t.touch() || !t.large_text()).then(|| {
+            text(detail)
+                .font(secondary(t))
+                .color(t.roles.text.dim.paint())
+                .wrap()
+                .a11y_hidden()
+        }))
 }

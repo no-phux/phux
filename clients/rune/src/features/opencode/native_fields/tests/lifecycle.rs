@@ -2,7 +2,7 @@
 //! for OpenCode's native `UITextInput` bindings.
 
 use rune::Key;
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 
 use super::*;
 use crate::desk::native_input::{Action, Bridge, done, feature_field_focused};
@@ -232,7 +232,7 @@ fn old_store_cleanup_never_cancels_replacement_stores_preedit() {
             .live
             .show(&[(agent(), NATIVE.to_owned())], std::time::Instant::now());
         let _ = d.features.opencode.live.plug(&agent(), URL);
-        d.composer_edit_mut().focused = true;
+        session_view::composer::ComposerHost::composer_edit_mut(d).focused = true;
     });
     rt.frame(0.6);
 

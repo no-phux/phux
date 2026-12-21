@@ -273,7 +273,7 @@ fn a_hold_hands_a_tracking_program_its_drag_unless_shift_is_latched() {
     );
     assert!(rt.copy_request.is_none());
     // Use the real reachable accessory action, not a manually set model bit.
-    assert!(rt.accessibility_action("phone-latch-Shift", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("phone-latch-Shift", rune::a11y::Action::Click, None));
     rt.frame(1.0 / 60.0);
     assert!(rt.state.phone.as_ref().unwrap().shift);
     hold_and_drag(&mut rt, 2.0);

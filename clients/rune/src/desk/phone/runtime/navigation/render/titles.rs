@@ -165,7 +165,7 @@ fn choose(rt: &mut Runtime<Desk>, route: &str) {
             rt.key(crate::keys::plain(Key::Enter));
         }
         "accessibility" => {
-            assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+            assert!(rt.accessibility_action(key, rune::a11y::Action::Click, None));
         }
         _ => unreachable!(),
     }

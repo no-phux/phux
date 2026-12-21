@@ -169,7 +169,7 @@ impl Painter<'_> {
 /// Every control the phone draws is a 44-point touch target in the
 /// accessibility tree (audit row 29). The drawn keyboard's letters
 /// keep the system keyboard's width; they are 44 tall.
-fn touch_targets(node: &serde_json::Value, name: &str) {
+fn touch_targets(node: &rune::rune_json::Value, name: &str) {
     let key = node["key"].as_str().unwrap_or_default();
     let clicks = node["actions"]
         .as_array()
@@ -299,7 +299,7 @@ fn phone_design_fixture_visual_review_frames() {
             let blurs = rt
                 .instances
                 .iter()
-                .filter(|i| i.params[1] == rune::render::KIND_BACKDROP_BLUR)
+                .filter(|i| i.kind() == Some(rune::render::Kind::BackdropBlur))
                 .count();
             // The drawer is the one blur in the desktop-hosted phone.
             let glass = matches!(mode, "standard" | "largest-text");

@@ -1,5 +1,6 @@
 use super::*;
 use crate::theme::contrast;
+use crate::ui::Rhythm;
 use phux_config_core::host_color::PALETTE;
 use phux_design::tokens::IDENTITY;
 use phux_protocol::ids::ResourceId;
@@ -32,6 +33,25 @@ fn host_marks_read_in_every_theme() {
         }
     }
     assert!(low.is_empty(), "{low:#?}");
+}
+
+#[test]
+fn headings_step_back_in_secondary_ink_so_row_titles_lead() {
+    let ink = tokens(true, None);
+    let t: &Tokens = ink.as_ref();
+    let row_title = Rhythm::List.metrics(t).title;
+    for level in [
+        Heading::Host,
+        Heading::Project,
+        Heading::Group,
+        Heading::Session,
+    ] {
+        assert_eq!(level.ink(t), t.roles.text.dim);
+        assert!(
+            level.font(t).size <= row_title.size,
+            "{level:?} heading outranks its rows"
+        );
+    }
 }
 
 /// A window with one session of four terminals in different states.
@@ -482,8 +502,10 @@ fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
     );
 }
 
+mod actions;
+
 /// Whether `node`'s accessibility `field` (`states`, `actions`) lists `word`.
-fn lists(node: &serde_json::Value, field: &str, word: &str) -> bool {
+fn lists(node: &rune::rune_json::Value, field: &str, word: &str) -> bool {
     node[field]
         .as_array()
         .is_some_and(|words| words.iter().any(|w| w == word))
@@ -530,5 +552,5 @@ fn a_screen_reader_walks_the_sidebar_as_a_tree_of_named_items() {
     }
     // A reader's press is the row's own: it asks for the pane.
     let key = element_keys::sidebar_row(&ResourceId::local(2));
-    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action(&key, rune::a11y::Action::Click, None));
 }

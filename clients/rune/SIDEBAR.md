@@ -68,8 +68,8 @@ Pinning requires a live connection with stable session identities.
 
 Session names line up with the titles underneath. The count is panes, not
 tabs. **+** adds a pane to that session; **+ Session** in the footer makes
-a separate session. Turn off **Always show session actions** in Appearance
-to reveal **+** and **×** only on hover.
+a separate session. On desktop, hover a session to reveal **+** and **×**.
+Turn on **Always show session actions** in Appearance to keep them visible.
 
 A row is one line: an app tile in the program's colour (a shell's terminal,
 an agent's brand, another tool's initial), its name, and

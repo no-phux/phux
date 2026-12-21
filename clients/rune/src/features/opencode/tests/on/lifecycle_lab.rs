@@ -35,8 +35,9 @@ fn seed_compose_state(rt: &mut Runtime<Desk>, draft: &str) {
             action: "bash".to_owned(),
             resources: vec!["ls".to_owned()],
             message: "Run ls".to_owned(),
-            input: Vec::new(),
+            input: None,
             can_save: false,
+            automation: None,
             required: false,
         });
         compose

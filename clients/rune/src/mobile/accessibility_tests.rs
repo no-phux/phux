@@ -9,7 +9,7 @@ use crate::test_support::scene::Scene;
 use phux_client_core::layout::{ArrangementDoc, Group, LayoutNode, LayoutState};
 use phux_client_runtime::Client;
 use phux_protocol::ids::ResourceId;
-use serde_json::Value;
+use rune::rune_json::Value;
 
 /// The populated phone in the native host over a session the server laid
 /// out as two tabs of one terminal each, the first on screen.

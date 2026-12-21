@@ -177,7 +177,7 @@ fn select(rt: &mut Runtime<Desk>, stress: bool) {
 fn edit(rt: &mut Runtime<Desk>, view: View) {
     let keyboard = rt.state.phone.as_ref().map(|phone| phone.keyboard);
     let note = show(rt, NOTE_KEY, view.phone);
-    assert!(rt.accessibility_action(&note, rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action(&note, rune::a11y::Action::Focus, None));
     settle_animations(rt);
     if let Some(size) = view.editing {
         rt.set_viewport((size.0 as f32, size.1 as f32), view.scale as f32);

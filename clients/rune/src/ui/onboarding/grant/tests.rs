@@ -1,6 +1,6 @@
 //! The permissions sheet in each state a pass leaves it in, and the ways in.
 
-use rune::accesskit::Action;
+use rune::a11y::Action;
 use rune::{Key, Runtime};
 
 use super::super::tests::{has, snap, window};

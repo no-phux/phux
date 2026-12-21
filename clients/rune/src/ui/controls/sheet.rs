@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rune::{Color, El, Tx, col, el, row};
 
-use super::{Level, Rule, footer_hints, heading, held, icon_press};
+use super::{CloseAt, Level, Rule, close_button, footer_hints, heading, held};
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Bottom;
 use crate::ui::phone::sheet::{BottomSheet, bottom};
@@ -213,9 +213,10 @@ impl Sheet {
             None => (format!("{}-close", self.key), "Close"),
         };
         let close = Rc::clone(&self.close);
-        let close = icon_press(&crate::ui::icons::CLOSE, name, key, t, move |d| close(d))
+        let close = close_button(key, name, CloseAt::Card, t, move |d| close(d))
             .min_w(s.touch_min)
-            .min_h(s.touch_min);
+            .min_h(s.touch_min)
+            .radius(t.radius.full);
         row()
             .w_full()
             .min_h(s.s12)

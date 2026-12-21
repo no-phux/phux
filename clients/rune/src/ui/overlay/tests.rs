@@ -97,12 +97,16 @@ fn focused(rt: &Runtime<Desk>) -> Option<String> {
 }
 
 /// The node in an accessibility dump whose `field` is `want`.
-fn find_by<'a>(node: &'a serde_json::Value, field: &str, want: &str) -> &'a serde_json::Value {
+fn find_by<'a>(
+    node: &'a rune::rune_json::Value,
+    field: &str,
+    want: &str,
+) -> &'a rune::rune_json::Value {
     fn walk<'a>(
-        node: &'a serde_json::Value,
+        node: &'a rune::rune_json::Value,
         field: &str,
         want: &str,
-    ) -> Option<&'a serde_json::Value> {
+    ) -> Option<&'a rune::rune_json::Value> {
         if node[field] == want {
             return Some(node);
         }
@@ -114,7 +118,7 @@ fn find_by<'a>(node: &'a serde_json::Value, field: &str, want: &str) -> &'a serd
     walk(node, field, want).unwrap_or_else(|| panic!("no {field} {want} in the tree"))
 }
 
-fn has(node: &serde_json::Value, state: &str) -> bool {
+fn has(node: &rune::rune_json::Value, state: &str) -> bool {
     node["states"]
         .as_array()
         .is_some_and(|states| states.iter().any(|s| s == state))

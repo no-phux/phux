@@ -129,15 +129,15 @@ fn draft(rt: &Runtime<Desk>) -> String {
 }
 
 pub(super) fn refused(status: u16, path: &str) -> WireError {
-    WireError {
-        method: "POST",
-        path: path.to_owned(),
-        kind: WireKind::Status {
+    WireError::new(
+        "POST",
+        path,
+        WireKind::Status {
             status,
             tag: None,
             message: None,
         },
-    }
+    )
 }
 
 fn permission(id: &str) -> serde_json::Value {
@@ -156,6 +156,7 @@ fn question() -> Incoming {
         session: NATIVE.to_owned(),
         directory: None,
         secret: None,
+        kind: None,
         title: "Which crate?".to_owned(),
         fields: vec![opencode_kit::model::Field {
             key: "crate".to_owned(),
@@ -385,6 +386,71 @@ fn a_permission_is_approved_only_by_a_press_or_the_chord() {
 }
 
 #[test]
+fn approval_chord_never_grants_persistent_access_on_the_focused_button() {
+    let (_replica, mut rt, lanes) = writing(true);
+    let mut ask = permission("per_focus");
+    ask["save"] = json!(["rm -rf target"]);
+    lanes.event(&mut rt, "permission.asked", ask);
+    rt.update(|_, tx| tx.focus("perm-always", true));
+    settle(&mut rt);
+    key(&mut rt, Key::Enter, Mods::default());
+    key(&mut rt, Key::Text(" ".into()), chord());
+    key(
+        &mut rt,
+        Key::Enter,
+        Mods {
+            shift: true,
+            ..chord()
+        },
+    );
+    assert!(lanes.taken().is_empty());
+    key(&mut rt, Key::Enter, chord());
+    assert!(matches!(
+        lanes.taken().as_slice(),
+        [Write::Permission { decision, .. }] if decision == "once"
+    ));
+}
+
+#[test]
+fn one_time_access_stays_explicit_when_the_permission_can_be_saved() {
+    let (_replica, mut rt, lanes) = writing(true);
+    let mut ask = permission("per_save");
+    ask["save"] = json!(["rm -rf target"]);
+    lanes.event(&mut rt, "permission.asked", ask);
+    assert!(rt.find("perm-always").is_some());
+    assert!(texts(&rt).contains("Allow once"));
+    assert!(lanes.taken().is_empty());
+    press(&mut rt, "perm-once");
+    assert!(matches!(
+        lanes.taken().as_slice(),
+        [Write::Permission { session, request, decision }]
+            if session == NATIVE && request == "per_save" && decision == "once"
+    ));
+}
+
+#[test]
+fn reopened_permission_cannot_inherit_a_held_approval() {
+    let (_replica, mut rt, lanes) = writing(true);
+    let mut ask = permission("per_again");
+    ask["save"] = json!(["rm -rf target"]);
+    lanes.event(&mut rt, "permission.asked", ask.clone());
+    let (x, y) = rt.find("perm-always").unwrap();
+    rt.pointer_down(x, y);
+    lanes.enqueue(Incoming::Event {
+        ty: "permission.replied".to_owned(),
+        data: json!({"requestID":"per_again","sessionID":NATIVE}),
+    });
+    lanes.event(&mut rt, "permission.asked", ask);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert!(lanes.taken().is_empty());
+    press(&mut rt, "perm-once");
+    assert!(
+        matches!(lanes.taken().as_slice(), [Write::Permission {decision, ..}] if decision == "once")
+    );
+}
+
+#[test]
 fn deny_is_a_press_and_a_settled_request_leaves_the_pane_open() {
     let (_replica, mut rt, lanes) = writing(true);
     lanes.event(&mut rt, "permission.asked", permission("per_2"));
@@ -523,69 +589,4 @@ fn phuxs_own_question_takes_the_docks_place_while_its_acp_host_asks() {
     assert!(lanes.taken().is_empty());
 }
 
-/// The composer idle, sending and failed, and each dock, in dark and light.
-#[test]
-fn opencode_compose_visual_review_frames() {
-    type Stage = fn(&mut Runtime<Desk>, &Lanes);
-    let scenes: [(&str, &str, Stage); 5] = [
-        (
-            "idle",
-            "the composer under the timeline, focused",
-            |rt, _| {
-                press(rt, "prompt");
-            },
-        ),
-        ("sending", "a prompt on its way to OpenCode", |rt, lanes| {
-            *rt.state.composer_edit_mut() = rune::TextEdit::new("Now add the docks");
-            rt.update(Desk::composer_send);
-            let _ = lanes.taken();
-            settle(rt);
-        }),
-        (
-            "failed",
-            "a prompt OpenCode turned away, its words back",
-            |rt, lanes| {
-                *rt.state.composer_edit_mut() = rune::TextEdit::new("Now add the docks");
-                rt.update(Desk::composer_send);
-                let id = prompt_id(&lanes.taken()[0]);
-                let mut error = refused(400, &format!("/api/session/{NATIVE}/prompt"));
-                error.kind = WireKind::Status {
-                    status: 400,
-                    tag: None,
-                    message: Some("The model is not available".to_owned()),
-                };
-                let session = NATIVE.to_owned();
-                lanes.say(rt, Incoming::SendFailed { session, id, error });
-            },
-        ),
-        (
-            "permission",
-            "OpenCode asking to run a command",
-            |rt, lanes| {
-                lanes.event(rt, "permission.asked", permission("per_1"));
-            },
-        ),
-        (
-            "question",
-            "OpenCode's question tool asking",
-            |rt, lanes| {
-                lanes.say(rt, question());
-            },
-        ),
-    ];
-    for (tag, dark) in [("dark", true), ("light", false)] {
-        for (scene, what, stage) in scenes {
-            let (_replica, mut rt, lanes) = writing(dark);
-            stage(&mut rt, &lanes);
-            // Past every entrance's motion.
-            for _ in 0..4 {
-                settle(&mut rt);
-            }
-            snap(
-                &mut rt,
-                &format!("opencode-compose-{scene}-{tag}"),
-                &format!("an OpenCode pane that holds its endpoint: {what}"),
-            );
-        }
-    }
-}
+mod gallery;

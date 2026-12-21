@@ -98,7 +98,7 @@ fn desktop_opaque_item_paths_keep_radios_focus_and_text_independent() {
             for (item, text) in [("x", "first text"), (second, "second text")] {
                 assert!(rt.accessibility_action(
                     &owner.field_key(item),
-                    rune::accesskit::Action::Focus,
+                    rune::a11y::Action::Focus,
                     None
                 ));
                 settle_animations(&mut rt);

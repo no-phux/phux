@@ -146,7 +146,7 @@ fn find_blocks_pane_swipes_without_passing_mouse_presses_into_programs() {
 
 #[test]
 fn accessible_picker_actions_focus_named_panes_without_terminal_input() {
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
     let (client, mut rt) = fixture(true);
     assert!(rt.accessibility_action("phone-more", Action::Click, None));
     settle_springs(&mut rt);

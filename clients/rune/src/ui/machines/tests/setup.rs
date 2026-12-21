@@ -38,7 +38,7 @@ fn setup(form: &str, size: (u32, u32), dark: bool, scale: u32) -> Runtime<Desk> 
     rt
 }
 
-fn action_node(node: &serde_json::Value) -> Option<&serde_json::Value> {
+fn action_node(node: &rune::rune_json::Value) -> Option<&rune::rune_json::Value> {
     if node["key"] == "machine-add" {
         return Some(node);
     }
@@ -88,7 +88,7 @@ fn activate(rt: &mut Runtime<Desk>, route: &str, enabled: bool) {
         "touch" => crate::test_support::drive::tap(rt, "machine-add", 2.0),
         "accessibility" => {
             assert_eq!(
-                rt.accessibility_action("machine-add", rune::accesskit::Action::Click, None),
+                rt.accessibility_action("machine-add", rune::a11y::Action::Click, None),
                 enabled
             );
         }

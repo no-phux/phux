@@ -82,7 +82,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
 
 #[test]
 fn settings_open_from_the_titlebar_with_or_without_the_sidebar() {
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
 
     for sidebar_open in [true, false] {
         let mut desk = crate::test_support::settings_window();
@@ -330,7 +330,7 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
 #[test]
 fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
     use phux_protocol::wire::frame::FrameKind;
-    use rune::accesskit::Action;
+    use rune::a11y::Action;
 
     let width = |rt: &rune::Runtime<Desk>| rt.presented("sidebar-host").expect("host").0[2];
     let (client, mut rt) = crate::test_support::input_fixture();

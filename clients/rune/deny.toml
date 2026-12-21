@@ -26,6 +26,10 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+exceptions = [
+    # Bundled Inter and IBM Plex Mono; notice-texts.ts ships both font licenses.
+    { crate = "rune-text-fonts", allow = ["OFL-1.1"] },
+]
 
 [bans]
 multiple-versions = "allow"
@@ -37,8 +41,8 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
     "https://github.com/anomalyco/rune",
-    # session-view and opencode-kit, in the shipping opencode-view graph.
-    "https://github.com/anomalyco/opencode-rune",
+    # session-view, opencode-kit and opencode-pickers, in the shipping opencode-view graph.
+    "https://github.com/anomalyco/opencode",
     # psychoscript, rune-psychoscript's engine, under the optional plugin-ui.
     "https://github.com/anomalyco/psychoscript",
     "https://github.com/no-phux/quictun",

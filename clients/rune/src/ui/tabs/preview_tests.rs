@@ -133,6 +133,25 @@ fn a_press_sends_the_preview_away_until_the_pointer_leaves() -> Tested {
 }
 
 #[test]
+fn resting_on_a_close_button_sends_the_preview_away() -> Tested {
+    let mut rt = strip(false);
+    let (x, y) = at(&rt, "tab-1")?;
+    poll_at(&mut rt, 10.0);
+    hover(&mut rt, x, y);
+    poll_at(&mut rt, 11.0);
+    assert_eq!(rt.state.tab_preview(), Some([1; 16]));
+    run_frames(&mut rt, 30);
+    assert!(card(&rt).is_some(), "the card shows before the close");
+    let (close, y) = at(&rt, "tab-close-1")?;
+    hover(&mut rt, close, y);
+    run_frames(&mut rt, 4);
+    assert_eq!(rt.state.tab_preview(), None, "the close sends it away");
+    run_frames(&mut rt, 60);
+    assert!(rt.presented(KEY).is_none(), "the card leaves");
+    Ok(())
+}
+
+#[test]
 fn under_reduce_motion_it_comes_and_goes_whole() -> Tested {
     let mut rt = strip(true);
     let (x, y) = at(&rt, "tab-1")?;

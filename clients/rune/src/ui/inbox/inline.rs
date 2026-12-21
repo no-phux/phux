@@ -81,7 +81,8 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
     card.body.extend(answers(desk, &id, &ask, t));
     let card = notice_card::card(card, phone, false, t)
         .role("group")
-        .label("Agent question");
+        .label("Agent question")
+        .busy(busy);
     if !phone {
         return Some((id, card));
     }

@@ -172,6 +172,7 @@ mod on {
     mod attach;
     mod discovery;
     mod e2e;
+    mod fixture;
     mod launch;
     mod launch_review;
     mod lifecycle;
@@ -193,7 +194,7 @@ mod on {
     fn timeline(dark: bool) -> (Replica, Runtime<Desk>) {
         let (replica, mut rt) = window_on(endpoint_server(), "opencode", true, dark);
         rt.update(|d, _| {
-            let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
+            let fixture = fixture::transcript(1_700_000_000_000, false);
             d.features
                 .opencode
                 .merge(NATIVE.to_owned(), fixture.messages);

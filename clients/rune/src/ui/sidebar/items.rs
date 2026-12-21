@@ -1,41 +1,67 @@
 //! What a session's rows are: its tabs, then the resources no tab holds.
 
 use phux_protocol::ids::{ResourceId, SessionKey};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::item::Item;
 use crate::addressable::Addressable;
 use crate::desk::{Desk, Tab};
 
+/// Rows still waiting for a tab are `Some`; a tab has taken the rest.
+type Placement<'a> = HashMap<&'a ResourceId, Option<&'a Addressable>>;
+
 /// A session's rows: its tabs, in their order, each holding the listed
 /// resources it places; then each listed resource no tab holds, as the
 /// server lists them. Without an arrangement, every resource is a row.
 pub(super) fn items<'a>(tabs: &'a [Tab], rows: &[&'a Addressable]) -> Vec<Item<'a>> {
-    let mut placed = std::collections::HashSet::new();
-    let mut out: Vec<Item<'_>> = tabs
-        .iter()
-        .filter_map(|tab| {
-            let members: Vec<&Addressable> = (tab.resources.iter())
-                .filter_map(|id| rows.iter().find(|r| r.id == *id).copied())
-                .filter(|r| placed.insert(r.id.clone()))
-                .collect();
-            Item::tab(tab, members)
-        })
-        .collect();
-    out.extend(
-        (rows.iter())
-            .filter(|r| !placed.contains(&r.id))
-            .map(|r| Item::alone(r)),
-    );
-    pair_views(&mut out, rows, &placed);
+    // At most one item per row: each tab item holds at least one row and a
+    // row is placed at most once.
+    let mut out: Vec<Item<'a>> = Vec::with_capacity(rows.len());
+    let placement = place_tabs(tabs, rows, &mut out);
+    for &row in rows {
+        if unplaced(row, placement.as_ref()) {
+            out.push(Item::alone(row));
+        }
+    }
+    pair_views(&mut out, rows, placement.as_ref());
     out
+}
+
+fn place_tabs<'a>(
+    tabs: &'a [Tab],
+    rows: &[&'a Addressable],
+    out: &mut Vec<Item<'a>>,
+) -> Option<Placement<'a>> {
+    if tabs.iter().all(|tab| tab.resources.is_empty()) {
+        return None;
+    }
+    let mut by_id: Placement<'a> = HashMap::with_capacity(rows.len());
+    for &row in rows {
+        by_id.entry(&row.id).or_insert(Some(row));
+    }
+    for tab in tabs {
+        let mut members = Vec::with_capacity(tab.resources.len().min(rows.len()));
+        for id in &tab.resources {
+            if let Some(row) = by_id.get_mut(id).and_then(Option::take) {
+                members.push(row);
+            }
+        }
+        if let Some(item) = Item::tab(tab, members) {
+            out.push(item);
+        }
+    }
+    Some(by_id)
+}
+
+fn unplaced(row: &Addressable, placement: Option<&Placement<'_>>) -> bool {
+    placement.is_none_or(|by_id| by_id.get(&row.id).is_none_or(Option::is_some))
 }
 
 /// Pair only unambiguous, visible siblings. Explicit placement wins.
 fn pair_views<'a>(
     items: &mut Vec<Item<'a>>,
     rows: &[&'a Addressable],
-    placed: &std::collections::HashSet<ResourceId>,
+    placement: Option<&Placement<'a>>,
 ) {
     let mut choices = HashMap::new();
     for child in rows {
@@ -50,7 +76,7 @@ fn pair_views<'a>(
     if choices.is_empty() {
         return;
     }
-    let mut paired = std::collections::HashSet::new();
+    let mut paired = HashSet::new();
     for item in items.iter_mut() {
         let [terminal] = item.members() else { continue };
         let Some(&Some(child)) = choices.get(&terminal.id) else {
@@ -60,7 +86,7 @@ fn pair_views<'a>(
             && terminal.id.host().is_none()
             && child.id.host().is_none()
             && child.session_id == terminal.session_id
-            && !placed.contains(&child.id)
+            && unplaced(child, placement)
         {
             item.companion = Some(child);
             paired.insert(&child.id);

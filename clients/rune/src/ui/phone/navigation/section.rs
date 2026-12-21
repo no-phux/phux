@@ -235,8 +235,7 @@ fn header_actions(desk: &Desk, heading: &Heading<'_>, header: El, disclosure: El
     // A folded session keeps the menu (including New pane) and gives
     // the extra column back to the name. Open sessions keep quick add.
     let folded = heading.fold.as_ref().is_some_and(|(_, folded)| *folded);
-    let add =
-        (desk.settings.session_actions && !folded).then(|| new_pane(desk, id, heading.name, p));
+    let add = (desk.session_actions() && !folded).then(|| new_pane(desk, id, heading.name, p));
     // At accessibility sizes three adjacent buttons can leave less than
     // half a phone for the name. Give actions their own trailing line.
     if p.large_text() {

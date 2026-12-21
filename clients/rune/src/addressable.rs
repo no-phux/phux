@@ -67,19 +67,23 @@ fn list(topology: &Topology) -> Vec<Addressable> {
         .filter(|agent| crate::features::lists(agent))
         .map(|agent| (&agent.id, agent))
         .collect();
-    let mut out: Vec<_> = topology
-        .resources
-        .iter()
-        .filter_map(|r| {
-            entry(
-                r,
-                panes.get(&r.id).copied(),
-                sessions.get(&r.session_id).copied(),
-                agents.get(&r.id).copied(),
-            )
-        })
-        .collect();
-    out.sort_by_key(|r| !r.kind.is_terminal());
+    // Terminals first, each group in the server's order; a stable partition
+    // avoids the merge buffer a stable sort allocates.
+    let mut out = Vec::with_capacity(topology.resources.len());
+    for terminals in [true, false] {
+        for r in &topology.resources {
+            if r.kind.is_terminal() == terminals
+                && let Some(addressable) = entry(
+                    r,
+                    panes.get(&r.id).copied(),
+                    sessions.get(&r.session_id).copied(),
+                    agents.get(&r.id).copied(),
+                )
+            {
+                out.push(addressable);
+            }
+        }
+    }
     out
 }
 
@@ -154,7 +158,9 @@ impl Desk {
                 .map(|s| s.name.as_str()),
             agent,
         )?;
-        memo::apply(&r, &self.kept(&r, &std::cell::OnceCell::new()))
+        let org = std::cell::OnceCell::new();
+        let verdict = self.verdict(&r, &org);
+        verdict.apply(r)
     }
 }
 

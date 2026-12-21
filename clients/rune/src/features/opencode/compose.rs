@@ -26,11 +26,11 @@ use std::collections::{HashMap, HashSet};
 
 use opencode_kit::client::Write;
 use opencode_kit::model::{Attachment, Pending};
+use opencode_pickers::PickerHost as _;
 use phux_protocol::ids::ResourceId;
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
 use session_view::composer::ComposerState;
 use session_view::dock::{self, DockHost, permission};
-use session_view::pickers::PickerHost as _;
 
 use super::live::ReceiptLane;
 use crate::desk::Desk;
@@ -70,10 +70,11 @@ pub(super) struct Compose {
     pub(super) outgoing: HashMap<String, Outgoing>,
     /// Open permissions and questions, as the servers told of them.
     pub(super) pending: Vec<Pending>,
-    /// Monotonic local generation per open form id, so a settled-and-reopened
-    /// form with the same id gets a distinct native target identity.
-    form_generations: HashMap<String, u64>,
-    next_form_generation: u64,
+    /// A reopened request gets a new identity even on the same server.
+    request_generations: HashMap<String, u64>,
+    next_request_generation: u64,
+    /// Opaque context for upstream's bound dock callbacks. No endpoint data.
+    dock_context: String,
     /// Each session OpenCode named, and its parent: a subagent's request
     /// shows on its root's pane.
     pub(super) parents: HashMap<String, Option<String>>,
@@ -132,8 +133,8 @@ impl Compose {
         matches!(self.outgoing.get(session), Some(Outgoing::Sending { .. }))
     }
 
-    pub(super) fn form_generation(&self, id: &str) -> u64 {
-        self.form_generations.get(id).copied().unwrap_or(0)
+    pub(super) fn request_generation(&self, id: &str) -> u64 {
+        self.request_generations.get(id).copied().unwrap_or(0)
     }
 
     /// Cancel preedit (and optionally blur) on `session`'s draft directly,
@@ -246,6 +247,55 @@ pub(super) fn writable_front(desk: &Desk) -> Option<&ResourceId> {
         .filter(|id| writable(desk, id))
 }
 
+/// A delayed press belongs to this request on this connection, even if a
+/// different server later reuses the same request ID.
+pub(super) fn permission_key(desk: &Desk, id: &str) -> String {
+    let oc = &desk.features.opencode;
+    let connection = oc
+        .front
+        .as_ref()
+        .and_then(|front| oc.live.conn_generation(front));
+    format!(
+        "approval-{}-{connection:?}-{}",
+        desk.connection_epoch(),
+        oc.compose.request_generation(id)
+    )
+}
+
+/// Recheck captured identity even if the action is invoked without a pointer.
+pub(super) fn permission_action(desk: &Desk, button: El, id: &str, decision: &'static str) -> El {
+    let Some(front) = writable_front(desk) else {
+        return button.disabled(true);
+    };
+    let oc = &desk.features.opencode;
+    let Some(generation) = oc.live.conn_generation(front) else {
+        return button.disabled(true);
+    };
+    let epoch = desk.connection_epoch();
+    let front = front.clone();
+    let active = oc.active.clone();
+    let session = desk.request_session(id);
+    let request = oc.compose.request_generation(id);
+    let id = id.to_owned();
+    button.on_press(move |d: &mut Desk, tx: &mut Tx| {
+        let oc = &d.features.opencode;
+        if d.connection_epoch() != epoch
+            || writable_front(d) != Some(&front)
+            || oc.active != active
+            || oc.live.conn_generation(&front) != Some(generation)
+            || oc.compose.request_generation(&id) != request
+            || d.dock_busy(&id)
+        {
+            return;
+        }
+        if permission::asked(d)
+            .is_some_and(|p| p.id() == id && Some(p.session()) == session.as_deref())
+        {
+            permission::decide(d, &id, decision, tx);
+        }
+    })
+}
+
 /// phux's ACP host for agent session `id`, when it runs it: its parent
 /// terminal and whether a question of its is open there.
 fn acp(desk: &Desk, id: &ResourceId) -> Option<(ResourceId, bool, bool)> {
@@ -309,7 +359,7 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     let oc = &desk.features.opencode;
     let writes = oc.front.as_ref().is_some_and(|front| writable(desk, front));
     let mut changed = permission::sync(desk) | pick::sync(desk, tx) | attach::drain(desk);
-    changed |= session_view::pickers::hover::poll(desk, desk.features.opencode.clock, tx);
+    changed |= opencode_pickers::hover::poll(desk, desk.features.opencode.clock, tx);
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();
     let can_pick =
@@ -367,11 +417,11 @@ pub(super) fn key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn decision_chord(ev: &KeyEvent, tx: &Tx) -> bool {
     let m = ev.mods;
     let held = if cfg!(target_os = "macos") {
-        m.cmd
+        m.cmd && !m.ctrl
     } else {
-        m.ctrl
+        m.ctrl && !m.cmd
     };
-    held && !m.alt && !tx.key_repeat()
+    held && !m.alt && !m.shift && !tx.key_repeat()
 }
 
 /// The buttons that approve a permission.
@@ -379,8 +429,15 @@ const APPROVE: [&str; 2] = ["perm-once", "perm-always"];
 
 /// Plain Return or Space on Allow is swallowed before the button sees it,
 /// and every key that repeats is: an approval is a press or the chord.
-pub(super) fn guard_approval(_: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn guard_approval(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let on_approve = tx.focused().is_some_and(|key| APPROVE.contains(&key));
     let activates = matches!(ev.key, Key::Enter) || matches!(&ev.key, Key::Text(t) if t == " ");
-    on_approve && activates && (tx.key_repeat() || !decision_chord(ev, tx))
+    if !on_approve || !activates {
+        return false;
+    }
+    // Never let the focused button turn the one-time chord into Allow always.
+    if ev.key == Key::Enter && decision_chord(ev, tx) {
+        key(desk, ev, tx);
+    }
+    true
 }

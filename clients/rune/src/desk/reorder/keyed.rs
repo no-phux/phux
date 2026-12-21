@@ -63,7 +63,7 @@ impl Desk {
 
     /// Move the shown terminal's session a place `step` (±1) along.
     pub(crate) fn move_shown_session(&mut self, step: isize, tx: &mut Tx) {
-        let Some(shown) = self.shown_resource().cloned() else {
+        let Some(shown) = self.shown_layout_owner().cloned() else {
             return;
         };
         let topology = self.connection.topology.as_ref();

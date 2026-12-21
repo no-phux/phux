@@ -28,8 +28,8 @@ pub(super) fn replace_owner(d: &mut Desk, change: Change) {
 fn queue_widget_edit(rt: &mut Runtime<Desk>, widget: &str, text: &str) {
     assert!(rt.accessibility_action(
         widget,
-        rune::accesskit::Action::ReplaceSelectedText,
-        Some(rune::accesskit::ActionData::Value(text.into())),
+        rune::a11y::Action::ReplaceSelectedText,
+        Some(rune::a11y::ActionData::Value(text.into())),
     ));
 }
 
@@ -39,7 +39,7 @@ fn path_addressed_input_edit_uses_the_live_widgets_owner() {
     let current = owner(&rt.state).clone();
     let widget = current.field_key("text");
     reveal(&mut rt, &widget);
-    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action(&widget, rune::a11y::Action::Focus, None));
     settle_animations(&mut rt);
     queue_widget_edit(&mut rt, &widget, "current widget edit");
     rt.frame(0.0);
@@ -76,7 +76,7 @@ fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
                 let widget = old.widget(control);
                 reveal(&mut rt, &widget);
                 if kind == "input" {
-                    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
+                    assert!(rt.accessibility_action(&widget, rune::a11y::Action::Focus, None));
                     settle_animations(&mut rt);
                     if path_addressed {
                         queue_widget_edit(&mut rt, &widget, "stale widget edit");
@@ -87,7 +87,7 @@ fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
                         rt.ime(rune::Ime::Commit("stale widget edit".into()));
                     }
                 } else {
-                    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
+                    assert!(rt.accessibility_action(&widget, rune::a11y::Action::Click, None));
                 }
                 replace_owner(&mut rt.state, change);
                 let current = owner(&rt.state).clone();
@@ -184,7 +184,7 @@ fn coexisting_same_id_widgets_have_distinct_keys_and_choose_only_their_owner() {
     }
     assert!(rt.accessibility_action(
         &first.widget(Widget::Choice("false", "one")),
-        rune::accesskit::Action::Click,
+        rune::a11y::Action::Click,
         None
     ));
     settle_animations(&mut rt);

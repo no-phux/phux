@@ -1,6 +1,9 @@
 //! Split placement, focus and stale native identities.
 use super::*;
 
+mod navigation;
+mod retirement;
+
 fn native_window() -> Runtime<Desk> {
     let mut rt = window();
     go(&mut rt, |rt| rt.update(|d, _| add_agents(d)));
@@ -27,6 +30,84 @@ fn add_agents(d: &mut Desk) {
             cells: None,
         });
     }
+}
+
+#[test]
+fn a_foreign_sibling_cannot_hide_the_only_valid_conversation() {
+    let mut rt = native_window();
+    go(&mut rt, |rt| {
+        rt.update(|d, _| {
+            d.focus_pane(&id(1));
+            let top = d.connection.topology.as_mut().unwrap();
+            top.agent_sessions
+                .iter_mut()
+                .find(|a| a.id == id(42))
+                .unwrap()
+                .parent = Some(id(1));
+            let other = top.resources.iter_mut().find(|r| r.id == id(42)).unwrap();
+            other.parent = Some(id(1));
+            other.session_id = 2;
+        });
+    });
+    go(&mut rt, |rt| {
+        let (x, y) = rt.find("opencode-entry").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    });
+    assert_eq!(shown(&rt), Some(id(41)));
+}
+
+#[test]
+fn returning_after_focusing_another_split_uses_the_last_visited_sibling() {
+    let mut rt = native_window();
+    go(&mut rt, |rt| {
+        rt.update(|d, _| {
+            let top = d.connection.topology.as_mut().unwrap();
+            top.agent_sessions
+                .iter_mut()
+                .find(|a| a.id == id(42))
+                .unwrap()
+                .parent = Some(id(1));
+            top.resources
+                .iter_mut()
+                .find(|r| r.id == id(42))
+                .unwrap()
+                .parent = Some(id(1));
+        });
+    });
+    for n in [41, 1, 42, 1, 2, 1] {
+        go(&mut rt, |rt| rt.update(|d, _| d.show(&id(n), "phux")));
+        assert_eq!(shown(&rt), Some(id(n)));
+    }
+    go(&mut rt, |rt| {
+        let (x, y) = rt.find("opencode-entry").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    });
+    assert_eq!(shown(&rt), Some(id(42)));
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
+fn each_split_switches_in_its_own_header_without_changing_its_neighbor() {
+    let mut rt = native_window();
+    go(&mut rt, |rt| rt.update(|d, _| d.focus_pane(&id(1))));
+    let peer = format!("opencode-entry-{}", id(2));
+    let before = crate::ui::element(&rt, &peer).rect;
+    for (key, expected) in [(peer.as_str(), id(42)), ("opencode-open-terminal", id(2))] {
+        go(&mut rt, |rt| {
+            let (x, y) = rt.find(key).expect(key);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        });
+        assert_eq!(
+            leaves(rt.state.connection.layout.as_ref().unwrap()),
+            [id(1), expected.clone()]
+        );
+        assert_eq!(rt.state.shown_resource(), Some(&expected));
+    }
+    assert_eq!(crate::ui::element(&rt, "opencode-entry").rect, before);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
@@ -170,6 +251,21 @@ fn reparented(phone: bool, select: fn(&mut Desk, &str)) {
     });
     assert_eq!(shown(&rt), Some(id(1)));
     assert!(rt.state.connection.wanted.is_none());
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
+fn closing_a_projected_view_restores_its_terminal_and_keeps_the_other_split() {
+    let mut rt = native_window();
+    go(&mut rt, |rt| rt.update(|d, _| d.show(&id(41), "phux")));
+    go(&mut rt, |rt| rt.update(|d, _| d.focus_pane(&id(2))));
+    go(&mut rt, |rt| rt.update(|d, _| d.close_resource(id(41))));
+    assert_eq!(
+        leaves(rt.state.connection.layout.as_ref().unwrap()),
+        [id(1), id(2)]
+    );
+    assert!(rt.state.pending.is_none());
+    assert!(rt.state.view_of(&id(1)).is_some());
     crate::test_support::no_terminal_input(&rt.state);
 }
 

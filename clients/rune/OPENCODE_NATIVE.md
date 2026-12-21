@@ -13,7 +13,7 @@ project or stall its turn. A shell remains one tap away when there is one.
 | --- | --- | --- |
 | Phux | `AgentSession` topology, its native ID and parent resource; `AGENT_SESSION_ENDPOINT` | Discover and address sessions, authorize access, and reach the connected host through the existing forward. Phux owns resource selection, split layout and the terminal fallback. |
 | OpenCode service | Session history, streaming, prompt receipts and tool requests | Remains the authority for the conversation and runs the agent in its project on the host. |
-| [`opencode-rune`](https://github.com/anomalyco/opencode-rune) | `session-view` and `opencode-kit` | Embed the actual timeline, composer and request widgets; use the upstream client and transcript model. Do not embed the standalone app shell or run the OpenCode service on the phone. |
+| [OpenCode desktop](https://github.com/anomalyco/opencode/tree/dev/packages/desktop) | `session-view`, `opencode-kit` and `opencode-pickers` | Embed the timeline, composer, pickers and request widgets; use the upstream client and transcript model. Do not embed the standalone app shell or run the OpenCode service on the phone. |
 | Rune / iOS | Phux's `Desk`, native `LayerHost` and target-bound `UITextInput` bridge | Reuse the desktop feature adapter and phone stage. Let UIKit own native keyboard, safe areas and accessibility; use the shared Phux text-input path for the session editor. |
 
 [Current implementation](./OPENCODE.md): desktop and phone show conversations
@@ -68,9 +68,8 @@ the existing path.
    independent OpenCode service on mobile is not a prerequisite.
 
 Split a milestone at a real user task; do not claim the milestone finished
-on a patch that only makes the feature compile. An upstream pin and its
-opencode-rune partner move together; a bump must still ship a visible UX
-improvement, not become the project by itself.
+on a patch that only makes the feature compile. Update OpenCode and its
+Rune pin together and verify the improvement in the app.
 
 ## Native build seam
 

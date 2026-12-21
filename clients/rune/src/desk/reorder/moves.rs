@@ -70,13 +70,19 @@ impl Desk {
             .filter(|client| client.status() == Status::Attached)
     }
 
-    /// Whether the keyboard still follows `live`: it is shown, and nothing
-    /// else has been asked for since. A move only carries the view along
-    /// when the person has not navigated away while it travelled.
+    /// Whether the keyboard still follows `live`: its layout terminal is
+    /// shown, and nothing else has been asked for since. A move only carries
+    /// the view along when the person has not navigated away while it
+    /// travelled.
     fn follows(&self, live: &ResourceId) -> bool {
-        let shown = self.connection.shown.as_ref();
-        shown.is_some_and(|s| s.resource == *live)
-            && (self.connection.wanted.as_ref()).is_none_or(|(wanted, _)| wanted == live)
+        let Some(shown) = self.connection.shown.as_ref() else {
+            return false;
+        };
+        let tracks = &shown.resource == live || self.layout_owner(&shown.resource) == live;
+        let owner = self.layout_owner(live);
+        tracks
+            && (self.connection.wanted.as_ref())
+                .is_none_or(|(wanted, _)| self.layout_owner(wanted) == owner)
     }
 
     pub(super) fn move_sidebar_resource(&mut self, id: u32, from: SessionKey, to: SessionKey) {
@@ -93,7 +99,11 @@ impl Desk {
         }
         match client.with_control(|control| control.move_resource(resource.key, to)) {
             Ok(operation) => {
-                let follow = self.follows(&live).then(|| (live.clone(), to));
+                let follow = self
+                    .shown_resource()
+                    .cloned()
+                    .filter(|_| self.follows(&live))
+                    .map(|shown| (shown, to));
                 let placement = Placement {
                     to,
                     fallback: Arc::new(ArrangementDoc::single(live.clone())),
@@ -157,7 +167,9 @@ impl Desk {
             .connection
             .shown
             .as_ref()
-            .filter(|s| tab.resources.contains(&s.resource) && self.follows(&s.resource))
+            .filter(|s| {
+                tab.resources.contains(self.layout_owner(&s.resource)) && self.follows(&s.resource)
+            })
             .map(|s| (s.resource.clone(), to));
         let fallback = Arc::new(tab_placement(&organization, tab));
         match client.with_control(|control| control.move_resources(&resources, to)) {
@@ -252,7 +264,8 @@ impl Desk {
         {
             // Keep the selected moved resource visible, but do not steal focus
             // if the person navigated elsewhere while the receipt travelled.
-            self.forget_zoom(std::slice::from_ref(&live));
+            let owner = self.layout_owner(&live).clone();
+            self.forget_zoom(std::slice::from_ref(&owner));
             self.want_automatic(live);
         }
         true

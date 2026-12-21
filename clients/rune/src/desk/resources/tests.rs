@@ -190,7 +190,7 @@ fn publish_tree(client: &Client, json: &[u8]) {
 fn image_draws(rt: &Runtime<Desk>) -> impl Iterator<Item = &rune::render::Instance> {
     rt.instances
         .iter()
-        .filter(|i| i.params[1] == rune::render::KIND_IMAGE)
+        .filter(|i| i.kind() == Some(rune::render::Kind::Image))
 }
 
 fn step(rt: &mut Runtime<Desk>) {

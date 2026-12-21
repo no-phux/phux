@@ -4,7 +4,7 @@ use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::{Field, FieldKind, FieldOption, Pending};
 use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_protocol::ids::ResourceId;
-use rune::accesskit::Action as Accessibility;
+use rune::a11y::Action as Accessibility;
 use rune::{El, Runtime, col, el};
 use serde_json::json;
 use session_view::dock;
@@ -166,16 +166,11 @@ fn press(rt: &mut Runtime<Desk>, key: &str) {
 /// Folds (or opens) question `form`'s Classic dock, as its header's
 /// minimize button does.
 fn minimize(desk: &mut Desk, form: &str, minimized: bool) {
-    use dock::question::{Event, step};
+    use dock::question::{Event, InputModality, step};
     let state = &mut desk.dock_mut().state;
     step(state, Event::Ensure { form, focus: 0 });
-    step(
-        state,
-        Event::Fold {
-            classic: true,
-            minimized,
-        },
-    );
+    step(state, Event::Modality(InputModality::Pointer));
+    step(state, Event::Fold { minimized });
 }
 
 fn custom_question(id: &str, fields: Vec<Field>) -> Pending {
@@ -186,6 +181,7 @@ fn custom_question(id: &str, fields: Vec<Field>) -> Pending {
         title: "Question".to_owned(),
         fields,
         secret: None,
+        kind: None,
     }
 }
 
@@ -217,8 +213,9 @@ fn permission(id: &str) -> Pending {
         action: "bash".to_owned(),
         resources: vec!["rm -rf target".to_owned()],
         message: "Run rm -rf target".to_owned(),
-        input: Vec::new(),
+        input: None,
         can_save: true,
+        automation: None,
         required: false,
     }
 }

@@ -172,10 +172,9 @@ impl Desk {
     pub(crate) fn opening_stalled(&self, pane: Option<&ResourceId>) -> bool {
         match pane {
             Some(id) if self.view_refused(id) => true,
-            Some(id) => matches!(
-                self.connection.opening.panes.get(&Some(id.clone())),
-                Some(FirstFrame::Stalled)
-            ),
+            Some(id) => self.connection.opening.panes.iter().any(|(key, phase)| {
+                key.as_ref() == Some(id) && matches!(phase, FirstFrame::Stalled)
+            }),
             None => self
                 .connection
                 .opening
@@ -186,10 +185,9 @@ impl Desk {
     }
 
     pub(crate) fn opening_visible(&self, pane: &ResourceId) -> bool {
-        matches!(
-            self.connection.opening.panes.get(&Some(pane.clone())),
-            Some(FirstFrame::WaitingUntil(_))
-        )
+        self.connection.opening.panes.iter().any(|(key, phase)| {
+            key.as_ref() == Some(pane) && matches!(phase, FirstFrame::WaitingUntil(_))
+        })
     }
 
     pub(crate) fn choose_terminal(&mut self) {

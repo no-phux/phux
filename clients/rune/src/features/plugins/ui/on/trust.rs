@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use rune::prefs::Prefs;
 use serde::{Deserialize, Serialize};
 
+use crate::prefs_value;
+
 /// The preferences file the answers live in, apart from the window's own.
 pub(crate) const PREFS_ID: &str = "sh.phux.rune.plugin-ui";
 const KEY: &str = "allowed";
@@ -80,7 +82,8 @@ impl Trust {
     /// The answers kept in `prefs`, with plugins under `installed` the
     /// installed ones.
     pub(crate) fn with(prefs: Prefs, installed: Option<PathBuf>) -> Self {
-        let allowed = prefs.get(KEY).unwrap_or_default();
+        let allowed =
+            prefs_value::get::<BTreeMap<String, Allowed>>(&prefs, KEY).unwrap_or_default();
         Self {
             prefs,
             allowed,
@@ -91,7 +94,7 @@ impl Trust {
 
     fn save(&mut self) {
         // A file that can't be written keeps the answer for this run.
-        let _ = self.prefs.set(KEY, &self.allowed);
+        let _ = prefs_value::set(&mut self.prefs, KEY, &self.allowed);
     }
 
     /// Whether `ask` may run without asking.

@@ -2,7 +2,7 @@
 //! from another pane, and the focused terminal's new output.
 
 use rune::Runtime;
-use serde_json::Value;
+use rune::rune_json::Value;
 
 use crate::desk::Desk;
 use crate::test_support::drive::{TICK, run_frames, settle_frames};

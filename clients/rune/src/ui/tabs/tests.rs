@@ -80,7 +80,7 @@ fn the_last_active_tab_is_revealed_and_the_first_is_still_reachable() {
     assert_eq!(rt.presented("tab-new").expect("the new-tab button").0, add);
 
     // The strip is still one keyboard group, including tabs outside the viewport.
-    assert!(rt.accessibility_action("tab-0", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("tab-0", rune::a11y::Action::Focus, None));
     rt.key(keys::plain(rune::Key::End));
     rt.frame(7.0);
     assert!(crate::ui::element(&rt, "tab-29").focused);
@@ -355,8 +355,8 @@ fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
     assert!(rt.find("rename-field").is_none());
     assert!(rt.accessibility_action(
         &element_keys::tab(2),
-        rune::accesskit::Action::CustomAction,
-        Some(rune::accesskit::ActionData::CustomAction(rename)),
+        rune::a11y::Action::CustomAction,
+        Some(rune::a11y::ActionData::CustomAction(rename)),
     ));
     rt.frame(5.0);
     assert!(rt.find("rename-field").is_some());
@@ -378,8 +378,8 @@ fn a_tab_moved_by_a_reader_offline_says_it_did_not_move() {
     let id = i32::try_from(right["id"].as_i64().unwrap()).unwrap();
     assert!(rt.accessibility_action(
         &element_keys::tab(0),
-        rune::accesskit::Action::CustomAction,
-        Some(rune::accesskit::ActionData::CustomAction(id)),
+        rune::a11y::Action::CustomAction,
+        Some(rune::a11y::ActionData::CustomAction(id)),
     ));
     rt.frame(5.0);
     let said = rt.accessibility_json().to_string();

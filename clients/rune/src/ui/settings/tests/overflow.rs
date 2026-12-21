@@ -2,14 +2,28 @@
 
 use super::{Category, Desk, Runtime, rect, runtime};
 use crate::test_support::drive::settle_frames;
-use rune::accesskit::Action;
+use rune::a11y::Action;
 
 fn fades(rt: &Runtime<Desk>, viewport: &str) -> Vec<[f32; 4]> {
-    let [_, y, _, h] = rect(rt, viewport);
+    // Ancestor clipping (a sheet's border) trims the viewport inside its layout box.
+    // Rune can also put the viewport's clip and mask on a spatial node shared by its draws.
+    let [x, y, w, h] = crate::ui::element(rt, viewport).visible;
+    let nodes = rt.spatial_nodes();
     rt.instances
         .iter()
-        .filter(|i| (i.clip[1] - y).abs() < 0.5 && (i.clip[3] - y - h).abs() < 0.5)
-        .map(|i| rune::render::unpack_fade(i.fade).0)
+        .map(|i| {
+            nodes
+                .get(usize::from(i.spatial_id()))
+                .filter(|_| i.spatial_id() != 0)
+                .map_or((i.clip, i.fade), |node| (node.clip, node.fade))
+        })
+        .filter(|(clip, _)| {
+            (clip[0] - x).abs() < 0.5
+                && (clip[1] - y).abs() < 0.5
+                && (clip[2] - x - w).abs() < 0.5
+                && (clip[3] - y - h).abs() < 0.5
+        })
+        .map(|(_, fade)| rune::render::unpack_fade(fade).0)
         .collect()
 }
 

@@ -9,7 +9,7 @@ use crate::test_support::assert_no_typing;
 pub(super) const DRAFT: &str = "Keep the pairing and run the checks.";
 pub(super) const NEXT: &str = "Review the next build first.";
 
-fn ask(rt: &mut Runtime<Desk>, id: &str) {
+fn ask(rt: &mut Runtime<Desk>, id: &str, suggestions: &[&str]) {
     let client = rt.state.connection.client.as_ref().unwrap().clone();
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     client
@@ -18,7 +18,7 @@ fn ask(rt: &mut Runtime<Desk>, id: &str) {
             event: AgentEvent::Asked {
                 id: id.into(),
                 question: WORDS.into(),
-                suggestions: vec![],
+                suggestions: suggestions.iter().map(|word| (*word).to_owned()).collect(),
                 elapsed_seconds: None,
             },
             stamp: None,
@@ -35,7 +35,7 @@ fn poll(rt: &mut Runtime<Desk>) {
 }
 
 fn type_reply(rt: &mut Runtime<Desk>, words: &str) {
-    assert!(rt.accessibility_action("inbox-reply", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("inbox-reply", rune::a11y::Action::Focus, None));
     rt.key(crate::keys::plain(Key::Text(words.into())));
     settle_layout(rt);
 }
@@ -68,16 +68,20 @@ fn send_touch(
     assert_eq!(released.token, before.token);
 }
 
-fn send_accessibility(rt: &Runtime<Desk>) -> serde_json::Value {
-    fn find(value: &serde_json::Value) -> Option<&serde_json::Value> {
+fn send_accessibility(rt: &Runtime<Desk>) -> rune::rune_json::Value {
+    fn find(value: &rune::rune_json::Value) -> Option<&rune::rune_json::Value> {
         match value {
-            serde_json::Value::Object(fields)
-                if fields.get("key").is_some_and(|key| key == "inbox-send") =>
+            rune::rune_json::Value::Object(fields)
+                if fields.iter().any(|(field, entry)| {
+                    field.as_str() == "key" && entry.as_str() == Some("inbox-send")
+                }) =>
             {
                 Some(value)
             }
-            serde_json::Value::Object(fields) => fields.values().find_map(find),
-            serde_json::Value::Array(values) => values.iter().find_map(find),
+            rune::rune_json::Value::Object(fields) => {
+                fields.iter().find_map(|(_, entry)| find(entry))
+            }
+            rune::rune_json::Value::Array(values) => values.iter().find_map(find),
             _ => None,
         }
     }
@@ -101,7 +105,7 @@ fn assert_send_disabled(rt: &mut Runtime<Desk>, client: &Client) {
     );
     // Rune may queue a forced request even though the AX node offers no Click.
     // Its eventual application effect, not queue admission, must be inert.
-    let _ = rt.accessibility_action("inbox-send", rune::accesskit::Action::Click, None);
+    let _ = rt.accessibility_action("inbox-send", rune::a11y::Action::Click, None);
     settle_layout(rt);
     assert_eq!(
         (
@@ -115,7 +119,7 @@ fn assert_send_disabled(rt: &mut Runtime<Desk>, client: &Client) {
 }
 
 pub(super) fn prepare(rt: &mut Runtime<Desk>, scene: Scene) {
-    ask(rt, QUESTION);
+    ask(rt, QUESTION, &super::ANSWERS);
     type_reply(rt, DRAFT);
     let client = rt.state.connection.client.as_ref().unwrap().clone();
     let _ = client.take_outbound();
@@ -141,7 +145,7 @@ pub(super) fn prepare(rt: &mut Runtime<Desk>, scene: Scene) {
         return;
     }
     if matches!(scene, Scene::OtherQuestion) {
-        ask(rt, "next-review");
+        ask(rt, "next-review", &[]);
     }
     if matches!(scene, Scene::OtherQuestion | Scene::NewDraft) {
         rt.key(crate::keys::plain(Key::Command('a')));
@@ -292,7 +296,7 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
         let (client, mut rt) = super::fixture(size, true, 1.0);
         rt.state.native = native.then(crate::mobile::Platform::test);
         super::prepare(&mut rt, Scene::Question, false);
-        ask(&mut rt, QUESTION);
+        ask(&mut rt, QUESTION, &super::ANSWERS);
         assert_empty_send_does_nothing(&mut rt, &client);
         type_reply(&mut rt, DRAFT);
         super::reveal(&mut rt, "inbox-send");
@@ -342,7 +346,7 @@ fn accessible_send_works_without_taking_the_native_editor() {
         let (client, mut rt) = super::fixture((320, 568), true, 1.0);
         rt.state.native = native.then(crate::mobile::Platform::test);
         super::prepare(&mut rt, Scene::Question, false);
-        ask(&mut rt, QUESTION);
+        ask(&mut rt, QUESTION, &super::ANSWERS);
         assert_send_disabled(&mut rt, &client);
         type_reply(&mut rt, DRAFT);
         let mut bridge = crate::desk::native_input::Bridge::default();
@@ -359,7 +363,7 @@ fn accessible_send_works_without_taking_the_native_editor() {
                 .any(|action| action == "click")
         );
         let _ = client.take_outbound();
-        assert!(rt.accessibility_action("inbox-send", rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action("inbox-send", rune::a11y::Action::Click, None));
         settle_layout(&mut rt);
         bridge.reconcile(&mut rt);
         let after = bridge.snapshot(&rt);
@@ -430,7 +434,7 @@ fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question
     rt.update(|d, _| d.toggle_inbox());
     settle_layout(&mut rt);
     let first = rt.state.inbox.picked.clone();
-    assert!(rt.accessibility_action("inbox-reply", rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action("inbox-reply", rune::a11y::Action::Focus, None));
     rt.key(crate::keys::plain(Key::Tab));
     settle_layout(&mut rt);
     assert_ne!(rt.state.inbox.picked, first);

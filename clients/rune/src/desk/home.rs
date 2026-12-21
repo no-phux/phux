@@ -8,6 +8,7 @@ use phux_client_runtime::control::{SessionDescriptor, Status, Topology};
 use phux_protocol::ids::{AuthorityId, ResourceId, ResourceKey, SessionKey};
 
 use super::{Desk, link};
+use crate::prefs_value;
 
 /// What the server offers to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,8 +142,8 @@ impl Desk {
             return;
         }
         if let Some(mut store) = self.place_store(authority)
-            && store.get("place") != Some(place)
-            && store.set("place", &place).is_err()
+            && prefs_value::get::<Place>(&store, "place") != Some(place)
+            && prefs_value::set(&mut store, "place", &place).is_err()
         {
             self.link.place_retry_at =
                 Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
@@ -178,7 +179,8 @@ impl Desk {
         {
             return Some(cached);
         }
-        Some((authority, self.place_store(authority)?.get("place")?))
+        let store = self.place_store(authority)?;
+        Some((authority, prefs_value::get::<Place>(&store, "place")?))
     }
 
     fn restore_place(&mut self, client: &Client, resuming: bool) -> bool {

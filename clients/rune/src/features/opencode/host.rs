@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 
 use opencode_kit::model::Transcript;
+use opencode_pickers::{Kind, PickerHost as _};
 use rune::Tx;
 use rune_knobs::Knobs;
 use session_view::TimelineHost;
-use session_view::pickers::{Kind, PickerHost as _};
 use session_view::{copied, diagram, disclosure, images, jump, line_reveal, working};
 
 use crate::desk::Desk;
@@ -100,7 +100,7 @@ impl TimelineHost for Desk {
     }
 
     fn session_title(&self, session: &str) -> Option<String> {
-        super::agent_title(self, session)
+        super::agent_title(self, session).map(str::to_owned)
     }
 
     fn model_name(&self, model: &opencode_kit::model::ModelRef) -> String {
@@ -119,22 +119,6 @@ impl TimelineHost for Desk {
 
     fn composer_rim_card(&self) -> bool {
         self.phone.is_none() && super::compose::writable_front(self).is_some()
-    }
-
-    fn user_menu(
-        &self,
-        p: &session_view::palette::Pal,
-        _session: &str,
-        id: &str,
-        body: &str,
-        _pending: bool,
-    ) -> Option<rune::El> {
-        // The desktop corner action overlays the first line instead of
-        // reserving space. Keep long commands readable on the phone.
-        if self.phone.is_some() {
-            return None;
-        }
-        session_view::timeline::default_user_menu(self, p, id, body)
     }
 
     fn wrap_code_blocks(&self) -> bool {
@@ -175,8 +159,7 @@ impl TimelineHost for Desk {
 
     fn focus_composer(&mut self, tx: &mut Tx) {
         if super::compose::writable_front(self).is_some() {
-            use session_view::composer::ComposerHost as _;
-            self.composer_edit_mut().focused = true;
+            session_view::composer::ComposerHost::composer_edit_mut(self).focused = true;
             tx.focus("prompt", false);
         }
     }

@@ -9,19 +9,24 @@ use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_protocol::ids::ResourceId;
 use rune::{Cx, El, KeyEvent, Tx, Waker, col, el, row, text};
 use session_view::TimelineHost;
+use session_view::working::Waiting;
 
 use super::compose;
 use super::live::{Seen, Stream};
 use super::theme;
 use super::why::Why;
 use crate::desk::Desk;
+use crate::ui::Rule;
 use crate::ui::tokens::{Paint, Tokens};
 
 mod chrome;
 mod connect;
 mod phone;
 
-use chrome::{drop_hint, looking, open_terminal, quiet, reconnecting_dock, timeline_stamp};
+use chrome::{
+    drop_hint, looking, open_terminal, quiet, reconnecting_dock, status_dot, status_tone,
+    stopped_banner, timeline_stamp, waiting_note,
+};
 
 /// OpenCode's id for the session the resource `id` is, when this window
 /// draws it as a timeline: the lab is on and `id` is an OpenCode agent
@@ -71,9 +76,32 @@ fn wall_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+/// Only offscreen panes need a membership check (at most four warm panes).
+/// A reused resource ID with another native session must lose its old lane.
+pub(super) fn listed(
+    topology: Option<&phux_client_runtime::control::Topology>,
+) -> impl Fn(&ResourceId, &str) -> bool {
+    move |id, native| {
+        topology.is_none_or(|t| {
+            t.agent_sessions
+                .iter()
+                .any(|a| &a.id == id && super::native_id(a) == Some(native))
+        })
+    }
+}
+
 /// The timeline panes on screen and their OpenCode sessions, the
 /// keyboard's first.
 pub(super) fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
+    if !desk.labs.enabled(OPENCODE_TIMELINE)
+        || desk
+            .connection
+            .topology
+            .as_ref()
+            .is_none_or(|t| t.agent_sessions.is_empty())
+    {
+        return Vec::new();
+    }
     let shown = desk.shown_resource();
     // A phone paints one resource. Its retained group is not asked for: only
     // the timeline on screen connects.
@@ -83,10 +111,10 @@ pub(super) fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
         desk.connection
             .layout
             .as_ref()
-            .map_or_default(phux_client_core::layout::leaves)
+            .map_or_default(phux_client_core::layout::LayoutNode::leaves)
     };
     let mut panes: Vec<(ResourceId, String)> = Vec::new();
-    for id in shown.into_iter().chain(leaves.iter()) {
+    for id in shown.into_iter().chain(leaves) {
         let Some(native) = drawn(desk, id) else {
             continue;
         };
@@ -154,17 +182,13 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     // paced before the empty-panes return below, on the first launch too.
     changed |= super::launch::poll(desk, now, tx);
     let panes = on_screen(desk);
-    let live_ids: Option<std::collections::HashSet<ResourceId>> = desk
-        .connection
-        .topology
-        .as_ref()
-        .map(|t| t.agent_sessions.iter().map(|a| a.id.clone()).collect());
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
     oc.clock = clock;
     oc.now_ms = wall_ms();
     let (shown_changed, receipts, retiring_sessions) =
-        oc.live.show_with_topology(&panes, live_ids.as_ref(), now);
+        oc.live
+            .show_with_topology(&panes, listed(desk.connection.topology.as_ref()), now);
     changed |= shown_changed;
     changed |= oc.fold_retiring_receipts(receipts);
     oc.mark_gapped(&retiring_sessions);
@@ -333,7 +357,14 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .fill(t.roles.layer.ground.paint())
         .cursor(rune::Cursor::Default)
         .on_press(move |d: &mut Desk| d.focus_pane(&focused))
-        .child(header(desk, id, seen, connection(seen, writes), t))
+        .child(header(
+            desk,
+            id,
+            seen,
+            desk.session_waiting(native),
+            connection(seen, writes),
+            t,
+        ))
         .child(body)
         .children(dock)
         .children(drop_hint);
@@ -348,9 +379,17 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     .on_drop_hover(|d: &mut Desk, over, _| d.features.opencode.compose.drop_over = over)
 }
 
-fn header(desk: &Desk, id: &ResourceId, seen: Seen<'_>, status: &str, t: &Tokens) -> El {
+fn header(
+    desk: &Desk,
+    id: &ResourceId,
+    seen: Seen<'_>,
+    waiting: Option<Waiting>,
+    status: &str,
+    t: &Tokens,
+) -> El {
     let mut caption = String::new();
-    if !super::entry::in_title_bar(desk, id)
+    if !super::entry::pane_header(desk)
+        && !super::entry::in_title_bar(desk, id)
         && let Some(row) = desk.addressable_of(id)
     {
         caption.push_str(&row.label);
@@ -358,17 +397,18 @@ fn header(desk: &Desk, id: &ResourceId, seen: Seen<'_>, status: &str, t: &Tokens
     }
     caption.push_str("OpenCode · ");
     caption.push_str(status);
-    if let Seen::Stopped(why) = seen {
+    if let Some(waiting) = waiting {
         caption.push_str(" · ");
-        caption.push_str(&why.sentence(desk.machines.label()));
+        caption.push_str(waiting_note(waiting));
     }
-    row()
+    let line = row()
         .w_full()
         .items_center()
         .gap(t.space.s2)
         .px(crate::ui::PAD)
         .pt(t.space.s2)
         .pb(t.space.s1)
+        .child(status_dot(status_tone(seen, waiting), t))
         .child(
             text(caption)
                 .font(t.ty.caption)
@@ -377,14 +417,22 @@ fn header(desk: &Desk, id: &ResourceId, seen: Seen<'_>, status: &str, t: &Tokens
                 .grow(1.0)
                 .min_w(0.0),
         )
-        .children(open_terminal(desk, id, t))
+        .children(open_terminal(desk, id, t));
+    let header = col().w_full().child(line);
+    let header = match seen {
+        Seen::Stopped(why) => header.child(col().w_full().px(crate::ui::PAD).pb(t.space.s2).child(
+            stopped_banner(&why.sentence(desk.machines.label()), t.ty.caption, t),
+        )),
+        _ => header,
+    };
+    header.child(Rule::Muted.inset(crate::ui::PAD, t))
 }
 
 /// Phone headers and narrow splits keep each choice visible, even without hover.
 pub(super) fn compact_choices(desk: &Desk, p: &session_view::palette::Pal, height: f32) -> El {
     use opencode_kit::model::{capitalize, effort_label, is_default_effort};
+    use opencode_pickers::{Kind, PickerHost as _, view};
     use phux_design::tokens::SPACE;
-    use session_view::pickers::{Kind, PickerHost as _, view};
 
     let selected = desk.selection();
     let choice = |kind, name: &str, label: &str| {
@@ -457,9 +505,7 @@ pub(crate) fn owns_keys(desk: &Desk) -> bool {
         && (desk.composer_edit().focused
             || compose::slash::is_open(desk)
             || session_view::dock::shown(desk).is_some()
-            || session_view::pickers::PickerHost::pickers(desk)
-                .open()
-                .is_some())
+            || opencode_pickers::PickerHost::pickers(desk).open().is_some())
 }
 
 /// A key while the OpenCode pane in front has the keyboard
@@ -491,7 +537,7 @@ pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
             crate::ui::kit_overlay(overlay);
         }
         if desk.phone.is_none() {
-            for overlay in session_view::pickers::view::layer(desk, p) {
+            for overlay in opencode_pickers::view::layer(desk, p) {
                 crate::ui::kit_overlay(overlay);
             }
         }

@@ -38,10 +38,16 @@ pub(crate) fn context_menu(desk: &Desk, at: PointerPress, t: &Tokens) -> El {
             }
             MenuEntry::Submenu(title, rows) => {
                 widest = widest.max(context_row_width(&title, "", submenu, t));
+                // A submenu fits its own rows too, so a long session name
+                // is not cut in a list sized only to its parent.
+                let width = (rows.iter())
+                    .map(|row| context_row_width(&row.title, &row.hint, false, t))
+                    .fold(0.0_f32, f32::max);
                 let entries = (rows.into_iter())
                     .map(|row| KitEntry::item(context_item(row)))
                     .collect();
                 let item = MenuItem::new(title)
+                    .submenu_min_width(width)
                     .submenu(entries, desk.pointer.submenu)
                     .on_submenu(|d: &mut Desk, open| d.pointer.submenu = open);
                 menu = menu.item(item);
@@ -61,23 +67,25 @@ pub(crate) fn context_menu(desk: &Desk, at: PointerPress, t: &Tokens) -> El {
 }
 
 /// The width a kit menu row needs to show `title` and `hint` whole: the
-/// list's inset, the row's padding, the label, a clear gap and the chord,
-/// each in the face the kit sets them in.
-fn context_row_width(title: &str, hint: &str, submenu: bool, t: &Tokens) -> f32 {
+/// list's inset and the row's padding, its label, the chord when it has
+/// one, and a trailing accessory column when the menu keeps one (`slot`:
+/// a sibling opens a submenu, which reserves that column on every row).
+/// The row's own gaps sit between each part, in the faces the kit sets.
+fn context_row_width(title: &str, hint: &str, slot: bool, t: &Tokens) -> f32 {
     let ty = &t.kit.ty;
-    let (label, _) = rune::text::measure(title, &[], ty.ui_compact, None);
+    let gap = t.space.s2;
+    let label = rune::text::measure(title, &[], ty.ui_compact, None).0;
     let mut width = label + OVERLAY.menu_row_chrome;
-    if !hint.is_empty() || submenu {
-        width += t.space.s6;
+    if slot {
+        width += t.kit.text_size(t.space.s4) + 2.0 * gap;
+    } else if !hint.is_empty() {
+        width += 2.0 * gap;
     }
     if !hint.is_empty() {
         width += rune::text::measure(hint, &[], ty.small_medium, None).0;
-        if submenu {
-            width += t.space.s2;
+        if slot {
+            width += gap;
         }
-    }
-    if submenu {
-        width += t.kit.text_size(t.space.s4);
     }
     width.ceil()
 }

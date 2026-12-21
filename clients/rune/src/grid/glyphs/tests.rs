@@ -113,7 +113,7 @@ fn symbols_the_chosen_font_lacks_fall_back_to_a_system_face() {
                 let run = line.runs().next().expect("one run");
                 let glyph = run
                     .clusters()
-                    .flat_map(|c| c.glyphs())
+                    .flat_map(rune::text::ClusterView::glyphs)
                     .next()
                     .expect("one glyph");
                 (glyph.id, run.font().clone())
@@ -127,7 +127,7 @@ fn symbols_the_chosen_font_lacks_fall_back_to_a_system_face() {
             // here and a real symbol above, so its identity is not a tofu oracle.
             assert_eq!(shaped("\u{378}").0, 0, "unassigned stays .notdef");
             for (symbol, (id, font)) in symbols {
-                let face = skrifa::FontRef::from_index(font.data.as_ref(), font.index)
+                let face = skrifa::FontRef::from_index(font.blob.data(), font.index)
                     .expect("the shaped face");
                 let map = face.charmap();
                 let ch = symbol.chars().next().expect("one character");

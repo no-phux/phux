@@ -23,7 +23,7 @@ const ACTIONS: [(&str, &str); 7] = [
 fn write_field(rt: &mut Runtime<Desk>, id: &str) {
     let part = Widget::Field(id);
     let key = show(rt, part, true);
-    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Focus, None));
+    assert!(rt.accessibility_action(&key, rune::a11y::Action::Focus, None));
     settle_animations(rt);
     rt.ime(rune::Ime::Commit(NOTE.into()));
     settle_animations(rt);
@@ -252,10 +252,10 @@ fn held_desktop_action(action: &str, reason: Held) {
     rt.touch(2, TouchPhase::Ended, x, y, 0.25);
     settle_animations(&mut rt);
     unchanged(&rt, "finished touch");
-    rt.accessibility_action(&key, rune::accesskit::Action::Click, None);
+    rt.accessibility_action(&key, rune::a11y::Action::Click, None);
     settle_animations(&mut rt);
     unchanged(&rt, "accessibility click");
-    rt.accessibility_action(&key, rune::accesskit::Action::Focus, None);
+    rt.accessibility_action(&key, rune::a11y::Action::Focus, None);
     settle_animations(&mut rt);
     unchanged(&rt, "accessibility focus");
 }

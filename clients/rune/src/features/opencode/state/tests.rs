@@ -3,6 +3,39 @@ use opencode_kit::model::{Part, parse_messages};
 use serde_json::json;
 
 #[test]
+fn direct_deltas_only_advance_a_followed_uninterrupted_reply() {
+    let id = "ses_direct";
+    let reply = "msg_direct";
+    let on = HashSet::from([id.to_owned()]);
+    let data = json!({"sessionID": id, "assistantMessageID": reply, "ordinal": 0});
+    let mut oc = OpenCode::default();
+    oc.merge(id.into(), Vec::new());
+    assert!(oc.apply("session.step.started", &data, &on).0);
+    assert!(oc.apply("session.text.started", &data, &on).0);
+    let delta = StreamDelta {
+        kind: opencode_kit::client::DeltaKind::Text,
+        session_id: id.into(),
+        assistant_message_id: reply.into(),
+        ordinal: Some(0),
+        part_id: None,
+        delta: "hello".into(),
+        location: None,
+        hub_at_us: None,
+    };
+    let old = oc.sessions[id].version;
+    assert!(!oc.apply_delta(&delta, &HashSet::new()));
+    assert_eq!(oc.sessions[id].version, old);
+    assert!(oc.apply_delta(&delta, &on));
+    assert_eq!(oc.sessions[id].changed_from(old), Some(0));
+    oc.mark_gapped(&on);
+    let before = oc.sessions[id].version;
+    assert!(!oc.apply_delta(&delta, &on));
+    assert_eq!(oc.sessions[id].version, before);
+    let body = &oc.sessions[id].transcript.open_reply().unwrap().parts[0];
+    assert!(matches!(body, Part::Text { text } if text.as_cow() == "hello"));
+}
+
+#[test]
 fn an_inbox_refresh_keeps_the_first_live_reply_delta() {
     let id = "ses_stream_after_inbox_refresh";
     let reply = "msg_stream_after_inbox_refresh";
@@ -74,6 +107,51 @@ fn stream_drop_gap_holds_back_mid_gap_deltas_and_requests_reread_on_step_end() {
     };
     assert_eq!(text, "Hello full world");
     assert!(oc.sessions[id].gapped.is_empty());
+}
+
+#[test]
+fn changed_from_walks_newer_edits_and_bounds_the_retained_window() {
+    let id = "ses_changed_from";
+    let mut session = Session::new(Transcript::new(
+        id.to_owned(),
+        vec![
+            Message::User {
+                id: "u1".to_owned(),
+                text: "one".to_owned().into(),
+            },
+            Message::User {
+                id: "u2".to_owned(),
+                text: "two".to_owned().into(),
+            },
+            Message::User {
+                id: "u3".to_owned(),
+                text: "three".to_owned().into(),
+            },
+        ],
+    ));
+    let v0 = session.version;
+    session.record_edit(2);
+    let v1 = session.version;
+    session.record_edit(1);
+    let v2 = session.version;
+    session.record_edit(1);
+    let v3 = session.version;
+    assert_eq!(session.changed_from(v3), Some(3));
+    assert_eq!(session.changed_from(v2), Some(1));
+    assert_eq!(session.changed_from(v1), Some(1));
+    assert_eq!(session.changed_from(v0), Some(1));
+
+    for at in 0..EDIT_LOG_CAP {
+        session.record_edit(at % 3);
+    }
+    let v = session.version;
+    assert_eq!(session.changed_from(v), Some(3));
+    assert_eq!(session.changed_from(v - 1), Some((EDIT_LOG_CAP - 1) % 3));
+    assert_eq!(
+        session.changed_from(v - (EDIT_LOG_CAP as u64 + 1)),
+        None,
+        "a version predating the retained edit window invalidates everything"
+    );
 }
 
 #[test]

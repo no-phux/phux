@@ -154,7 +154,9 @@ fn a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet() {
 
 fn edit(rt: &mut Runtime<Desk>, value: &str) {
     rt.update(|d, _| {
-        d.features.lua.asking.as_mut().expect("open sheet").edit = rune::TextEdit::new(value);
+        let edit = &mut d.features.lua.asking.as_mut().expect("open sheet").edit;
+        edit.clear();
+        edit.insert(value);
     });
 }
 

@@ -1,5 +1,5 @@
 //! OpenCode's own session timeline in an agent pane: `session-view` from
-//! opencode-rune, drawn on phux's palette.
+//! OpenCode's desktop workspace, drawn on phux's palette.
 //!
 //! Desktop and phone, and only in a build with the `opencode-view` feature
 //! while `[labs] opencode-timeline` is on. An `AgentSession` whose provider is
@@ -31,17 +31,17 @@ const PROVIDER: &str = "opencode";
 /// Native titles belong to this connection's cache. A host-supplied alias
 /// still wins; only an unnamed resource asks for this fallback.
 #[cfg(feature = "opencode-view")]
-pub(crate) fn agent_title(desk: &Desk, native: &str) -> Option<String> {
+pub(crate) fn agent_title<'a>(desk: &'a Desk, native: &str) -> Option<&'a str> {
     desk.features
         .opencode
         .titles
         .get(native)
         .filter(|title| !title.trim().is_empty())
-        .cloned()
+        .map(String::as_str)
 }
 
 #[cfg(not(feature = "opencode-view"))]
-pub(crate) const fn agent_title(_desk: &Desk, _native: &str) -> Option<String> {
+pub(crate) const fn agent_title<'a>(_desk: &'a Desk, _native: &str) -> Option<&'a str> {
     None
 }
 
@@ -187,6 +187,11 @@ impl crate::features::Feature for Hooks {
     #[cfg(feature = "opencode-view")]
     fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
         entry::switch(desk, t)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn pane_control(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+        entry::local(desk, id, t)
     }
 
     fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {

@@ -57,17 +57,23 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let header = row()
         .w_full()
         .min_h(s.row_h + s.s1)
-        .pl(s.s3)
+        // The command line starts on the grid's column, one inset in from
+        // the panel's edge, so the header and the terminal below read as
+        // one surface.
+        .pl(terminal_padding(desk))
         .pr(s.s1)
         .gap(s.s2)
         .items_center()
         .child(
             text(command.to_owned())
+                .key("popup-command")
                 .font(t.ty.mono.regular())
                 .color(r.text.text.paint())
                 .grow(1.0)
                 .min_w(0.0)
-                .truncate(),
+                .truncate()
+                // A command cut to the box's width shows in full on hover.
+                .help_when_truncated(command.to_owned()),
         )
         .child(close_button(
             "popup-close",
