@@ -211,6 +211,27 @@ fn an_ordinary_upload_replays_on_the_same_server_incarnation_only() {
 }
 
 #[test]
+fn losing_upload_support_distinguishes_attempted_and_unsent_files() {
+    let features = [ServerFeature::FileUpload];
+    let mut plane = opened(ControlOptions::default(), hello_ok_from([1; 16], &features));
+    plane.take_outbound();
+    let attempted = plane.put_file(terminal(), "png".to_owned(), b"first".to_vec());
+    assert_eq!(put_file_commands(&mut plane).len(), 1);
+    plane.connection_lost(Some("reset".to_owned()));
+    let unsent = plane.put_file(terminal(), "png".to_owned(), b"second".to_vec());
+
+    reopen(&mut plane, hello_ok_from([1; 16], &[]));
+    assert!(put_file_commands(&mut plane).is_empty());
+    let receipts = plane.take_file_upload_receipts();
+    assert_eq!(receipts.len(), 2);
+    assert_eq!(receipts[0].transfer_id, attempted);
+    assert_eq!(receipts[0].outcome, FileUploadOutcome::Unknown);
+    assert_eq!(receipts[1].transfer_id, unsent);
+    assert_eq!(receipts[1].outcome, FileUploadOutcome::Refused);
+    assert!(receipts.iter().all(|receipt| receipt.path.is_none()));
+}
+
+#[test]
 fn an_ordinary_upload_never_replays_against_a_restarted_server() {
     let features = [ServerFeature::FileUpload];
     let mut plane = opened(ControlOptions::default(), hello_ok_from([1; 16], &features));

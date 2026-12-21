@@ -142,7 +142,7 @@ impl ControlPlane {
             if !supported {
                 self.finish_upload(
                     transfer_id,
-                    FileUploadOutcome::Refused,
+                    self.upload_failure_outcome(transfer_id),
                     None,
                     None,
                     "the server does not support file upload",
