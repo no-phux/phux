@@ -108,7 +108,7 @@ impl super::super::SessionLoop {
     }
 
     /// Resize PTYs whose tile changed because this batch moved the view. A
-    /// pass withheld earlier is settled here with every pane instead.
+    /// window withheld earlier is settled here in full instead.
     pub(super) async fn reflow_after_input(
         &mut self,
         conn: &mut Connection,
@@ -125,8 +125,11 @@ impl super::super::SessionLoop {
         if !view_moved && !layout_moved {
             return Ok(());
         }
-        if self.sizing_withheld && !self.detach_pending {
-            return self.size_workspace_panes(conn, sidebar).await;
+        if self.sizing_awaits_first_read() {
+            return Ok(());
+        }
+        if !self.detach_pending && self.settle_withheld_windows(conn, sidebar).await? {
+            return Ok(());
         }
         let sizing = if view_moved {
             emit_view_reflow(

@@ -26,12 +26,8 @@ pub(super) enum Sizing {
     Withheld,
 }
 
-impl Sizing {
-    /// Both passes together: withheld if either was.
-    pub(super) fn and(self, other: Self) -> Self {
-        if self == Self::Withheld { self } else { other }
-    }
-}
+/// The identities of the windows a sizing pass withheld.
+pub(super) type WithheldWindows = Vec<[u8; 16]>;
 
 /// The zoom- and sidebar-honoring per-leaf rects (empty without a seeded
 /// tree), via the paint path's memoized tiling since it runs every batch.
@@ -137,8 +133,8 @@ pub(super) async fn emit_moved_tiles(
 }
 
 /// Size every window of the workspace, shown or not: a window switch is a
-/// paint, never a resize. A window the viewport cannot hold is skipped and
-/// reported as [`Sizing::Withheld`].
+/// paint, never a resize. With `only`, just the windows it names. A window
+/// the viewport cannot hold is skipped and returned, to be sized again alone.
 pub(super) async fn emit_bootstrap_workspace_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -146,37 +142,25 @@ pub(super) async fn emit_bootstrap_workspace_reflow(
     zoomed: Option<&ResourceId>,
     content: crate::layout::Rect,
     cell_px: Option<(u16, u16)>,
-) -> Result<Sizing, AttachError> {
-    let no_previous_rects = HashMap::new();
-    let mut sizing = Sizing::Sent;
+    only: Option<&[[u8; 16]]>,
+) -> Result<WithheldWindows, AttachError> {
+    let previous = HashMap::new();
+    let mut withheld = WithheldWindows::new();
     for (index, window) in workspace.groups.iter().enumerate() {
-        let window_sizing = if index == workspace.active {
-            emit_view_reflow(
-                conn,
-                leaves,
-                workspace,
-                zoomed,
-                &no_previous_rects,
-                content,
-                cell_px,
-            )
-            .await?
+        if only.is_some_and(|owed| !owed.contains(&window.id)) {
+            continue;
+        }
+        let sizing = if index == workspace.active {
+            emit_view_reflow(conn, leaves, workspace, zoomed, &previous, content, cell_px).await?
         } else {
-            let previous = &no_previous_rects;
-            emit_layout_reflow(
-                conn,
-                leaves,
-                &window.state,
-                &workspace.slots,
-                previous,
-                content,
-                cell_px,
-            )
-            .await?
+            let (layout, slots) = (&window.state, &workspace.slots);
+            emit_layout_reflow(conn, leaves, layout, slots, &previous, content, cell_px).await?
         };
-        sizing = sizing.and(window_sizing);
+        if sizing == Sizing::Withheld {
+            withheld.push(window.id);
+        }
     }
-    Ok(sizing)
+    Ok(withheld)
 }
 
 /// Emit the resize diff for one concrete window layout. A layout the
@@ -362,6 +346,7 @@ mod tests {
                 None,
                 content,
                 Some((9, 18)),
+                None,
             ),
             async {
                 [
@@ -372,7 +357,10 @@ mod tests {
         );
 
         drop(client);
-        assert_eq!(sent.expect("bootstrap reflow sends"), Sizing::Sent);
+        assert_eq!(
+            sent.expect("bootstrap reflow sends"),
+            WithheldWindows::new()
+        );
         assert!(
             server.recv().await.is_err(),
             "nothing follows the two terminal resizes"

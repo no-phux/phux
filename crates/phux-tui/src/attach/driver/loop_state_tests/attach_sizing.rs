@@ -4,6 +4,9 @@
 use super::*;
 use crate::layout::{LayoutNode, SplitDir, split_at};
 
+#[path = "sizing_fences.rs"]
+mod fences;
+
 fn left() -> ResourceId {
     ResourceId::local(1)
 }
@@ -192,7 +195,7 @@ async fn a_viewport_too_small_for_the_layout_sends_no_sizes_and_recovers() -> Re
     state.viewport_dims = (4, 30);
     state.size_workspace_panes(&mut client, None).await?;
     assert_eq!(sizes_sent(&mut client, &mut server).await, []);
-    assert!(state.sizing_withheld);
+    assert!(!state.sizing_withheld.is_empty());
     // Nor does a layout change while it still does not fit.
     state
         .emit_reflow_resizes(&mut client, &HashMap::new(), None)
@@ -207,7 +210,7 @@ async fn a_viewport_too_small_for_the_layout_sends_no_sizes_and_recovers() -> Re
         .emit_reflow_resizes(&mut client, &unchanged, None)
         .await?;
     assert_eq!(sizes_sent(&mut client, &mut server).await, tiles(&state));
-    assert!(!state.sizing_withheld);
+    assert!(state.sizing_withheld.is_empty());
     state
         .emit_reflow_resizes(&mut client, &unchanged, None)
         .await?;
@@ -223,7 +226,7 @@ async fn a_viewport_with_no_room_for_one_pane_sends_no_size() -> Result<(), Atta
     state.viewport_dims = (1, 1);
     state.emit_deferred_bootstrap_outbound(&mut client).await?;
     assert_eq!(sizes_sent(&mut client, &mut server).await, []);
-    assert!(state.sizing_withheld);
+    assert!(!state.sizing_withheld.is_empty());
     Ok(())
 }
 

@@ -137,15 +137,15 @@ impl super::SessionLoop {
 
     /// A close/spawn changed survivors' dimensions: resize each changed leaf's
     /// PTY, before the repaint so the resync snapshot lands on the grown mirror.
-    /// A pass withheld earlier is settled here with every pane instead.
+    /// A window withheld earlier is settled here in full instead.
     pub(super) async fn emit_reflow_resizes(
         &mut self,
         conn: &mut Connection,
         prev_rects: &HashMap<ResourceId, crate::layout::Rect>,
         sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
-        if self.sizing_withheld {
-            return self.size_workspace_panes(conn, sidebar).await;
+        if self.sizing_awaits_first_read() || self.settle_withheld_windows(conn, sidebar).await? {
+            return Ok(());
         }
         let sizing = emit_view_reflow(
             conn,

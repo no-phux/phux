@@ -3,7 +3,7 @@
 use super::{
     AttachClaim, AttachEnd, AttachError, AttachMoment, AttachTarget, Connection, FrameKind,
     FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, SidebarReservation, Sizing,
-    ToastOverlay, apply_initial_notice, attach_participants, detached_loop_exit,
+    ToastOverlay, WithheldWindows, apply_initial_notice, attach_participants, detached_loop_exit,
     emit_bootstrap_workspace_reflow, finish_onboarding_claim, send_attach, send_unless_peer_gone,
     undelivered_notices,
 };
@@ -92,25 +92,11 @@ impl super::SessionLoop {
         conn: &mut Connection,
         sidebar: Option<SidebarReservation>,
     ) -> Result<(), AttachError> {
-        let sizing = emit_bootstrap_workspace_reflow(
-            conn,
-            self.mirror.surface_leaves(),
-            &self.mirror.geometry.project(&self.mirror.workspace),
-            self.mirror.zoomed.as_ref(),
-            self.content(sidebar),
-            self.resize_cell_px,
-        )
-        .await?;
-        self.note_workspace_sizing(sizing);
-        self.size_floating_pane(conn, sidebar).await
-    }
-
-    /// Record a pass over every window. One withheld for a viewport under
-    /// the layout's minimum is owed again when the layout or viewport next
-    /// changes (see `sizing_withheld`).
-    fn note_workspace_sizing(&mut self, sizing: Sizing) {
-        let withheld = sizing == Sizing::Withheld;
-        if withheld && !self.sizing_withheld {
+        if self.sizing_awaits_first_read() {
+            return Ok(());
+        }
+        let withheld = self.size_windows(conn, sidebar, None).await?;
+        if !withheld.is_empty() && self.sizing_withheld.is_empty() {
             tracing::warn!(
                 cols = self.viewport_dims.0,
                 rows = self.viewport_dims.1,
@@ -118,18 +104,81 @@ impl super::SessionLoop {
             );
         }
         self.sizing_withheld = withheld;
+        self.size_floating_pane(conn, sidebar).await
     }
 
-    /// Record a pass over the shown window only: it can find the viewport
-    /// too small, but cannot vouch for the windows it did not tile.
+    /// Size in full each window an earlier pass withheld, and only those:
+    /// the others hold the sizes they were sent. Whether the shown window
+    /// was one of them, so that its caller has no diff left to send.
+    pub(super) async fn settle_withheld_windows(
+        &mut self,
+        conn: &mut Connection,
+        sidebar: Option<SidebarReservation>,
+    ) -> Result<bool, AttachError> {
+        if self.sizing_withheld.is_empty() {
+            return Ok(false);
+        }
+        let owed = std::mem::take(&mut self.sizing_withheld);
+        let shown_owed = self.shown_window().is_some_and(|id| owed.contains(&id));
+        self.sizing_withheld = self.size_windows(conn, sidebar, Some(&owed)).await?;
+        Ok(shown_owed)
+    }
+
+    /// Size the windows `only` names, or all of them, and return those the
+    /// viewport cannot hold.
+    async fn size_windows(
+        &self,
+        conn: &mut Connection,
+        sidebar: Option<SidebarReservation>,
+        only: Option<&[[u8; 16]]>,
+    ) -> Result<WithheldWindows, AttachError> {
+        emit_bootstrap_workspace_reflow(
+            conn,
+            self.mirror.surface_leaves(),
+            &self.mirror.geometry.project(&self.mirror.workspace),
+            self.mirror.zoomed.as_ref(),
+            self.content(sidebar),
+            self.resize_cell_px,
+            only,
+        )
+        .await
+    }
+
+    /// The identity of the window on screen.
+    fn shown_window(&self) -> Option<[u8; 16]> {
+        let workspace = &self.mirror.workspace;
+        workspace
+            .groups
+            .get(workspace.active)
+            .map(|window| window.id)
+    }
+
+    /// Record a pass over the shown window only: one withheld is owed again
+    /// for that window, and says nothing of the windows it did not tile.
     pub(super) fn note_view_sizing(&mut self, sizing: Sizing) {
-        self.sizing_withheld |= sizing == Sizing::Withheld;
+        if sizing != Sizing::Withheld {
+            return;
+        }
+        if let Some(shown) = self.shown_window()
+            && !self.sizing_withheld.contains(&shown)
+        {
+            self.sizing_withheld.push(shown);
+        }
     }
 
     /// Whether this attach's first arrangement read is still to come. That
     /// read sizes every pane when it settles, whatever it finds.
     const fn initial_arrangement_read_pending(&self) -> bool {
         self.arrangement.is_some() && self.arrangement_read_owed && !self.layout_read_complete
+    }
+
+    /// Whether no pane may be sized yet. Until the attach's first read
+    /// settles, the workspace is the one-pane fallback `ATTACHED` carried,
+    /// and its tiles are not the session's: a SIGWINCH, key or frame that
+    /// gets in first must not send them. The read's settle sizes every pane
+    /// from the dimensions current then.
+    pub(super) const fn sizing_awaits_first_read(&self) -> bool {
+        self.bootstrap_outbound.is_some() || self.initial_arrangement_read_pending()
     }
 
     /// Size the floating overlay's PTY to its box interior, which
