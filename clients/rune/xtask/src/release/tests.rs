@@ -289,11 +289,16 @@ fn draft_is_armed_once_without_guard_or_auto_merge() {
 fn pending_failed_or_unreadable_guard_never_enables_auto_merge() {
     let dir = tempfile::tempdir().unwrap();
     for code in [1, 2, 3] {
-        let mut sh = Fake::new(vec![Reply::Done(code, "pending or failed", "detail")]);
+        let mut sh = Fake::new(vec![
+            Reply::Done(code, "pending or failed", "detail"),
+            Reply::Out(""),
+            Reply::Text("1780000000".to_owned()),
+        ]);
         let mut t = train(&mut sh, dir.path(), "1");
         assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
         assert!(t.printed.contains(&"pending or faileddetail".to_owned()));
-        assert_eq!(sh.calls, [(guard(), false)]);
+        assert_eq!(sh.calls[0], (guard(), false));
+        assert!(sh.argv()[1..].iter().all(|a| a[0] == "git"));
     }
 }
 
@@ -361,6 +366,8 @@ fn later_polls_gate_an_armed_pr_without_rearming_it() {
     let mut sh = Fake::new(vec![
         Reply::Out(""),
         Reply::Done(1, "pending", ""),
+        Reply::Out(""),
+        Reply::Text("1780000000".to_owned()),
         Reply::Done(0, "", ""),
         Reply::Text(current().to_string()),
         Reply::Out(""),
@@ -372,8 +379,10 @@ fn later_polls_gate_an_armed_pr_without_rearming_it() {
     );
     assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
     assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
+    let mut commands = sh.argv();
+    commands.retain(|a| a[0] != "git");
     assert_eq!(
-        sh.argv(),
+        commands,
         [
             call(&["gh", "pr", "ready", "42"]),
             guard(),

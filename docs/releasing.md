@@ -147,7 +147,7 @@ it tags the merged bump once `ci-green` passes
 changes on top of `clients/rune/news.json`, the notes behind the bell's
 What's new panel; edit a title there in the bump PR to polish it.
 A bump the gate still refuses three hours after it was cut is rebuilt on
-`main` by the next scheduled run, which fails once to report it; edits made in
+`main` by the next run of the train, which fails once to report it; edits made in
 that PR are lost.
 `RUNE_AUTO_RELEASE=false` stops it; merge your own bump to ship hand-written
 notes. Clients read only `X.Y.Z` and `X.Y.Z-alpha.N` versions.

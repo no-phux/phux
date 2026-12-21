@@ -11,7 +11,7 @@
 //! feat/fix/perf commits touched clients/rune since the last tag, it opens
 //! the next patch bump PR with generated notes and marks it ready. Later
 //! runs enable auto-merge only after pr-ready-ci authorizes its exact head.
-//! A scheduled run that finds that head refused and more than three hours
+//! A run of any trigger that finds that head refused and more than three hours
 //! old rebuilds the bump on main's tip and fails once, so a bump cut on a
 //! red main cannot sit unmerged for good.
 //! Anything else is a no-op.

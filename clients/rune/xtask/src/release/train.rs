@@ -278,10 +278,6 @@ impl Train<'_> {
         let waiting = format!(
             "the {BRANCH} PR: guard did not authorize auto-merge; inspect pending or failed checks"
         );
-        if self.env("RUNE_RELEASE_TAG_ONLY").is_some() {
-            self.print(waiting);
-            return Ok(0);
-        }
         self.sh.out(&["git", "fetch", "-q", "origin", BRANCH])?;
         let committed: i64 = self
             .sh
