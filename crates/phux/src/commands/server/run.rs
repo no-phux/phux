@@ -11,7 +11,9 @@ use crate::print_banner;
 
 mod config;
 pub(super) use config::build_server_config;
+mod listeners;
 mod machine_policy;
+use listeners::with_network_listeners;
 
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the server log.
@@ -185,29 +187,6 @@ fn listener_summary(
         let _ = write!(extra, " [exit-after-idle={secs}s]");
     }
     extra
-}
-
-/// Attach the optional network listeners the flags asked for, and the iroh
-/// endpoint when `[iroh] enabled`.
-fn with_network_listeners(
-    mut server: ServerRuntime,
-    listen: Option<std::net::SocketAddr>,
-    quic: Option<std::net::SocketAddr>,
-    iroh: Option<Vec<phux_dial::iroh::RelayUrl>>,
-) -> ServerRuntime {
-    if let Some(relays) = iroh {
-        server = server.iroh(phux_server::transport::iroh::IrohListen {
-            relays,
-            ..phux_server::transport::iroh::IrohListen::public()
-        });
-    }
-    if let Some(addr) = listen {
-        server = server.listen_ws(addr);
-    }
-    if let Some(addr) = quic {
-        server = server.listen_quic(addr);
-    }
-    server
 }
 
 /// Report how the runtime stopped and map it to the process exit code.
