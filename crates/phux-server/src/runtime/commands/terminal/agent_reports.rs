@@ -76,6 +76,7 @@ pub(crate) fn handle_report_asked(
     question: String,
     suggestions: Vec<String>,
     elapsed_seconds: Option<u64>,
+    resource: Option<phux_protocol::ids::ResourceId>,
 ) -> CommandResult {
     let resolved = state.with(|s| s.resolve_resource(terminal_id).into_owned());
     let terminal = match local_terminal(resolved, terminal_id, "REPORT_ASKED") {
@@ -109,11 +110,27 @@ pub(crate) fn handle_report_asked(
             message,
         };
     }
+    // The screen to open must be a live document this server owns. Any one:
+    // the ask carries only its id, and a client opens it with its own access.
+    if let Some(surface) = &resource
+        && !state.with(|s| {
+            s.idspace
+                .resource_from_wire(surface)
+                .and_then(|core| s.resources().handle(core))
+                .is_some_and(|handle| crate::id_bridge::wire_kind(handle.kind).is_document())
+        })
+    {
+        return CommandResult::error(
+            ErrorCode::InvalidCommand,
+            format!("asked surface {surface} is not a document on this server"),
+        );
+    }
     let payload = AskedPayload {
         id,
         question,
         suggestions,
         elapsed_seconds,
+        resource,
     };
     let transition = state.with_mut(|s| {
         let transition = s.report_agent_asked(terminal, AskedSource::Hook, payload);

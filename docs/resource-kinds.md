@@ -286,7 +286,7 @@ events add `seq`, `ts_ms`, and optionally `actor` (`client`, `credential_id`,
 | `pane_spawned` | `kind`, `parent` (`@N` or null) |
 | `pane_closed` | `exit_status` or null |
 | `title_changed`, `cwd_changed`, `input_activity` | `title`, `cwd`, `origin` respectively |
-| `asked` | `id`, `question`, `suggestions[]`, nullable `elapsed_seconds` |
+| `asked` | `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?` (`@N`) |
 | `terminal_control` | `lifecycle`, `action`, nullable `exit_status`, `input_holder`, `actor_client` |
 | `approval_requested`, `approval_decided` | `id`; decision adds `outcome` |
 | `agent_request`, `open_url` | `id`; latter adds `url` |

@@ -414,6 +414,7 @@ async fn an_open_question_crosses_while_its_source_does() {
                 question: "Keep me?".to_owned(),
                 suggestions: vec!["Yes".to_owned()],
                 elapsed_seconds: None,
+                resource: None,
             };
             state.report_agent_asked(pane, source, payload.clone());
             let blob = state.build_upgrade_blob(7).await;

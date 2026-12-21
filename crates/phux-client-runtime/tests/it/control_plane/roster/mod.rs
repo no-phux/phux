@@ -188,6 +188,7 @@ fn asked_event(plane: &mut ControlPlane, id: &str) {
             question: "Proceed?".to_owned(),
             suggestions: Vec::new(),
             elapsed_seconds: None,
+            resource: None,
         },
     );
 }

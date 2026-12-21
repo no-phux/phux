@@ -109,6 +109,7 @@ fn reap_clears_agent_asked_state() {
             question: "Approve?".to_owned(),
             suggestions: Vec::new(),
             elapsed_seconds: None,
+            resource: None,
         },
     );
     assert!(s.current_agent_asked(pid).is_some());

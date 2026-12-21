@@ -76,6 +76,7 @@ fn a_question_missed_before_connecting_is_recovered_from_the_asked_flag() {
                 question: "Proceed?".into(),
                 suggestions: Vec::new(),
                 elapsed_seconds: None,
+                resource: None,
             })
         });
         asked_level(&writer, &terminal, true).await;
@@ -171,6 +172,7 @@ fn report_asked(writer: &Client, terminal: &ResourceId, id: &str, question: &str
             question: question.into(),
             suggestions: vec!["Yes".into(), "No".into()],
             elapsed_seconds: None,
+            resource: None,
         })
     });
 }

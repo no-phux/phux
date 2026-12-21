@@ -385,6 +385,7 @@ impl Questions {
             text: text.clone(),
             suggestions: Vec::new(),
             since: None,
+            surface: None,
         })
     }
 

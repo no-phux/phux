@@ -125,10 +125,11 @@ fn event(terminal_id: &ResourceId, event: AgentEvent) -> FrameKind {
 
 fn asked() -> AgentEvent {
     AgentEvent::Asked {
-        id: "q1".to_owned(),
-        question: "deploy to prod?".to_owned(),
-        suggestions: vec!["yes".to_owned(), "no".to_owned()],
+        id: "q1".into(),
+        question: "deploy to prod?".into(),
+        suggestions: vec!["yes".into(), "no".into()],
         elapsed_seconds: None,
+        resource: None,
     }
 }
 
@@ -382,12 +383,12 @@ fn attach_participants_cover_only_the_focused_session() {
     let (focused_window, other_window) = (WindowId::new(10), WindowId::new(20));
     let snapshot = SessionSnapshot::new(focused, focused_window, ResourceId::new(100))
         .with_sessions(vec![
-            SessionInfo::new(focused, "focused".to_owned()),
-            SessionInfo::new(other, "other".to_owned()),
+            SessionInfo::new(focused, "focused"),
+            SessionInfo::new(other, "other"),
         ])
         .with_windows(vec![
-            WindowInfo::new(focused_window, focused, "w0".to_owned()),
-            WindowInfo::new(other_window, other, "w0".to_owned()),
+            WindowInfo::new(focused_window, focused, "w0"),
+            WindowInfo::new(other_window, other, "w0"),
         ])
         .with_resources(vec![
             ResourceInfo::new(ResourceId::new(100), focused_window, 80, 24),

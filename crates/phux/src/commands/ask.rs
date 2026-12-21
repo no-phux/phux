@@ -15,6 +15,19 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
         Ok(sel) => sel,
         Err(code) => return code,
     };
+    let resource = match args.surface.as_deref().map(phux_client::ask::parse_surface) {
+        None => None,
+        Some(Ok(id)) => Some(id),
+        Some(Err(message)) => {
+            return crate::commands::json_err::Refusal::new(
+                crate::commands::json_err::codes::INVALID_SELECTOR,
+                message,
+                "name the screen by its resource id: --surface @7",
+                crate::exit_codes::EXIT_FAILURE,
+            )
+            .emit(json);
+        }
+    };
     ctx::run_local(socket, json, |ctx| {
         ctx.rt.block_on(async {
             // An agent asks from its own pane: there `.` is that pane, not
@@ -31,6 +44,7 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
                 elapsed_seconds: args
                     .elapsed_seconds
                     .map(crate::commands::duration::DurationArg::secs),
+                resource,
             };
             match phux_client::ask::report(ctx.socket(), pane.clone(), payload.clone()).await {
                 Ok(()) => Ok(print_success(&pane, &payload, json)),
@@ -92,6 +106,7 @@ mod tests {
             question: "Continue?".to_owned(),
             suggestions: vec!["yes".to_owned()],
             elapsed_seconds: Some(5),
+            resource: None,
         };
         let doc = serde_json::json!(payload.document(&pane));
         assert_eq!(doc["schema_version"], 1);

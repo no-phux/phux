@@ -47,6 +47,7 @@ pub(crate) fn question(pane: &PaneDescriptor, activities: &Activities) -> Option
             text: marker.question,
             suggestions: marker.suggestions,
             since: None,
+            surface: None,
         })
     })
 }
@@ -295,6 +296,7 @@ mod tests {
                     text: String::new(),
                     suggestions: Vec::new(),
                     since: None,
+                    surface: None,
                 }),
                 host: None,
                 background: false,

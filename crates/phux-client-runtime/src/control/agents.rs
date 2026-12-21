@@ -145,6 +145,7 @@ impl ControlPlane {
                 question,
                 suggestions,
                 elapsed_seconds,
+                resource,
             } => {
                 self.roster.question_reads.remove(&terminal_id);
                 if !self.confirm_question(&terminal_id, &id, &question, &suggestions) {
@@ -166,6 +167,7 @@ impl ControlPlane {
                     text: question,
                     suggestions,
                     waiting_seconds: elapsed_seconds,
+                    resource,
                 });
             }
             AgentEvent::CommandStarted => {

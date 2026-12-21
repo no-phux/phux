@@ -193,6 +193,10 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
 - An `AgentSession` or document has one immutable parent Terminal; purging the
   parent closes children atomically; closing a child never kills the parent
   ([organization](./organization.md)).
+- `REPORT_ASKED` and the `asked` event share one tagged body (`event_asked`);
+  optional tag 5 `RESOURCE` (a tagged `ResourceId`) names a live document on
+  the asking server for the person to open to answer. The server refuses one
+  that is not; a hub re-tags a satellite's. An older peer skips the tag.
 - Organization commands own membership/arrangement; no metadata key
   [carries a layout](./compatibility.md#session-layouts). `RESOURCE_CREATE`
   placement needs `CREATE` and `ORGANIZE` on the destination session, no

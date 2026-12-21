@@ -2107,6 +2107,9 @@ Flags:
                                   order.
       --elapsed-seconds <DURATION>  How long the agent has already been waiting.
                                   A bare number is seconds.
+      --surface <ID>              A screen the person opens to answer: a
+                                  document resource such as a `pixel_surface`,
+                                  by id (`@7`). Clients offer to open it.
       --json                      Print JSON instead of text (`phux help json`).
   -h, --help                      Print help
 
@@ -2118,6 +2121,8 @@ Examples:
     $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
 
     $ phux ask @3 --json "Need approval"
+
+    $ phux ask @3 --surface @7 --suggest Done "Sign in to GitHub on this screen"
 ```
 
 ## `phux attach`

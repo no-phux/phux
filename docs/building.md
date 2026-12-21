@@ -181,6 +181,9 @@ Limits: ID 128 UTF-8 bytes, question 4096, at most 16 suggestions of 512 bytes,
 each with non-whitespace text. SDK-owned panes require their native
 controller. While a title question is open, `title` is the `phux-ask` line; a
 `phux ask` question sets no title and is read with `phux agent questions @1`.
+`--surface @7` (MCP `surface`) names a screen to use to answer, a document
+resource such as a mirrored `pixel_surface`; the event and acknowledgement then
+carry `surface`, and clients offer to open it.
 
 ```sh
 phux agent answer --id deploy-7 --choice 1 --json @1
