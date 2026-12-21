@@ -40,12 +40,15 @@ fn settings(root: &Path) -> Value {
     serde_json::from_slice(&fs::read(root.join(".claude/settings.json")).unwrap()).unwrap()
 }
 
-fn codex_hooks(root: &Path) -> Value {
-    serde_json::from_slice(&fs::read(root.join(".codex/hooks.json")).unwrap()).unwrap()
+fn codex_hooks(root: &Path) -> Result<Value, Box<dyn std::error::Error>> {
+    Ok(serde_json::from_slice(&fs::read(
+        root.join(".codex/hooks.json"),
+    )?)?)
 }
 
 #[test]
-fn a_fresh_install_writes_each_directory_once_and_the_hook() {
+fn a_fresh_install_writes_each_directory_once_and_the_hook()
+-> Result<(), Box<dyn std::error::Error>> {
     let (dir, ctx) = home(&[".claude", ".codex", ".pi"]);
     let report = setup(&ctx);
 
@@ -70,18 +73,19 @@ fn a_fresh_install_writes_each_directory_once_and_the_hook() {
     assert_eq!(hooks[0]["hooks"][0]["command"], HOOK_COMMAND);
     assert_eq!(hooks[0]["hooks"][0]["timeout"], 5);
 
-    let codex = &codex_hooks(dir.path())["hooks"]["SessionStart"];
+    let codex = &codex_hooks(dir.path())?["hooks"]["SessionStart"];
     assert_eq!(codex[0]["matcher"], "");
     assert_eq!(codex[0]["hooks"][0]["type"], "command");
     assert_eq!(codex[0]["hooks"][0]["command"], HOOK_COMMAND);
     assert_eq!(codex[0]["hooks"][0]["timeout"], 5);
     assert_eq!(codex[0]["hooks"][0]["statusMessage"], CODEX_STATUS_MESSAGE);
+    Ok(())
 }
 
 #[test]
-fn no_agent_found_writes_only_the_shared_directory() {
+fn no_agent_found_writes_only_the_shared_directory() -> Result<(), String> {
     let (dir, ctx) = home(&[]);
-    let full = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    let full = apply(&ctx, Mode::Setup { force: false }, &[], false)?;
     assert_eq!(agent(&full.agents, "claude").skill.state, State::Skipped);
     assert_eq!(agent(&full.agents, "codex").skill.state, State::Installed);
     assert_eq!(agent(&full.agents, "codex").hook.state, State::Skipped);
@@ -89,6 +93,7 @@ fn no_agent_found_writes_only_the_shared_directory() {
     assert!(dir.path().join(".agents/skills/phux/SKILL.md").exists());
     assert!(!dir.path().join(".claude").exists());
     assert!(!dir.path().join(".codex").exists());
+    Ok(())
 }
 
 #[test]
@@ -301,23 +306,23 @@ fn the_json_shape_is_stable() {
 }
 
 #[test]
-fn codex_hook_merges_updates_removes_and_hints_approval() {
+fn codex_hook_merges_updates_removes_and_hints_approval() -> Result<(), Box<dyn std::error::Error>>
+{
     let (dir, ctx) = home(&[".codex"]);
     let path = dir.path().join(".codex/hooks.json");
     fs::write(
         &path,
         r#"{"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo bye"}]}]}}"#,
-    )
-    .unwrap();
+    )?;
 
-    let installed = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    let installed = apply(&ctx, Mode::Setup { force: false }, &[], false)?;
     assert_eq!(
         agent(&installed.agents, "codex").hook.state,
         State::Installed
     );
     assert!(human_hints(&installed).contains(&CODEX_APPROVAL_HINT));
 
-    let merged = codex_hooks(dir.path());
+    let merged = codex_hooks(dir.path())?;
     assert_eq!(merged["description"], "mine");
     assert_eq!(
         merged["hooks"]["Stop"][0]["hooks"][0]["command"],
@@ -334,7 +339,7 @@ fn codex_hook_merges_updates_removes_and_hints_approval() {
     );
 
     // Idempotent second run does not repeat the /hooks approval hint.
-    let again = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    let again = apply(&ctx, Mode::Setup { force: false }, &[], false)?;
     assert_eq!(agent(&again.agents, "codex").hook.state, State::UpToDate);
     assert!(!human_hints(&again).contains(&CODEX_APPROVAL_HINT));
 
@@ -350,34 +355,36 @@ fn codex_hook_merges_updates_removes_and_hints_approval() {
         })
         .to_string(),
     )
-    .unwrap();
-    let status = apply(&ctx, Mode::Status, &[], false).unwrap();
+    ?;
+    let status = apply(&ctx, Mode::Status, &[], false)?;
     assert_eq!(agent(&status.agents, "codex").hook.state, State::Stale);
     assert!(!human_hints(&status).contains(&CODEX_APPROVAL_HINT));
 
-    let updated = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    let updated = apply(&ctx, Mode::Setup { force: false }, &[], false)?;
     assert_eq!(agent(&updated.agents, "codex").hook.state, State::Updated);
     assert!(human_hints(&updated).contains(&CODEX_APPROVAL_HINT));
     assert_eq!(
-        codex_hooks(dir.path())["hooks"]["SessionStart"][0]["hooks"][0]["statusMessage"],
+        codex_hooks(dir.path())?["hooks"]["SessionStart"][0]["hooks"][0]["statusMessage"],
         CODEX_STATUS_MESSAGE
     );
 
     // Remove drops only phux's hook and preserves unrelated hooks and metadata.
-    let removed = apply(&ctx, Mode::Remove, &[], false).unwrap();
+    let removed = apply(&ctx, Mode::Remove, &[], false)?;
     assert_eq!(agent(&removed.agents, "codex").hook.state, State::Removed);
     assert!(!human_hints(&removed).contains(&CODEX_APPROVAL_HINT));
     assert_eq!(
-        codex_hooks(dir.path()),
+        codex_hooks(dir.path())?,
         json!({"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo bye"}]}]}})
     );
+    Ok(())
 }
 
 #[test]
-fn codex_hook_respects_codex_home_project_scope_and_malformed_json() {
-    let dir = tempfile::tempdir().unwrap();
+fn codex_hook_respects_codex_home_project_scope_and_malformed_json()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let custom_codex = dir.path().join("custom-codex");
-    fs::create_dir_all(&custom_codex).unwrap();
+    fs::create_dir_all(&custom_codex)?;
     let user_ctx = Ctx {
         home: dir.path().to_path_buf(),
         base: dir.path().to_path_buf(),
@@ -394,7 +401,7 @@ fn codex_hook_respects_codex_home_project_scope_and_malformed_json() {
 
     // Project scope writes under the repository's `.codex/hooks.json`, not CODEX_HOME.
     let repo = dir.path().join("repo");
-    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&repo)?;
     let project_ctx = Ctx {
         home: dir.path().to_path_buf(),
         base: repo.clone(),
@@ -408,11 +415,12 @@ fn codex_hook_respects_codex_home_project_scope_and_malformed_json() {
     assert!(repo.join(".codex/hooks.json").exists());
 
     // Malformed hooks.json is reported as a conflict and left untouched.
-    fs::write(custom_codex.join("hooks.json"), "{ not json").unwrap();
+    fs::write(custom_codex.join("hooks.json"), "{ not json")?;
     let report = setup(&user_ctx);
     assert_eq!(agent(&report, "codex").hook.state, State::Conflict);
     assert_eq!(
-        fs::read_to_string(custom_codex.join("hooks.json")).unwrap(),
+        fs::read_to_string(custom_codex.join("hooks.json"))?,
         "{ not json"
     );
+    Ok(())
 }
