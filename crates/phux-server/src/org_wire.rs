@@ -245,7 +245,8 @@ pub fn launch(spec: &phux_core::LaunchSpec) -> frame::LaunchSpec {
         phux_core::LaunchSpec::Terminal(t) => frame::LaunchSpec::new(t.argv.clone())
             .with_cwd(t.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .with_env(t.env.clone())
-            .with_restore(t.restore.clone()),
+            .with_restore(t.restore.clone())
+            .with_size(t.size),
         phux_core::LaunchSpec::Process(p) => frame::LaunchSpec::new(p.argv.clone())
             .with_cwd(p.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()))
             .with_env(p.env.clone()),
@@ -277,6 +278,7 @@ pub(crate) fn core_launch(
                 pane_id: None,
                 parent: None,
                 program_resume: None,
+                size: spec.size.filter(|&(cols, rows)| cols > 0 && rows > 0),
             }))
         }
         phux_core::ResourceKind::Process => {

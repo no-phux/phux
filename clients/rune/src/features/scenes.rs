@@ -23,11 +23,15 @@ use crate::ui::tokens::{Paint, Tokens};
 /// Seconds a scene takes to cover the window, and to clear it.
 const COVER: f64 = 0.5;
 const CLEAR: f64 = 0.55;
-/// The least and the most a covered window waits for what comes next: a
+/// The least and the most a covered window waits for what comes next: the
+/// terminal UI's pane drawn at the size the window fitted it going in, the
+/// pane the window came from drawn coming out (`Desk::bare_settled`). A
 /// terminal UI that never draws still shows, late, as it would have.
 const HOLD_MIN: f64 = 0.06;
 const HOLD_MAX: f64 = 2.0;
 const FRAME: Duration = Duration::from_millis(8);
+/// How often a round trip in flight is looked at again (`Desk::bare_waiting`).
+const WAIT: Duration = Duration::from_millis(100);
 /// A script longer than this is not a scene.
 const MAX_SOURCE: u64 = 64 * 1024;
 /// The palette rows' id prefix, and the row that turns the cut off.
@@ -46,8 +50,18 @@ pub(crate) struct Hooks;
 
 impl super::Feature for Hooks {
     fn before_poll(&self, desk: &mut Desk) -> bool {
-        // A window with no connection has nothing to wait for under a cover.
-        desk.connection.client.is_none() && desk.features.scenes.cut.take().is_some()
+        // A window with no connection has nothing to wait for under a
+        // cover, and no terminal UI to stay in.
+        if desk.connection.client.is_some() {
+            return false;
+        }
+        desk.features.scenes.cut.take().is_some() | desk.drop_bare()
+    }
+
+    fn shutdown(&self, desk: &mut Desk) {
+        // The window is closing: the session it made for the terminal UI
+        // would otherwise outlive it, attached to the session it showed.
+        desk.drop_bare();
     }
 
     fn poll(&self, desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
@@ -61,6 +75,7 @@ impl super::Feature for Hooks {
         }
         let t = Tokens::for_window(desk, cx);
         scenes.still.set(t.motion.reduced);
+        scenes.bare.measure_band(crate::ui::bare_band(desk, &t, cx));
         let Some(cut) = &scenes.cut else {
             return root;
         };
@@ -187,8 +202,10 @@ pub(crate) struct Scenes {
     cover: Live<f32>,
     /// Reduced motion, as the last view build saw it: nothing plays.
     still: Cell<bool>,
-    /// Whether the last poll saw the terminal UI up.
-    was_bare: bool,
+    /// Whether the last poll saw the terminal UI on screen.
+    was_up: bool,
+    /// What the bare window keeps beside its round trip (`desk/bare.rs`).
+    pub(crate) bare: crate::desk::bare::Aside,
 }
 
 impl Default for Scenes {
@@ -197,7 +214,8 @@ impl Default for Scenes {
             cut: None,
             cover: Live::new(0.0),
             still: Cell::new(false),
-            was_bare: false,
+            was_up: false,
+            bare: crate::desk::bare::Aside::default(),
         }
     }
 }
@@ -277,22 +295,34 @@ fn step(cut: &Cut, settled: bool, clock: f64) -> Step {
 /// Play the cut on. True when the view must be built again: the cut began,
 /// changed phase, or ended.
 fn tick(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
-    let bare = desk.bare.is_some();
-    let was_bare = std::mem::replace(&mut desk.features.scenes.was_bare, bare);
+    // After `open_wanted`: a pane shown this poll loses its chrome this poll.
+    let landed = desk.bare_landed();
+    if desk.bare_waiting() {
+        // Its deadlines pass though nothing arrives.
+        tx.wake_after(WAIT);
+    }
+    let up = desk.bare_shown();
+    let was_up = std::mem::replace(&mut desk.features.scenes.was_up, up);
+    // The chrome goes and comes back with the round trip's state.
+    let chromeless = desk.bare_chromeless();
+    let landed = landed | (desk.features.scenes.bare.drew(chromeless) != chromeless);
     let Some(cut) = &desk.features.scenes.cut else {
-        // The terminal UI ended itself (a detach): the window it left
-        // comes back the way it would have had the chord taken it there.
-        if bare || !was_bare {
-            return false;
+        // The terminal UI left the screen with no cut playing (a detach, or
+        // the person went somewhere else): the window it left comes back
+        // the way it would have had the chord taken it there.
+        if up || !was_up {
+            return landed;
         }
         let name = desk.bare_scene();
         let held = Phase::Held { since: clock };
-        return desk
+        let begun = desk
             .features
             .scenes
             .begin(name.as_deref(), held, false, clock);
+        return begun | landed;
     };
-    let next = step(cut, desk.bare_settled(cut.entering), clock);
+    let entering = cut.entering;
+    let next = step(cut, desk.bare_settled(entering), clock);
     let scenes = &mut desk.features.scenes;
     let rebuilt = match next {
         Step::Wait => false,
@@ -303,7 +333,7 @@ fn tick(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
         Step::Switch => {
             scenes.cover.set(1.0);
             set_phase(scenes, Phase::Held { since: clock });
-            desk.switch_bare();
+            desk.cut_bare(entering);
             true
         }
         Step::Clear => {
@@ -317,7 +347,7 @@ fn tick(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
         }
     };
     tx.wake_after(FRAME);
-    rebuilt
+    rebuilt | landed
 }
 
 const fn set_phase(scenes: &mut Scenes, phase: Phase) {

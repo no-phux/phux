@@ -26,9 +26,9 @@ pub(crate) fn execute_terminal(
         let dims = s
             .registry()
             .session_of(resource)
-            .map_or(crate::state::HEADLESS_TERMINAL_DIMS, |session| {
-                s.spawn_dims(session)
-            });
+            .and_then(|session| s.view_spawn_dims(session))
+            .or(spec.size)
+            .unwrap_or(crate::state::HEADLESS_TERMINAL_DIMS);
         if let Some(pane) = s.registry_mut().terminal_mut(resource) {
             pane.dims = dims;
         }

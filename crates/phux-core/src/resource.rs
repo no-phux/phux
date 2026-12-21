@@ -161,6 +161,10 @@ pub struct TerminalLaunch {
         deserialize_with = "program_resume_field"
     )]
     pub program_resume: Option<Box<ProgramResume>>,
+    /// The `(cols, rows)` the creator asked the Terminal to start at, used
+    /// while no view of its session has a size to give.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u16, u16)>,
 }
 
 impl TerminalLaunch {

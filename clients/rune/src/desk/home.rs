@@ -301,6 +301,10 @@ impl Desk {
         }
         let selected = client.selected_session();
         if let Some(session) = topology.sessions.iter().find(|s| Some(s.id) == selected) {
+            if self.is_bare_session(session.key) {
+                // Never where a reconnect returns: it ends with its window.
+                return false;
+            }
             self.link.home = Some((session.name.clone(), session.key));
             self.link.home_authority = self.place_authority(client);
             return false;

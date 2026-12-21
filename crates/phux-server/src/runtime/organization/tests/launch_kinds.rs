@@ -353,3 +353,34 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
         assert_eq!(dims, Some((180, 48)), "the desk was used last");
     });
 }
+
+/// A session created with a start size seeds its Terminal at that grid, not
+/// 80x24: nobody views a session that does not exist yet, so the creator
+/// says how large its window is. A degenerate size is no size.
+#[test]
+fn a_created_session_starts_at_the_size_its_creator_gave() {
+    run(async {
+        let state = crate::runtime::apps::terminal::test_support::terminal_state();
+        let root = CancellationToken::new();
+        let seeded = |n: u8, name: &str, size: Option<(u16, u16)>| {
+            let create = Command::SessionCreate {
+                operation: op(n),
+                name: name.to_owned(),
+                lifetime: phux_protocol::wire::frame::SessionLifetime::Ephemeral,
+                attrs: Vec::new(),
+                launch: Some(Box::new(
+                    LaunchSpec::new(vec!["sh".to_owned()]).with_size(size),
+                )),
+            };
+            let resource = committed(handle(&state, CLIENT, create, &root)).resource;
+            state.with(|s| {
+                let key = phux_core::ResourceKey::from_bytes(*resource?.as_bytes());
+                Some(s.registry().terminal(s.registry().resource_id(&key)?)?.dims)
+            })
+        };
+        assert_eq!(seeded(1, "sized", Some((213, 57))), Some((213, 57)));
+        let headless = crate::state::HEADLESS_TERMINAL_DIMS;
+        assert_eq!(seeded(2, "plain", None), Some(headless));
+        assert_eq!(seeded(3, "flat", Some((0, 40))), Some(headless));
+    });
+}

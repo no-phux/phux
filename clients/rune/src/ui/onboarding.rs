@@ -81,7 +81,7 @@ const GEOMETRY: Geometry = Geometry {
 pub(super) fn stage(desk: &Desk, p: &Tokens, cx: &Cx<Desk>) -> El {
     // The grant sheet moves the window in device pixels.
     desk.scale.set(cx.env().scale);
-    if !desk.onboarding.open || desk.bare.is_some() {
+    if !desk.onboarding.open || desk.bare_chromeless() {
         return panes::view(desk, p, cx);
     }
     let t = p;

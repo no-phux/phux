@@ -18,7 +18,7 @@ use crate::desk::Desk;
 /// out, it starts the command at the size the grid will have.
 fn opening(desk: &Desk, t: &Tokens) -> El {
     let pad = terminal_padding(desk);
-    let flush = desk.flush() || desk.bare.is_some() || desk.quick.is_some();
+    let flush = desk.flush() || desk.bare_chromeless() || desk.quick.is_some();
     let lit = if flush {
         panes::Lit::Flush
     } else {

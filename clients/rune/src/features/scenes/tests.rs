@@ -54,3 +54,56 @@ fn every_built_in_scene_is_found_and_named() {
     assert_eq!(title("crt"), "CRT");
     assert_eq!(title("my-rain"), "My rain");
 }
+
+#[test]
+fn a_cut_only_makes_the_switch_it_was_begun_for() {
+    use crate::desk::bare::Bare;
+
+    // A cut out of a terminal UI that ended itself meanwhile: no going in.
+    let mut desk = crate::test_support::window();
+    desk.cut_bare(false);
+    assert!(desk.bare.is_none());
+    // A cut in, when the window is somehow in already: no leaving.
+    desk.bare = Some(Bare::test("tui", "work"));
+    desk.cut_bare(true);
+    assert!(desk.bare_shown());
+    desk.cut_bare(false);
+    assert!(desk.bare.is_none(), "with no connection, out is just out");
+}
+
+#[test]
+fn a_terminal_ui_that_leaves_the_screen_by_itself_is_cut_from() {
+    use crate::desk::bare::Bare;
+
+    let mut desk = crate::test_support::window();
+    let mut rt = crate::test_support::runtime(
+        desk_with(&mut desk, Some(Bare::test("tui", "work"))),
+        crate::ui::view,
+        (900.0, 600.0),
+        rune::Env::new(false, 1.0),
+    );
+    // A poll sees it up; the next sees it gone with no cut playing.
+    rt.update(|d, tx| {
+        assert!(tick(d, 1.0, tx), "the chrome went: build again");
+        assert!(!tick(d, 1.5, tx), "and nothing since");
+        assert!(d.features.scenes.was_up);
+        d.bare = None;
+        assert!(tick(d, 2.0, tx), "the cover begins, already held");
+        let phase = d.features.scenes.cut.as_ref().map(|cut| cut.phase);
+        assert_eq!(phase, Some(Phase::Held { since: 2.0 }));
+        // Still being made is not up: leaving then plays nothing.
+        d.features.scenes.cut = None;
+        d.bare = Some(Bare::test_creating("tui", "work"));
+        assert!(!tick(d, 3.0, tx));
+        d.bare = None;
+        assert!(!tick(d, 4.0, tx));
+        assert!(!d.features.scenes.cutting());
+    });
+}
+
+/// `desk` with its bare window set, taken out of the reference.
+fn desk_with(desk: &mut Desk, bare: Option<crate::desk::bare::Bare>) -> Desk {
+    let mut taken = std::mem::replace(desk, crate::test_support::window());
+    taken.bare = bare;
+    taken
+}

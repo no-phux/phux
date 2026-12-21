@@ -126,6 +126,32 @@ fn terminal_launch_accepts_shell_defaults_empty_values_and_bounded_lists() {
 }
 
 #[test]
+fn a_launch_carries_its_start_size_and_omits_none() {
+    let wire = |launch: &LaunchSpec| {
+        let mut bytes = BytesMut::new();
+        encode_launch(launch, &mut Encoder::new(&mut bytes));
+        bytes.to_vec()
+    };
+    let plain = LaunchSpec::new(vec!["sh".into()]);
+    let sized = plain.clone().with_size(Some((213, 57)));
+    assert_eq!(decode_launch(&wire(&sized)), Ok(sized.clone()));
+    assert_eq!(decode_launch(&wire(&plain)), Ok(plain.clone()));
+    assert!(
+        wire(&sized).starts_with(&wire(&plain)),
+        "the size trails the fields an older host reads"
+    );
+    assert_eq!(sized.validate_terminal(), Ok(()));
+    assert!(
+        LaunchSpec::new(vec!["/bin/true".into()])
+            .with_cwd(Some("/".into()))
+            .with_size(Some((80, 24)))
+            .validate_process()
+            .is_err(),
+        "only a Terminal has a grid"
+    );
+}
+
+#[test]
 fn terminal_launch_rejects_invalid_values_without_host_io() {
     let absolute_nul = format!("{}\0bad", std::path::MAIN_SEPARATOR);
     for launch in [

@@ -257,7 +257,7 @@ impl Desk {
         (metrics, cell): (&crate::grid::Metrics, (u16, u16)),
         held: bool,
     ) {
-        if self.view_of(&terminal).is_none() {
+        if self.view_of(&terminal).is_none() || self.bare_holds_fit(&terminal) {
             return;
         }
         let area = self.connection.areas.get(&terminal).copied();

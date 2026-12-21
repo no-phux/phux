@@ -10,7 +10,7 @@ pub(super) const MIN_STAGE: f32 = 420.0;
 
 impl Desk {
     pub(crate) const fn has_desktop_toolbar(&self) -> bool {
-        self.phone.is_none() && self.bare.is_none() && self.quick.is_none()
+        self.phone.is_none() && !self.bare_chromeless() && self.quick.is_none()
     }
 
     pub(crate) fn compact_toolbar(&self) -> bool {
