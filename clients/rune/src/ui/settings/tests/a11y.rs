@@ -66,12 +66,14 @@ fn terminal_subheadings_are_desktop_only_and_disappear_during_search() {
                 usize::from(!phone)
             );
         }
+        // A phone always copies a hold's selection: it has no ⌘C.
+        assert_eq!(rt.find("set-copy-select").is_some(), !phone);
         rt.update(|d, tx| {
-            d.settings_ui.query = rune::TextEdit::new("copy on select");
+            d.settings_ui.query = rune::TextEdit::new("confirm before closing");
             tx.instant();
         });
         rt.frame(1.0);
-        assert!(rt.find("set-copy-select").is_some());
+        assert!(rt.find("set-confirm-close").is_some());
         assert!(!crate::ui::shows(&rt, "Selection and closing"));
         assert_eq!(rt.find("settings-result-count").is_some(), !phone);
 
@@ -172,21 +174,22 @@ fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
         rt.update(|d, tx| {
             d.settings_ui.category = Some(Category::Terminal);
             tx.instant();
-            tx.scroll_into_view("set-copy-select");
+            tx.scroll_into_view("set-confirm-close");
         });
         rt.frame(1.0);
         rt.frame(1.0);
         let tree = rt.accessibility_json();
-        let node = keyed(&tree, "set-copy-select").unwrap();
+        let node = keyed(&tree, "set-confirm-close").unwrap();
         assert_eq!(node["role"], "switch");
-        assert_eq!(node["name"], "Copy on select");
+        assert_eq!(node["name"], "Confirm before closing");
         assert_eq!(
             tree.to_string()
-                .matches("\"name\":\"Copy on select\"")
+                .matches("\"name\":\"Confirm before closing\"")
                 .count(),
             1
         );
-        let detail = "Finishing a selection puts it on the clipboard.";
+        let detail = "Ask before closing a pane or tab that's still running something. \
+                      Until you choose, only a pane an agent runs in asks.";
         assert_eq!(node["description"], detail);
         assert_eq!(tree.to_string().matches(detail).count(), 1);
         assert!(
@@ -196,12 +199,12 @@ fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
                 .iter()
                 .any(|value| value == "click")
         );
-        let before = rt.state.settings.copy_on_select;
-        assert!(rt.accessibility_action("set-copy-select", Action::Click, None));
+        let before = rt.state.settings.confirm_close;
+        assert!(rt.accessibility_action("set-confirm-close", Action::Click, None));
         rt.frame(1.0);
-        assert_eq!(rt.state.settings.copy_on_select, !before);
+        assert_eq!(rt.state.settings.confirm_close, !before);
         let tree = rt.accessibility_json();
-        let node = keyed(&tree, "set-copy-select").unwrap();
+        let node = keyed(&tree, "set-confirm-close").unwrap();
         let state = if before { "unchecked" } else { "checked" };
         assert!(
             node["states"]
