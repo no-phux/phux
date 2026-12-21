@@ -189,6 +189,7 @@ async fn a_revoked_or_expired_link_stops_the_client_for_good() {
         message: String::new(),
     });
     assert!(!session.is_refused(), "a restart is redialed");
+}
 
 /// The whoami asked for after `HELLO_OK`: a grant with no `input` (a share
 /// link) makes the page view-only, so it sends no resize and no input; a
