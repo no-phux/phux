@@ -41,6 +41,9 @@ mod session;
 mod shutdown;
 mod ui_scope;
 
+/// The wake that looks at plugin actions again.
+const ACTIONS_WAKE: rune::WakeKey = rune::WakeKey::new(0x706c_7567_6163_7473);
+
 impl Desk {
     pub(super) fn refresh_plugin_actions(&mut self) {
         if self.plugins.actions.loading.is_some() || self.native.is_some() {
@@ -116,7 +119,10 @@ impl Desk {
             self.refresh_plugin_actions();
         }
         if !cfg!(test) && native_desktop {
-            tx.wake_after(Duration::from_secs(1));
+            // Keyed: one deadline that each poll moves. A plain `wake_after`
+            // here left one deadline per poll, so every frame of an
+            // animation came back as a frame a second later, for ever.
+            tx.wake_after_key(ACTIONS_WAKE, Duration::from_secs(1));
         }
         let actions = self.pump_plugin_actions();
         let dialogue = self.pump_plugin_dialogue();
