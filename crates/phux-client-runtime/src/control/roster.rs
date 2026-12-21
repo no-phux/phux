@@ -217,7 +217,7 @@ impl ControlPlane {
     }
 
     /// Start following `terminal_id`'s listening ports (`phux.ports/v1`):
-    /// [`ControlPlane::listening_ports`] and [`Event::PortsChanged`] answer
+    /// [`ControlPlane::listening_ports`] and [`super::Event::PortsChanged`] answer
     /// for it from the next read on, across reconnects, until it closes or
     /// an inventory that listed it stops listing it.
     ///
