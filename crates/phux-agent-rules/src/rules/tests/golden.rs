@@ -36,6 +36,19 @@
                 );
                 screen
             }
+            // The approval choices quoted in the transcript above the composer.
+            "grok-quoted-approval" => {
+                let mut screen = golden("grok/v116_idle_prompt.txt");
+                screen.splice(
+                    4..4,
+                    lines(&[
+                        "  \u{2503}  3 (\u{25cf}) Yes, proceed",
+                        "  \u{2503}  4 (\u{25cb}) No, reject (type to add feedback)",
+                        "  1/5:select  \u{2502}  Tab:next option",
+                    ]),
+                );
+                screen
+            }
             "goose-dialog-above-idle" => [
                 golden("goose/blocked_tool_approval.txt"),
                 golden("goose/idle_prompt.txt"),
@@ -206,6 +219,12 @@
             "grok/idle_prompt.txt",
             grok_titles(include_str!("../../fixtures/grok/titles_idle.txt")),
             "nothing",
+        ));
+        cases.extend(sweep(
+            "grok",
+            "grok/v116_idle_prompt.txt",
+            grok_titles(include_str!("../../fixtures/grok/titles_blocked.txt")),
+            "blocked title-action-required",
         ));
         cases
     }
