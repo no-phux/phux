@@ -345,3 +345,44 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Cmd+W on a session's only pane closes it (Keep session, the default):
+/// the server holds it for Undo, and the window says the session is empty,
+/// with New tab, rather than "Opening…" until the time limit ends.
+#[test]
+fn cmd_w_on_a_sessions_only_pane_takes_it_off_screen() -> Result<(), String> {
+    let hello = phux_wire_fixtures::HelloOk::new(
+        vec![1; 16],
+        phux_protocol::caps::ServerCapabilities::default(),
+    )
+    .features_ext(phux_protocol::caps::ServerFeatureExtSet::with(&[
+        phux_protocol::caps::ServerFeatureExt::Organization,
+    ]))
+    .features_ext2(phux_protocol::caps::ServerFeatureExt2Set::with(&[
+        phux_protocol::caps::ServerFeatureExt2::UndoClose,
+    ]))
+    .build();
+    let records = mirrors([ResourceKind::Terminal; 1]);
+    let one = doc(LayoutNode::Leaf(id(1)));
+    let (client, mut rt) = super::super::fixture_from(&records, &one, false, hello);
+    if focus(&rt) != Some(id(1)) {
+        return Err(format!("{:?} shown at the start", focus(&rt)));
+    }
+    outbound(&client);
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTerminal, tx));
+    for _ in 0..3 {
+        step(&mut rt);
+    }
+    let sent = sent_commands(&client);
+    if !rt.state.recently_closed(&id(1)) {
+        return Err(format!("the pane was not held: {sent:?}"));
+    }
+    if let Some(shown) = focus(&rt) {
+        return Err(format!("{shown} is still on screen"));
+    }
+    let standing = rt.state.standing();
+    if standing != crate::desk::link::Standing::NoTerminals {
+        return Err(format!("the empty session reads {standing:?}"));
+    }
+    Ok(())
+}

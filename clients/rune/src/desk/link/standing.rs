@@ -252,6 +252,12 @@ impl Desk {
         let session = topology.sessions.iter().find(|s| Some(s.id) == selected);
         let waiting =
             self.connection.pending_session.is_some() || !self.connection.pending_spawns.is_empty();
+        // A pane held for Undo Close still runs on the server, but it is
+        // closed here: a session left with only those is empty, not opening.
+        let open = |session: u32| {
+            (topology.panes.iter())
+                .any(|p| p.session_id == session && !self.recently_closed(&p.terminal_id))
+        };
         match session {
             _ if waiting => Standing::Opening,
             None if topology
@@ -261,10 +267,7 @@ impl Desk {
             {
                 Standing::NoSessions
             }
-            Some(s)
-                if !topology.panes.iter().any(|p| p.session_id == s.id)
-                    && self.default_document(s.id).is_none() =>
-            {
+            Some(s) if !open(s.id) && self.default_document(s.id).is_none() => {
                 match self.ended_by_restart().len() {
                     0 => Standing::NoTerminals,
                     ended if self.restoring() => Standing::Restoring(ended),
