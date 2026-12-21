@@ -229,8 +229,8 @@ test("every registered tool schema, including union branches, is strict", () => 
   assert.equal((PhuxCreateParams as ObjectSchema).properties?.command?.minItems, 1);
   assert.equal((PhuxSendKeysParams as ObjectSchema).properties?.keys?.minItems, 1);
   assert.equal((PhuxRunParams as ObjectSchema).properties?.command?.type, "string");
-  assert.equal((PhuxRunParams as ObjectSchema).properties?.timeout_seconds?.minimum, 1);
-  assert.equal((PhuxWaitParams as ObjectSchema).properties?.timeout_seconds?.minimum, 1);
+  assert.equal((PhuxRunParams as ObjectSchema).properties?.timeout_secs?.minimum, 1);
+  assert.equal((PhuxWaitParams as ObjectSchema).properties?.timeout_secs?.minimum, 1);
   assert.deepEqual((PhuxWaitParams as ObjectSchema).not?.anyOf?.map((branch) => branch.required),
     [["until", "idle_ms"], ["until", "regex"], ["regex", "idle_ms"]]);
 });
@@ -258,8 +258,8 @@ test("placement and spatial schemas encode conditional requirements and numeric 
 
 test("list and create execute their registered operations", async () => {
   const { tools, requests, store } = fixture();
-  const listed = await tool(tools, "phux_list").execute("list", {});
-  const created = await tool(tools, "phux_create").execute("create", {
+  const listed = await tool(tools, "phux_ls").execute("list", {});
+  const created = await tool(tools, "phux_new").execute("create", {
     name: "fresh", cwd: "/repo", command: ["bash", "-lc", "echo ok"],
   });
 
@@ -292,10 +292,10 @@ test("send, run, and wait execute documented argv with cancellation and timeouts
     target: "@9", keys: ["C-c", "Enter"], local_timeout_ms: 500,
   }, controller.signal);
   await tool(tools, "phux_run").execute("run", {
-    target: "@9", command: "echo ok", timeout_seconds: 30,
+    target: "@9", command: "echo ok", timeout_secs: 30,
   }, controller.signal);
   const waited = await tool(tools, "phux_wait").execute("wait", {
-    target: "@9", until: "done", timeout_seconds: 2,
+    target: "@9", until: "done", timeout_secs: 2,
   }, controller.signal);
 
   assert.deepEqual(requests.map((request) => request.args), [
@@ -318,7 +318,7 @@ test("wait rejects competing conditions without executing", async () => {
 
 test("panes, spawn, and launch execute and save validated aliases", async () => {
   const { tools, requests, store } = fixture();
-  const panes = await tool(tools, "phux_panes").execute("panes", {});
+  const panes = await tool(tools, "phux_agent_list").execute("panes", {});
   await tool(tools, "phux_spawn").execute("spawn", { alias: "shell", command: ["bash"] });
   await tool(tools, "phux_launch").execute("launch", { integration: "codex", alias: "agent" });
 
@@ -404,8 +404,8 @@ test("ask executes and watch returns bounded event output", async () => {
   const asked = await tool(tools, "phux_ask").execute("ask", {
     target: "@3", question: "Approve?", id: "q",
   });
-  const watched = await tool(tools, "phux_watch_events").execute("watch", {
-    target: "@3", duration_ms: 250, max_events: 100,
+  const watched = await tool(tools, "phux_watch").execute("watch", {
+    target: "@3", timeout_secs: 1, max_events: 100,
   });
 
   assert.match(text(asked), /Reported ask/);
@@ -413,7 +413,7 @@ test("ask executes and watch returns bounded event output", async () => {
   assert.equal(watched.details?.modelOutputTruncated, true);
   assert.ok(Buffer.byteLength(text(watched)) <= MAX_MODEL_BYTES);
   assert.ok(text(watched).split("\n").length <= MAX_MODEL_LINES);
-  assert.equal(requests.find((request) => request.args[0] === "watch")?.timeoutMs, 250);
+  assert.equal(requests.find((request) => request.args[0] === "watch")?.timeoutMs, 1000);
 });
 
 test("rendered snapshot executes and bounds the maximum frame", async () => {
@@ -474,7 +474,7 @@ test("bounded terminal results expose adapter and phux truncation", async () => 
 
 test("custom renderers sanitize dynamic fields and show compact summaries", async () => {
   const { tools } = fixture();
-  const create = tool(tools, "phux_create");
+  const create = tool(tools, "phux_new");
   const created = await create.execute("create", { name: "fresh" });
   assert.match(create.renderResult?.(created, {}, theme, {}).render(80).join("\n") ?? "", /created fresh:window-0 @9/);
 
@@ -535,8 +535,8 @@ test("run and all wait operations are finite and keep operation and local deadli
     ["phux_agent_wait", { target: "@9" }],
     ["phux_resource_wait", { target: "@9" }],
   ] as const) {
-    for (const timeout_seconds of [0, -1, Infinity, 1.5]) {
-      await assert.rejects(tool(tools, name).execute("unbounded", { ...params, timeout_seconds }), RangeError);
+    for (const timeout_secs of [0, -1, Infinity, 1.5]) {
+      await assert.rejects(tool(tools, name).execute("unbounded", { ...params, timeout_secs }), RangeError);
     }
     await tool(tools, name).execute("default", params);
   }
@@ -545,7 +545,7 @@ test("run and all wait operations are finite and keep operation and local deadli
     assert.equal(request.args[request.args.indexOf("--timeout") + 1], "30");
     assert.equal(request.timeoutMs, 35_000);
   }
-  await tool(tools, "phux_agent_wait").execute("long", { target: "@9", timeout_seconds: 120 });
+  await tool(tools, "phux_agent_wait").execute("long", { target: "@9", timeout_secs: 120 });
   assert.equal(requests.at(-1)?.timeoutMs, 125_000);
   await tool(tools, "phux_run").execute("short-local", { target: "@9", command: "echo ok", local_timeout_ms: 250 });
   assert.equal(requests.at(-1)?.timeoutMs, 250);
@@ -553,7 +553,7 @@ test("run and all wait operations are finite and keep operation and local deadli
   assert.equal(requests.at(-1)?.args.includes("--wait"), false);
   assert.equal(requests.at(-1)?.args.includes("--timeout"), false);
   await assert.rejects(tool(tools, "phux_agent_prompt").execute("invalid", {
-    target: "@9", text: "work", wait: false, timeout_seconds: 1,
+    target: "@9", text: "work", wait: false, timeout_secs: 1,
   }));
 });
 

@@ -28,9 +28,8 @@ nested terminal UI or replace the harness's execution policy.
 | See a mirrored window, page or display | `phux_surface_snapshot` (returns an image) |
 | Diagnose missing server or incompatible CLI | `phux_status`, `phux_runtime_info` |
 
-The live schemas are authoritative. OMP and OpenCode use MCP's names, with
-older aliases still present as deprecated. Pi uses `phux_list`, `phux_panes`,
-`phux_create`, `timeout_seconds`, and `retain_seconds`, and adds branch-local
+The live schemas are authoritative. OMP, OpenCode and Pi use MCP's names; OMP
+and OpenCode still list older aliases as deprecated. Pi adds branch-local
 aliases/groups, layout operations, events, tags, and confirmed process control.
 Do not invent tools in a harness where they are not registered. Document tools
 take the `@N` id `phux_documents` lists, not its parent pane; document contents,
