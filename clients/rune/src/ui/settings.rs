@@ -244,6 +244,7 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
             "settings-back",
             "Back to Settings",
             &icons::CHEVRON_LEFT,
+            true,
             t,
         )
         .focusable(true)
