@@ -1,6 +1,20 @@
 import { expect, test } from "bun:test";
 import { appleLegs } from "./runner-labels.ts";
 
+test("composed runner labels count Apple shards with their resolved versions", () => {
+  const strategy = { matrix: { os: ["macos", "ubuntu"], version: [26, 27], shard: [1, 2] } };
+  const legs = (runner: string) =>
+    appleLegs("build", { "runs-on": runner, strategy }).map((leg) => leg.runsOn);
+  expect(legs("${{ matrix.os }}-26")).toEqual(Array<string>(4).fill("macos-26"));
+  expect(legs("${{ matrix.os }}-${{ matrix.version }}")).toEqual([
+    "macos-26",
+    "macos-26",
+    "macos-27",
+    "macos-27",
+  ]);
+  expect(legs("ubuntu-${{ matrix.version }}")).toEqual([]);
+});
+
 test("Actions context and property names ignore case when selecting Apple runners", () => {
   const Target = [{ buildOS: "macOS-26" }, { buildOS: "ubuntu-24.04" }];
   const strategy = { matrix: { Target, shard: [1, 2] } };
@@ -22,4 +36,10 @@ test("indexed matrix labels count only the selected runner across shards", () =>
   expect(legs("${{ matrix.target.runners[0] }}")).toEqual(["xcode-27", "xcode-27"]);
   expect(legs("${{ matrix.target['runners'][ 1 ] }}")).toEqual(["macos-26", "macos-26"]);
   expect(legs("${{ matrix.target.runners[2] }}")).toEqual([]);
+  expect(legs("${{ matrix.target.runners }}")).toEqual([
+    "macos-26",
+    "macos-26",
+    "xcode-27",
+    "xcode-27",
+  ]);
 });
