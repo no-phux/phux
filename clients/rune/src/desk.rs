@@ -18,6 +18,9 @@ use crate::grid::Metrics;
 use crate::launch::Resolved;
 
 pub(crate) mod accessibility;
+// ponytail: the runtime serves ssh-agent over Unix sockets only; Windows
+// gets an inert forward (agent_forward/off.rs) until named pipes land.
+#[cfg_attr(not(unix), path = "desk/agent_forward/off.rs")]
 mod agent_forward;
 mod arrivals;
 mod attach;
