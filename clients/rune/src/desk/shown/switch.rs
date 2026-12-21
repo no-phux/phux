@@ -153,7 +153,7 @@ impl Desk {
     /// for neither the pane being left nor one not yet on screen, so it is
     /// refused out loud. True when refused.
     pub(in crate::desk) fn refuse_paste_while_switching(&mut self) -> bool {
-        let switching = self.switching_session();
+        let switching = self.switching_session() || self.switch_covers();
         if switching {
             refuse();
             self.say(super::super::NoticeKind::Error, SWITCHING_PASTE);

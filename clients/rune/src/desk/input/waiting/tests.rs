@@ -192,6 +192,133 @@ fn a_replacement_that_never_comes_refuses_the_waiting_keys_out_loud() {
 }
 
 #[test]
+fn resize_keeps_paste_between_the_keys_on_the_wire() {
+    use phux_protocol::input::InputEvent;
+    use phux_protocol::input::paste::PasteTrust;
+    use phux_protocol::wire::frame::Command;
+
+    let (client, mut rt) = input_fixture();
+    rt.frame(0.0);
+    let terminal = rt.state.shown_resource().cloned().unwrap();
+    let _ = client.take_outbound();
+    let (ids, size) = resize(&client, &terminal);
+    rt.update(|desk, _| {
+        type_text(desk, "A");
+        desk.paste(&terminal, "B");
+        type_text(desk, "C");
+    });
+    let mut frames = sent(&client);
+    replace(&client, &terminal, ids, size);
+    poll(&mut rt, 0.5);
+    poll(&mut rt, 0.6);
+    frames.extend(sent(&client));
+    let mut order = Vec::new();
+    for frame in frames {
+        match frame {
+            FrameKind::InputKey { terminal_id, event } => {
+                assert_eq!(terminal_id, terminal);
+                order.push(format!("key {}", event.text.unwrap()));
+            }
+            FrameKind::Command {
+                command:
+                    Command::ApplyInput {
+                        terminal_id,
+                        events,
+                        ..
+                    },
+                ..
+            } => {
+                assert_eq!(terminal_id, terminal);
+                let [InputEvent::Paste(paste)] = events.as_slice() else {
+                    panic!("expected one paste");
+                };
+                assert_eq!(paste.trust, PasteTrust::Trusted);
+                order.push(format!(
+                    "paste {}",
+                    std::str::from_utf8(&paste.data).unwrap()
+                ));
+            }
+            FrameKind::InputPaste { .. } => panic!("expected acknowledged paste"),
+            _ => {}
+        }
+    }
+    assert_eq!(order, ["key A", "paste B", "key C"]);
+    assert_eq!(rt.state.connection.pastes.len(), 1);
+}
+
+#[test]
+fn a_covered_same_session_switch_refuses_the_whole_waiting_batch() {
+    let replica = crate::test_support::terminal::Replica::pending(120, 40, 2);
+    let client = &replica.client;
+    let mut desk = replica.window().with_phone(true);
+    replica.show(&mut desk);
+    let terminal = &replica.terminal;
+    let (ids, size) = resize(client, terminal);
+    let _ = client.take_outbound();
+    type_text(&mut desk, "A");
+    desk.paste(terminal, "B");
+    type_text(&mut desk, "C");
+    desk.connection.wanted = Some((ResourceId::local(2), std::time::Instant::now()));
+    desk.phone.as_mut().unwrap().swipe.switch.covered = Some(crate::desk::phone::swipe::Covered {
+        name: desk.session_of_terminal(terminal).unwrap(),
+        since: desk.clock,
+        cue: false,
+    });
+    assert!(desk.pending_switch().is_some());
+    assert!(desk.switch_covers());
+    assert!(!desk.switching_session());
+    assert!(desk.refuse_paste_while_switching());
+    assert!(desk.connection.opening.waiting.is_some());
+    replace(client, terminal, ids, size);
+    let mut rt = crate::test_support::app(desk, crate::test_support::SIZE, 1.0);
+    rt.update(|desk, tx| assert!(desk.tend_waiting(tx)));
+    crate::test_support::assert_no_typing(client);
+    assert!(rt.state.connection.opening.waiting.is_none());
+    assert!(rt.state.connection.pastes.is_empty());
+    assert_eq!(rt.state.input_refusals, 1);
+}
+
+#[test]
+fn a_paste_behind_typing_still_needs_confirmation_for_line_breaks() {
+    let (client, mut rt) = input_fixture();
+    rt.frame(0.0);
+    let terminal = rt.state.shown_resource().cloned().unwrap();
+    let _ = client.take_outbound();
+    let (ids, size) = resize(&client, &terminal);
+    rt.update(|desk, _| {
+        type_text(desk, "A");
+        desk.paste(&terminal, "B\n");
+        assert!(matches!(
+            desk.pending,
+            Some(crate::desk::Pending::Paste(..))
+        ));
+    });
+    replace(&client, &terminal, ids, size);
+    poll(&mut rt, 0.5);
+    assert_eq!(typed(&client), "A");
+    assert!(rt.state.connection.pastes.is_empty());
+}
+
+#[test]
+fn a_waiting_paste_cannot_follow_the_view_into_a_new_epoch() {
+    let (client, mut rt) = input_fixture();
+    rt.frame(0.0);
+    let terminal = rt.state.shown_resource().cloned().unwrap();
+    let _ = client.take_outbound();
+    let (ids, size) = resize(&client, &terminal);
+    rt.update(|desk, _| {
+        type_text(desk, "A");
+        desk.paste(&terminal, "B");
+        desk.connection.view_epoch += 1;
+    });
+    replace(&client, &terminal, ids, size);
+    rt.update(|desk, tx| assert!(desk.tend_waiting(tx)));
+    assert!(rt.state.connection.pastes.is_empty());
+    assert_eq!(typed(&client), "A");
+    assert!(crate::test_support::notice(&rt.state).contains("nothing was pasted"));
+}
+
+#[test]
 fn a_paste_during_a_resize_replacement_is_taken_not_called_offline() {
     let (client, mut rt) = input_fixture();
     rt.frame(0.0);

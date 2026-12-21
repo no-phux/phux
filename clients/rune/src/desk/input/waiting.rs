@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use phux_client_runtime::control::{ControlPlane, Status};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::MAX_FRAME_LEN;
 use rune::Tx;
 
 use super::super::{Desk, NoticeKind};
@@ -28,17 +29,33 @@ const WAIT_FOR: f64 = 3.0;
 /// How soon a wait looks again when no frame wakes it first.
 const RECHECK: Duration = Duration::from_millis(50);
 
-#[derive(Debug)]
+enum Input {
+    Typed(Typed),
+    Paste { text: String, epoch: u64 },
+}
+
 pub(in crate::desk) struct Waiting {
     terminal: ResourceId,
-    keys: Vec<Typed>,
+    inputs: Vec<Input>,
     bytes: usize,
+    paste_bytes: usize,
     /// The clock when the first of these keys was typed.
     since: f64,
     /// The server incarnation they were typed for.
     server: Option<Vec<u8>>,
     /// They waited through a redial.
     redial: bool,
+}
+
+// Neither typed secrets nor clipboard contents belong in diagnostics.
+impl std::fmt::Debug for Waiting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Waiting")
+            .field("terminal", &self.terminal)
+            .field("inputs", &self.inputs.len())
+            .field("since", &self.since)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Whether a link that was attached is dialing back: input waits for it.
@@ -63,8 +80,9 @@ impl Waiting {
         }
         Some(Self {
             terminal: terminal.clone(),
-            keys: Vec::new(),
+            inputs: Vec::new(),
             bytes: 0,
+            paste_bytes: 0,
             since,
             server: control.server().map(|info| info.id.clone()),
             redial,
@@ -73,6 +91,37 @@ impl Waiting {
 
     fn matches(&self, control: &ControlPlane, terminal: &ResourceId) -> bool {
         terminal == &self.terminal && self.server.as_ref() == control.server().map(|info| &info.id)
+    }
+
+    /// Only hold a paste behind earlier input for this pane. Keep the
+    /// clipboard payload budget separate from the small typing budget.
+    pub(super) fn push_paste(
+        &mut self,
+        client: &phux_client_runtime::Client,
+        text: &str,
+        epoch: u64,
+    ) -> Result<(), &'static str> {
+        let eligible = client.with_control(|control| {
+            epoch == control.connection_epoch()
+                && self.matches(control, &self.terminal)
+                && (control.input_ready(&self.terminal) || control.input_waits(&self.terminal))
+        });
+        if !eligible {
+            return Err(super::PASTE_OFFLINE);
+        }
+        if text.is_empty()
+            || self.bytes == WAIT_BYTES
+            || text.len() > MAX_FRAME_LEN as usize - self.paste_bytes
+        {
+            return Err("Paste refused; nothing was written.");
+        }
+        self.bytes += 1;
+        self.paste_bytes += text.len();
+        self.inputs.push(Input::Paste {
+            text: text.to_owned(),
+            epoch,
+        });
+        Ok(())
     }
 
     fn live(&mut self, control: &ControlPlane) -> bool {
@@ -86,6 +135,27 @@ impl Waiting {
 }
 
 impl Desk {
+    /// A replacement may change bracketed mode before a held paste runs.
+    /// Only trust the current mode for immediate pastes.
+    pub(super) fn paste_bracketing(&mut self, terminal: &ResourceId) -> Option<bool> {
+        let held = self.waiting_on(terminal).is_some();
+        let client = self.connection.client.as_ref()?;
+        Some(
+            !held
+                && client
+                    .engine()
+                    .is_some_and(|engine| engine.bracketed_paste(terminal).unwrap_or(false)),
+        )
+    }
+
+    pub(super) fn waiting_on(&mut self, terminal: &ResourceId) -> Option<&mut Waiting> {
+        self.connection
+            .opening
+            .waiting
+            .as_mut()
+            .filter(|wait| &wait.terminal == terminal)
+    }
+
     /// The server can change between a poll and a key, reusing terminal ids.
     /// Check both the view and any queued origin under the send lock.
     pub(super) fn input_matches(
@@ -158,7 +228,7 @@ impl Desk {
             return;
         }
         waiting.bytes += bytes;
-        waiting.keys.push(typed.clone());
+        waiting.inputs.push(Input::Typed(typed.clone()));
     }
 
     /// Send waiting input, in order, once its terminal takes it. It is
@@ -172,7 +242,11 @@ impl Desk {
         let same = self
             .keyboard()
             .is_some_and(|(shown, _)| shown == &waiting.terminal);
-        if !same || self.switching_session() || self.clock - waiting.since >= WAIT_FOR {
+        if !same
+            || self.switch_covers()
+            || self.switching_session()
+            || self.clock - waiting.since >= WAIT_FOR
+        {
             self.refuse_waiting();
             return true;
         }
@@ -194,10 +268,16 @@ impl Desk {
             tx.wake_after(RECHECK);
             return false;
         }
-        // A key may find the terminal waiting again: it and every key after
-        // it wait once more, on the first key's clock.
-        for typed in &waiting.keys {
-            self.send_or_wait(typed, Some(&waiting));
+        // If a key starts another wait, subsequent input joins that queue
+        // on the first key's clock. Pastes retain their original epoch.
+        for input in &waiting.inputs {
+            match input {
+                Input::Typed(typed) => self.send_or_wait(typed, Some(&waiting)),
+                Input::Paste { text, epoch } if *epoch == self.connection.view_epoch => {
+                    self.send_paste(&waiting.terminal, text);
+                }
+                Input::Paste { .. } => self.say(NoticeKind::Error, super::PASTE_OFFLINE),
+            }
         }
         if let Some(again) = self.connection.opening.waiting.as_mut() {
             again.since = waiting.since;
