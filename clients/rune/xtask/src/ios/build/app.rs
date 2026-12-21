@@ -45,6 +45,7 @@ pub(crate) struct Identity {
     pub build_number: String,
     pub app_group: Option<String>,
     pub live_gateway: Option<String>,
+    pub associated_domains: Vec<String>,
 }
 
 fn numeric(version: &str) -> String {
@@ -69,6 +70,8 @@ const BUILD: Check = |v| checked(v, r"[0-9]+(\.[0-9]+){0,2}", "build number");
 const GROUP: Check = |v| checked(v, r"group(\.[A-Za-z0-9-]+)+", "App Group");
 const URL: &str = r"https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*";
 const GATEWAY: Check = |v| checked(v, URL, "https gateway URL");
+const APPLINKS: &str = r"applinks:[a-z0-9-]+(\.[a-z0-9-]+)+";
+const DOMAIN: Check = |v| checked(v, APPLINKS, "associated domain");
 
 fn absolute(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
@@ -106,6 +109,10 @@ pub(crate) struct Args {
     /// while the app is closed.
     #[arg(long, value_parser = GATEWAY, requires = "app_group")]
     pub live_gateway: Option<String>,
+    /// An associated domain the distributor's profile grants, such as
+    /// `applinks:phux.sh`; repeat for several. Signing claims them.
+    #[arg(long, value_parser = DOMAIN)]
+    pub associated_domain: Vec<String>,
     /// Explicit bridge Cargo features, comma-separated. The shipping graph
     /// already links `opencode-view`; omitted keeps the ordinary native app.
     #[arg(long)]
@@ -127,6 +134,7 @@ impl Args {
             version,
             app_group: self.app_group.clone(),
             live_gateway: self.live_gateway.clone(),
+            associated_domains: self.associated_domain.clone(),
         }
     }
 }
@@ -173,6 +181,12 @@ pub(crate) fn bundle_plist(
     }
     if let Some(gateway) = &identity.live_gateway {
         info.insert("PhuxLiveGateway".into(), gateway.clone().into());
+    }
+    // What the distributor signs as com.apple.developer.associated-domains;
+    // App.swift opens their https://phux.sh/connect links like phux:// ones.
+    if !identity.associated_domains.is_empty() {
+        let domains = plist::to_value(&identity.associated_domains)?;
+        info.insert("PhuxAssociatedDomains".into(), domains);
     }
     let (id, name) = (&identity.bundle_id, &identity.display_name);
     info.extend(to_dict(&json!({

@@ -49,7 +49,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var root: RuneController?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        open(scene, url: options.urlContexts.first?.url)
+        open(scene, url: options.urlContexts.first?.url ?? options.userActivities.compactMap(Self.webLink).first)
     }
     func open(_ scene: UIWindowScene, url: URL?) {
         phux_rune_ios_prewarm() // Compile the renderer while UIKit builds the window.
@@ -67,6 +67,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         if let url = contexts.first?.url { root?.importPairing(url) }
+    }
+    /// A universal link (the distributor's applinks:phux.sh): the same
+    /// import and confirmation as a phux:// link.
+    func scene(_ scene: UIScene, continue activity: NSUserActivity) {
+        if let url = Self.webLink(activity) { root?.importPairing(url) }
+    }
+    nonisolated private static func webLink(_ activity: NSUserActivity) -> URL? {
+        activity.activityType == NSUserActivityTypeBrowsingWeb ? activity.webpageURL : nil
     }
     func sceneDidBecomeActive(_ scene: UIScene) {
         for error in NativeIdentity.retryPendingCleanup() + HostSettings.retryPendingCleanup() {
@@ -200,13 +208,19 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         url.scheme == "phux" && ["inbox", "pane"].contains(url.host() ?? "")
     }
 
+    /// The phux.sh pairing page, the one web link the app opens: a custom
+    /// scheme any app can register, a universal link only this one.
+    static func isPairingWebLink(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host() == "phux.sh" && url.path() == "/connect"
+    }
+
     func importPairing(_ url: URL) {
         if Self.isCardLink(url) {
             guard started else { pendingCard = url.absoluteString; return }
             surface?.openLink(url.absoluteString)
             return
         }
-        guard let scheme = url.scheme, Self.pairingSchemes.contains(scheme) else { return }
+        guard let scheme = url.scheme, Self.pairingSchemes.contains(scheme) || Self.isPairingWebLink(url) else { return }
         guard started else { pendingLink = url.absoluteString; return }
         connection(link: url.absoluteString)
     }
