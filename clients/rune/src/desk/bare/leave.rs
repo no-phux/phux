@@ -21,9 +21,12 @@ pub(in crate::desk) enum Exit {
 
 impl Desk {
     /// The person asked to leave. While the session is ending it is asked
-    /// for already.
+    /// for already. A window whose connection is down cannot see the
+    /// session end, so it waits for nothing: its chrome comes back at
+    /// once, and the session is ended when the connection is back (`reap`).
     pub(super) fn leave_bare(&mut self) {
-        let attached = self.connection.client.is_some();
+        let attached = self.connection.client.is_some()
+            && self.connection.status == phux_client_runtime::control::Status::Attached;
         self.end_bare(if attached { Exit::Home } else { Exit::Now });
     }
 
@@ -48,12 +51,16 @@ impl Desk {
         let Some(key) = key else {
             if let Some(operation) = operation.filter(|_| state == State::Creating) {
                 self.features.scenes.bare.doom(operation);
+                // Its answer may never reach this window.
+                self.bare_create_unanswered();
             }
             return self.retire_bare();
         };
         // One that was shown and is no longer listed ended itself.
         if state != State::Shown || self.bare_session_id().is_some() {
-            self.kill_bare_session(key);
+            // Waiting for nothing, the window has no connection to speak
+            // of: a kill that cannot be sent is `reap`'s, not an error.
+            self.kill_bare_session(key, exit != Exit::Now);
         }
         if exit == Exit::Now {
             return self.retire_bare();
@@ -68,14 +75,15 @@ impl Desk {
         }
     }
 
-    /// Ask the host to end session `key`. False, and said, when it could
-    /// not be asked; `reap` asks again on the next connection.
-    pub(super) fn kill_bare_session(&mut self, key: SessionKey) -> bool {
+    /// Ask the host to end session `key`. False when it could not be
+    /// asked, and said when `aloud`; `reap` asks again on the next
+    /// connection.
+    pub(super) fn kill_bare_session(&mut self, key: SessionKey, aloud: bool) -> bool {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };
         let asked = client.with_control(|control| control.kill_session(key));
-        if let Err(error) = &asked {
+        if let (Err(error), true) = (&asked, aloud) {
             self.say(NoticeKind::Error, format!("Session not closed: {error}"));
         }
         asked.is_ok()

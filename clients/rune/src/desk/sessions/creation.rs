@@ -277,7 +277,9 @@ impl Desk {
                 self.link.created = None;
                 self.link.created_target = None;
                 self.drop_creation_selection();
-                self.bare_create_failed(operation);
+                let unknown =
+                    matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. });
+                self.bare_create_failed(operation, unknown);
                 self.connection.error = Some(format!(
                     "The new session didn't finish: {}.",
                     crate::desk::outcome::outcome_words(other)

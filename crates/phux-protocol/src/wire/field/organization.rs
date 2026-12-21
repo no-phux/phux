@@ -142,8 +142,10 @@ pub mod org_launch {
     /// relaunched Terminal resumes.
     pub const RESTORE: u32 = 5;
     /// The grid a Terminal starts at, positional `u16 cols || u16 rows`.
+    ///
     /// Absent, or zero either way: the host picks (a view's size, else its
-    /// headless default). An older host skips the field.
+    /// headless default). The host bounds it and uses it for the Terminal's
+    /// first start only. An older host skips the field.
     pub const SIZE: u32 = 6;
 }
 

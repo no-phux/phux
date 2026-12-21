@@ -113,7 +113,7 @@ impl Desk {
             Shortcut::CopyConfig => self.copy_config(tx),
             Shortcut::RestoreSessions => self.restore_sessions(),
             Shortcut::ReviewRawRelaunch => self.review_raw_relaunch(),
-            Shortcut::Bare => self.toggle_bare(),
+            Shortcut::Bare => self.toggle_bare_at(tx.clock()),
             Shortcut::DisplayPanes => self.display_panes(),
             Shortcut::FocusSidebar => self.focus_sidebar(tx),
             Shortcut::SyncPanes => self.toggle_sync(),

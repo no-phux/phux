@@ -177,11 +177,7 @@ impl Desk {
     /// window's usual choice of a session. Runs every poll of an attached
     /// window, and first ends what an earlier run of the app left behind.
     pub(in crate::desk) fn settle_bare(&mut self, client: &Client) -> bool {
-        // A session made on another connection means nothing on this one;
-        // `reap` ends it if this server still lists it.
-        if (self.bare.as_ref()).is_some_and(|bare| bare.epoch != self.connection.view_epoch) {
-            self.end_bare(Exit::Now);
-        }
+        self.bare_reconnected();
         self.reap_bare(client);
         let Some(seen) = self.bare_seen(client) else {
             return false;
@@ -192,11 +188,8 @@ impl Desk {
         match step(state, &seen) {
             Next::Wait => {}
             Next::Listed => self.bare_state(State::Landing { listed: true }, false),
-            Next::Show => self.bare_state(State::Shown, true),
-            Next::Fail => {
-                self.say(NoticeKind::Error, "The terminal UI didn’t start.");
-                self.end_bare(Exit::Home);
-            }
+            Next::Show => self.bare_show(),
+            Next::Fail => self.bare_never_started(Exit::Home),
             Next::End(exit) => self.end_bare(exit),
             Next::Unveil => {
                 if let State::Leaving { home, .. } = state {
@@ -205,12 +198,72 @@ impl Desk {
                 }
             }
             Next::GoHome => {
+                // What it goes back to is drawn with its chrome from its
+                // first frame, cover or none.
+                if let State::Leaving { home, .. } = state {
+                    let chromeless = false;
+                    self.bare_state(State::Leaving { chromeless, home }, false);
+                }
                 self.bare_go_home(client);
             }
             Next::Done => self.bare_done(seen.listed),
         }
         let state = self.bare.as_ref().map(|bare| bare.state);
         matches!(state, Some(State::Leaving { .. }))
+    }
+
+    /// The connection came back as another. A session with a key is still
+    /// this window's: keys outlive a reconnect, so it is ended and the
+    /// window goes back where it came from, as any way out does. A create
+    /// still unanswered is not followed across connections.
+    fn bare_reconnected(&mut self) {
+        let (epoch, clock) = (self.connection.view_epoch, self.clock);
+        let Some(bare) = self.bare.as_mut().filter(|bare| bare.epoch != epoch) else {
+            return;
+        };
+        let Some(key) = bare.key else {
+            return self.end_bare(Exit::Now);
+        };
+        bare.epoch = epoch;
+        // Panes are numbered anew.
+        bare.pane = None;
+        if !matches!(bare.state, State::Leaving { .. }) {
+            return self.end_bare(Exit::Home);
+        }
+        // Its kill may have gone down with the old transport.
+        bare.since = clock;
+        if self.bare_session_id().is_some() {
+            self.kill_bare_session(key, true);
+        }
+    }
+
+    /// A deadline of the round trip passed and no poll of an attached
+    /// window acted on it (`settle_bare` runs only for one): the connection
+    /// is down, and nothing more can be seen of the session. The window
+    /// stops waiting; the session is ended when the connection is back.
+    pub(crate) fn expire_bare(&mut self) {
+        let Some(bare) = &self.bare else { return };
+        let waited = self.clock - bare.since;
+        match bare.state {
+            State::Creating if waited >= CREATE_MAX => self.bare_never_started(Exit::Now),
+            State::Landing { .. } if waited >= LAND_MAX => self.bare_never_started(Exit::Now),
+            State::Leaving { .. } if waited >= LEAVE_MAX + RETURN_MAX => self.retire_bare(),
+            _ => {}
+        }
+    }
+
+    fn bare_never_started(&mut self, exit: Exit) {
+        self.say(NoticeKind::Error, "The terminal UI didn’t start.");
+        self.end_bare(exit);
+    }
+
+    /// The terminal UI's pane is the one on screen: remember which.
+    fn bare_show(&mut self) {
+        let pane = self.shown_resource().cloned();
+        self.bare_state(State::Shown, true);
+        if let Some(bare) = &mut self.bare {
+            bare.pane = pane;
+        }
     }
 
     /// The round trip is over. A session seen gone leaves no record.
@@ -242,35 +295,8 @@ impl Desk {
             (self.bare.as_ref()).is_some_and(|bare| matches!(bare.state, State::Landing { .. }));
         let on_screen = (self.shown_resource()).is_some_and(|pane| self.is_bare_pane(pane));
         if landing && on_screen {
-            self.bare_state(State::Shown, true);
+            self.bare_show();
         }
         landing && on_screen
-    }
-
-    /// Whether a switch has landed, for the scene that covers it. In: the
-    /// terminal UI's pane is on screen with a frame at the size the window
-    /// fitted it, so it is never shown at another. Out: the window is back
-    /// and the pane it shows has a frame. A switch that was refused, or
-    /// left before it happened, has landed too.
-    pub(crate) fn bare_settled(&self, entering: bool) -> bool {
-        let frame = || {
-            let client = self.connection.client.as_ref()?;
-            let pane = self.shown_resource()?;
-            let frame = client.acquire_view(self.view_of(pane)?)?;
-            Some((pane, (frame.cols, frame.rows)))
-        };
-        let Some(bare) = &self.bare else {
-            return entering || frame().is_some();
-        };
-        if !entering {
-            return false;
-        }
-        match bare.state {
-            State::Creating | State::Landing { .. } | State::Leaving { .. } => false,
-            State::Shown => frame().is_some_and(|(pane, size)| {
-                let fitted = self.pane_area(pane).map(|area| self.metrics().fit(area));
-                fitted == Some(size)
-            }),
-        }
     }
 }

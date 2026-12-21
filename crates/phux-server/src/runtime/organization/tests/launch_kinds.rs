@@ -356,7 +356,8 @@ fn an_immediate_create_takes_the_size_of_the_view_in_use() {
 
 /// A session created with a start size seeds its Terminal at that grid, not
 /// 80x24: nobody views a session that does not exist yet, so the creator
-/// says how large its window is. A degenerate size is no size.
+/// says how large its window is. A degenerate size is no size, and none is
+/// larger than a window's.
 #[test]
 fn a_created_session_starts_at_the_size_its_creator_gave() {
     run(async {
@@ -382,5 +383,11 @@ fn a_created_session_starts_at_the_size_its_creator_gave() {
         let headless = crate::state::HEADLESS_TERMINAL_DIMS;
         assert_eq!(seeded(2, "plain", None), Some(headless));
         assert_eq!(seeded(3, "flat", Some((0, 40))), Some(headless));
+        let most = crate::org_wire::START_SIZE_MAX;
+        assert_eq!(
+            seeded(4, "vast", Some((u16::MAX, 40))),
+            Some((most, 40)),
+            "a size no window has is bounded before it is stored"
+        );
     });
 }

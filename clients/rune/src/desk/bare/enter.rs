@@ -26,16 +26,25 @@ impl Desk {
     }
 
     /// Whether the terminal UI can be entered now, saying why not when the
-    /// window has a connection and nothing to attach.
+    /// window has a connection and nothing to attach. Never while a switch
+    /// to another session is on its way: the origin would be the session
+    /// on screen and the connection's selection the one coming, which reads
+    /// as the person having left.
     pub(super) fn can_enter_bare(&mut self) -> bool {
-        if self.phone.is_some() || self.connection.client.is_none() {
+        let Some(client) = self
+            .connection
+            .client
+            .as_ref()
+            .filter(|_| self.phone.is_none())
+        else {
             return false;
-        }
+        };
+        let switching = self.displayed_session() != client.selected_session();
         if self.bare_origin().is_none() {
             self.say(NoticeKind::Info, "Open a session first.");
             return false;
         }
-        true
+        !switching
     }
 
     /// The session on screen and the pane shown in it, to come back to.
@@ -66,6 +75,8 @@ impl Desk {
         let Some(operation) = self.create_bare_session(session.clone(), argv, size) else {
             return;
         };
+        // On record before its answer: one that never comes still names it.
+        self.note_bare_create(&session, operation);
         self.bare = Some(Bare {
             session,
             key: None,
@@ -74,6 +85,7 @@ impl Desk {
             since: self.clock,
             operation: Some(operation),
             epoch: self.connection.view_epoch,
+            pane: None,
         });
     }
 
@@ -86,10 +98,11 @@ impl Desk {
         key: Option<SessionKey>,
     ) {
         let clock = self.clock;
-        let Some(bare) = self.bare.as_mut().filter(|bare| bare.awaits(operation)) else {
+        if !(self.bare.as_ref()).is_some_and(|bare| bare.awaits(operation)) {
             return;
-        };
-        let Some(key) = key else {
+        }
+        self.forget_bare_create(operation);
+        let (Some(key), Some(bare)) = (key, self.bare.as_mut()) else {
             return self.retire_bare();
         };
         bare.key = Some(key);
@@ -99,15 +112,20 @@ impl Desk {
     }
 
     /// The bare session's create was refused or lost: nothing was made that
-    /// this window can name.
-    pub(in crate::desk) fn bare_create_failed(&mut self, operation: OperationId) {
-        if self
-            .bare
-            .as_ref()
-            .is_some_and(|bare| bare.awaits(operation))
-        {
-            self.retire_bare();
+    /// this window can name. One whose outcome is `unknown` may still have
+    /// made a session: it is ended if its answer comes after all, and
+    /// looked for by name once it can no longer be answered.
+    pub(in crate::desk) fn bare_create_failed(&mut self, operation: OperationId, unknown: bool) {
+        if !(self.bare.as_ref()).is_some_and(|bare| bare.awaits(operation)) {
+            return;
         }
+        if unknown {
+            self.features.scenes.bare.doom(operation);
+            self.bare_create_unanswered();
+        } else {
+            self.forget_bare_create(operation);
+        }
+        self.retire_bare();
     }
 
     /// The window stopped following its creates (the connection changed): a
@@ -127,19 +145,26 @@ impl Desk {
         operation: OperationId,
         outcome: &phux_client_core::org_ops::OrgOutcome,
     ) -> bool {
+        use phux_client_core::org_ops::OrgOutcome;
         if !self.features.scenes.bare.take_doomed(operation) {
             return false;
         }
         if self.link.creating == Some(operation) {
             self.link.creating = None;
         }
-        if let phux_client_core::org_ops::OrgOutcome::Committed(receipt) = outcome
+        if matches!(outcome, OrgOutcome::Unknown { .. }) {
+            // Still unanswered: its record stands.
+            self.features.scenes.bare.doom(operation);
+            return true;
+        }
+        self.forget_bare_create(operation);
+        if let OrgOutcome::Committed(receipt) = outcome
             && let Some(key) = receipt.session
         {
             // On record first: a kill that cannot be sent is tried again
             // the next time the app connects.
             self.claim_bare(key);
-            self.kill_bare_session(key);
+            self.kill_bare_session(key, true);
             super::reap::release(key);
         }
         true

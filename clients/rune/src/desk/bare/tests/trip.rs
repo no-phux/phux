@@ -105,7 +105,11 @@ fn a_renamed_origin_is_returned_to_by_key_at_the_pane_it_showed() {
 
     desk.settle_bare(&client);
     assert_eq!(client.selected_session(), Some(1), "by key, not by name");
-    assert!(desk.bare_chromeless(), "until home is on screen");
+    assert!(
+        !desk.bare_chromeless(),
+        "home is drawn with its chrome from its first frame"
+    );
+    assert!(desk.bare.is_some(), "until home is on screen");
 
     show(&mut desk, 1);
     desk.settle_bare(&client);

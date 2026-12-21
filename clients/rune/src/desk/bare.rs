@@ -19,8 +19,11 @@ use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
 
 use super::Desk;
 
+mod cover;
 mod enter;
 mod leave;
+mod owner;
+mod pending;
 mod reap;
 mod settle;
 
@@ -35,8 +38,12 @@ pub(crate) struct Aside {
     /// lights, as the last view build measured it: the window less this is
     /// the terminal UI's pane.
     band: Cell<f32>,
-    /// The connection whose leftover sessions were ended (`reap`).
-    reaped: Option<u64>,
+    /// The connection whose leftover sessions were ended (`reap`): the
+    /// client's number, and its transport's.
+    reaped: Option<(u64, u64)>,
+    /// When, on the app clock, to look for leftovers again: a create went
+    /// unanswered and is by then too old to be answered (`pending`).
+    reap_at: Option<f64>,
     /// Creates the window stopped waiting for: each one's session is ended,
     /// by key, when its answer names it.
     doomed: Vec<OperationId>,
@@ -91,7 +98,7 @@ struct Origin {
 }
 
 /// Where the round trip has got to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum State {
     /// The create is submitted and unanswered. Leaving now forgets the
     /// round trip and ends the session when its create answers (`Aside`).
@@ -118,8 +125,12 @@ pub struct Bare {
     since: f64,
     /// The create this window submitted for it.
     operation: Option<OperationId>,
-    /// The connection it was made on: it means nothing on another.
+    /// The connection it was last seen on. Its key outlives a reconnect;
+    /// a create still unanswered does not.
     epoch: u64,
+    /// Its pane, once it reached the screen: still the terminal UI's when
+    /// the topology has stopped listing its session.
+    pane: Option<ResourceId>,
 }
 
 impl Bare {
@@ -138,6 +149,7 @@ impl Bare {
             since: 0.0,
             operation: None,
             epoch: 0,
+            pane: None,
         }
     }
 
@@ -197,6 +209,14 @@ impl Desk {
     /// happens at once, and a press that switches nothing plays none: a
     /// leave while the session is still being made only marks it to end.
     pub fn toggle_bare(&mut self) {
+        self.toggle_bare_at(self.clock);
+    }
+
+    /// [`Self::toggle_bare`] at `clock`, the time now: a handler may run
+    /// with no poll since the window last drew, and the round trip's
+    /// deadlines are counted from when it began, not from that poll.
+    pub fn toggle_bare_at(&mut self, clock: f64) {
+        self.clock = self.clock.max(clock);
         let state = self.bare.as_ref().map(|bare| bare.state);
         let entering = match state {
             None => true,
@@ -267,10 +287,40 @@ impl Desk {
         (self.bare.as_ref()).is_some_and(|bare| bare.state != State::Shown)
     }
 
-    /// Whether `key` is the bare window's own session: never the window's
-    /// home, which is where a reconnect returns.
+    /// Seconds until the round trip's next deadline, when it waits on one:
+    /// the window must be polled then though nothing arrives.
+    pub(crate) fn bare_deadline(&self) -> Option<f64> {
+        let bare = self.bare.as_ref()?;
+        let waited = self.clock - bare.since;
+        let limit = match bare.state {
+            State::Creating => CREATE_MAX,
+            State::Landing { .. } => LAND_MAX,
+            State::Shown => return None,
+            State::Leaving { .. } if waited < LEAVE_MAX => LEAVE_MAX,
+            State::Leaving { .. } => LEAVE_MAX + RETURN_MAX,
+        };
+        Some(limit - waited)
+    }
+
+    /// Seconds until the bare window next needs a poll nothing else will
+    /// bring: a deadline of its round trip, or a second look for a session
+    /// an unanswered create left. None while it waits on nothing.
+    pub(crate) fn bare_wake(&self) -> Option<f64> {
+        let again = self.features.scenes.bare.reap_at.map(|at| at - self.clock);
+        // One already due runs with the next poll of an attached window.
+        let again = again.filter(|left| *left > 0.0);
+        match (self.bare_deadline(), again) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Whether `key` is a bare window's own session, this window's or one
+    /// this app made and is still ending: never the window's home, which
+    /// is where a reconnect returns.
     pub(super) fn is_bare_session(&self, key: Option<SessionKey>) -> bool {
-        key.is_some() && self.bare.as_ref().is_some_and(|bare| bare.key == key)
+        let Some(key) = key else { return false };
+        self.bare.as_ref().is_some_and(|bare| bare.key == Some(key)) || reap::ours(&key)
     }
 
     /// The live id of the bare session, while the topology lists it.
@@ -279,8 +329,13 @@ impl Desk {
         Some(self.connection.topology.as_ref()?.session_keyed(&key)?.id)
     }
 
-    /// Whether `terminal` is the terminal UI's own pane.
+    /// Whether `terminal` is the terminal UI's own pane: the one it landed
+    /// on, or any pane of its session while the topology lists it.
     fn is_bare_pane(&self, terminal: &ResourceId) -> bool {
+        let landed = (self.bare.as_ref()).and_then(|bare| bare.pane.as_ref());
+        if landed == Some(terminal) {
+            return true;
+        }
         let session = self.bare_session_id();
         session.is_some()
             && (self.connection.topology.as_ref())

@@ -80,14 +80,38 @@ fn the_cover_holds_while_the_session_is_made_and_while_it_ends() {
 }
 
 #[test]
-fn out_of_it_the_cover_holds_until_the_pane_come_back_to_has_a_frame() {
-    let (_replica, mut desk) = shown();
+fn out_of_it_the_cover_holds_until_the_panes_come_back_to_are_fitted() {
+    let (replica, mut desk) = shown();
+    let pane = replica.terminal;
     desk.retire_bare();
-    assert!(desk.bare_settled(false), "home, and drawn");
     assert!(
         desk.bare_settled(true),
         "a switch that was refused has landed"
     );
+    // Drawn, at the size the nested terminal UI left it: not the size the
+    // window fits it to, which has not come back yet.
+    let wide = area(&desk, 213, 57);
+    desk.connection.areas.insert(pane.clone(), wide);
+    assert!(
+        !desk.bare_settled(false),
+        "a grid about to snap stays covered"
+    );
+    let before = desk.bare_cover_mark();
+    let exact = area(&desk, 80, 24);
+    desk.connection.areas.insert(pane.clone(), exact);
+    assert!(desk.bare_settled(false), "home, and fitted");
+    assert_ne!(desk.bare_cover_mark(), before, "worth another look");
+    assert_eq!(desk.bare_cover_mark(), desk.bare_cover_mark());
+    // A pane another client sizes never matches: it is not waited for.
+    desk.connection.areas.insert(pane.clone(), wide);
+    let phone = br#"{"client":9,"platform":"ios"}"#;
+    if let Some(topology) = &mut desk.connection.topology {
+        for listed in &mut topology.panes {
+            listed.sized_by = phux_client_runtime::control::SizedBy::parse(phone);
+        }
+    }
+    assert!(desk.sized_by(&pane).is_some());
+    assert!(desk.bare_settled(false));
     desk.connection.shown = None;
     assert!(!desk.bare_settled(false), "nothing to show yet");
 }

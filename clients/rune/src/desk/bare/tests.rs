@@ -16,10 +16,13 @@ use super::*;
 use crate::wire_fixture::outbound as sent;
 
 mod cover;
+mod down;
 mod exits;
 mod machine;
+mod owned;
 mod reaped;
 mod trip;
+mod unanswered;
 
 pub(super) fn key(n: u8) -> SessionKey {
     let Some(key) = SessionKey::new([n; 16]) else {
@@ -139,6 +142,7 @@ pub(super) fn inside() -> (Arc<Client>, Desk) {
         since: 0.0,
         operation: None,
         epoch: desk.connection.view_epoch,
+        pane: Some(ResourceId::local(2)),
     });
     let _ = sent(&client);
     (client, desk)

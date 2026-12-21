@@ -34,6 +34,17 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
             }),
         ),
         (
+            // The start size trails every field an older host reads.
+            "snap_org_session_create_sized",
+            command(Command::SessionCreate {
+                operation: op(),
+                name: "tui".to_owned(),
+                lifetime: SessionLifetime::Ephemeral,
+                attrs: Vec::new(),
+                launch: Some(Box::new(launch().with_size(Some((213, 57))))),
+            }),
+        ),
+        (
             "snap_org_session_rename",
             command(Command::SessionRename {
                 operation: op(),

@@ -6,14 +6,14 @@ use phux_client_runtime::control::SessionDescriptor;
 use super::super::reap::{Made, release, sweep};
 use super::*;
 
-fn ephemeral(id: u32, name: &str, made: u8) -> SessionDescriptor {
+pub(super) fn ephemeral(id: u32, name: &str, made: u8) -> SessionDescriptor {
     SessionDescriptor {
         lifetime: Some(SessionLifetime::Ephemeral),
         ..crate::test_support::server::session(id, name, made)
     }
 }
 
-fn authority(n: u8) -> AuthorityId {
+pub(super) fn authority(n: u8) -> AuthorityId {
     let Some(authority) = AuthorityId::new([n; 16]) else {
         panic!("a nonzero authority")
     };
@@ -24,6 +24,7 @@ fn record(authority_of: u8, made: u8) -> Made {
     Made {
         authority: authority(authority_of).to_string(),
         session: key(made),
+        owner: String::new(),
     }
 }
 
@@ -49,7 +50,7 @@ fn only_recorded_ephemeral_sessions_nobody_is_in_are_leftovers() {
         record(1, 0x65),
         record(2, 0x66),
     ];
-    let in_a_window = |held: &SessionKey| *held == key(0x63);
+    let in_a_window = |record: &Made| record.session == key(0x63);
     let (end, keep) = sweep(&made, &topology, in_a_window);
     assert_eq!(end, [key(0x61)], "never the unrecorded `tui-2`");
     assert_eq!(keep, [record(1, 0x61), record(1, 0x63), record(2, 0x66)]);

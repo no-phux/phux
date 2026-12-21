@@ -79,13 +79,98 @@ fn a_window_with_no_connection_just_leaves() {
 }
 
 #[test]
-fn a_session_of_another_connection_is_ended_where_it_is_still_listed() {
+fn a_reconnect_inside_ends_it_and_goes_back_to_the_pane_the_window_showed() {
     let (client, mut desk) = inside();
     if let Some(bare) = &mut desk.bare {
         bare.epoch += 1;
     }
-    desk.settle_bare(&client);
+    // The connection is back, and still lists the session: its key holds.
+    assert!(desk.settle_bare(&client), "on its way out, not chosen anew");
     assert_eq!(killed(&client), [key(2)]);
+    let home = State::Leaving {
+        chromeless: true,
+        home: true,
+    };
+    assert_eq!(state(&desk), Some(home));
+    end_session(&mut desk, 2);
+    desk.settle_bare(&client);
+    assert_eq!(client.selected_session(), Some(1));
+    let wanted = desk.connection.wanted.as_ref().map(|(pane, _)| pane);
+    assert_eq!(wanted, Some(&ResourceId::local(1)), "the pane it had up");
+}
+
+#[test]
+fn a_create_unanswered_across_a_reconnect_is_not_followed() {
+    let (client, mut desk) = fixture();
+    desk.switch_bare();
+    if let Some(bare) = &mut desk.bare {
+        bare.epoch += 1;
+    }
+    desk.settle_bare(&client);
+    assert_eq!(desk.bare, None);
+}
+
+#[test]
+fn a_replaced_connection_ends_it_on_the_client_that_knew_it() {
+    use crate::desk::link::Replacement;
+
+    for policy in [Replacement::Machine, Replacement::Retry] {
+        let (client, mut desk) = inside();
+        desk.replace_connection(policy);
+        assert_eq!(killed(&client), [key(2)], "asked of the old client");
+        assert_eq!(desk.bare, None);
+    }
+}
+
+#[test]
+fn a_press_while_another_session_is_on_its_way_does_nothing() {
+    let (client, mut desk) = fixture();
+    desk.choose_bare_scene("none");
+    // The person picked `other`; `work`'s pane is still the one on screen.
+    client.attach_session(AttachTarget::ByName("other".into()));
+    let _ = sent(&client);
+    desk.toggle_bare();
+    assert_eq!(desk.bare, None, "no origin to be sure of");
+    assert!(created(&client).is_empty());
+    // Landed: the press works.
+    show(&mut desk, 3);
+    desk.toggle_bare();
+    assert_eq!(state(&desk), Some(State::Creating));
+}
+
+#[test]
+fn a_press_counts_its_deadlines_from_now_not_from_the_last_poll() {
+    let (client, mut desk) = fixture();
+    desk.choose_bare_scene("none");
+    // The window last polled at 0 and sat idle; the press comes at 60.
+    desk.toggle_bare_at(60.0);
+    assert_eq!(state(&desk), Some(State::Creating));
+    desk.clock = 60.1;
+    desk.settle_bare(&client);
+    assert_eq!(
+        state(&desk),
+        Some(State::Creating),
+        "not timed out at birth"
+    );
+}
+
+#[test]
+fn a_pane_of_the_ended_session_still_on_screen_is_not_home() {
+    let (client, mut desk) = inside();
+    desk.switch_bare();
+    // The topology drops the session a drain before its pane leaves the
+    // screen.
+    if let Some(topology) = &mut desk.connection.topology {
+        topology.sessions.retain(|session| session.id != 2);
+        topology.panes.retain(|pane| pane.session_id != 2);
+    }
+    desk.settle_bare(&client);
+    assert_eq!(client.selected_session(), Some(1));
+    desk.connection.wanted = None;
+    desk.settle_bare(&client);
+    assert!(desk.bare.is_some(), "the terminal UI's pane is not home");
+    show(&mut desk, 1);
+    desk.settle_bare(&client);
     assert_eq!(desk.bare, None);
 }
 

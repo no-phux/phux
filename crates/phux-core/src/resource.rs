@@ -161,8 +161,9 @@ pub struct TerminalLaunch {
         deserialize_with = "program_resume_field"
     )]
     pub program_resume: Option<Box<ProgramResume>>,
-    /// The `(cols, rows)` the creator asked the Terminal to start at, used
-    /// while no view of its session has a size to give.
+    /// The `(cols, rows)` the creator asked the Terminal to start at: a hint
+    /// for its first activation, used while no view of its session has a
+    /// size to give. A relaunch or a restore does not read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<(u16, u16)>,
 }

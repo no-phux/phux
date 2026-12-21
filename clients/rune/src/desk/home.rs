@@ -125,6 +125,12 @@ impl Desk {
         if self.quick.is_some() || self.bare.is_some() {
             return;
         }
+        // A terminal UI's session still on screen after its round trip (a
+        // lost connection ended it early) is no place to come back to.
+        let displayed = self.selected_entry(client).and_then(|entry| entry.key);
+        if self.is_bare_session(displayed) {
+            return;
+        }
         let Some(place) = self.displayed_place(client) else {
             return;
         };
