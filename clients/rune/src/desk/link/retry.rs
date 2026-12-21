@@ -13,6 +13,8 @@ const RETRY_CEILING: Duration = Duration::from_secs(30);
 /// listening, not at the ladder's next 8 s step.
 const HURRY_EVERY: Duration = Duration::from_secs(1);
 const HURRY_FOR: Duration = Duration::from_secs(30);
+/// The one wake that polls again while a phone is hurrying an outage.
+const HURRY_WAKE: rune::WakeKey = rune::WakeKey::new(0x6875_7272_795f_7068);
 /// The wait before automatic attempt `tries`: 2 s doubling to the ceiling.
 fn backoff(tries: u32) -> Duration {
     Duration::from_secs(2u64.saturating_mul(1u64 << tries.min(8))).min(RETRY_CEILING)
@@ -72,15 +74,19 @@ impl Desk {
             return;
         }
         let now = now(&self.link);
-        if self
-            .link
-            .hurried
-            .is_none_or(|at| now.saturating_duration_since(at) >= HURRY_EVERY)
+        let target = if let Some(at) = self.link.hurried
+            && now.saturating_duration_since(at) < HURRY_EVERY
         {
+            at + HURRY_EVERY
+        } else {
             client.nudge();
             self.link.hurried = Some(now);
-        }
-        tx.wake_after(HURRY_EVERY);
+            now + HURRY_EVERY
+        };
+        // Keyed and anchored to the next hurry: animation frames move one
+        // deadline rather than adding a frame's worth of timers, and the
+        // wake cannot slide a second from every poll and starve.
+        tx.wake_after_key(HURRY_WAKE, target.saturating_duration_since(now));
     }
 
     /// Whether this failed client is a fresh replacement that answered

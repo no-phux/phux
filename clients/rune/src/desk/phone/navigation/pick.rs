@@ -128,6 +128,15 @@ impl Desk {
     }
 
     pub fn phone_create_session(&mut self) {
+        // A queued second tap can arrive after the dock was dismissed.
+        // Preserve both the first request's deadline and any newer search.
+        if self.session_creation_pending() {
+            self.say(crate::desk::NoticeKind::Info, "Opening your new session…");
+            return;
+        }
+        if self.phone_action_blocked(crate::keys::Shortcut::NewSession) {
+            return;
+        }
         let name = self
             .phone
             .as_ref()

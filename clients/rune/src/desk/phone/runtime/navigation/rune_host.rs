@@ -103,7 +103,7 @@ fn a_paste_reads_the_system_clipboard_in_process() {
     board.set_text("echo from the clipboard");
     rt.use_clipboard(&board);
     let _ = client.take_outbound();
-    rt.update(|d, tx| d.paste_clipboard(tx));
+    rt.update(Desk::paste_clipboard);
     serve(&mut rt);
     assert!(
         !rt.state.native.as_ref().unwrap().paste_requested,

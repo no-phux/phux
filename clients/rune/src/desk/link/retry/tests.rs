@@ -80,6 +80,99 @@ fn a_phone_in_front_cuts_the_backoff_short_early_in_an_outage() {
     );
 }
 
+#[test]
+fn a_phone_animation_keeps_one_anchored_hurry_wake() {
+    use crate::test_support::terminal::Replica;
+    use phux_client_runtime::control::Status;
+
+    struct Probe {
+        desk: Desk,
+        polls: u32,
+        nudges: Vec<f64>,
+    }
+
+    fn view(_: &Probe, _: &mut rune::Cx<Probe>) -> rune::El {
+        rune::el()
+    }
+
+    let replica = Replica::new(80, 24, 1);
+    let mut desk = replica.window().with_phone(true);
+    desk.focused = true;
+    desk.connection.status = Status::Connecting;
+    let epoch = Instant::now()
+        .checked_sub(Duration::from_secs(3600))
+        .unwrap();
+    desk.link.use_clock(epoch);
+    desk.link.down_for(Duration::from_secs(2));
+    let mut rt = crate::test_support::runtime(
+        Probe {
+            desk,
+            polls: 0,
+            nudges: Vec::new(),
+        },
+        view,
+        crate::test_support::PHONE,
+        rune::Env::new(true, 1.0),
+    );
+    rt.poll = Some(|probe: &mut Probe, clock, tx: &mut Tx| {
+        probe.desk.link.set_clock(clock);
+        let before = probe.desk.link.hurried;
+        probe.desk.hurry_phone(tx);
+        if probe.desk.link.hurried != before {
+            probe.nudges.push(clock);
+        }
+        probe.polls += 1;
+        false
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.polls, 1);
+    assert_eq!(rt.state.nudges.len(), 1);
+    assert!(rt.state.nudges[0].abs() < 1e-9);
+    let due = rt.wake_deadline().expect("the hurry wake is armed");
+    assert!((due - HURRY_EVERY.as_secs_f64()).abs() < 1e-9, "{due}");
+
+    // Display-rate animation frames must move the one deadline, not append
+    // one per frame and not slide it forward with each poll.
+    for _ in 0..59 {
+        rt.frame(1.0 / 60.0);
+        let due = rt.wake_deadline().expect("still armed");
+        assert!(
+            (due - HURRY_EVERY.as_secs_f64()).abs() < 1e-9,
+            "the hurry wake slid during animation: {due}"
+        );
+    }
+
+    // Crossing the boundary nudges once and moves the one key to the next
+    // boundary, not one second from the last animation frame. The jump over
+    // many animation frames costs the timer wake plus the final poll, not a
+    // poll per frame.
+    let before = rt.state.polls;
+    rt.frame(0.5);
+    assert_eq!(rt.state.nudges.len(), 2, "{:?}", rt.state.nudges);
+    assert!(
+        rt.state.polls - before <= 3,
+        "animation frames accumulated wakes: {} polls",
+        rt.state.polls - before
+    );
+    let due = rt.wake_deadline().expect("the next hurry is armed");
+    assert!(
+        (2.0 - 1e-9..=2.0 + 1.0 / 60.0 + 1e-9).contains(&due),
+        "the wake was not anchored to the next boundary: {due}"
+    );
+
+    // Once frames stop, the next boundary fires one wake and one end-of-step
+    // poll rather than one poll for every earlier animation frame.
+    let before = rt.state.polls;
+    rt.frame(1.0);
+    assert_eq!(rt.state.nudges.len(), 3, "{:?}", rt.state.nudges);
+    assert!(
+        rt.state.polls - before <= 3,
+        "accumulated wakes fired {} polls: {:?}",
+        rt.state.polls - before,
+        rt.state.nudges
+    );
+}
+
 /// The banner rises in and fades out on the window's clock, a
 /// background reconnect's or not, while the terminal under it never
 /// moves: it only dims while it can't update, and comes back.

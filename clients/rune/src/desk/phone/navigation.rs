@@ -361,6 +361,9 @@ impl Desk {
     }
 
     pub(crate) fn phone_held_pick(&mut self, held: Held, verb: Verb) {
+        if matches!(verb, Verb::NewPane | Verb::Close) && self.phone_mutations_paused() {
+            return;
+        }
         // A question that arrived meanwhile is answered first, over the
         // terminal where its bar is; no verb replaces it.
         if self.pending.is_some() {

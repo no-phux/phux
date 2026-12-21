@@ -213,7 +213,7 @@ fn leaving_and_returning_before_a_clipboard_reply_retires_only_the_text() {
     assert!(desk.pending.is_none());
     assert!(notice(&desk).contains("Paste expired"));
     desk.attach_from_host(id, "png", Some(vec![1]));
-    assert_eq!(targets(&desk), [a.clone()]);
+    assert_eq!(targets(&desk), std::slice::from_ref(a));
 }
 
 #[test]

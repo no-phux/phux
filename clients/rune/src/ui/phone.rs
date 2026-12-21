@@ -82,6 +82,17 @@ pub(super) fn top_bar_height() -> f32 {
     top_bar_slot() + phux_design::tokens::SPACE.s2
 }
 
+/// Where the stage notices start under its top bar, below a held
+/// confirmation's bar when there is one.
+pub(super) fn banner_stage_top(desk: &Desk) -> f32 {
+    let s = phux_design::tokens::SPACE;
+    s.s3 + if desk.pending.is_some() {
+        s.s16 + s.s1
+    } else {
+        0.0
+    }
+}
+
 pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // Under Rune's own host, pairing and the saved computers cover the
     // phone until a computer is open (`crate::handset`).
@@ -142,8 +153,6 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             desk,
         ),
         floating,
-        desk,
-        &p,
     );
     // The key bar and the drawn keyboard, outside the content's measured
     // viewport. A modal leaves only its own subtree live, so the top modal
@@ -312,13 +321,11 @@ pub(crate) fn edge_color(desk: &Desk) -> Color {
     edge_fill(desk, &page_look(desk))
 }
 
-/// The banner, the surfaces that are not modals (the frost and a pulled
-/// drawer), then the kit's overlays (menus, selects, toasts) this run
-/// built, all inside the content box. The window root's kit layer is then
-/// empty on the phone.
-fn overlays(root: El, floating: Vec<El>, desk: &Desk, ink: &Tokens) -> El {
-    root.children(status::banner(desk, ink))
-        .children(floating)
+/// The surfaces that are not modals (the frost and a pulled drawer), then
+/// the kit's overlays (menus, selects, toasts) this run built, all inside
+/// the content box. The window root's kit layer is then empty on the phone.
+fn overlays(root: El, floating: Vec<El>) -> El {
+    root.children(floating)
         .children(super::KIT_LAYER.with_borrow_mut(std::mem::take))
 }
 
@@ -374,6 +381,33 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
         Some(_) => terminal.min_h(desk.metrics().cell_h * f32::from(QUESTION_LEAVES_ROWS)),
         None => terminal,
     };
+    let toast = overlay::notices(desk, p);
+    let stack = match status::banner(desk, p) {
+        None => toast,
+        Some(banner) => {
+            // The toast region pins to its parent. Give it just the part
+            // of the stage below the banner, keeping both cards scrollable.
+            let room = toast.map(|e| {
+                col()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(p.space.s16 + p.space.s6)
+                    .child(e)
+            });
+            Some(
+                col()
+                    .key("phone-notices")
+                    .pin(
+                        Some(0.0),
+                        Some(banner_stage_top(desk)),
+                        Some(0.0),
+                        Some(0.0),
+                    )
+                    .child(banner)
+                    .children(room),
+            )
+        }
+    };
     stage
         .grow(1.0)
         .w_full()
@@ -381,7 +415,8 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
         .min_w(0.0)
         .children(question)
         .child(terminal)
-        .children(notices(desk, p))
+        .children(status::confirm_bar(desk, p).map(|e| notice_ride(desk, e)))
+        .children(stack.map(|e| notice_ride(desk, e)))
 }
 
 /// The rows a question card leaves the terminal under it, at least.
@@ -419,14 +454,19 @@ fn question(desk: &Desk, p: &Look) -> Option<El> {
 }
 
 /// The confirm bar and the notification stack, over whatever the stage
-/// shows.
+/// shows (Settings' frame draws its own copy of the notices).
 fn notices(desk: &Desk, p: &Look) -> impl Iterator<Item = El> {
-    // Over the key bar, they ride the keyboard with it.
-    let over = |e: El| match &desk.phone {
+    (status::confirm_bar(desk, p).into_iter())
+        .chain(overlay::notices(desk, p))
+        .map(|e| notice_ride(desk, e))
+}
+
+/// Over the key bar, notices ride the keyboard with it.
+fn notice_ride(desk: &Desk, e: El) -> El {
+    match &desk.phone {
         Some(phone) => riding::ride(e.paint_order(2), phone),
         None => e.paint_order(2),
-    };
-    (status::confirm_bar(desk, p).map(over).into_iter()).chain(overlay::notices(desk, p).map(over))
+    }
 }
 
 /// Opaque phone chrome: one continuous face with a quiet edge, stronger

@@ -23,9 +23,9 @@ mod waiting;
 mod window_keys;
 pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
-pub(super) use waiting::Waiting;
 #[cfg(test)]
 pub(super) use waiting::tests::{replace, resize};
+pub(super) use waiting::{Waiting, redialing};
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.

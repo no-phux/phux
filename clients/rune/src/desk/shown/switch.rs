@@ -49,6 +49,7 @@ pub(in crate::desk) struct Switch {
 #[derive(Debug)]
 struct Held {
     target: ResourceId,
+    epoch: u64,
     keys: Vec<Typed>,
     bytes: usize,
 }
@@ -103,6 +104,18 @@ impl Desk {
 
     /// Note a selection about to move from `from` to `to`'s session.
     pub(in crate::desk) fn selection_moves(&mut self, to: &ResourceId) {
+        // A second tap can return to the same destination before the next
+        // poll. Retire the first switch's keys as soon as we leave it.
+        if self
+            .connection
+            .opening
+            .switch
+            .held
+            .take_if(|held| &held.target != to)
+            .is_some()
+        {
+            refuse();
+        }
         let topology = self.connection.topology.as_ref();
         let session = |id: &ResourceId| {
             topology.and_then(|t| super::super::view_intent::resource_session(t, id))
@@ -125,7 +138,9 @@ impl Desk {
         };
         let target = target.clone();
         // Another switch replaced the one these keys waited for.
-        if (self.connection.opening.switch.held.as_ref()).is_some_and(|held| held.target != target)
+        let epoch = self.connection.view_epoch;
+        if (self.connection.opening.switch.held.as_ref())
+            .is_some_and(|held| held.target != target || held.epoch != epoch)
         {
             self.connection.opening.switch.held = None;
             refuse();
@@ -137,6 +152,7 @@ impl Desk {
             .held
             .get_or_insert_with(|| Held {
                 target,
+                epoch,
                 keys: Vec::new(),
                 bytes: 0,
             });
@@ -167,14 +183,15 @@ impl Desk {
         let Some(held) = &self.connection.opening.switch.held else {
             return;
         };
-        let still_pending = self.pending().is_some_and(|(_, id)| id == &held.target);
+        let current = held.epoch == self.connection.view_epoch;
+        let still_pending = current && self.pending().is_some_and(|(_, id)| id == &held.target);
         if still_pending {
             return;
         }
         let Some(held) = self.connection.opening.switch.held.take() else {
             return;
         };
-        if self.shown_resource() != Some(&held.target) {
+        if !current || self.shown_resource() != Some(&held.target) {
             refuse();
             return;
         }

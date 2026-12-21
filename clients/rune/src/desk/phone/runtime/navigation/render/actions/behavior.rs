@@ -212,6 +212,66 @@ fn phone_actions_cancel_and_disabled_rows_never_activate_or_type() {
     no_input(&client);
 }
 
+#[test]
+fn phone_actions_offline_dims_unsafe_server_mutations_and_guards_stale_taps() {
+    let (client, mut rt) = scene((393, 852), false, TEXT[0].1, false);
+    let local = [
+        "phone-action-Find",
+        "phone-action-RenameTab",
+        "phone-action-RenameSession",
+        "phone-action-Inbox",
+        "phone-action-Machines",
+        "phone-action-Settings",
+        "phone-action-Galaxy",
+        "phone-action-news",
+        "phone-show-commands",
+    ];
+    rt.update(|d, _| {
+        d.connection.status = phux_client_runtime::control::Status::Connecting;
+        d.link.down_for(std::time::Duration::from_secs(5));
+    });
+    settle_for_snapshot(&mut rt);
+    assert!(rt.state.offline());
+    let unsafe_keys = [
+        "phone-action-NewTerminal",
+        "phone-action-NewSession",
+        "phone-action-SplitRight",
+        "phone-action-SplitDown",
+        "phone-action-CloseTerminal",
+        "phone-action-CloseTab",
+        "phone-action-CloseSession",
+    ];
+    for key in unsafe_keys {
+        assert!(element(&rt, key).inert, "{key} is unsafe offline");
+        assert!(!rt.accessibility_action(key, rune::a11y::Action::Click, None));
+    }
+    for key in local {
+        assert!(!element(&rt, key).inert, "{key} is safe offline");
+    }
+    let page = rt.state.phone_page();
+    let _ = client.take_outbound();
+    rt.update(|d, tx| {
+        for action in [
+            crate::keys::Shortcut::NewTerminal,
+            crate::keys::Shortcut::NewSession,
+            crate::keys::Shortcut::SplitRight,
+            crate::keys::Shortcut::SplitDown,
+            crate::keys::Shortcut::CloseTerminal,
+            crate::keys::Shortcut::CloseTab,
+            crate::keys::Shortcut::CloseSession,
+        ] {
+            d.phone_action(action, tx);
+        }
+    });
+    assert!(
+        client.take_outbound().is_empty(),
+        "stale taps sent commands"
+    );
+    assert_eq!(rt.state.phone_page(), page);
+    assert!(rt.state.pending.is_none());
+    assert!(rt.state.connection.pending_splits.is_empty());
+}
+
 fn first_line(rt: &Runtime<Desk>, key: &str) -> f32 {
     let control = element(rt, key);
     let prefix = format!("{}/", control.path);

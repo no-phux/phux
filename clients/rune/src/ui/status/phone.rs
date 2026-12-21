@@ -6,17 +6,12 @@ use phux_design::State;
 use phux_design::tokens::SPACE;
 use rune::{El, ScrollSpec, col, el, text};
 
-use super::super::phone::top_bar_height;
+use super::super::phone::{banner_stage_top, top_bar_height};
 use super::super::tokens::layout::STATUS;
 use super::super::{Paint, pressable};
 use super::{Act, Tokens, Voice, server_behind};
 use crate::desk::Desk;
 use crate::desk::link::Standing;
-
-/// A held confirmation on a phone, with the gap under it.
-fn confirmation() -> f32 {
-    SPACE.s16 + SPACE.s1
-}
 
 /// A desktop banner's top: under the title bar, and under a held
 /// confirmation's bar when there is one.
@@ -192,7 +187,7 @@ pub(super) fn action_stack(acts: &[Act], t: &Tokens) -> El {
 /// desktop buttons. The existing content parent already excludes the keyboard
 /// and accessory. Bound the card there; large text can scroll to every action
 /// without changing the terminal's measured viewport.
-pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t: &Tokens) -> El {
+pub(super) fn banner(title: String, detail: String, acts: &[Act], t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
     let words = t.phone;
@@ -243,8 +238,10 @@ pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t
         .child(content);
     col()
         .key("reconnect-feedback")
-        .pin(Some(0.0), Some(banner_top(desk)), Some(0.0), Some(s.s3))
+        .w_full()
         .px(s.s3)
+        .shrink()
+        .min_h(0.0)
         .items_center()
         // The notifications' own card, drawn opaque as a phone's are.
         .child(crate::ui::overlay::notice_card::dress(card, true, false, t))
@@ -298,5 +295,5 @@ pub(super) fn banner_top(desk: &Desk) -> f32 {
     } else {
         SPACE.titlebar_h
     };
-    inset + top_bar_height() + SPACE.s1 + if held { confirmation() } else { 0.0 }
+    inset + top_bar_height() + banner_stage_top(desk)
 }

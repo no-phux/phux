@@ -287,6 +287,9 @@ fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
         p,
     )
     .focusable(true);
+    if desk.phone_mutations_paused() {
+        return button.inert().opacity(0.5);
+    }
     super::activate(button, move |d, _| {
         d.phone_held_pick(
             Held::Session(id),

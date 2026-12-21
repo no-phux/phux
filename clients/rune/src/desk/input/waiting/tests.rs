@@ -2,6 +2,7 @@ use phux_protocol::caps::BootstrapStreamProfile;
 use phux_protocol::ids::{BootstrapId, ResourceId, StreamId};
 use phux_protocol::wire::frame::{FrameKind, TombstoneReason};
 
+use super::REPLAY_BYTES;
 use crate::desk::Desk;
 use crate::desk::input::INPUT_PAUSED;
 use crate::keys::Typed;
@@ -367,14 +368,25 @@ fn check_buffered_commit(first: String, extra: &str, accepted: bool) {
     assert_eq!(rt.state.input_refusals, u64::from(!accepted));
     assert_eq!(paused(&rt.state), !accepted);
     replace(&client, &terminal, ids, size);
-    poll(&mut rt, 0.5);
-    let expected = if accepted {
-        first + extra
+    if accepted {
+        let mut frames = 0;
+        let mut delivered = String::new();
+        while rt.state.connection.opening.waiting.is_some() {
+            rt.update(|desk, tx| {
+                desk.clock = 0.5;
+                assert!(desk.tend_waiting(tx));
+            });
+            let chunk = typed(&client);
+            assert!(chunk.len() <= REPLAY_BYTES, "bounded replay per frame");
+            delivered.push_str(&chunk);
+            frames += 1;
+            assert!(frames <= 64, "the queue drains in bounded frames");
+        }
+        assert!(frames > 1, "a full buffer takes more than one frame");
+        assert_eq!(delivered, first + extra);
     } else {
-        String::new()
-    };
-    assert_eq!(typed(&client), expected);
-    poll(&mut rt, 0.6);
+        poll(&mut rt, 0.5);
+    }
     assert!(typed(&client).is_empty(), "duplicate delivery");
     assert!(rt.state.connection.opening.waiting.is_none());
     assert_eq!(rt.state.input_refusals, u64::from(!accepted));
@@ -404,3 +416,5 @@ fn buffered_split_ime_4096_bytes() {
 fn buffered_split_ime_4097_bytes() {
     check_buffered_commit("é".repeat(2048), "a", false);
 }
+
+mod replay;
