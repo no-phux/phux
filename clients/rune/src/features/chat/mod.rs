@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use phux_client_core::session::agent_stream::AgentEventRecord;
 use phux_client_core::session::agent_transcript::{TranscriptEntry, TranscriptRole};
 use phux_client_runtime::control::{AgentRecordMode, Event};
 use phux_protocol::ids::ResourceId;
@@ -90,7 +91,7 @@ impl Chat {
                 let mut entries = publication
                     .records
                     .iter()
-                    .filter_map(|record| record.transcript_entry())
+                    .filter_map(AgentEventRecord::transcript_entry)
                     .peekable();
                 let replace = publication.mode == AgentRecordMode::Replace;
                 let id = &publication.resource_id;
