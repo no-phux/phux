@@ -1,3 +1,39 @@
-**Phux app 0.1.99**: 1 change since 0.1.98.
+**Phux app 0.1.100**: 37 changes since 0.1.99.
 
-- Keep buffered keys with their pane and server
+- Rebuild a release bump that has sat refused for three hours
+- Group view sizing state and name letterbox breakpoints
+- Show an empty session once cmd+w closes its last pane
+- Keep the lint-debt and style ratchets green
+- Give the folded title bar the sidebar's host, palette and inbox
+- Stack notifications bottom right by default
+- Show which client sized a letterboxed pane
+- Keep phone labels stable while revealing a selection
+- Unify phone keys and group panes by tab in Sessions
+- Keep top tabs shown while the sidebar is folded
+- Send a phone pane's size with its attach (#3733)
+- Stay on the open tab when the server upgrades in place (#3727)
+- Draw keys ahead on a slow phone link, never at a password prompt (#3658)
+- Talk to phux from the ios action button with a default host and folder (#3685)
+- Send a phone pane's size at once while its screen is resent (#3693)
+- Run the renamed phone question test in the UI sweep
+- Install a build named Phux as Phux.app whatever its archive calls it
+- Name the app in the download image by its bundle name
+- Sign the release under the name installed apps unpack
+- Name the app Phux and carry installed copies over
+- Keep the phone keyboard on the terminal past the question close
+- One card for every notification
+- Leave the clear chord to a reply being typed
+- Clear inbox rows and offer show on pane notices
+- Let inbox keys hash for the cleared set
+- Clear inbox items without visiting each pane
+- Keep the restart reachable and move the server only once
+- Grant macOS permissions in one guided pass
+- Mention undo in close-session confirmation when held
+- Retain audit inputs across upstream scratch cleanup
+- Stand a phone question above the terminal, not over it (#3695)
+- Reopen a pane on its last screen after the client is replaced (#3681)
+- Keep the phone keyboard on the terminal after answering a question (#3688)
+- Register owned iOS resources before receipts and harden OTA URL validation
+- Resend typed keys a dropped connection lost, once (#3677)
+- Put tabs and a session menu at the top when the sidebar folds
+- Phone polish from the rune android check (#3639)
