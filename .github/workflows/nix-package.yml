@@ -24,6 +24,8 @@ on:
       - scripts/**
       - .agents/**
       - packaging/**
+      - distros/**
+      - plugins/**
       - rust-toolchain.toml
       - .config/zig-toolchain.json
       - .github/workflows/nix-package.yml

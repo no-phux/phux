@@ -73,9 +73,10 @@ let
     '';
   };
   cargoToml = builtins.fromTOML (builtins.readFile ../Cargo.toml);
-  # What the workspace build reads: manifests, crates, and the files crates
-  # include_str! from outside crates/. Clients, web assets and CI config stay
-  # out, so editing them does not change the build's inputs.
+  # What the workspace build reads: manifests, crates, the files crates
+  # include_str! from outside crates/, and the distros and plugins
+  # crates/phux/build.rs bundles. Clients, web assets and CI config stay out,
+  # so editing them does not change the build's inputs.
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -87,6 +88,8 @@ let
       ../scripts
       ../.agents
       ../packaging
+      ../distros
+      ../plugins
     ];
   };
   commonArgs = {
