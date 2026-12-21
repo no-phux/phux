@@ -13,6 +13,12 @@ pub(in crate::desk) use accessory::soft as accessory;
 pub(crate) use accessory::{IDLE_FIELD_FOCUS, done, editing, field_focused};
 pub(super) use target::Field;
 
+/// Rune reports autocomplete editors as combo boxes. Only an app-owned
+/// field admitted by `Field::resolve` can receive native text.
+pub(super) fn editor_candidate(element: &rune::ElementInfo) -> bool {
+    matches!(element.role, "textbox" | "combobox")
+}
+
 /// Whether a feature-owned text field (not a permission-only dock) currently
 /// holds editing focus.
 pub(crate) fn feature_field_focused(d: &Desk) -> bool {

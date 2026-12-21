@@ -238,6 +238,24 @@ fn send_enter(bridge: &mut Bridge, rt: &mut Runtime<Desk>) -> bool {
 }
 
 #[test]
+fn assistive_prompt_keeps_its_native_keyboard_with_autocomplete() {
+    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    rt.update(|d, _| {
+        d.set_assistive_reader(true);
+    });
+    rt.frame(0.5);
+    assert_eq!(crate::ui::element(&rt, PROMPT_KEY).role, "combobox");
+    assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
+    rt.frame(0.5);
+    let mut bridge = Bridge::default();
+    let snap = bridge.snapshot(&rt);
+    assert_eq!(
+        (snap.kind, snap.wanted, snap.label),
+        ("field", true, Some("OpenCode prompt"))
+    );
+}
+
+#[test]
 fn prompt_binds_synchronously_return_inserts_newline_and_explicit_send_admits() {
     let (replica, mut rt, writes, _said) = fixture(false, true);
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));

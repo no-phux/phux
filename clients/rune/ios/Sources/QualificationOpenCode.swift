@@ -20,7 +20,7 @@ final class QualificationOpenCode {
     private static let optionKey = "q-opt-0"
     private static let optionLabel = "Cedar"
     private static let submitKey = "q-next"
-    private static let submitLabel = "Submit"
+    private static let submitLabel = "Send"
     private let agent: String
     private let prompt: String
     private let questionPrompt: String
@@ -150,12 +150,12 @@ final class QualificationOpenCode {
             }
             guard submitPresses == 0 else { return }
             guard let next = element(surface, Self.submitKey) else {
-                throw NativeFailure.message("The question closed before its Submit control.")
+                throw NativeFailure.message("The question closed before its Send control.")
             }
             guard next.item?.label == Self.submitLabel,
                   next.item?.states.contains("disabled") != true else { return }
             guard next.accessibilityActivate() else {
-                throw NativeFailure.message("Rune refused the question Submit control.")
+                throw NativeFailure.message("Rune refused the question Send control.")
             }
             submitPresses = 1
             enter(.questionSubmit)
@@ -284,7 +284,8 @@ final class QualificationOpenCode {
 
     private func focusPrompt(_ surface: RuneView, _ input: RuneInput) throws -> Bool {
         guard let field = element(surface, "prompt"),
-              field.item?.role == "text-input" || field.item?.role == "multiline-text-input"
+              let role = field.item?.role,
+              ["text-input", "multiline-text-input", "editable-combo-box"].contains(role)
         else { return false }
         if input.context?.kind != "field" {
             guard field.accessibilityActivate() else {

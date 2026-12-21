@@ -21,7 +21,7 @@ private let leafRoles: Set<String> = [
     "button", "default-button", "tab", "link", "check-box", "switch", "radio-button", "slider",
     "spin-button", "list-item", "menu-item", "menu-item-check-box", "menu-item-radio",
     "list-box-option", "text-input", "search-input", "multiline-text-input", "password-input",
-    "combo-box", "terminal", "image", "label",
+    "combo-box", "editable-combo-box", "terminal", "image", "label",
 ]
 /// Roles that are worth a stop for their words alone.
 private let textRoles: Set<String> = ["heading", "status", "alert"]

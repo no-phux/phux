@@ -105,8 +105,8 @@ its markers and receipts are untouched.
 The probe opens the agent from Sessions, types through the focused native
 field, presses `opencode-phone-send`, and requires the model's distinctive
 echo in the native tree. A dedicated prompt then makes the real service ask
-one native question; the probe selects the real `q-opt-0` Cedar card, waits
-for its selected state, presses the real Submit (`q-next`) exactly once, and
+one multi-select question; the probe selects the real `q-opt-0` Cedar card, waits
+for its selected state, presses the real Send (`q-next`) exactly once, and
 requires the distinct answered reply. The lane proves the answer from the
 service itself: one matching `form.created`, exactly one `form.replied`, the
 form's answered `q0` state, the tool record's exact Cedar answer, one

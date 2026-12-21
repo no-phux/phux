@@ -268,7 +268,7 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
 
 fn textboxes<'a>(elements: impl Iterator<Item = &'a ElementInfo>) -> HashSet<String> {
     elements
-        .filter(|e| e.role == "textbox" && !e.exiting)
+        .filter(|e| super::editor_candidate(e) && !e.exiting)
         .filter_map(|e| e.key.clone())
         .collect()
 }

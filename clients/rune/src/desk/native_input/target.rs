@@ -303,7 +303,7 @@ fn keeps_terminal(d: &Desk, element: &rune::ElementInfo) -> bool {
 }
 
 fn focused_field(d: &Desk, element: &rune::ElementInfo, connection: &str) -> Option<Target> {
-    if element.role != "textbox" {
+    if !super::editor_candidate(element) {
         return None;
     }
     let (field, owner) = Field::resolve(d, element.key.as_deref()?, connection)?;
