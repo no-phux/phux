@@ -25,7 +25,7 @@ on:
       qualify:
         type: boolean
         default: true
-      # Split Linux tests from lint and, when selected, packaging.
+      # Run Linux tests, lint and packaging independently.
       split:
         type: boolean
         default: false
@@ -67,12 +67,7 @@ jobs:
         with:
           name: linux-x86_64
           qualify: ${{ inputs.qualify }}
-          phase: ${{ !inputs.split && 'all' || inputs.qualify && 'lint' || 'test' }}
-          apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-          apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
-          apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
-          apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          phase: ${{ !inputs.split && 'all' || inputs.qualify && 'package' || 'test' }}
 
   linux-x86_64-lint:
     name: linux-x86_64-lint
@@ -89,10 +84,10 @@ jobs:
           qualify: false
           phase: lint
 
-  # On qualifying CI runs the original host jobs still lint, package and
-  # launch. Test both architectures concurrently with that work.
-  linux-tests:
-    name: tests (${{ matrix.host }})
+  # The two static host jobs package and launch. Neither waits for Clippy
+  # or the test build. All four checks still gate the caller.
+  linux-checks:
+    name: ${{ matrix.phase }} (${{ matrix.host }})
     if: inputs.split && inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
     strategy:
       fail-fast: false
@@ -100,8 +95,16 @@ jobs:
         include:
           - os: ubuntu-24.04
             host: linux-x86_64
+            phase: test
           - os: ubuntu-24.04-arm
             host: linux-aarch64
+            phase: test
+          - os: ubuntu-24.04
+            host: linux-x86_64
+            phase: lint
+          - os: ubuntu-24.04-arm
+            host: linux-aarch64
+            phase: lint
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -112,7 +115,7 @@ jobs:
         with:
           name: ${{ matrix.host }}
           qualify: false
-          phase: test
+          phase: ${{ matrix.phase }}
 
   linux-aarch64:
     name: linux-aarch64
@@ -127,12 +130,7 @@ jobs:
         with:
           name: linux-aarch64
           qualify: ${{ inputs.qualify }}
-          phase: ${{ inputs.split && 'lint' || 'all' }}
-          apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-          apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
-          apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
-          apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          phase: ${{ inputs.split && 'package' || 'all' }}
 
   macos:
     name: macos-arm64
@@ -149,15 +147,15 @@ jobs:
         with:
           name: macos-arm64
           qualify: ${{ inputs.qualify }}
+          phase: test
           apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
           apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
           apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
 
-  # `just rune-motion-budget`: the full unchanged optimized advisory,
-  # including every phone cell, without consuming packaging's cold budget.
-  # Advisory until a week of main runs shows the baseline holds.
+  # Run mandatory lint on the existing motion runner while desktop tests
+  # compile. Only the optimized timing measurement is advisory.
   macos-motion:
     name: macos-motion-budget
     if: inputs.hosts == 'all' || inputs.hosts == 'macos'
@@ -167,16 +165,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - name: Toolchains
-        shell: bash
-        run: |
-          bun tools/main.ts setup-rust core
-          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+      - name: Check macOS sources and docs
+        uses: ./.github/actions/rune-host
+        with:
+          name: macos-arm64
+          phase: lint
+          qualify: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: clients/rune -> target
           shared-key: rune-macos-motion
+          cache-directories: "!~/.cargo/git"
+          cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: "false"
       - name: Motion gate frame budget (advisory)
@@ -229,11 +229,12 @@ jobs:
             clients/rune -> target
             . -> target
           shared-key: rune-ios-native
+          cache-directories: "!~/.cargo/git"
+          cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: "false"
-      - name: Test native build and qualification drivers
-        working-directory: clients/rune
-        run: cargo test --locked --package xtask
+      # The required macOS host already runs the same xtask tests on this
+      # commit and runner image. Start the simulator build independently.
       - name: Check the native Rust bridge
         run: |
           cargo fmt --manifest-path clients/rune/Cargo.toml --all --check
@@ -265,7 +266,7 @@ jobs:
       - name: Build the same-source dev server and stage qualification bundle
         run: |
           cargo build --locked -p phux
-          cargo build --locked --manifest-path clients/rune/Cargo.toml -p xtask
+          # `cargo xtask ios build` produced this checkout's driver above.
           bundle="$RUNNER_TEMP/ios-qualify-bundle"
           mkdir -p "$bundle"
           app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
@@ -409,6 +410,8 @@ jobs:
         with:
           workspaces: clients/rune -> target
           shared-key: rune-ios-device
+          cache-directories: "!~/.cargo/git"
+          cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: "false"
       - name: Build the unsigned device bundle

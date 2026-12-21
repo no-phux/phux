@@ -194,9 +194,13 @@ export function nativeSmoke(): number {
   const code = steps(() => {
     status("info", "native smoke: core, protocol, and VT tests");
     // One feature-unified schedule avoids compiling the shared graph once per crate.
+    // Match the following dev build for third-party dependencies, too. This
+    // small smoke suite doesn't need the full workspace's optimized test deps.
     step([
       "cargo",
       "test",
+      "--config",
+      `profile.test.package."*".opt-level=${process.env["CARGO_PROFILE_DEV_OPT_LEVEL"] === "0" ? 0 : 1}`,
       "--locked",
       "-p",
       "phux-core",

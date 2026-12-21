@@ -9,7 +9,7 @@ inputs:
     required: false
     default: "true"
   phase:
-    description: all runs every check. lint runs fmt, clippy, check, doc and x86 cargo-deny; test runs the Rust and notice tests. Packaging is selected separately by qualify.
+    description: all runs every check. lint runs fmt, clippy, check, doc and x86 cargo-deny; test runs Rust and notice tests; package only packages and qualifies.
     required: false
     default: all
   apple_developer_id_p12:
@@ -43,16 +43,18 @@ runs:
       run: |
         bun tools/main.ts setup-rust core
         bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
-    # Cold, a leg compiled Rune's graph three ways (clippy, test, release)
-    # plus the root `phux` CLI: 15 to 18 minutes (run 41886269436). The
-    # third-party artifacts of both workspaces are kept; saves come from
-    # main (ci.yml's push lane and cache-warm.yml), never a PR or a tag.
+    # Lint uses check metadata, not the release and test dependency builds.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.phase != 'lint'
       with:
         workspaces: |
           clients/rune -> target
           . -> target
-        shared-key: rune-${{ inputs.name }}${{ inputs.phase == 'test' && '-test' || '' }}
+        # Cache compiled dependencies, not a copy of the entire upstream
+        # Git history per architecture/profile in the shared 10 GB quota.
+        cache-directories: "!~/.cargo/git"
+        cache-bin: "false"
+        shared-key: rune-${{ inputs.name }}${{ runner.os == 'Linux' && inputs.phase == 'test' && '-test' || '' }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: "true"
     - name: Linux build and qualification dependencies
@@ -84,6 +86,9 @@ runs:
     # `just rune-check`, without installing just (just/rune.just).
     - name: Check the Rune client
       if: inputs.phase == 'all'
+      env:
+        # Unoptimized GPU test frames can exceed libtest's 2 MiB on Linux.
+        RUST_MIN_STACK: "8388608"
       shell: bash
       working-directory: clients/rune
       run: |
@@ -112,6 +117,8 @@ runs:
         cargo clippy --locked --all-targets --package xtask -- -D warnings
     - name: Check the Rune client (test half)
       if: inputs.phase == 'test'
+      env:
+        RUST_MIN_STACK: "8388608"
       shell: bash
       working-directory: clients/rune
       run: |
@@ -123,7 +130,7 @@ runs:
     # rune-build.yml so a cold compile cannot spend packaging's job budget.
     # `just rune-deny`, on one leg: the verdict doesn't depend on the host.
     - name: Check Rune's lockfile
-      if: startsWith(inputs.name, 'linux-x86_64') && inputs.phase != 'test'
+      if: startsWith(inputs.name, 'linux-x86_64') && (inputs.phase == 'all' || inputs.phase == 'lint')
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}

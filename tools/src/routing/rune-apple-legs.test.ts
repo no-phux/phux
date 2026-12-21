@@ -42,7 +42,7 @@ const push: Table = {
   event: {},
 };
 
-test("only selected main builds share the non-replacing Apple queue", () => {
+test("only ordinary native pushes share one pending slot; active proof finishes", () => {
   const build = job(workflow("rune-macos.yml"), "build");
   const key = (event_name: string, run_id: number, release = false) =>
     concurrencyGroup(
@@ -54,11 +54,13 @@ test("only selected main builds share the non-replacing Apple queue", () => {
         },
       ),
     );
-  expect(table(build["concurrency"])["queue"]).toBe("max");
-  expect(table(build["concurrency"])["cancel-in-progress"]).toBeUndefined();
+  expect(table(build["concurrency"])["queue"]).toBeUndefined();
+  expect(table(build["concurrency"])["cancel-in-progress"]).toBe(false);
   expect(key("push", 1)).toBe(key("push", 2));
   expect(key("push", 1, true)).not.toBe(key("push", 1));
-  expect(key("push", 1, true)).toBe(key("push", 2, true));
+  expect(key("push", 1, true)).not.toBe(key("push", 2, true));
+  expect(key("workflow_dispatch", 1)).not.toBe(key("workflow_dispatch", 2));
+  expect(key("merge_group", 1)).not.toBe(key("merge_group", 2));
   expect(key("pull_request", 3, true)).toBe(key("pull_request", 3));
   expect(key("pull_request", 3)).not.toBe(key("push", 2));
   expect(key("pull_request", 3)).not.toBe(key("pull_request", 4));
@@ -74,7 +76,6 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   for (const command of [
     "aarch64-apple-ios-sim",
     "aarch64-apple-ios",
-    "cargo test --locked --package xtask",
     "--target simulator",
     "--target device",
     "swift test",
@@ -172,12 +173,15 @@ test("the device bundle is a required sibling with its own cache and forensic ar
   expect(body).not.toMatch(
     /cargo xtask ios qualify|swift test|--opencode|sign-|provision|secrets\./,
   );
-  // Driver gates stay ahead of the build, and both bridge Clippy checks stay
-  // in the simulator job exactly as they were.
-  const names = steps(simulator).map((step) => str(step["name"]) ?? "");
-  expect(names.indexOf("Test native build and qualification drivers")).toBeLessThan(
-    names.indexOf("Build the native simulator app"),
-  );
+  // The desktop job runs the same driver suite once on the same Mac image.
+  const desktop = job(build, "macos");
+  expect(desktop["runs-on"]).toBe(simulator["runs-on"]);
+  expect(desktop["continue-on-error"]).toBeUndefined();
+  expect(withInput(steps(desktop)[1] ?? {}, "phase")).toBe("test");
+  const driver = steps(action("rune-host")).find((step) => step["if"] === "inputs.phase == 'test'");
+  expect(run(driver ?? {})).toContain("cargo test --locked --package xtask");
+  expect(sim).not.toContain("cargo test --locked --package xtask");
+  expect(sim).toContain('cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"');
   for (const command of [
     "--target aarch64-apple-ios-sim -- -D warnings",
     "--target aarch64-apple-ios-sim --features opencode-view -- -D warnings",

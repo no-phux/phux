@@ -16,22 +16,29 @@ import { str, table } from "../lib/value.ts";
 
 const classifier = new Classifier();
 
-test("qualifying Linux CI tests each architecture alongside its required package job", () => {
+test("qualifying Linux CI and tags lint, test and package each architecture in parallel", () => {
   const build = workflow("rune-build.yml");
-  const tests = job(build, "linux-tests");
+  const tests = job(build, "linux-checks");
   const inputs = { hosts: "linux", qualify: true, split: true };
   expect(evaluate(tests["if"], { inputs })).toBe(true);
   expect(evaluate(tests["if"], { inputs: { ...inputs, hosts: "macos" } })).toBe(false);
   expect(evaluate(tests["if"], { inputs: { ...inputs, qualify: false } })).toBe(false);
   const host = (id: string) =>
     steps(job(build, id)).find((step) => uses(step) === "./.github/actions/rune-host") ?? {};
-  expect(withInput(host("linux-tests"), "phase")).toBe("test");
-  const expected = ["linux-x86_64", "linux-aarch64"].map((id) => {
-    expect(evaluate(withInput(host(id), "phase"), { inputs })).toBe("lint");
+  expect(withInput(job(workflow("rune-client.yml"), "build"), "split")).toBe(true);
+  expect(withInput(host("linux-checks"), "phase")).toBe("${{ matrix.phase }}");
+  expect(withInput(host("linux-checks"), "qualify")).toBe(false);
+  const hosts = ["linux-x86_64", "linux-aarch64"].map((id) => {
+    expect(evaluate(withInput(host(id), "phase"), { inputs })).toBe("package");
+    expect(evaluate(withInput(host(id), "phase"), { inputs: { ...inputs, split: false } })).toBe(
+      "all",
+    );
     expect(evaluate(withInput(host(id), "qualify"), { inputs })).toBe(true);
     return { host: id, os: job(build, id)["runs-on"] };
   });
-  expect(table(table(tests["strategy"])["matrix"])["include"]).toEqual(expected);
+  expect(table(table(tests["strategy"])["matrix"])["include"]).toEqual(
+    ["test", "lint"].flatMap((phase) => hosts.map((host) => ({ ...host, phase }))),
+  );
 });
 
 test.each([

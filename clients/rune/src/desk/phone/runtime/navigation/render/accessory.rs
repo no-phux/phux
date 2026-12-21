@@ -60,8 +60,13 @@ fn editing_fixture(
     theme: Option<&'static crate::theme::Theme>,
     category: &str,
     field: &str,
-) -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = detailed_at(size, scale as f32);
+) -> (std::sync::Arc<Client>, Box<Runtime<Desk>>) {
+    // Keep the runtime out of the nested capture and fixture return slots.
+    // Linux's unoptimized test frames exhausted the worker stack here.
+    let (client, rt) = fixture();
+    let mut rt = Box::new(rt);
+    detailed_inventory(&mut rt);
+    rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
         if native {

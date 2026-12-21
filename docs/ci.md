@@ -121,13 +121,13 @@ Missing or expired proof holds a draft; rerun the qualified push.
 
 ## Concurrency
 
-- `main` pushes: one group per SHA, never cancelled. Routing compares each
-  push's own range, so replacing a pending push would drop its validation.
-  Selected Apple builds use `queue: max` (up to 100 pending per group).
-  Release metadata, release-manifest pushes and Rune bumps with release
-  notes queue separately from ordinary pushes. This changes scheduling only:
-  both groups use the same checks, runners and receipt requirements. Plans,
-  receipt hits, release PRs, merge groups and dispatches stay independent.
+- `main` pushes: Linux CI and Apple planning run per SHA. On the five-slot
+  Apple pool, an ordinary native build finishes while one more waits.
+  A newer selected build replaces the pending one and runs the full suite.
+  Docs-only pushes and receipt hits cannot displace native work. A displaced
+  SHA gets no validation receipt and cannot ship without fresh proof.
+  Release metadata, release-manifest pushes, Rune bumps with release notes,
+  release PRs, merge groups and dispatches have independent build groups.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels
   its run in flight.
@@ -146,9 +146,14 @@ itself or be cancelled by the cheap check.
 
 On the fast path the Rune Linux host runs as two parallel jobs, `linux-x86_64`
 (tests) and `linux-x86_64-lint` (fmt, clippy, check, doc, cargo-deny), with the same
-commands as `just rune-check`. Qualifying CI runs test both architectures
-in parallel with each host's lint, package and launch job. Tags and nightly
-builds still run the full sequence per host.
+commands as `just rune-check`. Qualifying CI and desktop tags run lint,
+tests and package qualification concurrently on each Linux architecture.
+The nightly Linux warm runs the full sequence per host. On macOS, the motion
+runner performs required lint while the desktop runner tests, packages and
+launches the app. Only the frame timing measurement is advisory.
+
+Rune caches omit Cargo's Git history and installed binaries to leave room
+for compiled dependencies. Linux lint jobs build fresh check metadata.
 
 Runners are hosted Ubuntu x64 and arm64 and macOS. The test lanes compile once
 (`just test-archive`) and run unit and e2e shards from that nextest archive.

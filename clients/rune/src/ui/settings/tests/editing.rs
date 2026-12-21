@@ -172,7 +172,12 @@ fn query_field(tree: &TreeUpdate) -> (NodeId, &Node) {
 fn paste_long_search(rt: &mut Runtime<Desk>) -> (String, NodeId, NodeId) {
     assert!(rt.accessibility_action("settings-query", Action::Focus, None));
     rt.frame(0.0);
-    let pasted = "font 🦀 日本語 e\u{301} ".repeat(3072);
+    // Exercise the same long line and UTF-8 boundaries without forcing
+    // thousands of alternating font fallback runs on headless hosts.
+    let pasted = format!(
+        "font 🦀 日本語 e\u{301} {} 🦀 e\u{301}",
+        "日本語".repeat(8192)
+    );
     assert!(pasted.len() > 64 * 1024);
     rt.paste(&pasted);
     rt.frame(0.0);
