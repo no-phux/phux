@@ -6,6 +6,11 @@
 //! answer to aliases (a synonym, its action's canonical name) and a detail
 //! line, which rank lower and never light the title.
 //!
+//! Letters scattered through the middle of words ("set" in "Close Other
+//! Tabs") are a loose match. [`rank`] shows loose matches only when nothing
+//! matched tightly, so a misspelt or squeezed query still finds something
+//! and a good one is not buried in noise.
+//!
 //! The painters stay per client; this only decides order and highlights.
 
 mod align;
@@ -70,6 +75,9 @@ pub struct Hit {
     pub score: i32,
     /// Char indices into the title that matched, ascending and unique.
     pub title_positions: Vec<usize>,
+    /// Some word matched only as letters scattered inside other words. A
+    /// list with a tight match in it should leave these out ([`tight_only`]).
+    pub loose: bool,
 }
 
 /// An alias match is worth this fraction (in percent) of a title match.
@@ -100,8 +108,12 @@ pub fn score(query: &Query, fields: &Fields<'_>) -> Option<Hit> {
     let detail: Option<Vec<char>> = fields.detail.map(|d| d.chars().collect());
     let mut total = 0;
     let mut lit = Vec::new();
+    let mut loose = false;
     for word in &query.words {
-        let (points, positions) = best_place(word, &title, &aliases, detail.as_deref())?;
+        let places = |tight| best_place(word, tight, &title, &aliases, detail.as_deref());
+        let tight = places(true);
+        loose |= tight.is_none();
+        let (points, positions) = tight.or_else(|| places(false))?;
         total += points;
         lit.extend(positions);
     }
@@ -113,6 +125,7 @@ pub fn score(query: &Query, fields: &Fields<'_>) -> Option<Hit> {
     Some(Hit {
         score: total,
         title_positions: lit,
+        loose,
     })
 }
 
@@ -120,11 +133,16 @@ pub fn score(query: &Query, fields: &Fields<'_>) -> Option<Hit> {
 /// detail at a discount (unlit).
 fn best_place(
     word: &Word,
+    tight: bool,
     title: &[char],
     aliases: &[Vec<char>],
     detail: Option<&[char]>,
 ) -> Option<(i32, Vec<usize>)> {
-    let align = |text: &[char]| align::align(&word.chars, text, word.case_sensitive);
+    let placing = align::Placing {
+        case_sensitive: word.case_sensitive,
+        tight,
+    };
+    let align = |text: &[char]| align::align(&word.chars, text, placing);
     let alias = aliases
         .iter()
         .filter_map(|a| align(a))
@@ -156,9 +174,11 @@ fn tiers(query: &Query, fields: &Fields<'_>) -> i32 {
     }
 }
 
-/// The matching rows best first, each with its [`Hit`]. `boost` adds a
-/// caller's preference (recent use, attention) to a row's score; ties keep
-/// candidate order, so an empty query returns the catalog as given.
+/// The matching rows best first, each with its [`Hit`].
+///
+/// `boost` adds a caller's preference (recent use, attention) to a row's score; ties keep
+/// candidate order, so an empty query returns the catalog as given. Loose
+/// matches are listed only when there is no tight one.
 #[must_use]
 pub fn rank<'a>(
     query: &Query,
@@ -174,8 +194,16 @@ pub fn rank<'a>(
             })
         })
         .collect();
+    tight_only(&mut hits, |(_, hit)| hit.loose);
     hits.sort_by(|(ia, a), (ib, b)| b.score.cmp(&a.score).then(ia.cmp(ib)));
     hits
+}
+
+/// Drop the loose matches from `hits` when any match is tight.
+pub fn tight_only<T>(hits: &mut Vec<T>, loose: impl Fn(&T) -> bool) {
+    if hits.iter().any(|hit| !loose(hit)) {
+        hits.retain(|hit| !loose(hit));
+    }
 }
 
 /// Group `ordered` rows (best first) under their sections.
