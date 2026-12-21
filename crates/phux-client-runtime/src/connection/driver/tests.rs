@@ -266,6 +266,60 @@ async fn close_interrupts_a_blocked_outbound_flush() {
     assert!(matches!(end, ConnectionEnd::Closed));
 }
 
+fn blocked_pump<'a>(fixture: &'a mut WriteFixture, wake: &'a Wake) -> Pump<'a> {
+    Pump::new(
+        "blocked-reply",
+        &mut fixture.io,
+        ConnectOptions::default(),
+        &fixture.shared,
+        &mut fixture.signals,
+        wake,
+    )
+}
+
+#[tokio::test]
+async fn inbound_batch_wakes_before_blocked_flush() {
+    let mut fixture = WriteFixture::new(1);
+    let shared = Arc::clone(&fixture.shared);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wake: Wake = Arc::new(move || {
+        assert!(shared.try_lock().is_ok());
+        tx.send(()).unwrap();
+    });
+    let mut pump = blocked_pump(&mut fixture, &wake);
+    let pings = (1..=2)
+        .map(|nonce| encode(&FrameKind::Ping { nonce }).into())
+        .collect();
+    let accepting = pump.accept_inbound(Ok(Some(pings)));
+    tokio::pin!(accepting);
+    assert!(accepting.as_mut().now_or_never().is_none());
+    assert_eq!(rx.try_iter().count(), 1, "one wake for both pending PONGs");
+}
+
+#[tokio::test]
+async fn input_expiry_wakes_before_blocked_flush() {
+    let mut fixture = WriteFixture::new(1);
+    let shared = Arc::clone(&fixture.shared);
+    {
+        let mut control = lock(&shared);
+        control.apply_paste(&phux_protocol::ids::ResourceId::local(1), "pending");
+        let deadline = control.next_operation_deadline().unwrap();
+        control.observe_time(deadline);
+        control.queue_frame(&FrameKind::Ping { nonce: 1 });
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wake: Wake = Arc::new(move || {
+        let control = shared.try_lock().unwrap();
+        assert!(control.next_operation_deadline().is_none());
+        tx.send(()).unwrap();
+    });
+    let mut pump = blocked_pump(&mut fixture, &wake);
+    let expiring = pump.expire_inputs();
+    tokio::pin!(expiring);
+    assert!(expiring.as_mut().now_or_never().is_none());
+    assert_eq!(rx.try_iter().count(), 1, "expiry visible while PING waits");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_send_that_makes_no_progress_drops_the_link() {
     let mut fixture = WriteFixture::new(1);
