@@ -528,5 +528,6 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
 
 mod dismiss;
 mod notify;
+mod tap;
 #[cfg(test)]
 mod tests;

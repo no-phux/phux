@@ -23,6 +23,7 @@ use super::super::{Desk, NoticeKind};
 use super::haptics::Feedback;
 use super::swipe::Across;
 use super::{spatial::Axis, swipe::EDGE};
+use crate::links::Link;
 
 /// How far a finger travels, in points, before its touch is a drag.
 const SLOP: f32 = 8.0;
@@ -67,6 +68,8 @@ pub(crate) struct Touch {
     pub(super) across: Across,
     /// Vertical travel and speed, for a scroll's coast.
     down: Across,
+    /// The link a hold selected whole.
+    link: Option<Link>,
 }
 
 /// A tap or a hold's own click: selection by words suits a fingertip.
@@ -130,6 +133,7 @@ impl Desk {
             trailing_edge: drag.w - drag.x <= EDGE,
             across: Across::new(time),
             down: Across::new(time),
+            link: None,
         });
         tx.wake_after(Duration::from_secs_f64(HOLD));
     }
@@ -167,6 +171,8 @@ impl Desk {
                 return self.scroll_touch(terminal, at, dy);
             }
             Mode::Select => {
+                let link = touch.link.clone();
+                let at = self.held_link_end(terminal, link.as_ref(), at);
                 let step = press(Phase::Move, at, WORDS);
                 self.track_drag(terminal, &step, tx);
                 self.select(terminal, Phase::Move, at[0], at[1], WORDS);
@@ -257,9 +263,10 @@ impl Desk {
                 tx.wake_after(Duration::ZERO);
             }
             (Mode::Select, false) => {
-                self.track_drag(terminal, &press(Phase::Up, at, WORDS), tx);
-                self.select(terminal, Phase::Up, at[0], at[1], WORDS);
-                self.copy_touched(terminal, touch.origin, at, tx);
+                let end = self.held_link_end(terminal, touch.link.as_ref(), at);
+                self.track_drag(terminal, &press(Phase::Up, end, WORDS), tx);
+                self.select(terminal, Phase::Up, end[0], end[1], WORDS);
+                self.copy_touched(terminal, at, tx);
             }
             (Mode::Report, false) => {
                 self.pointer(terminal, &press(Phase::Up, at, 1), tx);
@@ -303,23 +310,15 @@ impl Desk {
         }
     }
 
-    /// A finished selection goes to the clipboard: a phone has no ⌘C. A
-    /// word ends at a colon, so one inside a URL would lose its scheme: that
-    /// copies the URL. Either way the lift offers Paste beside it, as a
-    /// phone's text does; a hold on blank cells only offers it.
-    fn copy_touched(&mut self, terminal: &ResourceId, from: [f32; 2], to: [f32; 2], tx: &mut Tx) {
-        self.offer_paste(terminal, to);
-        let Selected::Text(text) = self.selected() else {
+    /// A finished selection goes to the clipboard: a phone has no ⌘C. The
+    /// lift offers Paste beside it, as a phone's text does; a hold on blank
+    /// cells only offers it.
+    fn copy_touched(&mut self, terminal: &ResourceId, at: [f32; 2], tx: &mut Tx) {
+        self.offer_paste(terminal, at);
+        if !matches!(self.selected(), Selected::Text(_)) {
             return;
-        };
-        let link = self
-            .link_at(terminal, from[0], from[1])
-            .filter(|link| link.url.contains(&text))
-            .filter(|link| self.link_at(terminal, to[0], to[1]).as_ref() == Some(link));
-        match link {
-            Some(link) => tx.copy(link.url),
-            None => self.copy(tx),
         }
+        self.copy(tx);
         self.say(NoticeKind::Info, "Copied");
         self.phone_feedback(Feedback::Copied, tx);
     }
@@ -452,12 +451,54 @@ impl Desk {
         }
         self.forget_link_tap();
         if local {
-            let step = press(Phase::Down, at, WORDS);
+            // A word stops at a colon, so a URL's would lose its scheme: a
+            // hold on a link selects its cells, from its first to its last.
+            let link = self.link_at(&terminal, at[0], at[1]);
+            let from = link.as_ref().map_or(at, |link| self.link_cell(link, false));
+            let clicks = if link.is_some() { 1 } else { WORDS };
+            let step = press(Phase::Down, from, clicks);
             self.track_drag(&terminal, &step, tx);
-            self.select(&terminal, Phase::Down, at[0], at[1], WORDS);
+            self.select(&terminal, Phase::Down, from[0], from[1], clicks);
+            if let Some(link) = link {
+                let end = self.link_cell(&link, true);
+                self.select(&terminal, Phase::Move, end[0], end[1], WORDS);
+                if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
+                    touch.link = Some(link);
+                }
+            }
         } else {
             self.pointer(&terminal, &press(Phase::Down, at, 1), tx);
         }
         self.phone_feedback(Feedback::Hold, tx);
+    }
+
+    /// Just inside `link`'s first cell's leading edge, or its last cell's
+    /// trailing edge when `last`, in grid points.
+    fn link_cell(&self, link: &Link, last: bool) -> [f32; 2] {
+        let m = self.metrics();
+        let span = if last {
+            link.spans.last()
+        } else {
+            link.spans.first()
+        };
+        let (row, col) = span.map_or((0, 0), |&(row, first, end)| {
+            (row, if last { end.saturating_sub(1) } else { first })
+        });
+        let inset = if last { 0.9 } else { 0.1 };
+        [
+            (f32::from(col) + inset) * m.cell_w,
+            (f32::from(row) + 0.5) * m.cell_h,
+        ]
+    }
+
+    /// Where a held selection drags to: the held link's end while the
+    /// finger is still on that link, so the link stays whole.
+    fn held_link_end(&self, terminal: &ResourceId, link: Option<&Link>, at: [f32; 2]) -> [f32; 2] {
+        match link {
+            Some(link) if self.link_at(terminal, at[0], at[1]).as_ref() == Some(link) => {
+                self.link_cell(link, true)
+            }
+            _ => at,
+        }
     }
 }
