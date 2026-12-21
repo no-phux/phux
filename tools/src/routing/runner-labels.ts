@@ -37,21 +37,25 @@ export function runnerLabels(value: unknown): string[] {
   return [];
 }
 
-// Actions allows both matrix.os and matrix['os'], including on object-valued axes.
-export function runnerPaths(labels: string[]): string[][] {
+type RunnerPath = (string | number)[];
+
+// Actions paths can mix property names and array indices, e.g. matrix.target.runners[0].
+export function runnerPaths(labels: string[]): RunnerPath[] {
   return labels.flatMap((label) => {
     const path = /^\$\{\{\s*matrix(.+?)\s*\}\}$/.exec(label)?.[1];
     if (!path) return [];
-    const parts = [...path.matchAll(/\.([\w-]+)|\[\s*'([^']+)'\s*\]/g)];
+    const parts = [...path.matchAll(/\.([\w-]+)|\[\s*(?:'([^']+)'|(\d+))\s*\]/g)];
     if (parts.map(([token]) => token).join("") !== path) return [];
-    return [parts.map((part) => part[1] ?? part[2] ?? "")];
+    return [parts.map((part) => part[1] ?? part[2] ?? Number(part[3]))];
   });
 }
 
-export function matrixLabels(row: Table, paths: string[][]): string[] {
-  return paths.flatMap((path) =>
-    runnerLabels(path.reduce<unknown>((value, key) => table(value)[key], row)),
-  );
+function runnerProperty(value: unknown, key: string | number): unknown {
+  return typeof key === "number" ? list(value)[key] : table(value)[key];
+}
+
+export function matrixLabels(row: Table, paths: RunnerPath[]): string[] {
+  return paths.flatMap((path) => runnerLabels(path.reduce<unknown>(runnerProperty, row)));
 }
 
 // Actions schedules the product of the axes, minus partial row exclusions.
