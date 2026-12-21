@@ -8678,13 +8678,13 @@ Scopes are `quick` (core loop and safety), `agent` (lifecycle and identity),
 `terminal` (screen and input mechanics), and `full` (everything, the default).
 
 `phux skill setup` installs a small `phux` skill in each installed agent's skill
-directory that points the agent here, plus a Claude Code session hook; `status`
-reports it and `remove` takes it out.
+directory that points the agent here, plus Claude Code and Codex session hooks;
+`status` reports them and `remove` takes them out.
 
 Usage: phux skill [SCOPE] [SUBCOMMAND]
 
 Commands:
-  remove  Remove the skill stubs and hook `phux skill setup` installed
+  remove  Remove the skill stubs and hooks `phux skill setup` installed
   setup   Teach every installed agent about phux
   status  Report each agent's skill stub and hook without changing anything
   help    Print this message or the help of the given subcommand(s)
@@ -8714,10 +8714,10 @@ Examples:
 ## `phux skill remove`
 
 ```text
-Remove the skill stubs and hook `phux skill setup` installed
+Remove the skill stubs and hooks `phux skill setup` installed
 
-Only files carrying phux's stub marker and the hook phux added are removed; any
-other skill is left alone.
+Only files carrying phux's stub marker and the hooks phux added are removed; any
+other skill or hook is left alone.
 
 Usage: phux skill remove [FLAGS]
 
@@ -8743,8 +8743,9 @@ Teach every installed agent about phux
 Writes a stub skill named `phux` into each detected agent's user skill directory
 (`~/.claude/skills`, and the shared `~/.agents/skills`) that tells the agent to
 run `phux skill`. For Claude Code it also merges one `SessionStart` hook into
-`~/.claude/settings.json`. A `phux` skill phux did not install is left alone and
-reported as a conflict.
+`~/.claude/settings.json`, and for Codex into `~/.codex/hooks.json` (or
+`$CODEX_HOME/hooks.json`; Codex asks for `/hooks` approval). A `phux` skill phux
+did not install is left alone and reported as a conflict.
 
 Usage: phux skill setup [FLAGS]
 
@@ -8753,8 +8754,8 @@ Flags:
                        agent.
                        [possible values: claude, codex, opencode, pi]
       --project        Install into this repository (`.claude/skills`,
-                       `.agents/skills`, `.claude/settings.json`) instead of the
-                       home directory.
+                       `.agents/skills`, `.claude/settings.json`,
+                       `.codex/hooks.json`) instead of the home directory.
       --dry-run        Report what would change and change nothing.
       --force          Write the stub over a `phux` skill phux did not install,
                        or beside a `using-phux` one.

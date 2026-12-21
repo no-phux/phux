@@ -115,7 +115,7 @@ fn no_unregistered_hidden_cli_surface() {
         // The bundled agent-stats hooks and previously installed copies.
         "phux agent-stats-worker",
         "phux agent stats",
-        // The Claude Code `SessionStart` hook `phux skill setup` installs.
+        // The Claude Code and Codex `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
         // Moved to integrations/minimal; it only says so, until 0.184.0.
         "phux host minimal",

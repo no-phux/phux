@@ -113,11 +113,11 @@ phux skill status
 phux skill remove
 ```
 
-The stub only says "run `phux skill`". For Claude Code, setup also adds a
-`SessionStart` hook that tells each session whether it runs inside a phux
-pane, unless the plugin or shim already registers one. A `phux` skill phux
-did not write is reported as `conflict` and left alone. Flags and the
-`phux.skill-setup/v1` document are in the [CLI reference](./reference/cli.md#phux-skill-setup).
+The stub only says "run `phux skill`". For Claude Code and Codex, setup also
+adds a `SessionStart` hook telling each session whether it runs in a phux pane
+(unless Claude's plugin or shim already registers one; approve in Codex with
+`/hooks`). Foreign `phux` skills report `conflict` and stay untouched. Flags
+and `phux.skill-setup/v1` are in the [CLI reference](./reference/cli.md#phux-skill-setup).
 
 To have agents label their pane after the task they are on, so their tabs
 read as tasks rather than program names, ask for it in your standing agent

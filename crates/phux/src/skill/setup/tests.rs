@@ -3,7 +3,10 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{AgentReport, Ctx, HOOK_COMMAND, Mode, STUB, SkillAgent, State, apply};
+use super::{
+    AgentReport, CODEX_APPROVAL_HINT, CODEX_STATUS_MESSAGE, Ctx, HOOK_COMMAND, Mode, STUB,
+    SkillAgent, State, apply, human_hints,
+};
 
 /// A temp HOME where only the given agents' config directories exist and
 /// nothing is on `PATH`.
@@ -15,6 +18,7 @@ fn home(agents: &[&str]) -> (tempfile::TempDir, Ctx) {
     let ctx = Ctx {
         home: dir.path().to_path_buf(),
         base: dir.path().to_path_buf(),
+        codex_home: dir.path().join(".codex"),
         path: None,
         project: false,
         shim: Some(dir.path().join(".local/share/phux/shims/claude")),
@@ -36,6 +40,10 @@ fn settings(root: &Path) -> Value {
     serde_json::from_slice(&fs::read(root.join(".claude/settings.json")).unwrap()).unwrap()
 }
 
+fn codex_hooks(root: &Path) -> Value {
+    serde_json::from_slice(&fs::read(root.join(".codex/hooks.json")).unwrap()).unwrap()
+}
+
 #[test]
 fn a_fresh_install_writes_each_directory_once_and_the_hook() {
     let (dir, ctx) = home(&[".claude", ".codex", ".pi"]);
@@ -54,22 +62,33 @@ fn a_fresh_install_writes_each_directory_once_and_the_hook() {
     for name in ["codex", "pi"] {
         assert_eq!(agent(&report, name).skill.state, State::Installed);
     }
+    assert_eq!(agent(&report, "codex").hook.state, State::Installed);
     assert_eq!(agent(&report, "opencode").skill.state, State::Skipped);
     assert!(dir.path().join(".agents/skills/phux/SKILL.md").exists());
 
     let hooks = &settings(dir.path())["hooks"]["SessionStart"];
     assert_eq!(hooks[0]["hooks"][0]["command"], HOOK_COMMAND);
     assert_eq!(hooks[0]["hooks"][0]["timeout"], 5);
+
+    let codex = &codex_hooks(dir.path())["hooks"]["SessionStart"];
+    assert_eq!(codex[0]["matcher"], "");
+    assert_eq!(codex[0]["hooks"][0]["type"], "command");
+    assert_eq!(codex[0]["hooks"][0]["command"], HOOK_COMMAND);
+    assert_eq!(codex[0]["hooks"][0]["timeout"], 5);
+    assert_eq!(codex[0]["hooks"][0]["statusMessage"], CODEX_STATUS_MESSAGE);
 }
 
 #[test]
 fn no_agent_found_writes_only_the_shared_directory() {
     let (dir, ctx) = home(&[]);
-    let report = setup(&ctx);
-    assert_eq!(agent(&report, "claude").skill.state, State::Skipped);
-    assert_eq!(agent(&report, "codex").skill.state, State::Installed);
+    let full = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    assert_eq!(agent(&full.agents, "claude").skill.state, State::Skipped);
+    assert_eq!(agent(&full.agents, "codex").skill.state, State::Installed);
+    assert_eq!(agent(&full.agents, "codex").hook.state, State::Skipped);
+    assert!(!human_hints(&full).contains(&CODEX_APPROVAL_HINT));
     assert!(dir.path().join(".agents/skills/phux/SKILL.md").exists());
     assert!(!dir.path().join(".claude").exists());
+    assert!(!dir.path().join(".codex").exists());
 }
 
 #[test]
@@ -154,8 +173,10 @@ fn remove_takes_out_only_what_setup_installed() {
     assert_eq!(agent(&report, "claude").skill.state, State::Removed);
     assert_eq!(agent(&report, "claude").hook.state, State::Removed);
     assert_eq!(agent(&report, "codex").skill.state, State::Removed);
+    assert_eq!(agent(&report, "codex").hook.state, State::Removed);
     assert!(!dir.path().join(".claude/skills/phux").exists());
     assert!(!dir.path().join(".agents/skills/phux").exists());
+    assert!(!dir.path().join(".codex/hooks.json").exists());
     assert_eq!(
         settings(dir.path()),
         json!({"model":"opus","hooks":{"SessionStart":[{"matcher":"","hooks":[{"type":"command","command":"echo hi"}]}]}})
@@ -164,6 +185,7 @@ fn remove_takes_out_only_what_setup_installed() {
     let again = apply(&ctx, Mode::Remove, &[], false).unwrap().agents;
     assert_eq!(agent(&again, "claude").skill.state, State::Missing);
     assert_eq!(agent(&again, "claude").hook.state, State::Missing);
+    assert_eq!(agent(&again, "codex").hook.state, State::Missing);
 }
 
 #[test]
@@ -239,8 +261,10 @@ fn dry_run_and_explicit_agents_change_nothing_else() {
         .agents;
     assert_eq!(agent(&report, "claude").skill.state, State::Installed);
     assert_eq!(agent(&report, "claude").hook.state, State::Installed);
+    assert_eq!(agent(&report, "codex").hook.state, State::Installed);
     assert!(!dir.path().join(".claude/skills").exists());
     assert!(!dir.path().join(".claude/settings.json").exists());
+    assert!(!dir.path().join(".codex/hooks.json").exists());
 
     let report = apply(
         &ctx,
@@ -252,7 +276,9 @@ fn dry_run_and_explicit_agents_change_nothing_else() {
     .agents;
     assert_eq!(agent(&report, "claude").skill.state, State::Skipped);
     assert_eq!(agent(&report, "codex").skill.state, State::Installed);
+    assert_eq!(agent(&report, "codex").hook.state, State::Installed);
     assert!(!dir.path().join(".claude/skills").exists());
+    assert!(dir.path().join(".codex/hooks.json").exists());
 }
 
 #[test]
@@ -268,5 +294,125 @@ fn the_json_shape_is_stable() {
     assert_eq!(claude["skill"]["state"], "missing");
     assert_eq!(claude["hook"]["state"], "missing");
     assert!(claude["hook"].get("reason").is_none());
-    assert_eq!(report["agents"][1]["hook"]["state"], "skipped");
+    let codex = &report["agents"][1];
+    assert_eq!(codex["agent"], "codex");
+    assert_eq!(codex["hook"]["state"], "missing");
+    assert_eq!(report["agents"][2]["hook"]["state"], "skipped");
+}
+
+#[test]
+fn codex_hook_merges_updates_removes_and_hints_approval() {
+    let (dir, ctx) = home(&[".codex"]);
+    let path = dir.path().join(".codex/hooks.json");
+    fs::write(
+        &path,
+        r#"{"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo bye"}]}]}}"#,
+    )
+    .unwrap();
+
+    let installed = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    assert_eq!(
+        agent(&installed.agents, "codex").hook.state,
+        State::Installed
+    );
+    assert!(human_hints(&installed).contains(&CODEX_APPROVAL_HINT));
+
+    let merged = codex_hooks(dir.path());
+    assert_eq!(merged["description"], "mine");
+    assert_eq!(
+        merged["hooks"]["Stop"][0]["hooks"][0]["command"],
+        "echo bye"
+    );
+    assert_eq!(
+        merged["hooks"]["SessionStart"][0]["hooks"][0],
+        json!({
+            "type": "command",
+            "command": HOOK_COMMAND,
+            "timeout": 5,
+            "statusMessage": CODEX_STATUS_MESSAGE,
+        })
+    );
+
+    // Idempotent second run does not repeat the /hooks approval hint.
+    let again = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    assert_eq!(agent(&again.agents, "codex").hook.state, State::UpToDate);
+    assert!(!human_hints(&again).contains(&CODEX_APPROVAL_HINT));
+
+    // A phux hook missing its label reads as stale and updates with the hint.
+    fs::write(
+        &path,
+        json!({
+            "description": "mine",
+            "hooks": {
+                "Stop": [{"hooks": [{"type": "command", "command": "echo bye"}]}],
+                "SessionStart": [{"matcher": "", "hooks": [{"type": "command", "command": HOOK_COMMAND, "timeout": 5}]}],
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let status = apply(&ctx, Mode::Status, &[], false).unwrap();
+    assert_eq!(agent(&status.agents, "codex").hook.state, State::Stale);
+    assert!(!human_hints(&status).contains(&CODEX_APPROVAL_HINT));
+
+    let updated = apply(&ctx, Mode::Setup { force: false }, &[], false).unwrap();
+    assert_eq!(agent(&updated.agents, "codex").hook.state, State::Updated);
+    assert!(human_hints(&updated).contains(&CODEX_APPROVAL_HINT));
+    assert_eq!(
+        codex_hooks(dir.path())["hooks"]["SessionStart"][0]["hooks"][0]["statusMessage"],
+        CODEX_STATUS_MESSAGE
+    );
+
+    // Remove drops only phux's hook and preserves unrelated hooks and metadata.
+    let removed = apply(&ctx, Mode::Remove, &[], false).unwrap();
+    assert_eq!(agent(&removed.agents, "codex").hook.state, State::Removed);
+    assert!(!human_hints(&removed).contains(&CODEX_APPROVAL_HINT));
+    assert_eq!(
+        codex_hooks(dir.path()),
+        json!({"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo bye"}]}]}})
+    );
+}
+
+#[test]
+fn codex_hook_respects_codex_home_project_scope_and_malformed_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let custom_codex = dir.path().join("custom-codex");
+    fs::create_dir_all(&custom_codex).unwrap();
+    let user_ctx = Ctx {
+        home: dir.path().to_path_buf(),
+        base: dir.path().to_path_buf(),
+        codex_home: custom_codex.clone(),
+        path: None,
+        project: false,
+        shim: None,
+    };
+    let report = setup(&user_ctx);
+    assert!(agent(&report, "codex").detected);
+    assert_eq!(agent(&report, "codex").hook.state, State::Installed);
+    assert!(custom_codex.join("hooks.json").exists());
+    assert!(!dir.path().join(".codex/hooks.json").exists());
+
+    // Project scope writes under the repository's `.codex/hooks.json`, not CODEX_HOME.
+    let repo = dir.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let project_ctx = Ctx {
+        home: dir.path().to_path_buf(),
+        base: repo.clone(),
+        codex_home: custom_codex.clone(),
+        path: None,
+        project: true,
+        shim: None,
+    };
+    let report = setup(&project_ctx);
+    assert_eq!(agent(&report, "codex").hook.state, State::Installed);
+    assert!(repo.join(".codex/hooks.json").exists());
+
+    // Malformed hooks.json is reported as a conflict and left untouched.
+    fs::write(custom_codex.join("hooks.json"), "{ not json").unwrap();
+    let report = setup(&user_ctx);
+    assert_eq!(agent(&report, "codex").hook.state, State::Conflict);
+    assert_eq!(
+        fs::read_to_string(custom_codex.join("hooks.json")).unwrap(),
+        "{ not json"
+    );
 }
