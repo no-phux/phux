@@ -206,6 +206,12 @@ phux host ticket sandbox     # hub: code valid ten minutes
 phux host join -             # sandbox: paste code
 ```
 
+A hub and a satellite must speak the same protocol major. When they don't, the
+hub says which one needs updating and stops dialing: `satellite edge is
+unreachable: this hub needs updating…`. Run `phux update` where it says, then use
+the satellite again; the hub looks at most once a minute. Everything on the
+satellite keeps running meanwhile.
+
 **Joining gives the hub full control of the satellite** as its server's user. Narrower joins limit sharing:
 
 | Join | Grants |

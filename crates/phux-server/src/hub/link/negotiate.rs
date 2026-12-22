@@ -103,7 +103,8 @@ pub(super) fn validate_link_hello_ok(
     // patch interoperates, and anything it adds is negotiated or ignorable.
     if protocol_major != PROTOCOL_VERSION.major {
         return Err(format!(
-            "satellite HELLO_OK selected unsupported protocol {protocol_major}.{protocol_minor}.{protocol_patch}",
+            "satellite HELLO_OK selected unsupported protocol: server requires {protocol_major}.x \
+             ({protocol_major}.{protocol_minor}.{protocol_patch})",
         ));
     }
     let profile_is_offered = match selected_profile {
