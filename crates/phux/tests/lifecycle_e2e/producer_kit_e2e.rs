@@ -143,3 +143,40 @@ fn folder_lists_a_directory_and_navigates_into_a_subdirectory() {
     folder.kill().ok();
     folder.wait().ok();
 }
+
+/// `phux new -s producer-notes` is a person's session, not a standing one, so
+/// it keeps running. A configured producer is still recognized by the server
+/// an upgrade starts, which stops it once its entry is removed.
+#[test]
+#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
+fn only_configured_producers_are_stopped_even_after_an_upgrade() {
+    const WAIT: Duration = Duration::from_secs(20);
+    let builder = ServerGuard::builder("prodown")
+        .isolated_home()
+        .seed_command("exec sleep 600");
+    let config = builder.home().root().join("config/phux/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let entry = "[[producers]]\nname = \"feed\"\ncommand = [\"/bin/sleep\", \"600\"]\n";
+    std::fs::write(&config, entry).unwrap();
+    let server = builder.start();
+    let lists = |name: &str| {
+        let ls = server.json(&["ls", "--json"]);
+        let sessions = ls["sessions"].as_array().cloned().unwrap_or_default();
+        sessions.iter().any(|session| session["name"] == name)
+    };
+    assert!(common::eventually(WAIT, || lists("producer-feed")));
+    let notes = server.json(&["new", "--json", "-s", "producer-notes"]);
+    let notes = format!("@{}", notes["terminal_id"]);
+
+    server.upgrade();
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(lists("producer-feed"), "the upgrade carries it");
+    std::fs::write(&config, "").unwrap();
+    server.success(&["config", "reload"]);
+    assert!(
+        common::eventually(WAIT, || !lists("producer-feed")),
+        "the removed entry's session closes"
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(server.run(&["snapshot", &notes]).0, 0, "theirs runs on");
+}
