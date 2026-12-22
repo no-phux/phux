@@ -322,6 +322,7 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
         | Op::RunLost { block, .. }
         | Op::StopRun { block, .. }
         | Op::StartAgain { block, .. }
+        | Op::HandOver { block, .. }
         | Op::RunAgain { block, .. }
             if *block == key =>
         {
