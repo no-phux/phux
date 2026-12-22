@@ -24,6 +24,7 @@ mod kills;
 mod lost;
 mod newer;
 mod numbers;
+mod private;
 mod refusals;
 mod repeated;
 mod restore;

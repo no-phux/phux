@@ -65,7 +65,7 @@ fn a_store_is_never_missing_while_a_part_of_it_is_left() {
                 let kept = files(dir.path());
                 let kept = kept.iter().find(|(path, _)| {
                     let path = path.to_str().unwrap();
-                    path.contains("-wal.damaged-")
+                    path.contains("/backups/") && path.contains("/damaged-")
                 });
                 assert_eq!(kept.map(|(_, bytes)| bytes), before.as_ref(), "{how}");
                 drop(opened);
