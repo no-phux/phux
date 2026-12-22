@@ -14,12 +14,12 @@ close the terminal without stopping them, and answer from your desk or your phon
 Setup is one plugin, and then you start your agent the way you always do.
 
 - [Claude Code](./claude-code.md)
-- [Codex](../integrations/codex/README.md)
+- [Codex](./codex.md)
 - [OpenCode](./opencode.md)
-- [Pi](../integrations/pi/README.md)
-- [Oh My Pi](../integrations/omp/README.md)
-- [Grok](../integrations/grok/README.md)
-- [Something else](#mcp)
+- [Pi](./pi.md)
+- [Oh My Pi](./omp.md)
+- [Grok](./grok.md)
+- [Any other agent](./other-agents.md)
 
 ## What changes
 
@@ -60,7 +60,7 @@ phux mcp
 
 phux also recognizes several agents by what's on their screen, so many show up
 in `phux agent list` with no setup at all.
-[Set up MCP step by step](https://docs.phux.sh/terminal-mcp).
+[Any other agent](./other-agents.md).
 
 ## Before you hand over the keys
 

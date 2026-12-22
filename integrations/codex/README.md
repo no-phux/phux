@@ -1,12 +1,14 @@
 # phux for Codex
 
-Install the Codex plugin from a phux checkout. It requires `phux` on `PATH`,
+Install the Codex plugin. It requires `phux` on `PATH`,
 with its `phux-mcp` companion beside it or on `PATH`.
 
 ```sh
-codex plugin marketplace add .
+codex plugin marketplace add no-phux/phux
 codex plugin add phux@phux
 ```
+
+From a phux checkout, `codex plugin marketplace add .` loads that copy instead.
 
 Start a new Codex session inside a phux pane. The plugin starts `phux mcp` and
 passes through the pane, tmux and profile environment. Ask Codex to check its phux

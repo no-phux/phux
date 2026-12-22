@@ -10,10 +10,12 @@ grok plugin marketplace add no-phux/phux
 grok plugin install phux@phux --trust
 ```
 
-From a checkout:
+If the marketplace download times out (Grok allows 15 seconds), install from a
+checkout:
 
 ```sh
-grok plugin install ./integrations/grok --trust
+git clone --depth 1 https://github.com/no-phux/phux
+grok plugin install ./phux/integrations/grok --trust
 ```
 
 Grok also loads plugins installed for Claude Code. Both phux plugins are named
