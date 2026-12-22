@@ -174,7 +174,10 @@ fn a_compressed_message_is_the_same_message() {
     for length in [0, 5, u32::MAX, 16 * 1024 * 1024] {
         let mut lie = fields(&packed);
         lie[1].1 = length.to_be_bytes().to_vec();
-        assert!(FromServer::decode(&build(packed[4], &lie)).is_err());
+        let error = FromServer::decode(&build(packed[4], &lie)).unwrap_err();
+        // One past every frame is refused before memory is taken for it.
+        let long = matches!(error.fault, Fault::Long(_));
+        assert_eq!(long, length == 0 || length == u32::MAX, "{length}: {error}");
     }
 }
 

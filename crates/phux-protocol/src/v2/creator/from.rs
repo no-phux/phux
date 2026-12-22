@@ -23,7 +23,10 @@ messages! {
             /// The generation it had before, if it is coming back.
             last: Option<CreatorGeneration> = 8,
         }
-        /// It still has a run, which moves to its new generation.
+        /// It still has a run, which moves to its new generation. It may say
+        /// so again for a run it already took back, to add the process. A
+        /// `BLOCK_LOST` after it means that it could not take it back after
+        /// all.
         RunResumed = 0x43 "RUN_RESUMED" {
             /// The creator's generation.
             generation: CreatorGeneration = 4,
@@ -197,7 +200,7 @@ messages! {
             /// The creator's own number for it. One the server has already
             /// is ignored.
             source_seq: Option<u64> = 8,
-            /// When. Absent: now.
+            /// When. Absent, or later than the server's own clock: now.
             at: Option<Stamp> = 9,
             /// What kind of record, in the creator's words.
             kind: Text = 10,
@@ -297,6 +300,19 @@ messages! {
             generation: CreatorGeneration = 4,
             /// That: at most 1 MiB. Absent: nothing.
             state: Option<Opaque> = 7,
+        }
+        /// Keep this for a later run, though nobody asked: a run that is gone
+        /// can't answer `BLOCK_SAVE`.
+        Keep = 0x3D "BLOCK_KEEP" {
+            /// The creator's generation.
+            generation: CreatorGeneration = 4,
+            /// The block.
+            block: BlockKey = 5,
+            /// Its run.
+            run: RunId = 6,
+            /// What to keep: at most 1 MiB. It takes the place of what was
+            /// kept before.
+            state: Opaque = 7,
         }
         /// A run ended.
         Ended = 0x37 "BLOCK_ENDED" {

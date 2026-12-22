@@ -2,10 +2,10 @@
 
 use phux_protocol::v2::creator::{
     AnnounceBlock, Announcement, AnswerGiven, AnswerTaken, Asked, BlockInput, BlockResize,
-    ClosedHere, Credit, Cut, CutWhy, Ended, Failure, InputTaken, InputVerdict, ListDone, LogOutput,
-    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind, Register,
-    Reported, RequestFailed, Review, Reviewed, RunResumed, Save, Saved, SnapshotOutput, Start,
-    StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked, View, Withdraw,
+    ClosedHere, Credit, Cut, CutWhy, Ended, Failure, InputTaken, InputVerdict, Keep, ListDone,
+    LogOutput, Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind,
+    Register, Reported, RequestFailed, Review, Reviewed, RunResumed, Save, Saved, SnapshotOutput,
+    Start, StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked, View, Withdraw,
 };
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, FromCreator, RunId, Stamp, ToCreator, Verdict, Written,
@@ -37,7 +37,7 @@ pub(super) fn declaration() -> Value {
     let output = |name, delivery, class| json!({"name": name, "delivery": delivery, "formats": ["acme.a/1"], "watch": need(class)});
     let flavor = |unit| {
         json!({
-            "name": "wide", "other_names": ["big"], "title": "Wide", "opens": false,
+            "name": "wide", "other_names": ["big"], "title": "Wide", "opens": false, "open_need": need("page"),
             "options_schema": "{}", "options_format": "acme.x/1",
             "outputs": [
                 output("screen", "stream", "page"),
@@ -193,6 +193,7 @@ fn about_runs() -> Vec<FromCreator> {
         about!(Ended {
             outcome: sample("Outcome", 0),
         }),
+        about!(Keep { state: opaque() }),
         about!(Lost {}),
     ]
 }

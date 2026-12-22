@@ -60,6 +60,10 @@ pub struct Flavor {
     /// the creator's side.
     #[serde(default = "yes")]
     pub opens: bool,
+    /// What asking for a new one needs. [`Verb::Create`] is always part of
+    /// it.
+    #[serde(default = "create")]
+    pub open_need: Kept<Need>,
     /// JSON Schema text for the options.
     pub options_schema: Option<String>,
     /// The format its options are in.
@@ -75,6 +79,14 @@ pub struct Flavor {
     pub size: Open<SizeUnit>,
     /// What phux must know about its blocks.
     pub facts: Kept<Facts>,
+}
+
+fn create() -> Kept<Need> {
+    Need {
+        verbs: vec![Verb::Create.into()],
+        class: None,
+    }
+    .into()
 }
 
 const fn yes() -> bool {

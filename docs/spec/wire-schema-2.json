@@ -709,6 +709,42 @@
       "type_byte": "0x3c"
     },
     {
+      "doc": "Keep this for a later run, though nobody asked: a run that is gone can't answer `BLOCK_SAVE`.",
+      "fields": [
+        {
+          "doc": "The creator's generation.",
+          "id": 4,
+          "name": "generation",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "The block.",
+          "id": 5,
+          "name": "block",
+          "required": true,
+          "type": "key"
+        },
+        {
+          "doc": "Its run.",
+          "id": 6,
+          "name": "run",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "What to keep: at most 1 MiB. It takes the place of what was kept before.",
+          "id": 7,
+          "name": "state",
+          "required": true,
+          "type": "opaque"
+        }
+      ],
+      "from": "creator",
+      "name": "BLOCK_KEEP",
+      "type_byte": "0x3d"
+    },
+    {
       "answer": "CREATOR_READY",
       "doc": "Says what it can make. It takes over from its earlier registration.",
       "fields": [
@@ -739,7 +775,7 @@
       "type_byte": "0x42"
     },
     {
-      "doc": "It still has a run, which moves to its new generation.",
+      "doc": "It still has a run, which moves to its new generation. It may say so again for a run it already took back, to add the process. A `BLOCK_LOST` after it means that it could not take it back after all.",
       "fields": [
         {
           "doc": "The creator's generation.",
@@ -1194,7 +1230,7 @@
           "type": "u64"
         },
         {
-          "doc": "When. Absent: now.",
+          "doc": "When. Absent, or later than the server's own clock: now.",
           "id": 9,
           "name": "at",
           "required": false,
@@ -6092,6 +6128,16 @@
         "name": {
           "$ref": "#/$defs/FlavorName",
           "description": "Its name."
+        },
+        "open_need": {
+          "$ref": "#/$defs/Need",
+          "default": {
+            "class": null,
+            "verbs": [
+              "create"
+            ]
+          },
+          "description": "What asking for a new one needs. [`Verb::Create`] is always part of\nit."
         },
         "opens": {
           "default": true,
