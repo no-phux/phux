@@ -1,0 +1,101 @@
+/// Client state for one attached terminal, with no I/O: frames go in, a screen comes out.
+namespace bphux
+
+pub enum Phase {
+    /// Nothing drawable yet.
+    Waiting,
+    /// A bootstrap is being staged; `screen` still shows the previous generation.
+    Staging,
+    Live,
+}
+
+/// Names one generation of a terminal stream. Frames from any other generation are stale.
+@derive(Copy, Eq, Show)
+pub struct Generation {
+    pub stream: u64 = 0,
+    pub bootstrap: u64 = 0,
+}
+
+pub struct Replica {
+    pub screen: vt.Terminal,
+    priv staging: vt.Terminal,
+    pub phase: Phase,
+    pub id: Vec<u8>,
+    pub gen: Generation,
+    pub seq: u64,
+    pub failure: str,
+    pub closed: bool,
+    pub stale_frames: u64,
+}
+
+pub fn Replica.new(cols: u64, rows: u64) -> Replica {
+    Replica {
+        screen: vt.Terminal.new(rows, cols),
+        staging: vt.Terminal.new(rows, cols),
+        phase: .Waiting,
+        id: [],
+        gen: Generation {},
+        seq: 0,
+        failure: "",
+        closed: false,
+        stale_frames: 0,
+    }
+}
+
+fn generation(body: [u8], stream: u64, bootstrap: u64) -> Generation {
+    Generation { stream: uint(body, stream), bootstrap: uint(body, bootstrap) }
+}
+
+/// Applies one server frame. The first terminal bootstrapped is the one this client follows.
+pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
+    if kind == ERROR {
+        r.failure = std.text.from_utf8_lossy(field(body, 3) ?? b"")
+        return
+    }
+    let id = field(body, 1) ?? b""
+    if kind == BOOTSTRAP_BEGIN {
+        if r.id.len() == 0 { r.id = id.to_vec() }
+        if id != r.id.view_of() { return }
+        r.gen = generation(body, 2, 3)
+        r.seq = uint(body, 8)
+        r.staging = vt.Terminal.new(uint(body, 6), uint(body, 5))
+        r.phase = .Staging
+        return
+    }
+    if r.id.len() == 0 || id != r.id.view_of() { return }
+    if kind == BOOTSTRAP_CHUNK {
+        if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
+        r.staging.feed(field(body, 5) ?? b"")
+    } else if kind == BOOTSTRAP_READY {
+        if generation(body, 2, 3) != r.gen { r.stale_frames += 1; return }
+        // Publish only a complete screen.
+        r.screen = std.mem.replace(mut r.staging, vt.Terminal.new(1, 1))
+        r.phase = .Live
+    } else if kind == RESOURCE_OUTPUT {
+        if !(r.phase is .Live) || generation(body, 4, 5) != r.gen { r.stale_frames += 1; return }
+        let seq = uint(body, 2)
+        if seq != r.seq + 1 {
+            // Skipping bytes would corrupt the screen silently.
+            r.failure = "output gap: expected ${r.seq + 1}, got ${seq}"
+            return
+        }
+        r.seq = seq
+        r.screen.feed(field(body, 3) ?? b"")
+        // The server's terminal answers queries; a replica must drop its own replies.
+        let dropped: Vec<vt.Event> = []
+        r.screen.drain_events(mut dropped)
+    } else if kind == BOOTSTRAP_TOMBSTONE {
+        if generation(body, 2, 3) == r.gen { r.phase = .Waiting }
+    } else if kind == RESOURCE_CLOSED {
+        r.closed = true
+    }
+}
+
+pub fn Replica.text(r: Replica) -> str {
+    let out = ""
+    for row in 0..r.screen.rows() {
+        out.push(r.screen.row_text(row))
+        out.push("\n")
+    }
+    out
+}

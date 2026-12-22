@@ -1,0 +1,121 @@
+/// One client re-attaches to one terminal several times while older output tasks are still dying.
+/// phux-server cancels the old generation, aborts its output tasks, and must not let the new one
+/// send its bootstrap until every older task has really stopped. `reserve_pump` says why it keeps
+/// every fence: "a third admission cannot bypass a first admission still draining".
+namespace fence
+
+pub const ADMISSIONS: u8 = 4
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Task {
+    Unborn,
+    /// Admitted, waiting for older tasks to finish.
+    Waiting,
+    /// Bootstrap sent; live output may follow.
+    Emitting,
+    /// Abort requested; one write may still be in flight.
+    Aborting,
+    Done,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Act { Admit, Begin { g: u8 }, Emit { g: u8 }, Finish { g: u8 } }
+
+@derive(Eq, Copy)
+pub enum Bug {
+    None,
+    /// Wait only for the immediate predecessor, not for every retained fence.
+    OnlyPredecessor,
+    /// Treat an abort request as if the task had stopped.
+    AbortIsDone,
+}
+
+@derive(Eq, Ord, Hash)
+pub struct State {
+    pub tasks: Vec<Task>,
+    /// Newest generation whose bootstrap reached the client.
+    pub seen: u8,
+    /// A byte from an older generation reached the client after a newer bootstrap.
+    pub stale: bool,
+}
+
+pub struct Fence { pub bug: Bug = .None }
+
+fn stopped(m: Fence, t: Task) -> bool {
+    match t {
+        .Unborn | .Done => true,
+        .Aborting => m.bug is .AbortIsDone,
+        _ => false,
+    }
+}
+
+fn may_begin(m: Fence, s: State, g: u8) -> bool {
+    let first: u8 = if m.bug is .OnlyPredecessor && g > 0 { g - 1 } else { 0 }
+    for i in first..g { if !stopped(m, s.tasks[i.to_u64()]) { return false } }
+    true
+}
+
+fn current(s: State) -> u8 {
+    let n: u8 = 0
+    for t in s.tasks { if !(t is .Unborn) { n += 1 } }
+    n
+}
+
+impl verify.Model<State, Act> for Fence {
+    fn init(_m: Fence, mut out: Vec<State>) {
+        let tasks: Vec<Task> = []
+        for _ in 0..ADMISSIONS { tasks.push(.Unborn) }
+        out.push(State { tasks, seen: 0, stale: false })
+    }
+
+    fn actions(_m: Fence, _s: State, mut out: Vec<Act>) {
+        out.push(.Admit)
+        for g in 0..ADMISSIONS {
+            out.push(.Begin { g })
+            out.push(.Emit { g })
+            out.push(.Finish { g })
+        }
+    }
+
+    fn step(m: Fence, s: State, a: Act) -> Option<State> {
+        let n = s.clone()
+        match a {
+            .Admit => {
+                let g = current(s)
+                if g == ADMISSIONS { return .None }
+                for i in 0..g {
+                    let t = s.tasks[i.to_u64()]
+                    // A task that never sent anything has nothing in flight.
+                    if t is .Waiting { n.tasks[i.to_u64()] = .Done }
+                    if t is .Emitting { n.tasks[i.to_u64()] = .Aborting }
+                }
+                n.tasks[g.to_u64()] = .Waiting
+            },
+            .Begin { g } => {
+                if !(s.tasks[g.to_u64()] is .Waiting) || !may_begin(m, s, g) { return .None }
+                n.tasks[g.to_u64()] = .Emitting
+                n.seen = g
+            },
+            .Emit { g } => {
+                let t = s.tasks[g.to_u64()]
+                if !(t is .Emitting) && !(t is .Aborting) { return .None }
+                if g < s.seen { n.stale = true }
+            },
+            .Finish { g } => {
+                if !(s.tasks[g.to_u64()] is .Aborting) { return .None }
+                n.tasks[g.to_u64()] = .Done
+            },
+        }
+        .Some(n)
+    }
+
+    fn check(_m: Fence, s: State, mut broken: Vec<verify.FailureId>) {
+        if s.stale { broken.push(verify.FailureId.invariant("output", .Custom("stale"))) }
+    }
+}
+
+impl verify.Named<Act> for Fence {
+    fn action_name(_m: Fence, a: Act) -> str {
+        match a { .Admit => "admit", .Begin { g: _ } => "begin", .Emit { g: _ } => "emit", .Finish { g: _ } => "finish" }
+    }
+}

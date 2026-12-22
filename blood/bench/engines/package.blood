@@ -1,0 +1,6 @@
+Package {
+    name: "vtlab"
+    version: "0.1.0"
+    entry: "vtlab.main"
+    deps: [Dep { name: "vt", source: .Blood, caps: [.Env] }]
+}

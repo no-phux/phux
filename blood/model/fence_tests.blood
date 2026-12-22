@@ -1,0 +1,28 @@
+namespace fence
+
+fn explore(bug: Bug) -> verify.Proof<Act> {
+    verify.spec<Fence, State, Act>(Fence { bug }).try_explore(.{ name: "fence" }).verdict
+}
+
+test "keeping every fence never lets an old generation write after a newer bootstrap" {
+    let proof = explore(.None)
+    proof.assert_proved()
+    if proof is .Proved { stats: .Graph { states, edges, .. } } {
+        assert states == 18 && edges == 34
+    }
+}
+
+test "each shortcut the code comment warns about is caught" {
+    verify.assert_all_break([
+        verify.breaks("only_predecessor", explore(.OnlyPredecessor), op: .Some("output"), kind: .Some(.Custom("stale"))),
+        verify.breaks("abort_is_done", explore(.AbortIsDone), op: .Some("output"), kind: .Some(.Custom("stale"))),
+    ])
+}
+
+test "the predecessor-only shortcut needs three admissions to fail" {
+    let admits: u64 = 0
+    if explore(.OnlyPredecessor) is .Violated { witness: .Trace { steps, .. }, .. } {
+        for a in steps { if a is .Admit { admits += 1 } }
+    }
+    assert admits == 3
+}

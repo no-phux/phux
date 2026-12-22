@@ -1,0 +1,7 @@
+/// `bvt`: Blood's terminal engine behind a small C ABI, so a Rust process can own one.
+Package {
+    name: "bvt"
+    version: "0.1.0"
+    deps: [Dep { name: "vt", source: .Blood, caps: [.Env] }]
+    ffi: Ffi { symbols: ["bvt_*"] }
+}

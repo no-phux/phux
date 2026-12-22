@@ -1,0 +1,9 @@
+/// `bphux`: a phux client written from scratch in Blood. It speaks the real phux wire protocol
+/// over a Unix socket and keeps its replica in Blood's own VT engine, with no Rust and no libghostty.
+Package {
+    name: "bphux"
+    version: "0.1.0"
+    entry: "bphux.main"
+    deps: [Dep { name: "vt", source: .Blood, caps: [.Env] }]
+    ffi: Ffi {}
+}

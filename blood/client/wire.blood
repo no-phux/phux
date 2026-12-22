@@ -1,0 +1,187 @@
+/// The part of the phux wire protocol an attached client needs (docs/protocol.md). Pure: bytes in,
+/// bytes out. Frame and field ids come from docs/spec/wire-schema.json.
+namespace bphux
+
+pub const HELLO: u8 = 1
+pub const ATTACH: u8 = 2
+pub const INPUT_KEY: u8 = 16
+pub const HELLO_OK: u8 = 128
+pub const ATTACHED: u8 = 129
+pub const ATTACH_READY: u8 = 131
+pub const RESOURCE_OUTPUT: u8 = 144
+pub const RESOURCE_CLOSED: u8 = 161
+pub const BOOTSTRAP_BEGIN: u8 = 147
+pub const BOOTSTRAP_CHUNK: u8 = 148
+pub const BOOTSTRAP_READY: u8 = 149
+pub const BOOTSTRAP_TOMBSTONE: u8 = 151
+pub const ERROR: u8 = 193
+
+/// Largest frame either side may send, type byte included.
+pub const MAX_FRAME: u64 = 16777216
+
+pub const MOD_SHIFT: u16 = 1
+pub const MOD_CTRL: u16 = 2
+pub const MOD_ALT: u16 = 4
+
+pub const KEY_A: u32 = 20
+pub const KEY_BACKSPACE: u32 = 53
+pub const KEY_ENTER: u32 = 58
+pub const KEY_TAB: u32 = 64
+pub const KEY_ESCAPE: u32 = 120
+
+fn put_varint(mut out: std.bytes.Bytes, n: u64) {
+    let rest = n
+    while rest >= 128 {
+        out.push_byte(((rest & 127) | 128).to_u8())
+        rest = rest >> 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+fn put_field(mut out: std.bytes.Bytes, id: u64, value: [u8]) {
+    put_varint(mut out, id)
+    out.push_byte(4)
+    put_varint(mut out, value.len())
+    out.push_bytes(value)
+}
+
+fn put_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+}
+
+fn put_frame(mut out: std.bytes.Bytes, kind: u8, body: [u8]) {
+    out.push_u32_be((body.len() + 1).to_u32())
+    out.push_byte(kind)
+    out.push_bytes(body)
+}
+
+fn be(value: u64, width: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for i in 0..width { b.push_byte(((value >> ((width - 1 - i) * 8)) & 255).to_u8()) }
+    b
+}
+
+/// Offers one Terminal profile: a synthesized-VT bootstrap, then the program's own bytes.
+pub fn hello(mut out: std.bytes.Bytes, name: str) {
+    let caps = std.bytes.Bytes.new()
+    // Color, underline and input capabilities as phux's own CLI client sends them.
+    caps.push_bytes([0, 5, 7, 3, 1, 0, 0])
+    // Bootstrap profiles: SynthesizedVtRaw only, so no native engine codec or features.
+    caps.push_byte(2)
+    caps.push_u64_be(0)
+    caps.push_u32_be(0)
+    caps.push_u32_be(262144)
+    caps.push_u32_be(1048576)
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, std.bytes.of_str(name))
+    put_field(mut body, 2, be(1, 2))
+    put_field(mut body, 3, be(0, 2))
+    put_field(mut body, 4, be(0, 2))
+    put_field(mut body, 5, caps)
+    put_frame(mut out, HELLO, body)
+}
+
+pub fn attach(mut out: std.bytes.Bytes, session: str, cols: u16, rows: u16, attach_id: u32) {
+    let target = std.bytes.Bytes.new()
+    target.push_byte(1)
+    put_text(mut target, session)
+    let view = std.bytes.Bytes.new()
+    view.push_u16_be(cols)
+    view.push_u16_be(rows)
+    // No pixel width, no pixel height.
+    view.push_bytes([0, 0])
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, target)
+    put_field(mut body, 2, view)
+    put_field(mut body, 3, [1])
+    put_field(mut body, 4, be(10000, 4))
+    put_field(mut body, 5, be(attach_id.to_u64(), 4))
+    put_frame(mut out, ATTACH, body)
+}
+
+/// One key press. `id` is the encoded resource id the server gave the terminal.
+pub fn key(mut out: std.bytes.Bytes, id: [u8], code: u32, mods: u16, consumed: u16, text: str, unshifted: Option<u32>) {
+    let ev = std.bytes.Bytes.new()
+    ev.push_u32_be(1)
+    ev.push_u32_be(code)
+    ev.push_u16_be(mods)
+    ev.push_u16_be(consumed)
+    ev.push_byte(0)
+    if text.is_empty() { ev.push_byte(0) } else {
+        ev.push_byte(1)
+        put_text(mut ev, text)
+    }
+    match unshifted {
+        .None => ev.push_byte(0),
+        .Some(c) => {
+            ev.push_byte(1)
+            ev.push_u32_be(c)
+        },
+    }
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, id)
+    put_field(mut body, 2, ev)
+    put_frame(mut out, INPUT_KEY, body)
+}
+
+/// Encodes what a person typed, one key event per character.
+pub fn type_text(mut out: std.bytes.Bytes, id: [u8], text: str) {
+    for c in text.chars() {
+        let low: u32 = if c >= 65u32 && c <= 90u32 { c + 32u32 } else { c }
+        let code: u32 = if low >= 97u32 && low <= 122u32 { KEY_A + low - 97u32 } else { 0u32 }
+        let s = ""
+        std.text.push_scalar(mut s, c)
+        if c == 10u32 || c == 13u32 { key(mut out, id, KEY_ENTER, 0, 0, "", .None) }
+        else if c == 9u32 { key(mut out, id, KEY_TAB, 0, 0, "", .None) }
+        else if c == 27 { key(mut out, id, KEY_ESCAPE, 0, 0, "", .None) }
+        else if c == 127 { key(mut out, id, KEY_BACKSPACE, 0, 0, "", .None) }
+        else if c < 32 { key(mut out, id, KEY_A + c - 1, MOD_CTRL, 0, "", .Some(c + 96)) }
+        else if low != c { key(mut out, id, code, MOD_SHIFT, MOD_SHIFT, s, .Some(low)) }
+        else { key(mut out, id, code, 0, 0, s, .Some(c)) }
+    }
+}
+
+fn varint_at(body: [u8], mut at: u64) -> Option<u64> {
+    let n: u64 = 0
+    let shift: u64 = 0
+    while shift < 63 && at < body.len() {
+        let b = body[at]
+        at += 1
+        n |= (b & 127).to_u64() << shift
+        if b < 128 { return .Some(n) }
+        shift += 7
+    }
+    .None
+}
+
+/// The value of field `id`; unknown fields are skipped, as the protocol requires.
+pub fn field(body: [u8], id: u64) -> Option<[u8]> {
+    let at: u64 = 0
+    while at < body.len() {
+        let got = varint_at(body, mut at)?
+        if at >= body.len() || body[at] != 4 { return .None }
+        at += 1
+        let len = varint_at(body, mut at)?
+        if len > body.len() - at { return .None }
+        if got == id { return .Some(body[at..at + len]) }
+        at += len
+    }
+    .None
+}
+
+pub fn uint(body: [u8], id: u64) -> u64 {
+    let v = field(body, id) ?? b""
+    let n: u64 = 0
+    for i in 0..std.num.min(v.len(), 8) { n = (n << 8) | v[i].to_u64() }
+    n
+}
+
+/// Whether `buf` from `at` starts with a whole frame: its body length, `.None` when more bytes are
+/// needed. Fails on a length no peer may send.
+pub fn frame_len(buf: [u8], at: u64) -> Option<u64> fails { std.Malformed } {
+    if buf.len() - at < 4 { return .None }
+    let n = (buf[at].to_u64() << 24) | (buf[at + 1].to_u64() << 16) | (buf[at + 2].to_u64() << 8) | buf[at + 3].to_u64()
+    if n == 0 || n > MAX_FRAME { fail std.Malformed { at } }
+    if buf.len() - at - 4 < n { .None } else { .Some(n) }
+}
