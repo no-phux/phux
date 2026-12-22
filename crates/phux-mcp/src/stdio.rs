@@ -16,7 +16,7 @@ use crate::tools;
 /// Drive the protocol with each tool call an abortable task. Only this loop
 /// writes, so output stays framed while replies complete out of order.
 pub(super) async fn serve_io<R, W>(
-    mut reader: R,
+    reader: R,
     mut writer: W,
     dispatcher: Dispatcher,
 ) -> std::io::Result<()>
@@ -31,7 +31,9 @@ where
             phux_client::attach::connection::MCP_CLIENT_PRODUCT,
         ),
     ));
-    let mut line = String::new();
+    // `next_line` keeps a half-read message when a reply wins the race;
+    // `read_line` would drop it, and with it an agent's call.
+    let mut lines = reader.lines();
     let mut in_flight = InFlight {
         tasks: JoinSet::new(),
         pending: std::collections::HashMap::new(),
@@ -39,9 +41,9 @@ where
 
     loop {
         tokio::select! {
-            read = reader.read_line(&mut line) => {
-                match read {
-                    Ok(0) => {
+            read = lines.next_line() => {
+                let line = match read {
+                    Ok(None) => {
                         in_flight.abort_all().await;
                         return Ok(());
                     }
@@ -49,10 +51,9 @@ where
                         in_flight.abort_all().await;
                         return Err(err);
                     }
-                    Ok(_) => {}
-                }
+                    Ok(Some(line)) => line,
+                };
                 handle_message(&line, &mut writer, &dispatcher, &mut in_flight).await?;
-                line.clear();
             }
             joined = in_flight.tasks.join_next(), if !in_flight.tasks.is_empty() => {
                 if let Some(Ok((key, response))) = joined
@@ -269,3 +270,6 @@ async fn handle_tools_call_with(
         Err(error) => crate::jsonrpc::success(id, tool_content(&error.document(), true)),
     }
 }
+
+#[cfg(test)]
+mod tests;
