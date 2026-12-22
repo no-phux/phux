@@ -7,7 +7,7 @@ use super::layout::MAX_LAYOUT_DEPTH;
 use super::model::{External, Model, shown_with};
 use super::open::Open;
 use super::party::{ActsFor, Party};
-use super::record::{Block, Home};
+use super::record::{Block, Home, MAX_BOUND_DEPTH};
 use super::rule::{Broken, Record, Rule};
 use super::run::{CloseTarget, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
@@ -32,9 +32,10 @@ impl Model {
         for tab in self.tabs.values() {
             self.check_tab(tab, &mut out);
         }
+        let loops = self.loops();
         for block in self.blocks.values() {
             let spots = spots.get(&block.key).map_or(&[][..], Vec::as_slice);
-            self.check_block(block, spots, &mut out);
+            self.check_block(block, spots, &loops, &mut out);
         }
         self.check_unique(&mut out);
         self.check_closes(&mut out);
@@ -121,12 +122,18 @@ impl Model {
         }
     }
 
-    pub(super) fn check_block(&self, block: &Block, spots: &[TabKey], out: &mut Found) {
+    pub(super) fn check_block(
+        &self,
+        block: &Block,
+        spots: &[TabKey],
+        loops: &Loops,
+        out: &mut Found,
+    ) {
         let record = Record::Block(block.key);
         out.all(&record, self.block_rules(block));
         out.all(&record, place_rules(block, spots));
-        out.all(&record, self.creator_rules(block));
-        out.all(&record, self.binding_rules(block));
+        out.all(&record, self.creator_rules(block, loops));
+        out.all(&record, self.binding_rules(block, loops));
     }
 
     fn block_rules(&self, block: &Block) -> [Option<Rule>; 8] {
@@ -146,12 +153,14 @@ impl Model {
     }
 
     /// Rules about whom and what a block refers to.
-    fn creator_rules(&self, block: &Block) -> [Option<Rule>; 3] {
+    fn creator_rules(&self, block: &Block, loops: &Loops) -> [Option<Rule>; 3] {
         [
-            self.is_loop(block, |b| self.acts_for_block(b))
+            loops
+                .acts_for
+                .contains(&block.key)
                 .then_some(Rule::ActsForLoop),
             shown_with(block)
-                .filter(|key| !self.can_show(*key, block))
+                .filter(|key| loops.shown.contains(&block.key) || !self.can_show(*key, block))
                 .map(Rule::ShownNowhere),
             self.external_rule(block),
         ]
@@ -161,7 +170,6 @@ impl Model {
     fn can_show(&self, key: BlockKey, block: &Block) -> bool {
         self.block(key)
             .is_some_and(|other| other.session == block.session)
-            && !self.is_loop(block, shown_with)
     }
 
     /// A creator's ids are unique among the blocks of this host. Another
@@ -177,7 +185,7 @@ impl Model {
         (named.block != block.key).then_some(Rule::ExternalTaken(named.block))
     }
 
-    fn binding_rules(&self, block: &Block) -> [Option<Rule>; 4] {
+    fn binding_rules(&self, block: &Block, loops: &Loops) -> [Option<Rule>; 4] {
         let Some(key) = block.bound_to else {
             let unbound = block.facts.needs_binding.then_some(Rule::Unbound);
             return [unbound, None, None, None];
@@ -187,12 +195,13 @@ impl Model {
         };
         let together = parent.session == block.session && same_host(&parent.home, &block.home);
         let fit = parent.facts.can_be_bound_to;
+        let above = self.chain(block.key, |b| b.bound_to);
+        let depth = above.take(MAX_BOUND_DEPTH + 1).count();
         [
             (!together).then_some(Rule::BoundApart(key)),
             (!fit).then_some(Rule::BoundToUnfit(key)),
-            self.is_loop(block, |b| b.bound_to)
-                .then_some(Rule::BoundLoop),
-            None,
+            loops.bound.contains(&block.key).then_some(Rule::BoundLoop),
+            (depth > MAX_BOUND_DEPTH).then_some(Rule::BoundTooDeep),
         ]
     }
 
@@ -207,19 +216,56 @@ impl Model {
         }
     }
 
-    /// Every block in a loop with this one: each breaks the rule as much.
-    pub(super) fn looped_with(&self, block: &Block) -> Vec<BlockKey> {
-        let mut all = Vec::new();
-        if self.is_loop(block, |b| b.bound_to) {
-            all.extend(self.chain(block.key, |b| b.bound_to));
+    /// Every loop of every relation that may have none.
+    fn loops(&self) -> Loops {
+        Loops {
+            bound: self.loops_of(|b| b.bound_to),
+            shown: self.loops_of(shown_with),
+            acts_for: self.loops_of(|b| self.acts_for_block(b)),
         }
-        if self.is_loop(block, shown_with) {
-            all.extend(self.chain(block.key, shown_with));
+    }
+
+    /// Every block that following `next` leads back to. Walks each block
+    /// once, however long the ways between them are.
+    fn loops_of(&self, next: impl Fn(&Block) -> Option<BlockKey>) -> BTreeSet<BlockKey> {
+        let (mut done, mut looped) = (BTreeSet::new(), BTreeSet::new());
+        for block in self.blocks.values() {
+            let (mut path, mut on_path) = (Vec::new(), BTreeSet::new());
+            let mut at = Some(block.key);
+            while let Some(key) = at.filter(|key| !done.contains(key)) {
+                if !on_path.insert(key) {
+                    let from = path.iter().position(|earlier| *earlier == key);
+                    looped.extend(path.drain(from.unwrap_or_default()..));
+                    break;
+                }
+                path.push(key);
+                at = self.block(key).and_then(&next);
+            }
+            done.append(&mut on_path);
         }
-        if self.is_loop(block, |b| self.acts_for_block(b)) {
-            all.extend(self.chain(block.key, |b| self.acts_for_block(b)));
+        looped
+    }
+
+    /// The loops that go through one of `blocks`.
+    pub(super) fn loops_through(&self, blocks: &BTreeSet<BlockKey>) -> Loops {
+        let mut loops = Loops::default();
+        for block in blocks.iter().filter_map(|key| self.block(*key)) {
+            self.loop_through(block, |b| b.bound_to, &mut loops.bound);
+            self.loop_through(block, shown_with, &mut loops.shown);
+            self.loop_through(block, |b| self.acts_for_block(b), &mut loops.acts_for);
         }
-        all.into_iter().map(|block| block.key).collect()
+        loops
+    }
+
+    fn loop_through(
+        &self,
+        block: &Block,
+        next: impl Fn(&Block) -> Option<BlockKey>,
+        looped: &mut BTreeSet<BlockKey>,
+    ) {
+        if !looped.contains(&block.key) && self.is_loop(block, &next) {
+            looped.extend(self.chain(block.key, next).map(|block| block.key));
+        }
     }
 
     /// Whether following `next` from `block` leads back to it.
@@ -306,6 +352,21 @@ impl Model {
         out.when(!carries, &record, Rule::ExternalElsewhere(block.key));
         let closed = external.closed.is_some();
         out.when(closed, &record, Rule::ExternalNotClosed(block.key));
+    }
+}
+
+/// The blocks that lead back to themselves, by the relation that does.
+#[derive(Default)]
+pub(super) struct Loops {
+    bound: BTreeSet<BlockKey>,
+    shown: BTreeSet<BlockKey>,
+    acts_for: BTreeSet<BlockKey>,
+}
+
+impl Loops {
+    pub(super) fn blocks(&self) -> impl Iterator<Item = BlockKey> {
+        let all = self.bound.iter().chain(&self.shown).chain(&self.acts_for);
+        all.copied()
     }
 }
 

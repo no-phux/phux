@@ -286,6 +286,18 @@ pub enum Refusal {
     /// may report this.
     #[error("only the server or the block's own creator, as registered now, may say this")]
     NotTheOwner,
+    /// Another registration of the same creator, live like the caller's, has
+    /// the block's run. It is never taken over silently: that one must let go
+    /// or go away first.
+    #[error(
+        "block {block} is held by another connection of its creator, registration {generation}"
+    )]
+    HeldElsewhere {
+        /// The block.
+        block: BlockKey,
+        /// The registration that has it.
+        generation: CreatorGeneration,
+    },
     /// A named record does not exist.
     #[error("{0} does not exist")]
     NotFound(Record),

@@ -88,6 +88,9 @@ impl Work<'_> {
         let Some(stop) = self.model.stops.get(&(key, run)) else {
             return Ok(None);
         };
+        if let Some(claimed) = generation {
+            self.not_held(key, &stop.creator, &stop.run, claimed)?;
+        }
         if self.caller.is_server() {
             return Ok(Some(stop));
         }

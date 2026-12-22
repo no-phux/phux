@@ -7,6 +7,7 @@ use super::HostKey;
 use super::ids::Alias;
 use super::layout::MAX_LAYOUT_DEPTH;
 use super::names::{CreatorName, ExternalId};
+use super::record::MAX_BOUND_DEPTH;
 use crate::keys::{BlockKey, OperationId, RunId, SessionKey, TabKey};
 use crate::session::MAX_NAME_BYTES;
 
@@ -163,6 +164,9 @@ pub enum Rule {
     /// The block is bound to itself, through others or not.
     #[error("is bound to itself")]
     BoundLoop,
+    /// The block is bound to one that is bound to another, and so on too far.
+    #[error("is bound more than {MAX_BOUND_DEPTH} deep")]
+    BoundTooDeep,
     /// The block works for itself, through others or not.
     #[error("acts for itself")]
     ActsForLoop,

@@ -437,3 +437,36 @@ fn a_move_between_tabs_of_one_session_is_told_once() {
     let both = [a, b].map(Event::Moved);
     assert_eq!(swapped.transition.events, both);
 }
+
+#[test]
+fn a_binding_has_a_deepest_level() {
+    let mut host = Host::new();
+    let session = host.work();
+    let mut last = host.block(new_tab(session));
+    let first = last;
+    let bound = |to| NewBlock {
+        bound_to: Some(to),
+        ..new_block(LOCAL)
+    };
+    for _ in 1..phux_core::block::MAX_BOUND_DEPTH {
+        last = host.open(bound(last), detached(session));
+    }
+    let refused = host.refused(open(bound(last), detached(session)));
+    assert!(matches!(refused, Refusal::Breaks(b) if b.rule == Rule::BoundTooDeep));
+    // Nor by putting something under what is there already.
+    let talk = NewBlock {
+        bound_to: None,
+        ..announced("talk")
+    };
+    let talk = host.announce(talk, detached(session));
+    host.open(bound(talk), detached(session));
+    let rebind = Op::Rebind {
+        block: talk,
+        bound_to: Some(last),
+        runs_in: None,
+    };
+    let refused = host.try_as(&creator(OUTSIDE, 3), rebind).unwrap_err();
+    assert!(matches!(refused, Refusal::Breaks(b) if b.rule == Rule::BoundTooDeep));
+    let closed = host.ok(close(CloseTarget::Block(first), 0));
+    assert_eq!(closed.effects.len(), phux_core::block::MAX_BOUND_DEPTH);
+}

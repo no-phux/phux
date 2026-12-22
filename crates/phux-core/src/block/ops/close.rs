@@ -123,6 +123,7 @@ impl Work<'_> {
             CloseTarget::Tab(key) => self.may(Verb::Terminate, Record::Tab(key))?,
             CloseTarget::Session(key) => self.may(Verb::Terminate, Record::Session(key))?,
         }
+        let all: BTreeSet<_> = blocks.iter().collect();
         for key in blocks {
             let verb = if only_unshown(self.block(*key)?, target) {
                 Verb::Organize
@@ -130,7 +131,7 @@ impl Work<'_> {
                 Verb::Terminate
             };
             let to = self.block(*key)?.bound_to;
-            let to = to.filter(|to| target != CloseTarget::Block(*key) && blocks.contains(to));
+            let to = to.filter(|to| target != CloseTarget::Block(*key) && all.contains(to));
             self.may_as(verb, Record::Block(*key), to)?;
         }
         Ok(())
@@ -151,7 +152,16 @@ impl Work<'_> {
             self.drop_close(close);
             self.landed.push(close);
         }
-        for key in self.closed_by(target)? {
+        let blocks = self.closed_by(target)?;
+        if let CloseTarget::Session(key) = target {
+            // The order goes with the session, so no tab is taken out of it.
+            let tabs: Vec<_> = self.model.tabs_of(key).collect();
+            for tab in tabs {
+                self.drop_tab_row(tab);
+            }
+        }
+        self.take_out_all(&blocks)?;
+        for key in blocks {
             let block = self.block(key)?.clone();
             if only_unshown(&block, target) {
                 self.drop_block(key, Gone::Unshown)?;
