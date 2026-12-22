@@ -70,10 +70,9 @@ fn killing_every_pane_with_signal_keeps_a_persistent_session() {
     assert_eq!(outcome, Ok(()));
 }
 
-/// A closed pane someone placed again during its grace gets a second place
-/// when the close is undone.
+/// A closed pane someone placed again during its grace keeps that one place
+/// when an undo arrives.
 #[test]
-#[should_panic(expected = "broke [PlacedTwice]")]
 fn undoing_a_close_keeps_the_place_a_pane_was_given_since() {
     let outcome = with_model(async |model| {
         let session = model.session("one")?;
@@ -94,9 +93,8 @@ fn undoing_a_close_keeps_the_place_a_pane_was_given_since() {
     assert_eq!(outcome, Ok(()));
 }
 
-/// The same pane, left alone, is closed when the first close's grace ends.
+/// The same pane, left alone, outlives the first close's grace.
 #[test]
-#[should_panic(expected = "placing it again cancels the close")]
 fn placing_a_closed_pane_again_cancels_its_close() {
     let outcome = with_model(async |model| {
         let session = model.session("one")?;
@@ -110,9 +108,8 @@ fn placing_a_closed_pane_again_cancels_its_close() {
     assert_eq!(outcome, Ok(()));
 }
 
-/// Moving it to another session does not save it either.
+/// So does one moved to another session.
 #[test]
-#[should_panic(expected = "moving it cancels the close")]
 fn moving_a_closed_pane_cancels_its_close() {
     let outcome = with_model(async |model| {
         let (pane, two) = (*model.members("one").first()?, model.session("two")?);
