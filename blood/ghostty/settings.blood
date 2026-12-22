@@ -225,7 +225,12 @@ pub fn cap_rows(mut term: Term) {
     let current = term.vt.primary.pages.max_total_rows
     if current != 0 && current <= cap { return }
     term.vt.primary.pages.max_total_rows = cap
-    if term.vt.primary.pages.total_rows > cap { term.vt.primary.pages.drop_oldest(cap) }
+    let extra = term.vt.primary.pages.total_rows - std.num.min(term.vt.primary.pages.total_rows, cap)
+    if extra == 0 { return }
+    term.vt.primary.pages.drop_oldest(cap)
+    term.vt.primary.evicted_rows += extra
+    term.vt.primary.marks.evict_before(extra)
+    term.vt.primary.invalidate_row_cache()
 }
 
 priv fn is_unused(t: vt.Terminal) -> bool {

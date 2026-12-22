@@ -1,0 +1,191 @@
+/// Tracked grid references: positions that stay on their text while rows scroll, are evicted, or
+/// are re-wrapped by a resize.
+///
+/// Scrolling needs no work, because a row keeps its id and its lifetime index. A resize renumbers
+/// rows, so for its duration every tracked position travels as a prompt mark, which Blood remaps.
+namespace gvt
+
+/// A live reference. `handle` is the address of the C block the host holds.
+@derive(Copy)
+pub struct Tracked { pub handle: u64, pub alternate: bool, pub row: u64, pub row_id: u64, pub col: u16 }
+
+/// What a `GhosttyTrackedGridRef` points at. `block` is null once the terminal is gone.
+@repr(C) @derive(Copy)
+priv struct CTracked { block: Any, reserved: u64 }
+
+/// Exit codes from here up mark a borrowed prompt mark; no program can exit with one.
+const BORROWED: i32 = 0x50480000
+
+pub fn screen_of(t: vt.Terminal, alternate: bool) -> view vt.Screen { if alternate { t.alt } else { t.primary } }
+
+priv fn track(mut term: Term, handle: u64, row: u64, col: u16) {
+    let alternate = term.vt.is_alt_screen()
+    let s = screen_of(term.vt, alternate)
+    let t = Tracked { handle, alternate, row: s.evicted_rows + row, row_id: s.row_meta(row).id, col }
+    term.tracked.retain { e => e.handle != handle }
+    term.tracked.push(t)
+}
+
+/// The row `t` is on now, counted from its screen's oldest, or `None` once it has been evicted.
+priv fn row_now(term: Term, t: Tracked) -> Option<u64> {
+    let s = screen_of(term.vt, t.alternate)
+    let total = s.pages.total_rows
+    let guess: Option<u64> = if t.row >= s.evicted_rows && t.row - s.evicted_rows < total { .Some(t.row - s.evicted_rows) } else { .None }
+    if guess is .Some(row) { if s.row_meta(row).id == t.row_id { return .Some(row) } }
+    // Inserting or deleting lines moves rows within the active area.
+    for row in total - std.num.min(s.rows, total)..total { if s.row_meta(row).id == t.row_id { return .Some(row) } }
+    guess
+}
+
+priv fn find(term: Term, handle: u64) -> Option<Tracked> {
+    for t in term.tracked { if t.handle == handle { return .Some(t) } }
+    .None
+}
+
+/// Resizes the engine, carrying every tracked position across.
+pub fn resize_tracked(mut term: Term, grid: vt.GridSize, pixels: Option<vt.PixelSize>) {
+    if term.tracked.len() == 0 { term.vt.resize_with_pixels(grid, pixels); return }
+    let replaced: Vec<Option<vt.PromptPhase>> = []
+    for t in term.tracked.clone() {
+        let row = row_now(term, t)
+        let slot = replaced.len()
+        replaced.push(.None)
+        let .Some(r) = row else { continue }
+        replaced[slot] = if t.alternate { borrow_mark(mut term.vt.alt, r, t, slot) } else { borrow_mark(mut term.vt.primary, r, t, slot) }
+    }
+    term.vt.resize_with_pixels(grid, pixels)
+    let old = std.mem.take(mut term.tracked)
+    let moved: Vec<Tracked> = []
+    settle(mut term.vt.primary, false, old, replaced, mut moved)
+    settle(mut term.vt.alt, true, old, replaced, mut moved)
+    term.tracked = move moved
+}
+
+/// Records a mark for position `slot` and returns the phase of a mark it replaced. Positions that
+/// coincide share one mark: the first keeps it, and later ones name it through `replaced`.
+priv fn borrow_mark(mut s: vt.Screen, row: u64, t: Tracked, slot: u64) -> Option<vt.PromptPhase> {
+    let taken: Option<vt.PromptPhase> = .None
+    for i in 0..s.marks.len() {
+        let .Some(m) = s.marks.get(i) else { break }
+        if m.abs_row == row && m.col == t.col.to_u64() && (m.phase is .Output { .. }) { taken = .Some(m.phase) }
+    }
+    if taken is .Some(p) { if borrowed_slot(p) is .Some(_) { return taken } }
+    let phase: vt.PromptPhase = .Output { exit_code: .Some(BORROWED + slot.to_i32()) }
+    s.marks.record(vt.PromptMark { row_id: vt.RowId.new(t.row_id), abs_row: row, col: t.col.to_u64(), phase })
+    taken
+}
+
+priv fn borrowed_slot(p: vt.PromptPhase) -> Option<u64> {
+    let .Output { exit_code } = p else { return .None }
+    let .Some(code) = exit_code else { return .None }
+    if code >= BORROWED { .Some((code - BORROWED).to_u64()) } else { .None }
+}
+
+/// Reads the borrowed marks back into `moved` and leaves the screen with its own marks alone.
+priv fn settle(mut s: vt.Screen, alternate: bool, old: Vec<Tracked>, replaced: Vec<Option<vt.PromptPhase>>, mut moved: Vec<Tracked>) {
+    let own = vt.PromptMarks.new()
+    let at: Vec<Option<(u64, u64)>> = old.map { t => { .None } }
+    for i in 0..s.marks.len() {
+        let .Some(m) = s.marks.get(i) else { break }
+        let .Some(slot) = borrowed_slot(m.phase) else { own.record(m); continue }
+        if slot >= at.len() { continue }
+        at[slot] = .Some((m.abs_row, m.col))
+        if replaced[slot] is .Some(phase) { own.record(vt.PromptMark { phase, ..m }) }
+    }
+    s.marks = move own
+    for i in 0..old.len() {
+        let t = old[i]
+        if t.alternate != alternate { continue }
+        let shared = if replaced[i] is .Some(p) { borrowed_slot(p) ?? i } else { i }
+        let .Some((row, col)) = at[shared] else { continue }
+        moved.push(Tracked { row: s.evicted_rows + row, row_id: s.row_meta(row).id, col: col.to_u16(), ..t })
+    }
+}
+
+@export("ghostty_terminal_grid_ref_track")
+pub fn terminal_grid_ref_track(t: Any, point: CPoint, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } {
+        if out.is_null() { return INVALID }
+        let _ = store<Any>(out, null())
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+        if point.x.to_u64() >= term.vt.cols() { return INVALID }
+        let handle = Heap.malloc(size(std.mem.size_of<CTracked>()))
+        if handle.is_null() { return OUT_OF_MEMORY }
+        let _ = store<CTracked>(handle, CTracked { block: t, reserved: 0 })
+        track(mut term, handle.raw(), row, point.x)
+        store<Any>(out, handle)
+    } }
+}
+
+@export("ghostty_tracked_grid_ref_free")
+pub fn tracked_grid_ref_free(ref: Any) {
+    provide { std.Unsafe } { provide { Heap } {
+        if ref.is_null() { return }
+        let block = load<CTracked>(ref).block
+        if take(block) is .Some(term) {
+            term.tracked.retain { e => e.handle != ref.raw() }
+            give(block, move term)
+        }
+        Heap.free(ref)
+    } }
+}
+
+/// Detaches every reference from a terminal that is about to go away.
+pub fn abandon(term: Term) needs { std.Unsafe } {
+    for t in term.tracked {
+        let _ = store<CTracked>(Any { p: std.ffi.MutPtr.from_raw<u8>(t.handle) }, CTracked { block: null(), reserved: 0 })
+    }
+}
+
+/// The terminal, screen, row and column `ref` is at.
+priv fn locate(ref: Any) -> Option<(Any, Tracked, u64)> needs { std.Unsafe } {
+    if ref.is_null() { return .None }
+    let block = load<CTracked>(ref).block
+    let .Some(term) = take(block) else { return .None }
+    defer { give(block, move term) }
+    let .Some(t) = find(term, ref.raw()) else { return .None }
+    let .Some(row) = row_now(term, t) else { return .None }
+    .Some((block, t, row))
+}
+
+@export("ghostty_tracked_grid_ref_has_value")
+pub fn tracked_grid_ref_has_value(ref: Any) -> bool { provide { std.Unsafe } { locate(ref) is .Some(_) } }
+
+@export("ghostty_tracked_grid_ref_snapshot")
+pub fn tracked_grid_ref_snapshot(ref: Any, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if ref.is_null() { return INVALID }
+        let .Some((block, t, row)) = locate(ref) else { return NO_VALUE }
+        if out.is_null() { return OK }
+        store<CGridRef>(out, ref_on(block, t.alternate, row, t.col))
+    }
+}
+
+@export("ghostty_tracked_grid_ref_point")
+pub fn tracked_grid_ref_point(ref: Any, tag: i32, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if ref.is_null() || tag < 0 || tag > 3 { return INVALID }
+        let .Some((block, t, row)) = locate(ref) else { return NO_VALUE }
+        let .Some(term) = take(block) else { return NO_VALUE }
+        defer { give(block, move term) }
+        let .Some(y) = point_on(term.vt, t.alternate, tag, row) else { return NO_VALUE }
+        if out.is_null() { return OK }
+        store<CCoordinate>(out, CCoordinate { x: t.col, y })
+    }
+}
+
+@export("ghostty_tracked_grid_ref_set")
+pub fn tracked_grid_ref_set(ref: Any, t: Any, point: CPoint) -> i32 {
+    provide { std.Unsafe } {
+        if ref.is_null() || t.is_null() { return INVALID }
+        if load<CTracked>(ref).block.raw() != t.raw() { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
+        if point.x.to_u64() >= term.vt.cols() { return INVALID }
+        track(mut term, ref.raw(), row, point.x)
+        OK
+    }
+}

@@ -16,7 +16,7 @@ run() {
     "$@" >"$out/$name.log" 2>&1 || rc=$?
     sed 's/\x1b\[[0-9;]*m//g' "$out/$name.log" | grep -E '^ +(FAIL|SIG[A-Z]+|TIMEOUT|ABORT)' |
         sed -E 's/^ +([A-Z]+) \[[^]]*\] (\([^)]*\) )?/\1 /' | sort -u >"$out/$name.failed" || true
-    echo "$name: $(grep -E 'Summary|^error' "$out/$name.log" | tail -1) (exit $rc)"
+    echo "$name: $(sed "s/\x1b\[[0-9;]*m//g" "$out/$name.log" | grep -E "^ +Summary|^error(\[|: could)" | head -1) (exit $rc)"
 }
 for suite in "${@:-phux}"; do
     case $suite in

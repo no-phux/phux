@@ -60,6 +60,7 @@ pub struct Term {
     pub kitty_temp_dir: std.bytes.Bytes,
     pub shift_capture: Option<bool>,
     pub title_report: bool,
+    pub tracked: Vec<Tracked>,
 }
 
 pub fn take(t: Any) -> Option<Term> needs { std.Unsafe } {
@@ -78,35 +79,39 @@ pub fn user(t: Any) -> Any needs { std.Unsafe } { load<Any>(t.at(AT_HOOKS + OPT_
 
 /// The row a C point names, counted from the oldest row of the active screen.
 pub fn row_of_point(term: vt.Terminal, tag: i32, y: u32) -> Option<u64> {
-    let history = term.scrollback_len()
-    let top = history - std.num.min(term.viewport_offset(), history)
-    let row = y.to_u64()
-    let (base, limit): (u64, u64) = match tag {
-        0 => (history, term.rows()),
-        1 => (top, term.rows()),
-        2 => (0, history + term.rows()),
-        3 => (0, history),
-        _ => return .None,
+    let .Some((base, limit)) = space(term, term.is_alt_screen(), tag) else { return .None }
+    if y.to_u64() < limit { .Some(base + y.to_u64()) } else { .None }
+}
+
+/// The first row of a coordinate space on one screen, and how many rows it has.
+priv fn space(term: vt.Terminal, alternate: bool, tag: i32) -> Option<(u64, u64)> {
+    let s = screen_of(term, alternate)
+    let history = s.scrollback_len()
+    match tag {
+        0 => .Some((history, s.rows)),
+        1 => .Some((history - std.num.min(s.scroll_offset, history), s.rows)),
+        2 => .Some((0, history + s.rows)),
+        3 => .Some((0, history)),
+        _ => .None,
     }
-    if row < limit { .Some(base + row) } else { .None }
 }
 
 /// The inverse of `row_of_point`.
 pub fn point_of_row(term: vt.Terminal, tag: i32, row: u64) -> Option<u32> {
-    let history = term.scrollback_len()
-    let top = history - std.num.min(term.viewport_offset(), history)
-    let (base, limit): (u64, u64) = match tag {
-        0 => (history, term.rows()),
-        1 => (top, term.rows()),
-        2 => (0, history + term.rows()),
-        3 => (0, history),
-        _ => return .None,
-    }
+    point_on(term, term.is_alt_screen(), tag, row)
+}
+
+pub fn point_on(term: vt.Terminal, alternate: bool, tag: i32, row: u64) -> Option<u32> {
+    let .Some((base, limit)) = space(term, alternate, tag) else { return .None }
     if row < base || row - base >= limit { .None } else { .Some((row - base).to_u32()) }
 }
 
 pub fn make_ref(t: Any, term: vt.Terminal, row: u64, x: u16) -> CGridRef needs { std.Unsafe } {
-    let bank = if term.is_alt_screen() { ANCHORS } else { 0 }
+    ref_on(t, term.is_alt_screen(), row, x)
+}
+
+pub fn ref_on(t: Any, alternate: bool, row: u64, x: u16) -> CGridRef needs { std.Unsafe } {
+    let bank = if alternate { ANCHORS } else { 0 }
     let slot = bank + (row >> 16)
     CGridRef { node: t.at(AT_ANCHORS + slot * ANCHOR_BYTES), x, y: (row & 0xFFFF).to_u16() }
 }
@@ -158,6 +163,7 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         kitty_temp_dir: std.bytes.Bytes.new(),
         shift_capture: .None,
         title_report: false,
+        tracked: [],
     }
     install_palette(mut term, move palette)
     apply_defaults(mut term)
@@ -206,6 +212,7 @@ pub fn terminal_new(allocator: Any, out: Any, cols: u16, rows: u16) -> i32 {
 pub fn terminal_free(t: Any) {
     provide { std.Unsafe } { provide { Heap } {
         if t.is_null() { return }
+        if take(t) is .Some(term) { abandon(term); give(t, move term) }
         let _ = std.hot.try_box_drop<Term>(load<u64>(t))
         for slot in 0..2 { Heap.free(load<Any>(t.at(AT_STRINGS + slot * 16))) }
         Heap.free(t)
@@ -228,7 +235,7 @@ pub fn terminal_resize(t: Any, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -
         let pixels: Option<vt.PixelSize> = if cell_w == 0 || cell_h == 0 { .None } else {
             .Some(vt.PixelSize.new(cols.to_u32() * cell_w, rows.to_u32() * cell_h))
         }
-        term.vt.resize_with_pixels(grid, pixels)
+        resize_tracked(mut term, grid, pixels)
         term.vt.modes.sync_output = false
         cap_rows(mut term)
         let events: Vec<vt.Event> = []
@@ -237,6 +244,30 @@ pub fn terminal_resize(t: Any, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -
         deliver(t, move events)
         OK
     } }
+}
+
+/// A full reset, as RIS does, except that no reset is announced.
+@export("ghostty_terminal_reset")
+pub fn terminal_reset(t: Any) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        let .Some(term) = take(t) else { return }
+        let held = term.vt.modes.sync_output
+        term.vt.reset()
+        after_reset(mut term)
+        let events: Vec<vt.Event> = []
+        term.vt.drain_events(mut events)
+        give(t, move term)
+        clear_program_status(t)
+        if held { render_hold(t, false) }
+    } }
+}
+
+/// What a reset clears that Blood does not know about.
+pub fn after_reset(mut term: Term) {
+    term.tracked.clear()
+    term.held.clear()
+    term.tail.clear()
+    apply_defaults(mut term)
 }
 
 @export("ghostty_terminal_scroll_viewport")

@@ -66,7 +66,7 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
         let (step, swallow) = classify(mut term, data, esc, end)
         if !(step is .Plain) || swallow {
             feed(mut term, data[from..if swallow { esc } else { end }])
-            if step is .Reset { apply_defaults(mut term) }
+            if step is .Reset { after_reset(mut term) }
             return (end, move step)
         }
         at = end
@@ -78,12 +78,45 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
 priv fn feed(mut term: Term, data: [u8]) {
     if data.len() == 0 { return }
     term.vt.feed(data)
+    settle_scroll(mut term.vt.primary)
+    settle_scroll(mut term.vt.alt)
     if term.continuation_max > 0 { track_tail(mut term, data) }
 }
 
+/// Blood may leave a scroll for later; every reader here wants it done.
+priv fn settle_scroll(mut s: vt.Screen) { if s.pages.deferred_scroll > 0 { s.flush_sb0_ring() } }
+
+/// Keeps an open sequence. A control character inside an open CSI acts at once, as it would have.
 priv fn hold(mut term: Term, data: [u8]) {
     term.held.clear()
-    if data.len() <= MAX_HELD { term.held.push_bytes(data) }
+    if data.len() > MAX_HELD { return }
+    if data.len() < 2 || data[1] != '[' { term.held.push_bytes(data); return }
+    for b in data {
+        if b < 0x20u8 && b != 0x1Bu8 { term.vt.feed([b]) } else if b != 0x7Fu8 { term.held.push_byte(b) }
+    }
+}
+
+/// The bytes a fresh terminal needs to stand where this one does in an unfinished sequence.
+pub fn continuation(term: Term) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(term.tail.view_of())
+    out.push_bytes(term.held.view_of())
+    out
+}
+
+@export("ghostty_terminal_continuation_alloc")
+pub fn terminal_continuation_alloc(t: Any, allocator: Any, out_ptr: Any, out_len: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if out_ptr.is_null() || out_len.is_null() { return INVALID }
+        let _ = store<Any>(out_ptr, null())
+        let _ = store<std.ffi.CSize>(out_len, size(0))
+        let .Some(term) = take(t) else { return INVALID }
+        let (bytes, max) = (continuation(term), term.continuation_max)
+        give(t, move term)
+        if max == 0 || bytes.len() > max { return INVALID }
+        if bytes.len() == 0 { return OK }
+        alloc_copy(allocator, out_ptr, out_len, bytes.view_of())
+    } }
 }
 
 /// Whether Blood stands between sequences.
@@ -272,12 +305,15 @@ priv fn perform(t: Any, data: [u8], move step: Step) needs { std.Unsafe, Heap, C
         .Title => report_title(t),
         .Scheme => report_scheme(t),
         .Reply(text) => reply(t, std.bytes.of_str(text)),
-        .Hold(held) => {
-            let fp = hook(t, OPT_RENDER_HOLD)
-            if fp != 0 { Call.hold(fp, t, user(t), held) }
-        },
+        .Hold(held) => render_hold(t, held),
         .Reset => { clear_program_status(t); notify(t, OPT_RESET) },
     }
+}
+
+/// Tells the host to stop or resume drawing around synchronized output.
+pub fn render_hold(t: Any, held: bool) needs { std.Unsafe, Call } {
+    let fp = hook(t, OPT_RENDER_HOLD)
+    if fp != 0 { Call.hold(fp, t, user(t), held) }
 }
 
 @repr(C) @derive(Copy)

@@ -426,21 +426,27 @@ pub fn row_cells_get(cells: Any, data: i32, out: Any) -> i32 {
             2 => store<CStyle>(out, load<CStyle>(f.styles.at(i * STYLE_BYTES))),
             3 => store<u32>(out, if has_text(raw) { 1 + load<Extra>(f.extras.at(i * EXTRA_BYTES)).len.to_u32() } else { 0 }),
             4 => {
-                if !has_text(raw) { return OK }
-                let _ = store<u32>(out, (raw & vt.CELL_SCALAR_MASK).to_u32())
+                let b = load<CBuffer>(out)
                 let e = load<Extra>(f.extras.at(i * EXTRA_BYTES))
-                for k in 0..e.len { let _ = store<u32>(out.at(4 + k * 4), load<u32>(e.points.at(k * 4))) }
-                OK
+                let n = if has_text(raw) { 1 + e.len } else { 0 }
+                let _ = store<CBuffer>(out, CBuffer { len: size(n), ..b })
+                let room = if b.ptr.is_null() { 0 } else { b.cap.to_u64() }
+                for k in 0..std.num.min(n, room) {
+                    let cp = if k == 0 { (raw & vt.CELL_SCALAR_MASK).to_u32() } else { load<u32>(e.points.at((k - 1) * 4)) }
+                    let _ = store<u32>(b.ptr.at(k * 4), cp)
+                }
+                if room < n { OUT_OF_SPACE } else { OK }
             },
-            5 => if background_of(f, raw, load<CStyle>(f.styles.at(i * STYLE_BYTES))) is .Some(c) { store<CRgb>(out, c) } else { INVALID },
-            6 => if resolve(f, load<CStyle>(f.styles.at(i * STYLE_BYTES)).fg) is .Some(c) { store<CRgb>(out, c) } else { INVALID },
+            5 => if background_of(f, raw, load<CStyle>(f.styles.at(i * STYLE_BYTES))) is .Some(c) { store<CRgb>(out, c) } else { NO_VALUE },
+            6 => if resolve(f, load<CStyle>(f.styles.at(i * STYLE_BYTES)).fg) is .Some(c) { store<CRgb>(out, c) } else { NO_VALUE },
             7 => {
                 let line = load<Line>(f.lines.at(w.y * LINE_BYTES))
                 store<bool>(out, line.from >= 0 && w.x >= line.from.to_i64() && w.x <= line.to.to_i64())
             },
             8 => store<bool>(out, vt.Cell.from_raw(raw).style_id() != 0),
             9 => cell_utf8(raw, load<Extra>(f.extras.at(i * EXTRA_BYTES)), out),
-            _ => INVALID,
+            0 => INVALID,
+            _ => UNSUPPORTED,
         }
     }
 }

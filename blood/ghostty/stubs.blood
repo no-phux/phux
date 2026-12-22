@@ -199,26 +199,18 @@ pub fn ghostty_snapshot_encode_buf(a0: Any, a1: Any, a2: std.ffi.CSize, a3: Any)
 pub fn ghostty_style_is_default(a0: Any) -> bool { false }
 @export("ghostty_sys_log_stderr")
 pub fn ghostty_sys_log_stderr(a0: Any, a1: i32, a2: Any, a3: std.ffi.CSize, a4: Any, a5: std.ffi.CSize) {}
-@export("ghostty_sys_set")
-pub fn ghostty_sys_set(a0: i32, a1: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_compress")
 pub fn ghostty_terminal_compress(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_compression_activity")
 pub fn ghostty_terminal_compression_activity(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_terminal_continuation_alloc")
-pub fn ghostty_terminal_continuation_alloc(a0: Any, a1: Any, a2: Any, a3: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_continuation_buf")
 pub fn ghostty_terminal_continuation_buf(a0: Any, a1: Any, a2: std.ffi.CSize, a3: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_continuation_write")
 pub fn ghostty_terminal_continuation_write(a0: Any, a1: CReader) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_get_multi")
 pub fn ghostty_terminal_get_multi(a0: Any, a1: std.ffi.CSize, a2: Any, a3: Any, a4: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_terminal_grid_ref_track")
-pub fn ghostty_terminal_grid_ref_track(a0: Any, a1: CPoint, a2: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_paste")
 pub fn ghostty_terminal_paste(a0: Any, a1: Any, a2: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_terminal_reset")
-pub fn ghostty_terminal_reset(a0: Any) {}
 @export("ghostty_terminal_select_word_between")
 pub fn ghostty_terminal_select_word_between(a0: Any, a1: Any, a2: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_selection_adjust")
@@ -233,22 +225,8 @@ pub fn ghostty_terminal_selection_order(a0: Any, a1: Any, a2: Any) -> i32 { UNSU
 pub fn ghostty_terminal_selection_ordered(a0: Any, a1: Any, a2: i32, a3: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_terminal_vt_write_until")
 pub fn ghostty_terminal_vt_write_until(a0: Any, a1: Any, a2: std.ffi.CSize, a3: u32, a4: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_tracked_grid_ref_free")
-pub fn ghostty_tracked_grid_ref_free(a0: Any) {}
-@export("ghostty_tracked_grid_ref_has_value")
-pub fn ghostty_tracked_grid_ref_has_value(a0: Any) -> bool { false }
-@export("ghostty_tracked_grid_ref_point")
-pub fn ghostty_tracked_grid_ref_point(a0: Any, a1: i32, a2: Any) -> i32 { UNSUPPORTED }
-@export("ghostty_tracked_grid_ref_set")
-pub fn ghostty_tracked_grid_ref_set(a0: Any, a1: Any, a2: CPoint) -> i32 { UNSUPPORTED }
-@export("ghostty_tracked_grid_ref_snapshot")
-pub fn ghostty_tracked_grid_ref_snapshot(a0: Any, a1: Any) -> i32 { UNSUPPORTED }
 @export("ghostty_type_json")
 pub fn ghostty_type_json() -> Any { null() }
-@export("ghostty_unicode_codepoint_width")
-pub fn ghostty_unicode_codepoint_width(a0: u32) -> u8 { 0 }
-@export("ghostty_unicode_grapheme_width")
-pub fn ghostty_unicode_grapheme_width(a0: Any, a1: std.ffi.CSize, a2: Any) -> std.ffi.CSize { size(0) }
 @export("ghostty_version")
 pub fn ghostty_version() -> Any { null() }
 @export("ghostty_wasm_alloc")
