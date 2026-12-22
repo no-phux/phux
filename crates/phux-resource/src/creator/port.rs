@@ -99,13 +99,15 @@ pub enum Report {
 /// either way.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Announce {
-    /// The creator's own id for it. The same id always means the same block
-    /// on this host.
+    /// The creator's own id for it. The same id means the same block on this
+    /// host for as long as core knows it.
     ///
-    /// Core keeps it for good, also after the thing is no longer shared
-    /// ([`Withdrawn::NotShared`]), and may show it in a log. So it must say
-    /// nothing: a random or running number, never a title, a path, a person's
-    /// name or anything else private.
+    /// Core forgets it 90 days after the block left, if it ended or was
+    /// archived. Announced after that it is a new block, with run 1. An id
+    /// someone closed here, or whose thing is no longer shared
+    /// ([`Withdrawn::NotShared`]), is kept for good, and may be shown in a
+    /// log. So it must say nothing: a random or running number, never a title,
+    /// a path, a person's name or anything else private.
     pub external: ExternalId,
     /// What it is.
     pub flavor: FlavorName,

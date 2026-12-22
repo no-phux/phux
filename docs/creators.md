@@ -112,8 +112,9 @@ installation.
 
 ### Announce what you have
 
-`external` is your own id for it. The same id is always the same block. phux
-keeps it for good, so it must say nothing: never a title, a path or a name.
+`external` is your own id for it. The same id is the same block, also after a
+reconnect or a restart. It must say nothing: never a title, a path or a name,
+because phux [may keep it for good](#how-long-phux-knows-an-id).
 
 **You send**
 
@@ -546,6 +547,21 @@ This works in any state, also for something that turned private while you were
 disconnected. Then send it after you register, **before `list_done`**. Only
 leaving it out of the list would keep its name in phux.
 
+### How long phux knows an id
+
+| The block left because | phux knows its id |
+| --- | --- |
+| It ended, or you archived it | 90 days |
+| Someone closed it in phux | For good, so that it stays closed |
+| You sent `not_shared` | For good |
+
+If someone closed it and you answered `archived`, the closing counts.
+
+Announce an id phux knows and you get the same block back. Announce one it has
+forgotten and you get `new`: another block, with `run` 1 and records counted
+from 1 again. So for anything you announce, use the `block` and `run` in phux's
+answer, never ones you saved.
+
 ## When phux starts things
 
 A flavor with `"opens": true` gets `block_start`. Before you start anything,
@@ -669,7 +685,7 @@ The exact JSON of each is in the
   your proof. If both come back by themselves, they throw each other out
   forever.
 - **A new `external` on every reconnect.** Each is another block, and phux
-  keeps every id.
+  knows every id for at least 90 days.
 - **Trusting a name.** `"principal": "owner"` with other evidence than `issued`
   is somebody saying so.
 - **Asking again after a lost answer** under a new `operation`. Then it happens

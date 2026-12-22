@@ -24,7 +24,7 @@
 //!
 //! - One start per run, one end per run, and nothing after the end.
 //! - The same [`ExternalId`](phux_core::block::ExternalId) always means the
-//!   same thing on the creator's side.
+//!   same thing on the creator's side, also after core has forgotten it.
 //! - Only declared outputs, events and methods, in their declared delivery.
 //! - Input is never waited for, and never leads back into core.
 //!
@@ -71,12 +71,16 @@
 //!     its own names is not used before the server has seen it itself.
 //! 11. **What is no longer shared leaves no name**, in answers kept for
 //!     retries either. It can be withdrawn by the creator's own id, in any
-//!     state, also when it was away. **That id itself is kept for good**, so
-//!     that the same thing is never taken for a new one. A creator must never
-//!     put a title, a path, a person's name or anything else private in it.
-//! 12. **A run's [`Access`] is its own.** It is made new for each try at
+//!     state, also when it was away. **That id itself stays**, so that the
+//!     same thing is never taken for a new one. A creator must never put a
+//!     title, a path, a person's name or anything else private in it.
+//! 12. **An id is forgotten only when nobody can miss it:** 90 days after its
+//!     block left, if it ended or was archived. An id someone closed here, or
+//!     whose thing is no longer shared, is kept for good. So is one while a
+//!     stop is owed for its block, or an answer kept for a retry names it.
+//! 13. **A run's [`Access`] is its own.** It is made new for each try at
 //!     starting, never stored with options, and never printed.
-//! 13. **A name or a reach a person chose stays** when a creator announces the
+//! 14. **A name or a reach a person chose stays** when a creator announces the
 //!     same thing again. So do facts that no longer fit how a block is, until
 //!     they do.
 //!
