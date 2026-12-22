@@ -6,6 +6,7 @@ use rusqlite::Connection;
 
 use super::*;
 
+mod frozen;
 mod writer_fence;
 
 #[test]
