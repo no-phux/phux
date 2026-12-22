@@ -260,6 +260,7 @@ fn assert_session_rollback(parents: &[usize], dormant: u8) {
                 name: None,
                 on_exit: ExitPolicy::Remove,
                 launch_mode: LaunchMode::Deferred,
+                retain_secs: None,
             },
             &root,
         ));

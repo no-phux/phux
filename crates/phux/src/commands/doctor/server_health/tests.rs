@@ -75,17 +75,16 @@ fn version_skew_hint_updates_the_older_side() {
     }
 }
 
-/// A live server that refused this protocol gets the stop-and-start recovery,
-/// not the same-major `phux upgrade` hand-over.
+/// A live server that refused this protocol gets the advice for another
+/// version, not the same-major `phux upgrade` hand-over.
 #[test]
-fn an_incompatible_version_skew_names_the_stop_recovery() {
-    let socket = std::path::Path::new("/tmp/old.sock");
+fn an_incompatible_version_skew_names_the_side_to_update() {
     let checks = server_health_checks(
         None,
         None,
         None,
         Some(("0.9.0", "1.4.0")),
-        Some((socket, Some(4242))),
+        Some("this phux is older than the server".to_owned()),
         || panic!("version skew must not report a clean host"),
     );
     assert_eq!(checks.len(), 1, "{checks:?}");
@@ -94,8 +93,7 @@ fn an_incompatible_version_skew_names_the_stop_recovery() {
         .hint
         .as_deref()
         .expect("incompatible skew needs a remedy");
-    assert!(hint.contains("kill 4242"), "{hint}");
-    assert!(!hint.contains("phux upgrade"), "{hint}");
+    assert_eq!(hint, "this phux is older than the server");
 }
 
 #[test]

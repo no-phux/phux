@@ -39,6 +39,8 @@ use self::encode::{
 pub(crate) use self::handle::InputLaneHandle;
 pub(crate) use self::handle::arm_pane_lane;
 pub(crate) use self::host::ConnectionLane;
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use self::lane::StagedLane;
 pub(crate) use self::lane::{InputLane, spawn_input_lane};
 use self::process::{
     acknowledged_not_written, acknowledged_resource_exhausted, invalid_command,
@@ -64,7 +66,7 @@ const INPUT_LANE_CAPACITY: usize = 1024;
 const INPUT_ACTIVITY_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Per-pane leading-edge limiter for `input_activity`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct ActivityGate {
     last: std::collections::HashMap<phux_protocol::ids::ResourceId, std::time::Instant>,
 }

@@ -57,6 +57,9 @@ pub const SATELLITE_TARGET: &str = "satellite_target";
 pub const LAYOUT_REJECTED: &str = "layout_rejected";
 /// The server predates cross-session moves (no `MOVE_RESOURCE` support).
 pub const SERVER_TOO_OLD: &str = "server_too_old";
+/// The server was updated under a running MCP tool server, and the installed
+/// phux took over. Call the tool again.
+pub const UPDATED: &str = "phux_updated";
 /// A local config-registry operation failed: a `[[plugins]]` /
 /// `[[remote]]` / `[[satellites]]` entry could not be read, validated,
 /// or written (phux-i0e8.8.3).

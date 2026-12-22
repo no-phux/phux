@@ -452,6 +452,8 @@ fn initialize_pty(
             master_fd,
             child_pid,
         } => adopt_pty(master_fd, child_pid, drain_budget)?,
+        #[cfg(any(test, feature = "test-support"))]
+        PtySource::Stub(stub) => (stub.output, stub.input, stub.owned),
     };
     Ok((Some(opened.0), Some(opened.1), Some(opened.2)))
 }

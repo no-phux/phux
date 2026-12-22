@@ -9,7 +9,7 @@ use rune::{El, ScrollSpec, col, el, text};
 use super::super::phone::{banner_stage_top, top_bar_height};
 use super::super::tokens::layout::STATUS;
 use super::super::{Paint, pressable};
-use super::{Act, Tokens, Voice, server_behind};
+use super::{Act, Tokens, Voice, more, server_behind};
 use crate::desk::Desk;
 use crate::desk::link::Standing;
 
@@ -42,8 +42,16 @@ pub(super) fn words(
         Standing::Incompatible(words) if server_behind(words) => (
             format!("Update phux on {machine}"),
             format!(
-                "This app is newer than phux on {machine}. Update phux there, then try again. \
-                 {words}"
+                "This app is newer than phux on {machine}. Update phux there, then try again.{}",
+                more(words)
+            ),
+        ),
+        Standing::Incompatible(words) => (
+            "Update this app".to_owned(),
+            format!(
+                "phux on {machine} is newer than this app. Update the app, then open it again. \
+                 Everything on {machine} keeps running.{}",
+                more(words)
             ),
         ),
         _ => return None,

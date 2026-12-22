@@ -96,4 +96,4 @@ pub mod whoami;
 pub mod workspace_place;
 
 pub use phux_client_core::session::agent_transcript;
-pub use phux_client_core::{layout, rename};
+pub use phux_client_core::{layout, other_major, rename};

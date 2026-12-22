@@ -36,8 +36,8 @@
   },
   "phux-client": {
     "allow": 18,
-    "unwrap": 367,
-    "expect": 404
+    "unwrap": 365,
+    "expect": 401
   },
   "phux-config-core": {
     "allow": 3,
@@ -91,7 +91,7 @@
   },
   "phux-mcp": {
     "allow": 12,
-    "unwrap": 191,
+    "unwrap": 189,
     "expect": 69
   },
   "phux-perf": {
@@ -172,6 +172,6 @@
   "phux": {
     "allow": 63,
     "unwrap": 866,
-    "expect": 778
+    "expect": 776
   }
 }

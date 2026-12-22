@@ -165,7 +165,7 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | Command with `--json` | Fields |
 | --- | --- |
 | `plugin list`, `plugin inspect` | `plugins[]`, `health`, `package_observer` (`available`, `source`, `reason`, `diagnostics`). |
-| `plugin validate` | Success: `valid: true`, `plugins[]`. Invalid explicit manifest: exit 1, `error.code: "registry"` on stderr. |
+| `plugin validate` | Success: `valid: true`, `plugins[]` (each with `skipped[]`, parts for a newer phux). Invalid explicit manifest: exit 1, `error.code: "registry"` on stderr. |
 | `plugin link`, `plugin unlink` | Registry entry under `plugin` for link or `removed` for unlink. |
 | `plugin enable`, `plugin disable` | `plugin` for a registry entry or `builtin` (`name`, `enabled`) for a built-in. |
 | `plugin new` | `created` (`id`, `name`, `version`, `min_phux_version`, `dir`). |

@@ -40,6 +40,7 @@ impl PendingCreate {
                     name: None,
                     on_exit: ExitPolicy::Remove,
                     launch_mode: LaunchMode::Immediate,
+                    retain_secs: None,
                 },
             )
             .await;

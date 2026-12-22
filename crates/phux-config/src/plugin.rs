@@ -8,6 +8,7 @@ pub use invocation::{ActionProtocol, Capability};
 mod loader;
 mod lua;
 pub use lua::{PluginLuaCapabilities, PluginLuaGrant, PluginManifestLuaScript};
+mod newer;
 mod profile;
 mod ui;
 mod validate;
@@ -83,6 +84,10 @@ pub struct PluginManifest {
     /// In-app UI scripts a desktop client may run (`[ui]`).
     #[serde(default)]
     pub ui: Option<PluginManifestUi>,
+    /// Parts for a newer phux that this one left out. Only a manifest that
+    /// names a newer form (`manifest = 2`) has any.
+    #[serde(default)]
+    pub skipped: Vec<String>,
 }
 
 /// The `[ui]` contract version this phux implements (`MAJOR.MINOR`). A

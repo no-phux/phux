@@ -25,7 +25,7 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | Product | Tag | Workflow |
 | ------- | --- | -------- |
 | `phux` + `phux-mcp` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOMs, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
-| mobile FFI (xcframework, Android) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
+| mobile FFI (xcframework, Android), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |

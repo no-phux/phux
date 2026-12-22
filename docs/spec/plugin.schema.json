@@ -1116,6 +1116,16 @@
       ],
       "description": "Lua event scripts the server keeps running (`[[lua.scripts]]`), and\nwhat they may reach (`[lua.capabilities]`)."
     },
+    "manifest": {
+      "default": null,
+      "description": "The newest form this manifest has parts for: `1`, the default, or a\nnewer one, whose parts an older phux leaves out instead of refusing\nthe plugin.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "min_phux_version": {
       "type": "string"
     },

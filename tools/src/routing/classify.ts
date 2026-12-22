@@ -83,7 +83,7 @@ const PERF_ICOUNT_PATHS = [
 export const CONTENT_PATHS = [
   "docs/**",
   ".agents/skills/{using-phux,using-phux-mcp,using-phux-tools}/**",
-  "scripts/{install,install-desktop}.sh",
+  "scripts/{install,install-desktop,preview-2}.sh",
   "packaging/skills/{export.sh,allowlist}",
   "packaging/skills/package/**",
   // The website's design tokens, fetched from phux by revision.

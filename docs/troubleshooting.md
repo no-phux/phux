@@ -59,9 +59,9 @@ service long ago, `phux service reconcile` brings it up to date.
 **`the running server is X; this binary is Y`.** You updated phux and the old one
 is still running. Run `phux upgrade`. Your terminals stay open.
 
-**`incompatible protocol`.** The two versions are too far apart to talk. Moving
-over ends what's running, so save your work first.
-[How to do it](./install-options.md#version-errors).
+**`incompatible protocol`.** The two versions are too far apart to talk. Leave the
+server running: everything in it is fine.
+[Which one to update, and when](./install-options.md#version-errors).
 
 <a id="attaching"></a>
 

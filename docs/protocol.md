@@ -186,6 +186,11 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
   later field stays reachable). The server applies it as that client's
   `RESIZE_TERMINAL` before capturing the first screen, so one screen arrives
   already sized. Without the bit never send it: an older server skips it.
+- With `features_ext2.CREATE_RETAIN`, `RESOURCE_CREATE` may carry
+  `RETAIN_SECS` (`u32`; `0` asks for the server default, every value capped
+  as a spawn's `retain_secs` is): the Terminal stays `Exited`, with its last
+  screen and, when placed, its leaf, for that long after its process exits.
+  Without the bit, never send it: an older server skips it.
 - `AccessibilityTree` and `PixelSurface` are whole documents (≤4 MiB) replaced
   with `PUBLISH_RESOURCE_STATE`: bootstrap gives the newest at `0 x 0`, each
   later one is one `RESOURCE_OUTPUT`; a lapped viewer tombstones

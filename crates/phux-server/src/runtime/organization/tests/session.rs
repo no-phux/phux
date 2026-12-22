@@ -32,6 +32,7 @@ fn session_kill_ends_every_member_and_deletes_the_session() {
                 name: None,
                 on_exit: phux_protocol::wire::frame::ExitPolicy::Remove,
                 launch_mode: LaunchMode::Deferred,
+                retain_secs: None,
             },
             &root,
         ));

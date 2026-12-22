@@ -65,6 +65,7 @@ pub(super) struct Fields {
     pub(super) members: Option<u32>,
     pub(super) workspace: Option<WorkspaceKey>,
     pub(super) ttl_secs: Option<u32>,
+    pub(super) retain_secs: Option<u32>,
     pub(super) credential: Option<String>,
     pub(super) socket_path: Option<String>,
     pub(super) expires_at: Option<u64>,
@@ -169,6 +170,7 @@ impl Fields {
             field::org::MEMBERS => out.members = Some(u32_value(value)?),
             field::org::WORKSPACE => out.workspace = Some(read_key(value, WorkspaceKey::new)?),
             field::org::TTL_SECS => out.ttl_secs = Some(u32_value(value)?),
+            field::org::RETAIN_SECS => out.retain_secs = Some(u32_value(value)?),
             field::org::CREDENTIAL => {
                 out.credential = Some(bounded_str(value, MAX_CREDENTIAL_ID_BYTES)?);
             }

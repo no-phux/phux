@@ -55,6 +55,14 @@ use a fresh nonzero 32-digit hex `idempotency_key` and check
 `phux_operation_status` in the same adapter process. A successful lookup
 can report a failed operation. See [delivery and recovery](./agent-reference.md#mcp).
 
+## After an update
+
+An agent keeps the tool server it started with. When the phux server moves to a
+new protocol major, the first call fails with `phux_updated` and the installed
+phux answers from then on: call again, and list the tools again, because they may
+differ. If the installed phux is still the old version, the error names it.
+Update it with `phux update`; leave the server running.
+
 ## Runtime limits
 
 The server checks the current state as well as the request. A valid

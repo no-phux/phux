@@ -1,5 +1,6 @@
 //! Server frames: the one entry point and the handshake-to-history reducer.
 
+use phux_client_core::other_major::{Older, older_side};
 use phux_protocol::wire::frame::DetachReason;
 
 use super::*;
@@ -246,9 +247,17 @@ impl Connection {
     /// Fail on a protocol-major mismatch, marked so the page stops redialing.
     fn version_refusal(&mut self, detail: &str) -> Outcome {
         self.refused = true;
+        let update = match older_side(detail) {
+            Older::Client(_) => {
+                "this page is the older one: reload it, and if that changes nothing update phux \
+                 where the page comes from"
+            }
+            Older::Server(_) => "the server is the older one: update phux there, then reload",
+            Older::Unknown => "update whichever is older, then reload",
+        };
         let message = format!(
             "{VERSION_REFUSAL}: this page speaks phux protocol {}.x and the server does not \
-             ({detail}); update the server or this client, then reload",
+             ({detail}); {update}",
             PROTOCOL_VERSION.major
         );
         self.protocol_failure(&message)
