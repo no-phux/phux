@@ -4,8 +4,9 @@ use std::io::{self, BufRead as _, Read as _};
 use std::path::Path;
 use std::process::ExitCode;
 
-use phux_work::Client;
 use serde_json::{Value, json};
+
+pub(super) use super::decision_live::call;
 
 /// Review and answer durable decisions
 ///
@@ -49,15 +50,6 @@ pub(crate) fn run(args: &Args, socket: Option<&Path>) -> ExitCode {
         )
         .emit(json),
     }
-}
-
-pub(super) fn call(
-    _socket: Option<&Path>,
-    client: &Client,
-    method: &str,
-    params: Value,
-) -> Result<Value, String> {
-    client.decision(method, params).map_err(|e| e.to_string())
 }
 
 type Call<'a> = dyn Fn(&str, Value) -> Result<Value, String> + 'a;
@@ -133,7 +125,9 @@ fn rpc_line(line: &str, call: &Call<'_>) -> Option<Value> {
         name @ ("decision.get" | "decision.list" | "decision.put" | "decision.act"
         | "decision.events") => {
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
-            if !params.is_object() {
+            // Only an explicit one-shot local act grants a rule the
+            // caller's approval authority over this particular hold.
+            if !params.is_object() || (name == "decision.act" && params.get("rule").is_some()) {
                 return req.get("id").map(|_| error(id, -32602, "Invalid params"));
             }
             match call(name, params) {
@@ -164,6 +158,10 @@ mod tests {
             ("{", -32700),
             ("{}", -32600),
             (r#"{"jsonrpc":"2.0","id":3,"method":"mail.send"}"#, -32601),
+            (
+                r#"{"jsonrpc":"2.0","id":4,"method":"decision.act","params":{"rule":"return {approve=true}"}}"#,
+                -32602,
+            ),
         ] {
             let reply = rpc_line(line, &call).ok_or("missing protocol error")?;
             assert_eq!(reply["error"]["code"], code);

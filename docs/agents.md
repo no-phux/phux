@@ -40,6 +40,9 @@ where it came from.
 | `done` | Finished and said so. |
 | `unknown` | No current state available. |
 
+For an opt-in review queue across harnesses, see
+[Decision Inbox signals and rules](../examples/lua/attention.md).
+
 `agent prompt` and `agent wait` require a published
 [agent record](./program-sequences.md#the-agent-record). A pane can appear in
 `agent list` without one. If `explain` shows `no_agent_record`, check

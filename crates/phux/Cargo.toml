@@ -20,7 +20,7 @@ path = "src/main.rs"
 test = false
 
 [features]
-decision-inbox = ["phux-work/decision-inbox"]
+decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox"]
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
