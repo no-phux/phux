@@ -22,13 +22,13 @@ pub struct Attribution {
 
 /// Someone who can open a block or be worked for.
 ///
-/// To say more about one of these than it holds today, add a choice here: an
-/// older build keeps an unknown choice, but refuses a damaged known one.
+/// Every list in here may grow, the ones inside a choice too: an older build
+/// keeps what it does not know and refuses only a damaged known value.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Party {
     /// The owner, a paired device, or an automation key.
-    Principal(PrincipalId),
+    Principal(Open<PrincipalId>),
     /// Another block, on this host or another. It may be gone.
     Block(BlockRef),
     /// Someone only the creator can name: a person signed in to its own
@@ -39,13 +39,13 @@ pub enum Party {
         /// Its id for them.
         id: ExternalId,
         /// What they are.
-        kind: OutsideKind,
+        kind: Open<OutsideKind>,
     },
     /// Not known. A real value, not a missing one.
     Unknown,
 }
 
-/// What an [`Party::Outside`] party is.
+/// What a [`Party::Outside`] party is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutsideKind {

@@ -2,19 +2,18 @@
 //! back.
 
 use phux_core::block::{
-    ActsFor, Block, Evidence, Home, Kept, LayoutNode, MAX_LAYOUT_DEPTH, NewBlock, NewTab, Op,
-    Opaque, Open, Outcome, Owed, Party, PendingClose, PlaceAt, Session, Stack, StartNow, Tab, Why,
-    unknown_needs,
+    ActsFor, Block, Evidence, External, Home, Kept, Opaque, Open, Outcome, Owed, Party,
+    PendingClose, Session, Stack, Tab, Why, unknown_needs,
 };
 use phux_core::{Attrs, Stamp};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::support::{FAR, HOST, block, block_key, leaf, row, session_key, tab};
+use crate::support::{FAR, HOST, block_key, session_key};
 
 /// Read `value` as a `T` and write it back unchanged.
-fn returns<T: DeserializeOwned + Serialize>(value: &Value) -> T {
+pub fn returns<T: DeserializeOwned + Serialize>(value: &Value) -> T {
     let text = value.to_string();
     let read: T = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
     assert_eq!(serde_json::to_value(&read).unwrap(), *value);
@@ -37,6 +36,7 @@ fn later_block() -> Value {
         "alias": 7,
         "session": session_key(1),
         "home": {"on": FAR},
+        "borrowed": true,
         "facts": {
             "placeable": true, "needs_binding": false, "can_be_bound_to": false,
             "can_run_again": false, "controllable": false, "ends_with": "itself",
@@ -129,7 +129,7 @@ fn every_other_row_comes_back_whole() {
         2
     );
     returns::<Session>(&json!({
-        "key": session_key(1), "name": "a", "lifetime": "ephemeral", "intake": true,
+        "key": session_key(1), "name": "a", "lifetime": "ephemeral", "awaiting": true,
         "tabs": [], "view": 3, "created": 1, "needs": ["x"], "revision": 1, "later": 1,
         "attrs": {
             "project": null, "directory": "/tmp", "host_label": null, "later": 1,
@@ -141,7 +141,10 @@ fn every_other_row_comes_back_whole() {
     }));
     returns::<PendingClose>(&json!({
         "close": session_key(5), "by": attribution(), "target": {"tab": session_key(4)},
-        "until": 9, "later": 1,
+        "asked": 5, "until": 9, "force": true, "later": 1,
+    }));
+    returns::<External>(&json!({
+        "creator": "pi.roam", "id": "s-1", "block": block_key(1), "closed": 4, "later": 1,
     }));
     returns::<Owed>(&json!({
         "host": FAR, "block": block_key(1), "close": session_key(5), "since": 9, "later": 1,
@@ -279,16 +282,6 @@ fn a_stack_is_never_empty_and_its_front_is_real() {
 }
 
 #[test]
-fn the_deepest_tab_loads_under_the_default_nesting_limit() {
-    let deep = (2..=u8::try_from(MAX_LAYOUT_DEPTH).unwrap())
-        .fold(leaf(1), |inner, n| row(5000, leaf(n), inner));
-    assert_eq!(deep.depth(), MAX_LAYOUT_DEPTH);
-    let tab = tab(1, deep);
-    let text = serde_json::to_string(&tab).unwrap();
-    assert_eq!(serde_json::from_str::<Tab>(&text).unwrap(), tab);
-}
-
-#[test]
 fn options_never_print() {
     let options = Opaque {
         format: "terminal.launch/1".into(),
@@ -301,40 +294,30 @@ fn options_never_print() {
 }
 
 #[test]
-fn a_request_reads_back_as_it_was_written() {
-    let block = block(1);
-    let new = NewBlock {
-        key: None,
-        made_by: block.made_by.known,
-        facts: block.facts.known,
-        name: None,
-        options_digest: [7; 32],
-        on_end: block.on_end,
-        bound_to: None,
-        runs_in: None,
-        started_by: None,
-        acts_for: None,
-        reach: block.reach,
-        external: None,
-        start: StartNow::Yes,
-    };
-    let requests = [
-        Op::Open {
-            block: Box::new(new.clone()),
-            at: PlaceAt::Stack { with: block_key(2) },
-            on: Home::Here,
-        },
-        Op::TabOpen {
-            session: session_key(1),
-            index: None,
-            tab: NewTab {
-                name: None,
-                layout: LayoutNode::Leaf(vec![new]),
-            },
-        },
-    ];
-    for request in requests {
-        let value = serde_json::to_value(&request).unwrap();
-        assert_eq!(returns::<Op>(&value), request);
-    }
+fn a_new_kind_of_person_or_device_does_not_cost_the_block() {
+    let mut later = later_block();
+    later["started_by"]["party"] = json!({"principal": {"device": "phone"}});
+    later["acts_for"]["one"]["party"]["outside"]["kind"] = json!("service");
+    let block: Block = returns(&later);
+    let party = block.started_by.party.known();
+    assert!(matches!(party, Some(Party::Principal(Open::Unknown(_)))));
+    later["started_by"]["party"] = json!({"principal": {"credential": 1}});
+    assert!(serde_json::from_value::<Block>(later).is_err(), "damaged");
+}
+
+#[test]
+fn what_was_said_about_one_process_does_not_pass_to_the_next() {
+    let mut block: Block = serde_json::from_value(later_block()).unwrap();
+    let run = block.run.as_mut().unwrap();
+    let next = run.proc.as_ref().unwrap().known;
+    run.proc = Some(next.into());
+    let written = serde_json::to_value(&block).unwrap();
+    assert_eq!(written["run"]["proc"].get("later"), None);
+}
+
+#[test]
+fn a_block_without_a_borrowed_mark_was_opened_from_here() {
+    let mut row = later_block();
+    row.as_object_mut().unwrap().remove("borrowed");
+    assert!(!serde_json::from_value::<Block>(row).unwrap().borrowed);
 }

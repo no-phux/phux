@@ -75,6 +75,7 @@ pub fn block(n: u8) -> Block {
         alias: Alias(u32::from(n)),
         session: session_key(1),
         home: Home::Here,
+        borrowed: false,
         facts: FACTS.into(),
         made_by: FlavorRef {
             creator: "acme.board".parse().unwrap(),
@@ -86,7 +87,11 @@ pub fn block(n: u8) -> Block {
         detached: Some(detached(Why::NotPlaced).into()),
         bound_to: None,
         runs_in: None,
-        started_by: party(Party::Principal(PrincipalId::Owner), Evidence::Issued).into(),
+        started_by: party(
+            Party::Principal(PrincipalId::Owner.into()),
+            Evidence::Issued,
+        )
+        .into(),
         acts_for: ActsFor::Unknown.into(),
         reach: Reach::Granted,
         created: Stamp(1),
@@ -105,7 +110,7 @@ pub fn session(n: u8) -> Session {
         key: session_key(n),
         name: format!("session {n}"),
         lifetime: SessionLifetime::Persistent,
-        intake: false,
+        awaiting: false,
         tabs: Vec::new(),
         view: 0,
         attrs: Attrs::default().into(),
