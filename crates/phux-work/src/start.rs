@@ -19,6 +19,12 @@ mod binding;
 use binding::{StoredBinding, insert_binding, map_open_run, validate_binding_authority};
 
 mod receipt;
+/// The stored start types, for the frozen store's field check.
+#[cfg(test)]
+pub(crate) fn frozen_fields() -> [phux_frozen::Fields; 3] {
+    let [binding, execution] = binding::frozen_fields();
+    [receipt::frozen_fields(), binding, execution]
+}
 mod request;
 pub(crate) use request::token_ok;
 mod runs;
