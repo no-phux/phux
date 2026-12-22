@@ -1,7 +1,8 @@
 //! Which registrations of a creator are heard.
 
 use phux_core::block::{
-    CloseTarget, CreatorGeneration, NewBlock, OnEnd, Op, Outcome, Refusal, Role, RunState,
+    Caller, CloseTarget, CreatorGeneration, Effect, EndsWith, NewBlock, OnEnd, Op, Outcome,
+    Refusal, Role, RunState, Withdrawn,
 };
 
 use super::host::{
@@ -62,7 +63,10 @@ fn an_earlier_registration_is_not_heard() {
             run,
             digest: None,
         },
-        Op::Withdraw { block: talk },
+        Op::Withdraw {
+            block: talk,
+            why: Withdrawn::NotShared,
+        },
         Op::BlockRename {
             block: talk,
             name: None,
@@ -146,7 +150,10 @@ fn two_live_registrations_each_have_their_own_runs() {
         generation: generation3,
     };
     assert_eq!(refused, by_three);
-    let withdraw = Op::Withdraw { block: four };
+    let withdraw = Op::Withdraw {
+        block: four,
+        why: Withdrawn::NotShared,
+    };
     assert_eq!(
         host.try_as(&creator(OUTSIDE, 3), withdraw).unwrap_err(),
         held
@@ -286,7 +293,10 @@ fn a_pending_stop_is_not_taken_from_who_must_heed_it() {
         generation: generation(4),
     };
     let three = creator(OUTSIDE, 3);
-    let withdraw = Op::Withdraw { block: talk };
+    let withdraw = Op::Withdraw {
+        block: talk,
+        why: Withdrawn::NotShared,
+    };
     for op in [started(generation(3)), resumed(generation(3)), withdraw] {
         assert_eq!(host.try_as(&three, op).unwrap_err(), held);
     }
@@ -313,4 +323,71 @@ fn a_lost_run_is_anyones_to_take_back() {
     host.try_as(&creator(OUTSIDE, 4), talk).unwrap();
     let run = host.model.block(block).unwrap().run.as_ref().unwrap();
     assert_eq!(run.generation, generation(4));
+}
+
+#[test]
+fn a_start_nobody_confirmed_is_asked_of_the_next_registration() {
+    let mut host = Host::new();
+    let session = host.work();
+    // What runs in the server's hands may have started unseen.
+    let shell = host.open(new_block(LOCAL), new_tab(session));
+    host.facts.ends_with = EndsWith::Creator;
+    let asked = host.open(new_block(LOCAL), new_tab(session));
+    let run = host.run(asked);
+    let again = |n| Op::StartAgain {
+        block: asked,
+        run,
+        generation: generation(n),
+    };
+    let held = Refusal::HeldElsewhere {
+        block: asked,
+        generation: generation(3),
+    };
+    let server = Caller::server();
+    // The one that was asked is still there.
+    let both = [generation(3), generation(4)].into();
+    host.creators.insert(LOCAL.parse().unwrap(), both);
+    assert_eq!(host.try_as(&server, again(4)).unwrap_err(), held);
+    host.register(LOCAL, 4);
+    assert_eq!(
+        host.refused(again(4)),
+        Refusal::NotTheOwner,
+        "not for a person"
+    );
+    let away = Refusal::CreatorAway(LOCAL.parse().unwrap());
+    assert_eq!(host.try_as(&server, again(5)).unwrap_err(), away);
+    assert_eq!(
+        host.try_as(&server, again(3)).unwrap_err(),
+        Refusal::NotTheOwner,
+        "not newer"
+    );
+
+    let unseen = Op::StartAgain {
+        block: shell,
+        run: host.run(shell),
+        generation: generation(4),
+    };
+    let refused = host.try_as(&server, unseen).unwrap_err();
+    assert_eq!(refused, Refusal::Uncertain(shell));
+
+    let told = host.report(again(4));
+    assert!(matches!(
+        &told.effects[..],
+        [Effect::Start { block, run: same, generation: to }]
+            if block.block == asked && *same == run && *to == generation(4)
+    ));
+    let failed = Op::RunEnded {
+        block: asked,
+        run,
+        outcome: Outcome::NotStarted {
+            stage: "exec".to_owned(),
+            errno: None,
+        },
+    };
+    // So the one that was asked now can say that it failed.
+    host.try_as(&creator(LOCAL, 4), failed).unwrap();
+    let block = host.model.block(asked).unwrap();
+    assert_eq!(block.run.as_ref().unwrap().state, RunState::Failed);
+    let stale = Refusal::Stale { current: Some(run) };
+    assert_eq!(host.try_as(&server, again(5)).unwrap_err(), stale);
 }

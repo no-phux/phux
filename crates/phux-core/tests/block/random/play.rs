@@ -4,13 +4,15 @@ use std::cell::Cell;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
-use phux_core::block::{Caller, CreatorGeneration, CreatorName, Op, Outcome, RunId, StartNow};
+use phux_core::block::{
+    Caller, CreatorGeneration, CreatorName, Op, Outcome, RunId, StartNow, Withdrawn,
+};
 use phux_core::{Attrs, ProcIdentity};
 
-use super::machine::{Ask, CREATORS};
+use super::machine::{Ask, CREATORS, REGISTER};
 use super::organize::lifetime;
 use super::request::{facts, name};
-use super::step::{Act, At, New, On, Pick, Start, Step, Voice, Word};
+use super::step::{Act, At, New, On, Pick, Start, Step, Voice, Which, Word};
 use super::world::World;
 
 /// Play a history until something is wrong.
@@ -230,6 +232,32 @@ impl World {
 
     /// Requests only a creator or the server makes.
     fn hear(&mut self, at: usize, step: &Step) -> Option<()> {
+        // A start is asked for again because its creator is a new one. Often:
+        // by chance the two hardly ever meet.
+        if let Act::Report(block, Word::Again, Which::Current, _) = &step.act {
+            let machine = &mut self.machines[at];
+            let block = machine.to_ask_for(*block, Word::Again)?;
+            let maker = machine.maker_of(block);
+            let nth = CREATORS.iter().position(|name| *name == maker.as_str());
+            if let Some(nth) = nth.filter(|nth| *nth < REGISTER) {
+                machine.register(nth, false);
+                self.say(|| format!("host {at}: {maker} registers anew"));
+            }
+            // What the server itself runs is only refused, so mostly the
+            // creator now says that it runs elsewhere.
+            if !self.now.is_multiple_of(4) {
+                let ask = Ask {
+                    caller: Caller::server(),
+                    op: Op::SetFacts {
+                        block,
+                        facts: facts(1),
+                    },
+                    filled: Vec::new(),
+                    barred: None,
+                };
+                self.send(at, ask);
+            }
+        }
         let machine = &self.machines[at];
         let (caller, op) = match &step.act {
             Act::Expire(pick, early) => {
@@ -265,13 +293,19 @@ impl World {
                     op,
                 )
             }
-            Act::Withdraw(block, voice) => {
+            Act::Withdraw(block, why, voice) => {
                 let block = machine.a_block(*block)?;
                 let caller = machine.voice(*voice, &machine.maker_of(block), step.who);
-                (caller, Op::Withdraw { block })
+                (
+                    caller,
+                    Op::Withdraw {
+                        block,
+                        why: withdrawn(*why),
+                    },
+                )
             }
             Act::Report(block, word, which, voice) => {
-                let block = machine.a_block(*block)?;
+                let block = machine.to_ask_for(*block, *word)?;
                 let creator = machine.maker_of(block);
                 let caller = machine.voice(*voice, &creator, step.who);
                 let here = machine.creators.get(&creator);
@@ -293,6 +327,28 @@ impl World {
     }
 }
 
+fn outcome(n: u8) -> Outcome {
+    match n {
+        0 => Outcome::Exited { code: 0 },
+        1 => Outcome::Finished { ok: true },
+        2 => Outcome::NotStarted {
+            stage: "exec".to_owned(),
+            errno: Some(2),
+        },
+        _ => Outcome::Unobserved,
+    }
+}
+
+fn withdrawn(n: u8) -> Withdrawn {
+    match n {
+        0 | 1 => Withdrawn::Ended {
+            outcome: outcome(n * 2).into(),
+        },
+        2 => Withdrawn::Archived,
+        _ => Withdrawn::NotShared,
+    }
+}
+
 fn report(
     block: phux_core::block::BlockKey,
     run: RunId,
@@ -307,15 +363,6 @@ fn report(
         start_raw: now,
         boot_id: [1; 16],
     });
-    let outcome = |n| match n {
-        0 => Outcome::Exited { code: 0 },
-        1 => Outcome::Finished { ok: true },
-        2 => Outcome::NotStarted {
-            stage: "exec".to_owned(),
-            errno: Some(2),
-        },
-        _ => Outcome::Unobserved,
-    };
     match word {
         Word::Started => Op::RunStarted {
             block,
@@ -333,6 +380,11 @@ fn report(
             block,
             run,
             outcome: outcome(n),
+        },
+        Word::Again => Op::StartAgain {
+            block,
+            run,
+            generation,
         },
         Word::Lost => Op::RunLost { block, run },
         Word::Saved(some) => Op::RunSaved {

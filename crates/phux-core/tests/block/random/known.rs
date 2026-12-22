@@ -250,7 +250,7 @@ fn a_run_stays_with_the_registration_that_has_it() {
         Act::CreatorBack(0, true),
         says(Word::Resumed, Voice::Creator),
         open(talk, At::Off(None, 0)),
-        Act::Withdraw(FIRST, Voice::Creator),
+        Act::Withdraw(FIRST, 3, Voice::Creator),
         // The first one lost it, so now the other may have it.
         says(Word::Lost, Voice::Sibling),
         says(Word::Resumed, Voice::Creator),

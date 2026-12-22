@@ -5,9 +5,11 @@ use super::close::{may_be_running, only_unshown};
 use super::work::Work;
 use crate::activation::ProcIdentity;
 use crate::actor::Verb;
+use crate::block::facts::EndsWith;
 use crate::block::names::CreatorName;
+use crate::block::open::{Kept, Open};
 use crate::block::record::{Block, Home, OnEnd};
-use crate::block::request::Op;
+use crate::block::request::{Op, Withdrawn};
 use crate::block::rule::Record;
 use crate::block::run::{CloseTarget, Outcome, Run, RunState};
 use crate::keys::{BlockKey, CreatorGeneration, Revision, RunId};
@@ -25,6 +27,11 @@ impl Work<'_> {
                 self.beside.extend(options);
                 self.run_again(*block, *expected)
             }
+            Op::StartAgain {
+                block,
+                run,
+                generation,
+            } => self.start_again(*block, *run, *generation),
             Op::RunStarted {
                 block,
                 run,
@@ -55,7 +62,7 @@ impl Work<'_> {
                 self.beside.push(saved.unwrap_or(Delta::DropSaved(*block)));
                 Ok(())
             }
-            Op::Withdraw { block } => self.withdraw(*block),
+            Op::Withdraw { block, why } => self.withdraw(*block, why),
             _ => Ok(()),
         }
     }
@@ -231,6 +238,50 @@ impl Work<'_> {
         Ok(())
     }
 
+    /// Ask another registration for a start nobody confirmed.
+    fn start_again(
+        &mut self,
+        key: BlockKey,
+        id: RunId,
+        generation: CreatorGeneration,
+    ) -> Result<(), Refusal> {
+        let block = self.block(key)?;
+        if block.home != Home::Here {
+            return Err(Refusal::Invalid("its own host asks for its starts"));
+        }
+        let run = self.current(key, id)?;
+        if run.state != RunState::Starting {
+            let current = Some(run.id);
+            return Err(Refusal::Stale { current });
+        }
+        // The server that was asked may have started it and gone before it
+        // could say so. A second one would then run beside the first.
+        if block.facts.ends_with == EndsWith::Server {
+            return Err(Refusal::Uncertain(key));
+        }
+        let creator = &block.made_by.creator;
+        self.not_held(key, creator, run, generation)?;
+        if generation <= run.generation {
+            return Err(Refusal::NotTheOwner);
+        }
+        let live = self.given.creators.get(creator);
+        if !live.is_some_and(|live| live.contains(&generation)) {
+            return Err(Refusal::CreatorAway(creator.clone()));
+        }
+        let start = Effect::Start {
+            block: self.reference(block),
+            run: id,
+            generation,
+        };
+        let server = self.given.server;
+        self.edit_run(key, |run| {
+            run.generation = generation;
+            run.server = server;
+        })?;
+        self.effects.push(start);
+        Ok(())
+    }
+
     /// A run started. Either the one phux asked for, or a new one its creator
     /// started by itself on a block it kept, once the last was over.
     fn run_started(
@@ -386,10 +437,19 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// A creator takes its block back. It says the thing is archived or
-    /// private now, not that it ended, so nothing is stopped but what is
-    /// bound to it.
-    fn withdraw(&mut self, key: BlockKey) -> Result<(), Refusal> {
+    /// A run with its end, unless it had one.
+    fn over(&self, mut run: Kept<Run>, outcome: &Open<Outcome>) -> Kept<Run> {
+        if run.state.may_be_running() {
+            run.state = outcome.known().map_or(RunState::Ended, Outcome::ends_in);
+            run.ended = Some(self.now);
+            run.outcome = Some(outcome.clone());
+        }
+        run
+    }
+
+    /// A creator takes its block back, and says why. Even if it only ended,
+    /// nothing is stopped but what is bound to it.
+    fn withdraw(&mut self, key: BlockKey, why: &Withdrawn) -> Result<(), Refusal> {
         let name = self.caller.creator.as_ref().map(|creator| &creator.name);
         let theirs = |creator: &CreatorName| self.caller.is_server() || Some(creator) == name;
         if let Some(block) = self.model.block(key) {
@@ -412,10 +472,19 @@ impl Work<'_> {
         for stop in stops {
             self.drop_stop(stop);
         }
-        if self.model.block(key).is_some() {
-            self.drop_with_bound(key, Gone::Withdrawn)?;
+        if let Some(block) = self.model.block(key) {
+            let gone = if let Withdrawn::Ended { outcome } = why {
+                let over = block.run.clone().map(|run| self.over(run, outcome));
+                self.past.extend(over.map(|run| (key, run)));
+                Gone::Ended
+            } else {
+                Gone::Withdrawn
+            };
+            self.drop_with_bound(key, gone)?;
         }
-        self.forget_name(key);
+        if *why == Withdrawn::NotShared {
+            self.forget_name(key);
+        }
         Ok(())
     }
 }

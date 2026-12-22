@@ -160,7 +160,7 @@ fn names(text: &str) -> String {
 
 /// What a normal run must have met, or the test says nothing about it:
 /// requests carried out, refusals, and things that happened.
-const REACHED: [&str; 38] = [
+const REACHED: [&str; 40] = [
     "SessionArrange",
     "RunSaved",
     "Withdraw",
@@ -199,6 +199,8 @@ const REACHED: [&str; 38] = [
     "RunResumed",
     "RunEnded",
     "RunLost",
+    "StartAgain",
+    "! CreatorAway ",
 ];
 
 /// Play the histories `seeds` names. The first that breaks a promise, and how

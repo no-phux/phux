@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Block, BlockKey, Delta, Effect, Home, Kept, OnEnd, Op, Outcome, Run, RunId, RunState, StartNow,
+    Block, BlockKey, Delta, Effect, EndsWith, Home, Kept, OnEnd, Op, Outcome, Run, RunId, RunState,
+    StartNow, Withdrawn,
 };
 
 use super::view::is_live;
@@ -14,6 +15,7 @@ const SAYS: &str = "a run is what was last said about it";
 
 pub fn check(case: &Case<'_>, out: &mut Faults) {
     speaker(case, out);
+    left_run(case, out);
     kept_past(case, out);
     starts(case, out);
     let key = match case.op {
@@ -23,6 +25,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
         | Op::RunLost { block, .. }
         | Op::RunSaved { block, .. }
         | Op::StopRun { block, .. }
+        | Op::StartAgain { block, .. }
         | Op::RunAgain { block, .. } => *block,
         _ => return,
     };
@@ -96,6 +99,20 @@ fn said(case: &Case<'_>, was: Option<&Kept<Run>>, is: &Kept<Run>) -> bool {
                 (is.id, is.generation, is.state) == (*run, *generation, stops(was.state))
                     && is.server == case.server
             }),
+            // The same run, asked of someone newer who is here.
+            Op::StartAgain {
+                run, generation, ..
+            } => same.is_some_and(|was| {
+                let ends = case.op_block().map(|block| block.facts.ends_with);
+                let maker = case.op_block().map(|block| &block.made_by.creator);
+                let live = maker.and_then(|maker| case.creators.get(maker));
+                was.state == RunState::Starting
+                    && ends != Some(EndsWith::Server)
+                    && was.generation < *generation
+                    && live.is_some_and(|live| live.contains(generation))
+                    && (is.id, is.generation, is.state) == (*run, *generation, RunState::Starting)
+                    && is.server == case.server
+            }),
             Op::RunLost { run, .. } => {
                 same.is_some_and(|was| was.id == *run) && is.state == RunState::Lost
             }
@@ -166,7 +183,7 @@ fn speaker(case: &Case<'_>, out: &mut Faults) {
         | Op::RunEnded { block, .. }
         | Op::RunLost { block, .. }
         | Op::RunSaved { block, .. }
-        | Op::Withdraw { block }
+        | Op::Withdraw { block, .. }
         | Op::SetActsFor { block, .. }
         | Op::Rebind { block, .. } => *block,
         Op::Open { block, .. } if block.start == StartNow::AlreadyRunning => {
@@ -219,6 +236,42 @@ fn kept_past(case: &Case<'_>, out: &mut Faults) {
     }
 }
 
+/// Taken back because it ended, a block leaves its last run with how. Taken
+/// back for another reason, it leaves none: nobody said that it ended.
+fn left_run(case: &Case<'_>, out: &mut Faults) {
+    let Op::Withdraw { block, why } = case.op else {
+        return;
+    };
+    let row = case.before.blocks.get(block);
+    let mut want = row.and_then(|row| row.run.clone());
+    match why {
+        Withdrawn::Ended { outcome } => {
+            for run in want.iter_mut().filter(|run| run.state.may_be_running()) {
+                let known = outcome.known();
+                run.state = known.map_or(RunState::Ended, Outcome::ends_in);
+                run.ended = Some(case.now);
+                run.outcome = Some(outcome.clone());
+            }
+        }
+        _ => want = None,
+    }
+    let deltas = case.applied.map(|applied| &applied.transition.deltas);
+    let left = deltas
+        .into_iter()
+        .flatten()
+        .filter_map(|delta| match delta {
+            Delta::PastRun(key, run) if key == block => Some(run),
+            _ => None,
+        });
+    let left: Vec<_> = left.collect();
+    hold(
+        out,
+        left == want.iter().collect::<Vec<_>>(),
+        "what ended leaves how it ended",
+        || format!("{left:?}, not {want:?}"),
+    );
+}
+
 /// What starts is what the request asks to start, each once.
 fn starts(case: &Case<'_>, out: &mut Faults) {
     let new = case.made();
@@ -234,6 +287,9 @@ fn starts(case: &Case<'_>, out: &mut Faults) {
             format!("{was:?}")
         });
         want.extend(case.after.blocks.get(block).and_then(run_of));
+    }
+    if let Op::StartAgain { block, run, .. } = case.op {
+        want.push((*block, *run));
     }
     let effects = case.applied.map_or(&[][..], |applied| &applied.effects);
     let mut told: Vec<_> = effects

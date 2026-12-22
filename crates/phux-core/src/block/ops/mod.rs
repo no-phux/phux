@@ -265,7 +265,10 @@ fn new_blocks(op: &Op) -> usize {
 const fn only_from_server(op: &Op) -> bool {
     matches!(
         op,
-        Op::CloseExpired { .. } | Op::OwedSettled { .. } | Op::SetFacts { .. }
+        Op::CloseExpired { .. }
+            | Op::OwedSettled { .. }
+            | Op::SetFacts { .. }
+            | Op::StartAgain { .. }
     )
 }
 

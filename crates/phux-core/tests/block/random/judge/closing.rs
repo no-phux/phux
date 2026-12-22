@@ -7,6 +7,7 @@ use phux_core::OperationId;
 use phux_core::Verb;
 use phux_core::block::{
     BlockKey, CloseTarget, Effect, Event, Gone, Home, HostKey, Op, PendingClose, Record, RunState,
+    Withdrawn,
 };
 
 use super::edits::names_block;
@@ -90,6 +91,7 @@ fn locks(case: &Case<'_>, out: &mut Faults) {
             | Op::RunLost { .. }
             | Op::RunStarted { .. }
             | Op::RunResumed { .. }
+            | Op::StartAgain { .. }
             | Op::Withdraw { .. }
             | Op::CloseExpired { .. }
     );
@@ -152,7 +154,10 @@ fn closes(case: &Case<'_>, out: &mut Faults) {
         let kept = |is: &PendingClose| {
             let mut want = was.clone();
             want.force |= harder;
-            if let Op::Withdraw { block } = case.op
+            if let Op::Withdraw {
+                block,
+                why: Withdrawn::NotShared,
+            } = case.op
                 && names_block(&want.by, *block)
             {
                 want.by.label = None;
@@ -292,7 +297,7 @@ fn stops(case: &Case<'_>, out: &mut Faults) {
         want.extend(gone.iter().filter(here).map(|key| (*key, force)));
     }
     match case.op {
-        Op::RunEnded { block, .. } | Op::Withdraw { block } => {
+        Op::RunEnded { block, .. } | Op::Withdraw { block, .. } => {
             // One on another host is told there.
             let here = |key: &&BlockKey| case.before.blocks[*key].home == Home::Here;
             let others = gone.iter().filter(here);
@@ -357,7 +362,7 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
         // It said itself that it is over, or only that it is not shared now.
         let named = matches!(
             case.op,
-            Op::RunEnded { block, .. } | Op::Withdraw { block } if *block == key
+            Op::RunEnded { block, .. } | Op::Withdraw { block, .. } if *block == key
         );
         if block.home != Home::Here || !is_live(block) || named {
             continue;
@@ -386,7 +391,7 @@ fn waiting(case: &Case<'_>, out: &mut Faults) {
                 want.remove(&(*block, *run));
             }
         }
-        Op::Withdraw { block } => want.retain(|(key, _)| key != block),
+        Op::Withdraw { block, .. } => want.retain(|(key, _)| key != block),
         _ => {}
     }
     let is: BTreeSet<_> = case.after.stops.keys().copied().collect();
@@ -430,7 +435,7 @@ fn debts(case: &Case<'_>, out: &mut Faults) {
         }
     }
     // What is bound to a block that ends goes with it, there too.
-    if let Op::RunEnded { block, .. } | Op::Withdraw { block } = case.op {
+    if let Op::RunEnded { block, .. } | Op::Withdraw { block, .. } = case.op {
         for key in case.gone().into_iter().filter(|key| key != block) {
             let row = &case.before.blocks[&key];
             if let Home::On(host) = row.home
