@@ -3,32 +3,30 @@
 use super::*;
 
 #[test]
-fn versioned_errors_and_a_used_upgrade_budget_never_trigger_a_probe() {
+fn a_versioned_error_never_triggers_a_probe() {
     let dir = tempfile::tempdir().unwrap();
     let client = Local {
         endpoint: Endpoint::new(dir.path(), dir.path()),
         launcher: None,
     };
-    for (keeper, allow_upgrade) in [(Some(BUILD.to_owned()), true), (None, false)] {
-        let (stream, mut peer) = UnixStream::pair().unwrap();
-        let fault = Response::Fault(Fault::BadRequest {
-            message: "invalid payload".into(),
-            keeper,
-        });
-        let reply = serde_json::to_string(&fault).unwrap() + "\n";
-        std::io::Write::write_all(&mut peer, reply.as_bytes()).unwrap();
-        let line = encode_request(Request::List(ListFilter {
-            repo: None,
-            archived: false,
-        }))
-        .unwrap();
-        // The endpoint has no listener. Any compatibility probe would fail,
-        // rather than returning this unchanged parser error.
-        let response = client.compatible_exchange(&stream, &line, allow_upgrade, prompt());
-        assert!(
-            matches!(response, Err(Failed::Other(Error::Keeper(message))) if message == "invalid payload")
-        );
-    }
+    let (stream, mut peer) = UnixStream::pair().unwrap();
+    let fault = Response::Fault(Fault::BadRequest {
+        message: "invalid payload".into(),
+        keeper: Some(BUILD.to_owned()),
+    });
+    let reply = serde_json::to_string(&fault).unwrap() + "\n";
+    std::io::Write::write_all(&mut peer, reply.as_bytes()).unwrap();
+    let line = encode_request(Request::List(ListFilter {
+        repo: None,
+        archived: false,
+    }))
+    .unwrap();
+    // The endpoint has no listener. Any compatibility probe would fail,
+    // rather than returning this unchanged parser error.
+    let response = client.compatible_exchange(&stream, &line, prompt());
+    assert!(
+        matches!(response, Err(Failed::Other(Error::Keeper(message))) if message == "invalid payload")
+    );
 }
 
 thread_local! {
@@ -134,4 +132,104 @@ fn any_other_keepers_silence_is_still_an_error() -> Tested {
     assert!(matches!(listed, Err(Error::Keeper(_))), "{listed:?}");
     keeper.join().map_err(|_| "the keeper panicked")??;
     Ok(())
+}
+
+/// Two phux versions in use at once: each sends the other's keeper away, so one
+/// call can meet several in a row. None of them did anything, so it goes on
+/// until this build's keeper answers, and the write is stored once.
+#[test]
+fn a_call_outlasts_several_keepers_of_another_build() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let endpoint = Endpoint::new(dir.path(), dir.path());
+    let keepers = other_builds(endpoint.clone(), Some(6))?;
+    let client = Client::new(endpoint, None);
+    client.add(AddObjective {
+        repo: "phux".into(),
+        title: "once".into(),
+        description: String::new(),
+        operation_id: crate::id::OperationId::generate()?,
+        actor: "tester".into(),
+    })?;
+    let listed = client.list(ListFilter {
+        repo: None,
+        archived: false,
+    })?;
+    assert_eq!(listed.len(), 1);
+    keepers.join().map_err(|_| "the keeper panicked")?
+}
+
+/// When it has to give up it says that nothing was written, and by whom it was
+/// turned away. "May have committed" would have people look for a write that
+/// cannot exist.
+#[test]
+fn giving_up_on_another_build_says_nothing_was_written() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let endpoint = Endpoint::new(dir.path(), dir.path());
+    let _keepers = other_builds(endpoint.clone(), None)?;
+    let failed = Client::new(endpoint, None).open_runs();
+    let Err(error) = failed else {
+        return Err("no keeper of this build ever ran".into());
+    };
+    assert!(!error.write_outcome_unknown(), "{error}");
+    let said = error.to_string();
+    assert!(said.contains("nothing was written"), "{said}");
+    assert!(said.contains("0.0.1/keeper-1"), "{said}");
+    Ok(())
+}
+
+/// Keepers of another build that turn away `count` calls, all of them without
+/// one, and then this build's keeper on the same store.
+fn other_builds(
+    endpoint: Endpoint,
+    count: Option<usize>,
+) -> std::io::Result<std::thread::JoinHandle<Tested>> {
+    let listener = std::os::unix::net::UnixListener::bind(&endpoint.socket)?;
+    Ok(std::thread::spawn(move || {
+        for _ in 0..count.unwrap_or(usize::MAX) {
+            let (stream, _) = listener.accept()?;
+            BufReader::new(&stream).read_line(&mut String::new())?;
+            let stale = Response::Fault(Fault::Stale {
+                keeper: "0.0.1/keeper-1".into(),
+            });
+            (&stream).write_all((serde_json::to_string(&stale)? + "\n").as_bytes())?;
+        }
+        drop(listener);
+        crate::service::run_keeper(&endpoint, Duration::from_millis(300))?;
+        Ok(())
+    }))
+}
+
+/// A keeper sent away by another build first carries out what its own build has
+/// waiting. Otherwise two versions in use at once hardly get anything done.
+#[test]
+fn a_leaving_keeper_carries_out_what_its_own_build_has_waiting() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let endpoint = Endpoint::new(dir.path(), dir.path());
+    let serving = endpoint.clone();
+    let keeper = std::thread::spawn(move || {
+        crate::service::run_keeper(&serving, Duration::from_secs(60)).map(drop)
+    });
+    let connect = || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match UnixStream::connect(&endpoint.socket) {
+                Err(err) if Instant::now() > deadline => return Err(err),
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                connected => return connected,
+            }
+        }
+    };
+    // Accepted first, and read until its line is there: the next one waits.
+    let mut other = connect()?;
+    let mut own = connect()?;
+    own.write_all(encode_request(Request::OpenRuns)?.as_bytes())?;
+    other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"open_runs\"}}\n")?;
+    let mut answer = String::new();
+    BufReader::new(&own).read_line(&mut answer)?;
+    let answer: Response = serde_json::from_str(&answer)?;
+    assert!(matches!(answer, Response::OpenRuns(_)), "{answer:?}");
+    let mut told = String::new();
+    BufReader::new(&other).read_line(&mut told)?;
+    assert!(told.contains("stale"), "{told}");
+    Ok(keeper.join().map_err(|_| "the keeper panicked")??)
 }
