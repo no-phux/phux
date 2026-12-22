@@ -41,7 +41,8 @@ pub trait Creator: Send + Sync + Debug {
     fn registered(&self, core: CreatorPort);
 
     /// Start a run. Core calls it once per run; repeating the same block and
-    /// run gives the same answer and starts nothing more.
+    /// run gives the same answer and starts nothing more. `core` may be used
+    /// before the answer is given.
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>>;
 
     /// Say what saved options would run, without starting anything.
@@ -51,7 +52,10 @@ pub trait Creator: Send + Sync + Debug {
     /// [`Refused`] for options that can't run any more.
     fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused>;
 
-    /// Take back a run the server carried through an upgrade.
+    /// Take back a run the server carried through an upgrade. The run is
+    /// already this registration's, so `core` may be used at once. An error
+    /// means nobody holds the run any more, not that it ended: core marks it
+    /// lost.
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>>;
 
     /// Use a method on the creator itself.

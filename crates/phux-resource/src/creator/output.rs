@@ -20,6 +20,10 @@ pub const MAX_SNAPSHOT_BYTES: usize = 4 * 1024 * 1024;
 pub struct NewRecord {
     /// What kind of record, in the creator's words.
     pub kind: Tag,
+    /// When it was written, for one older than this message. Core keeps it
+    /// unless it is later than core's own clock.
+    #[serde(default)]
+    pub at: Option<Stamp>,
     /// The creator's own number for it, rising within a run. Core ignores a
     /// repeat, so a creator that is not sure a record arrived sends it again.
     #[serde(default)]
@@ -40,7 +44,7 @@ pub struct NewRecord {
 pub struct LogRecord {
     /// Its number in the run, without gaps.
     pub seq: u64,
-    /// When core got it.
+    /// When it was written, as far as anyone said, else when core got it.
     pub at: Stamp,
     /// What kind of record.
     pub kind: Tag,

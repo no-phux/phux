@@ -15,6 +15,7 @@ const LAYERS = [
       "phux-config-core",
       "phux-coordinator",
       "phux-crash",
+      "phux-creator-kit",
       "phux-design",
       "phux-dial",
       "phux-frozen",

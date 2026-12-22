@@ -1,0 +1,114 @@
+//! From the first word to the end of a run.
+
+use phux_core::block::{MAX_SAVED_BYTES, RunState};
+use phux_resource::creator::Stop;
+
+use super::bench::{Bench, Checked, ensure, worked};
+use crate::subject::{Opens, Subject};
+
+/// Nothing about a creator depends on when it is asked.
+pub(super) async fn registers_the_same_way_twice<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    bench.connect().await?;
+    let first = bench.host.declaration(&bench.name);
+    ensure(first.is_some(), "it declared nothing")?;
+    let generation = bench.host.generation(&bench.name);
+    bench.cut();
+    bench.connect().await?;
+    ensure(
+        first == bench.host.declaration(&bench.name),
+        "it declared something else the second time",
+    )?;
+    ensure(
+        generation < bench.host.generation(&bench.name),
+        "it kept its old registration",
+    )
+}
+
+/// A lost answer must not start a second program.
+pub(super) async fn starts_once_however_often_it_is_asked<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
+    bench.opens()?;
+    let (block, run) = bench.block().await?;
+    let first = bench.host.run(block);
+    worked(bench.host.start_again(block, run).await)?;
+    ensure(
+        first == bench.host.run(block),
+        "the second start gave another run",
+    )?;
+    bench.host.stop(block, Stop::Now);
+    bench.end(block, run).await
+}
+
+pub(super) async fn says_why_it_can_not_start<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    let Opens { flavor, bad, .. } = bench.opens()?;
+    bench.connect().await?;
+    let started = bench.host.open(&bench.name, &flavor, bad, None).await;
+    match started {
+        Ok(_) => ensure(false, "it started what it can't run"),
+        Err(failed) if failed.stage.is_empty() || failed.why.is_empty() => {
+            ensure(false, "it did not say why")
+        }
+        Err(_) => bench.a_block().await.map(|_| ()),
+    }
+}
+
+/// A person decides after a review, so it must have no effect.
+pub(super) async fn reviews_without_starting<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    let Opens { flavor, good, bad } = bench.opens()?;
+    bench.connect().await?;
+    let before = bench.host.blocks_of(&bench.name);
+    let first = worked(bench.host.review(&bench.name, &flavor, good.clone()).await)?;
+    let again = worked(bench.host.review(&bench.name, &flavor, good).await)?;
+    ensure(first == again, "the same options got two reviews")?;
+    let refused = bench.host.review(&bench.name, &flavor, bad).await;
+    ensure(refused.is_err(), "it approved what it can't run")?;
+    bench.host.settle().await;
+    ensure(
+        before == bench.host.blocks_of(&bench.name),
+        "a review changed something",
+    )?;
+    let started = bench
+        .host
+        .open(&bench.name, &flavor, first.options, None)
+        .await;
+    worked(started).map(|_| ())
+}
+
+pub(super) async fn stops_when_asked_and_ends_once<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    bench.opens()?;
+    let (block, run) = bench.block().await?;
+    bench.host.stop(block, Stop::Ask { within_ms: 1000 });
+    bench.end(block, run).await?;
+    bench.subject.stir();
+    bench.host.settle().await;
+    ensure(
+        bench.host.block(block).is_none(),
+        "the block outlived its run",
+    )
+}
+
+pub(super) async fn stops_at_once_when_told_to<S: Subject>(bench: &mut Bench<S>) -> Checked {
+    bench.opens()?;
+    let (block, run) = bench.block().await?;
+    let (other, _) = bench.a_block().await?;
+    bench.host.stop(block, Stop::Now);
+    bench.end(block, run).await?;
+    let state = bench.host.run(other).map(|run| run.state);
+    ensure(
+        state == Some(RunState::Running),
+        "stopping one run ended another",
+    )
+}
+
+pub(super) async fn saves_what_a_later_run_can_start_from<S: Subject>(
+    bench: &mut Bench<S>,
+) -> Checked {
+    let Opens { flavor, good, .. } = bench.opens()?;
+    let (block, _) = bench.block().await?;
+    let saved = worked(bench.host.save(block).await)?;
+    let size = saved.as_ref().map_or(0, |saved| saved.bytes.len());
+    ensure(size <= MAX_SAVED_BYTES, "it saved too much")?;
+    let started = bench.host.open(&bench.name, &flavor, good, saved).await;
+    worked(started).map(|_| ())
+}

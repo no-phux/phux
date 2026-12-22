@@ -3909,6 +3909,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-creator-kit"
+version = "0.187.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "phux-core",
+ "phux-perf",
+ "phux-protocol",
+ "phux-resource",
+ "phux-terminal-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "phux-design"
 version = "0.187.0"
 dependencies = [

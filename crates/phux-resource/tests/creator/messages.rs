@@ -207,7 +207,7 @@ fn reports() -> Vec<Value> {
             "size": {"width": 1, "height": 1, "unit": "cells", "cell": null},
         }}})),
         output(json!({"record": {
-            "kind": "said", "source_seq": 4, "by": alice, "withheld": true, "body": "aGk=",
+            "kind": "said", "at": 9, "source_seq": 4, "by": alice, "withheld": true, "body": "aGk=",
         }})),
         output(json!({"snapshot": {"format": "a/1", "size": null, "body": "aGk="}})),
         about("block_event", &json!({"name": "wiped", "body": opaque()})),

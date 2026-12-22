@@ -100,6 +100,7 @@ fn a_port_writes_only_what_its_flavor_declares() {
     port.stream("nothing").unwrap_err();
     port.log("events").unwrap().add(NewRecord {
         kind: "said".parse().unwrap(),
+        at: None,
         source_seq: None,
         by: None,
         withheld: false,
