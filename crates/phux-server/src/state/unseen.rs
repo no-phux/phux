@@ -7,7 +7,8 @@
 
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{
-    AgentEvent, PaneUnseen, RESOURCE_IN_VIEW_KEY, RESOURCE_UNSEEN_KEY, Scope,
+    AgentEvent, PaneUnseen, RESOURCE_IN_VIEW_KEY, RESOURCE_LINK_KEY, RESOURCE_NOTE_KEY,
+    RESOURCE_TAGS_KEY, RESOURCE_UNSEEN_KEY, Scope,
 };
 
 use super::{ClientId, ServerState};
@@ -103,28 +104,47 @@ impl ServerState {
         self.metadata_set_by(&scope, RESOURCE_UNSEEN_KEY, seen, Some(client))
     }
 
-    /// The marks an upgrade carries: pane metadata does not cross by itself.
-    pub(super) fn unseen_blobs(&self) -> impl Iterator<Item = MetadataBlob> + '_ {
-        self.metadata
-            .local_entries(RESOURCE_UNSEEN_KEY)
-            .map(|(pane, value)| MetadataBlob {
-                group: None,
-                pane: Some(pane),
-                key: RESOURCE_UNSEEN_KEY.to_owned(),
-                value: value.to_vec(),
-            })
+    /// The pane metadata an upgrade carries: [`CARRIED`].
+    pub(super) fn carried_pane_metadata(&self) -> impl Iterator<Item = MetadataBlob> + '_ {
+        CARRIED.iter().flat_map(|key| {
+            self.metadata
+                .local_entries(key)
+                .map(|(pane, value)| MetadataBlob {
+                    group: None,
+                    pane: Some(pane),
+                    key: (*key).to_owned(),
+                    value: value.to_vec(),
+                })
+        })
     }
 
-    /// Put back a carried mark, if its pane crossed.
-    pub(super) fn restore_unseen(&mut self, blob: &StateBlob, pane: u32, value: &[u8]) {
-        if blob.panes.iter().any(|p| p.wire_id == pane) && PaneUnseen::decode(value).is_some() {
+    /// Put back a carried value, if its pane crossed.
+    pub(super) fn restore_pane_metadata(
+        &mut self,
+        blob: &StateBlob,
+        pane: u32,
+        key: &str,
+        value: &[u8],
+    ) {
+        let crossed = blob.panes.iter().any(|p| p.wire_id == pane);
+        let readable = key != RESOURCE_UNSEEN_KEY || PaneUnseen::decode(value).is_some();
+        if crossed && readable && CARRIED.contains(&key) {
             let scope = Scope::Resource(WireResourceId::local(pane));
-            let _ = self
-                .metadata
-                .set(&scope, RESOURCE_UNSEEN_KEY, value.to_vec());
+            let _ = self.metadata.set(&scope, key, value.to_vec());
         }
     }
 }
+
+/// Pane metadata that nothing would write again after an upgrade: the unseen
+/// mark, and what people and scripts say about a pane. A program's report about
+/// itself is left for it to repeat, and the notify mode and parent are on the
+/// pane's record.
+const CARRIED: [&str; 4] = [
+    RESOURCE_UNSEEN_KEY,
+    RESOURCE_TAGS_KEY,
+    RESOURCE_LINK_KEY,
+    RESOURCE_NOTE_KEY,
+];
 
 #[cfg(test)]
 mod tests;
