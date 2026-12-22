@@ -186,7 +186,7 @@ priv fn at_ref(r: Any, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsaf
     let .Some((t, row)) = ref_target(at) else { return INVALID }
     let .Some(term) = take(t) else { return INVALID }
     defer { give(t, move term) }
-    let s = active_screen(term.vt)
+    let s = screen_of(term.vt, ref_alternate(at))
     if row >= s.pages.total_rows || at.x.to_u64() >= s.cols { return INVALID }
     f(s, row, at.x.to_u64())
 }
@@ -250,6 +250,7 @@ pub fn terminal_point_from_grid_ref(t: Any, r: Any, tag: i32, out: Any) -> i32 {
         let .Some((_, row)) = ref_target(at) else { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
+        if ref_alternate(at) != term.vt.is_alt_screen() { return NO_VALUE }
         let .Some(y) = point_of_row(term.vt, tag, row) else { return NO_VALUE }
         if out.is_null() { return OK }
         store<CCoordinate>(out, CCoordinate { x: at.x, y })

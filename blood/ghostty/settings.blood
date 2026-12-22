@@ -13,6 +13,10 @@ pub fn is_extra_mode(word: u16) -> bool {
     }
 }
 
+/// The modes that switch screens. Blood obeys them but keeps one flag for all three, so the shim
+/// remembers which are on.
+pub fn is_screen_mode(word: u16) -> bool { word == 47 || word == 1047 || word == 1049 }
+
 pub fn set_extra_mode(mut term: Term, word: u16, on: bool) {
     term.extra_modes.retain { m => m != word }
     if on { term.extra_modes.push(word) }
@@ -33,7 +37,7 @@ pub fn get_mode(term: Term, word: u16) -> Option<bool> {
         9 | 1000 | 1002 | 1003 => .Some(m.has_mouse_tracking_bit(word.to_u64())),
         12 => .Some(m.cursor_blink),
         25 => .Some(m.cursor_visible),
-        47 | 1047 | 1049 => .Some(m.screen is .Alternate),
+        47 | 1047 | 1049 => .Some(term.extra_modes.contains(word)),
         69 => .Some(m.left_right_margin),
         1004 => .Some(m.focus_events),
         1005 | 1006 | 1015 | 1016 => .Some(m.has_mouse_encoding_bit(word.to_u64())),
@@ -65,7 +69,7 @@ pub fn apply_default_cursor(mut term: Term) {
 
 /// Changes a mode's value alone: no cursor movement, screen switch or report.
 pub fn set_mode(mut term: Term, word: u16, on: bool) -> i32 {
-    if is_extra_mode(word) && word != 66 { set_extra_mode(mut term, word, on); return OK }
+    if is_screen_mode(word) || (is_extra_mode(word) && word != 66) { set_extra_mode(mut term, word, on); return OK }
     match word {
         0x8004 => { term.vt.modes.insert_mode = on },
         0x8014 => { term.vt.modes.newline_mode = on },

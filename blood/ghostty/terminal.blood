@@ -92,15 +92,18 @@ pub fn row_of_point(term: vt.Terminal, tag: i32, y: u32) -> Option<u64> {
     if y.to_u64() < limit { .Some(base + y.to_u64()) } else { .None }
 }
 
-/// The first row of a coordinate space on one screen, and how many rows it has.
+/// The first row of a coordinate space on one screen, and how many rows a point in it can reach.
+/// A space starts where its name says and runs to the last row, as libghostty's do.
 priv fn space(term: vt.Terminal, alternate: bool, tag: i32) -> Option<(u64, u64)> {
     let s = screen_of(term, alternate)
     let history = s.scrollback_len()
     match tag {
         0 => .Some((history, s.rows)),
-        1 => .Some((history - std.num.min(s.scroll_offset, history), s.rows)),
-        2 => .Some((0, history + s.rows)),
-        3 => .Some((0, history)),
+        1 => {
+            let above = std.num.min(s.scroll_offset, history)
+            .Some((history - above, s.rows + above))
+        },
+        2 | 3 => .Some((0, history + s.rows)),
         _ => .None,
     }
 }
@@ -132,6 +135,11 @@ pub fn ref_target(r: CGridRef) -> Option<(Any, u64)> needs { std.Unsafe } {
     .Some((a.block, (a.high.to_u64() << 16) | r.y.to_u64()))
 }
 
+/// Whether a grid reference names the alternate screen.
+pub fn ref_alternate(r: CGridRef) -> bool needs { std.Unsafe } {
+    !r.node.is_null() && load<Anchor>(r.node).alternate != 0
+}
+
 priv fn init_block(block: Any, handle: u64) needs { std.Unsafe } {
     for i in 0..BLOCK_BYTES / 8 { let _ = store<u64>(block.at(i * 8), 0) }
     let _ = store<u64>(block, handle)
@@ -141,8 +149,12 @@ priv fn init_block(block: Any, handle: u64) needs { std.Unsafe } {
     }
 }
 
+/// The modes only the shim remembers that start switched on.
+priv fn starting_modes() -> Vec<u16> { [1035, 1036, 0x800C] }
+
 /// libghostty's starting state where Blood's differs: grapheme clustering off.
 pub fn apply_defaults(mut term: Term) {
+    term.extra_modes = starting_modes()
     term.vt.modes.grapheme_cluster = false
     for m in term.default_modes.clone() { let _ = set_mode(mut term, m.mode, m.value) }
 }
@@ -162,7 +174,7 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         bg: .None,
         cursor: .None,
         palette: [],
-        extra_modes: [1035, 1036, 0x800C],
+        extra_modes: starting_modes(),
         default_modes: [],
         max_lines: UNLIMITED,
         max_bytes: DEFAULT_SCROLLBACK_BYTES,
@@ -277,7 +289,7 @@ pub fn terminal_reset(t: Any) {
 
 /// What a reset clears that Blood does not know about.
 pub fn after_reset(mut term: Term) {
-    term.tracked.clear()
+    lose_tracked(mut term)
     term.held.clear()
     term.tail.clear()
     term.pwd.clear()

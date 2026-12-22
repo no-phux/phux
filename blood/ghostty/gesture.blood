@@ -1,0 +1,471 @@
+/// `ghostty_selection_gesture_*`: presses, drags and releases of a pointer turned into selections.
+///
+/// A gesture's anchor is a tracked reference, listed under the address of the gesture itself, so it
+/// stays on its text while output scrolls.
+namespace gvt
+
+/// `GhosttySelectionGestureBehavior`.
+priv const BY_CELL: i32 = 0
+priv const BY_WORD: i32 = 1
+priv const BY_LINE: i32 = 2
+priv const BY_OUTPUT: i32 = 3
+
+/// `GhosttySelectionGestureAutoscroll`.
+priv const SCROLL_OFF: i32 = 0
+priv const SCROLL_UP: i32 = 1
+priv const SCROLL_DOWN: i32 = 2
+
+/// `GhosttySelectionGestureEventType`.
+priv const EVENT_PRESS: i32 = 0
+priv const EVENT_RELEASE: i32 = 1
+priv const EVENT_DRAG: i32 = 2
+priv const EVENT_TICK: i32 = 3
+priv const EVENT_DEEP: i32 = 4
+
+/// Begins like a tracked reference: `block` is the terminal holding the anchor, or null.
+@repr(C) @derive(Copy)
+priv struct CGesture {
+    block: Any,
+    reserved: u64,
+    time: u64,
+    x: f64,
+    y: f64,
+    behavior: i32,
+    autoscroll: i32,
+    clicks: u8,
+    timed: bool,
+    dragged: bool,
+}
+
+@repr(C) @derive(Copy)
+priv struct CGeometry { columns: u32, cell_width: u32, padding_left: u32, screen_height: u32 }
+
+@repr(C) @derive(Copy)
+priv struct CBehaviors { single: i32, double: i32, triple: i32 }
+
+@repr(C) @derive(Copy)
+priv struct CSurfacePoint { x: f64, y: f64 }
+
+@repr(C) @derive(Copy)
+pub struct CCodepoints { pub ptr: Any, pub len: Word }
+
+@repr(C) @derive(Copy)
+priv struct CGestureEvent {
+    at: CGridRef,
+    x: f64,
+    y: f64,
+    distance: f64,
+    time: u64,
+    interval: u64,
+    /// This event's own copy of the word boundaries. A null pointer means the defaults.
+    boundary: CCodepoints,
+    geometry: CGeometry,
+    behaviors: CBehaviors,
+    viewport: CCoordinate,
+    kind: i32,
+    timed: bool,
+    rectangle: bool,
+    has_at: bool,
+    has_geometry: bool,
+    has_viewport: bool,
+}
+
+/// What a gesture answers: the ends of a selection and whether it is a rectangle.
+priv struct Picked { from: vt.AbsPoint, to: vt.AbsPoint, rectangle: bool }
+
+priv fn picked(ends: Option<(vt.AbsPoint, vt.AbsPoint)>) -> Option<Picked> {
+    let .Some((from, to)) = ends else { return .None }
+    .Some(Picked { from, to, rectangle: false })
+}
+
+priv fn idle(block: Any) -> CGesture {
+    CGesture { block, reserved: 0, time: 0, x: 0.0, y: 0.0, behavior: BY_CELL, autoscroll: SCROLL_OFF, clicks: 0, timed: false, dragged: false }
+}
+
+// Anchor
+
+/// Where the gesture was pressed, while that screen is showing. Text that scrolled out of the
+/// history leaves the anchor on the oldest cell.
+priv fn anchor(term: Term, handle: Any) -> Option<vt.AbsPoint> {
+    let .Some(t) = find(term, handle.raw()) else { return .None }
+    if t.alternate != term.vt.is_alt_screen() { return .None }
+    let .Some(row) = row_now(term, t) else { return .Some(vt.AbsPoint.new(0, 0)) }
+    .Some(vt.AbsPoint.new(row, std.num.min(t.col.to_u64(), term.vt.cols() - 1)))
+}
+
+priv fn drop_anchor(mut term: Term, handle: Any) { term.tracked.retain { e => e.handle != handle.raw() } }
+
+/// Lets go of an anchor held in a terminal other than the one taken now.
+priv fn release_anchor(handle: Any) needs { std.Unsafe } {
+    let block = load<CGesture>(handle).block
+    let .Some(term) = take(block) else { return }
+    drop_anchor(mut term, handle)
+    give(block, move term)
+}
+
+// Presses
+
+priv fn boundary_of(e: CGestureEvent) -> Vec<u32> needs { std.Unsafe } {
+    if e.boundary.ptr.is_null() { return default_boundary() }
+    let out: Vec<u32> = []
+    for i in 0..e.boundary.len.to_u64() { out.push(load<u32>(e.boundary.ptr.at(i * 4))) }
+    out
+}
+
+/// Whether a press continues the click before it.
+priv fn repeats(g: CGesture, e: CGestureEvent, anchored: bool) -> bool {
+    if g.clicks == 0 || !anchored || !e.timed || !g.timed { return false }
+    if e.time < g.time || e.time - g.time > e.interval || e.distance < 0.0 { return false }
+    let (dx, dy) = (e.x - g.x, e.y - g.y)
+    !(dx * dx + dy * dy > e.distance * e.distance)
+}
+
+priv fn behavior_for(b: CBehaviors, clicks: u8) -> i32 { match clicks { 1 => b.single, 2 => b.double, _ => b.triple } }
+
+priv fn press(t: Any, mut term: Term, handle: Any, mut g: CGesture, e: CGestureEvent) -> Result<Option<Picked>, i32> needs { std.Unsafe } {
+    let .Some(p) = ref_at(term, e.at) else { return .Err(INVALID) }
+    if repeats(g, e, anchor(term, handle) is .Some(_)) {
+        g.clicks = std.num.min(g.clicks + 1, 3)
+    } else {
+        track(mut term, handle.raw(), p.abs_row, p.col.to_u16())
+        g = CGesture { block: t, clicks: 1, x: e.x, y: e.y, ..g }
+    }
+    g.time = e.time
+    g.timed = e.timed
+    g.dragged = false
+    g.autoscroll = SCROLL_OFF
+    g.behavior = behavior_for(e.behaviors, g.clicks)
+    let s = active_screen(term.vt)
+    .Ok(match g.behavior {
+        BY_WORD => picked(select_word(s, p, boundary_of(e))),
+        BY_LINE => picked(select_line(s, p, .None, true)),
+        BY_OUTPUT => picked(select_output(s, p)),
+        _ => .None,
+    })
+}
+
+// Drags
+
+priv fn pixel(v: f64) -> u64 {
+    if !(v > 0.0) { return 0 }
+    if v >= 4294967295.0 { 4294967295 } else { v.to_u64() }
+}
+
+/// How far into its cell a surface position is.
+priv fn cell_fraction(x: f64, g: CGeometry) -> u64 {
+    let px = pixel(x)
+    let inside = px - std.num.min(px, g.padding_left.to_u64())
+    let span = std.num.min(g.columns.to_u64() * g.cell_width.to_u64(), 4294967295)
+    std.num.min(span - 1, inside) % g.cell_width.to_u64()
+}
+
+/// The cell beside `p`: in reading order, or within the row for a rectangle.
+priv fn beside(s: vt.Screen, p: vt.AbsPoint, forward: bool, rectangle: bool) -> vt.AbsPoint {
+    if !rectangle { return step(s, p, forward) ?? p }
+    if forward { return vt.AbsPoint.new(p.abs_row, std.num.min(p.col + 1, s.cols - 1)) }
+    vt.AbsPoint.new(p.abs_row, p.col - std.num.min(p.col, 1))
+}
+
+/// Whether the drag runs backwards from the click.
+priv fn runs_back(click: vt.AbsPoint, drag: vt.AbsPoint, click_px: u64, drag_px: u64, rectangle: bool) -> bool {
+    if drag == click || (rectangle && drag.col == click.col) { return drag_px < click_px }
+    if rectangle { drag.col < click.col } else { is_before(drag, click) }
+}
+
+/// A cell belongs to the selection once the pointer covers three fifths of it, counted from the
+/// side the selection grows from.
+priv fn drag_cells(s: vt.Screen, click: vt.AbsPoint, drag: vt.AbsPoint, from_x: f64, e: CGestureEvent) -> Option<Picked> {
+    let threshold = (e.geometry.cell_width.to_u64() * 6 + 5) / 10
+    let (click_px, drag_px) = (cell_fraction(from_x, e.geometry), cell_fraction(e.x, e.geometry))
+    let rectangle = e.rectangle
+    let back = runs_back(click, drag, click_px, drag_px, rectangle)
+    let has_click = if back { click_px >= threshold } else { click_px < threshold }
+    let has_drag = if back { drag_px < threshold } else { drag_px >= threshold }
+    let from = if has_click { click } else { beside(s, click, !back, rectangle) }
+    let to = if has_drag { drag } else { beside(s, drag, back, rectangle) }
+    if !has_click && covers_nothing(click, drag, to, rectangle) { return .None }
+    if !has_drag && (from == drag || (rectangle && from.col == drag.col)) { return .None }
+    .Some(Picked { from, to, rectangle })
+}
+
+/// Whether leaving out the clicked cell leaves nothing.
+priv fn covers_nothing(click: vt.AbsPoint, drag: vt.AbsPoint, to: vt.AbsPoint, rectangle: bool) -> bool {
+    if drag == click || to == click { return true }
+    rectangle && (click.col == drag.col || to.col == click.col)
+}
+
+/// From the far end of what was clicked to the far end of what the pointer is over.
+priv fn join(click: vt.AbsPoint, drag: vt.AbsPoint, first: (vt.AbsPoint, vt.AbsPoint), now: (vt.AbsPoint, vt.AbsPoint)) -> Option<Picked> {
+    let (first_from, first_to) = first
+    let (now_from, now_to) = now
+    if is_before(drag, click) { picked(.Some((now_from, first_to))) } else { picked(.Some((first_from, now_to))) }
+}
+
+priv fn drag_words(s: vt.Screen, click: vt.AbsPoint, drag: vt.AbsPoint, boundary: Vec<u32>) -> Option<Picked> {
+    let .Some(first) = select_word_between(s, click, drag, boundary) else { return .None }
+    let .Some(now) = select_word_between(s, drag, click, boundary) else { return .None }
+    join(click, drag, first, now)
+}
+
+priv fn drag_lines(s: vt.Screen, click: vt.AbsPoint, drag: vt.AbsPoint) -> Option<Picked> {
+    let .Some(first) = select_line(s, click, .None, true) else { return .None }
+    let .Some(now) = select_line(s, drag, .None, true) else { return .None }
+    join(click, drag, first, now)
+}
+
+priv fn drag_output(s: vt.Screen, click: vt.AbsPoint, drag: vt.AbsPoint) -> Option<Picked> {
+    let .Some(first) = select_output(s, click) else { return .None }
+    join(click, drag, first, select_output(s, drag) ?? first)
+}
+
+priv fn drag_to(term: Term, handle: Any, mut g: CGesture, p: vt.AbsPoint, e: CGestureEvent) -> Option<Picked> needs { std.Unsafe } {
+    let .Some(click) = anchor(term, handle) else { return .None }
+    if p != click { g.dragged = true }
+    g.autoscroll = if e.y <= 1.0 { SCROLL_UP } else if e.y > e.geometry.screen_height.to_f64() - 1.0 { SCROLL_DOWN } else { SCROLL_OFF }
+    let s = active_screen(term.vt)
+    let result = match g.behavior {
+        BY_WORD => drag_words(s, click, p, boundary_of(e)),
+        BY_LINE => drag_lines(s, click, p),
+        BY_OUTPUT => drag_output(s, click, p),
+        _ => drag_cells(s, click, p, g.x, e),
+    }
+    if g.behavior == BY_CELL && (result is .Some(_)) { g.dragged = true }
+    result
+}
+
+/// Scrolls one row while the pointer rests at an edge, and extends the selection to the new row.
+priv fn tick(mut term: Term, handle: Any, mut g: CGesture, e: CGestureEvent) -> Option<Picked> needs { std.Unsafe } {
+    if g.clicks == 0 || g.autoscroll == SCROLL_OFF { return .None }
+    if anchor(term, handle) is .None { drop_anchor(mut term, handle); g = idle(g.block); return .None }
+    let delta: i64 = if g.autoscroll == SCROLL_UP { 1 } else { -1 }
+    term.vt.scroll(.Delta(delta))
+    let .Some(row) = row_of_point(term.vt, 1, e.viewport.y) else { return .None }
+    if e.viewport.x.to_u64() >= term.vt.cols() { return .None }
+    drag_to(term, handle, mut g, vt.AbsPoint.new(row, e.viewport.x.to_u64()), e)
+}
+
+priv fn release(term: Term, handle: Any, mut g: CGesture, e: CGestureEvent) needs { std.Unsafe } {
+    if g.clicks == 0 { return }
+    g.autoscroll = SCROLL_OFF
+    if e.has_at { if ref_at(term, e.at) is .Some(p) { if anchor(term, handle) is .Some(click) { if p == click { return } } } }
+    g.dragged = true
+}
+
+/// A firm press selects the word under it and ends the gesture.
+priv fn deep_press(mut term: Term, handle: Any, mut g: CGesture, e: CGestureEvent) -> Option<Picked> needs { std.Unsafe } {
+    let .Some(click) = anchor(term, handle) else { return .None }
+    let word = select_word(active_screen(term.vt), click, boundary_of(e))
+    drop_anchor(mut term, handle)
+    g = CGesture { dragged: true, ..idle(g.block) }
+    picked(word)
+}
+
+priv fn handle_event(t: Any, mut term: Term, handle: Any, mut g: CGesture, e: CGestureEvent) -> Result<Option<Picked>, i32> needs { std.Unsafe } {
+    match e.kind {
+        EVENT_PRESS => if e.has_at { press(t, mut term, handle, mut g, e) } else { .Err(INVALID) },
+        EVENT_RELEASE => { release(term, handle, mut g, e); .Ok(.None) },
+        EVENT_DRAG => {
+            if !e.has_at || !e.has_geometry { return .Err(INVALID) }
+            if g.clicks == 0 { return .Ok(.None) }
+            let .Some(p) = ref_at(term, e.at) else { return .Err(INVALID) }
+            .Ok(drag_to(term, handle, mut g, p, e))
+        },
+        EVENT_TICK => if e.has_viewport && e.has_geometry { .Ok(tick(mut term, handle, mut g, e)) } else { .Err(INVALID) },
+        _ => .Ok(deep_press(mut term, handle, mut g, e)),
+    }
+}
+
+// Gestures
+
+@export("ghostty_selection_gesture_new")
+pub fn selection_gesture_new(allocator: Any, out: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CGesture>(allocator, out, idle(null())) } }
+}
+
+@export("ghostty_selection_gesture_free")
+pub fn selection_gesture_free(gesture: Any, t: Any) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if gesture.is_null() { return }
+        release_anchor(gesture)
+        handle_free(gesture)
+    } }
+}
+
+@export("ghostty_selection_gesture_reset")
+pub fn selection_gesture_reset(gesture: Any, t: Any) {
+    provide { std.Unsafe } {
+        if gesture.is_null() || t.is_null() { return }
+        release_anchor(gesture)
+        let _ = store<CGesture>(gesture, idle(null()))
+    }
+}
+
+@export("ghostty_selection_gesture_event")
+pub fn selection_gesture_event(gesture: Any, t: Any, event: Any, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if gesture.is_null() || t.is_null() || event.is_null() { return INVALID }
+        let g = load<CGesture>(gesture)
+        if !g.block.is_null() && g.block.raw() != t.raw() { release_anchor(gesture); g = idle(null()) }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let answer = handle_event(t, mut term, gesture, mut g, load<CGestureEvent>(event))
+        let _ = store<CGesture>(gesture, g)
+        match answer {
+            .Err(code) => code,
+            .Ok(.None) => NO_VALUE,
+            .Ok(.Some(p)) => if out.is_null() { OK } else { store_selection(t, term, out, p.from, p.to, p.rectangle) },
+        }
+    }
+}
+
+priv fn gesture_data(gesture: Any, t: Any, data: i32, out: Any) -> i32 needs { std.Unsafe } {
+    if out.is_null() || data == 0 { return INVALID }
+    if data < 0 || data > 5 { return UNSUPPORTED }
+    if gesture.is_null() || t.is_null() { return INVALID }
+    let g = load<CGesture>(gesture)
+    match data {
+        1 => store<u8>(out, g.clicks),
+        2 => store<bool>(out, g.dragged),
+        3 => store<i32>(out, g.autoscroll),
+        4 => store<i32>(out, g.behavior),
+        _ => {
+            let .Some(term) = take(t) else { return INVALID }
+            defer { give(t, move term) }
+            let .Some(p) = anchor(term, gesture) else { return NO_VALUE }
+            store<CGridRef>(out, make_ref(t, term.vt, p.abs_row, p.col.to_u16()))
+        },
+    }
+}
+
+@export("ghostty_selection_gesture_get")
+pub fn selection_gesture_get(gesture: Any, t: Any, data: i32, out: Any) -> i32 {
+    provide { std.Unsafe } { gesture_data(gesture, t, data, out) }
+}
+
+@export("ghostty_selection_gesture_get_multi")
+pub fn selection_gesture_get_multi(gesture: Any, t: Any, count: std.ffi.CSize, keys: Any, values: Any, written: Any) -> i32 {
+    provide { std.Unsafe } {
+        if keys.is_null() || values.is_null() { return INVALID }
+        let done: u64 = 0
+        let result = OK
+        while done < count.to_u64() && result == OK {
+            result = gesture_data(gesture, t, load<i32>(keys.at(done * 4)), load<Any>(values.at(done * std.mem.size_of<Any>())))
+            if result == OK { done += 1 }
+        }
+        if !written.is_null() { let _ = store<Word>(written, word(done)) }
+        result
+    }
+}
+
+// Events
+
+priv fn default_behaviors() -> CBehaviors { CBehaviors { single: BY_CELL, double: BY_WORD, triple: BY_LINE } }
+
+priv fn blank_event(kind: i32) -> CGestureEvent {
+    CGestureEvent {
+        at: CGridRef { node: null(), x: 0, y: 0 }, x: 0.0, y: 0.0, distance: 0.0, time: 0, interval: 0,
+        boundary: CCodepoints { ptr: null(), len: word(0) },
+        geometry: CGeometry { columns: 0, cell_width: 0, padding_left: 0, screen_height: 0 },
+        behaviors: default_behaviors(), viewport: CCoordinate { x: 0, y: 0 }, kind,
+        timed: false, rectangle: false, has_at: false, has_geometry: false, has_viewport: false,
+    }
+}
+
+@export("ghostty_selection_gesture_event_new")
+pub fn selection_gesture_event_new(allocator: Any, out: Any, kind: i32) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if out.is_null() || kind < EVENT_PRESS || kind > EVENT_DEEP { return INVALID }
+        handle_new<CGestureEvent>(allocator, out, blank_event(kind))
+    } }
+}
+
+@export("ghostty_selection_gesture_event_free")
+pub fn selection_gesture_event_free(event: Any) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if event.is_null() { return }
+        c_release(load<CGestureEvent>(event).boundary.ptr)
+        handle_free(event)
+    } }
+}
+
+/// Whether an event of this kind has the option at all.
+priv fn takes(kind: i32, option: i32) -> bool {
+    match kind {
+        EVENT_PRESS => option <= 7,
+        EVENT_RELEASE => option == 1,
+        EVENT_DRAG => option == 1 || option == 2 || option == 6 || option == 8 || option == 9,
+        EVENT_TICK => option == 2 || option == 6 || option >= 8,
+        _ => option == 6,
+    }
+}
+
+priv fn clear_option(mut e: CGestureEvent, option: i32) {
+    let blank = blank_event(e.kind)
+    match option {
+        1 => { e.has_at = false },
+        2 => { e.x = 0.0; e.y = 0.0 },
+        3 => { e.distance = 0.0 },
+        4 => { e.timed = false },
+        5 => { e.interval = 0 },
+        7 => { e.behaviors = blank.behaviors },
+        8 => { e.rectangle = false },
+        9 => { e.has_geometry = false },
+        _ => { e.has_viewport = false },
+    }
+}
+
+priv fn is_behavior(b: i32) -> bool { b >= BY_CELL && b <= BY_OUTPUT }
+
+/// Applies one option other than the word boundaries, and says whether its value makes sense.
+priv fn apply_option(mut e: CGestureEvent, option: i32, value: Any) -> bool needs { std.Unsafe } {
+    match option {
+        1 => { e.at = load<CGridRef>(value); e.has_at = true; return !e.at.node.is_null() },
+        2 => { let p = load<CSurfacePoint>(value); e.x = p.x; e.y = p.y },
+        3 => { e.distance = load<f64>(value) },
+        4 => { e.time = load<u64>(value); e.timed = true },
+        5 => { e.interval = load<u64>(value) },
+        7 => {
+            e.behaviors = load<CBehaviors>(value)
+            return is_behavior(e.behaviors.single) && is_behavior(e.behaviors.double) && is_behavior(e.behaviors.triple)
+        },
+        8 => { e.rectangle = load<bool>(value) },
+        9 => {
+            e.geometry = load<CGeometry>(value)
+            e.has_geometry = true
+            return e.geometry.columns != 0 && e.geometry.cell_width != 0 && e.geometry.screen_height != 0
+        },
+        _ => { e.viewport = load<CCoordinate>(value); e.has_viewport = true },
+    }
+    true
+}
+
+/// Copies the caller's word boundaries into the event, or goes back to the defaults.
+priv fn set_boundary(event: Any, mut e: CGestureEvent, value: Any) -> i32 needs { std.Unsafe, Heap } {
+    let given = if value.is_null() { CCodepoints { ptr: null(), len: word(0) } } else { load<CCodepoints>(value) }
+    let n = given.len.to_u64()
+    if n > 0 && given.ptr.is_null() { return INVALID }
+    c_release(e.boundary.ptr)
+    e.boundary = CCodepoints { ptr: null(), len: word(0) }
+    let _ = store<CGestureEvent>(event, e)
+    if value.is_null() { return OK }
+    for i in 0..n { if load<u32>(given.ptr.at(i * 4)) > 0x1FFFFF { return INVALID } }
+    let copy = c_malloc(n * 4 + 4)
+    if copy.is_null() { return OUT_OF_MEMORY }
+    for i in 0..n { let _ = store<u32>(copy.at(i * 4), load<u32>(given.ptr.at(i * 4))) }
+    e.boundary = CCodepoints { ptr: copy, len: word(n) }
+    store<CGestureEvent>(event, e)
+}
+
+@export("ghostty_selection_gesture_event_set")
+pub fn selection_gesture_event_set(event: Any, option: i32, value: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } {
+        if option == 0 { return INVALID }
+        if option < 0 || option > 10 { return UNSUPPORTED }
+        if event.is_null() { return INVALID }
+        let e = load<CGestureEvent>(event)
+        if !takes(e.kind, option) { return INVALID }
+        if option == 6 { return set_boundary(event, mut e, value) }
+        if value.is_null() { clear_option(mut e, option) } else if !apply_option(mut e, option, value) { return INVALID }
+        store<CGestureEvent>(event, e)
+    } }
+}

@@ -329,7 +329,7 @@ priv fn note_modes(mut term: Term, params: [u8], on: bool) -> (Step, bool) {
             if private && mode == 2026 && on != term.vt.modes.sync_output { step = .Hold(on) }
             if mode < 32768 {
                 let word = mode.to_u16() | (if private { 0 } else { ANSI_MODE })
-                if is_extra_mode(word) { set_extra_mode(mut term, word, on) }
+                if is_extra_mode(word) || is_screen_mode(word) { set_extra_mode(mut term, word, on) }
             }
         }
         at = stop + 1

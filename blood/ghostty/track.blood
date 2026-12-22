@@ -13,12 +13,16 @@ pub struct Tracked { pub handle: u64, pub alternate: bool, pub row: u64, pub row
 @repr(C) @derive(Copy)
 priv struct CTracked { block: Any, reserved: u64 }
 
+/// The row id of a reference whose text is gone. It stays listed, so that freeing the terminal
+/// still reaches the block the host holds.
+priv const LOST: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
 /// Exit codes from here up mark a borrowed prompt mark; no program can exit with one.
 const BORROWED: i32 = 0x50480000
 
 pub fn screen_of(t: vt.Terminal, alternate: bool) -> view vt.Screen { if alternate { t.alt } else { t.primary } }
 
-priv fn track(mut term: Term, handle: u64, row: u64, col: u16) {
+pub fn track(mut term: Term, handle: u64, row: u64, col: u16) {
     let alternate = term.vt.is_alt_screen()
     let s = screen_of(term.vt, alternate)
     let t = Tracked { handle, alternate, row: s.evicted_rows + row, row_id: s.row_meta(row).id, col }
@@ -27,7 +31,8 @@ priv fn track(mut term: Term, handle: u64, row: u64, col: u16) {
 }
 
 /// The row `t` is on now, counted from its screen's oldest, or `None` once it has been evicted.
-priv fn row_now(term: Term, t: Tracked) -> Option<u64> {
+pub fn row_now(term: Term, t: Tracked) -> Option<u64> {
+    if t.row_id == LOST { return .None }
     let s = screen_of(term.vt, t.alternate)
     let total = s.pages.total_rows
     let guess: Option<u64> = if t.row >= s.evicted_rows && t.row - s.evicted_rows < total { .Some(t.row - s.evicted_rows) } else { .None }
@@ -37,9 +42,14 @@ priv fn row_now(term: Term, t: Tracked) -> Option<u64> {
     guess
 }
 
-priv fn find(term: Term, handle: u64) -> Option<Tracked> {
+pub fn find(term: Term, handle: u64) -> Option<Tracked> {
     for t in term.tracked { if t.handle == handle { return .Some(t) } }
     .None
+}
+
+/// Marks every reference as naming text that is gone.
+pub fn lose_tracked(mut term: Term) {
+    term.tracked = term.tracked.map { t => Tracked { row_id: LOST, ..t } }
 }
 
 /// Resizes the engine, carrying every tracked position across.
@@ -97,7 +107,7 @@ priv fn settle(mut s: vt.Screen, alternate: bool, old: Vec<Tracked>, replaced: V
         let t = old[i]
         if t.alternate != alternate { continue }
         let shared = if replaced[i] is .Some(p) { borrowed_slot(p) ?? i } else { i }
-        let .Some((row, col)) = at[shared] else { continue }
+        let .Some((row, col)) = at[shared] else { moved.push(Tracked { row_id: LOST, ..t }); continue }
         moved.push(Tracked { row: s.evicted_rows + row, row_id: s.row_meta(row).id, col: col.to_u16(), ..t })
     }
 }

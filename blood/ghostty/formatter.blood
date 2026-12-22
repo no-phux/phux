@@ -1,0 +1,194 @@
+/// `ghostty_formatter_*`: terminal contents as plain text, VT sequences or HTML.
+///
+/// The bytes follow libghostty's formatter, which hosts store, compare and replay. libghostty
+/// starts styles (and, in HTML, the outer element) afresh at each of its memory pages. Blood's
+/// pages break elsewhere, so here the whole output is one run.
+namespace gvt
+
+pub const EMIT_PLAIN: i32 = 0
+pub const EMIT_VT: i32 = 1
+pub const EMIT_HTML: i32 = 2
+
+/// `GhosttyFormatterExtras` bits.
+pub const EXTRA_PALETTE: u32 = 1
+pub const EXTRA_MODES: u32 = 2
+pub const EXTRA_REGION: u32 = 4
+pub const EXTRA_TABSTOPS: u32 = 8
+pub const EXTRA_PWD: u32 = 16
+pub const EXTRA_KEYBOARD: u32 = 32
+pub const EXTRA_CURSOR: u32 = 64
+pub const EXTRA_STYLE: u32 = 128
+pub const EXTRA_HYPERLINK: u32 = 256
+pub const EXTRA_KITTY: u32 = 1024
+pub const EXTRA_CHARSETS: u32 = 2048
+pub const EXTRAS_KNOWN: u32 = 4095
+pub const EXTRAS_SCREEN: u32 = 4032
+pub const EXTRAS_DEFAULT: u32 = EXTRA_PALETTE | EXTRA_STYLE | EXTRA_HYPERLINK
+
+/// Tag and payload of a cell: equal for two erased cells of one background.
+pub const CONTENT_BITS: u64 = 0x03FF_FFFF
+
+@repr(C) @derive(Copy)
+pub struct CFormatter {
+    pub terminal: Any,
+    pub selection: CSelection,
+    pub selected: bool,
+    pub unwrap: bool,
+    pub trim: bool,
+    pub emit: i32,
+    pub extras: u32,
+}
+
+/// How cells become text.
+@derive(Copy)
+pub struct Look { pub emit: i32, pub unwrap: bool, pub trim: bool }
+
+/// The cells to write, from the top left one to the bottom right one, both included.
+@derive(Copy)
+pub struct Span { pub from: vt.AbsPoint, pub to: vt.AbsPoint, pub rectangle: bool }
+
+/// The selection with its corners put in order, or `None` when it names cells that are gone.
+pub fn span_of(s: vt.Screen, sel: CSelection) -> Option<Span> needs { std.Unsafe } {
+    let .Some((_, a)) = ref_target(sel.start) else { return .None }
+    let .Some((_, b)) = ref_target(sel.end) else { return .None }
+    let (ax, bx) = (sel.start.x.to_u64(), sel.end.x.to_u64())
+    if std.num.max(a, b) >= s.pages.total_rows || std.num.max(ax, bx) >= s.cols { return .None }
+    if sel.rectangle {
+        return .Some(Span {
+            from: vt.AbsPoint.new(std.num.min(a, b), std.num.min(ax, bx)),
+            to: vt.AbsPoint.new(std.num.max(a, b), std.num.max(ax, bx)),
+            rectangle: true,
+        })
+    }
+    let (from, to) = (vt.AbsPoint.new(a, ax), vt.AbsPoint.new(b, bx))
+    let forward = a < b || (a == b && ax <= bx)
+    .Some(if forward { Span { from, to, rectangle: false } } else { Span { from: to, to: from, rectangle: false } })
+}
+
+priv fn whole(s: vt.Screen) -> Span {
+    Span { from: vt.AbsPoint.new(0, 0), to: vt.AbsPoint.new(s.pages.total_rows - 1, s.cols - 1), rectangle: false }
+}
+
+/// Everything `f` asks for. A selection may name the screen that is not showing.
+priv fn format_terminal(f: CFormatter, term: Term) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
+    let s = active_screen(term.vt)
+    let look = Look { emit: f.emit, unwrap: f.unwrap, trim: f.trim }
+    let pen = new_pen(f.emit)
+    let vt_only = if f.emit == EMIT_VT { f.extras } else { 0 }
+    if f.emit != EMIT_PLAIN && (f.extras & EXTRA_PALETTE) != 0 { put_palette(mut pen.out, term, f.emit) }
+    if (vt_only & EXTRA_MODES) != 0 { put_modes(mut pen.out, term) }
+    if (vt_only & EXTRA_TABSTOPS) != 0 { put_tabstops(mut pen.out, s) }
+    if f.selected {
+        let source = screen_of(term.vt, ref_alternate(f.selection.start))
+        let .Some(span) = span_of(source, f.selection) else { return .None }
+        put_contents(mut pen, source, span, look)
+    } else {
+        put_contents(mut pen, s, whole(s), look)
+    }
+    if vt_only != 0 { put_terminal_state(mut pen, term, s, vt_only) }
+    .Some(std.mem.take(mut pen.out))
+}
+
+/// The formatter's output, with the engine back in place so that a callback may use the terminal.
+priv fn output_of(formatter: Any) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
+    if formatter.is_null() { return .None }
+    let f = load<CFormatter>(formatter)
+    let .Some(term) = take(f.terminal) else { return .None }
+    defer { give(f.terminal, move term) }
+    format_terminal(f, term)
+}
+
+@export("ghostty_formatter_terminal_new")
+pub fn formatter_terminal_new(allocator: Any, out: Any, terminal: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if out.is_null() { return INVALID }
+        let _ = store<Any>(out, null())
+        if terminal.is_null() { return INVALID }
+        let none = CGridRef { node: null(), x: 0, y: 0 }
+        handle_new<CFormatter>(allocator, out, CFormatter {
+            terminal, selection: CSelection { start: none, end: none, rectangle: false }, selected: false,
+            unwrap: false, trim: true, emit: EMIT_PLAIN, extras: EXTRAS_DEFAULT,
+        })
+    } }
+}
+
+@export("ghostty_formatter_free")
+pub fn formatter_free(formatter: Any) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(formatter) } } }
+
+@export("ghostty_formatter_set")
+pub fn formatter_set(formatter: Any, option: i32, value: Any) -> i32 {
+    provide { std.Unsafe } {
+        if option == 0 { return INVALID }
+        if option < 0 || option > 5 { return UNSUPPORTED }
+        if formatter.is_null() { return INVALID }
+        let f = load<CFormatter>(formatter)
+        let unset = value.is_null()
+        match option {
+            1 => { f.emit = if unset { EMIT_PLAIN } else { load<i32>(value) } },
+            2 => { f.unwrap = !unset && load<bool>(value) },
+            3 => { f.trim = unset || load<bool>(value) },
+            4 => { f.selected = !unset; if !unset { f.selection = load<CSelection>(value) } },
+            _ => { f.extras = if unset { EXTRAS_DEFAULT } else { load<u32>(value) } },
+        }
+        if f.emit < EMIT_PLAIN || f.emit > EMIT_HTML || (f.extras & ~EXTRAS_KNOWN) != 0 { return INVALID }
+        if f.selected && (f.selection.start.node.is_null() || f.selection.end.node.is_null()) { return INVALID }
+        store<CFormatter>(formatter, f)
+    }
+}
+
+@export("ghostty_formatter_get")
+pub fn formatter_get(formatter: Any, option: i32, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if option == 0 { return INVALID }
+        if option < 0 || option > 5 { return UNSUPPORTED }
+        if formatter.is_null() || out.is_null() { return INVALID }
+        let f = load<CFormatter>(formatter)
+        match option {
+            1 => store<i32>(out, f.emit),
+            2 => store<bool>(out, f.unwrap),
+            3 => store<bool>(out, f.trim),
+            4 => if f.selected { store<CSelection>(out, f.selection) } else { NO_VALUE },
+            _ => store<u32>(out, f.extras),
+        }
+    }
+}
+
+/// Bytes handed to a writer at a time.
+priv const WRITE_CHUNK: u64 = 4096
+
+/// The writer is a struct of two words, which C passes in two registers. The compiler looks for a
+/// pointer to it instead, so the words are parameters of their own.
+@export("ghostty_formatter_format")
+pub fn formatter_format(formatter: Any, call: Any, user: Any) -> i32 {
+    provide { std.Unsafe } { provide { Call } {
+        if call.is_null() { return INVALID }
+        let .Some(bytes) = output_of(formatter) else { return INVALID }
+        let data = bytes.view_of()
+        let at: u64 = 0
+        while at < data.len() {
+            let end = std.num.min(at + WRITE_CHUNK, data.len())
+            if !Call.write(call.raw(), user, data[at..end]) { return IO_ERROR }
+            at = end
+        }
+        OK
+    } }
+}
+
+@export("ghostty_formatter_format_buf")
+pub fn formatter_format_buf(formatter: Any, buf: Any, cap: std.ffi.CSize, written: Any) -> i32 {
+    provide { std.Unsafe } {
+        if written.is_null() { return INVALID }
+        let .Some(bytes) = output_of(formatter) else { return INVALID }
+        fill_buffer(buf, cap, written, bytes.view_of())
+    }
+}
+
+@export("ghostty_formatter_format_alloc")
+pub fn formatter_format_alloc(formatter: Any, allocator: Any, out_ptr: Any, out_len: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if out_ptr.is_null() || out_len.is_null() { return INVALID }
+        let .Some(bytes) = output_of(formatter) else { return INVALID }
+        if bytes.len() == 0 { let _ = store<Any>(out_ptr, null()); return store<Word>(out_len, word(0)) }
+        alloc_copy(allocator, out_ptr, out_len, bytes.view_of())
+    } }
+}

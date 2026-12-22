@@ -1,7 +1,4 @@
 phux-client-core engine::ghostty::replica::clear_tests::clearing_replays_partial_kitty_command_without_transmitting_it_early
-phux-client-core engine::ghostty::selection::tests::bounded_copy_preserves_active_alternate_utf8_and_byte_limits
-phux-client-core engine::ghostty::selection::tests::bounded_copy_refuses_main_screen_anchors_while_alternate_is_active
-phux-client-core engine::ghostty::selection::tests::bounded_copy_refuses_mixed_screen_endpoints_in_both_orders
 phux-client-core engine::ghostty::tests::clear::clear_preserves_partial_input_in_native_and_synthesized_replicas
 phux-client-core engine::ghostty::tests::framing::corrupt_placement_and_unknown_suffix_are_rejected_before_page_application
 phux-client-core engine::ghostty::tests::framing::primary_page_suffix_uses_history_key_not_active_alternate_screen
@@ -20,12 +17,10 @@ phux-client-core engine::ghostty::tests::native::publication_requires_authentica
 phux-client-core engine::ghostty::tests::native_snapshot_restores_kitty_metadata_then_deferred_pixels
 phux-client-core engine::ghostty::tests::projection::native_history_stays_bounded_under_page_granular_storage
 phux-client-core engine::ghostty::tests::projection::native_search_and_anchors_remain_engine_owned
-phux-client-core engine::ghostty::tests::projection::search_keeps_sparse_cells_at_soft_wraps_but_not_hard_line_padding
 phux-client-core engine::ghostty::tests::synthesized::live_bells_reach_effects_in_synthesized_and_native_replicas
 phux-client-core engine::ghostty::tests::synthesized::native_staging_capacity_reports_owned_feed_allocation
 phux-client-core session::tests::real_native_wire_kernel_path_publishes_then_imports_multiple_pages
 phux-terminal actor::effects::tests::a_full_reset_clears_progress_and_every_record
-phux-terminal actor::keep::tests::the_primary_screen_and_its_history_are_saved_and_the_alternate_never_is
 phux-terminal actor::run_loop::tests_consumer_cancellation::installed_raw_and_gated_consumers_retire_with_full_detach_mailbox
 phux-terminal actor::run_loop::tests_consumer_cancellation::old_withdrawal_and_late_request_cannot_remove_the_replacement
 phux-terminal actor::run_loop::tests_native_reply_lifetime::a_full_pane_of_idle_cursors_makes_room_for_a_ninth_viewer
@@ -86,13 +81,7 @@ phux-terminal grid::synthesizer::tests::kitty::snapshot_replays_kitty_graphics_p
 phux-terminal grid::synthesizer::tests::kitty::text_only_snapshot_omits_unplaced_images_before_charging_budget
 phux-terminal grid::synthesizer::tests::modes::snapshot_reestablishes_alt_screen_1049
 phux-terminal grid::synthesizer::tests::modes::snapshot_round_trips_terminal_modes
-phux-terminal grid::synthesizer::tests::rendered::render_screen_clamps_all_retained_history_to_row_window_max
-phux-terminal grid::synthesizer::tests::rendered::render_screen_over_budget_is_refused_not_truncated
-phux-terminal grid::synthesizer::tests::rendered::render_screen_some_n_boundary_includes_exactly_n_history_rows
-phux-terminal grid::synthesizer::tests::screen_state::history_preserves_blank_batch_tails_and_space_based_clusters
 phux-terminal grid::synthesizer::tests::screen_state::screen_state_cells_accounts_for_spacer_head_at_soft_wrap
-phux-terminal grid::synthesizer::tests::screen_state::screen_state_reports_soft_wrap_in_scrollback
-phux-terminal grid::synthesizer::tests::screen_state::screen_state_with_scrollback_windows_history
 phux-terminal grid::synthesizer::tests::scrollback::scrollback_snapshot_honors_bounded_limit
 phux-terminal grid::synthesizer::tests::scrollback::scrollback_snapshot_preserves_erased_cell_backgrounds
 phux-terminal grid::synthesizer::tests::scrollback::scrollback_snapshot_round_trips_history_and_viewport

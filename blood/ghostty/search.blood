@@ -1,0 +1,246 @@
+/// `ghostty_search_*`: finding a string on a terminal's screen and in its history.
+///
+/// Rows are known by their lifetime index, which counts rows already evicted, so a match keeps its
+/// place while output scrolls. The rows that can still change are searched again on every feed.
+/// History is searched once, newest first, a bounded number of rows at a time: a feed copies the
+/// next stretch of text and a tick searches the copy.
+namespace gvt
+
+/// `GhosttySearchStatus`.
+priv const SEARCH_RUNNING: i32 = 0
+priv const SEARCH_WANTS_FEED: i32 = 1
+priv const SEARCH_COMPLETE: i32 = 2
+
+priv fn finder_of(search: Any) -> Option<Finder> needs { std.Unsafe } {
+    let handle = load<CSearch>(search).finder
+    if handle == 0 { .None } else { std.hot.try_box_take<Finder>(handle) }
+}
+priv fn keep_finder(search: Any, move f: Finder) needs { std.Unsafe } { std.hot.box_put<Finder>(load<CSearch>(search).finder, move f) }
+
+priv fn is_attached(search: Any) -> bool needs { std.Unsafe } { !search.is_null() && !load<CSearch>(search).block.is_null() }
+
+priv fn drop_finder(search: Any) needs { std.Unsafe, Heap } {
+    let c = load<CSearch>(search)
+    if c.finder != 0 { let _ = std.hot.try_box_drop<Finder>(c.finder) }
+    c_release(c.needle)
+    let _ = store<CSearch>(search, CSearch { finder: 0, needle: null(), needle_len: 0, ..c })
+}
+
+@export("ghostty_search_new")
+pub fn search_new(allocator: Any, out: Any, t: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if out.is_null() { return INVALID }
+        let _ = store<Any>(out, null())
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let blank = CSearch { block: t, reserved: 0, finder: 0, needle: null(), needle_len: 0, scroll: 0 }
+        let result = handle_new<CSearch>(allocator, out, blank)
+        // Listed only so that the search hears of the terminal's end.
+        if result == OK { track(mut term, load<Any>(out).raw(), 0, 0) }
+        result
+    } }
+}
+
+@export("ghostty_search_free")
+pub fn search_free(search: Any) {
+    provide { std.Unsafe } { provide { Heap, Call } {
+        if search.is_null() { return }
+        let block = load<CSearch>(search).block
+        if take(block) is .Some(term) {
+            term.tracked.retain { e => e.handle != search.raw() }
+            give(block, move term)
+        }
+        drop_finder(search)
+        handle_free(search)
+    } }
+}
+
+@export("ghostty_search_feed")
+pub fn search_feed(search: Any) -> i32 {
+    provide { std.Unsafe } {
+        if !is_attached(search) { return INVALID }
+        let block = load<CSearch>(search).block
+        let .Some(f) = finder_of(search) else { return OK }
+        defer { keep_finder(search, move f) }
+        let .Some(term) = take(block) else { return INVALID }
+        defer { give(block, move term) }
+        feed_finder(mut f, term)
+        OK
+    }
+}
+
+@export("ghostty_search_tick")
+pub fn search_tick(search: Any, out: Any) -> i32 {
+    provide { std.Unsafe } {
+        if !is_attached(search) { return INVALID }
+        let status = SEARCH_COMPLETE
+        if finder_of(search) is .Some(f) {
+            tick_finder(mut f)
+            status = shown(f).status
+            keep_finder(search, move f)
+        }
+        if out.is_null() { OK } else { store<i32>(out, status) }
+    }
+}
+
+@export("ghostty_search_run")
+pub fn search_run(search: Any) -> i32 {
+    provide { std.Unsafe } {
+        if !is_attached(search) { return INVALID }
+        let block = load<CSearch>(search).block
+        let .Some(f) = finder_of(search) else { return OK }
+        defer { keep_finder(search, move f) }
+        let .Some(term) = take(block) else { return INVALID }
+        defer { give(block, move term) }
+        feed_finder(mut f, term)
+        while shown(f).status != SEARCH_COMPLETE {
+            if shown(f).status == SEARCH_RUNNING { tick_finder(mut f) } else { feed_finder(mut f, term) }
+        }
+        OK
+    }
+}
+
+priv fn select_match(search: Any, older: bool) -> i32 needs { std.Unsafe } {
+    if !is_attached(search) { return INVALID }
+    let c = load<CSearch>(search)
+    let .Some(f) = finder_of(search) else { return NO_VALUE }
+    defer { keep_finder(search, move f) }
+    let .Some(term) = take(c.block) else { return INVALID }
+    defer { give(c.block, move term) }
+    feed_finder(mut f, term)
+    let hit = if f.alternate { move_selected(mut f.other, older) } else { move_selected(mut f.main, older) }
+    let .Some(h) = hit else { return NO_VALUE }
+    if c.scroll == 0 { reveal(mut term, h) }
+    OK
+}
+
+@export("ghostty_search_select_next")
+pub fn search_select_next(search: Any) -> i32 { provide { std.Unsafe } { select_match(search, true) } }
+@export("ghostty_search_select_prev")
+pub fn search_select_prev(search: Any) -> i32 { provide { std.Unsafe } { select_match(search, false) } }
+
+priv fn lowered(p: Any, n: u64) -> std.bytes.Bytes needs { std.Unsafe } {
+    let out = std.bytes.Bytes.new()
+    for i in 0..n { out.push_byte(lower(p.ptr().read_at(i))) }
+    out
+}
+
+/// Whether the search already looks for `needle`, letter case aside.
+priv fn looks_for(search: Any, needle: std.bytes.Bytes) -> bool needs { std.Unsafe } {
+    let c = load<CSearch>(search)
+    c.finder != 0 && std.bytes.eq(lowered(c.needle, c.needle_len).view_of(), needle.view_of())
+}
+
+priv fn set_needle(search: Any, value: Any) -> i32 needs { std.Unsafe, Heap } {
+    if !is_attached(search) { return INVALID }
+    let given = if value.is_null() { CCodepoints { ptr: null(), len: word(0) } } else { load<CCodepoints>(value) }
+    let n = given.len.to_u64()
+    if n == 0 { drop_finder(search); return OK }
+    if given.ptr.is_null() { return INVALID }
+    let needle = lowered(given.ptr, n)
+    if looks_for(search, needle) { return OK }
+    let copy = c_malloc(n)
+    if copy.is_null() { return OUT_OF_MEMORY }
+    for i in 0..n { copy.ptr().write_at(i, given.ptr.ptr().read_at(i)) }
+    drop_finder(search)
+    let f = Finder { needle: move needle, alternate: false, main: no_results(), other: no_results(), viewport: [] }
+    let handle = std.hot.box_new_shared<Finder>(move f)
+    store<CSearch>(search, CSearch { finder: handle, needle: copy, needle_len: n, ..load<CSearch>(search) })
+}
+
+@export("ghostty_search_set")
+pub fn search_set(search: Any, option: i32, value: Any) -> i32 {
+    provide { std.Unsafe } { provide { Heap } {
+        if option == 0 { return INVALID }
+        if option != 1 && option != 4 { return UNSUPPORTED }
+        if search.is_null() { return INVALID }
+        if option == 1 { return set_needle(search, value) }
+        let scroll = if value.is_null() { 0 } else { load<i32>(value) }
+        if scroll < 0 || scroll > 1 { return INVALID }
+        store<CSearch>(search, CSearch { scroll, ..load<CSearch>(search) })
+    } }
+}
+
+/// A match as a selection on the terminal it was found in. Rows evicted since clamp to the oldest.
+priv fn hit_selection(block: Any, alternate: bool, oldest: u64, h: Hit) -> CSelection needs { std.Unsafe } {
+    CSelection {
+        start: ref_on(block, alternate, h.from.row - std.num.min(oldest, h.from.row), h.from.col.to_u16()),
+        end: ref_on(block, alternate, h.to.row - std.num.min(oldest, h.to.row), h.to.col.to_u16()),
+        rectangle: false,
+    }
+}
+
+@repr(C) @derive(Copy)
+priv struct CSelectionBuffer { ptr: Any, cap: Word, len: Word }
+
+/// Fills the caller's array, or says how long it has to be.
+priv fn store_hits(out: Any, block: Any, alternate: bool, oldest: u64, hits: Vec<Hit>) -> i32 needs { std.Unsafe } {
+    let b = load<CSelectionBuffer>(out)
+    let _ = store<CSelectionBuffer>(out, CSelectionBuffer { len: word(hits.len()), ..b })
+    if b.cap.to_u64() < hits.len() { return OUT_OF_SPACE }
+    if hits.len() > 0 && b.ptr.is_null() { return INVALID }
+    for i in 0..hits.len() { let _ = store<CSelection>(b.ptr.at(i * std.mem.size_of<CSelection>()), hit_selection(block, alternate, oldest, hits[i])) }
+    OK
+}
+
+/// Rows evicted from the screen the results are about.
+priv fn evicted(block: Any, alternate: bool) -> u64 needs { std.Unsafe } {
+    let .Some(term) = take(block) else { return 0 }
+    defer { give(block, move term) }
+    screen_of(term.vt, alternate).evicted_rows
+}
+
+priv fn result_data(search: Any, f: Finder, data: i32, out: Any) -> i32 needs { std.Unsafe } {
+    let r = shown(f)
+    if data == 1 { return store<i32>(out, r.status) }
+    if data == 3 { return store<Word>(out, word(total(r))) }
+    if data == 4 { return if selected_index(r) is .Some(i) { store<Word>(out, word(i)) } else { NO_VALUE } }
+    let block = load<CSearch>(search).block
+    if block.is_null() { return INVALID }
+    let oldest = evicted(block, f.alternate)
+    if data == 5 { return if r.selected is .Some(h) { store<CSelection>(out, hit_selection(block, f.alternate, oldest, h)) } else { NO_VALUE } }
+    if data == 7 { return store_hits(out, block, f.alternate, oldest, f.viewport) }
+    let all = r.live.clone()
+    append_hits(mut all, r.history)
+    store_hits(out, block, f.alternate, oldest, all)
+}
+
+/// What an idle search answers.
+priv fn idle_data(data: i32, out: Any) -> i32 needs { std.Unsafe } {
+    match data {
+        1 => store<i32>(out, SEARCH_COMPLETE),
+        3 => store<Word>(out, word(0)),
+        6 | 7 => store<CSelectionBuffer>(out, CSelectionBuffer { len: word(0), ..load<CSelectionBuffer>(out) }),
+        _ => NO_VALUE,
+    }
+}
+
+priv fn search_data(search: Any, data: i32, out: Any) -> i32 needs { std.Unsafe } {
+    if out.is_null() || data == 0 { return INVALID }
+    if data < 0 || data > 8 { return UNSUPPORTED }
+    if search.is_null() { return INVALID }
+    let c = load<CSearch>(search)
+    if data == 8 { return store<i32>(out, c.scroll) }
+    if data == 2 && c.finder != 0 { return store<CCodepoints>(out, CCodepoints { ptr: c.needle, len: word(c.needle_len) }) }
+    let .Some(f) = finder_of(search) else { return idle_data(data, out) }
+    defer { keep_finder(search, move f) }
+    result_data(search, f, data, out)
+}
+
+@export("ghostty_search_get")
+pub fn search_get(search: Any, data: i32, out: Any) -> i32 { provide { std.Unsafe } { search_data(search, data, out) } }
+
+@export("ghostty_search_get_multi")
+pub fn search_get_multi(search: Any, count: std.ffi.CSize, keys: Any, values: Any, written: Any) -> i32 {
+    provide { std.Unsafe } {
+        if keys.is_null() || values.is_null() { return INVALID }
+        let done: u64 = 0
+        let result = OK
+        while done < count.to_u64() && result == OK {
+            result = search_data(search, load<i32>(keys.at(done * 4)), load<Any>(values.at(done * std.mem.size_of<Any>())))
+            if result == OK { done += 1 }
+        }
+        if !written.is_null() { let _ = store<Word>(written, word(done)) }
+        result
+    }
+}
