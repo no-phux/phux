@@ -20,7 +20,8 @@ enum Step {
 
 /// Each JSON block belongs to whoever the last bold line names.
 fn conversation() -> Vec<Step> {
-    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/creators.md");
+    let root = std::env::var_os("CARGO_MANIFEST_DIR").unwrap();
+    let page = std::path::Path::new(&root).join("../../docs/creators.md");
     let page = std::fs::read_to_string(page).unwrap();
     let mut steps = Vec::new();
     let mut you = false;
