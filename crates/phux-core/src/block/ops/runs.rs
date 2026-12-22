@@ -5,6 +5,7 @@ use super::close::{may_be_running, only_unshown};
 use super::work::Work;
 use crate::activation::ProcIdentity;
 use crate::actor::Verb;
+use crate::block::facts::EndsWith;
 use crate::block::names::CreatorName;
 use crate::block::open::{Kept, Open};
 use crate::block::record::{Block, Home, OnEnd};
@@ -252,6 +253,11 @@ impl Work<'_> {
         if run.state != RunState::Starting {
             let current = Some(run.id);
             return Err(Refusal::Stale { current });
+        }
+        // The server that was asked may have started it and gone before it
+        // could say so. A second one would then run beside the first.
+        if block.facts.ends_with == EndsWith::Server {
+            return Err(Refusal::Uncertain(key));
         }
         let creator = &block.made_by.creator;
         self.not_held(key, creator, run, generation)?;
