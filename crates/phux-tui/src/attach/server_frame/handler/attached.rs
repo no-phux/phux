@@ -56,6 +56,8 @@ pub(super) fn handle_attached<W: crate::attach::RenderSink>(
             // spawn cwd); `cwd_changed` events refine it live.
             slot.cwd.clone_from(&pane.cwd);
             slot.user_title.clone_from(&pane.title);
+            // Already running when this client looked: its exit is untimed.
+            slot.started = None;
             // A pane retained after its process exited arrives
             // read-only, with the exit the snapshot reports.
             slot.lifecycle = pane.lifecycle;

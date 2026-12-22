@@ -124,6 +124,11 @@ pub(super) struct PaneSlot {
     /// How the retained pane's process ended. `Some` makes it
     /// read-only with an "exited N" mark until `RESOURCE_CLOSED`.
     pub exited: Option<ExitMark>,
+    /// When this client saw the pane start: `None` for one already running
+    /// when it attached, so its exit line gives no time.
+    pub started: Option<Instant>,
+    /// How long it ran, once it exited after a start this client saw.
+    pub ran: Option<Duration>,
     /// ADR-0033 input-lease holder, or `None` when open.
     pub input_holder: Option<ClientId>,
     /// Whether a `TerminalControl` has been folded; the first is attach-time
@@ -212,6 +217,8 @@ impl PaneSlot {
             geometry: (cols.max(1), rows.max(1)),
             lifecycle: ResourceLifecycle::Running,
             exited: None,
+            started: Some(Instant::now()),
+            ran: None,
             input_holder: None,
             control_seen: false,
             viewport_scrolled: false,
@@ -235,6 +242,24 @@ impl PaneSlot {
             floating: None,
             input_origin: None,
         })
+    }
+
+    /// `exited 3 · 4.2 s` once its process exited (ADR-0124): how it ended,
+    /// timed when this client saw it start.
+    pub(super) fn exit_line(&self) -> Option<String> {
+        let ended = self.exited?.label();
+        Some(match self.ran {
+            Some(ran) => format!("{ended} · {:.1} s", ran.as_secs_f64()),
+            None => ended,
+        })
+    }
+
+    /// Where the host cursor shows for this pane: nowhere once its process
+    /// exited, as nothing is left to type into.
+    pub(super) fn cursor(&self) -> Option<(u16, u16)> {
+        self.renderer
+            .last_cursor()
+            .filter(|_| self.exited.is_none())
     }
 
     /// The name shown in pane chrome and lists.
@@ -318,7 +343,10 @@ pub(super) fn pane_label<'a>(
         host: key.host().map(phux_protocol::ids::SatelliteHost::as_str),
         unreachable: slot.satellite_down,
         origin: origin_badge(slot, Instant::now()).or_else(super::sync_input::badge),
-        scrolled_back: published_terminal(kernel, id).and_then(rows_scrolled_back),
+        corner: slot.exit_line().or_else(|| {
+            let rows = published_terminal(kernel, id).and_then(rows_scrolled_back)?;
+            Some(format!("↑ {rows}"))
+        }),
         // A signal death reads as a failure; an unreported status as clean.
         exit: slot.exited.map(|mark| {
             mark.status

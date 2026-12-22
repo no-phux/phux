@@ -83,11 +83,11 @@ impl ExitMark {
         }
     }
 
-    /// `exited 3`, `exited signal 9`, or `exited` when neither is known.
+    /// `exited 3`, `killed by signal 9`, or `exited` when neither is known.
     pub(in crate::attach) fn label(self) -> String {
         match (self.status, self.signal) {
             (Some(code), _) => format!("exited {code}"),
-            (None, Some(signal)) => format!("exited signal {signal}"),
+            (None, Some(signal)) => format!("killed by signal {signal}"),
             (None, None) => "exited".to_owned(),
         }
     }
