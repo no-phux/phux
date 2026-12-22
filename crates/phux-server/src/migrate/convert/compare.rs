@@ -5,90 +5,93 @@ use super::*;
 impl Work<'_> {
     /// Every way in which the reader could not keep a record as it was, found
     /// by comparing both.
-    pub(super) fn say_what_was_read(&mut self) {
-        let org = &self.old.org;
-        let mut notes = Vec::new();
-        let sessions: BTreeMap<_, _> = self.rows.sessions.iter().map(|s| (s.key, s)).collect();
-        let tabs: BTreeMap<_, _> = self.rows.tabs.iter().map(|t| (t.key, t)).collect();
-        for old in org.sessions() {
-            match sessions.get(&old.key) {
-                None => notes.push(Note::EmptySession {
-                    session: old.key.into(),
-                }),
-                Some(new) if new.name != old.name => notes.push(Note::Renamed {
-                    record: Record::Session(old.key).into(),
-                    name: Some(new.name.clone()),
-                }),
-                Some(_) => {}
-            }
-            tabs_read(org, old, &tabs, &mut notes);
-        }
+    pub(super) fn say_what_was_read(&mut self, renumbered: Vec<(BlockKey, u32)>) {
+        let names = &self.names;
+        let mut notes = self.old.misfiled.clone();
+        self.say_of_sessions(&mut notes);
         for block in &self.rows.blocks {
-            match &block.home {
-                Home::Unmatched { host_name, old_id } => notes.push(Note::Remote {
-                    block: block.key.into(),
+            let Some(at) = names.block(block.key) else {
+                continue;
+            };
+            if let Home::Unmatched { host_name, old_id } = &block.home {
+                notes.push(Note::Remote {
+                    block: at,
                     host: host_name.clone(),
                     number: *old_id,
-                }),
-                _ => notes.extend(self.resource(block.key).and_then(|old| moved(old, block))),
+                });
+                continue;
             }
             let Some(old) = self.resource(block.key) else {
                 continue;
             };
+            if self.old.live.closing.contains(&old.key) {
+                notes.push(Note::Closing { block: at.clone() });
+            }
             if old.name != block.name {
-                notes.push(Note::Renamed {
-                    record: Record::Block(block.key).into(),
-                    name: block.name.clone(),
+                let (block, to) = (at.clone(), block.name.clone());
+                notes.push(Note::RenamedBlock { block, to });
+            }
+            if old.session != block.session {
+                notes.push(Note::MovedToParent {
+                    block: at.clone(),
+                    to: names.session(block.session),
+                    parent: block
+                        .bound_to
+                        .and_then(|key| names.block(key))
+                        .map(Box::new),
                 });
             }
-            if old.kind.requires_parent() && block.bound_to.is_none() {
-                notes.push(Note::OnItsOwn {
-                    block: block.key.into(),
-                });
+            let ends_with_another = old.kind.requires_parent();
+            if ends_with_another && block.bound_to.is_none() {
+                notes.push(Note::OnItsOwn { block: at.clone() });
             }
-            let opened = !old.kind.requires_parent() && old.provenance.parent.is_some();
+            let opened = !ends_with_another && old.provenance.parent.is_some();
             self.report.opened_from += usize::from(opened);
+            // Of one that moved, no spot is left.
+            let spots = names.spots(block.key);
+            if spots.len() > 1 && block.detached.is_none() {
+                let others = spots[1..].iter().map(|tab| (*tab).clone()).collect();
+                notes.push(Note::OnlyFirstSpot { block: at, others });
+            }
         }
-        self.report.notes.extend(notes);
+        for (block, from) in renumbered {
+            let block = names.block(block);
+            notes.extend(block.map(|block| Note::Renumbered { block, from }));
+        }
+        self.note(notes);
     }
-}
 
-/// What became of the tabs of a session, and of what was in them twice.
-fn tabs_read(org: &Org, old: &Session, tabs: &BTreeMap<TabKey, &Tab>, notes: &mut Vec<Note>) {
-    let layout = old.arrangement.and_then(|key| org.arrangement(&key));
-    let groups = layout.map_or(&[][..], |layout| &layout.groups);
-    let mut spots: BTreeMap<ResourceKey, usize> = BTreeMap::new();
-    for group in groups {
-        let tab = tab_key(old.key, group.id);
-        match tabs.get(&tab) {
-            None => notes.push(Note::EmptyTab {
-                tab: tab.into(),
-                session: old.key.into(),
-            }),
-            Some(new) if new.name != group.name => notes.push(Note::Renamed {
-                record: Record::Tab(tab).into(),
-                name: new.name.clone(),
-            }),
-            Some(_) => {}
-        }
-        let leaves = group.tree.leaves().into_iter();
-        for shown in leaves.flat_map(EntryRef::slot_entries) {
-            if let Some(key) = shown.resource() {
-                *spots.entry(key).or_default() += 1;
+    fn say_of_sessions(&self, notes: &mut Vec<Note>) {
+        let names = &self.names;
+        let sessions: BTreeMap<_, _> = self.rows.sessions.iter().map(|s| (s.key, s)).collect();
+        let tabs: BTreeMap<_, _> = self.rows.tabs.iter().map(|t| (t.key, t)).collect();
+        for old in self.old.org.sessions() {
+            let session = names.session(old.key);
+            match sessions.get(&old.key) {
+                None => notes.push(Note::EmptySession { session }),
+                Some(new) if new.name != old.name => {
+                    let to = new.name.clone();
+                    notes.push(Note::RenamedSession { session, to });
+                }
+                Some(_) => {}
+            }
+            let layout = old
+                .arrangement
+                .and_then(|key| self.old.org.arrangement(&key));
+            for group in layout.map_or(&[][..], |layout| &layout.groups) {
+                let key = tab_key(old.key, group.id);
+                let Some(tab) = names.tab(key) else {
+                    continue;
+                };
+                match tabs.get(&key) {
+                    None => notes.push(Note::EmptyTab { tab }),
+                    Some(new) if new.name != group.name => {
+                        let to = new.name.clone();
+                        notes.push(Note::RenamedTab { tab, to });
+                    }
+                    Some(_) => {}
+                }
             }
         }
     }
-    let twice = spots.into_iter().filter(|(_, spots)| *spots > 1);
-    notes.extend(twice.map(|(key, spots)| Note::OnlyFirstSpot {
-        block: block_key(key).into(),
-        spots,
-    }));
-}
-
-fn moved(old: &Resource, new: &Block) -> Option<Note> {
-    (old.session != new.session).then(|| Note::MovedToParent {
-        block: new.key.into(),
-        from: old.session.into(),
-        to: new.session.into(),
-    })
 }

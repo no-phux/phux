@@ -3,65 +3,66 @@
 
 use super::*;
 
-impl Work<'_> {
-    /// Give every block the number people know it by. The next one is above
-    /// every number seen, also those of panes that are gone.
-    pub(super) fn number(&mut self) {
-        let mut wanted: BTreeMap<u32, Vec<(bool, BlockKey)>> = BTreeMap::new();
-        let mut seen = 0;
-        for block in &self.rows.blocks {
-            let old = self.resource(block.key);
-            let launch = match old.and_then(|old| old.launch.as_ref()) {
-                Some(LaunchSpec::Terminal(launch)) => Some(launch),
-                _ => None,
-            };
-            let live = old.and_then(|old| self.old.numbers.get(&old.key)).copied();
-            let number = live.or_else(|| launch?.pane_id);
-            let others = launch.and_then(|launch| launch.parent);
-            let sane = |number: &u32| *number <= HIGHEST_NUMBER;
-            seen = [number, others]
-                .into_iter()
-                .flatten()
-                .filter(sane)
-                .fold(seen, u32::max);
-            if let Some(number) = number {
-                // Of two with one number, the one that runs keeps it.
-                let over = !may_run(block);
-                wanted.entry(number).or_default().push((over, block.key));
-            }
-        }
-        let mut given = BTreeMap::new();
-        let mut lost = Vec::new();
-        for (number, mut blocks) in wanted {
-            blocks.sort_unstable();
-            let takes = usize::from(number <= HIGHEST_NUMBER && number > 0);
-            given.extend(blocks.iter().take(takes).map(|(_, key)| (*key, number)));
-            lost.extend(blocks.iter().skip(takes).map(|(_, key)| (*key, number)));
-        }
-        let mut next = seen + 1;
-        for block in &mut self.rows.blocks {
-            let number = given.get(&block.key).copied().unwrap_or_else(|| {
-                next += 1;
-                next - 1
-            });
-            block.alias = Alias(number);
-        }
-        self.rows.next_alias = Alias(next);
-        for (key, from) in lost {
-            if let Some(to) = self.block(key).map(|block| block.alias) {
-                let block = key.into();
-                self.note(Note::Renumbered { block, from, to });
-            }
+/// Give every block the number people know it by. The next one is above every
+/// number that was given out, also to what is gone. Returns those that could
+/// not keep theirs.
+pub(super) fn number(old: &Old, rows: &mut Rows) -> Vec<(BlockKey, u32)> {
+    let mut wanted: BTreeMap<u32, Vec<(bool, BlockKey)>> = BTreeMap::new();
+    let mut seen = Vec::new();
+    for block in &rows.blocks {
+        let row = old
+            .org
+            .resource(&ResourceKey::from_bytes(*block.key.as_bytes()));
+        let launch = match row.and_then(|row| row.launch.as_ref()) {
+            Some(LaunchSpec::Terminal(launch)) => Some(launch),
+            _ => None,
+        };
+        // A live server knows better than what was stored once.
+        let live = row.and_then(|row| old.live.numbers.get(&row.key)).copied();
+        let stored = launch.and_then(|launch| launch.pane_id);
+        seen.extend(stored);
+        seen.extend(launch.and_then(|launch| launch.parent));
+        if let Some(number) = live.or(stored) {
+            // Of two with one number, the one that runs keeps it.
+            let over = !may_run(block);
+            wanted.entry(number).or_default().push((over, block.key));
         }
     }
+    let mut given = BTreeMap::new();
+    let mut lost = Vec::new();
+    for (number, mut blocks) in wanted {
+        blocks.sort_unstable();
+        let takes = usize::from(number <= HIGHEST_NUMBER && number > 0);
+        given.extend(blocks.iter().take(takes).map(|(_, key)| (*key, number)));
+        lost.extend(blocks.iter().skip(takes).map(|(_, key)| (*key, number)));
+    }
+    let is_sane = |number: &u32| *number <= HIGHEST_NUMBER;
+    let seen = seen.iter().chain(old.live.numbers.values()).copied();
+    let highest = seen.filter(is_sane).max().unwrap_or(0);
+    // A store does not say what else was given out.
+    let mut next = old.live.next.map_or(highest + 1 + UNSEEN, |next| {
+        next.min(HIGHEST_NUMBER).max(highest + 1)
+    });
+    for block in &mut rows.blocks {
+        let number = given.get(&block.key).copied().unwrap_or_else(|| {
+            next += 1;
+            next - 1
+        });
+        block.alias = Alias(number);
+    }
+    rows.next_alias = Alias(next);
+    lost
+}
 
+impl Work<'_> {
     /// What only a later 1.x knows is kept, and nothing is assumed about it.
     pub(super) fn know_strangers(&mut self) {
         let old = self.old;
         for (key, strange) in &old.strange {
             let key = block_key(*key);
             let holds = self.rows.blocks.iter().any(|b| b.bound_to == Some(key));
-            let Some(block) = self.block(key) else {
+            let at = self.names.block(key);
+            let Some((block, at)) = self.block(key).zip(at) else {
                 continue;
             };
             match strange {
@@ -73,12 +74,10 @@ impl Work<'_> {
                         ..Facts::UNSEEN
                     }
                     .into();
-                    self.note(Note::UnknownKind {
-                        block: key.into(),
-                        kind: kind.clone(),
-                    });
+                    let kind = kind.clone();
+                    self.note([Note::UnknownKind { block: at, kind }]);
                 }
-                Strange::Launch(_) => self.note(Note::UnknownLaunch { block: key.into() }),
+                Strange::Launch(_) => self.note([Note::UnknownLaunch { block: at }]),
             }
         }
     }
@@ -119,10 +118,8 @@ impl Work<'_> {
                 self.rows.externals.push(external);
             }
             for block in rest {
-                self.note(Note::SameConversation {
-                    block: (*block).into(),
-                    kept_by: (*first).into(),
-                });
+                let same = self.names.block(*block).zip(self.names.block(*first));
+                self.note(same.map(|(block, kept_by)| Note::SameConversation { block, kept_by }));
             }
         }
     }
@@ -172,15 +169,14 @@ impl Work<'_> {
                     serde_json::to_string(&old.launch.to_row()).unwrap_or_else(|_| "null".into()),
                 ),
             };
-            if text.len() > MAX_OPTIONS_BYTES {
-                let block = block.key.into();
-                let bytes = text.len();
-                notes.push(Note::LargeOptions { block, bytes });
+            if let Some(at) = self.names.block(block.key) {
+                if text.len() > MAX_OPTIONS_BYTES {
+                    let (block, bytes) = (at.clone(), text.len());
+                    notes.push(Note::LargeOptions { block, bytes });
+                }
+                let command = old_command(old);
+                notes.extend(command.map(|command| Note::OldCommand { block: at, command }));
             }
-            notes.extend(old_command(old).map(|command| Note::OldCommand {
-                block: block.key.into(),
-                command,
-            }));
             let options = Opaque {
                 format: format.into(),
                 bytes: Bytes::from(text),
@@ -188,10 +184,14 @@ impl Work<'_> {
             let saved = None;
             payloads.insert(block.key, Payload { options, saved });
         }
-        self.report.notes.extend(notes);
+        self.note(notes);
         payloads
     }
 }
+
+/// How many numbers a server may have given out that its store does not know
+/// of: to panes that are gone, and to all that is no terminal.
+const UNSEEN: u32 = 1000;
 
 /// Numbers above this were given out by nobody: a 1.x server counts up from
 /// one. Leaves room to go on.
