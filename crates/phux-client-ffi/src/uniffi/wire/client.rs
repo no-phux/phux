@@ -122,6 +122,10 @@ impl RemoteClient {
     }
 }
 
+/// A connection to one phux server.
+///
+/// This library ends with phux 2.0: no later release has it, and it cannot
+/// connect to a 2.0 server. See `docs/embedding.md`.
 #[derive(uniffi::Object)]
 pub struct RemoteClient {
     url: String,
