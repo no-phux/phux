@@ -202,6 +202,8 @@ pub struct Desk {
     pub settings: settings::Settings,
     /// `config.toml`'s `[rune]` keys, which win over saved choices.
     pub file: phux_config_core::RuneCfg,
+    /// `config.toml`'s `[notifications]` keys that carry over to Rune.
+    pub notifications_file: phux_config_core::ClientNotifications,
     /// `[labs] predictive-echo` (or the `[experimental]` key it replaced):
     /// unset draws typing ahead of the echo on another machine's terminals
     /// only.
@@ -319,7 +321,9 @@ impl Desk {
         let file_error = file_error.or(key_error);
         let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
         let views = views::Views::new(sidebar_views, &prefs);
-        let settings = settings::Settings::load(&prefs).over(&file);
+        let settings = settings::Settings::load(&prefs)
+            .over(&file)
+            .over_notifications(tui_notifications);
         let font_due = !settings.font_family.is_empty();
         let mut desk = Self {
             connection: connection::Connection::default(),
@@ -385,6 +389,7 @@ impl Desk {
             developer_mode,
             labs,
             file,
+            notifications_file: tui_notifications,
         };
         desk.inbox.alerts.policy =
             crate::alerts::Policy::new(&desk.file.activity, tui_notifications);

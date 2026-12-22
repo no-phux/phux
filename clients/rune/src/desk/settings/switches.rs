@@ -26,6 +26,17 @@ impl Desk {
     switch!(toggle_copy_on_select, copy_on_select, file);
     switch!(toggle_confirm_close, confirm_close, file);
     switch!(toggle_system_accent, system_accent, file);
+
+    /// Toggle alerting for panes on screen; `[notifications] suppress-focused` wins.
+    pub fn toggle_alert_focused(&mut self) {
+        if self.file_managed(self.notifications_file.suppress_focused.is_some()) {
+            return;
+        }
+        self.settings.alert_focused = !self.settings.alert_focused;
+        let _ = self
+            .prefs
+            .set("alert_focused", &self.settings.alert_focused);
+    }
 }
 
 impl Desk {

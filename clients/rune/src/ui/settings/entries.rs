@@ -253,6 +253,23 @@ const NOTIFICATIONS: Spec = Spec {
     },
 };
 
+const ALERT_FOCUSED: Spec = Spec {
+    category: Category::Notifications,
+    title: "Alert for the focused pane",
+    detail: |_| {
+        "Notify even when the pane is on screen in front of you — useful when you look at \
+         another display."
+    },
+    aliases: "alerts notifications focused visible on screen suppress-focused display monitor",
+    shown: |d| (NOTIFICATIONS.shown)(d),
+    managed: |d| d.notifications_file.suppress_focused.is_some(),
+    row: Row::Switch {
+        key: "set-alert-focused",
+        on: |d| d.settings.alert_focused,
+        press: Desk::toggle_alert_focused,
+    },
+};
+
 /// Where the phone can't post banners, it says so and what shows instead,
 /// rather than offering a switch that would promise them.
 const PHONE_BANNERS: Spec = Spec {
@@ -464,6 +481,7 @@ static GROUPS: &[(Option<&str>, &[&Spec])] = &[
         None,
         &[
             &NOTIFICATIONS,
+            &ALERT_FOCUSED,
             &PHONE_BANNERS,
             &MENU_BAR_ICON,
             &LOGIN_ITEM,

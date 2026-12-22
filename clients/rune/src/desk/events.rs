@@ -144,7 +144,9 @@ impl Desk {
 
     pub(super) fn apply(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
         let on_screen = self.visible_panes();
+        let focused_before = self.focused_alert_before(&event, &on_screen);
         let marked = self.activities.apply(&event, &on_screen);
+        self.alert_focused_edge(&event, focused_before);
         let rang = self.ring_in_view(&event, &on_screen, tx);
         let inbox = self.inbox_event(client, &event);
         marked | rang | inbox | self.apply_view(client, event, tx)

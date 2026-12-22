@@ -90,6 +90,14 @@ fn a_programs_osc_notification_posts_out_of_sight_but_not_in_front() {
     assert!(!desk.posts_note(&pane, &osc), "you're looking at it");
     desk.settings_open = true;
     assert!(desk.posts_note(&pane, &osc), "settings cover the pane");
+    desk.settings_open = false;
+    desk.settings.alert_focused = true;
+    assert!(desk.posts_note(&pane, &osc), "alert_focused alerts in view");
+    desk.inbox.muted.insert(
+        pane.clone(),
+        phux_protocol::wire::frame::PaneNotify::UnreadOnly,
+    );
+    assert!(!desk.posts_note(&pane, &osc), "muted pane stays silent");
 }
 
 #[test]
